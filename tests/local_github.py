@@ -64,6 +64,7 @@ class API:
         self.merged = []
         self.tokens = {"fixture-grant": "example[bot]", "fixture-manager": "manager[bot]"}
         self.app = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.permissions = dict(issues="write", contents="write", pull_requests="write")
         self.issued = 0
 
     def app_secret(self):
@@ -88,7 +89,9 @@ class API:
         assert method == "POST" and path == "/api/v3/app/installations/1/access_tokens"
         assert body == {"repositories": ["project"]}
         self.issued += 1
-        return dict(token="fixture-grant", repositories=[dict(full_name="demo/project")])
+        return dict(
+            token="fixture-grant", repositories=[dict(full_name="demo/project")], permissions=self.permissions
+        )
 
     def request(self, method, path, token, body):
         if path.startswith("/api/v3/app"):

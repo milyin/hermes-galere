@@ -159,6 +159,16 @@ export function Tag({ value, children, tone }) {
     </span>
   )
 }
+export function VerifiedApps({ checks }) {
+  return checks?.map((x) => (
+    <div key={x.identity + x.repository}>
+      <Tag tone={x.warning ? 'amber' : 'good'}>
+        {x.identity} · {x.repository}
+      </Tag>
+      {x.warning && <p>{x.warning}</p>}
+    </div>
+  ))
+}
 export function Heading({ name, note, children }) {
   return (
     <div className="gl-heading">

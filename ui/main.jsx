@@ -11,6 +11,7 @@ import {
   Panel,
   Sheet,
   Tag,
+  VerifiedApps,
   kinds,
   useApp,
 } from './common'
@@ -127,11 +128,7 @@ function Wizard() {
           >
             Verify access
           </Button>
-          {verified?.map((x) => (
-            <Tag key={x.identity} tone="good">
-              {x.identity} · {x.repository}
-            </Tag>
-          ))}
+          <VerifiedApps checks={verified} />
         </div>
       )}
     </Sheet>
@@ -141,6 +138,7 @@ function Wizard() {
 export function Activation({ project }) {
   const { close, state, perform, write } = useApp()
   const [phase, set] = useState('')
+  const [limits, showLimits] = useState([])
   const config = state.project?.id === project ? state.project.config : null
   const activate = () =>
     perform(
@@ -148,7 +146,12 @@ export function Activation({ project }) {
         set('Checking Codex and Git')
         await write('check_tools')
         set('Checking GitHub access')
-        await write('verify', { project })
+        const warnings = (await write('verify', { project })).filter((x) => x.warning)
+        if (warnings.length && JSON.stringify(warnings) !== JSON.stringify(limits)) {
+          showLimits(warnings)
+          set('')
+          return
+        }
         for (const role of ['GitHubManager', 'ProjectManager', 'Technician', 'RepairService']) {
           set('Preparing ' + role)
           await write('profile', { project, role })
@@ -169,11 +172,18 @@ export function Activation({ project }) {
         <>
           <Button onClick={close}>Keep paused</Button>
           <Button tone="primary" icon="play" onClick={activate}>
-            {phase || 'Enable and start'}
+            {phase || (limits.length ? 'Start with these permissions' : 'Enable and start')}
           </Button>
         </>
       }
     >
+      {!!limits.length && (
+        <div role="alert">
+          <h3>Some GitHub actions may fail</h3>
+          <VerifiedApps checks={limits} />
+          <p>Review the App installation or continue if these limits are intentional.</p>
+        </div>
+      )}
       <h3>What will run</h3>
       <ol className="gl-list">
         <li>

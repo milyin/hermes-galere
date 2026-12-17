@@ -124,7 +124,7 @@ Open **Galère → Connect a project → Existing repository**. Use **Settings �
 | App ID | 123456 | Numeric ID from the registration. |
 | Installation ID | 987654 | Numeric ID of this App's installation on the repository owner. |
 
-1. Select **Verify access**. Check the returned bot name and repository. This reads the App identity, requests a scoped token and checks the target branch and operator. It makes no test commit. Write permissions, branch rules and provider access still matter.
+1. Select **Verify access**. Check the returned bot name and repository. Galère reads the App identity, requests a scoped token and checks the target branch and operator. It compares the [permissions reported by GitHub](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app) with the normal needs of the roles assigned to that App. It makes no test commit. Branch rules and provider access still matter.
 2. Select **Create project**. It starts paused. Choose **Keep paused** to customize it first. You can run **Settings → Check Codex** without sending a model request.
 3. In **Team**, review the Workers' models and reasoning settings. A blank model uses the Codex or Hermes profile default. Add build and test commands, repository conventions and project boundaries under **Settings → Project instructions**. Role-specific prompt overrides belong in **Team → Edit**. Put the task itself in the issue.
 4. Check **Schedules**. The GitHub Manager's `intake` pass runs every ten minutes in UTC. The Architect, QA and periodic Technician jobs start disabled. Their roles remain available. The Project Manager is interactive. One Worker slot is allocated to the project by default.
@@ -132,6 +132,8 @@ Open **Galère → Connect a project → Existing repository**. Use **Settings �
 ### Give Staff access to models
 
 A single **Enable and start** operation checks the tools and the App, creates missing Hermes profiles, registers one Hermes cron job for the installation and resumes this project. If your provider needs per-profile setup, provision the profiles first while the project stays paused.
+
+If GitHub reports limited permissions, Galère shows the affected App, repository and permissions before provisioning. Review the installation and any pending permission changes in GitHub. For a deliberately restricted App, **Start with these permissions** repeats the check and accepts the listed limits. Galère cannot grant permissions itself.
 
 - Go to **Team** and select **Create profile** for the GitHub Manager, Project Manager, Technician and Repair Service. The first two profiles belong to this project. Other projects reuse the Technician and Repair Service.
 - The profile names appear in **Team** and `hermes profile list`. Galère requests new profiles without copying the owner's credentials. Hermes may resolve an existing shared sign-in. If the provider requires an API key in each profile, use Hermes' own model setup for that profile, for example `hermes -p galere-technician setup`. Never put model keys in the project document.

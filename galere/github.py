@@ -92,11 +92,14 @@ class Apps:
         self.cache = {}
 
     def token(self, app, repos):
+        return self._grant(app, repos)[0]
+
+    def _grant(self, app, repos):
         owners = {r.split("/")[0].lower() for r in repos}
         if len(owners) != 1:
             raise Error("An installation must belong to one repository owner")
         key = (app["id"], app["installation"], app["slug"], tuple(sorted(repos)))
-        expires, token = self.cache.get(key, (0, ""))
+        expires, token, permissions = self.cache.get(key, (0, "", {}))
         now = self.clock()
         if now >= expires:
             secret = self.secret()
@@ -120,8 +123,9 @@ class Apps:
             if names != {r.lower() for r in repos} or not result.get("token"):
                 raise Error("GitHub did not grant the requested repository scope")
             token = result["token"]
-            self.cache[key] = (now + 3300, token)
-        return token
+            permissions = result.get("permissions") or {}
+            self.cache[key] = (now + 3300, token, permissions)
+        return token, permissions
 
     def grants(self, cfg, worker):
         groups = {}
@@ -143,19 +147,43 @@ class Apps:
     def verify(self, cfg):
         checked = []
         for repo in cfg["repositories"]:
+            groups = {}
             for name in ("GitHubManager", "ProjectManager", *cfg["workers"]):
                 app = selected_app(cfg, repo, name)
+                key = app["id"], app["installation"], app["slug"]
+                role = cfg["workers"].get(name, {}).get("role", name)
+                groups.setdefault(key, (app, set()))[1].add(role)
+            for app, roles in groups.values():
                 item = {"repository": repo["name"], "identity": app["slug"] + "[bot]"}
-                if item in checked:
-                    continue
-                token = self.token(app, [repo["name"]])
+                token, permissions = self._grant(app, [repo["name"]])
                 path = "/repos/" + repo["name"]
                 request(self.client, "GET", path + "/branches/" + quote(repo["branch"], safe=""), token)
                 person = request(self.client, "GET", "/users/" + cfg["operator"], token)
                 if person.get("type") != "User" or person["login"].lower() != cfg["operator"].lower():
                     raise Error("Choose a human operator account distinct from automation")
+                missing = permission_gaps(roles, permissions)
+                if missing:
+                    item["warning"] = "Check permissions for " + ", ".join(missing)
                 checked.append(item)
         return checked
+
+
+def permission_gaps(roles, grants):
+    """Report likely limits without requiring broad access for a specialized App."""
+    expected = {}
+    if roles & {"GitHubManager", "ProjectManager", "Architect", "QA"}:
+        expected["issues"] = "write"
+    if roles & {"Developer", "Merger"}:
+        expected["contents"] = "write"
+    if roles & {"GitHubManager", "Developer", "Merger", "Reviewer"}:
+        expected["pull_requests"] = "write" if "Developer" in roles else "read"
+    if "Reviewer" in roles and grants.get("issues") != "write":
+        expected["pull_requests"] = "write"
+    return [
+        f"{key.replace('_', ' ')} ({level})"
+        for key, level in expected.items()
+        if grants.get(key) not in {level, "write", "admin"}
+    ]
 
 
 def git_auth(token):

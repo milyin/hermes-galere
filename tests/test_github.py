@@ -203,3 +203,19 @@ def test_scoped_app_on_local_https_origin(tmp_path, monkeypatch):
             assert apps.verify(cfg) == [dict(repository="demo/project", identity="example[bot]")]
             assert apps.grants(cfg, "GitHubManager") == {"demo/project": "fixture-grant"}
             assert api.issued == 1 and not api.unexpected
+            api.permissions = dict(contents="read", issues="write", pull_requests="read")
+            check = Apps(api.app_secret, http).verify(cfg)
+            assert check[0]["warning"] == "Check permissions for contents (write), pull requests (write)"
+            assert "fixture-grant" not in json.dumps(check)
+
+
+def test_dedicated_app_check_uses_assigned_roles():
+    from galere.github import permission_gaps
+
+    read = dict(contents="read", issues="write", pull_requests="read")
+    assert not permission_gaps({"GitHubManager", "Reviewer"}, read)
+    assert not permission_gaps({"Architect", "QA", "ProjectManager"}, read)
+    assert permission_gaps({"Merger"}, read) == ["contents (write)"]
+    assert permission_gaps({"Developer"}, read) == ["contents (write)", "pull requests (write)"]
+    assert permission_gaps({"Reviewer"}, dict(read, issues="read")) == ["pull requests (write)"]
+    assert not permission_gaps({"Custom"}, {})

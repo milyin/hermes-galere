@@ -131,6 +131,9 @@ function Link({ url, children }) {
 function Tag({ value, children, tone }) {
   return /* @__PURE__ */ React.createElement("span", { className: "gl-tag " + (tone || tones[value] || "dim") }, children || states[value] || title(value));
 }
+function VerifiedApps({ checks }) {
+  return checks?.map((x) => /* @__PURE__ */ React.createElement("div", { key: x.identity + x.repository }, /* @__PURE__ */ React.createElement(Tag, { tone: x.warning ? "amber" : "good" }, x.identity, " \xB7 ", x.repository), x.warning && /* @__PURE__ */ React.createElement("p", null, x.warning)));
+}
 function Heading({ name, note, children }) {
   return /* @__PURE__ */ React.createElement("div", { className: "gl-heading" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h2", null, name), note && /* @__PURE__ */ React.createElement("p", null, note)), /* @__PURE__ */ React.createElement("div", { className: "gl-row" }, children));
 }
@@ -944,7 +947,11 @@ function Schedules() {
 }
 function ProjectSettings() {
   const { project, act, perform, write, ask, select, announce, fail } = useApp();
-  const [cfg, patch] = useState3(copy(project.config));
+  const [cfg, setConfig] = useState3(copy(project.config));
+  const patch = (value) => {
+    check(null);
+    setConfig(value);
+  };
   const [raw, setRaw] = useState3("");
   const [advanced, toggle] = useState3(false);
   const bind = (key) => ({ value: cfg[key], onChange: (v) => patch({ ...cfg, [key]: v }) });
@@ -1047,7 +1054,7 @@ function ProjectSettings() {
         onClick: () => perform(async () => check(await write("verify", { config: cfg })))
       },
       "Verify access"
-    ), verified?.map((x) => /* @__PURE__ */ React3.createElement(Tag, { key: x.identity + x.repository, tone: "good" }, x.identity, " \xB7 ", x.repository))), /* @__PURE__ */ React3.createElement("h3", null, "Configuration backup"), /* @__PURE__ */ React3.createElement(
+    ), /* @__PURE__ */ React3.createElement(VerifiedApps, { checks: verified })), /* @__PURE__ */ React3.createElement("h3", null, "Configuration backup"), /* @__PURE__ */ React3.createElement(
       Check,
       {
         checked: !!backup,
@@ -1486,19 +1493,25 @@ function Wizard() {
         onClick: () => perform(async () => check(await write("verify", { config: config() })))
       },
       "Verify access"
-    ), verified?.map((x) => /* @__PURE__ */ React5.createElement(Tag, { key: x.identity, tone: "good" }, x.identity, " \xB7 ", x.repository)))
+    ), /* @__PURE__ */ React5.createElement(VerifiedApps, { checks: verified }))
   );
 }
 function Activation({ project }) {
   const { close, state, perform, write } = useApp();
   const [phase, set] = useState5("");
+  const [limits, showLimits] = useState5([]);
   const config = state.project?.id === project ? state.project.config : null;
   const activate = () => perform(
     async () => {
       set("Checking Codex and Git");
       await write("check_tools");
       set("Checking GitHub access");
-      await write("verify", { project });
+      const warnings = (await write("verify", { project })).filter((x) => x.warning);
+      if (warnings.length && JSON.stringify(warnings) !== JSON.stringify(limits)) {
+        showLimits(warnings);
+        set("");
+        return;
+      }
       for (const role of ["GitHubManager", "ProjectManager", "Technician", "RepairService"]) {
         set("Preparing " + role);
         await write("profile", { project, role });
@@ -1516,8 +1529,9 @@ function Activation({ project }) {
     {
       name: "Start automation",
       close,
-      footer: /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(Button, { onClick: close }, "Keep paused"), /* @__PURE__ */ React5.createElement(Button, { tone: "primary", icon: "play", onClick: activate }, phase || "Enable and start"))
+      footer: /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(Button, { onClick: close }, "Keep paused"), /* @__PURE__ */ React5.createElement(Button, { tone: "primary", icon: "play", onClick: activate }, phase || (limits.length ? "Start with these permissions" : "Enable and start")))
     },
+    !!limits.length && /* @__PURE__ */ React5.createElement("div", { role: "alert" }, /* @__PURE__ */ React5.createElement("h3", null, "Some GitHub actions may fail"), /* @__PURE__ */ React5.createElement(VerifiedApps, { checks: limits }), /* @__PURE__ */ React5.createElement("p", null, "Review the App installation or continue if these limits are intentional.")),
     /* @__PURE__ */ React5.createElement("h3", null, "What will run"),
     /* @__PURE__ */ React5.createElement("ol", { className: "gl-list" }, /* @__PURE__ */ React5.createElement("li", null, /* @__PURE__ */ React5.createElement("b", null, "Managed Staff profiles"), /* @__PURE__ */ React5.createElement("p", null, "Gal\xE8re creates the GitHub Manager and Project Manager for this project and shares a Technician and Repair Service across projects. If you use provider keys stored in the owner's environment, configure model access for each new profile.")), /* @__PURE__ */ React5.createElement("li", null, /* @__PURE__ */ React5.createElement("b", null, "One Hermes cron job"), /* @__PURE__ */ React5.createElement("p", null, "The gateway checks work every minute, including when you close the WebApp. Staff turns and Codex runs can incur model charges.")), /* @__PURE__ */ React5.createElement("li", null, /* @__PURE__ */ React5.createElement("b", null, "GitHub and local workspaces"), /* @__PURE__ */ React5.createElement("p", null, "Workers clone repositories, run tools with your Codex permissions, post comments and open PRs as the selected App. The Merger integrates work after operator approval."))),
     config && /* @__PURE__ */ React5.createElement("p", null, "Open issues with the ", /* @__PURE__ */ React5.createElement("b", null, config.label), " label are eligible. You can adjust schedules, prompts and pipelines before starting."),

@@ -13,6 +13,7 @@ import {
   Panel,
   Sheet,
   Tag,
+  VerifiedApps,
   copy,
   format,
   id,
@@ -518,7 +519,11 @@ export function Schedules() {
 
 function ProjectSettings() {
   const { project, act, perform, write, ask, select, announce, fail } = useApp()
-  const [cfg, patch] = useState(copy(project.config))
+  const [cfg, setConfig] = useState(copy(project.config))
+  const patch = (value) => {
+    check(null)
+    setConfig(value)
+  }
   const [raw, setRaw] = useState('')
   const [advanced, toggle] = useState(false)
   const bind = (key) => ({ value: cfg[key], onChange: (v) => patch({ ...cfg, [key]: v }) })
@@ -647,11 +652,7 @@ function ProjectSettings() {
               >
                 Verify access
               </Button>
-              {verified?.map((x) => (
-                <Tag key={x.identity + x.repository} tone="good">
-                  {x.identity} · {x.repository}
-                </Tag>
-              ))}
+              <VerifiedApps checks={verified} />
             </div>
             <h3>Configuration backup</h3>
             <Check

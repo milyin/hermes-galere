@@ -459,6 +459,8 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
                     )
                     assert state("SELECT hold FROM cards WHERE id=?", test_card)["hold"] == "controlled"
 
+                # The wizard connects a second, intentionally limited project.
+                api.permissions["contents"] = "read"
                 check(native, browser, check_answer)
                 resumed = state("SELECT phase,hold FROM cards WHERE id=?", test_card)
                 assert resumed == {"phase": "blocked", "hold": ""}
