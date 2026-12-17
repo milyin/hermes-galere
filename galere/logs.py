@@ -10,13 +10,18 @@ from pathlib import Path
 from .config import settings
 from .store import Error, encode
 
-# Match the format accepted by the Hermes secret editor as well as raw PEM.
-# Only use complete base64 triples from the header, so LF and CRLF both match.
+
+def _encoded_prefix(kind):
+    """Match PEM in the Hermes secret editor, including LF and CRLF variants."""
+    header = f"-----BEGIN {kind}-----".encode()
+    # Keep only complete base64 triples to avoid including any payload bytes.
+    return re.escape(base64.b64encode(header[: len(header) // 3 * 3]).decode())
+
+
 ENCODED_KEY = re.compile(
     "(?:"
     + "|".join(
-        re.escape(base64.b64encode(header[: len(header) // 3 * 3]).decode())
-        for header in (b"-----BEGIN RSA PRIVATE KEY-----", b"-----BEGIN PRIVATE KEY-----")
+        _encoded_prefix(kind + "PRIVATE KEY") for kind in ("", "RSA ", "EC ", "OPENSSH ", "ENCRYPTED ")
     )
     + ")[A-Za-z0-9+/=]*"
 )
