@@ -33,7 +33,7 @@ def until(probe, *, seconds=90):
     raise AssertionError("Native test timed out waiting for " + probe.__name__)
 
 
-def isolated(root, hermes):
+def isolated(root, hermes, systemd=False):
     """Only subprocesses in this disposable test use the external doubles."""
     folder = root / "bin"
     folder.mkdir()
@@ -55,6 +55,10 @@ def isolated(root, hermes):
         HERMES_DISABLE_LAZY_INSTALLS="1",
         LANG="C.UTF-8",
     )
+    if systemd:
+        env["XDG_RUNTIME_DIR"] = os.environ["XDG_RUNTIME_DIR"]
+        if os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
+            env["DBUS_SESSION_BUS_ADDRESS"] = os.environ["DBUS_SESSION_BUS_ADDRESS"]
     (folder / "hermes").symlink_to(hermes)
     os.environ.clear()
     os.environ.update(env)
@@ -63,10 +67,13 @@ def isolated(root, hermes):
 
 
 class Native:
-    def __init__(self, root, hermes):
+    def __init__(self, root, hermes, systemd=False):
         self.root = root
         self.hermes = hermes
         self.gateway = None
+        self.unit = root.name + ".service" if systemd else None
+        # Snapshot just the isolated environment, before fixture keys exist.
+        self.gateway_env = dict(os.environ)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1", 0))
             self.port = sock.getsockname()[1]
@@ -86,9 +93,30 @@ class Native:
         return result.stdout
 
     def start(self):
+        argv = [self.hermes, "gateway", "run", "--listen", f"127.0.0.1:{self.port}"]
+        if self.unit:
+            argv = [
+                "systemd-run",
+                "--user",
+                "--quiet",
+                "--collect",
+                "--pipe",
+                "--wait",
+                "--property=KillMode=mixed",
+                "--property=TimeoutStopSec=15s",
+                "--property=RuntimeMaxSec=900s",
+                "--unit=" + self.unit,
+                "--working-directory=" + str(self.root),
+                "--",
+                "/usr/bin/env",
+                "-i",
+                *(k + "=" + v for k, v in self.gateway_env.items()),
+                *argv,
+            ]
         with (self.root / "gateway.log").open("a") as log:
             self.gateway = subprocess.Popen(
-                [self.hermes, "gateway", "run", "--listen", f"127.0.0.1:{self.port}"],
+                argv,
+                env=self.gateway_env,
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=subprocess.STDOUT,
@@ -109,7 +137,10 @@ class Native:
 
     def stop(self):
         if self.gateway and self.gateway.poll() is None:
-            self.gateway.send_signal(signal.SIGTERM)
+            if self.unit:
+                subprocess.run(["systemctl", "--user", "stop", self.unit], check=True, timeout=40)
+            else:
+                self.gateway.send_signal(signal.SIGTERM)
             try:
                 self.gateway.wait(45)
             except subprocess.TimeoutExpired:
@@ -158,12 +189,12 @@ def fixture_clone(root, source):
     return local
 
 
-def run(root, source, hermes, browser=None, dist=None):
-    agent, home = isolated(root, hermes)
+def run(root, source, hermes, browser=None, dist=None, systemd=False):
+    agent, home = isolated(root, hermes, systemd)
     if dist:
         os.environ["HERMES_WEBAPP_DIST"] = str(dist)
     local = fixture_clone(root, source)
-    native = Native(root, hermes)
+    native = Native(root, hermes, systemd)
     native.command("plugins", "install", local.as_uri(), "--enable", "--yes-deps")
     if browser:
         native.command("config", "set", "webapp.enabled", "true")
@@ -308,6 +339,10 @@ def run(root, source, hermes, browser=None, dist=None):
             thread = state("SELECT thread FROM sessions WHERE id=?", dev["session"])["thread"]
             assert dev["owner"] and thread
             print("Gateway cron dispatched Developer", dev["id"])
+            if systemd:
+                cgroup = Path(f"/proc/{dev['owner']}/cgroup").read_text()
+                assert "galere-" + dev["id"] + ".scope" in cgroup, cgroup
+                print("Verified independent systemd user scope")
             native.stop()
             native.start()
             pulse()
@@ -407,6 +442,9 @@ def main():
     parser.add_argument("--hermes", type=Path, default=shutil.which("hermes"))
     parser.add_argument("--chrome", type=Path)
     parser.add_argument("--webapp-dist", type=Path)
+    parser.add_argument(
+        "--systemd", action="store_true", help="Use a disposable systemd user service with KillMode=mixed"
+    )
     parser.add_argument("--keep", action="store_true", help="Keep the private disposable home for diagnosis")
     args = parser.parse_args()
     if not args.hermes:
@@ -415,7 +453,7 @@ def main():
     root = Path(tempfile.mkdtemp(prefix="galere-native-")).resolve()
     print("Test root", root)
     try:
-        run(root, source, str(args.hermes.absolute()), args.chrome, args.webapp_dist)
+        run(root, source, str(args.hermes.absolute()), args.chrome, args.webapp_dist, args.systemd)
     finally:
         if not args.keep:
             shutil.rmtree(root)
