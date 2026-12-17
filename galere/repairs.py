@@ -19,6 +19,8 @@ INCLUDE = (
     "ui",
     "tests",
     "docs",
+    "scripts",
+    "ruff.toml",
     "README.md",
     "README.ru.md",
     "README.fr.md",
@@ -53,7 +55,8 @@ def _git(folder, *args):
     )
     if result.returncode:
         raise Error("Could not " + args[0] + " the repair candidate")
-    return result.stdout.strip()
+    # Keep trailing whitespace from the final context line in a patch.
+    return result.stdout.removesuffix("\n")
 
 
 def _field(data, key, limit=4000):

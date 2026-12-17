@@ -138,6 +138,7 @@ def test_repair_candidate_isolated_tested_and_retained(tmp_path):
 
     record = tool("prepare", project=lab.project, title="Synthetic prompt regression")
     path = Path(record["path"])
+    assert (path / "ruff.toml").is_file() and (path / "scripts/catalog_entry.py").is_file()
     original = host.PACKAGE / "galere/prompts/QA.md"
     content = original.read_text()
     qa = path / "galere/prompts/QA.md"
@@ -158,10 +159,12 @@ def test_repair_candidate_isolated_tested_and_retained(tmp_path):
     with pytest.raises(Error, match="patch"):
         tool("propose", **data)
     qa.write_text(content + "\nTest synthetic fixture 12345.\n")
+    (path / "zz-example.md").write_text("Explicit Markdown line break  \n")
     assert check() == "pass"
     proposal = tool("propose", **data)
     assert original.read_text() == content and Path(proposal["patch"]).is_file()
     assert "Test synthetic fixture 12345." in Path(proposal["patch"]).read_text()
+    assert Path(proposal["patch"]).read_text().endswith("Explicit Markdown line break  \n")
     subprocess.run(["git", "apply", "--check", "--reverse", proposal["patch"]], cwd=path, check=True)
     assert lab.service.read("overview", {})["notices"][0]["kind"] == "repair"
     tool("retain", id=record["id"], assessment="Recheck if the problem comes back")
