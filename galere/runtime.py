@@ -32,12 +32,28 @@ class Processes:
             # A user scope prevents systemd's mixed kill mode from taking an
             # active turn down with its gateway. Foreground and launchd use a
             # fresh session. Do not silently downgrade a systemd service.
-            if env.get("XDG_RUNTIME_DIR") and (os.path.exists(env["XDG_RUNTIME_DIR"] + "/bus")
-                                               or env.get("DBUS_SESSION_BUS_ADDRESS")):
-                argv = ["systemd-run", "--user", "--quiet", "--scope", "--collect",
-                        "--unit=galere-" + run["id"], "--", *argv]
-        subprocess.Popen(argv, cwd=self.store.root, env=env, start_new_session=True,
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if env.get("XDG_RUNTIME_DIR") and (
+                os.path.exists(env["XDG_RUNTIME_DIR"] + "/bus") or env.get("DBUS_SESSION_BUS_ADDRESS")
+            ):
+                argv = [
+                    "systemd-run",
+                    "--user",
+                    "--quiet",
+                    "--scope",
+                    "--collect",
+                    "--unit=galere-" + run["id"],
+                    "--",
+                    *argv,
+                ]
+        subprocess.Popen(
+            argv,
+            cwd=self.store.root,
+            env=env,
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
 
     def owner(self, run):
         if not run["owner"]:
@@ -93,24 +109,41 @@ def engine(store):
 def _staff(store, run, log, check):
     cfg = run["config"]
     with store.transaction(read=True) as tx:
-        profile = tx.one("SELECT name FROM profiles WHERE project=? AND role=? AND managed=1",
-                         run["project"], run["worker"])
+        profile = tx.one(
+            "SELECT name FROM profiles WHERE project=? AND role=? AND managed=1",
+            run["project"],
+            run["worker"],
+        )
     if not profile:
         raise Error("Provision the managed Staff profiles in Settings")
     env = host.environment(host.home(store))
     toolsets = "galere,memory"
     if run["worker"] == "RepairService":
         toolsets += ",file,terminal"
-    argv = ["hermes", "-p", profile["name"], "chat", "--query-file", "-", "--oneshot",
-            "--format", "stream-json", "--toolsets", toolsets, "--reasoning", cfg["effort"]]
+    argv = [
+        "hermes",
+        "-p",
+        profile["name"],
+        "chat",
+        "--query-file",
+        "-",
+        "--oneshot",
+        "--format",
+        "stream-json",
+        "--toolsets",
+        toolsets,
+        "--reasoning",
+        cfg["effort"],
+    ]
     if cfg["model"]:
         argv += ["--model", cfg["model"]]
     if cfg["provider"]:
         argv += ["--provider", cfg["provider"]]
     work = store.root / "staff" / profile["name"]
     work.mkdir(parents=True, mode=0o700, exist_ok=True)
-    child = subprocess.Popen(argv, env=env, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                             stderr=subprocess.PIPE)
+    child = subprocess.Popen(
+        argv, env=env, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
     payload = prompts.staff(run).encode()
     try:
         while True:
@@ -140,8 +173,11 @@ def _staff(store, run, log, check):
         raise Error("Hermes Staff turn failed. Check this profile's model and credentials.")
     log.write("assistant", final["text"])
     metrics = final.get("tokens", {})
-    return final["text"], {"tokens": metrics.get("total", 0), "input": metrics.get("input", 0),
-                           "output": metrics.get("output", 0)}
+    return final["text"], {
+        "tokens": metrics.get("total", 0),
+        "input": metrics.get("input", 0),
+        "output": metrics.get("output", 0),
+    }
 
 
 def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
@@ -183,8 +219,13 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
         if run["worker"] == "GitHubManager":
             gh = GitHub(run["context"]["project"], grants, apps.client)
             manager = Manager(store, run["project"], gh, run["context"]["project"])
-            with channel.serve(store, run, manager):
+            with channel.serve(store, run, manager) as calls:
                 raw, metrics = _staff(store, run, log, check)
+            if not calls["reads"]:
+                raise Error(
+                    "GitHub Manager did not read any sources. "
+                    + (calls["last_error"] or "Check the profile's model and tool support.")
+                )
         elif run["kind"] == "staff":
             raw, metrics = _staff(store, run, log, check)
         else:
@@ -214,6 +255,8 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
 
 
 def pulse(store):
+    if host.paused(store):
+        return
     try:
         with host.lock(store.root / "pulse.lock", wait=False):
             with store.transaction() as tx:
@@ -235,8 +278,11 @@ def pulse(store):
             scheduler.dispatch()
             logs.prune(store)
             with store.transaction(read=True) as tx:
-                candidates = tx.all("""SELECT id,config FROM projects WHERE removed IS NULL
-                    AND (last_sync IS NULL OR last_sync<?) ORDER BY last_sync""", tx.at - 600)
+                candidates = tx.all(
+                    """SELECT id,config FROM projects WHERE removed IS NULL
+                    AND (last_sync IS NULL OR last_sync<?) ORDER BY last_sync""",
+                    tx.at - 600,
+                )
             for project in candidates:
                 if project["config"].get("backup"):
                     Projects(store, Apps().backup).sync(project["id"])

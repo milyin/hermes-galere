@@ -6,7 +6,15 @@ import re
 from typing import Annotated, Literal
 
 from croniter import croniter
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from .store import Error
 
@@ -28,8 +36,7 @@ class Document(BaseModel):
         try:
             return cls.model_validate(raw).model_dump()
         except ValidationError as exc:
-            fields = [".".join(map(str, item["loc"])) + " " + item["msg"]
-                      for item in exc.errors()[:5]]
+            fields = [".".join(map(str, item["loc"])) + " " + item["msg"] for item in exc.errors()[:5]]
             raise Error(" · ".join(fields)) from None
 
 
@@ -48,10 +55,14 @@ class Repository(Document):
     @field_validator("branch")
     @classmethod
     def valid_branch(cls, value):
-        if (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._/-]{0,199}", value)
-                or ".." in value or "//" in value or value.endswith((".", "/"))
-                or any(p.startswith(".") or p.endswith(".lock") for p in value.split("/"))
-                or value == "HEAD"):
+        if (
+            not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._/-]{0,199}", value)
+            or ".." in value
+            or "//" in value
+            or value.endswith((".", "/"))
+            or any(p.startswith(".") or p.endswith(".lock") for p in value.split("/"))
+            or value == "HEAD"
+        ):
             raise ValueError("Choose a valid Git branch")
         return value
 
@@ -104,8 +115,12 @@ class Job(Document):
     @field_validator("cron")
     @classmethod
     def validate_cron(cls, value):
-        if (len(value) > 160 or len(value.split()) != 5
-                or not re.fullmatch("[0-9 ,*/?-]+", value) or not croniter.is_valid(value)):
+        if (
+            len(value) > 160
+            or len(value.split()) != 5
+            or not re.fullmatch("[0-9 ,*/?-]+", value)
+            or not croniter.is_valid(value)
+        ):
             raise ValueError("Use a five-field numeric UTC cron expression")
         return value
 
@@ -131,7 +146,9 @@ class Project(Document):
     repositories: list[Repository] = Field(min_length=1, max_length=50)
     apps: dict[Name, App] = Field(min_length=1, max_length=100)
     workers: dict[Name, Worker] = Field(default_factory=default_workers, min_length=1, max_length=100)
-    staff: dict[Name, Staff] = Field(default_factory=lambda: {"GitHubManager": Staff(), "ProjectManager": Staff()})
+    staff: dict[Name, Staff] = Field(
+        default_factory=lambda: {"GitHubManager": Staff(), "ProjectManager": Staff()}
+    )
     pipelines: dict[Name, Pipeline] = Field(default_factory=lambda: {"standard": Pipeline()}, min_length=1)
     default_pipeline: Name = "standard"
     routes: dict[Label, Name] = Field(default_factory=dict)
@@ -161,7 +178,8 @@ class Project(Document):
             if set(pipe.steps + [pipe.delivery]) - self.workers.keys():
                 raise ValueError(f"{name} references an unknown Worker")
             if self.workers[pipe.delivery].role != "Merger" or any(
-                    self.workers[w].role == "Merger" for w in pipe.steps):
+                self.workers[w].role == "Merger" for w in pipe.steps
+            ):
                 raise ValueError("Reserve the Merger for approved delivery")
         for job in self.schedules.values():
             if job.agent != "GitHubManager" and job.agent not in self.workers:
@@ -185,9 +203,12 @@ class Settings(Document):
     miss_limit: int = Field(default=6, ge=2)
     miss_minutes: int = Field(default=60, ge=1)
     run_minutes: int = Field(default=50, ge=1, le=1440)
-    staff: dict[Name, Staff] = Field(default_factory=lambda: {
-        "Technician": Staff(), "RepairService": Staff(effort="xhigh")})
-    technician: Job = Field(default_factory=lambda: Job(agent="Technician", cron="*/15 * * * *", enabled=False))
+    staff: dict[Name, Staff] = Field(
+        default_factory=lambda: {"Technician": Staff(), "RepairService": Staff(effort="xhigh")}
+    )
+    technician: Job = Field(
+        default_factory=lambda: Job(agent="Technician", cron="*/15 * * * *", enabled=False)
+    )
 
     @model_validator(mode="after")
     def valid_profiles(self):

@@ -17,8 +17,11 @@ from .config import selected_app
 from .store import Error, encode
 
 API = "https://api.github.com"
-HEADERS = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28",
-           "User-Agent": "hermes-galere"}
+HEADERS = {
+    "Accept": "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "hermes-galere",
+}
 LINK = re.compile(r"https://github\.com/([a-zA-Z0-9-]+/[\w.-]+)/(issues|pull)/([1-9]\d*)/?(?:#[\w-]+)?$")
 
 
@@ -54,22 +57,33 @@ def jwt(app_id, secret, now):
         sig = key.sign(body, padding.PKCS1v15(), hashes.SHA256())
         return (body + b"." + _b64(sig)).decode()
     except (ValueError, KeyError, TypeError, AttributeError):
-        raise Error(f"Set the base64 RSA private key for GitHub App {app_id} in Galère plugin settings") from None
+        raise Error(
+            f"Set the base64 RSA private key for GitHub App {app_id} in Galère plugin settings"
+        ) from None
 
 
 def request(client, method, path, token, body=None):
     if not path.startswith("/") or ".." in path.split("/"):
         raise Error("Invalid GitHub endpoint")
     try:
-        response = client.request(method, API + path, json=body,
-                                  headers={**HEADERS, "Authorization": "Bearer " + token},
-                                  timeout=15, follow_redirects=False)
+        response = client.request(
+            method,
+            API + path,
+            json=body,
+            headers={**HEADERS, "Authorization": "Bearer " + token},
+            timeout=15,
+            follow_redirects=False,
+        )
         if response.status_code not in (200, 201, 202, 204):
-            raise Error(f"GitHub returned {response.status_code} for {method} {path.split('?')[0]}. "
-                        "Check installation access, permissions and rate limits.")
+            raise Error(
+                f"GitHub returned {response.status_code} for {method} {path.split('?')[0]}. "
+                "Check installation access, permissions and rate limits."
+            )
         return response.json() if response.content else {}
     except (httpx.HTTPError, json.JSONDecodeError):
-        raise Error("GitHub request failed. Check connectivity and reconcile before retrying a write.") from None
+        raise Error(
+            "GitHub request failed. Check connectivity and reconcile before retrying a write."
+        ) from None
 
 
 class Apps:
@@ -85,12 +99,23 @@ class Apps:
         expires, token = self.cache.get(key, (0, ""))
         now = self.clock()
         if now >= expires:
-            assertion = jwt(app["id"], self.secret(), now)
+            secret = self.secret()
+            if not secret:
+                raise Error(
+                    "No GitHub App key in this profile. Set it in the default Hermes "
+                    "profile under Plugins → Galère → Settings."
+                )
+            assertion = jwt(app["id"], secret, now)
             info = request(self.client, "GET", "/app", assertion)
             if info.get("id") != app["id"] or info.get("slug") != app["slug"]:
                 raise Error("GitHub App ID and slug do not match")
-            result = request(self.client, "POST", f"/app/installations/{app['installation']}/access_tokens",
-                             assertion, {"repositories": [r.split("/")[1] for r in repos]})
+            result = request(
+                self.client,
+                "POST",
+                f"/app/installations/{app['installation']}/access_tokens",
+                assertion,
+                {"repositories": [r.split("/")[1] for r in repos]},
+            )
             names = {r["full_name"].lower() for r in result.get("repositories", [])}
             if names != {r.lower() for r in repos} or not result.get("token"):
                 raise Error("GitHub did not grant the requested repository scope")
@@ -118,7 +143,7 @@ class Apps:
     def verify(self, cfg):
         checked = []
         for repo in cfg["repositories"]:
-            for name in ("GitHubManager", *cfg["workers"]):
+            for name in ("GitHubManager", "ProjectManager", *cfg["workers"]):
                 app = selected_app(cfg, repo, name)
                 item = {"repository": repo["name"], "identity": app["slug"] + "[bot]"}
                 if item in checked:
@@ -134,11 +159,17 @@ class Apps:
 
 
 def git_auth(token):
-    return {"GH_TOKEN": token, "GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1",
-            "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "2",
-            "GIT_CONFIG_KEY_0": "credential.helper", "GIT_CONFIG_VALUE_0": "",
-            "GIT_CONFIG_KEY_1": "credential.https://github.com.helper",
-            "GIT_CONFIG_VALUE_1": "!gh auth git-credential"}
+    return {
+        "GH_TOKEN": token,
+        "GH_PROMPT_DISABLED": "1",
+        "GH_NO_UPDATE_NOTIFIER": "1",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_KEY_0": "credential.helper",
+        "GIT_CONFIG_VALUE_0": "",
+        "GIT_CONFIG_KEY_1": "credential.https://github.com.helper",
+        "GIT_CONFIG_VALUE_1": "!gh auth git-credential",
+    }
 
 
 def worker_environment(grants):
@@ -229,3 +260,20 @@ class GitHub:
             return
         if self.issue(url)["state"] != "closed":
             raise Error("GitHub did not confirm closure")
+
+    def label(self, url, label):
+        repo, _, number = reference(self.cfg, url, "issues")
+
+        def present():
+            return any(i["name"].casefold() == label.casefold() for i in self.issue(url)["labels"])
+
+        if present():
+            return
+        try:
+            self.api(repo["name"], f"issues/{number}/labels", "POST", {"labels": [label]})
+        except Error:
+            if not present():
+                raise
+            return
+        if not present():
+            raise Error("GitHub did not confirm the requested label")

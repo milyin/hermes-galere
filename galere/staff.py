@@ -36,8 +36,11 @@ def context(**kwargs):
         role_text = base(role)
         if role_text in str(kwargs.get("user_message", "")):
             return None
-        parts = [role_text, config["staff"][role]["prompt"],
-                 "Use galere_staff with action help. If deferred, use tool_search to discover galere_staff."]
+        parts = [
+            role_text,
+            config["staff"][role]["prompt"],
+            "Use galere_staff with action help. If deferred, use tool_search to discover galere_staff.",
+        ]
         if project:
             parts.append("Assigned project " + config["name"] + ". Operator @" + config["operator"])
         return {"context": "\n\n".join(filter(None, parts))}
@@ -47,6 +50,7 @@ def context(**kwargs):
 
 def resolve():
     from .service import Service
+
     store, staff = host.installation()
     return Service(store), staff
 
@@ -55,8 +59,9 @@ def register_tool(ctx, resolver=resolve):
     def handler(args, **kwargs):
         return handle(args, resolver)
 
-    ctx.register_tool(name="galere_staff", toolset="galere", schema=SCHEMA,
-                      handler=handler, check_fn=available)
+    ctx.register_tool(
+        name="galere_staff", toolset="galere", schema=SCHEMA, handler=handler, check_fn=available
+    )
 
 
 def handle(args, resolver):
@@ -91,6 +96,7 @@ COMMANDS = {
     },
     "ProjectManager": {
         "configure": "Complete config object and revision from configuration. Confirm scope with the operator.",
+        "label": "issue URL and label. Add a configured route or intake label at the operator's request.",
     },
     "Technician": {
         "health": "Inspect incidents, failed cards, current runs and samples.",
@@ -142,8 +148,13 @@ def execute(service, staff, action, data):
         return service.manager(project, action, data)
     if action == "configure":
         return service.configure(project, data, role)
+    if action == "label":
+        from .labels import request
+
+        return request(service, project, data)
     if action in ("prepare", "propose", "retain"):
         from .repairs import repair
+
         return repair(service.store, action, data)
     with service.store.transaction(role) as tx:
         if action == "terminate":
@@ -153,7 +164,9 @@ def execute(service, staff, action, data):
             tx.execute("UPDATE runs SET cancel='terminate' WHERE id=?", run["id"])
             tx.event("run.terminate", run["project"], card=run["card"], run=run["id"])
         elif action == "escalate":
-            incident(tx, tx.run(data["run"]) if data.get("run") else None, str(data["reason"])[:500], repair=True)
+            incident(
+                tx, tx.run(data["run"]) if data.get("run") else None, str(data["reason"])[:500], repair=True
+            )
         elif action == "intervention":
             tx.notice("repair-service", "repair", data["title"][:500], project=project)
         elif action == "resolve":
@@ -162,7 +175,11 @@ def execute(service, staff, action, data):
         else:
             if action == "priority":
                 action, data = "edit", {"card": data["card"], "priority": data["priority"]}
-            if role == "GitHubManager" and action == "retry" and tx.card(data["card"], project)["phase"] != "blocked":
+            if (
+                role == "GitHubManager"
+                and action == "retry"
+                and tx.card(data["card"], project)["phase"] != "blocked"
+            ):
                 raise Error("Operational recovery belongs to the Technician")
             return cards.command(tx, project, data["card"], action, data)
     return True

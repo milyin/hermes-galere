@@ -16,19 +16,34 @@ from .fake import HEAD, ISSUE, PR, Lab
 DIRECTORY = Path(__file__).resolve().parents[1] / "docs" / "scenarios"
 SCHEMA = json.loads((DIRECTORY / "scenario.schema.json").read_text())
 INPUTS = {
-    "operator.create": "", "host.memory": "available_mib", "health.sample": "", "scheduler.wake": "",
-    "gateway.crash": "", "gateway.start": "", "worker.reply": "request result? raw? links?",
-    "worker.redeliver": "request", "github.open": "issue author label", "github.approve": "actor pr head",
-    "github.publish": "request pr issue head", "github.report": "request pr head",
-    "github.merge": "request pr head", "staff.reply": "request script",
+    "operator.create": "",
+    "host.memory": "available_mib",
+    "health.sample": "",
+    "scheduler.wake": "",
+    "gateway.crash": "",
+    "gateway.start": "",
+    "worker.reply": "request result? raw? links?",
+    "worker.redeliver": "request",
+    "github.open": "issue author label",
+    "github.approve": "actor pr head",
+    "github.publish": "request pr issue head",
+    "github.report": "request pr head",
+    "github.merge": "request pr head",
+    "staff.reply": "request script",
 }
 FIELDS = {
-    "worker.request": "at request worker run session purpose links", "staff.request": "at request worker run",
-    "worker.attach": "at run session", "github.writes": "at actor action url head",
+    "worker.request": "at request worker run session purpose links",
+    "staff.request": "at request worker run",
+    "worker.attach": "at run session",
+    "github.writes": "at actor action url head",
     "admission.refused": "at reason available_mib floor_mib disk_mib cpu_percent",
-    "result.applied": "at worker run result request", "cards": "id closed blocked eligible state phase priority",
-    "active": "worker run session request", "slots": "used", "timeline": "kind run at start finish available_mib",
-    "samples": "at available_mib cpu_percent disk_mib", "occurrences": "job at outcome reason",
+    "result.applied": "at worker run result request",
+    "cards": "id closed blocked eligible state phase priority",
+    "active": "worker run session request",
+    "slots": "used",
+    "timeline": "kind run at start finish available_mib",
+    "samples": "at available_mib cpu_percent disk_mib",
+    "occurrences": "job at outcome reason",
     "github.issues": "issue closed",
 }
 SYMBOLS = {"I": ISSUE, "P": PR, "h1": HEAD}
@@ -47,15 +62,22 @@ def require(condition, reason):
 class Loader(yaml.SafeLoader):
     def construct_mapping(self, node, deep=False):
         keys = [self.construct_object(n, deep=True) for n, _ in node.value]
-        require(all(isinstance(k, str) for k in keys) and len(set(keys)) == len(keys),
-                "Duplicate or non-string key")
+        require(
+            all(isinstance(k, str) for k in keys) and len(set(keys)) == len(keys),
+            "Duplicate or non-string key",
+        )
         return super().construct_mapping(node, deep)
 
 
 def document(path):
     raw = path.read_text()
-    require(len(raw) < 200000 and not any(isinstance(t, (yaml.AliasToken, yaml.AnchorToken, yaml.TagToken))
-                                        for t in yaml.scan(raw)), "Unsupported YAML feature")
+    require(
+        len(raw) < 200000
+        and not any(
+            isinstance(t, (yaml.AliasToken, yaml.AnchorToken, yaml.TagToken)) for t in yaml.scan(raw)
+        ),
+        "Unsupported YAML feature",
+    )
     data = yaml.load(raw, Loader=Loader)
     json.dumps(data, allow_nan=False)
     jsonschema.Draft7Validator(SCHEMA).validate(data)
@@ -96,12 +118,16 @@ def validate(data, params):
                 require(data["fixture"] == "github", "Wrong fixture")
             payload = step.get("with", {})
             fields = INPUTS[op].split()
-            require({f for f in fields if not f.endswith("?")} <= set(payload)
-                    <= {f.rstrip("?") for f in fields}, "Wrong fields for " + op)
+            require(
+                {f for f in fields if not f.endswith("?")} <= set(payload) <= {f.rstrip("?") for f in fields},
+                "Wrong fields for " + op,
+            )
             if op == "worker.reply":
                 require(("raw" in payload) != ("result" in payload), "Supply raw or result")
                 require("raw" not in payload or isinstance(payload["raw"], str), "raw must be text")
-                require("links" not in payload or isinstance(payload["links"], list), "links must be an array")
+                require(
+                    "links" not in payload or isinstance(payload["links"], list), "links must be an array"
+                )
             if op == "staff.reply":
                 require(payload["script"] in ("intake", "inspect", "confirm", "close"), "Unknown script")
             for key in ("actor", "author"):
@@ -161,9 +187,9 @@ class Scenario:
             assert self.call("inspect", issue=ISSUE)["issue"]["author"] == "operator"
             self.call("intake", issue=ISSUE)
             return
-        card, = scan["cards"]
+        (card,) = scan["cards"]
         state = self.call("inspect", card=card["id"])
-        pr, = state["pulls"]
+        (pr,) = state["pulls"]
         assert pr["url"] == PR and pr["head"] == HEAD
         if script == "inspect":
             assert pr["reviews"][-1]["author"] == "collaborator"
@@ -187,83 +213,96 @@ class Scenario:
         lab.t = target
 
     def send(self, op, args):
-        l = self.lab
+        lab = self.lab
         req = args.get("request")
         if req and op != "worker.redeliver":
-            require(req in l.pending, "No pending request " + str(req))
-            run = l.pending[req]
+            require(req in lab.pending, "No pending request " + str(req))
+            run = lab.pending[req]
             require(run["kind"] == ("staff" if op == "staff.reply" else "worker"), "Wrong actor")
         if op == "gateway.crash":
             require(self.online, "Gateway already offline")
-            l.engine = l.service = None
+            lab.engine = lab.service = None
             self.online = False
         elif op == "gateway.start":
             require(not self.online, "Gateway already running")
             self.online = True
-            l.boot()
-            l.engine.tick()
+            lab.boot()
+            lab.engine.tick()
         elif op == "operator.create":
             require(self.online, "Cannot reach operator API")
-            l.create()
+            lab.create()
         elif op == "worker.reply":
             result = args.get("result", "ready")
             require(result in ("ready", "approved", "blocked", "changes_requested"), "Unknown result")
             fields = {}
             if "links" in args:
-                fields["links"] = {k: SYMBOLS[v] for k, v in zip(("task", "delivery"), args["links"], strict=True)}
-            l.reply(req, result, raw=args.get("raw"), **fields)
+                fields["links"] = {
+                    k: SYMBOLS[v] for k, v in zip(("task", "delivery"), args["links"], strict=True)
+                }
+            lab.reply(req, result, raw=args.get("raw"), **fields)
         elif op == "worker.redeliver":
-            require(req in l.completed, "Unobserved completion")
-            complete(l.store, req, l.completed[req])
+            require(req in lab.completed, "Unobserved completion")
+            complete(lab.store, req, lab.completed[req])
         elif op == "host.memory":
-            l.metrics["available_mib"] = args["available_mib"]
+            lab.metrics["available_mib"] = args["available_mib"]
         elif op == "health.sample":
-            l.engine.sample()
+            lab.engine.sample()
         elif op == "staff.reply":
             self.staff_script(args["script"])
-            l.reply(req)
+            lab.reply(req)
         elif op == "github.open":
-            l.forge.open(SYMBOLS[args["issue"]], args["author"], args["label"])
+            lab.forge.open(SYMBOLS[args["issue"]], args["author"], args["label"])
         elif op.startswith("github."):
             url, head = SYMBOLS[args["pr"]], SYMBOLS[args["head"]]
             if op == "github.approve":
-                l.forge.approve(args["actor"], url, head)
+                lab.forge.approve(args["actor"], url, head)
             elif op == "github.publish":
-                l.forge.publish(run, url, SYMBOLS[args["issue"]], head)
+                lab.forge.publish(run, url, SYMBOLS[args["issue"]], head)
             elif op == "github.report":
-                l.forge.report(run, url, head)
+                lab.forge.report(run, url, head)
             elif op == "github.merge":
-                l.forge.merge(run, url, head)
-        if self.online and op in {"scheduler.wake", "operator.create", "worker.reply", "worker.redeliver", "staff.reply"}:
-            l.engine.tick(timers=False)
+                lab.forge.merge(run, url, head)
+        if self.online and op in {
+            "scheduler.wake",
+            "operator.create",
+            "worker.reply",
+            "worker.redeliver",
+            "staff.reply",
+        }:
+            lab.engine.tick(timers=False)
 
     def observations(self, op):
-        l = self.lab
+        lab = self.lab
         if op == "github.issues":
-            return [{"issue": "I", "closed": i["state"] == "closed"} for i in l.forge.issues.values()]
+            return [{"issue": "I", "closed": i["state"] == "closed"} for i in lab.forge.issues.values()]
 
         def normalize(r):
             r = dict(r)
             for key in ("start", "finish", "at"):
                 if key in r and r[key] is not None:
-                    r[key] -= l.epoch
+                    r[key] -= lab.epoch
                     if int(r[key]) == r[key]:
                         r[key] = int(r[key])
             return r
 
         if op in ("worker.request", "worker.attach", "staff.request", "github.writes"):
             aliases = {v: k for k, v in SYMBOLS.items()}
-            return [{**i, "links": [aliases.get(k, k) for k in i.get("links", [])]}
-                    for i in l.trace if i["operation"] == op]
+            return [
+                {**i, "links": [aliases.get(k, k) for k in i.get("links", [])]}
+                for i in lab.trace
+                if i["operation"] == op
+            ]
         if op == "cards":
-            return list(l.board().values())
-        with l.store.transaction(read=True) as tx:
+            return list(lab.board().values())
+        with lab.store.transaction(read=True) as tx:
             if op == "active":
-                return tx.all("SELECT id AS run,worker,request,session FROM runs WHERE kind='worker' AND handled=0")
+                return tx.all(
+                    "SELECT id AS run,worker,request,session FROM runs WHERE kind='worker' AND handled=0"
+                )
             if op == "slots":
-                return [dict(used=slots(tx, l.project))]
+                return [dict(used=slots(tx, lab.project))]
             if op in ("timeline", "samples", "occurrences"):
-                return [normalize(r) for r in views.stats(tx, l.project, l.epoch - 1, l.now())[op]]
+                return [normalize(r) for r in views.stats(tx, lab.project, lab.epoch - 1, lab.now())[op]]
             return [normalize({**r, **r["details"]}) for r in tx.all("SELECT * FROM events WHERE kind=?", op)]
 
     def invariants(self):
@@ -285,9 +324,14 @@ class Scenario:
                     self.send(step["send"], step.get("with", {}))
                 else:
                     rows = self.observations(step["expect"])
-                    matches = [r for r in rows if all(k in r and equal(r[k], v)
-                                                       for k, v in step.get("match", {}).items())]
-                    assert len(matches) == step["count"], f"expected {step['count']} matches, got {len(matches)}"
+                    matches = [
+                        r
+                        for r in rows
+                        if all(k in r and equal(r[k], v) for k, v in step.get("match", {}).items())
+                    ]
+                    assert len(matches) == step["count"], (
+                        f"expected {step['count']} matches, got {len(matches)}"
+                    )
                     self.checked.update(i["request"] for i in matches if i.get("request"))
                     if "as" in step:
                         self.bindings[step["as"]] = matches[0]
@@ -299,7 +343,9 @@ class Scenario:
                 around = [{k: v for k, v in i.items() if k != "prompt"} for i in self.lab.trace[-5:]]
                 with self.lab.store.transaction(read=True) as tx:
                     due = tx.all("SELECT * FROM schedules")
-                raise AssertionError(f"{self.data['id']}@{digest} {self.params} step {number} t={self.lab.t} "
-                                     f"{instruction}: {exc}\n{self.invariants()}, timers={due}, trace={around}") from exc
+                raise AssertionError(
+                    f"{self.data['id']}@{digest} {self.params} step {number} t={self.lab.t} "
+                    f"{instruction}: {exc}\n{self.invariants()}, timers={due}, trace={around}"
+                ) from exc
         require(not self.lab.pending.keys() - self.checked, "Unchecked pending request")
         return self.tape, self.lab.trace, [self.observations(k) for k in FIELDS]

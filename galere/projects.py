@@ -6,7 +6,6 @@ import json
 import re
 import shutil
 import subprocess
-from pathlib import Path
 
 from . import host
 from .config import App, Backup, Project
@@ -15,7 +14,9 @@ from .store import Error, encode
 
 _SECRET = re.compile(
     r"-----BEGIN [\w ]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_-]{18,}"
-    r"|https?://[^/\s]+:[^/\s]+@", re.I)
+    r"|https?://[^/\s]+:[^/\s]+@",
+    re.I,
+)
 
 
 def public(text):
@@ -48,19 +49,41 @@ class History:
     def git(self, *args, env=None, check=True):
         base = host.environment(host.home(self.store), worker=True)
         stamp = f"@{int(self.store.now())} +0000"
-        base.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_GLOBAL="/dev/null",
-                    GIT_CONFIG_NOSYSTEM="1", GIT_AUTHOR_DATE=stamp, GIT_COMMITTER_DATE=stamp)
+        base.update(
+            GIT_TERMINAL_PROMPT="0",
+            GIT_CONFIG_GLOBAL="/dev/null",
+            GIT_CONFIG_NOSYSTEM="1",
+            GIT_AUTHOR_DATE=stamp,
+            GIT_COMMITTER_DATE=stamp,
+        )
         base.update(env or {})
         try:
-            proc = subprocess.run(["git", "-c", "user.name=Galère", "-c", "user.email=galere@localhost",
-                                   "-c", "core.hooksPath=/dev/null", *args], env=base, cwd=self.path,
-                                  capture_output=True, stdin=subprocess.DEVNULL, text=True,
-                                  errors="replace", timeout=45)
+            proc = subprocess.run(
+                [
+                    "git",
+                    "-c",
+                    "user.name=Galère",
+                    "-c",
+                    "user.email=galere@localhost",
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                    *args,
+                ],
+                env=base,
+                cwd=self.path,
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                text=True,
+                errors="replace",
+                timeout=45,
+            )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise Error("Check Git and access to the configuration repository") from exc
         if proc.returncode:
             if check:
-                raise Error("Configuration Git " + args[0] + " failed. Check access, branch and working tree.")
+                raise Error(
+                    "Configuration Git " + args[0] + " failed. Check access, branch and working tree."
+                )
             return None
         return proc.stdout.strip()
 
@@ -76,8 +99,9 @@ class History:
         return self.git("rev-parse", "HEAD")
 
     def config(self, cfg):
-        return self.commit("project.json", json.dumps(cfg, indent=2, ensure_ascii=False) + "\n",
-                           "Update project settings")
+        return self.commit(
+            "project.json", json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", "Update project settings"
+        )
 
     def document(self):
         path = self.path / "project.json"
@@ -103,10 +127,17 @@ class History:
         for line in files:
             fields, _, filename = line.partition("\t")
             mode, _, _, size = fields.split()
-            if mode != "100644" or int(size) > 2000000 or not re.fullmatch(
+            if (
+                mode != "100644"
+                or int(size) > 2000000
+                or not re.fullmatch(
                     r"project.json|memory/[a-zA-Z][a-zA-Z0-9_-]{0,47}\.md|README(?:\.md)?|LICENSE(?:\.md)?",
-                    filename):
-                raise Error("Use a dedicated configuration repository with only project.json, memory, README and LICENSE")
+                    filename,
+                )
+            ):
+                raise Error(
+                    "Use a dedicated configuration repository with only project.json, memory, README and LICENSE"
+                )
             if filename.startswith("memory/"):
                 if int(size) > 256000:
                     raise Error("Reduce this Worker's memory below 256 KB")
@@ -130,8 +161,14 @@ class Projects:
 
     def _insert(self, project, cfg, rev, paused):
         with self.store.transaction("operator") as tx:
-            tx.execute("INSERT INTO projects(id,config,revision,paused,created) VALUES(?,?,?,?,?)",
-                       project, encode(cfg), rev, int(paused), tx.at)
+            tx.execute(
+                "INSERT INTO projects(id,config,revision,paused,created) VALUES(?,?,?,?,?)",
+                project,
+                encode(cfg),
+                rev,
+                int(paused),
+                tx.at,
+            )
             set_jobs(tx, project, cfg["schedules"])
             tx.event("project.created", project, revision=rev)
 
@@ -164,8 +201,9 @@ class Projects:
             value = note if replace else existing.rstrip() + "\n\n" + note.strip() + "\n"
             if len(value.encode()) > 256000:
                 raise Error("Reduce this Worker's memory below 256 KB")
-            rev = history.commit("memory/" + worker + ".md", value.lstrip(),
-                                 f"Record {worker} project memory")
+            rev = history.commit(
+                "memory/" + worker + ".md", value.lstrip(), f"Record {worker} project memory"
+            )
             with self.store.transaction("operator" if replace else worker) as tx:
                 tx.event("memory.updated", project, worker=worker, revision=rev, length=len(value))
 
@@ -196,8 +234,11 @@ class Projects:
                 history.git("reset", "--hard", "FETCH_HEAD")
                 saved = history.document()
                 expected = saved["backup"]
-                if (not expected or expected["name"].casefold() != backup["name"].casefold()
-                        or expected["backup"] != backup["backup"]):
+                if (
+                    not expected
+                    or expected["name"].casefold() != backup["name"].casefold()
+                    or expected["backup"] != backup["backup"]
+                ):
                     raise Error("The backup belongs to a different configuration source")
                 self._insert(history.id, saved, history.git("rev-parse", "HEAD"), True)
         except Exception:
@@ -224,9 +265,15 @@ class Projects:
                 history.validate_tree("FETCH_HEAD")
                 before = history.git("rev-parse", "HEAD")
                 try:
-                    if history.git("merge", "--allow-unrelated-histories", "--no-edit", "FETCH_HEAD",
-                                   check=False) is None:
-                        raise Error("Merge conflict on " + backup["branch"] + ". Local settings remain active.")
+                    if (
+                        history.git(
+                            "merge", "--allow-unrelated-histories", "--no-edit", "FETCH_HEAD", check=False
+                        )
+                        is None
+                    ):
+                        raise Error(
+                            "Merge conflict on " + backup["branch"] + ". Local settings remain active."
+                        )
                     merged = history.document()
                     if merged["backup"] != backup or merged["apps"] != cfg["apps"]:
                         raise Error("Change App or backup settings locally before merging")
@@ -241,11 +288,18 @@ class Projects:
             except (OSError, Error) as exc:
                 message = str(exc)[:500]
             with self.store.transaction("Git") as tx:
-                tx.execute("UPDATE projects SET last_sync=?,sync_message=? WHERE id=?", tx.at, message, project)
+                tx.execute(
+                    "UPDATE projects SET last_sync=?,sync_message=? WHERE id=?", tx.at, message, project
+                )
                 key = "sync-" + project
                 if message:
-                    tx.notice(key, "configuration", message, project=project,
-                              url="https://github.com/" + backup["name"])
+                    tx.notice(
+                        key,
+                        "configuration",
+                        message,
+                        project=project,
+                        url="https://github.com/" + backup["name"],
+                    )
                 else:
                     tx.clear(key)
                 if message != current["sync_message"] or not message:

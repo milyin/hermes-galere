@@ -12,7 +12,8 @@ from .store import Error, encode
 CREDENTIAL = re.compile(
     r"(?i)(?:gh[pousr]_|github_pat_|sk-)[A-Za-z0-9._-]{8,}|"
     r"(?:(?:bearer|basic)\s+|(?:token|secret|password|api_key)\s*[=:]\s*)[^\s,;]+|"
-    r"-----BEGIN [\w ]*PRIVATE KEY-----[\s\S]*?(?:-----END [\w ]*PRIVATE KEY-----|$)")
+    r"-----BEGIN [\w ]*PRIVATE KEY-----[\s\S]*?(?:-----END [\w ]*PRIVATE KEY-----|$)"
+)
 
 
 def redact(text, secrets=()):
@@ -58,8 +59,14 @@ def transcript(store, run, offset=0):
                     break
     except FileNotFoundError:
         pass
-    return dict(items=items, offset=end, done=bool(run["handled"]), state=run["state"],
-                result=run["result"], message=run["message"])
+    return dict(
+        items=items,
+        offset=end,
+        done=bool(run["handled"]),
+        state=run["state"],
+        result=run["result"],
+        message=run["message"],
+    )
 
 
 def prune(store):

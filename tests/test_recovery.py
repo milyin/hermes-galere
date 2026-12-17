@@ -15,6 +15,7 @@ from galere.runtime import engine
 from galere.scheduler import slots
 from galere.service import Service
 from galere.store import Store
+
 from .fake import project
 from .local_model import codex_home, endpoint
 from .test_codex import repo
@@ -42,10 +43,17 @@ def test_independent_invocation(tmp_path, monkeypatch):
     # Use the invoking interpreter's import roots, without inheriting account variables.
     root = script.parents[1]
     modules = os.pathsep.join([str(root)] + [x for x in sys.path if x and Path(x).is_absolute()])
-    launcher.write_text("#!/bin/sh\nexport PYTHONPATH=" + shlex.quote(modules) + "\nexec " +
-                        shlex.join([sys.executable, "-B", str(script), str(s.root)]) + ' "$@"\n')
+    launcher.write_text(
+        "#!/bin/sh\nexport PYTHONPATH="
+        + shlex.quote(modules)
+        + "\nexec "
+        + shlex.join([sys.executable, "-B", str(script), str(s.root)])
+        + ' "$@"\n'
+    )
     launcher.chmod(0o700)
-    env = dict(PATH=str(folder) + ":" + os.environ["PATH"], HOME=str(tmp_path), CODEX_HOME=str(tmp_path / "codex"))
+    env = dict(
+        PATH=str(folder) + ":" + os.environ["PATH"], HOME=str(tmp_path), CODEX_HOME=str(tmp_path / "codex")
+    )
     if os.environ.get("GALERE_TEST_SYSTEMD") == "1":
         env.update({k: os.environ[k] for k in ("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS")})
     first = threading.Event()

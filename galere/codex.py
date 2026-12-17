@@ -97,14 +97,17 @@ class Client:
                 message = str(msg["error"].get("message", "unknown error"))
                 if self.log:
                     self.log.write("error", message[:1000])
-                if method == "thread/resume" and any(s in message.lower() for s in (
-                        "no rollout found", "thread not found", "no saved rollout")):
+                if method == "thread/resume" and any(
+                    s in message.lower() for s in ("no rollout found", "thread not found", "no saved rollout")
+                ):
                     return None
                 raise Error("Codex refused " + method + ". See the session log.")
             return msg["result"]
 
     def thread(self, cwd, model, prior, *, ephemeral=False):
-        self.rpc("initialize", {"clientInfo": {"name": "galere", "title": "Galère", "version": prompts.VERSION}})
+        self.rpc(
+            "initialize", {"clientInfo": {"name": "galere", "title": "Galère", "version": prompts.VERSION}}
+        )
         self.send({"method": "initialized"})
         args = {"cwd": str(cwd)}
         if ephemeral:
@@ -141,8 +144,12 @@ class Client:
                     self.log.write("files", ", ".join(c["path"] for c in item.get("changes", [])))
             elif event == "thread/tokenUsage/updated":
                 usage = params["tokenUsage"]["last"]
-                metrics = {"tokens": usage["totalTokens"], "input": usage["inputTokens"],
-                           "output": usage["outputTokens"], "cached": usage["cachedInputTokens"]}
+                metrics = {
+                    "tokens": usage["totalTokens"],
+                    "input": usage["inputTokens"],
+                    "output": usage["outputTokens"],
+                    "cached": usage["cachedInputTokens"],
+                }
             elif event == "error":
                 self.log.write("error", params.get("error", {}).get("message", "Codex error"))
             elif event == "turn/completed" and params["turn"]["id"] == turn:
@@ -158,9 +165,14 @@ def check_access(store):
     env = host.environment(host.home(store), worker=True)
     with tempfile.TemporaryDirectory(dir=store.root) as folder:
         try:
-            proc = subprocess.Popen(["codex", "app-server", "--listen", "stdio://"],
-                                    cwd=folder, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                    stderr=subprocess.DEVNULL)
+            proc = subprocess.Popen(
+                ["codex", "app-server", "--listen", "stdio://"],
+                cwd=folder,
+                env=env,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
         except OSError as exc:
             raise Error("The Hermes gateway cannot launch codex. Check its PATH.") from exc
         client = Client(proc, lambda: None, None)
@@ -171,10 +183,15 @@ def check_access(store):
                 raise Error("Sign in to Codex as the gateway user with codex login.")
             mode = bound.get("sandbox") or {}
             if mode.get("type") == "readOnly" or mode.get("networkAccess") is False:
-                raise Error("Codex needs working directory writes and network access to run gh. "
-                            "Check the Codex settings for the gateway user. See the setup guide.")
-            return {"model": bound.get("model"), "access": mode.get("type"),
-                    "approval": bound.get("approvalPolicy")}
+                raise Error(
+                    "Codex needs working directory writes and network access to run gh. "
+                    "Check the Codex settings for the gateway user. See the setup guide."
+                )
+            return {
+                "model": bound.get("model"),
+                "access": mode.get("type"),
+                "approval": bound.get("approvalPolicy"),
+            }
         finally:
             client.selector.close()
             shutdown(proc)
@@ -186,9 +203,14 @@ def execute(store, run, workspace, log, check, timeout):
         record = tx.one("SELECT thread FROM sessions WHERE id=?", run["session"])
     if not record:
         raise Interrupted("This session is no longer active")
-    process = subprocess.Popen(["codex", "app-server", "--listen", "stdio://"],
-                               cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=subprocess.DEVNULL)
+    process = subprocess.Popen(
+        ["codex", "app-server", "--listen", "stdio://"],
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
     client = Client(process, check, log)
     try:
         bound = client.thread(cwd, run["config"]["model"], record["thread"])
@@ -201,15 +223,24 @@ def execute(store, run, workspace, log, check, timeout):
         else:
             log.write("system", f"{run['purpose']} · {prompts.signature(run)}")
         check()
-        result = client.rpc("turn/start", {"threadId": thread, "model": bound["model"],
-                            "effort": run["config"]["effort"], "cwd": str(cwd),
-                            "input": [{"type": "text", "text": prompt}]})
+        result = client.rpc(
+            "turn/start",
+            {
+                "threadId": thread,
+                "model": bound["model"],
+                "effort": run["config"]["effort"],
+                "cwd": str(cwd),
+                "input": [{"type": "text", "text": prompt}],
+            },
+        )
         turn = result["turn"]["id"]
         runs.identify(store, run, bound["model"], turn=turn)
         try:
             return client.answer(thread, turn, time.monotonic() + timeout)
         except (Error, KeyboardInterrupt):
-            client.send({"id": 9999, "method": "turn/interrupt", "params": {"threadId": thread, "turnId": turn}})
+            client.send(
+                {"id": 9999, "method": "turn/interrupt", "params": {"threadId": thread, "turnId": turn}}
+            )
             raise
     finally:
         client.selector.close()

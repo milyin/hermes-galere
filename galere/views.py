@@ -19,9 +19,17 @@ def run_view(row):
 
 
 def activity(tx, project="", card=None, limit=120, before=None):
-    rows = tx.all("""SELECT * FROM events WHERE (?='' OR project=? OR project='')
+    rows = tx.all(
+        """SELECT * FROM events WHERE (?='' OR project=? OR project='')
         AND (? IS NULL OR card=?) AND (? IS NULL OR seq<?) ORDER BY seq DESC LIMIT ?""",
-                  project, project, card, card, before, before, max(1, min(int(limit), 500)))
+        project,
+        project,
+        card,
+        card,
+        before,
+        before,
+        max(1, min(int(limit), 500)),
+    )
     return rows
 
 
@@ -33,21 +41,39 @@ def summary(tx, project="", staff=None):
         tx.project(project)
     for p in choices:
         p["used"] = slots(tx, p["id"])
-    projects = [dict(id=p["id"], name=p["config"]["name"], slots=p["config"]["slots"],
-                     used=p["used"], paused=bool(p["paused"])) for p in choices]
+    projects = [
+        dict(
+            id=p["id"],
+            name=p["config"]["name"],
+            slots=p["config"]["slots"],
+            used=p["used"],
+            paused=bool(p["paused"]),
+        )
+        for p in choices
+    ]
     current = next((p for p in choices if p["id"] == selected), None)
     return {
-        "version": VERSION, "now": tx.at, "staff": staff,
-        "prerequisites": host.prerequisites(), "settings": settings(tx),
-        "cron": tx.option("cron", {}), "pulse": tx.option("pulse"),
-        "projects": projects, "project": current,
+        "version": VERSION,
+        "now": tx.at,
+        "staff": staff,
+        "prerequisites": host.prerequisites(),
+        "settings": settings(tx),
+        "cron": tx.option("cron", {}),
+        "pulse": tx.option("pulse"),
+        "projects": projects,
+        "project": current,
         "profiles": tx.all("SELECT * FROM profiles ORDER BY role"),
         "cards": list(cards.board(tx, selected).values()) if selected else [],
         "notices": tx.all("SELECT * FROM notices WHERE resolved IS NULL ORDER BY created DESC"),
-        "active": [run_view(r) for r in tx.all(f"SELECT {RUN_FIELDS} FROM runs WHERE handled=0 ORDER BY start")],
+        "active": [
+            run_view(r) for r in tx.all(f"SELECT {RUN_FIELDS} FROM runs WHERE handled=0 ORDER BY start")
+        ],
         "schedules": tx.all("SELECT * FROM schedules WHERE project=? OR project='' ORDER BY due", selected),
-        "occurrences": tx.all("""SELECT * FROM occurrences WHERE project=? OR project=''
-                                 ORDER BY at DESC LIMIT 50""", selected),
+        "occurrences": tx.all(
+            """SELECT * FROM occurrences WHERE project=? OR project=''
+                                 ORDER BY at DESC LIMIT 50""",
+            selected,
+        ),
         "events": activity(tx, selected, limit=60),
         "sample": tx.one("SELECT * FROM samples ORDER BY at DESC LIMIT 1"),
         "repairs": tx.all("SELECT * FROM repairs ORDER BY created DESC LIMIT 50"),
@@ -60,24 +86,29 @@ def detail(tx, card):
         "card": cards.board(tx, row["project"])[card],
         "events": activity(tx, row["project"], card, limit=500),
         "sessions": tx.all("SELECT * FROM sessions WHERE card=? ORDER BY created DESC", card),
-        "runs": [run_view(r) for r in tx.all(
-            f"SELECT {RUN_FIELDS} FROM runs WHERE card=? ORDER BY start DESC", card)],
+        "runs": [
+            run_view(r)
+            for r in tx.all(f"SELECT {RUN_FIELDS} FROM runs WHERE card=? ORDER BY start DESC", card)
+        ],
         "queued": tx.all("SELECT id,session,at FROM messages WHERE card=?", card),
     }
 
 
 def health(tx):
-    return {"now": tx.at, "pulse": tx.option("pulse"),
-            "sample": tx.one("SELECT * FROM samples ORDER BY at DESC LIMIT 1"),
-            "problems": tx.all("""SELECT id,project,title,phase,reason,step,pipeline,snapshot,hold
+    return {
+        "now": tx.at,
+        "pulse": tx.option("pulse"),
+        "sample": tx.one("SELECT * FROM samples ORDER BY at DESC LIMIT 1"),
+        "problems": tx.all("""SELECT id,project,title,phase,reason,step,pipeline,snapshot,hold
                    FROM cards WHERE deleted IS NULL AND phase IN ('blocked','invalid','stalled') LIMIT 100"""),
-            "incidents": tx.all("""SELECT * FROM events WHERE kind IN
+        "incidents": tx.all("""SELECT * FROM events WHERE kind IN
                 ('health.escalated','pipeline.invalid','schedule.skipped','run.failed','sync.failed')
                 ORDER BY seq DESC LIMIT 40"""),
-            "failures": tx.all("""SELECT id,project,worker,job,card,purpose,message,finish
+        "failures": tx.all("""SELECT id,project,worker,job,card,purpose,message,finish
                    FROM runs WHERE state='failed' ORDER BY finish DESC LIMIT 25"""),
-            "runs": tx.all("""SELECT id,worker,project,card,job,start,state,heartbeat,cancel
-                    FROM runs WHERE handled=0 ORDER BY start""")}
+        "runs": tx.all("""SELECT id,worker,project,card,job,start,state,heartbeat,cancel
+                    FROM runs WHERE handled=0 ORDER BY start"""),
+    }
 
 
 def stats(tx, project="", start=None, end=None):
@@ -85,11 +116,18 @@ def stats(tx, project="", start=None, end=None):
     end = tx.at if end is None else float(end)
     if not start < end:
         raise Error("Choose a valid time range")
-    runs = tx.all(f"""SELECT {RUN_FIELDS} FROM runs WHERE (?='' OR project=?) AND start<=?
-            AND (finish IS NULL OR finish>=?) ORDER BY start,rowid""", project, project, end, start)
+    runs = tx.all(
+        f"""SELECT {RUN_FIELDS} FROM runs WHERE (?='' OR project=?) AND start<=?
+            AND (finish IS NULL OR finish>=?) ORDER BY start,rowid""",
+        project,
+        project,
+        end,
+        start,
+    )
     timeline = []
-    usage = defaultdict(lambda: {"runs": 0, "seconds": 0, "tokens": 0, "cost": None,
-                                 "retries": 0, "changes": 0})
+    usage = defaultdict(
+        lambda: {"runs": 0, "seconds": 0, "tokens": 0, "cost": None, "retries": 0, "changes": 0}
+    )
     totals = defaultdict(float)
     for r in runs:
         r = run_view(r)
@@ -107,17 +145,36 @@ def stats(tx, project="", start=None, end=None):
         group["tokens"] += r["metrics"].get("tokens", 0)
         if r["metrics"].get("cost") is not None:
             group["cost"] = (group["cost"] or 0) + r["metrics"]["cost"]
-    refusals = tx.all("""SELECT * FROM events WHERE kind='admission.refused' AND
-                 (?='' OR project=?) AND at BETWEEN ? AND ? ORDER BY at,seq""", project, project, start, end)
+    refusals = tx.all(
+        """SELECT * FROM events WHERE kind='admission.refused' AND
+                 (?='' OR project=?) AND at BETWEEN ? AND ? ORDER BY at,seq""",
+        project,
+        project,
+        start,
+        end,
+    )
     for r in refusals:
         timeline.append({**r, **r["details"], "kind": "refusal"})
-    occurrences = tx.all("""SELECT * FROM occurrences WHERE (?='' OR project=?) AND
-            at BETWEEN ? AND ? ORDER BY at,job""", project, project, start, end)
+    occurrences = tx.all(
+        """SELECT * FROM occurrences WHERE (?='' OR project=?) AND
+            at BETWEEN ? AND ? ORDER BY at,job""",
+        project,
+        project,
+        start,
+        end,
+    )
     timeline.extend({**r, "kind": "skip"} for r in occurrences if r["outcome"] == "skipped")
-    lanes = tx.all("""SELECT id,project,title,created,phase,changed,deleted FROM cards
+    lanes = tx.all(
+        """SELECT id,project,title,created,phase,changed,deleted FROM cards
             WHERE (?='' OR project=?) AND created<=? AND
             (CASE WHEN deleted IS NOT NULL THEN deleted WHEN phase='closed' THEN changed ELSE ? END)>=?
-            ORDER BY project,created,id""", project, project, end, tx.at, start)
+            ORDER BY project,created,id""",
+        project,
+        project,
+        end,
+        tx.at,
+        start,
+    )
     for row in lanes:
         finish = row["deleted"] or (row["changed"] if row["phase"] == "closed" else tx.at)
         row["from"] = max(start, row["created"])
@@ -125,11 +182,18 @@ def stats(tx, project="", start=None, end=None):
         row["working"] = totals[row["id"]]
         row["waiting"] = max(0, row["to"] - row["from"] - row["working"])
     return {
-        "start": start, "end": end, "now": tx.at, "lanes": lanes,
+        "start": start,
+        "end": end,
+        "now": tx.at,
+        "lanes": lanes,
         "timeline": sorted(timeline, key=lambda x: x["at"]),
         "occurrences": occurrences,
-        "jobs": tx.all("SELECT * FROM schedules WHERE (?='' OR project=?) ORDER BY project,job", project, project),
+        "jobs": tx.all(
+            "SELECT * FROM schedules WHERE (?='' OR project=?) ORDER BY project,job", project, project
+        ),
         "usage": [dict(project=p, worker=w, **v) for (p, w), v in usage.items()],
-        "samples": [dict(at=r["at"], **r["metrics"]) for r in tx.all(
-            "SELECT * FROM samples WHERE at BETWEEN ? AND ? ORDER BY at", start, end)],
+        "samples": [
+            dict(at=r["at"], **r["metrics"])
+            for r in tx.all("SELECT * FROM samples WHERE at BETWEEN ? AND ? ORDER BY at", start, end)
+        ],
     }

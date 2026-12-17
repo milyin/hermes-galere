@@ -30,6 +30,7 @@ def perform(manager, action, data):
 @contextmanager
 def serve(store, run, manager):
     project = run["project"]
+    calls = {"reads": 0, "last_error": ""}
 
     class Request(socketserver.StreamRequestHandler):
         def handle(self):
@@ -38,17 +39,26 @@ def serve(store, run, manager):
                 payload = json.loads(self.rfile.readline(128000))
                 with store.transaction(read=True) as tx:
                     current = tx.run(run["id"])
-                    if (current["handled"] or current["cancel"] or current["worker"] != "GitHubManager"
-                            or tx.project(project)["paused"]):
+                    if (
+                        current["handled"]
+                        or current["cancel"]
+                        or current["worker"] != "GitHubManager"
+                        or tx.project(project)["paused"]
+                    ):
                         raise Error("This Manager invocation is no longer active")
                 result = perform(manager, payload["action"], payload["data"])
                 response = encode({"ok": True, "value": result}).encode()
                 if len(response) > LIMIT:
                     raise Error("Too much GitHub history. Narrow the query.")
+                if payload["action"] in {"scan", "inspect"}:
+                    calls["reads"] += 1
             except Error as exc:
+                calls["last_error"] = str(exc)[:350]
                 response = encode({"ok": False, "error": str(exc)[:500]}).encode()
             except Exception:
-                response = encode({"ok": False, "error": "Manager action failed. Check source data."}).encode()
+                response = encode(
+                    {"ok": False, "error": "Manager action failed. Check source data."}
+                ).encode()
             try:
                 self.wfile.write(response + b"\n")
             except OSError:
@@ -63,7 +73,7 @@ def serve(store, run, manager):
             with store.transaction("supervisor") as tx:
                 tx.set_option("manager-" + project, {"path": path, "run": run["id"]})
             try:
-                yield
+                yield calls
             finally:
                 with store.transaction("supervisor") as tx:
                     tx.set_option("manager-" + project, None)

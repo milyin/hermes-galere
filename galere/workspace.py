@@ -20,12 +20,15 @@ def directory(store, run):
 
 def _git(cwd, env, *args):
     try:
-        result = subprocess.run(["git", *args], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
-                                capture_output=True, timeout=300)
+        result = subprocess.run(
+            ["git", *args], cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=300
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise Error("Workspace Git process failed. Check Git availability and connectivity.") from exc
     if result.returncode:
-        raise Error("Workspace Git " + args[0] + " failed. Check the target branch and GitHub App permissions.")
+        raise Error(
+            "Workspace Git " + args[0] + " failed. Check the target branch and GitHub App permissions."
+        )
     return result.stdout.decode(errors="replace").strip()
 
 
@@ -37,8 +40,12 @@ def prepare(store, run, grants, *, remote=repository):
     folder = directory(store, run)
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     env = host.environment(host.home(store), worker=True)
-    env.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
-               GIT_CEILING_DIRECTORIES=str(folder.parent), GH_CONFIG_DIR=str(folder / ".gh"))
+    env.update(
+        GIT_CONFIG_GLOBAL="/dev/null",
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_CEILING_DIRECTORIES=str(folder.parent),
+        GH_CONFIG_DIR=str(folder / ".gh"),
+    )
     auth, names = worker_environment(grants)
     env.update(auth)
     directories = []
@@ -60,8 +67,15 @@ def prepare(store, run, grants, *, remote=repository):
             _git(dest, auth_env, "fetch", "--prune", "origin")
         _git(dest, auth_env, "config", "--local", "user.name", identity)
         _git(dest, auth_env, "config", "--local", "user.email", identity + "@users.noreply.github.com")
-        directories.append(dict(name=name, branch=repo["branch"], directory=dest.name,
-                                token_variable=names[name], actor=identity))
+        directories.append(
+            dict(
+                name=name,
+                branch=repo["branch"],
+                directory=dest.name,
+                token_variable=names[name],
+                actor=identity,
+            )
+        )
     return folder, env, directories
 
 

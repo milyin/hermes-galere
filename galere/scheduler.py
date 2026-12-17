@@ -26,24 +26,30 @@ def set_jobs(tx, project, jobs):
         else:
             tx.execute("DELETE FROM schedules WHERE project=? AND job=?", project, row["job"])
     for name, job in active.items():
-        tx.execute("INSERT INTO schedules VALUES(?,?,?,?)", project, name, job["cron"],
-                   next_due(job["cron"], tx.at))
+        tx.execute(
+            "INSERT INTO schedules VALUES(?,?,?,?)", project, name, job["cron"], next_due(job["cron"], tx.at)
+        )
 
 
 def slots(tx, project):
-    return tx.one("SELECT count(*) AS used FROM runs WHERE project=? AND kind='worker' AND handled=0",
-                  project)["used"]
+    return tx.one(
+        "SELECT count(*) AS used FROM runs WHERE project=? AND kind='worker' AND handled=0", project
+    )["used"]
 
 
 def measure(path):
-    return {"available_mib": round(psutil.virtual_memory().available / 1048576, 2),
-            "disk_mib": round(shutil.disk_usage(path).free / 1048576, 2),
-            "cpu_percent": psutil.cpu_percent(interval=0.1)}
+    return {
+        "available_mib": round(psutil.virtual_memory().available / 1048576, 2),
+        "disk_mib": round(shutil.disk_usage(path).free / 1048576, 2),
+        "cpu_percent": psutil.cpu_percent(interval=0.1),
+    }
 
 
 def refusal(metrics, limits):
-    for reading, threshold, reason in (("available_mib", "memory_mib", "memory"),
-                                       ("disk_mib", "disk_mib", "disk")):
+    for reading, threshold, reason in (
+        ("available_mib", "memory_mib", "memory"),
+        ("disk_mib", "disk_mib", "disk"),
+    ):
         if metrics[reading] < limits[threshold]:
             return reason
     if limits["cpu_percent"] and metrics["cpu_percent"] >= limits["cpu_percent"]:
@@ -53,14 +59,27 @@ def refusal(metrics, limits):
 
 def session_for(tx, ident, project, card, name, harness):
     if card:
-        prev = tx.one("""SELECT id FROM sessions WHERE card=? AND generation=? AND worker=? AND harness=?""",
-                      card["id"], card["generation"], name, harness)
+        prev = tx.one(
+            """SELECT id FROM sessions WHERE card=? AND generation=? AND worker=? AND harness=?""",
+            card["id"],
+            card["generation"],
+            name,
+            harness,
+        )
         if prev:
             return prev["id"]
     session = ident()
-    tx.execute("""INSERT INTO sessions(id,project,card,generation,worker,harness,created)
-                  VALUES(?,?,?,?,?,?,?)""", session, project, card and card["id"],
-               card and card["generation"], name, harness, tx.at)
+    tx.execute(
+        """INSERT INTO sessions(id,project,card,generation,worker,harness,created)
+                  VALUES(?,?,?,?,?,?,?)""",
+        session,
+        project,
+        card and card["id"],
+        card and card["generation"],
+        name,
+        harness,
+        tx.at,
+    )
     return session
 
 
@@ -70,16 +89,29 @@ def complete(store, request, raw=None, *, error="", metrics=None, at=None):
         run = tx.one("SELECT id FROM runs WHERE request=? AND handled=0", request)
         if not run:
             return False
-        return bool(tx.execute("INSERT OR IGNORE INTO completions VALUES(?,?,?,?,?)", request, tx.at,
-                               raw, error[:1000], encode(metrics or {})).rowcount)
+        return bool(
+            tx.execute(
+                "INSERT OR IGNORE INTO completions VALUES(?,?,?,?,?)",
+                request,
+                tx.at,
+                raw,
+                error[:1000],
+                encode(metrics or {}),
+            ).rowcount
+        )
 
 
 def incident(tx, run, title, *, repair=False):
     key = "triage-" + ("repair" if repair else "technician")
     if not tx.option(key):
         tx.set_option(key, {"run": run["id"] if run else None, "reason": title, "at": tx.at})
-        tx.event("health.escalated", run["project"] if run else "", run=run["id"] if run else None,
-                 target="RepairService" if repair else "Technician", reason=title)
+        tx.event(
+            "health.escalated",
+            run["project"] if run else "",
+            run=run["id"] if run else None,
+            target="RepairService" if repair else "Technician",
+            reason=title,
+        )
 
 
 class Scheduler:
@@ -92,8 +124,9 @@ class Scheduler:
     def sample(self):
         value = self.probe()
         with self.store.transaction() as tx:
-            value["slots"] = {r["id"]: slots(tx, r["id"]) for r in tx.all(
-                "SELECT id FROM projects WHERE removed IS NULL")}
+            value["slots"] = {
+                r["id"]: slots(tx, r["id"]) for r in tx.all("SELECT id FROM projects WHERE removed IS NULL")
+            }
             tx.execute("INSERT OR REPLACE INTO samples VALUES(?,?)", tx.at, encode(value))
         return value
 
@@ -107,17 +140,22 @@ class Scheduler:
         agent.setdefault("harness", "hermes")
         agent["cron_prompt"] = prompt
         agent["version"] = tx.project(project)["revision"] if project else "installation"
-        agent["identity"] = {
-            r["name"]: selected_app(cfg, r, name)["slug"] + "[bot]"
-            for r in cfg.get("repositories", [])
-        } if not staff or name == "GitHubManager" else {}
-        context = dict(links=card["links"] if card else {}, roles={
-            k: v["role"] for k, v in cfg.get("workers", {}).items()})
+        agent["identity"] = (
+            {r["name"]: selected_app(cfg, r, name)["slug"] + "[bot]" for r in cfg.get("repositories", [])}
+            if not staff or name == "GitHubManager"
+            else {}
+        )
+        context = dict(
+            links=card["links"] if card else {},
+            roles={k: v["role"] for k, v in cfg.get("workers", {}).items()},
+        )
         if project:
             # Snapshot only non-secret execution inputs. Credentials are scoped
             # and exchanged at launch. No model prompt or raw output in events.
-            context["project"] = {k: cfg[k] for k in (
-                "name", "repositories", "apps", "operator", "label", "peers", "instructions")}
+            context["project"] = {
+                k: cfg[k]
+                for k in ("name", "repositories", "apps", "operator", "label", "peers", "instructions")
+            }
             context["project"]["workers"] = {name: {"app": agent.get("app")}}
             if name == "GitHubManager":
                 for key in ("default_pipeline", "routes", "external_issues"):
@@ -125,10 +163,15 @@ class Scheduler:
         if card:
             context["evidence"] = card["acceptance"]
             context["dependencies"] = [
-                d["links"] for d in tx.all("""SELECT c.links FROM cards c JOIN dependencies d
-                    ON d.prerequisite=c.id WHERE d.card=? ORDER BY c.id""", card["id"])]
+                d["links"]
+                for d in tx.all(
+                    """SELECT c.links FROM cards c JOIN dependencies d
+                    ON d.prerequisite=c.id WHERE d.card=? ORDER BY c.id""",
+                    card["id"],
+                )
+            ]
         session = None if staff else session_for(tx, ident, project, card, name, agent["harness"])
-        purpose = ("dialogue" if message else card["purpose"] if card else "schedule")
+        purpose = "dialogue" if message else card["purpose"] if card else "schedule"
         if message:
             if session != message["session"]:
                 raise Error("The selected conversation is no longer available")
@@ -136,12 +179,35 @@ class Scheduler:
             tx.execute("DELETE FROM messages WHERE id=?", message["id"])
         run, request = ident(), ident()
         card_id = card and card["id"]
-        tx.execute("""INSERT INTO runs(id,request,project,card,generation,job,due,worker,kind,purpose,
+        tx.execute(
+            """INSERT INTO runs(id,request,project,card,generation,job,due,worker,kind,purpose,
             session,state,config,context,start) VALUES(?,?,?,?,?,?,?,?,?,?,?,'reserved',?,?,?)""",
-                   run, request, project, card_id, card and card["generation"], job, due, name, kind,
-                   purpose, session, encode(agent), encode(context), tx.at)
-        tx.event("run.reserved", project, card=card_id, run=run, worker=name, purpose=purpose, job=job,
-                 request=request, session=session)
+            run,
+            request,
+            project,
+            card_id,
+            card and card["generation"],
+            job,
+            due,
+            name,
+            kind,
+            purpose,
+            session,
+            encode(agent),
+            encode(context),
+            tx.at,
+        )
+        tx.event(
+            "run.reserved",
+            project,
+            card=card_id,
+            run=run,
+            worker=name,
+            purpose=purpose,
+            job=job,
+            request=request,
+            session=session,
+        )
         return tx.run(run)
 
     def _admit(self, tx, proj, metrics, *, card=None, job=None):
@@ -151,9 +217,17 @@ class Scheduler:
         limits = settings(tx)
         why = refusal(metrics, limits)
         if why:
-            tx.event("admission.refused", project, card=card and card["id"], job=job, reason=why,
-                     floor_mib=limits["memory_mib"], disk_floor_mib=limits["disk_mib"],
-                     ceiling=limits["cpu_percent"], **metrics)
+            tx.event(
+                "admission.refused",
+                project,
+                card=card and card["id"],
+                job=job,
+                reason=why,
+                floor_mib=limits["memory_mib"],
+                disk_floor_mib=limits["disk_mib"],
+                ceiling=limits["cpu_percent"],
+                **metrics,
+            )
         return why
 
     def reserve_next(self, project):
@@ -166,8 +240,11 @@ class Scheduler:
             rows = cards.board(tx, project)
             candidates = [(r, None, None) for r in rows.values() if r["eligible"]]
             candidates.sort(key=lambda i: (-i[0]["effective"], i[0]["created"], i[0]["id"]))
-            for msg in tx.all("""SELECT m.*,s.worker FROM messages m JOIN sessions s ON m.session=s.id
-                                 WHERE s.project=? ORDER BY m.at DESC,m.rowid DESC""", project):
+            for msg in tx.all(
+                """SELECT m.*,s.worker FROM messages m JOIN sessions s ON m.session=s.id
+                                 WHERE s.project=? ORDER BY m.at DESC,m.rowid DESC""",
+                project,
+            ):
                 row = rows.get(msg["card"])
                 if row and row["hold"] == "controlled" and not row["run"]:
                     candidates.insert(0, (row, msg, msg["worker"]))
@@ -180,10 +257,14 @@ class Scheduler:
                     tx.execute("DELETE FROM messages WHERE id=?", message["id"])
                     tx.event("session.unavailable", project, card=card["id"], worker=name)
                     continue
-                if not override and (not snap or
-                        any(n not in cfg["workers"] or cfg["workers"][n]["role"] == "Merger"
-                            for n in snap["steps"]) or
-                        cfg["workers"].get(snap["delivery"], {}).get("role") != "Merger"):
+                if not override and (
+                    not snap
+                    or any(
+                        n not in cfg["workers"] or cfg["workers"][n]["role"] == "Merger"
+                        for n in snap["steps"]
+                    )
+                    or cfg["workers"].get(snap["delivery"], {}).get("role") != "Merger"
+                ):
                     reason = f"Unavailable Worker or incompatible pipeline at step {card['step'] + 1}"
                     cards.change(tx, card, phase="invalid", reason=reason)
                     tx.event("pipeline.invalid", project, card=card["id"], worker=name)
@@ -202,16 +283,28 @@ class Scheduler:
         proj = tx.project(project) if project else None
         if proj and proj["paused"]:
             reason = "paused"
-        if not reason and tx.one("""SELECT id FROM runs WHERE project=? AND handled=0
-                                    AND (job=? OR (kind='staff' AND worker=?))""", project, name, agent):
+        if not reason and tx.one(
+            """SELECT id FROM runs WHERE project=? AND handled=0
+                                    AND (job=? OR (kind='staff' AND worker=?))""",
+            project,
+            name,
+            agent,
+        ):
             reason = "running"
         if not reason and agent not in STAFF:
             reason = self._admit(tx, proj, metrics, job=name)
         run = None
         if not reason:
             run = self._reserve(tx, project, agent, job=name, due=due, prompt=job["prompt"])
-        tx.execute("INSERT INTO occurrences VALUES(?,?,?,?,?,?)", project, name, due,
-                   "skipped" if reason else "running", reason, run and run["id"])
+        tx.execute(
+            "INSERT INTO occurrences VALUES(?,?,?,?,?,?)",
+            project,
+            name,
+            due,
+            "skipped" if reason else "running",
+            reason,
+            run and run["id"],
+        )
         if reason:
             tx.event("schedule.skipped", project, job=name, due=due, reason=reason)
         return run
@@ -223,11 +316,15 @@ class Scheduler:
             project, name = timer["project"], timer["job"]
             metrics = self.probe()
             with self.store.transaction() as tx:
-                if not tx.one("SELECT * FROM schedules WHERE project=? AND job=? AND due=?",
-                              project, name, timer["due"]):
+                if not tx.one(
+                    "SELECT * FROM schedules WHERE project=? AND job=? AND due=?", project, name, timer["due"]
+                ):
                     continue
-                job = (tx.project(project)["config"]["schedules"][name] if project
-                       else settings(tx)["technician"])
+                job = (
+                    tx.project(project)["config"]["schedules"][name]
+                    if project
+                    else settings(tx)["technician"]
+                )
                 due = timer["due"]
                 # A long outage must not delay the first healthy pulse.
                 # Summarize very old gaps and never replay a missed occurrence.
@@ -237,9 +334,12 @@ class Scheduler:
                 iterator = croniter(job["cron"], datetime.fromtimestamp(due, timezone.utc))
                 run = None
                 while due <= tx.at:
-                    if not tx.one("SELECT 1 FROM occurrences WHERE project=? AND job=? AND at=?",
-                                  project, name, due):
-                        run = self._occurrence(tx, project, name, job, due, metrics, missed=due < tx.at - 59.999)
+                    if not tx.one(
+                        "SELECT 1 FROM occurrences WHERE project=? AND job=? AND at=?", project, name, due
+                    ):
+                        run = self._occurrence(
+                            tx, project, name, job, due, metrics, missed=due < tx.at - 59.999
+                        )
                     due = iterator.get_next(float)
                 tx.execute("UPDATE schedules SET due=? WHERE project=? AND job=?", due, project, name)
             if run:
@@ -281,7 +381,9 @@ class Scheduler:
             elif run["kind"] == "staff":
                 outcome = "error" if reason else "ready"
                 if reason and run["worker"] == "RepairService":
-                    tx.notice("repair-service", "repair", "Repair Service failed. Check its profile and model.")
+                    tx.notice(
+                        "repair-service", "repair", "Repair Service failed. Check its profile and model."
+                    )
                 elif reason:
                     incident(tx, run, reason, repair=run["worker"] == "Technician")
             elif run["purpose"] == "dialogue":
@@ -292,7 +394,9 @@ class Scheduler:
                     cards.change(tx, row, purpose="resend")
             elif row and row["phase"] == "delivery" and reply["metrics"].get("approval_invalidated"):
                 outcome = "approval_invalidated"
-                cards.change(tx, row, phase="approval", acceptance=None, reason=reason, purpose="task", failures=0)
+                cards.change(
+                    tx, row, phase="approval", acceptance=None, reason=reason, purpose="task", failures=0
+                )
                 cards.ask_approval(tx, row)
                 tx.event("approval.invalidated", project, card=card, run=key, reason=reason)
             else:
@@ -307,13 +411,23 @@ class Scheduler:
                     if row:
                         cards.transition(tx, row, run, result)
                     memory = result.get("memory")
-                    tx.event("result.applied", project, card=card, run=key, worker=run["worker"],
-                             result=outcome, request=request, phase=row and row["phase"])
+                    tx.event(
+                        "result.applied",
+                        project,
+                        card=card,
+                        run=key,
+                        worker=run["worker"],
+                        result=outcome,
+                        request=request,
+                        phase=row and row["phase"],
+                    )
                 elif row:
                     failures = row["failures"] + 1
                     limit = settings(tx)["retries"]
                     if failures > limit:
-                        cards.change(tx, row, failures=failures, purpose="resend", phase="stalled", reason=reason)
+                        cards.change(
+                            tx, row, failures=failures, purpose="resend", phase="stalled", reason=reason
+                        )
                         incident(tx, run, "Repeated missing or invalid replies")
                     else:
                         cards.change(tx, row, failures=failures, purpose="resend", reason=reason)
@@ -323,18 +437,34 @@ class Scheduler:
             # The private dialogue is in the expiring log. Retain the identity,
             # configuration revision and structured outcome in long-term history.
             summary = {k: v for k, v in run["config"].items() if k not in ("prompt", "cron_prompt")}
-            tx.execute("""UPDATE runs SET handled=1,state=?,finish=?,result=?,message=?,metrics=?,
-                       context='{}',config=? WHERE id=?""", state, reply["finish"], outcome,
-                       reason or "", encode(reply["metrics"]), encode(summary), key)
+            tx.execute(
+                """UPDATE runs SET handled=1,state=?,finish=?,result=?,message=?,metrics=?,
+                       context='{}',config=? WHERE id=?""",
+                state,
+                reply["finish"],
+                outcome,
+                reason or "",
+                encode(reply["metrics"]),
+                encode(summary),
+                key,
+            )
             tx.execute("DELETE FROM completions WHERE request=?", request)
             if run["job"]:
                 tx.execute("UPDATE occurrences SET outcome=?,reason=? WHERE run=?", state, reason or "", key)
                 if run["kind"] == "worker":
-                    tx.execute("INSERT OR REPLACE INTO cleanup VALUES(?,?,?,NULL)",
-                               key, "jobs/" + key, project)
+                    tx.execute(
+                        "INSERT OR REPLACE INTO cleanup VALUES(?,?,?,NULL)", key, "jobs/" + key, project
+                    )
                     tx.execute("DELETE FROM sessions WHERE id=?", run["session"])
-            tx.event("run." + state, project, card=card, run=key, worker=run["worker"],
-                     result=outcome, finish=reply["finish"])
+            tx.event(
+                "run." + state,
+                project,
+                card=card,
+                run=key,
+                worker=run["worker"],
+                result=outcome,
+                finish=reply["finish"],
+            )
         if memory and self.memory:
             try:
                 self.memory(project, run["worker"], memory)
@@ -363,22 +493,28 @@ class Scheduler:
         with self.store.transaction() as tx:
             limits = settings(tx)
             cursor = max(tx.at - limits["miss_minutes"] * 60, tx.option("counted-through", 0))
-            count = tx.one("""SELECT count(*) AS n FROM occurrences WHERE at>? AND
-                 ((outcome='skipped' AND reason!='paused') OR outcome='failed')""", cursor)["n"]
+            count = tx.one(
+                """SELECT count(*) AS n FROM occurrences WHERE at>? AND
+                 ((outcome='skipped' AND reason!='paused') OR outcome='failed')""",
+                cursor,
+            )["n"]
             if count >= limits["miss_limit"]:
                 incident(tx, None, f"{count} missed or failed occurrences across services", repair=True)
                 tx.set_option("counted-through", tx.at)
-            for run in tx.all("SELECT * FROM runs WHERE handled=0 AND start<?",
-                              tx.at - limits["run_minutes"] * 60):
-                incident(tx, run, "Run exceeded its expected duration",
-                         repair=run["worker"] == "Technician")
+            for run in tx.all(
+                "SELECT * FROM runs WHERE handled=0 AND start<?", tx.at - limits["run_minutes"] * 60
+            ):
+                incident(tx, run, "Run exceeded its expected duration", repair=run["worker"] == "Technician")
 
     def triage(self):
         for role, key in [("RepairService", "triage-repair"), ("Technician", "triage-technician")]:
             with self.store.transaction() as tx:
                 case = tx.option(key)
-                if (not case or tx.one("SELECT id FROM runs WHERE worker=? AND handled=0", role)
-                        or not tx.one("SELECT name FROM profiles WHERE role=? AND managed=1", role)):
+                if (
+                    not case
+                    or tx.one("SELECT id FROM runs WHERE worker=? AND handled=0", role)
+                    or not tx.one("SELECT name FROM profiles WHERE role=? AND managed=1", role)
+                ):
                     continue
                 tx.set_option(key, None)
                 run = self._reserve(tx, "", role, job=key, due=tx.at, prompt=encode(case))
@@ -386,7 +522,9 @@ class Scheduler:
 
     def dispatch(self):
         with self.store.transaction(read=True) as tx:
-            projects = tx.all("SELECT id FROM projects WHERE removed IS NULL AND paused=0 ORDER BY created,id")
+            projects = tx.all(
+                "SELECT id FROM projects WHERE removed IS NULL AND paused=0 ORDER BY created,id"
+            )
         for project in projects:
             while run := self.reserve_next(project["id"]):
                 self.launch(run)

@@ -1,0 +1,124 @@
+"""Optional browser-only assertions in the disposable native test."""
+
+import re
+
+from playwright.sync_api import TimeoutError as BrowserTimeout
+from playwright.sync_api import sync_playwright
+
+
+def check(native, chrome):
+    launch = native.command("webapp", "--no-open", "--skip-build")
+    origin = f"http://127.0.0.1:{native.port}"
+    match = re.search(re.escape(origin) + r"/[^\s]+", launch)
+    assert match, "Hermes did not return a local WebApp URL"
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(
+            executable_path=str(chrome), headless=True, args=["--disable-dev-shm-usage"]
+        )
+        context = browser.new_context(viewport=dict(width=1480, height=1000))
+        context.route(
+            "**/*",
+            lambda r: (
+                r.continue_() if r.request.url.startswith((origin + "/", "data:", "blob:")) else r.abort()
+            ),
+        )
+        page = context.new_page()
+        page.set_default_timeout(12000)
+        failures = []
+        page.on("pageerror", lambda e: failures.append(str(e)[:150]))
+        try:
+            page.goto(match.group(0))
+            page.get_by_text("Hermes Market", exact=True).first.wait_for(timeout=30000)
+            skip = page.get_by_text("I'll choose a provider later", exact=True).first
+            try:
+                skip.wait_for(timeout=8000)
+                skip.click()
+            except BrowserTimeout:
+                pass
+            decline = page.get_by_role("button", name="No thanks", exact=True).first
+            try:
+                decline.wait_for(timeout=4000)
+                decline.click()
+            except BrowserTimeout:
+                pass
+            page.wait_for_timeout(800)
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(500)
+            plugin = page.get_by_text("Galère", exact=True).first
+            if not plugin.is_visible():
+                page.get_by_text("Hermes Market", exact=True).first.click()
+                page.get_by_text("GalèRe", exact=True).first.click()
+                switch = page.get_by_role("switch", name="Desktop: Galère")
+                if switch.get_attribute("aria-checked") != "true":
+                    switch.click()
+                page.wait_for_timeout(1000)
+                page.keyboard.press("Escape")
+            plugin.click()
+            app = page.locator(".gl-root")
+
+            def has(text):
+                return app.get_by_text(text, exact=True).filter(visible=True).first.wait_for()
+
+            def nav(name):
+                app.locator(".gl-nav").get_by_text(name, exact=True).click()
+
+            def button(name):
+                app.get_by_role("button", name=name, exact=True).last.click()
+
+            has("Port test")
+            if app.get_by_role("button", name="Pause", exact=True).count():
+                button("Pause")
+            has("Paused")
+            nav("Team")
+            has("Developer")
+            nav("Pipelines")
+            has("standard")
+            nav("Schedules")
+            has("New schedule")
+            nav("Activity")
+            app.locator(".gl-event").first.wait_for()
+            nav("Stats")
+            app.get_by_label("Scope").select_option("all")
+            has("Installation Staff")
+            page.screenshot(path=native.root / "stats.png")
+            button("Usage")
+            has("Time by card")
+            nav("Cards")
+            app.get_by_label("Filter state").select_option("All")
+            button("Example")
+            button("View")
+            app.get_by_role("dialog").last.wait_for()
+            button("Close")
+            button("Close")
+            nav("Settings")
+            button("Check Codex")
+            app.get_by_text("Codex ready", exact=False).first.wait_for()
+            nav("Overview")
+            button("New card")
+            app.get_by_label("Title", exact=True).fill("Browser fixture")
+            app.get_by_label("Link", exact=True).fill("work:demo")
+            button("Save card")
+            app.get_by_role("dialog").wait_for(state="hidden")
+            nav("Cards")
+            button("Browser fixture")
+            button("Park")
+            button("Park card")
+            button("Unpark")
+            button("Restart Card")
+            button("Restart Card")
+            button("Delete")
+            button("Delete card")
+            app.get_by_role("dialog").first.wait_for(state="hidden")
+            nav("Overview")
+            page.set_viewport_size(dict(width=425, height=870))
+            page.wait_for_timeout(500)
+            page.screenshot(path=native.root / "narrow.png")
+            assert not app.locator(".gl-toast.error").count() and not failures, failures
+            print("PASS Hermes WebApp browser-only navigation, Stats, settings and card lifecycle")
+        except Exception:
+            page.screenshot(path=native.root / "browser-failure.png")
+            (native.root / "browser-failure.txt").write_text(page.locator("body").inner_text()[-1500:])
+            raise
+        finally:
+            context.close()
+            browser.close()

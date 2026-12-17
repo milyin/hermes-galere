@@ -55,9 +55,23 @@ def secret():
 def environment(home, *, worker=False):
     # A fresh environment avoids inheriting a different profile's credentials,
     # terminal approval settings or unrelated Git authentication.
-    names = ("PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL",
-             "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "CODEX_HOME", "TZ",
-             "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "NO_PROXY")
+    names = (
+        "PATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "TMPDIR",
+        "LANG",
+        "LC_ALL",
+        "XDG_RUNTIME_DIR",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "CODEX_HOME",
+        "TZ",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "HTTPS_PROXY",
+        "NO_PROXY",
+    )
     env = {k: os.environ[k] for k in names if k in os.environ}
     if not worker:
         env["HERMES_HOME"] = str(home)
@@ -68,12 +82,30 @@ def home(store):
     return store.root.parent.parent
 
 
+def paused(store):
+    """Honor Hermes' global stop on WebApp launches between native cron ticks."""
+    try:
+        (home(store) / "ESTOP").stat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
 def hermes(store, *args, profile="default", allow_failure=False, timeout=60):
     env = environment(home(store))
     try:
-        proc = subprocess.run(["hermes", "-p", profile, *args], env=env, cwd=store.root,
-                              stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
-                              text=True, errors="replace")
+        proc = subprocess.run(
+            ["hermes", "-p", profile, *args],
+            env=env,
+            cwd=store.root,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=timeout,
+            text=True,
+            errors="replace",
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise Error(f"Could not run Hermes {args[0]}. Check the gateway PATH and logs.") from exc
     if proc.returncode and not allow_failure:
@@ -106,25 +138,59 @@ def scheduler(store, enabled, minutes=1):
         if enabled:
             probe = hermes(store, PULSE, "--help", allow_failure=True)
             if probe.returncode or "--run" not in probe.stdout:
-                raise Error("The Galère cron entry point is unavailable. Enable the plugin in the default "
-                            "profile. Hermes host isolation currently omits plugin CLI commands.")
+                raise Error(
+                    "The Galère cron entry point is unavailable. Enable the plugin in the default "
+                    "profile. Hermes host isolation currently omits plugin CLI commands."
+                )
             script.parent.mkdir(mode=0o700, exist_ok=True)
             if not script.exists():
                 with script.open("x") as out:
                     out.write(CRON)
             expr = f"*/{minutes} * * * *"
             if state.get("id"):
-                hermes(store, "cron", "edit", state["id"], "--schedule", expr, "--catch-up", "off")
-                hermes(store, "cron", "resume", state["id"])
-            else:
-                result = hermes(store, "cron", "create", expr, "--name", PULSE, "--script", script.name,
-                                "--no-agent", "--catch-up", "off", "--deliver", "local")
+                edit = hermes(
+                    store,
+                    "cron",
+                    "edit",
+                    state["id"],
+                    "--schedule",
+                    expr,
+                    "--catch-up",
+                    "off",
+                    allow_failure=True,
+                )
+                if "job not found:" in (edit.stdout + edit.stderr).lower():
+                    state = {}
+                elif edit.returncode:
+                    raise Error("Could not update the existing Hermes schedule")
+                else:
+                    hermes(store, "cron", "resume", state["id"])
+            if not state.get("id"):
+                result = hermes(
+                    store,
+                    "cron",
+                    "create",
+                    expr,
+                    "--name",
+                    PULSE,
+                    "--script",
+                    script.name,
+                    "--no-agent",
+                    "--catch-up",
+                    "off",
+                    "--deliver",
+                    "local",
+                )
                 match = re.search(r"Created job: ([a-zA-Z0-9_-]+)", result.stdout)
-                state["id"] = match.group(1) if match else PULSE
+                if not match:
+                    raise Error("Could not identify the created job. Inspect hermes cron list.")
+                state["id"] = match.group(1)
             state.update(enabled=True, minutes=minutes)
         else:
             if state.get("id"):
-                hermes(store, "cron", "remove", state["id"])
+                remove = hermes(store, "cron", "remove", state["id"], allow_failure=True)
+                if remove.returncode and "not found" not in (remove.stdout + remove.stderr).lower():
+                    raise Error("Could not remove the Hermes schedule. Check hermes cron list.")
             script.unlink(missing_ok=True)
             state = {"enabled": False}
         with store.transaction("operator") as tx:
@@ -134,8 +200,12 @@ def scheduler(store, enabled, minutes=1):
 
 
 def profile_name(role, project):
-    short = {"GitHubManager": "gm", "ProjectManager": "pm",
-             "Technician": "technician", "RepairService": "repair"}[role]
+    short = {
+        "GitHubManager": "gm",
+        "ProjectManager": "pm",
+        "Technician": "technician",
+        "RepairService": "repair",
+    }[role]
     return "galere-" + short + ("-" + project[:12] if project else "")
 
 
@@ -149,8 +219,17 @@ def provision(store, role, project=""):
         if not existing:
             if directory.exists() or directory.is_symlink():
                 raise Error("A different profile already uses " + name)
-            hermes(store, "profile", "create", name, "--no-alias", "--no-skills", "--no-credentials",
-                   "--description", "Galère " + role)
+            hermes(
+                store,
+                "profile",
+                "create",
+                name,
+                "--no-alias",
+                "--no-skills",
+                "--no-credentials",
+                "--description",
+                "Galère " + role,
+            )
             with store.transaction("operator") as tx:
                 tx.execute("INSERT INTO profiles VALUES(?,?,?,0)", name, role, project)
         if directory.is_symlink() or not directory.is_dir():
@@ -173,6 +252,7 @@ def provision(store, role, project=""):
 def configure_profile(store, name):
     """Keep chat model settings in sync without mirroring the owner's credentials."""
     from hermes_cli.config_effective import load_root_config
+
     from .config import settings
 
     with store.transaction(read=True) as tx:
@@ -186,11 +266,16 @@ def configure_profile(store, name):
     model = load_root_config().get("model", {})
     if isinstance(model, str):
         model = {"default": model}
-    pairs = {"model.default": agent["model"] or model.get("default"),
-             "model.provider": agent["provider"] or model.get("provider"),
-             "agent.reasoning_effort": agent["effort"]}
-    values = {k: v for k, v in pairs.items()
-              if isinstance(v, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,150}", v)}
+    pairs = {
+        "model.default": agent["model"] or model.get("default"),
+        "model.provider": agent["provider"] or model.get("provider"),
+        "agent.reasoning_effort": agent["effort"],
+    }
+    values = {
+        k: v
+        for k, v in pairs.items()
+        if isinstance(v, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,150}", v)
+    }
     if previous == values:
         return
     for key in previous.keys() - values.keys():
@@ -209,8 +294,11 @@ def unregister(store, project):
         for profile in profiles:
             name = profile["name"]
             path = home(store) / "profiles" / name
-            if (name != profile_name(profile["role"], project) or path.is_symlink()
-                    or (path.exists() and (path / "plugins" / "galere").resolve() != PACKAGE)):
+            if (
+                name != profile_name(profile["role"], project)
+                or path.is_symlink()
+                or (path.exists() and (path / "plugins" / "galere").resolve() != PACKAGE)
+            ):
                 raise Error("Profile ownership changed. Check " + name)
             if path.exists():
                 hermes(store, "profile", "delete", name, "-y")

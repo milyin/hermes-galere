@@ -1,0 +1,135 @@
+from types import SimpleNamespace
+
+import pytest
+
+from galere import channel, host, runtime
+from galere.manager import Manager
+from galere.store import Error, Store
+
+from .fake import ISSUE, Lab
+
+
+def test_native_heartbeat_updates_replaces_and_removes(tmp_path, monkeypatch):
+    s = Store(tmp_path / "plugin-data/galere")
+    existing = set()
+    serial = []
+
+    def cli(store, *args, **kwargs):
+        result = SimpleNamespace(stdout="", stderr="", returncode=0)
+        if args[:2] == (host.PULSE, "--help"):
+            result.stdout = "--run"
+        elif args[:2] == ("cron", "create"):
+            assert "--no-agent" in args and args[args.index("--catch-up") + 1] == "off"
+            serial.append("job" + str(len(serial)))
+            existing.add(serial[-1])
+            result.stdout = "Created job: " + serial[-1]
+        elif args[:2] == ("cron", "edit"):
+            if args[2] not in existing:
+                result.stderr = "Job not found: " + args[2]
+                result.returncode = 1
+            else:
+                assert args[4] == "*/2 * * * *"
+        elif args[:2] == ("cron", "resume"):
+            assert args[2] in existing
+        elif args[:2] == ("cron", "remove"):
+            existing.remove(args[2])
+        else:
+            pytest.fail(str(args))
+        return result
+
+    monkeypatch.setattr(host, "hermes", cli)
+    for minutes in (1, 2):
+        host.scheduler(s, True, minutes)
+        assert list(existing) == ["job0"]
+    existing.clear()
+    host.scheduler(s, True)
+    assert list(existing) == ["job1"]
+    host.scheduler(s, False)
+    assert not existing
+    path = tmp_path / "scripts/galere-pulse.py"
+    assert not path.exists()
+    path.write_text("# Unrelated script\n")
+    with pytest.raises(Error, match="unrelated"):
+        host.scheduler(s, True)
+    assert path.read_text() == "# Unrelated script\n"
+
+
+def test_incompatible_plugin_mode_refuses_activation(tmp_path, monkeypatch):
+    s = Store(tmp_path / "plugin-data/galere")
+    monkeypatch.setattr(host, "hermes", lambda *_a, **_k: SimpleNamespace(returncode=1, stdout=""))
+    with pytest.raises(Error, match="isolation"):
+        host.scheduler(s, True)
+    assert not (tmp_path / "scripts/galere-pulse.py").exists()
+
+
+def test_child_environment(tmp_path, monkeypatch):
+    for k in (
+        "GITHUB_TOKEN",
+        "GH_TOKEN",
+        "GIT_CONFIG",
+        "HERMES_YOLO",
+        "HERMES_NON_INTERACTIVE",
+        "HERMES_HOME",
+        "GALERE_GITHUB_KEYS",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "BASH_ENV",
+    ):
+        monkeypatch.setenv(k, "never-forward")
+    assert "never-forward" not in host.environment(tmp_path, worker=True).values()
+    assert "never-forward" not in host.environment(tmp_path).values()
+    assert host.environment(tmp_path)["HERMES_HOME"] == str(tmp_path)
+    assert "HERMES_HOME" not in host.environment(tmp_path, worker=True)
+
+
+def test_asynchronous_supervision_respects_owner_stop(tmp_path):
+    lab = Lab(tmp_path / "plugin-data/galere", schedules={"job": dict(agent="Architect", cron="* * * * *")})
+    (tmp_path / "ESTOP").touch()
+    with pytest.raises(Error, match="paused"):
+        lab.operator("run", job="job")
+    assert not lab.pending
+    runtime.pulse(lab.store)
+    assert not lab.service.read("overview", {})["pulse"]
+
+
+def test_owner_manager_channel_scoped_and_closed(tmp_path):
+    lab = Lab(tmp_path, schedules={"intake": dict(agent="GitHubManager", cron="* * * * *")})
+    lab.forge.open()
+    lab.t = 60
+    lab.engine.tick()
+    run = lab.active("GitHubManager")
+    manager = Manager(lab.store, lab.project, lab.forge)
+
+    def call(action, **data):
+        return channel.call(lab.store, lab.project, action, data)
+
+    with channel.serve(lab.store, run, manager) as stats:
+        assert len(call("scan")["issues"]) == 1
+        assert stats["reads"] == 1
+        assert call("intake", issue=ISSUE)
+        with pytest.raises(Error, match="Unknown"):
+            call("propose")
+        lab.operator("pause")
+        with pytest.raises(Error, match="no longer active"):
+            call("scan")
+    with pytest.raises(Error, match="schedule"):
+        call("scan")
+
+
+def test_registered_project_staff_scope(tmp_path):
+    lab = Lab(tmp_path)
+    with lab.store.transaction() as tx:
+        tx.execute("INSERT INTO profiles VALUES('manager','ProjectManager',?,1)", lab.project)
+        pm = tx.one("SELECT * FROM profiles WHERE name='manager'")
+    doc = lab.service.staff(pm, "configuration", {})
+    doc["config"]["slots"] = 2
+    lab.service.staff(pm, "configure", doc)
+    assert lab.tool("configuration")["config"]["slots"] == 2
+    with pytest.raises(Error, match="another project"):
+        lab.service.staff(pm, "cards", {"project": "other"})
+    with pytest.raises(Error, match="no longer registered"):
+        lab.service.staff({**pm, "role": "Technician"}, "health", {})
+    with pytest.raises(Error, match="outside"):
+        lab.service.staff(pm, "terminate", {})
+    with pytest.raises(Error, match="outside"):
+        lab.tool("configure", **doc)

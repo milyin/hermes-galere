@@ -6,7 +6,7 @@ import shutil
 
 from . import cards, channel, host, staff, views
 from .config import Project, Settings
-from .github import Apps, LINK, canonical
+from .github import LINK, Apps, canonical
 from .manager import Manager
 from .projects import History, Projects
 from .scheduler import set_jobs
@@ -41,8 +41,12 @@ class Service:
                 host.configure_profile(self.store, profile["name"])
             except (OSError, Error, RuntimeError):
                 with self.store.transaction() as tx:
-                    tx.notice("model-" + profile["name"], "configuration",
-                              "Could not apply chat model settings to " + profile["name"], project=project)
+                    tx.notice(
+                        "model-" + profile["name"],
+                        "configuration",
+                        "Could not apply chat model settings to " + profile["name"],
+                        project=project,
+                    )
             else:
                 with self.store.transaction() as tx:
                     tx.clear("model-" + profile["name"])
@@ -58,6 +62,7 @@ class Service:
     def engine(self):
         if self.scheduler is None:
             from .runtime import engine
+
             self.scheduler = engine(self.store)
         return self.scheduler
 
@@ -74,10 +79,12 @@ class Service:
             if action == "detail":
                 return views.detail(tx, data["card"])
             if action == "activity":
-                return views.activity(tx, data.get("project", ""), data.get("card"),
-                                      data.get("limit", 120), data.get("before"))
+                return views.activity(
+                    tx, data.get("project", ""), data.get("card"), data.get("limit", 120), data.get("before")
+                )
             if action == "session":
                 from .logs import transcript
+
                 run = tx.one(f"SELECT {views.RUN_FIELDS} FROM runs WHERE id=?", data["run"])
                 if not run:
                     raise Error("Run not found")
@@ -104,6 +111,7 @@ class Service:
             return self.apps.verify(Project.parse(data["config"]))
         if action == "check_tools":
             from .codex import check_access
+
             missing = [k for k, v in host.prerequisites().items() if not v]
             if missing:
                 raise Error("Missing on the Hermes gateway PATH: " + ", ".join(missing))
@@ -134,6 +142,8 @@ class Service:
         if action == "remove":
             return self.remove(p)
         if action == "run":
+            if host.paused(self.store):
+                raise Error("Hermes is paused. Resume it before starting new work.")
             return self.engine().now(p, data["job"])
         if action == "resolve":
             with self.store.transaction("operator") as tx:
@@ -154,8 +164,14 @@ class Service:
                 text = data["text"].strip()
                 if not 1 <= len(text) <= 32000:
                     raise Error("Supply a message of at most 32,000 characters")
-                tx.execute("INSERT INTO messages VALUES(?,?,?,?,?)", self.store.ident(),
-                           row["id"], session["id"], tx.at, text)
+                tx.execute(
+                    "INSERT INTO messages VALUES(?,?,?,?,?)",
+                    self.store.ident(),
+                    row["id"],
+                    session["id"],
+                    tx.at,
+                    text,
+                )
                 tx.event("session.input", p, card=row["id"], session=session["id"])
             return row["id"]
         if action == "card.create":

@@ -13,8 +13,12 @@ def status():
     try:
         store, staff = host.installation()
         with store.transaction(read=True) as tx:
-            return dict(version=VERSION, staff=staff, cron=tx.option("cron", {}),
-                        projects=tx.all("SELECT id,paused FROM projects WHERE removed IS NULL"))
+            return dict(
+                version=VERSION,
+                staff=staff,
+                cron=tx.option("cron", {}),
+                projects=tx.all("SELECT id,paused FROM projects WHERE removed IS NULL"),
+            )
     except Error as exc:
         raise HTTPException(400, str(exc)) from exc
 
@@ -53,7 +57,7 @@ def _wake(app):
     scheduler = app.engine()
     scheduler.reconcile()
     clean(app.store)
-    if enabled:
+    if enabled and not host.paused(app.store):
         scheduler.dispatch()
 
 

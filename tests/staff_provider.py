@@ -41,13 +41,23 @@ def provider(script):
             call = isinstance(event, dict)
             content = {"role": "assistant", "content": None if call else event}
             if call:
-                content["tool_calls"] = [{"id": "call_" + str(len(seen)), "type": "function",
-                                         "function": {"name": "galere_staff", "arguments": json.dumps(event)}}]
+                content["tool_calls"] = [
+                    {
+                        "id": "call_" + str(len(seen)),
+                        "type": "function",
+                        "function": {"name": "galere_staff", "arguments": json.dumps(event)},
+                    }
+                ]
             meta = dict(id="chatcmpl-fixture", model=MODEL, created=int(time.time()))
             stop = "tool_calls" if call else "stop"
             if not request.get("stream"):
-                self.send_json(dict(**meta, object="chat.completion",
-                                    choices=[dict(index=0, message=content, finish_reason=stop)]))
+                self.send_json(
+                    dict(
+                        **meta,
+                        object="chat.completion",
+                        choices=[dict(index=0, message=content, finish_reason=stop)],
+                    )
+                )
                 return
             if call:
                 content["tool_calls"][0]["index"] = 0
@@ -55,8 +65,11 @@ def provider(script):
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
             for delta, reason in ((content, None), ({}, stop)):
-                event = dict(**meta, object="chat.completion.chunk",
-                             choices=[dict(index=0, delta=delta, finish_reason=reason)])
+                event = dict(
+                    **meta,
+                    object="chat.completion.chunk",
+                    choices=[dict(index=0, delta=delta, finish_reason=reason)],
+                )
                 self.wfile.write(("data: " + json.dumps(event) + "\n\n").encode())
             self.wfile.write(b"data: [DONE]\n\n")
 
@@ -64,8 +77,16 @@ def provider(script):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            yield {"provider": "custom", "default": MODEL, "context_length": 100000,
-                   "base_url": f"http://127.0.0.1:{server.server_port}/v1", "api_key": "local-test"}, seen
+            yield (
+                {
+                    "provider": "custom",
+                    "default": MODEL,
+                    "context_length": 100000,
+                    "base_url": f"http://127.0.0.1:{server.server_port}/v1",
+                    "api_key": "local-test",
+                },
+                seen,
+            )
         finally:
             server.shutdown()
             thread.join(timeout=3)

@@ -34,8 +34,13 @@ def test_wrong_outcome_fails(tmp_path):
 
 def test_rejects_bad_bindings_and_time():
     data = document(DIRECTORY / "gateway-restart.yaml")
-    for pos, value in [(0, {"at": 99}), (1, {"as": "case"}), (1, {"match": {"bogus": 1}}),
-                       (1, {"match": {"session": "$unknown.session"}}), (0, {"send": "shell.exec"})]:
+    for pos, value in [
+        (0, {"at": 99}),
+        (1, {"as": "case"}),
+        (1, {"match": {"bogus": 1}}),
+        (1, {"match": {"session": "$unknown.session"}}),
+        (0, {"send": "shell.exec"}),
+    ]:
         case = copy.deepcopy(data)
         case["steps"][pos].update(value)
         with pytest.raises(Invalid):

@@ -15,118 +15,141 @@ C = dict(id=3, installation=3, slug="admin")
 OTHER = "https://github.com/demo/consumer/pull/42"
 
 
-def intake(l):
-    l.forge.open()
-    card = l.tool("intake", issue=ISSUE)
-    l.engine.tick()
+def intake(lab):
+    lab.forge.open()
+    card = lab.tool("intake", issue=ISSUE)
+    lab.engine.tick()
     return card
 
 
-def deliver(l, urls=(PR,)):
-    card = intake(l)
-    run = l.active("Developer")
+def deliver(lab, urls=(PR,)):
+    card = intake(lab)
+    run = lab.active("Developer")
     refs = dict(task=ISSUE)
     for i, url in enumerate(urls):
-        l.forge.publish(run, url=url)
-        refs["delivery" if i == 0 else f"delivery-{i+1}"] = url
-    l.act("Developer", links=refs)
+        lab.forge.publish(run, url=url)
+        refs["delivery" if i == 0 else f"delivery-{i + 1}"] = url
+    lab.act("Developer", links=refs)
     for url in urls:
-        l.forge.report(l.active("Reviewer"), url=url)
-    l.act("Reviewer", "approved")
+        lab.forge.report(lab.active("Reviewer"), url=url)
+    lab.act("Reviewer", "approved")
     return card
 
 
-def agreement(l, card):
-    l.forge.approve()
-    l.tool("confirm", card=card)
-    l.engine.tick()
-    return l.active("Merger")
+def agreement(lab, card):
+    lab.forge.approve()
+    lab.tool("confirm", card=card)
+    lab.engine.tick()
+    return lab.active("Merger")
 
 
-def land(l, card):
-    run = agreement(l, card)
-    l.forge.merge(run)
-    l.act("Merger")
-    assert l.board()[card]["phase"] == "verify"
+def land(lab, card):
+    run = agreement(lab, card)
+    lab.forge.merge(run)
+    lab.act("Merger")
+    assert lab.board()[card]["phase"] == "verify"
 
 
 def test_intake_existing_and_deletion(tmp_path):
-    l = Lab(tmp_path, routes={"urgent": "fast"},
-            pipelines={"standard": {}, "fast": {"steps": ["Developer", "Reviewer"]}})
-    l.forge.open(label="irrelevant")
-    issue = l.forge.issues[ISSUE]
+    lab = Lab(
+        tmp_path,
+        routes={"urgent": "fast"},
+        pipelines={"standard": {}, "fast": {"steps": ["Developer", "Reviewer"]}},
+    )
+    lab.forge.open(label="irrelevant")
+    issue = lab.forge.issues[ISSUE]
     with pytest.raises(Error, match="open issues"):
-        l.tool("intake", issue=ISSUE)
-    issue.update(state="closed", labels=[dict(name="BUILD"),dict(name="Urgent")])
+        lab.tool("intake", issue=ISSUE)
+    issue.update(state="closed", labels=[dict(name="BUILD"), dict(name="Urgent")])
     with pytest.raises(Error, match="open issues"):
-        l.tool("intake", issue=ISSUE)
+        lab.tool("intake", issue=ISSUE)
     issue["state"] = "open"
-    key = l.tool("intake", issue=ISSUE, priority=5)
-    assert l.board()[key]["pipeline"] == "fast" and l.board()[key]["priority"] == 5
-    l.operator("card.park", card=key)
+    key = lab.tool("intake", issue=ISSUE, priority=5)
+    assert lab.board()[key]["pipeline"] == "fast" and lab.board()[key]["priority"] == 5
+    lab.operator("card.park", card=key)
     issue["labels"] = []
-    assert l.tool("intake", issue=ISSUE.replace("/demo/", "/DEMO/") + "#issuecomment-2") == key
-    assert l.board()[key]["hold"] == "parked"
-    l.operator("card.delete", card=key)
+    assert lab.tool("intake", issue=ISSUE.replace("/demo/", "/DEMO/") + "#issuecomment-2") == key
+    assert lab.board()[key]["hold"] == "parked"
+    lab.operator("card.delete", card=key)
     issue["labels"] = [dict(name="build")]
-    assert l.tool("intake", issue=ISSUE) != key and len(l.board()) == 1
+    assert lab.tool("intake", issue=ISSUE) != key and len(lab.board()) == 1
 
 
 def test_external_intake_and_operator_feedback(tmp_path):
-    l = Lab(tmp_path)
-    l.forge.open(author="outsider")
-    issue = l.forge.issues[ISSUE]
-    issue["comments_log"] = [item(name, ISSUE + f"#issuecomment-{i}", "@operator: take this")
-                             for i, name in enumerate(("bystander", "OPERATOR"), 10)]
+    lab = Lab(tmp_path)
+    lab.forge.open(author="outsider")
+    issue = lab.forge.issues[ISSUE]
+    issue["comments_log"] = [
+        item(name, ISSUE + f"#issuecomment-{i}", "@operator: take this")
+        for i, name in enumerate(("bystander", "OPERATOR"), 10)
+    ]
     for link in (None, issue["comments_log"][0]["html_url"]):
         with pytest.raises(Error):
-            l.tool("intake", issue=ISSUE, authorization=link)
-    key = l.tool("intake", issue=ISSUE, authorization=issue["comments_log"][1]["html_url"])
-    l.engine.tick()
-    l.act("Developer","blocked")
+            lab.tool("intake", issue=ISSUE, authorization=link)
+    key = lab.tool("intake", issue=ISSUE, authorization=issue["comments_log"][1]["html_url"])
+    lab.engine.tick()
+    lab.act("Developer", "blocked")
     with pytest.raises(Error, match="configured operator"):
-        l.tool("feedback", card=key, evidence=issue["comments_log"][0]["html_url"])
+        lab.tool("feedback", card=key, evidence=issue["comments_log"][0]["html_url"])
     feedback = item("operator", ISSUE + "#issuecomment-23", "Please review")
     issue["comments_log"].append(feedback)
-    assert l.tool("feedback", card=key, evidence=feedback["html_url"], worker="Reviewer") == "routed"
-    l.engine.tick()
-    assert l.active("Reviewer")
-    assert l.tool("feedback", card=key, evidence=feedback["html_url"]) == "already routed"
-    assert l.board()[key]["step"] == 1
+    assert lab.tool("feedback", card=key, evidence=feedback["html_url"], worker="Reviewer") == "routed"
+    lab.engine.tick()
+    assert lab.active("Reviewer")
+    assert lab.tool("feedback", card=key, evidence=feedback["html_url"]) == "already routed"
+    assert lab.board()[key]["step"] == 1
 
 
 def test_contributor_policy_and_worker_issue(tmp_path):
     for policy, author in (("allow", "someone"), ("authorize", "example[bot]")):
-        l = Lab(tmp_path / policy, external_issues=policy)
-        l.forge.open(author=author)
-        assert l.tool("intake", issue=ISSUE)
-    cfg = l.tool("configuration")["config"]
-    for url in (ISSUE + "/../../other", ISSUE + "?access=x", ISSUE.replace("/demo/", "/other/"),
-                "https://github.com.attacker.invalid/demo/project/issues/1", "http://localhost/"):
+        lab = Lab(tmp_path / policy, external_issues=policy)
+        lab.forge.open(author=author)
+        assert lab.tool("intake", issue=ISSUE)
+    cfg = lab.tool("configuration")["config"]
+    for url in (
+        ISSUE + "/../../other",
+        ISSUE + "?access=x",
+        ISSUE.replace("/demo/", "/other/"),
+        "https://github.com.attacker.invalid/demo/project/issues/1",
+        "http://localhost/",
+    ):
         with pytest.raises(Error):
             reference(cfg, url, "issues")
     assert canonical(cfg, ISSUE + "#issuecomment-100", "issues") == ISSUE
 
 
-@pytest.mark.parametrize("problem", ["no_developer", "review_actor", "old_review", "another_task",
-                                     "stale", "changes", "draft", "withdrawn", "closed", "no_agreement"])
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "no_developer",
+        "review_actor",
+        "old_review",
+        "another_task",
+        "stale",
+        "changes",
+        "draft",
+        "withdrawn",
+        "closed",
+        "no_agreement",
+    ],
+)
 def test_delivery_never_uses_stale_or_unattributed_work(tmp_path, problem):
-    l = Lab(tmp_path)
-    card = deliver(l)
-    pr = l.forge.pulls[PR]
-    l.forge.approve(actor="somebody" if problem == "no_agreement" else "operator")
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    pr = lab.forge.pulls[PR]
+    lab.forge.approve(actor="somebody" if problem == "no_agreement" else "operator")
     if problem == "no_developer":
         pr["body"] = ISSUE
     if problem == "review_actor":
         pr["comments_log"][0]["user"]["login"] = "other"
     if problem == "old_review":
-        pr["comments_log"][0]["body"] = pr["comments_log"][0]["body"].replace(HEAD,"0"*40)
+        pr["comments_log"][0]["body"] = pr["comments_log"][0]["body"].replace(HEAD, "0" * 40)
     if problem == "another_task":
         pr["body"] = pr["body"].replace(ISSUE, ISSUE + "1")
     if problem == "stale":
-        pr["reviews"][0]["commit_id"] = "2"*40
+        pr["reviews"][0]["commit_id"] = "2" * 40
     if problem == "changes":
-        pr["reviews"].append(item("operator", PR+"#no",state="CHANGES_REQUESTED",commit_id=HEAD))
+        pr["reviews"].append(item("operator", PR + "#no", state="CHANGES_REQUESTED", commit_id=HEAD))
     if problem == "draft":
         pr["draft"] = True
     if problem == "withdrawn":
@@ -134,125 +157,172 @@ def test_delivery_never_uses_stale_or_unattributed_work(tmp_path, problem):
     if problem == "closed":
         pr["state"] = "closed"
     with pytest.raises(Error):
-        l.tool("confirm", card=card)
-    l.engine.tick()
-    assert not l.pending and l.board()[card]["phase"] == "approval"
-    assert l.forge.issues[ISSUE]["state"] == "open"
+        lab.tool("confirm", card=card)
+    lab.engine.tick()
+    assert not lab.pending and lab.board()[card]["phase"] == "approval"
+    assert lab.forge.issues[ISSUE]["state"] == "open"
 
 
 def test_stale_after_wait_returns_to_approval_without_invoking_codex(tmp_path, monkeypatch):
-    l = Lab(tmp_path)
-    card = deliver(l)
-    l.forge.approve()
-    l.tool("confirm", card=card)
-    r = l.engine.reserve_next(l.project)
-    l.forge.pulls[PR]["head"]["sha"] = "3"*40
-    monkeypatch.setattr(runtime, "GitHub", lambda *_: l.forge)
-    monkeypatch.setattr(runtime.codex,"execute",lambda *_: pytest.fail("No Merger allowed"))
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    lab.forge.approve()
+    lab.tool("confirm", card=card)
+    r = lab.engine.reserve_next(lab.project)
+    lab.forge.pulls[PR]["head"]["sha"] = "3" * 40
+    monkeypatch.setattr(runtime, "GitHub", lambda *_: lab.forge)
+    monkeypatch.setattr(runtime.codex, "execute", lambda *_: pytest.fail("No Merger allowed"))
 
     class Apps:
         client = None
-        def grants(self,*_):
-            return {"demo/project":"fixture"}
 
-    runtime.supervise(l.store, r["id"], apps=Apps(), prepare=lambda *_: ())
-    assert l.engine.collect(r["request"])
-    assert l.board()[card]["phase"] == "approval" and not l.board()[card]["acceptance"]
-    assert l.service.read("overview", {})["notices"][0]["kind"] == "approval"
-    assert "approval.invalidated" in [e["kind"] for e in l.service.read("activity", {})]
+        def grants(self, *_):
+            return {"demo/project": "fixture"}
+
+    runtime.supervise(lab.store, r["id"], apps=Apps(), prepare=lambda *_: ())
+    assert lab.engine.collect(r["request"])
+    assert lab.board()[card]["phase"] == "approval" and not lab.board()[card]["acceptance"]
+    assert lab.service.read("overview", {})["notices"][0]["kind"] == "approval"
+    assert "approval.invalidated" in [e["kind"] for e in lab.service.read("activity", {})]
 
 
 def test_coordinated_repositories_and_mechanical_change(tmp_path):
-    l = Lab(tmp_path, apps=dict(default=A,review=B,integration=C),
-            repositories=[dict(name=name, identities={"Reviewer":"review","Merger":"integration"})
-                          for name in ("demo/project","demo/consumer")])
-    card = deliver(l, (PR,OTHER))
-    l.forge.approve()
+    lab = Lab(
+        tmp_path,
+        apps=dict(default=A, review=B, integration=C),
+        repositories=[
+            dict(name=name, identities={"Reviewer": "review", "Merger": "integration"})
+            for name in ("demo/project", "demo/consumer")
+        ],
+    )
+    card = deliver(lab, (PR, OTHER))
+    lab.forge.approve()
     with pytest.raises(Error, match="current head"):
-        l.tool("confirm",card=card)
-    l.forge.approve(url=OTHER)
-    l.tool("confirm",card=card)
-    l.engine.tick()
-    run = l.active("Merger")
+        lab.tool("confirm", card=card)
+    lab.forge.approve(url=OTHER)
+    lab.tool("confirm", card=card)
+    lab.engine.tick()
+    run = lab.active("Merger")
     assert list(run["context"]["evidence"]["pulls"]) == [PR, OTHER]
-    l.forge.merge(run)
-    Manager(l.store,l.project,l.forge).preflight(l.board()[card])
-    l.forge.merge(run, url=OTHER)
-    second = l.forge.pulls[OTHER]
-    second["head"]["sha"] = "b"*40
-    l.act("Merger")
+    lab.forge.merge(run)
+    Manager(lab.store, lab.project, lab.forge).preflight(lab.board()[card])
+    lab.forge.merge(run, url=OTHER)
+    second = lab.forge.pulls[OTHER]
+    second["head"]["sha"] = "b" * 40
+    lab.act("Merger")
     with pytest.raises(Error, match="Merger"):
-        l.tool("close",card=card)
-    second["comments_log"].append(item("admin[bot]",OTHER+"#issuecomment-44",
-        "Retargeted consumer ref from "+HEAD+" to "+"b"*40+"\n"+prompts.signature(run)))
-    assert l.tool("close",card=card)
-    assert [r["actor"] for r in l.trace if r["operation"] == "github.writes"] == [
-        "example[bot]","example[bot]","review[bot]","review[bot]","admin[bot]","admin[bot]","example[bot]"]
-    assert l.board()[card]["closed"] and not l.service.read("overview", {})["notices"]
+        lab.tool("close", card=card)
+    second["comments_log"].append(
+        item(
+            "admin[bot]",
+            OTHER + "#issuecomment-44",
+            "Retargeted consumer ref from " + HEAD + " to " + "b" * 40 + "\n" + prompts.signature(run),
+        )
+    )
+    assert lab.tool("close", card=card)
+    assert [r["actor"] for r in lab.trace if r["operation"] == "github.writes"] == [
+        "example[bot]",
+        "example[bot]",
+        "review[bot]",
+        "review[bot]",
+        "admin[bot]",
+        "admin[bot]",
+        "example[bot]",
+    ]
+    assert lab.board()[card]["closed"] and not lab.service.read("overview", {})["notices"]
 
 
 def test_rejected_integration_returns_to_development(tmp_path):
-    l = Lab(tmp_path)
-    card = deliver(l)
-    agreement(l,card)
-    l.act("Merger","changes_requested",reason="Substantive work needed")
-    assert l.active("Developer")["context"]["links"]["delivery"] == PR
-    assert not l.board()[card]["acceptance"]
-    assert l.forge.issues[ISSUE]["state"] == "open"
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    agreement(lab, card)
+    lab.act("Merger", "changes_requested", reason="Substantive work needed")
+    assert lab.active("Developer")["context"]["links"]["delivery"] == PR
+    assert not lab.board()[card]["acceptance"]
+    assert lab.forge.issues[ISSUE]["state"] == "open"
 
 
 def test_report_needs_review_and_current_operator_agreement(tmp_path):
-    l = Lab(tmp_path)
-    card = intake(l)
-    report = ISSUE+"#issuecomment-1"
-    notes = l.forge.issues[ISSUE]["comments_log"]
-    notes.append(item("example[bot]",report,"Report\n"+prompts.signature(l.active("Developer"))))
-    l.act("Developer",links={"task":ISSUE,"report":report})
-    review = l.act("Reviewer","approved")
-    with pytest.raises(Error,match="agreement"):
-        l.tool("confirm",card=card)
-    consent = ISSUE+"#issuecomment-3"
-    notes.append(item("operator",consent,"I accept this report"))
-    with pytest.raises(Error,match="Reviewer"):
-        l.tool("confirm",card=card,comment=consent)
-    notes.append(item("example[bot]",ISSUE+"#issuecomment-2","Approved "+report+"\n"+prompts.signature(review)))
-    l.tool("confirm",card=card,comment=consent)
-    l.engine.tick()
-    assert l.board()[card]["phase"] == "verify" and not l.pending
+    lab = Lab(tmp_path)
+    card = intake(lab)
+    report = ISSUE + "#issuecomment-1"
+    notes = lab.forge.issues[ISSUE]["comments_log"]
+    notes.append(item("example[bot]", report, "Report\n" + prompts.signature(lab.active("Developer"))))
+    lab.act("Developer", links={"task": ISSUE, "report": report})
+    review = lab.act("Reviewer", "approved")
+    with pytest.raises(Error, match="agreement"):
+        lab.tool("confirm", card=card)
+    consent = ISSUE + "#issuecomment-3"
+    notes.append(item("operator", consent, "I accept this report"))
+    with pytest.raises(Error, match="Reviewer"):
+        lab.tool("confirm", card=card, comment=consent)
+    notes.append(
+        item(
+            "example[bot]", ISSUE + "#issuecomment-2", "Approved " + report + "\n" + prompts.signature(review)
+        )
+    )
+    lab.tool("confirm", card=card, comment=consent)
+    lab.engine.tick()
+    assert lab.board()[card]["phase"] == "verify" and not lab.pending
     notes[1]["body"] = "Wait"
-    with pytest.raises(InvalidAgreement,match="agreement changed"):
-        l.tool("close",card=card)
+    with pytest.raises(InvalidAgreement, match="agreement changed"):
+        lab.tool("close", card=card)
     notes[1]["body"] = "I accept this report"
     notes[0]["body"] += " New conclusion"
-    with pytest.raises(InvalidAgreement,match="report changed"):
-        l.tool("close",card=card)
+    with pytest.raises(InvalidAgreement, match="report changed"):
+        lab.tool("close", card=card)
     notes[0]["body"] = notes[0]["body"].removesuffix(" New conclusion")
-    l.tool("close",card=card)
-    assert l.forge.issues[ISSUE]["state"] == "closed"
+    lab.tool("close", card=card)
+    assert lab.forge.issues[ISSUE]["state"] == "closed"
 
 
 @pytest.mark.parametrize("remove", [False, True])
 def test_other_installation_and_lost_closure_ack(tmp_path, remove):
-    l = Lab(tmp_path,peers={"release":"stable"})
-    card = deliver(l)
-    issue = l.forge.issues[ISSUE]
+    lab = Lab(tmp_path, peers={"release": "stable"})
+    card = deliver(lab)
+    issue = lab.forge.issues[ISSUE]
     issue["labels"].append(dict(name="release"))
-    land(l,card)
-    peer = PR+"1"
-    l.forge.pulls[peer] = deepcopy(l.forge.pulls[PR])
-    l.forge.pulls[peer].update(html_url=peer,merged=False,state="open",base={"ref":"stable"})
-    pulls = l.tool("inspect",card=card)["pulls"]
-    assert {p["url"] for p in pulls} == {PR,peer}
+    land(lab, card)
+    peer = PR + "1"
+    lab.forge.pulls[peer] = deepcopy(lab.forge.pulls[PR])
+    lab.forge.pulls[peer].update(html_url=peer, merged=False, state="open", base={"ref": "stable"})
+    pulls = lab.tool("inspect", card=card)["pulls"]
+    assert {p["url"] for p in pulls} == {PR, peer}
     with pytest.raises(Error, match="other participating"):
-        l.tool("close",card=card,peers=[])
+        lab.tool("close", card=card, peers=[])
     if remove:
         issue["labels"].clear()
     else:
-        l.forge.pulls[peer].update(merged=True,state="closed")
-    l.forge.lose_close = True
-    with pytest.raises(Error,match="acknowledgement"):
-        l.tool("close",card=card)
-    assert issue["state"] == "closed" and not l.board()[card]["closed"]
-    l.tool("close",card=card)
-    assert l.board()[card]["closed"]
-    assert len([r for r in l.trace if r.get("action")=="close"]) == 1
+        lab.forge.pulls[peer].update(merged=True, state="closed")
+    lab.forge.lose_close = True
+    with pytest.raises(Error, match="acknowledgement"):
+        lab.tool("close", card=card)
+    assert issue["state"] == "closed" and not lab.board()[card]["closed"]
+    lab.tool("close", card=card)
+    assert lab.board()[card]["closed"]
+    assert len([r for r in lab.trace if r.get("action") == "close"]) == 1
+
+
+def test_passive_manager_can_apply_project_label_only(tmp_path):
+    lab = Lab(tmp_path, routes={"performance": "standard"})
+    lab.forge.open(label="misc")
+    with lab.store.transaction() as tx:
+        tx.execute("INSERT INTO profiles VALUES('projecthelper','ProjectManager',?,1)", lab.project)
+        pm = tx.one("SELECT * FROM profiles WHERE role='ProjectManager'")
+
+    def label(name):
+        return lab.service.staff(pm, "label", dict(label=name, issue=ISSUE))
+
+    with pytest.raises(Error, match="configured routing"):
+        label("external")
+    with pytest.raises(Error, match="outside"):
+        lab.service.staff(pm, "intake", dict(issue=ISSUE))
+    assert label("performance")["issue"] == ISSUE
+    with pytest.raises(Error, match="open issues"):
+        lab.tool("intake", issue=ISSUE)
+    label("build")
+    label("build")
+    assert len(lab.forge.issues[ISSUE]["labels"]) == 3
+    assert lab.tool("intake", issue=ISSUE)
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.one("SELECT 1 FROM options WHERE name LIKE 'label-%'")

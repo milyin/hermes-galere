@@ -13,10 +13,18 @@ STACKABLE = {"approval", "delivery", "verify", "closed"}
 
 
 def links(raw):
-    if (not isinstance(raw, dict) or not 1 <= len(raw) <= 64
-            or not all(isinstance(k, str) and re.fullmatch(r"[\w .:/-]{1,100}", k)
-                       and isinstance(v, str) and 1 <= len(v) <= 2048 and not any(ord(c) < 32 for c in v)
-                       for k, v in raw.items())):
+    if (
+        not isinstance(raw, dict)
+        or not 1 <= len(raw) <= 64
+        or not all(
+            isinstance(k, str)
+            and re.fullmatch(r"[\w .:/-]{1,100}", k)
+            and isinstance(v, str)
+            and 1 <= len(v) <= 2048
+            and not any(ord(c) < 32 for c in v)
+            for k, v in raw.items()
+        )
+    ):
         raise Error("Supply one or more named links")
     return raw
 
@@ -30,13 +38,20 @@ def _fields(title, priority):
 
 def board(tx, project):
     """Compute effective priority from dependents to prerequisites in one DAG walk."""
-    rows = {r["id"]: r for r in tx.all(
-        "SELECT * FROM cards WHERE project=? AND deleted IS NULL ORDER BY created,id", project)}
+    rows = {
+        r["id"]: r
+        for r in tx.all(
+            "SELECT * FROM cards WHERE project=? AND deleted IS NULL ORDER BY created,id", project
+        )
+    }
     counts = defaultdict(int)
     for row in rows.values():
         row.update(dependencies=[], waiting=[], effective=row["priority"], run=None)
-    for edge in tx.all("""SELECT d.* FROM dependencies d JOIN cards c ON c.id=d.card
-        WHERE c.project=? AND c.deleted IS NULL ORDER BY d.card,d.prerequisite""", project):
+    for edge in tx.all(
+        """SELECT d.* FROM dependencies d JOIN cards c ON c.id=d.card
+        WHERE c.project=? AND c.deleted IS NULL ORDER BY d.card,d.prerequisite""",
+        project,
+    ):
         child, parent = rows[edge["card"]], rows[edge["prerequisite"]]
         child["dependencies"].append(parent["id"])
         counts[parent["id"]] += 1
@@ -63,11 +78,13 @@ def board(tx, project):
     for row in rows.values():
         row["closed"] = row["phase"] == "closed"
         row["blocked"] = row["phase"] == "blocked" or bool(row["waiting"])
-        row["eligible"] = bool(row["phase"] in RUNNABLE and not (
-            row["run"] or row["hold"] or row["waiting"]))
-        row["state"] = (row["hold"] or ("running" if row["run"] else "")
-                        or ("waiting" if row["waiting"] and row["phase"] in RUNNABLE else "")
-                        or row["phase"])
+        row["eligible"] = bool(row["phase"] in RUNNABLE and not (row["run"] or row["hold"] or row["waiting"]))
+        row["state"] = (
+            row["hold"]
+            or ("running" if row["run"] else "")
+            or ("waiting" if row["waiting"] and row["phase"] in RUNNABLE else "")
+            or row["phase"]
+        )
     return rows
 
 
@@ -96,9 +113,19 @@ def create(tx, ident, project, data, *, source=None):
     if pipeline not in cfg["pipelines"]:
         raise Error("Unknown pipeline")
     card = ident()
-    tx.execute("""INSERT INTO cards(id,project,title,source,links,priority,pipeline,phase,created,changed)
+    tx.execute(
+        """INSERT INTO cards(id,project,title,source,links,priority,pipeline,phase,created,changed)
                   VALUES(?,?,?,?,?,?,?,'work',?,?)""",
-               card, project, title, source, encode(refs), priority, pipeline, tx.at, tx.at)
+        card,
+        project,
+        title,
+        source,
+        encode(refs),
+        priority,
+        pipeline,
+        tx.at,
+        tx.at,
+    )
     if data.get("dependencies"):
         dependencies(tx, tx.card(card), data["dependencies"])
     tx.event("card.created", project, card=card, pipeline=pipeline, priority=priority)
@@ -107,8 +134,23 @@ def create(tx, ident, project, data, *, source=None):
 
 def change(tx, row, **fields):
     for key in fields:
-        if key not in {"priority", "step", "phase", "hold", "links", "title", "source", "snapshot",
-                       "acceptance", "purpose", "reason", "failures", "generation", "pipeline", "deleted"}:
+        if key not in {
+            "priority",
+            "step",
+            "phase",
+            "hold",
+            "links",
+            "title",
+            "source",
+            "snapshot",
+            "acceptance",
+            "purpose",
+            "reason",
+            "failures",
+            "generation",
+            "pipeline",
+            "deleted",
+        }:
             raise RuntimeError("Unknown card field")
     clause = ",".join(key + "=?" for key in fields)
     values = [encode(v) if isinstance(v, dict) else v for v in fields.values()]
@@ -124,16 +166,26 @@ def change(tx, row, **fields):
 
 def cleanup(tx, row):
     key = row["id"]
-    tx.execute("INSERT OR REPLACE INTO cleanup VALUES(?,?,?,?)", key,
-               "cards/" + key, row["project"], key)
+    tx.execute("INSERT OR REPLACE INTO cleanup VALUES(?,?,?,?)", key, "cards/" + key, row["project"], key)
 
 
 def _reset(tx, row, snapshot):
     tx.execute("DELETE FROM sessions WHERE card=?", row["id"])
     tx.execute("DELETE FROM messages WHERE card=?", row["id"])
     cleanup(tx, row)
-    change(tx, row, phase="work", step=0, generation=row["generation"] + 1,
-           hold="", reason="", failures=0, purpose="task", acceptance=None, snapshot=snapshot)
+    change(
+        tx,
+        row,
+        phase="work",
+        step=0,
+        generation=row["generation"] + 1,
+        hold="",
+        reason="",
+        failures=0,
+        purpose="task",
+        acceptance=None,
+        snapshot=snapshot,
+    )
 
 
 def worker_for(row, snapshot):
@@ -152,8 +204,16 @@ def command(tx, project, card, action, data=None):
         tx.execute("UPDATE runs SET cancel=? WHERE id=?", action, active["id"])
     elif active and action not in {"take", "edit", "dependencies", "question"}:
         raise Error("Wait for the current turn to finish first")
-    if row["hold"] and action not in {"edit", "dependencies", "restart", "delete", "park",
-                                      "unpark", "release", "terminate"}:
+    if row["hold"] and action not in {
+        "edit",
+        "dependencies",
+        "restart",
+        "delete",
+        "park",
+        "unpark",
+        "release",
+        "terminate",
+    }:
         raise Error("The operator controls this card")
     if action == "edit":
         title = data.get("title", row["title"])
@@ -224,8 +284,16 @@ def command(tx, project, card, action, data=None):
         worker = data.get("worker") or sequence["steps"][0]
         if worker not in sequence["steps"]:
             raise Error("Choose a step in this card's pipeline")
-        change(tx, row, step=sequence["steps"].index(worker), phase="work", reason="",
-               acceptance=None, failures=0, purpose="task")
+        change(
+            tx,
+            row,
+            step=sequence["steps"].index(worker),
+            phase="work",
+            reason="",
+            acceptance=None,
+            failures=0,
+            purpose="task",
+        )
     elif action == "accept":
         if row["phase"] != "approval" or not data.get("evidence"):
             raise Error("This card needs completed review and operator agreement")
@@ -240,12 +308,25 @@ def command(tx, project, card, action, data=None):
         title = data.get("title")
         if not isinstance(title, str) or not title.strip():
             raise Error("Supply the question for the operator")
-        tx.notice("question-" + card, "question", title[:500], project=project, card=card,
-                  url=data.get("url") or next(iter(row["links"].values())))
+        tx.notice(
+            "question-" + card,
+            "question",
+            title[:500],
+            project=project,
+            card=card,
+            url=data.get("url") or next(iter(row["links"].values())),
+        )
     else:
         raise Error("Unknown card command")
-    tx.event("card." + action, project, card=card, phase=row["phase"], step=row["step"],
-             hold=row["hold"], generation=row["generation"])
+    tx.event(
+        "card." + action,
+        project,
+        card=card,
+        phase=row["phase"],
+        step=row["step"],
+        hold=row["hold"],
+        generation=row["generation"],
+    )
     return card
 
 
@@ -279,8 +360,9 @@ def decode(raw, run):
 def ask_approval(tx, row):
     refs = row["links"]
     target = refs.get("delivery") or refs.get("report") or refs.get("task") or next(iter(refs.values()))
-    tx.notice("approval-" + row["id"], "approval", row["title"],
-              project=row["project"], card=row["id"], url=target)
+    tx.notice(
+        "approval-" + row["id"], "approval", row["title"], project=row["project"], card=row["id"], url=target
+    )
 
 
 def transition(tx, row, run, result):
@@ -290,12 +372,19 @@ def transition(tx, row, run, result):
     if status == "blocked":
         change(tx, row, phase="blocked", **common)
         if refs.get("question"):
-            tx.notice("question-" + row["id"], "question", result["reason"][:500],
-                      project=row["project"], card=row["id"], url=refs["question"])
+            tx.notice(
+                "question-" + row["id"],
+                "question",
+                result["reason"][:500],
+                project=row["project"],
+                card=row["id"],
+                url=refs["question"],
+            )
     elif status == "changes_requested":
         sequence = row["snapshot"]["steps"]
-        step = next((i for i in range(len(sequence))
-                     if run["context"]["roles"].get(sequence[i]) == "Developer"), 0)
+        step = next(
+            (i for i in range(len(sequence)) if run["context"]["roles"].get(sequence[i]) == "Developer"), 0
+        )
         change(tx, row, phase="work", step=step, acceptance=None, **common)
     elif row["phase"] == "delivery":
         change(tx, row, phase="verify", **common)

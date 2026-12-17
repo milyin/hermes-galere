@@ -21,13 +21,20 @@ def signature(run):
 def worker(run, memory, directories):
     cfg, ctx = run["config"], run["context"]
     p = ctx["project"]
-    blocks = [base("common"), base(cfg["role"]), base("github"),
-              "Repositories and token variable names\n" + encode(directories),
-              f"Operator @{p['operator']} · intake label {p['label']}",
-              "Attribution\n" + signature(run)]
+    blocks = [
+        base("common"),
+        base(cfg["role"]),
+        base("github"),
+        "Repositories and token variable names\n" + encode(directories),
+        f"Operator @{p['operator']} · intake label {p['label']}",
+        "Attribution\n" + signature(run),
+    ]
     if run["purpose"] == "dialogue":
-        blocks += ["The operator has taken control. Discuss the existing task with the operator. "
-                   "Answer normally and do not advance the workflow.", ctx["input"]]
+        blocks += [
+            "The operator has taken control. Discuss the existing task with the operator. "
+            "Answer normally and do not advance the workflow.",
+            ctx["input"],
+        ]
         return "\n\n".join(blocks)
     blocks += [p["instructions"], cfg["prompt"], cfg["cron_prompt"]]
     if memory:
@@ -38,17 +45,25 @@ def worker(run, memory, directories):
     if ctx.get("evidence"):
         blocks.append("Operator agreement\n" + encode(ctx["evidence"]))
     if run["purpose"] == "resend":
-        blocks.append("The previous response was missing or malformed. Resend the latest result with the "
-                      "new request ID. Inspect existing publications if necessary. Do not repeat work or writes.")
-    verdicts = ("ready or blocked" if not run["card"] else
-                "approved, changes_requested or blocked" if cfg["role"] == "Reviewer"
-                else "ready, changes_requested or blocked")
+        blocks.append(
+            "The previous response was missing or malformed. Resend the latest result with the "
+            "new request ID. Inspect existing publications if necessary. Do not repeat work or writes."
+        )
+    verdicts = (
+        "ready or blocked"
+        if not run["card"]
+        else "approved, changes_requested or blocked"
+        if cfg["role"] == "Reviewer"
+        else "ready, changes_requested or blocked"
+    )
     blocks.append(
-        "Return a single JSON object without Markdown. Copy request exactly. Valid statuses are " + verdicts +
-        ". Include a short reason when blocked. Omit links to preserve them or supply the complete updated "
+        "Return a single JSON object without Markdown. Copy request exactly. Valid statuses are "
+        + verdicts
+        + ". Include a short reason when blocked. Omit links to preserve them or supply the complete updated "
         "map including task. Optional memory stores one short reusable project fact in project Git. "
-        "Never include credentials. Format\n" +
-        encode(dict(request=run["request"], status=verdicts.split(",")[0].split()[0], links=ctx["links"])))
+        "Never include credentials. Format\n"
+        + encode(dict(request=run["request"], status=verdicts.split(",")[0].split()[0], links=ctx["links"]))
+    )
     return "\n\n".join(b for b in blocks if b)
 
 
@@ -57,8 +72,12 @@ def staff(run):
     project = ctx.get("project")
     blocks = [base(cfg["role"]), cfg["prompt"], cfg["cron_prompt"]]
     if project:
-        blocks.append("Project\n" + encode({k: project[k] for k in (
-            "name", "operator", "label", "peers", "repositories")}))
-    blocks.append("Use galere_staff with action help first. Discover galere_staff with tool_search if deferred. "
-                  "End this pass with a short summary of actions and unresolved items.")
+        blocks.append(
+            "Project\n"
+            + encode({k: project[k] for k in ("name", "operator", "label", "peers", "repositories")})
+        )
+    blocks.append(
+        "Use galere_staff with action help first. Discover galere_staff with tool_search if deferred. "
+        "End this pass with a short summary of actions and unresolved items."
+    )
     return "\n\n".join(b for b in blocks if b)

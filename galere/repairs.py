@@ -10,18 +10,47 @@ from . import VERSION, host
 from .projects import public
 from .store import Error, encode
 
-INCLUDE = ("__init__.py", "plugin.yaml", "galere", "desktop", "dashboard", "ui", "tests",
-           "docs", "README.md", "README.ru.md", "README.fr.md", "DESIGN.md", ".gitignore",
-           "requirements-dev.txt", "LICENSE")
+INCLUDE = (
+    "__init__.py",
+    "plugin.yaml",
+    "galere",
+    "desktop",
+    "dashboard",
+    "ui",
+    "tests",
+    "docs",
+    "README.md",
+    "README.ru.md",
+    "README.fr.md",
+    "DESIGN.md",
+    ".gitignore",
+    "requirements-dev.txt",
+    "LICENSE",
+)
 
 
 def _git(folder, *args):
     env = host.environment(None, worker=True)
     env.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0")
-    result = subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-c", "user.name=Galère Repair",
-                             "-c", "user.email=repair@localhost", *args],
-                            cwd=folder, env=env, capture_output=True, stdin=subprocess.DEVNULL,
-                            text=True, errors="replace", timeout=30)
+    result = subprocess.run(
+        [
+            "git",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "user.name=Galère Repair",
+            "-c",
+            "user.email=repair@localhost",
+            *args,
+        ],
+        cwd=folder,
+        env=env,
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+        text=True,
+        errors="replace",
+        timeout=30,
+    )
     if result.returncode:
         raise Error("Could not " + args[0] + " the repair candidate")
     return result.stdout.strip()
@@ -48,8 +77,12 @@ def prepare(store, data):
     candidate.mkdir(parents=True, mode=0o700)
 
     def ignored(path, names):
-        return {name for name in names if name in {"__pycache__", "node_modules", ".git", ".pytest_cache"}
-                or (Path(path) / name).is_symlink()}
+        return {
+            name
+            for name in names
+            if name in {"__pycache__", "node_modules", ".git", ".pytest_cache"}
+            or (Path(path) / name).is_symlink()
+        }
 
     try:
         for name in INCLUDE:
@@ -66,8 +99,17 @@ def prepare(store, data):
         with store.transaction("RepairService") as tx:
             if project:
                 tx.project(project)
-            tx.execute("INSERT INTO repairs VALUES(?,?,?,?,?,?,?,?)", key, project, tx.at, title,
-                       "investigating", VERSION, encode(details), "[]")
+            tx.execute(
+                "INSERT INTO repairs VALUES(?,?,?,?,?,?,?,?)",
+                key,
+                project,
+                tx.at,
+                title,
+                "investigating",
+                VERSION,
+                encode(details),
+                "[]",
+            )
             tx.event("repair.prepared", project, repair=key, version=VERSION)
         return {"id": key, **details}
     except Exception:
@@ -112,13 +154,23 @@ def repair(store, action, data):
         else:
             raise Error("Unknown repair action")
         with store.transaction("RepairService") as tx:
-            history = record["history"] + [dict(at=tx.at, version=VERSION, status=status,
-                                                 assessment=details.get("assessment"))]
-            tx.execute("UPDATE repairs SET status=?,details=?,history=? WHERE id=?",
-                       status, encode(details), encode(history), key)
+            history = record["history"] + [
+                dict(at=tx.at, version=VERSION, status=status, assessment=details.get("assessment"))
+            ]
+            tx.execute(
+                "UPDATE repairs SET status=?,details=?,history=? WHERE id=?",
+                status,
+                encode(details),
+                encode(history),
+                key,
+            )
             if status == "proposed":
-                tx.notice("proposal-" + key, "repair", "Review local patch · " + record["title"],
-                          project=record["project"])
+                tx.notice(
+                    "proposal-" + key,
+                    "repair",
+                    "Review local patch · " + record["title"],
+                    project=record["project"],
+                )
             else:
                 tx.clear("proposal-" + key)
             tx.event("repair." + status, record["project"], repair=key, version=VERSION)

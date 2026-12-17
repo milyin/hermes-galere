@@ -1,0 +1,384 @@
+"""Opt-in native installation and gateway restart test.
+
+Use the Python environment of a Hermes source checkout. Every invocation gets a
+disposable HOME, HERMES_HOME, plugin source, Git remote and Codex configuration.
+No account, paid model or live repository is needed. See docs/TESTING.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+import yaml
+
+
+def until(probe, *, seconds=90):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        result = probe()
+        if result:
+            return result
+        time.sleep(0.2)
+    raise AssertionError("Native test timed out waiting for " + probe.__name__)
+
+
+def isolated(root, hermes):
+    """Only subprocesses in this disposable test use the external doubles."""
+    folder = root / "bin"
+    folder.mkdir()
+    temp = root / "tmp"
+    temp.mkdir()
+    agent = root / "agent"
+    home = root / "home"
+    for path in (agent, home):
+        path.mkdir(mode=0o700)
+    env = dict(
+        PATH=str(folder) + os.pathsep + os.environ["PATH"],
+        HOME=str(home),
+        TMPDIR=str(temp),
+        HERMES_HOME=str(agent),
+        CODEX_HOME=str(home / ".codex"),
+        PYTHONNOUSERSITE="1",
+        PYTHONDONTWRITEBYTECODE="1",
+        AWS_EC2_METADATA_DISABLED="true",
+        HERMES_DISABLE_LAZY_INSTALLS="1",
+        LANG="C.UTF-8",
+    )
+    (folder / "hermes").symlink_to(hermes)
+    os.environ.clear()
+    os.environ.update(env)
+    os.chdir(root)
+    return agent, home
+
+
+class Native:
+    def __init__(self, root, hermes):
+        self.root = root
+        self.hermes = hermes
+        self.gateway = None
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            self.port = sock.getsockname()[1]
+
+    def command(self, *args, timeout=120):
+        result = subprocess.run(
+            [self.hermes, *args],
+            cwd=self.root,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            text=True,
+            timeout=timeout,
+        )
+        if result.returncode:
+            (self.root / "command.log").write_text(result.stdout + "\n" + result.stderr)
+            raise RuntimeError(f"Hermes command {args[0]} {args[1]} exited {result.returncode}")
+        return result.stdout
+
+    def start(self):
+        with (self.root / "gateway.log").open("a") as log:
+            self.gateway = subprocess.Popen(
+                [self.hermes, "gateway", "run", "--listen", f"127.0.0.1:{self.port}"],
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+
+        def ready():
+            if self.gateway.poll() is not None:
+                raise RuntimeError("The disposable gateway exited. See gateway.log")
+            try:
+                with socket.create_connection(("127.0.0.1", self.port), timeout=1):
+                    return True
+            except OSError:
+                return False
+
+        until(ready)
+        print("Gateway ready", self.gateway.pid)
+
+    def stop(self):
+        if self.gateway and self.gateway.poll() is None:
+            self.gateway.send_signal(signal.SIGTERM)
+            try:
+                self.gateway.wait(45)
+            except subprocess.TimeoutExpired:
+                self.gateway.kill()
+                self.gateway.wait(10)
+                raise
+            print("Gateway stopped", self.gateway.pid)
+
+
+def fixture_clone(root, source):
+    """Inject two explicit supervisor arguments in an unshared test build only.
+
+    The native launcher, cron script and supervisor are unmodified. Hermes can
+    prioritize its own executable over PATH, so an external command shim would
+    silently stop isolating the test.
+    """
+    local = root / "hermes-galere.git"
+    work = root / "fixture-build"
+    subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(source), str(work)], check=True)
+    entry = work / "__init__.py"
+    original = entry.read_text()
+    assert original.count("supervise(store, args.run)") == 1
+    entry.write_text(
+        original.replace(
+            "supervise(store, args.run)",
+            "from .fixture_external import run_fixture\n        run_fixture(store, args.run)",
+        )
+    )
+    shutil.copyfile(source / "tests/native_external.py", work / "fixture_external.py")
+    subprocess.run(["git", "add", "__init__.py", "fixture_external.py"], cwd=work, check=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Tester",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "-qm",
+            "Inject loopback services into disposable test build",
+        ],
+        cwd=work,
+        check=True,
+    )
+    subprocess.run(["git", "clone", "-q", "--bare", "--no-hardlinks", str(work), str(local)], check=True)
+    return local
+
+
+def run(root, source, hermes, browser=None, dist=None):
+    agent, home = isolated(root, hermes)
+    if dist:
+        os.environ["HERMES_WEBAPP_DIST"] = str(dist)
+    local = fixture_clone(root, source)
+    native = Native(root, hermes)
+    native.command("plugins", "install", local.as_uri(), "--enable", "--yes-deps")
+    if browser:
+        native.command("config", "set", "webapp.enabled", "true")
+    package = agent / "plugins/galere"
+    assert (package / "plugin.yaml").is_file()
+    sys.path.insert(0, str(package))
+    from galere import host, logs, runtime, workspace
+    from galere.scheduler import slots
+    from galere.service import Service
+
+    from .fake import ISSUE, project
+    from .local_github import local_github
+    from .local_model import codex_home, endpoint
+    from .staff_provider import provider
+    from .test_delivery import Script
+
+    assert host.PACKAGE == package
+    store, _ = host.installation()
+    assert store.root == agent / "plugin-data/galere"
+    app = Service(store)
+    project_id = app.operator(
+        "create",
+        {
+            "config": project(
+                name="Port test",
+                schedules={"intake": dict(agent="GitHubManager", cron="*/10 * * * *", enabled=False)},
+            )
+        },
+    )
+    print("Installed Galère into an empty home. Project", project_id)
+    profiles = {}
+    for role in ("GitHubManager", "ProjectManager", "Technician", "RepairService"):
+        profiles[role] = app.operator("profile", dict(role=role, project=project_id))
+        print("Managed profile", role)
+    entered = threading.Event()
+    release = threading.Event()
+    script = Script(store)
+
+    def worker(request):
+        if not entered.is_set():
+            entered.set()
+            assert release.wait(140)
+        return script(request)
+
+    tools = []
+    errors = []
+
+    def staff(request):
+        last = request["messages"][-1]
+        if last["role"] == "tool":
+            try:
+                result = json.loads(last["content"])
+                if not result.get("ok"):
+                    errors.append(result.get("error"))
+            except (TypeError, ValueError):
+                errors.append("Unexpected tool output")
+        if tools:
+            return tools.pop(0)
+        return "Administrative pass complete."
+
+    def state(query, *p):
+        with store.transaction(read=True) as tx:
+            return tx.one(query, *p)
+
+    def saved(run):
+        return state("SELECT * FROM completions WHERE request=?", run["request"])
+
+    def successful(run):
+        def finished():
+            if errors:
+                raise AssertionError(errors)
+            result = state("SELECT * FROM runs WHERE id=?", run["id"])
+            if result["handled"]:
+                assert result["state"] == "finished", logs.transcript(store, result)
+                return True
+            completion = saved(run)
+            if completion:
+                assert not completion["error"], logs.transcript(store, result)
+            return completion
+
+        until(finished)
+
+    def pulse():
+        native.command("-p", "default", host.PULSE)
+
+    def manager(action, data):
+        tools.extend([dict(action="help"), dict(action="scan"), dict(action=action, data=data)])
+        key = app.operator("run", dict(project=project_id, job="intake"))
+        assert key
+        successful(state("SELECT * FROM runs WHERE id=?", key))
+        assert not tools and not errors
+        print("Manager completed", action)
+
+    try:
+        with (
+            local_github(root) as api,
+            endpoint(worker) as (port, calls),
+            provider(staff) as (model, dialogs),
+        ):
+            script.api = api
+            (root / "fixture.json").write_text(json.dumps(dict(api=api.base, env=api.env, git=api.git.url)))
+            codex_home(home / ".codex", port)
+            for name in profiles.values():
+                path = agent / "profiles" / name / "config.yaml"
+                cfg = yaml.safe_load(path.read_text())
+                cfg.update(model=model, model_catalog={"enabled": False})
+                path.write_text(yaml.safe_dump(cfg))
+            assert app.operator("check_tools", {})["model"] == "local-transport-only"
+            native.start()
+            # Run the real CLI, including Staff tools and the owner profile.
+            tools.append(dict(action="health"))
+            with store.transaction() as tx:
+                tech = app.engine()._reserve(
+                    tx, "", "Technician", job="triage-technician", due=tx.at, prompt="test"
+                )
+            native.command("-p", "default", host.PULSE, "--run", tech["id"])
+            successful(tech)
+            assert not tools and not errors
+            app.engine().reconcile()
+            print("Technician called the installed tool through Hermes")
+            app.operator("scheduler", dict(enabled=True))
+            app.operator("resume", dict(project=project_id))
+            manager("intake", dict(issue=ISSUE))
+            # The real gateway cron drives the initial dispatch. No open browser or manual pulse.
+            # Registration can fall just after a tick. The first due minute can in
+            # turn fall just after the following tick. Allow a full extra interval.
+            assert entered.wait(180), "No Codex turn from the gateway scheduler"
+            dev = state("SELECT * FROM runs WHERE worker='Developer'")
+            card = dev["card"]
+            thread = state("SELECT thread FROM sessions WHERE id=?", dev["session"])["thread"]
+            assert dev["owner"] and thread
+            print("Gateway cron dispatched Developer", dev["id"])
+            native.stop()
+            native.start()
+            pulse()
+            with store.transaction(read=True) as tx:
+                assert slots(tx, project_id) == 1
+                assert len(tx.all("SELECT * FROM runs WHERE worker='Developer'")) == 1
+                assert tx.run(dev["id"])["owner"] == dev["owner"] and not tx.run(dev["id"])["handled"]
+                assert tx.one("SELECT thread FROM sessions WHERE id=?", dev["session"])["thread"] == thread
+            print("Restart preserved the active process, session and occupied slot")
+            native.stop()
+            release.set()
+            successful(dev)
+            offline = saved(dev)
+            assert offline
+            native.start()
+            pulse()
+            current = state("SELECT * FROM runs WHERE id=?", dev["id"])
+            assert current["finish"] == offline["finish"] and current["result"] == "ready"
+            print("Offline result collected once")
+            review = state("SELECT * FROM runs WHERE worker='Reviewer'")
+            successful(review)
+            pulse()
+            assert state("SELECT phase FROM cards WHERE id=?", card)["phase"] == "approval"
+            assert not state("SELECT id FROM runs WHERE worker='Merger'")
+            api.forge.approve(head=api.head)
+            manager("confirm", {"card": card})
+            pulse()
+            merge = state("SELECT * FROM runs WHERE worker='Merger'")
+            successful(merge)
+            pulse()
+            manager("close", {"card": card})
+            pulse()
+            assert state("SELECT phase FROM cards WHERE id=?", card)["phase"] == "closed"
+            assert (
+                api.forge.issues[ISSUE]["state"] == "closed"
+                and api.merged == [api.git.head("main")]
+                and not api.unexpected
+            )
+            assert len(calls) == 6 and len(script.results) == 3
+            assert not (workspace.directory(store, dev)).exists()
+            print("PASS one delivery via installed profiles, Codex, gh and a local HTTPS origin")
+            if browser:
+                from .native_browser import check
+
+                check(native, browser)
+            app.operator("scheduler", dict(enabled=False))
+            assert not (agent / "scripts" / (host.PULSE + ".py")).exists()
+            app.operator("remove", dict(project=project_id))
+            assert not state("SELECT name FROM profiles WHERE project=?", project_id)
+            print("Project removed. Installation profiles retained.")
+    finally:
+        release.set()
+        native.stop()
+        with store.transaction(read=True) as tx:
+            pending = tx.all("SELECT * FROM runs WHERE handled=0")
+        for r in pending:
+            runtime.Processes(store).stop(r)
+    native.command("plugins", "remove", "galere")
+    assert not package.exists() and store.path.is_file()
+    native.command("plugins", "install", local.as_uri(), "--enable", "--yes-deps")
+    assert api.merged == [api.head] and store.path.is_file()
+    assert state("SELECT count(*) AS n FROM profiles WHERE managed=1")["n"] == 2
+    print("PASS plugin removed and reinstalled with installation data preserved")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--hermes", type=Path, default=shutil.which("hermes"))
+    parser.add_argument("--chrome", type=Path)
+    parser.add_argument("--webapp-dist", type=Path)
+    parser.add_argument("--keep", action="store_true", help="Keep the private disposable home for diagnosis")
+    args = parser.parse_args()
+    if not args.hermes:
+        parser.error("Add hermes to PATH or use --hermes")
+    source = Path(__file__).resolve().parents[1]
+    root = Path(tempfile.mkdtemp(prefix="galere-native-")).resolve()
+    print("Test root", root)
+    try:
+        run(root, source, str(args.hermes.absolute()), args.chrome, args.webapp_dist)
+    finally:
+        if not args.keep:
+            shutil.rmtree(root)
+
+
+if __name__ == "__main__":
+    main()

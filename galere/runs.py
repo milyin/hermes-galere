@@ -9,10 +9,23 @@ def claim(store, run_id, pid, born):
         run = tx.run(run_id)
         if run["handled"] or run["state"] != "reserved" or run["cancel"]:
             return None
-        tx.execute("""UPDATE runs SET state='running',start=?,heartbeat=?,owner=?,started_pid=?
-                 WHERE id=?""", tx.at, tx.at, pid, born, run_id)
-        tx.event("run.started", run["project"], card=run["card"], run=run_id,
-                 worker=run["worker"], session=run["session"])
+        tx.execute(
+            """UPDATE runs SET state='running',start=?,heartbeat=?,owner=?,started_pid=?
+                 WHERE id=?""",
+            tx.at,
+            tx.at,
+            pid,
+            born,
+            run_id,
+        )
+        tx.event(
+            "run.started",
+            run["project"],
+            card=run["card"],
+            run=run_id,
+            worker=run["worker"],
+            session=run["session"],
+        )
         return tx.run(run_id)
 
 
@@ -24,8 +37,13 @@ def identify(store, run, model, *, thread=None, turn=None):
         cfg = run["config"]
         cfg["model"] = model
         cfg["signature"] = signature(run)
-        tx.execute("UPDATE runs SET config=?,turn=coalesce(?,turn),heartbeat=? WHERE id=?",
-                   encode(cfg), turn, tx.at, run["id"])
+        tx.execute(
+            "UPDATE runs SET config=?,turn=coalesce(?,turn),heartbeat=? WHERE id=?",
+            encode(cfg),
+            turn,
+            tx.at,
+            run["id"],
+        )
         if thread:
             tx.execute("UPDATE sessions SET thread=? WHERE id=?", thread, run["session"])
 

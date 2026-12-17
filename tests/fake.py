@@ -16,9 +16,14 @@ HEAD = "1" * 40
 
 
 def project(**overrides):
-    cfg = dict(name="Test", repositories=[dict(name="demo/project")],
-               operator="operator", label="build", schedules={},
-               apps=dict(default=dict(id=1, installation=1, slug="example")))
+    cfg = dict(
+        name="Test",
+        repositories=[dict(name="demo/project")],
+        operator="operator",
+        label="build",
+        schedules={},
+        apps=dict(default=dict(id=1, installation=1, slug="example")),
+    )
     return {**cfg, **overrides}
 
 
@@ -38,8 +43,9 @@ class Forge:
 
     def open(self, url=ISSUE, author="operator", label="build"):
         assert url not in self.issues
-        self.issues[url] = item(author, url, title="Example", state="open", labels=[dict(name=label)],
-                                comments_log=[])
+        self.issues[url] = item(
+            author, url, title="Example", state="open", labels=[dict(name=label)], comments_log=[]
+        )
 
     def issue(self, url):
         return copy.deepcopy(self.issues[url])
@@ -50,6 +56,11 @@ class Forge:
     def references(self, url):
         return [pr for pr, item in self.pulls.items() if url in item.get("body", "")]
 
+    def label(self, url, label):
+        labels = self.issues[url]["labels"]
+        if {"name": label} not in labels:
+            labels.append({"name": label})
+
     def write(self, action, actor, **details):
         self.trace("github.writes", action=action, actor=actor, **details)
 
@@ -58,9 +69,17 @@ class Forge:
         actor = run["config"]["identity"][url.split("github.com/")[1].split("/pull")[0]]
         self.write("publish", actor, url=url, head=head)
         assert issue in self.issues and url not in self.pulls
-        self.pulls[url] = item(actor, url, "Refs " + issue + "\n" + prompts.signature(run),
-                               state="open", merged=False, head=dict(sha=head), base=dict(ref=base),
-                               reviews=[], comments_log=[])
+        self.pulls[url] = item(
+            actor,
+            url,
+            "Refs " + issue + "\n" + prompts.signature(run),
+            state="open",
+            merged=False,
+            head=dict(sha=head),
+            base=dict(ref=base),
+            reviews=[],
+            comments_log=[],
+        )
 
     def report(self, run, url=PR, head=HEAD):
         assert run["config"]["role"] == "Reviewer" and url in run["context"]["links"].values()
@@ -68,12 +87,14 @@ class Forge:
         self.write("report", actor, url=url, head=head)
         assert head == self.pulls[url]["head"]["sha"]
         self.pulls[url]["comments_log"].append(
-            item(actor, url + "#issuecomment-1", head + "\n" + prompts.signature(run)))
+            item(actor, url + "#issuecomment-1", head + "\n" + prompts.signature(run))
+        )
 
     def approve(self, actor="operator", url=PR, head=HEAD):
         reviews = self.pulls[url]["reviews"]
-        reviews.append(item(actor, url + "#pullrequestreview-" + str(len(reviews) + 1),
-                            state="APPROVED", commit_id=head))
+        reviews.append(
+            item(actor, url + "#pullrequestreview-" + str(len(reviews) + 1), state="APPROVED", commit_id=head)
+        )
 
     def merge(self, run, url=PR, head=HEAD):
         assert run["config"]["role"] == "Merger" and url in run["context"]["links"].values()
@@ -95,6 +116,7 @@ class Forge:
 
 class Lab:
     """Time, IDs, harness state, external publications and observer survive reboot."""
+
     epoch = 1767571200
 
     def __init__(self, path, **config):
@@ -132,15 +154,24 @@ class Lab:
         self.seen.add(run["id"])
         self.pending[run["request"]] = run
         if run["kind"] == "worker":
-            runs.identify(self.store, run, run["config"]["model"] or "test", thread="thread-" + run["session"])
+            runs.identify(
+                self.store, run, run["config"]["model"] or "test", thread="thread-" + run["session"]
+            )
             history = History(self.store, run["project"])
             text = prompts.worker(run, history.memory(run["worker"]), [])
             assert run["request"] in text or run["purpose"] == "dialogue"
         else:
             text = prompts.staff(run)
-        self.record(run["kind"] + ".request", request=run["request"], worker=run["worker"],
-                    run=run["id"], session=run["session"], purpose=run["purpose"],
-                    links=list(run["context"]["links"].values()), prompt=text)
+        self.record(
+            run["kind"] + ".request",
+            request=run["request"],
+            worker=run["worker"],
+            run=run["id"],
+            session=run["session"],
+            purpose=run["purpose"],
+            links=list(run["context"]["links"].values()),
+            prompt=text,
+        )
 
     def observe(self, run):
         if run["request"] not in self.pending:

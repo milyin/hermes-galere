@@ -33,11 +33,27 @@ def endpoint(respond):
 
             event("response.created", response=dict(id=rid, status="in_progress"))
             text = respond(body)
-            msg = dict(id=f"msg_{index}", type="message", role="assistant", status="completed",
-                       content=[dict(type="output_text", text=text)]) if isinstance(text, str) else text
+            msg = (
+                dict(
+                    id=f"msg_{index}",
+                    type="message",
+                    role="assistant",
+                    status="completed",
+                    content=[dict(type="output_text", text=text)],
+                )
+                if isinstance(text, str)
+                else text
+            )
             event("response.output_item.done", output_index=0, item=msg)
-            event("response.completed", response=dict(id=rid, status="completed", output=[msg],
-                  usage=dict(input_tokens=1, output_tokens=1, total_tokens=2)))
+            event(
+                "response.completed",
+                response=dict(
+                    id=rid,
+                    status="completed",
+                    output=[msg],
+                    usage=dict(input_tokens=1, output_tokens=1, total_tokens=2),
+                ),
+            )
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Local)
     thread = threading.Thread(target=server.serve_forever, daemon=True)

@@ -23,13 +23,25 @@ def encode(data):
 
 
 # The prefix is internal to the DB. Clients receive ordinary JSON objects.
-_STRUCTURED = {"config", "snapshot", "links", "context", "details", "metrics",
-               "acceptance", "payload", "history", "settings"}
+_STRUCTURED = {
+    "config",
+    "snapshot",
+    "links",
+    "context",
+    "details",
+    "metrics",
+    "acceptance",
+    "payload",
+    "history",
+    "settings",
+}
 
 
 def _row(cursor, values):
-    return {col[0]: (json.loads(value) if col[0] in _STRUCTURED and value is not None else value)
-            for col, value in zip(cursor.description, values)}
+    return {
+        col[0]: (json.loads(value) if col[0] in _STRUCTURED and value is not None else value)
+        for col, value in zip(cursor.description, values)
+    }
 
 
 SCHEMA = """
@@ -137,14 +149,30 @@ class Tx:
         self.execute("INSERT OR REPLACE INTO options VALUES(?,?)", name, encode(value))
 
     def event(self, kind, project="", *, card=None, run=None, **data):
-        self.execute("INSERT INTO events(at,project,card,run,actor,kind,details) VALUES(?,?,?,?,?,?,?)",
-                     self.at, project, card, run, self.actor, kind, encode(data))
+        self.execute(
+            "INSERT INTO events(at,project,card,run,actor,kind,details) VALUES(?,?,?,?,?,?,?)",
+            self.at,
+            project,
+            card,
+            run,
+            self.actor,
+            kind,
+            encode(data),
+        )
 
     def notice(self, key, kind, title, *, project="", card=None, url=None):
-        self.execute("""INSERT INTO notices VALUES(?,?,?,?,?,?,?,NULL)
+        self.execute(
+            """INSERT INTO notices VALUES(?,?,?,?,?,?,?,NULL)
             ON CONFLICT(id) DO UPDATE SET title=excluded.title,url=excluded.url,
             created=CASE WHEN resolved IS NULL THEN created ELSE excluded.created END,resolved=NULL""",
-                     key, project, card, kind, title, url, self.at)
+            key,
+            project,
+            card,
+            kind,
+            title,
+            url,
+            self.at,
+        )
 
     def clear(self, key):
         self.execute("UPDATE notices SET resolved=? WHERE id=? AND resolved IS NULL", self.at, key)

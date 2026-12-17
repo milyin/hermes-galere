@@ -8,14 +8,20 @@ def _pulse(args):
     store, staff = installation()
     if staff:
         raise ValueError("The Galère scheduler belongs to the default Hermes profile")
-    if args.run:
+    if args.label:
+        from .galere.labels import apply
+
+        apply(store, args.label)
+    elif args.run:
         supervise(store, args.run)
     else:
         pulse(store)
 
 
 def _parser(parser):
-    parser.add_argument("--run", help="Claim a scheduled invocation")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--run", help="Claim a scheduled invocation")
+    group.add_argument("--label", help="Apply a Project Manager request")
     parser.set_defaults(func=_pulse)
 
 
@@ -24,5 +30,6 @@ def register(ctx):
 
     register_tool(ctx)
     ctx.register_hook("pre_llm_call", context)
-    ctx.register_cli_command(name="galere-pulse", help="Internal Galère cron entry point",
-                             setup_fn=_parser, handler_fn=_pulse)
+    ctx.register_cli_command(
+        name="galere-pulse", help="Internal Galère cron entry point", setup_fn=_parser, handler_fn=_pulse
+    )

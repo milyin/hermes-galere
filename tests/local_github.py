@@ -3,6 +3,7 @@
 Only loopback is bound. Every request must use a synthetic actor, and an
 unimplemented route is an error. This deliberately models the subset we use.
 """
+
 import ipaddress
 import json
 import ssl
@@ -18,88 +19,131 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 
 from .fake import HEAD, ISSUE, PR, Forge, item
+from .local_git import local_git
 
 
 def localhost_tls(folder):
-    key = rsa.generate_private_key(public_exponent=65537,key_size=2048)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     now = datetime.now(timezone.utc)
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME,"localhost")])
-    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
-            .public_key(key.public_key()).serial_number(x509.random_serial_number())
-            .not_valid_before(now-timedelta(minutes=1)).not_valid_after(now+timedelta(days=1))
-            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),
-                           critical=False).sign(key,hashes.SHA256()))
-    path, private = folder/"fixture.pem",folder/"fixture.key"
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "localhost")])
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=1))
+        .not_valid_after(now + timedelta(days=1))
+        .add_extension(
+            x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), critical=False
+        )
+        .sign(key, hashes.SHA256())
+    )
+    path, private = folder / "fixture.pem", folder / "fixture.key"
     path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
-    private.write_bytes(key.private_bytes(serialization.Encoding.PEM,
-                                           serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+    private.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        )
+    )
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ctx.load_cert_chain(path,private)
+    ctx.load_cert_chain(path, private)
     private.unlink()
     return ctx, path
 
 
 class API:
     def __init__(self):
-        self.forge = Forge(lambda *a,**kw: None)
+        self.forge = Forge(lambda *a, **kw: None)
         self.forge.open()
         self.head = HEAD
         self.requests = []
         self.unexpected = []
         self.merged = []
-        self.tokens = {"fixture-grant":"example[bot]", "fixture-manager":"manager[bot]"}
+        self.tokens = {"fixture-grant": "example[bot]", "fixture-manager": "manager[bot]"}
 
     def request(self, method, path, token, body):
         actor = self.tokens[token]
-        self.requests.append((method,path,actor))
+        self.requests.append((method, path, actor))
         issue = self.forge.issues[ISSUE]
-        pr = self.forge.pulls.get(PR,{})
-        if path=="/api/graphql" and method=="POST":
-            issue_info = dict(id="I_1",number=1,title=issue["title"],state=issue["state"].upper())
-            pr_info = dict(id="P_2", number=2,title=pr.get("title","Example"),
-                           state=pr.get("state","open").upper(), headRefOid=self.head)
-            return {"data":{"repository":{"id":"R_test","issue":issue_info,"pullRequest":pr_info,
-                       "issueOrPullRequest":dict(issue_info,__typename="Issue"),"hasIssuesEnabled":True}}}
-        route=path.removeprefix("/api/v3/repos/demo/project/")
-        if method=="GET":
-            if route=="issues":
-                return [issue] if issue["state"]=="open" else []
-            if route=="issues/1":
+        pr = self.forge.pulls.get(PR, {})
+        if path == "/api/graphql" and method == "POST":
+            issue_info = dict(id="I_1", number=1, title=issue["title"], state=issue["state"].upper())
+            pr_info = dict(
+                id="P_2",
+                number=2,
+                title=pr.get("title", "Example"),
+                state=pr.get("state", "open").upper(),
+                headRefOid=self.head,
+            )
+            return {
+                "data": {
+                    "repository": {
+                        "id": "R_test",
+                        "issue": issue_info,
+                        "pullRequest": pr_info,
+                        "issueOrPullRequest": dict(issue_info, __typename="Issue"),
+                        "hasIssuesEnabled": True,
+                    }
+                }
+            }
+        route = path.removeprefix("/api/v3/repos/demo/project/")
+        if method == "GET":
+            if route == "issues":
+                return [issue] if issue["state"] == "open" else []
+            if route == "issues/1":
                 return issue
-            if route=="issues/1/comments":
+            if route == "issues/1/comments":
                 return issue["comments_log"]
-            if route=="issues/1/timeline":
-                return [{"event":"cross-referenced","source":{"issue":{"pull_request":{"html_url":PR}}}}] if pr else []
-            if route=="pulls/2":
+            if route == "issues/1/timeline":
+                return (
+                    [{"event": "cross-referenced", "source": {"issue": {"pull_request": {"html_url": PR}}}}]
+                    if pr
+                    else []
+                )
+            if route == "pulls/2":
                 return pr
-            if route=="pulls/2/reviews":
+            if route == "pulls/2/reviews":
                 return pr["reviews"]
-            if route=="issues/2/comments":
+            if route == "issues/2/comments":
                 return pr["comments_log"]
-            if route=="pulls/2/comments":
+            if route == "pulls/2/comments":
                 return []
-        if token=="fixture-grant" and method=="POST" and route=="pulls":
-            assert not pr and ISSUE in body["body"] and body["base"]=="main"
-            pr = item(actor,PR,body["body"], state="open",title=body["title"],merged=False,
-                      head=dict(sha=self.head,ref=body["head"]),base=dict(ref="main"),reviews=[],comments_log=[])
-            self.forge.pulls[PR]=pr
+        if token == "fixture-grant" and method == "POST" and route == "pulls":
+            assert not pr and ISSUE in body["body"] and body["base"] == "main"
+            self.head = self.git.head("feature")
+            pr = item(
+                actor,
+                PR,
+                body["body"],
+                state="open",
+                title=body["title"],
+                merged=False,
+                head=dict(sha=self.head, ref=body["head"]),
+                base=dict(ref="main"),
+                reviews=[],
+                comments_log=[],
+            )
+            self.forge.pulls[PR] = pr
             return pr
-        if token=="fixture-grant" and method=="POST" and route=="issues/2/comments":
+        if token == "fixture-grant" and method == "POST" and route == "issues/2/comments":
             assert self.head in body["body"]
-            note=item(actor,PR+"#issuecomment-1",body["body"])
+            note = item(actor, PR + "#issuecomment-1", body["body"])
             pr["comments_log"].append(note)
             return note
-        if token=="fixture-grant" and method=="PUT" and route=="pulls/2/merge":
-            assert not pr["merged"] and body["sha"]==self.head
-            assert pr["reviews"][-1]["user"]["login"]=="operator"
-            pr.update(merged=True,state="closed")
+        if token == "fixture-grant" and method == "PUT" and route == "pulls/2/merge":
+            assert not pr["merged"] and body["sha"] == self.head
+            assert pr["reviews"][-1]["user"]["login"] == "operator"
+            assert pr["reviews"][-1]["commit_id"] == self.head
+            self.git.integrate(self.head)
+            pr.update(merged=True, state="closed")
             self.merged.append(self.head)
-            return dict(sha=self.head,merged=True)
-        if token=="fixture-manager" and method=="PATCH" and route=="issues/1":
-            assert self.merged and body=={"state":"closed"}
+            return dict(sha=self.head, merged=True)
+        if token == "fixture-manager" and method == "PATCH" and route == "issues/1":
+            assert self.merged and body == {"state": "closed"}
             issue.update(state="closed")
             return issue
-        raise AssertionError((method,path))
+        raise AssertionError((method, path))
 
 
 @contextmanager
@@ -112,32 +156,38 @@ def local_github(folder):
 
         def handle_api(self):
             path = urlsplit(self.path).path
-            token = self.headers.get("authorization","").split(" ")[-1]
+            token = self.headers.get("authorization", "").split(" ")[-1]
             try:
-                payload = json.loads(self.rfile.read(int(self.headers.get("content-length",0))) or b"{}")
-                result = api.request(self.command,path,token,payload)
+                payload = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
+                result = api.request(self.command, path, token, payload)
             except Exception:
-                api.unexpected.append((self.command,path))
+                api.unexpected.append((self.command, path))
                 self.send_error(400)
                 return
-            raw=json.dumps(result).encode()
+            raw = json.dumps(result).encode()
             self.send_response(200)
-            self.send_header("Content-Type","application/json")
-            self.send_header("Content-Length",str(len(raw)))
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
 
         do_GET = do_POST = do_PATCH = do_PUT = handle_api
 
-    context, cert=localhost_tls(folder)
-    with ThreadingHTTPServer(("127.0.0.1",0), Handler) as server:
-        server.socket=context.wrap_socket(server.socket,server_side=True)
-        api.host="127.0.0.1:"+str(server.server_port)
-        api.env={"GH_HOST":api.host,"SSL_CERT_FILE":str(cert),"GH_NO_EXTENSION_UPDATE_NOTIFIER":"1",
-                 "HTTPS_PROXY":"http://127.0.0.1:1","HTTP_PROXY":"http://127.0.0.1:1",
-                 "NO_PROXY":"127.0.0.1,localhost"}
-        api.base="https://"+api.host+"/api/v3"
-        thread=threading.Thread(target=server.serve_forever,daemon=True)
+    context, cert = localhost_tls(folder)
+    with local_git(folder) as git, ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        api.git = git
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        api.host = "127.0.0.1:" + str(server.server_port)
+        api.env = {
+            "GH_HOST": api.host,
+            "SSL_CERT_FILE": str(cert),
+            "GH_NO_EXTENSION_UPDATE_NOTIFIER": "1",
+            "HTTPS_PROXY": "http://127.0.0.1:1",
+            "HTTP_PROXY": "http://127.0.0.1:1",
+            "NO_PROXY": "127.0.0.1,localhost",
+        }
+        api.base = "https://" + api.host + "/api/v3"
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
             yield api
