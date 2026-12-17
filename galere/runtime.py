@@ -15,7 +15,7 @@ import psutil
 from . import VERSION, channel, codex, host, logs, prompts, runs, workspace
 from .config import settings
 from .github import Apps, GitHub
-from .manager import Manager
+from .manager import InvalidAgreement, Manager
 from .projects import Projects
 from .scheduler import Scheduler, complete, incident
 from .store import Error
@@ -182,7 +182,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log = logs.Log(store, run, grants.values())
         if run["worker"] == "GitHubManager":
             gh = GitHub(run["context"]["project"], grants, apps.client)
-            manager = Manager(store, run["project"], gh)
+            manager = Manager(store, run["project"], gh, run["context"]["project"])
             with channel.serve(store, run, manager):
                 raw, metrics = _staff(store, run, log, check)
         elif run["kind"] == "staff":
@@ -190,8 +190,18 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
         else:
             checkout = prepare(store, run, grants)
             check()
+            if run["config"]["role"] == "Merger" and run["purpose"] != "dialogue":
+                with store.transaction(read=True) as tx:
+                    row = tx.card(run["card"], run["project"])
+                if row["source"]:
+                    cfg = run["context"]["project"]
+                    Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg).preflight(row)
+                    check()
             raw, metrics = codex.execute(store, run, checkout, log, check, duration)
         raw = logs.redact(raw, grants.values())
+    except InvalidAgreement as exc:
+        metrics["approval_invalidated"] = True
+        error = str(exc)
     except Error as exc:
         error = logs.redact(str(exc))
     except Exception as exc:

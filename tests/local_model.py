@@ -56,6 +56,9 @@ def codex_home(folder, port):
 model_provider = "sim"
 model = "local-transport-only"
 check_for_update_on_startup = false
+sandbox_mode = "workspace-write"
+[sandbox_workspace_write]
+network_access = true
 [analytics]
 enabled = false
 [feedback]

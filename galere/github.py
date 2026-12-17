@@ -196,7 +196,25 @@ class GitHub:
         record = self.api(repo["name"], f"pulls/{number}")
         record["reviews"] = self.pages(repo["name"], f"pulls/{number}/reviews")
         record["comments_log"] = self.pages(repo["name"], f"issues/{number}/comments")
+        record["comments_log"].extend(self.pages(repo["name"], f"pulls/{number}/comments"))
         return record
+
+    def references(self, url):
+        """Find PRs in project repositories referencing this issue, including other installations."""
+        repo, _, number = reference(self.cfg, url, "issues")
+        result = []
+        for event in self.pages(repo["name"], f"issues/{number}/timeline"):
+            if event.get("event") != "cross-referenced":
+                continue
+            source = (event.get("source") or {}).get("issue") or {}
+            candidate = (source.get("pull_request") or {}).get("html_url") or source.get("html_url")
+            try:
+                ref = canonical(self.cfg, candidate, "pull")
+            except Error:
+                continue
+            if ref not in result:
+                result.append(ref)
+        return result
 
     def close(self, url):
         repo, _, number = reference(self.cfg, url, "issues")

@@ -119,6 +119,9 @@ class Scheduler:
             context["project"] = {k: cfg[k] for k in (
                 "name", "repositories", "apps", "operator", "label", "peers", "instructions")}
             context["project"]["workers"] = {name: {"app": agent.get("app")}}
+            if name == "GitHubManager":
+                for key in ("default_pipeline", "routes", "external_issues"):
+                    context["project"][key] = cfg[key]
         if card:
             context["evidence"] = card["acceptance"]
             context["dependencies"] = [
@@ -173,8 +176,14 @@ class Scheduler:
                     continue
                 snap = card["snapshot"] or cfg["pipelines"].get(card["pipeline"])
                 name = override or (cards.worker_for(card, snap) if snap else None)
-                if name not in cfg["workers"] or (not override and (
-                        (card["phase"] == "delivery") != (cfg["workers"][name]["role"] == "Merger"))):
+                if message and name not in cfg["workers"]:
+                    tx.execute("DELETE FROM messages WHERE id=?", message["id"])
+                    tx.event("session.unavailable", project, card=card["id"], worker=name)
+                    continue
+                if not override and (not snap or
+                        any(n not in cfg["workers"] or cfg["workers"][n]["role"] == "Merger"
+                            for n in snap["steps"]) or
+                        cfg["workers"].get(snap["delivery"], {}).get("role") != "Merger"):
                     reason = f"Unavailable Worker or incompatible pipeline at step {card['step'] + 1}"
                     cards.change(tx, card, phase="invalid", reason=reason)
                     tx.event("pipeline.invalid", project, card=card["id"], worker=name)
@@ -228,7 +237,9 @@ class Scheduler:
                 iterator = croniter(job["cron"], datetime.fromtimestamp(due, timezone.utc))
                 run = None
                 while due <= tx.at:
-                    run = self._occurrence(tx, project, name, job, due, metrics, missed=due < tx.at - 59.999)
+                    if not tx.one("SELECT 1 FROM occurrences WHERE project=? AND job=? AND at=?",
+                                  project, name, due):
+                        run = self._occurrence(tx, project, name, job, due, metrics, missed=due < tx.at - 59.999)
                     due = iterator.get_next(float)
                 tx.execute("UPDATE schedules SET due=? WHERE project=? AND job=?", due, project, name)
             if run:
@@ -279,6 +290,11 @@ class Scheduler:
                 outcome = "held"
                 if row["hold"] == "controlled":
                     cards.change(tx, row, purpose="resend")
+            elif row and row["phase"] == "delivery" and reply["metrics"].get("approval_invalidated"):
+                outcome = "approval_invalidated"
+                cards.change(tx, row, phase="approval", acceptance=None, reason=reason, purpose="task", failures=0)
+                cards.ask_approval(tx, row)
+                tx.event("approval.invalidated", project, card=card, run=key, reason=reason)
             else:
                 result = None
                 if not reason:
@@ -304,8 +320,12 @@ class Scheduler:
                         tx.event("result.retry", project, card=card, run=key, attempt=failures)
             if reason and state != "cancelled":
                 state = "failed"
-            tx.execute("""UPDATE runs SET handled=1,state=?,finish=?,result=?,message=?,metrics=? WHERE id=?""",
-                       state, reply["finish"], outcome, reason or "", encode(reply["metrics"]), key)
+            # The private dialogue is in the expiring log. Retain the identity,
+            # configuration revision and structured outcome in long-term history.
+            summary = {k: v for k, v in run["config"].items() if k not in ("prompt", "cron_prompt")}
+            tx.execute("""UPDATE runs SET handled=1,state=?,finish=?,result=?,message=?,metrics=?,
+                       context='{}',config=? WHERE id=?""", state, reply["finish"], outcome,
+                       reason or "", encode(reply["metrics"]), encode(summary), key)
             tx.execute("DELETE FROM completions WHERE request=?", request)
             if run["job"]:
                 tx.execute("UPDATE occurrences SET outcome=?,reason=? WHERE run=?", state, reason or "", key)

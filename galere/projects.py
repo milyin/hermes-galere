@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 
 from . import host
-from .config import Backup, Project
+from .config import App, Backup, Project
 from .scheduler import set_jobs
 from .store import Error, encode
 
@@ -97,13 +97,20 @@ class History:
         return file.read_text(encoding="utf-8") if file.is_file() else ""
 
     def validate_tree(self, ref):
-        for line in self.git("ls-tree", "-rl", ref).splitlines():
+        files = self.git("ls-tree", "-rl", ref).splitlines()
+        if len(files) > 500:
+            raise Error("Configuration repository contains too many files")
+        for line in files:
             fields, _, filename = line.partition("\t")
             mode, _, _, size = fields.split()
             if mode != "100644" or int(size) > 2000000 or not re.fullmatch(
                     r"project.json|memory/[a-zA-Z][a-zA-Z0-9_-]{0,47}\.md|README(?:\.md)?|LICENSE(?:\.md)?",
                     filename):
                 raise Error("Use a dedicated configuration repository with only project.json, memory, README and LICENSE")
+            if filename.startswith("memory/"):
+                if int(size) > 256000:
+                    raise Error("Reduce this Worker's memory below 256 KB")
+                public(self.git("show", ref + ":" + filename))
 
 
 class Projects:
@@ -113,6 +120,7 @@ class Projects:
 
     def create(self, raw, *, paused=True):
         cfg = Project.parse(raw)
+        public(encode(cfg))
         history = History(self.store, self.store.ident())
         with host.lock(history.mutex):
             history.init()
@@ -172,21 +180,29 @@ class Projects:
             tx.event("project.paused" if paused else "project.resumed", project)
 
     def restore(self, raw):
-        cfg = Project.parse(raw)
-        backup = cfg["backup"]
-        if not backup:
+        if not raw.get("backup"):
             raise Error("Specify the configuration repository and backup branch")
+        backup = Backup.parse(raw["backup"])
+        alias = backup["app"]
+        app = App.parse(raw.get("apps", {}).get(alias))
+        cfg = {"apps": {alias: app}}
         url, env = self.remote(cfg, backup)
         history = History(self.store, self.store.ident())
-        with host.lock(history.mutex):
-            history.init()
-            history.git("fetch", "--no-tags", url, "refs/heads/" + backup["backup"], env=env)
-            history.validate_tree("FETCH_HEAD")
-            history.git("reset", "--hard", "FETCH_HEAD")
-            saved = history.document()
-            if saved["backup"] != backup:
-                raise Error("The backup belongs to a different configuration source")
-            self._insert(history.id, saved, history.git("rev-parse", "HEAD"), True)
+        try:
+            with host.lock(history.mutex):
+                history.init()
+                history.git("fetch", "--no-tags", url, "refs/heads/" + backup["backup"], env=env)
+                history.validate_tree("FETCH_HEAD")
+                history.git("reset", "--hard", "FETCH_HEAD")
+                saved = history.document()
+                expected = saved["backup"]
+                if (not expected or expected["name"].casefold() != backup["name"].casefold()
+                        or expected["backup"] != backup["backup"]):
+                    raise Error("The backup belongs to a different configuration source")
+                self._insert(history.id, saved, history.git("rev-parse", "HEAD"), True)
+        except Exception:
+            shutil.rmtree(history.path.parent, ignore_errors=True)
+            raise
         return history.id
 
     def sync(self, project):

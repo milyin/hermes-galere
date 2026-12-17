@@ -6,7 +6,7 @@ import shutil
 
 from . import cards, channel, host, staff, views
 from .config import Project, Settings
-from .github import Apps
+from .github import Apps, LINK, canonical
 from .manager import Manager
 from .projects import History, Projects
 from .scheduler import set_jobs
@@ -102,6 +102,12 @@ class Service:
             return True
         if action == "verify":
             return self.apps.verify(Project.parse(data["config"]))
+        if action == "check_tools":
+            from .codex import check_access
+            missing = [k for k, v in host.prerequisites().items() if not v]
+            if missing:
+                raise Error("Missing on the Hermes gateway PATH: " + ", ".join(missing))
+            return check_access(self.store)
         if action == "sync":
             return self.projects.sync(p)
         if action == "profile":
@@ -143,6 +149,8 @@ class Service:
                 session = tx.one("SELECT * FROM sessions WHERE id=? AND card=?", data["session"], row["id"])
                 if not session or row["hold"] != "controlled":
                     raise Error("Take control before sending a message")
+                if session["worker"] not in tx.project(p)["config"]["workers"]:
+                    raise Error("This Worker is no longer configured")
                 text = data["text"].strip()
                 if not 1 <= len(text) <= 32000:
                     raise Error("Supply a message of at most 32,000 characters")
@@ -152,7 +160,13 @@ class Service:
             return row["id"]
         if action == "card.create":
             with self.store.transaction("operator") as tx:
-                return cards.create(tx, self.store.ident, p, data)
+                task = data.get("links", {}).get("task")
+                match = LINK.fullmatch(task) if isinstance(task, str) else None
+                source = None
+                if match and match[2] == "issues":
+                    source = canonical(tx.project(p)["config"], task, "issues")
+                    data = {**data, "links": {**data["links"], "task": source}}
+                return cards.create(tx, self.store.ident, p, data, source=source)
         if action.startswith("card."):
             name = action[5:]
             with self.store.transaction("operator") as tx:

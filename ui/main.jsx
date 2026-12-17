@@ -37,13 +37,13 @@ function Wizard(){
       <button key={i} aria-pressed={restore===!!i} onClick={()=>setRestore(!!i)}>{name}</button>)}</div>
     <p>{restore?'Restore the project configuration and Worker memory. Local cards and history stay on the original installation.':
       'Start with one repository and one GitHub App. The new project stays paused until you start it.'}</p>
-    <div className="gl-form">
+    {!restore&&<div className="gl-form">
       {input('name','Project name','Defaults to the repository name')}
       {input('operator','Operator account','GitHub username')}
       {input('repo','Repository','owner/repository')}
       {input('branch','Target branch','main')}
       {input('label','Intake label','galere')}
-    </div>
+    </div>}
     <h3>GitHub App</h3>
     <p>Save the base64 private key in Hermes → Plugins → Galère → Settings. Only enter the public IDs here. <Link url={installation}>Setup guide</Link></p>
     <div className="gl-form">
@@ -53,13 +53,12 @@ function Wizard(){
     </div>
     {restore&&<div className="gl-form">
       {input('remote','Configuration repository','owner/config')}
-      {input('base','Base branch','main')}
       {input('backup','Backup branch','galere/active')}
     </div>}
-    <div className="gl-row">
+    {!restore&&<div className="gl-row">
       <Button disabled={pending} icon="check" onClick={()=>perform(async()=>check(await write('verify',{config:config()})))}>Verify access</Button>
       {verified?.map(x=><Tag key={x.identity} tone="good">{x.identity} · {x.repository}</Tag>)}
-    </div>
+    </div>}
   </Sheet>
 }
 
@@ -68,6 +67,8 @@ export function Activation({project}){
   const [phase,set]=useState('')
   const config=state.project?.config
   const activate=()=>perform(async()=>{
+    set('Checking Codex and Git')
+    await write('check_tools')
     for(const role of ['GitHubManager','ProjectManager','Technician','RepairService']){
       set('Preparing '+role)
       await write('profile',{project,role})
@@ -84,7 +85,7 @@ export function Activation({project}){
   </>}>
     <h3>What will run</h3>
     <ol className="gl-list">
-      <li><b>Managed Staff profiles</b><p>Galère creates the GitHub Manager and Project Manager for this project and shares a Technician and Repair Service across projects. They use Hermes model access.</p></li>
+      <li><b>Managed Staff profiles</b><p>Galère creates the GitHub Manager and Project Manager for this project and shares a Technician and Repair Service across projects. If you use provider keys stored in the owner's environment, configure model access for each new profile.</p></li>
       <li><b>One Hermes cron job</b><p>The gateway checks work every minute, including when you close the WebApp. Staff turns and Codex runs can incur model charges.</p></li>
       <li><b>GitHub and local workspaces</b><p>Workers clone repositories, run tools with your Codex permissions, post comments and open PRs as the selected App. The Merger integrates work after operator approval.</p></li>
     </ol>
@@ -162,7 +163,11 @@ function App({ctx}){
   const act=(action,data={},then)=>perform(async()=>{
     const reply=await write(action,{project:state.project?.id,...data})
     then?.(reply)
-    announce({text:action==='configure'?'Saved to project Git':action==='say'?'Message queued':'Changes saved'})
+    const text=action==='check_tools'?'Codex ready · '+reply.model:
+      action==='run'?(reply?'Invocation started':'Skipped · see Schedules for the reason'):
+      action==='sync'?(reply||'Configuration synchronized'):
+      action==='configure'?'Saved to project Git':action==='say'?'Message queued':'Changes saved'
+    announce({text,error:action==='sync'&&!!reply})
   })
   const ask=(name,note,work)=>confirm({name,note,work})
   const Page=pages[page]

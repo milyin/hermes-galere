@@ -276,12 +276,22 @@ def decode(raw, run):
     return result
 
 
+def ask_approval(tx, row):
+    refs = row["links"]
+    target = refs.get("delivery") or refs.get("report") or refs.get("task") or next(iter(refs.values()))
+    tx.notice("approval-" + row["id"], "approval", row["title"],
+              project=row["project"], card=row["id"], url=target)
+
+
 def transition(tx, row, run, result):
     status = result["status"]
     refs = result.get("links", row["links"])
     common = dict(links=refs, failures=0, purpose="task", reason=result.get("reason", ""))
     if status == "blocked":
         change(tx, row, phase="blocked", **common)
+        if refs.get("question"):
+            tx.notice("question-" + row["id"], "question", result["reason"][:500],
+                      project=row["project"], card=row["id"], url=refs["question"])
     elif status == "changes_requested":
         sequence = row["snapshot"]["steps"]
         step = next((i for i in range(len(sequence))
@@ -293,8 +303,6 @@ def transition(tx, row, run, result):
         step = row["step"] + 1
         if step >= len(row["snapshot"]["steps"]):
             change(tx, row, phase="approval", step=step, **common)
-            target = refs.get("delivery") or refs.get("task") or next(iter(refs.values()))
-            tx.notice("approval-" + row["id"], "approval", row["title"],
-                      project=row["project"], card=row["id"], url=target)
+            ask_approval(tx, row)
         else:
             change(tx, row, phase="work", step=step, **common)

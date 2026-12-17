@@ -6,12 +6,13 @@ import json
 import os
 import selectors
 import subprocess
+import tempfile
 import time
 from collections import deque
 
 import psutil
 
-from . import prompts, runs
+from . import host, prompts, runs
 from .projects import History
 from .store import Error, encode
 
@@ -94,17 +95,20 @@ class Client:
                 continue
             if msg.get("error"):
                 message = str(msg["error"].get("message", "unknown error"))
-                self.log.write("error", message[:1000])
+                if self.log:
+                    self.log.write("error", message[:1000])
                 if method == "thread/resume" and any(s in message.lower() for s in (
                         "no rollout found", "thread not found", "no saved rollout")):
                     return None
                 raise Error("Codex refused " + method + ". See the session log.")
             return msg["result"]
 
-    def thread(self, cwd, model, prior):
+    def thread(self, cwd, model, prior, *, ephemeral=False):
         self.rpc("initialize", {"clientInfo": {"name": "galere", "title": "Galère", "version": prompts.VERSION}})
         self.send({"method": "initialized"})
         args = {"cwd": str(cwd)}
+        if ephemeral:
+            args["ephemeral"] = True
         if model:
             args["model"] = model
         if prior:
@@ -147,6 +151,33 @@ class Client:
                     self.log.write("error", final.get("error") or final.get("status"))
                     raise Error("Codex did not complete this turn. See the session log.")
                 return text, metrics
+
+
+def check_access(store):
+    """Query the installed harness. No model turn, shell command or project checkout."""
+    env = host.environment(host.home(store), worker=True)
+    with tempfile.TemporaryDirectory(dir=store.root) as folder:
+        try:
+            proc = subprocess.Popen(["codex", "app-server", "--listen", "stdio://"],
+                                    cwd=folder, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL)
+        except OSError as exc:
+            raise Error("The Hermes gateway cannot launch codex. Check its PATH.") from exc
+        client = Client(proc, lambda: None, None)
+        try:
+            bound = client.thread(folder, "", None, ephemeral=True)
+            account = client.rpc("account/read", {"refreshToken": False})
+            if account.get("requiresOpenaiAuth") and not account.get("account"):
+                raise Error("Sign in to Codex as the gateway user with codex login.")
+            mode = bound.get("sandbox") or {}
+            if mode.get("type") == "readOnly" or mode.get("networkAccess") is False:
+                raise Error("Codex needs working directory writes and network access to run gh. "
+                            "Check the Codex settings for the gateway user. See the setup guide.")
+            return {"model": bound.get("model"), "access": mode.get("type"),
+                    "approval": bound.get("approvalPolicy")}
+        finally:
+            client.selector.close()
+            shutdown(proc)
 
 
 def execute(store, run, workspace, log, check, timeout):

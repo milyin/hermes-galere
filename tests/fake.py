@@ -47,12 +47,15 @@ class Forge:
     def pull(self, url):
         return copy.deepcopy(self.pulls[url])
 
+    def references(self, url):
+        return [pr for pr, item in self.pulls.items() if url in item.get("body", "")]
+
     def write(self, action, actor, **details):
         self.trace("github.writes", action=action, actor=actor, **details)
 
     def publish(self, run, url=PR, issue=ISSUE, head=HEAD, base="main"):
         assert run["config"]["role"] == "Developer" and issue in run["context"]["links"].values()
-        actor = run["config"]["identity"]["demo/project"]
+        actor = run["config"]["identity"][url.split("github.com/")[1].split("/pull")[0]]
         self.write("publish", actor, url=url, head=head)
         assert issue in self.issues and url not in self.pulls
         self.pulls[url] = item(actor, url, "Refs " + issue + "\n" + prompts.signature(run),
@@ -61,7 +64,7 @@ class Forge:
 
     def report(self, run, url=PR, head=HEAD):
         assert run["config"]["role"] == "Reviewer" and url in run["context"]["links"].values()
-        actor = run["config"]["identity"]["demo/project"]
+        actor = run["config"]["identity"][url.split("github.com/")[1].split("/pull")[0]]
         self.write("report", actor, url=url, head=head)
         assert head == self.pulls[url]["head"]["sha"]
         self.pulls[url]["comments_log"].append(
@@ -74,7 +77,8 @@ class Forge:
 
     def merge(self, run, url=PR, head=HEAD):
         assert run["config"]["role"] == "Merger" and url in run["context"]["links"].values()
-        self.write("merge", run["config"]["identity"]["demo/project"], url=url, head=head)
+        actor = run["config"]["identity"][url.split("github.com/")[1].split("/pull")[0]]
+        self.write("merge", actor, url=url, head=head)
         assert head == self.pulls[url]["head"]["sha"]
         assert run["context"]["evidence"]["pulls"][url]["head"] == head
         assert not self.pulls[url]["merged"]

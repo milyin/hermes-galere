@@ -36,7 +36,7 @@ class Document(BaseModel):
 class App(Document):
     id: int = Field(ge=1)
     installation: int = Field(ge=1)
-    slug: Name
+    slug: Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$")]
 
 
 class Repository(Document):
@@ -184,7 +184,7 @@ class Settings(Document):
     detail_mib: int = Field(default=512, ge=1)
     miss_limit: int = Field(default=6, ge=2)
     miss_minutes: int = Field(default=60, ge=1)
-    run_minutes: int = Field(default=120, ge=1, le=1440)
+    run_minutes: int = Field(default=50, ge=1, le=1440)
     staff: dict[Name, Staff] = Field(default_factory=lambda: {
         "Technician": Staff(), "RepairService": Staff(effort="xhigh")})
     technician: Job = Field(default_factory=lambda: Job(agent="Technician", cron="*/15 * * * *", enabled=False))

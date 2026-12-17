@@ -181,7 +181,7 @@ export function Schedules(){
       return <div key={name} className="gl-line">
         <div className="gl-grow"><h4>{name} · {label(value.agent)}</h4><p><code>{value.cron}</code> UTC{due&&' · Next '+format(due.due,true)}</p></div>
         <Tag tone={value.enabled?'good':'dim'}>{value.enabled?'Enabled':'Off'}</Tag>
-        <Button tone="small" disabled={!!project.paused} icon="play" onClick={()=>ask('Run '+name,'Start one scheduled turn now. This can consume model credits and publish external changes.',()=>act('run',{job:name}))}>Run now</Button>
+        <Button tone="small" disabled={!!project.paused||!state.cron.enabled} icon="play" onClick={()=>ask('Run '+name,'Start one scheduled turn now. This can consume model credits and publish external changes.',()=>act('run',{job:name}))}>Run now</Button>
         <Button tone="small" icon="edit" onClick={()=>edit('schedules',name,value)}>Edit</Button>
       </div>
     })}</Panel>
@@ -284,6 +284,7 @@ function Limits(){
     <div className="gl-pad">
       <div className="gl-form">{Object.entries(fields).map(([k,name])=>
         <Input key={k} label={name} type="number" min={0} value={value[k]} onChange={v=>set({...value,[k]:v})}/>)}</div>
+      {value.run_minutes>55&&<p>GitHub App tokens expire after one hour. Long turns may lose repository access.</p>}
       <Check checked={tech.enabled} onChange={enabled=>update({enabled})}>Run periodic Technician checks in addition to incident recovery</Check>
       <Input label="Technician cron in UTC" value={tech.cron} onChange={cron=>update({cron})}/>
       <Input label="Technician scheduled prompt" rows={3} value={tech.prompt} onChange={prompt=>update({prompt})}/>
@@ -309,6 +310,7 @@ export function Settings(){
       </div>
       <div className="gl-line">{Object.entries(state.prerequisites).map(([name,ok])=>
         <Tag key={name} tone={ok?'good':'red'}>{name}{ok?'':' missing'}</Tag>)}
+        <Button onClick={()=>act('check_tools')}>Check Codex</Button>
         <Link url="https://github.com/milyin/hermes-galere/blob/main/docs/SETUP.md">Setup guide</Link>
       </div>
     </Panel>

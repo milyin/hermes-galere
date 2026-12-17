@@ -1,0 +1,157 @@
+import base64
+import json
+
+import httpx
+import pytest
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+
+from galere.config import Project
+from galere.github import Apps, GitHub, jwt, request, worker_environment
+from galere.store import Error
+from .fake import ISSUE, PR, project
+
+
+def key():
+    value = rsa.generate_private_key(public_exponent=65537,key_size=2048)
+    raw = value.private_bytes(serialization.Encoding.PEM,
+                              serialization.PrivateFormat.PKCS8,serialization.NoEncryption())
+    return value,base64.b64encode(raw).decode()
+
+
+def unpack(assertion):
+    return [base64.urlsafe_b64decode(i+"="*(-len(i)%4)) for i in assertion.split(".")]
+
+
+def test_app_exchange_repository_scope_and_short_lived_grants():
+    first, second = key(),key()
+    keys = {1:first,2:second}
+    now = [1767571200]
+    def secret():
+        return json.dumps({i:k[1] for i,k in keys.items()})
+
+    cfg = Project.parse(project(
+        repositories=[dict(name="demo/project"),dict(name="demo/wiki"),
+                      dict(name="demo/red",identities={"Reviewer":"review"})],
+        apps=dict(default=dict(id=1,installation=10,slug="demoapp"),
+                  review=dict(id=2,installation=20,slug="demo2"))))
+    grants = {}
+    calls = []
+
+    def github(req):
+        calls.append(req.url.path)
+        assert req.url.host=="api.github.com"
+        auth = req.headers["authorization"].removeprefix("Bearer ")
+        if req.url.path.startswith("/app"):
+            header, claims, signature = unpack(auth)
+            c = json.loads(claims)
+            appid = int(c["iss"])
+            assert c["iat"] == now[0]-60 and c["exp"] == now[0]+540
+            assert json.loads(header)["alg"] == "RS256"
+            keys[appid][0].public_key().verify(signature,auth.rsplit(".",1)[0].encode(),
+                                                padding.PKCS1v15(),hashes.SHA256())
+            if req.url.path == "/app":
+                assert req.method == "GET"
+                return httpx.Response(200,json=dict(id=appid,slug="demoapp" if appid==1 else "demo2"))
+            assert req.url.path == f"/app/installations/{appid*10}/access_tokens" and req.method=="POST"
+            assert set(json.loads(req.content)) == {"repositories"}
+            repos = ["demo/"+r for r in json.loads(req.content)["repositories"]]
+            token = "fixture"+str(len(grants))
+            grants[token] = repos
+            return httpx.Response(201,json=dict(token=token,repositories=[dict(full_name=r) for r in repos]))
+        assert req.method=="GET" and auth in grants
+        if req.url.path == "/users/operator":
+            return httpx.Response(200,json=dict(type="User",login="Operator"))
+        assert req.url.path == "/repos/"+grants[auth][0]+"/branches/main"
+        return httpx.Response(200,json={})
+
+    apps = Apps(secret,httpx.Client(transport=httpx.MockTransport(github)),clock=lambda:now[0])
+    manager = apps.grants(cfg,"GitHubManager")
+    assert len(set(manager.values()))==1
+    assert apps.grants(cfg,"Developer")==manager and len(calls)==2
+    review = apps.grants(cfg,"Reviewer")
+    assert review["demo/project"] == review["demo/wiki"] != review["demo/red"]
+    assert grants[review["demo/project"]] == ["demo/project","demo/wiki"]
+    assert grants[review["demo/red"]] == ["demo/red"]
+    env, mapping = worker_environment(review)
+    assert env[mapping["demo/project"]] == review["demo/project"]
+    assert mapping["demo/red"]=="GH_TOKEN_2" and env["GH_TOKEN_2"]==review["demo/red"]
+    assert first[1] not in json.dumps(env) and second[1] not in json.dumps(env)
+    now[0]+=3301
+    assert apps.grants(cfg,"GitHubManager")!=manager
+    assert len(apps.verify(cfg))==4
+    with pytest.raises(Error,match="one repository owner"):
+        apps.token(cfg["apps"]["default"],["demo/project","other/red"])
+
+
+def test_wrong_git_app_rejected_before_use():
+    _, private = key()
+    assert unpack(jwt(1,private,1234567))[1]
+    for secret in ("", '{"3":true}', "bad-key", "not-base-64", '{"1":null}'):
+        with pytest.raises(Error,match="base64 RSA"):
+            jwt(1,secret,1234567)
+    def github(req):
+        if req.url.path == "/app":
+            return httpx.Response(200,json=dict(id=1,slug="demo"))
+        return httpx.Response(201,json=dict(token="test",repositories=[dict(full_name="wrong/repo")]))
+    apps = Apps(lambda:private,httpx.Client(transport=httpx.MockTransport(github)))
+    with pytest.raises(Error, match="slug"):
+        apps.token(dict(id=1, installation=7,slug="bad"),["demo/project"])
+    with pytest.raises(Error, match="scope"):
+        apps.token(dict(id=1,installation=7,slug="demo"),["demo/project"])
+
+
+def test_manager_rest_paging_review_threads_peer_discovery_and_lost_write():
+    writes=[]
+    issue=dict(state="open")
+    seen=[]
+    def api(req):
+        assert req.headers["authorization"] == "Bearer fixture" and req.url.host=="api.github.com"
+        path=req.url.path.removeprefix("/repos/demo/project/")
+        seen.append(path)
+        if path=="issues/1" and req.method=="PATCH":
+            assert json.loads(req.content)=={"state":"closed"}
+            issue.update(state="closed")
+            writes.append(path)
+            raise httpx.ReadTimeout("Lost response with sensitive details")
+        assert req.method=="GET"
+        if path=="issues":
+            assert req.url.params["labels"]=="Needs work" and req.url.params["per_page"]=="100"
+            if req.url.params["page"]=="1":
+                return httpx.Response(200,json=[{"pull_request":{ "url":"x"}}]*100)
+            return httpx.Response(200,json=[dict(html_url=ISSUE)])
+        if path=="issues/1":
+            return httpx.Response(200,json=issue)
+        if path=="pulls/2":
+            return httpx.Response(200,json={"number":2})
+        if path=="issues/1/timeline":
+            def ref(url):
+                return {"event":"cross-referenced","source":{"issue":{"pull_request":{"html_url":url}}}}
+            return httpx.Response(200,json=[{"event":"labeled"},ref(PR),ref(PR),ref(ISSUE),
+                                            ref(PR.replace("demo","external"))])
+        if path in ("issues/1/comments","pulls/2/reviews","issues/2/comments","pulls/2/comments"):
+            return httpx.Response(200,json=[dict(body=path)])
+        raise AssertionError(path)
+    config=Project.parse(project(label="Needs work"))
+    client=httpx.Client(transport=httpx.MockTransport(api))
+    gh=GitHub(config,{"demo/project":"fixture"},client)
+    assert list(gh.scan())==[dict(html_url=ISSUE)] and seen==["issues","issues"]
+    assert gh.references(ISSUE)==[PR]
+    assert len(gh.pull(PR)["comments_log"])==2
+    assert gh.issue(ISSUE)["state"]=="open"
+    gh.close(ISSUE)
+    gh.close(ISSUE)
+    assert writes==["issues/1"] and issue["state"]=="closed"
+
+
+@pytest.mark.parametrize("status", [301,401,403,404,429,500])
+def test_github_errors_and_redirects_do_not_leak_secrets(status):
+    def api(req):
+        assert req.url.host=="api.github.com"
+        return httpx.Response(status,headers={"Location":"https://external.invalid"},
+                              json={"message":"sensitive details"})
+    with pytest.raises(Error) as exc:
+        request(httpx.Client(transport=httpx.MockTransport(api)),"GET","/test?value=hidden","private")
+    assert str(status) in str(exc.value)
+    for secret in ("sensitive","hidden","private"):
+        assert secret not in str(exc.value)

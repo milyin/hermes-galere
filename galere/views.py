@@ -74,6 +74,8 @@ def health(tx):
             "incidents": tx.all("""SELECT * FROM events WHERE kind IN
                 ('health.escalated','pipeline.invalid','schedule.skipped','run.failed','sync.failed')
                 ORDER BY seq DESC LIMIT 40"""),
+            "failures": tx.all("""SELECT id,project,worker,job,card,purpose,message,finish
+                   FROM runs WHERE state='failed' ORDER BY finish DESC LIMIT 25"""),
             "runs": tx.all("""SELECT id,worker,project,card,job,start,state,heartbeat,cancel
                     FROM runs WHERE handled=0 ORDER BY start""")}
 
