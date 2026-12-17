@@ -594,11 +594,12 @@ export function CardSheet({ card }) {
 }
 
 export function Session({ run, card, info }) {
-  const { state, close, act, read, fail, revision } = useApp()
+  const { state, close, act, read } = useApp()
   const [lines, show] = useState([])
   const [text, set] = useState('')
   const [meta, update] = useState(info)
   const [active, follow] = useState(run)
+  const [disconnected, offline] = useState(false)
   const detail = useQuery(card ? 'detail' : 'overview', card ? { card } : {}, card ? 2400 : 0)
   const row = detail?.card
   const base = detail?.runs?.find((x) => x.id === run) || info
@@ -620,13 +621,17 @@ export function Session({ run, card, info }) {
       try {
         const data = await read('session', { run: active, offset })
         if (!alive) return
+        offline(false)
         update((old) => ({ ...old, ...data.run }))
         const delta = data.offset - offset
         offset = data.offset
         if (data.items.length) show((old) => [...old, ...data.items].slice(-1500))
         if (!data.done || delta >= 128000) timer = setTimeout(refresh, delta >= 128000 ? 10 : 1200)
-      } catch (e) {
-        if (alive) fail(e)
+      } catch {
+        if (alive) {
+          offline(true)
+          timer = setTimeout(refresh, 4000)
+        }
       }
     }
     refresh()
@@ -684,15 +689,34 @@ export function Session({ run, card, info }) {
           <span>Waiting for output or detail has expired.</span>
         )}
       </div>
+      {disconnected && <p role="status">Reconnecting to the session…</p>}
       {session &&
         !row.closed &&
         row.hold !== 'parked' &&
         (held ? (
           <>
             <p>
-              Automatic progression is frozen. A queued message runs in this session after the active turn
-              finishes.
+              Automatic progression is frozen.{' '}
+              {!state.cron.enabled
+                ? 'Enable the scheduler to deliver messages.'
+                : state.projects.find((p) => p.id === row.project)?.paused
+                  ? 'Resume the project to deliver messages.'
+                  : 'Messages run in this session after the active turn finishes and a slot is available.'}
             </p>
+            {detail.queued.map((entry) => (
+              <div className="gl-row" key={entry.id}>
+                <small>
+                  Queued for {label(detail.sessions.find((s) => s.id === entry.session)?.worker || 'Worker')}{' '}
+                  · {format(entry.at)}
+                </small>
+                <Button
+                  tone="small"
+                  onClick={() => act('discard', { project: row.project, card, message: entry.id })}
+                >
+                  Discard message
+                </Button>
+              </div>
+            ))}
             <Input rows={3} label="Message this Worker" value={text} onChange={set} />
             <div className="gl-row">
               <Button tone="primary" onClick={message} disabled={!text.trim()}>

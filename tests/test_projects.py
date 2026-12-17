@@ -170,3 +170,17 @@ def test_divergent_backup_is_never_merged_or_overwritten(tmp_path):
     assert "push" in lab.operator("sync")
     assert git(origin, "rev-parse", "galere/active") == bad
     assert History(lab.store, lab.project).git("rev-parse", "HEAD") != bad
+
+
+def test_git_changes_apply_staff_model_to_managed_profiles(tmp_path, monkeypatch):
+    lab, seed, _ = setup(tmp_path)
+    calls = []
+    monkeypatch.setattr("galere.host.configure_profile", lambda store, name: calls.append(name))
+    assert lab.operator("sync") == "" and not calls
+    git(seed, "pull", "--ff-only", "origin", "galere/active")
+    staff = config(lab)["config"]["staff"]
+    staff["GitHubManager"]["model"] = "better-model"
+    upstream(seed, key="staff", value=staff)
+    assert lab.operator("sync") == ""
+    assert lab.operator("sync") == ""
+    assert calls == ["galere-gm"]

@@ -59,6 +59,16 @@ class Service:
             self.update_profiles(project)
         return rev
 
+    def sync(self, project):
+        with self.store.transaction(read=True) as tx:
+            before = tx.project(project)["config"]["staff"]
+        message = self.projects.sync(project)
+        with self.store.transaction(read=True) as tx:
+            after = tx.project(project)["config"]["staff"]
+        if before != after:
+            self.update_profiles(project)
+        return message
+
     def engine(self):
         if self.scheduler is None:
             from .runtime import engine
@@ -121,7 +131,7 @@ class Service:
                 raise Error("Missing on the Hermes gateway PATH: " + ", ".join(missing))
             return check_access(self.store)
         if action == "sync":
-            return self.projects.sync(p)
+            return self.sync(p)
         if action == "profile":
             role = data["role"]
             if role in ("GitHubManager", "ProjectManager"):
@@ -156,6 +166,17 @@ class Service:
                     raise Error("Resolve this decision at its source")
                 tx.clear(note["id"])
                 tx.event("notice.resolved", note["project"], card=note["card"], notice=note["id"])
+            return True
+        if action == "discard":
+            with self.store.transaction("operator") as tx:
+                row = tx.card(data["card"], p)
+                if row["hold"] != "controlled":
+                    raise Error("This card is no longer under operator control")
+                if not tx.execute(
+                    "DELETE FROM messages WHERE card=? AND id=?", row["id"], data["message"]
+                ).rowcount:
+                    raise Error("The message has already started or was removed")
+                tx.event("session.discard", p, card=row["id"])
             return True
         if action == "say":
             with self.store.transaction("operator") as tx:

@@ -6,7 +6,7 @@ from playwright.sync_api import TimeoutError as BrowserTimeout
 from playwright.sync_api import sync_playwright
 
 
-def check(native, chrome):
+def check(native, chrome, check_answer=None):
     launch = native.command("webapp", "--no-open", "--skip-build")
     origin = f"http://127.0.0.1:{native.port}"
     match = re.search(re.escape(origin) + r"/[^\s]+", launch)
@@ -66,6 +66,20 @@ def check(native, chrome):
                 app.get_by_role("button", name=name, exact=True).last.click()
 
             has("Port test")
+            if check_answer:
+                nav("Cards")
+                button("Session check")
+                button("View")
+                button("Take control")
+                app.get_by_label("Message this Worker").fill("Explain your result")
+                button("Send")
+                check_answer()
+                has("I checked the same workspace and reproduced the problem.")
+                button("Return to workflow")
+                app.get_by_role("dialog").last.get_by_role("button", name="Take control").wait_for()
+                button("Close")
+                button("Close")
+                nav("Overview")
             if app.get_by_role("button", name="Pause", exact=True).count():
                 button("Pause")
             has("Paused")

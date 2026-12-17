@@ -309,7 +309,9 @@ def pulse(store):
                 )
             for project in candidates:
                 if project["config"].get("backup"):
-                    Projects(store, Apps().backup).sync(project["id"])
+                    from .service import Service
+
+                    Service(store).sync(project["id"])
                     break
     except BlockingIOError:
         # Another pulse owns this minute. Do not queue a second one.

@@ -100,7 +100,7 @@ function laneSlots(stats, project) {
 }
 
 function Timeline({ stats, projects }) {
-  const { open } = useApp()
+  const { open, project, select: chooseProject } = useApp()
   const [selected, select] = useState()
   const span = stats.end - stats.start
   const x = (at) => ((at - stats.start) * 100) / span
@@ -121,8 +121,14 @@ function Timeline({ stats, projects }) {
     return (
       <div className="gl-axis-row" key={p + (card?.id || job)}>
         <div className="gl-lane-name" title={name}>
-          {card ? (
-            <button className="gl-text-btn gl-truncate" onClick={() => open('card', { card: card.id })}>
+          {card && !card.deleted ? (
+            <button
+              className="gl-text-btn gl-truncate"
+              onClick={() => {
+                if (p !== project.id) chooseProject(p)
+                open('card', { card: card.id })
+              }}
+            >
               {name}
             </button>
           ) : (
@@ -273,7 +279,13 @@ function Timeline({ stats, projects }) {
                 />
                 <div>
                   <Button
-                    onClick={() => open('session', { run: selected.id, info: selected, card: selected.card })}
+                    onClick={() =>
+                      open('session', {
+                        run: selected.id,
+                        info: selected,
+                        card: stats.lanes.find((x) => x.id === selected.card && !x.deleted)?.id,
+                      })
+                    }
                   >
                     View session
                   </Button>

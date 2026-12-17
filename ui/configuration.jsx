@@ -774,7 +774,10 @@ function Limits() {
           onChange={(prompt) => update({ prompt })}
         />
         <div>
-          <Button tone="primary" onClick={() => act('settings', { settings: value })}>
+          <Button
+            tone="primary"
+            onClick={() => act('settings', { settings: { ...value, staff: state.settings.staff } })}
+          >
             Save installation settings
           </Button>
         </div>

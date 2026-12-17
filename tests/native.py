@@ -206,6 +206,14 @@ def run(root, source, hermes, browser=None, dist=None):
         if not entered.is_set():
             entered.set()
             assert release.wait(140)
+        live = state("SELECT * FROM runs WHERE handled=0 AND kind='worker'")
+        if live["context"]["links"].get("task") == "work:session-test":
+            if live["purpose"] == "dialogue":
+                assert "Explain your result" in str(request["input"])
+                return "I checked the same workspace and reproduced the problem."
+            return json.dumps(
+                dict(request=live["request"], status="blocked", reason="Waiting for operator input.")
+            )
         return script(request)
 
     tools = []
@@ -340,7 +348,35 @@ def run(root, source, hermes, browser=None, dist=None):
             if browser:
                 from .native_browser import check
 
-                check(native, browser)
+                test_card = app.operator(
+                    "card.create",
+                    dict(project=project_id, title="Session check", links={"task": "work:session-test"}),
+                )
+                pulse()
+                initial = state("SELECT * FROM runs WHERE card=?", test_card)
+                successful(initial)
+                pulse()
+                initial_thread = state("SELECT thread FROM sessions WHERE id=?", initial["session"])["thread"]
+                assert initial_thread
+
+                def check_answer():
+                    reply = until(
+                        lambda: state("SELECT * FROM runs WHERE card=? AND purpose='dialogue'", test_card)
+                    )
+                    successful(reply)
+                    pulse()
+                    assert initial["session"] == reply["session"]
+                    assert (
+                        state("SELECT thread FROM sessions WHERE id=?", reply["session"])["thread"]
+                        == initial_thread
+                    )
+                    assert state("SELECT hold FROM cards WHERE id=?", test_card)["hold"] == "controlled"
+
+                check(native, browser, check_answer)
+                resumed = state("SELECT phase,hold FROM cards WHERE id=?", test_card)
+                assert resumed == {"phase": "blocked", "hold": ""}
+                assert len(calls) == 8
+                print("PASS operator conversation in the same Worker thread with explicit release")
             app.operator("scheduler", dict(enabled=False))
             assert not (agent / "scripts" / (host.PULSE + ".py")).exists()
             app.operator("remove", dict(project=project_id))

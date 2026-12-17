@@ -279,3 +279,25 @@ def test_only_project_or_worker_schedules():
     for role in ["ProjectManager", "Technician", "Merger"]:
         with pytest.raises(Error):
             Project.parse(project(schedules=dict(job=dict(agent=role, cron="* * * * *"))))
+
+
+def test_operator_can_withdraw_waiting_input_while_paused(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.tick()
+    session = lab.active("Developer")["session"]
+    lab.operator("card.take", card=card)
+    lab.operator("pause")
+    lab.operator("say", card=card, session=session, text="Discuss")
+    lab.act("Developer")
+    detail = lab.service.read("detail", {"card": card})
+    message = detail["queued"][0]["id"]
+    with pytest.raises(Error, match="queued"):
+        lab.operator("card.release", card=card)
+    lab.operator("discard", card=card, message=message)
+    with pytest.raises(Error, match="already"):
+        lab.operator("discard", card=card, message=message)
+    lab.operator("card.release", card=card)
+    lab.operator("resume")
+    lab.engine.tick()
+    assert lab.active("Developer")["purpose"] == "resend"

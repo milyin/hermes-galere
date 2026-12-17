@@ -501,11 +501,12 @@ function CardSheet({ card }) {
   );
 }
 function Session({ run, card, info }) {
-  const { state, close, act, read, fail, revision } = useApp();
+  const { state, close, act, read } = useApp();
   const [lines, show] = useState2([]);
   const [text, set] = useState2("");
   const [meta, update] = useState2(info);
   const [active, follow] = useState2(run);
+  const [disconnected, offline] = useState2(false);
   const detail = useQuery(card ? "detail" : "overview", card ? { card } : {}, card ? 2400 : 0);
   const row = detail?.card;
   const base = detail?.runs?.find((x) => x.id === run) || info;
@@ -525,13 +526,17 @@ function Session({ run, card, info }) {
       try {
         const data = await read("session", { run: active, offset });
         if (!alive) return;
+        offline(false);
         update((old) => ({ ...old, ...data.run }));
         const delta = data.offset - offset;
         offset = data.offset;
         if (data.items.length) show((old) => [...old, ...data.items].slice(-1500));
         if (!data.done || delta >= 128e3) timer = setTimeout(refresh, delta >= 128e3 ? 10 : 1200);
-      } catch (e) {
-        if (alive) fail(e);
+      } catch {
+        if (alive) {
+          offline(true);
+          timer = setTimeout(refresh, 4e3);
+        }
       }
     };
     refresh();
@@ -561,7 +566,14 @@ function Session({ run, card, info }) {
         ["Tokens", meta.metrics?.tokens]
       ]
     }
-  ), meta.message && /* @__PURE__ */ React2.createElement("div", { className: "gl-callout" }, meta.message)), /* @__PURE__ */ React2.createElement("div", { className: "gl-transcript", ref: end, "aria-live": "polite" }, lines.length ? lines.map((x, i) => /* @__PURE__ */ React2.createElement("div", { key: i }, /* @__PURE__ */ React2.createElement("span", null, format(x.at), " \xB7 ", x.kind), /* @__PURE__ */ React2.createElement("pre", null, x.text))) : /* @__PURE__ */ React2.createElement("span", null, "Waiting for output or detail has expired.")), session && !row.closed && row.hold !== "parked" && (held ? /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement("p", null, "Automatic progression is frozen. A queued message runs in this session after the active turn finishes."), /* @__PURE__ */ React2.createElement(Input, { rows: 3, label: "Message this Worker", value: text, onChange: set }), /* @__PURE__ */ React2.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React2.createElement(Button, { tone: "primary", onClick: message, disabled: !text.trim() }, "Send"), /* @__PURE__ */ React2.createElement(
+  ), meta.message && /* @__PURE__ */ React2.createElement("div", { className: "gl-callout" }, meta.message)), /* @__PURE__ */ React2.createElement("div", { className: "gl-transcript", ref: end, "aria-live": "polite" }, lines.length ? lines.map((x, i) => /* @__PURE__ */ React2.createElement("div", { key: i }, /* @__PURE__ */ React2.createElement("span", null, format(x.at), " \xB7 ", x.kind), /* @__PURE__ */ React2.createElement("pre", null, x.text))) : /* @__PURE__ */ React2.createElement("span", null, "Waiting for output or detail has expired.")), disconnected && /* @__PURE__ */ React2.createElement("p", { role: "status" }, "Reconnecting to the session\u2026"), session && !row.closed && row.hold !== "parked" && (held ? /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement("p", null, "Automatic progression is frozen.", " ", !state.cron.enabled ? "Enable the scheduler to deliver messages." : state.projects.find((p) => p.id === row.project)?.paused ? "Resume the project to deliver messages." : "Messages run in this session after the active turn finishes and a slot is available."), detail.queued.map((entry) => /* @__PURE__ */ React2.createElement("div", { className: "gl-row", key: entry.id }, /* @__PURE__ */ React2.createElement("small", null, "Queued for ", label(detail.sessions.find((s) => s.id === entry.session)?.worker || "Worker"), " ", "\xB7 ", format(entry.at)), /* @__PURE__ */ React2.createElement(
+    Button,
+    {
+      tone: "small",
+      onClick: () => act("discard", { project: row.project, card, message: entry.id })
+    },
+    "Discard message"
+  ))), /* @__PURE__ */ React2.createElement(Input, { rows: 3, label: "Message this Worker", value: text, onChange: set }), /* @__PURE__ */ React2.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React2.createElement(Button, { tone: "primary", onClick: message, disabled: !text.trim() }, "Send"), /* @__PURE__ */ React2.createElement(
     Button,
     {
       disabled: !!row.run || !!detail.queued.length,
@@ -1127,7 +1139,14 @@ function Limits() {
         value: tech.prompt,
         onChange: (prompt) => update({ prompt })
       }
-    ), /* @__PURE__ */ React3.createElement("div", null, /* @__PURE__ */ React3.createElement(Button, { tone: "primary", onClick: () => act("settings", { settings: value }) }, "Save installation settings")))
+    ), /* @__PURE__ */ React3.createElement("div", null, /* @__PURE__ */ React3.createElement(
+      Button,
+      {
+        tone: "primary",
+        onClick: () => act("settings", { settings: { ...value, staff: state.settings.staff } })
+      },
+      "Save installation settings"
+    )))
   );
 }
 function Settings() {
@@ -1219,7 +1238,7 @@ function laneSlots(stats, project) {
   return values;
 }
 function Timeline({ stats, projects }) {
-  const { open } = useApp();
+  const { open, project, select: chooseProject } = useApp();
   const [selected, select] = useState4();
   const span = stats.end - stats.start;
   const x = (at) => (at - stats.start) * 100 / span;
@@ -1236,7 +1255,17 @@ function Timeline({ stats, projects }) {
     const events = stats.timeline.filter(
       (r) => r.project === p && (card && r.card === card.id || job && r.job === job)
     );
-    return /* @__PURE__ */ React4.createElement("div", { className: "gl-axis-row", key: p + (card?.id || job) }, /* @__PURE__ */ React4.createElement("div", { className: "gl-lane-name", title: name }, card ? /* @__PURE__ */ React4.createElement("button", { className: "gl-text-btn gl-truncate", onClick: () => open("card", { card: card.id }) }, name) : /* @__PURE__ */ React4.createElement("b", null, name), /* @__PURE__ */ React4.createElement("p", null, card ? age(card.working) + " work \xB7 " + age(card.waiting) + " wait" : "Schedule")), /* @__PURE__ */ React4.createElement("div", { className: "gl-track" }, card && /* @__PURE__ */ React4.createElement("div", { className: "gl-wait", style: position(card.from, card.to) }), events.map((r, i) => {
+    return /* @__PURE__ */ React4.createElement("div", { className: "gl-axis-row", key: p + (card?.id || job) }, /* @__PURE__ */ React4.createElement("div", { className: "gl-lane-name", title: name }, card && !card.deleted ? /* @__PURE__ */ React4.createElement(
+      "button",
+      {
+        className: "gl-text-btn gl-truncate",
+        onClick: () => {
+          if (p !== project.id) chooseProject(p);
+          open("card", { card: card.id });
+        }
+      },
+      name
+    ) : /* @__PURE__ */ React4.createElement("b", null, name), /* @__PURE__ */ React4.createElement("p", null, card ? age(card.working) + " work \xB7 " + age(card.waiting) + " wait" : "Schedule")), /* @__PURE__ */ React4.createElement("div", { className: "gl-track" }, card && /* @__PURE__ */ React4.createElement("div", { className: "gl-wait", style: position(card.from, card.to) }), events.map((r, i) => {
       const run = r.kind === "run";
       const text = (run ? label(r.worker) + " \xB7 " + age((r.finish || stats.now) - r.start) : r.kind + " \xB7 " + r.reason) + " \xB7 " + format(r.at, true);
       return /* @__PURE__ */ React4.createElement(
@@ -1312,7 +1341,11 @@ function Timeline({ stats, projects }) {
     ), /* @__PURE__ */ React4.createElement("div", null, /* @__PURE__ */ React4.createElement(
       Button,
       {
-        onClick: () => open("session", { run: selected.id, info: selected, card: selected.card })
+        onClick: () => open("session", {
+          run: selected.id,
+          info: selected,
+          card: stats.lanes.find((x2) => x2.id === selected.card && !x2.deleted)?.id
+        })
       },
       "View session"
     ))) : /* @__PURE__ */ React4.createElement(
