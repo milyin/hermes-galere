@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
 from typing import Annotated, Literal
 
 from croniter import croniter
@@ -122,6 +123,12 @@ class Job(Document):
             or not croniter.is_valid(value)
         ):
             raise ValueError("Use a five-field numeric UTC cron expression")
+        # A syntactically valid expression such as 31 February can still
+        # fail while installing timers, after a settings commit was made.
+        try:
+            croniter(value, datetime(2000, 1, 1, tzinfo=timezone.utc)).get_next(float)
+        except (OverflowError, ValueError):
+            raise ValueError("Choose a schedule with a reachable date") from None
         return value
 
 

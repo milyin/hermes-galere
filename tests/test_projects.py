@@ -103,6 +103,22 @@ def test_secrets_never_committed(tmp_path, secret):
     assert History(lab.store, lab.project).git("status", "--short") == ""
 
 
+def test_impossible_schedule_cannot_diverge_git_and_active_config(tmp_path):
+    lab = Lab(tmp_path)
+    row = config(lab)
+    history = History(lab.store, lab.project)
+    cfg = row["config"]
+    timer = {"agent": "QA", "cron": "0 0 31 2 *"}
+    cfg["schedules"] = {"verify": timer}
+    with pytest.raises(Error, match="reachable date"):
+        lab.operator("configure", revision=row["revision"], config=cfg)
+    assert history.git("rev-parse", "HEAD") == config(lab)["revision"] == row["revision"]
+    assert history.document() == config(lab)["config"]
+    timer["cron"] = "0 0 29 2 *"
+    assert lab.operator("configure", revision=row["revision"], config=cfg) != row["revision"]
+    assert history.document() == config(lab)["config"]
+
+
 def test_remote_conflict_keeps_local_and_restores_backup(tmp_path):
     lab, seed, origin = setup(tmp_path)
     history = History(lab.store, lab.project)
