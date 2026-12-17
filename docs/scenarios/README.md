@@ -1,6 +1,6 @@
 # Writing a Galère scenario
 
-These are proposed fixtures for the [testing harness](../TESTING.md). The [JSON Schema](scenario.schema.json) describes the common structure. The fixture supplies the vocabulary at the edges of the system. The names below are test observations and inputs, independent of the eventual API spelling.
+These are runnable fixtures for the [testing harness](../TESTING.md). The [JSON Schema](scenario.schema.json) describes the common structure. The fixture supplies the vocabulary at the edges of the system. The names below are test observations and inputs, independent of the implementation's API spelling.
 
 ## Reading the steps
 
@@ -52,6 +52,6 @@ The Manager scripts read the synthetic issue, reviews, PRs and existing cards th
 | All events through the current step | `worker.request` (request, Worker, run, session, purpose and links), `worker.attach` (successful recovery of a live run), `staff.request` (one scheduled Staff turn), `admission.refused` (exact reading and threshold), `result.applied` (committed result), `github.writes` (App write attempts by action). |
 | Current views | `cards` (one row per card), `active` (current Worker runs), `slots` (one row per project), `timeline` (Stats entries), `samples` (resource history), `occurrences` (schedule history by job and due time) and `github.issues` (repository state). |
 
-Every event has an `at` timestamp. `worker.request` counts distinct outgoing prompts, including repeated submissions, and excludes attaching a viewer. The fixture distinguishes a task prompt from a request to resend a result. The latter is a proposed recovery rule for malformed replies. `timeline` reads actual run start and finish times in elapsed seconds. A refusal has its own timestamp and consumes no runtime.
+Every event has an `at` timestamp. `worker.request` counts distinct outgoing prompts, including repeated submissions, and excludes attaching a viewer. The fixture distinguishes a task prompt from a request to resend a result. Galère requests a resend for missing or malformed replies. `timeline` reads actual run start and finish times in elapsed seconds. A refusal has its own timestamp and consumes no runtime.
 
 To extend a case, add parameter rows when the same observations should hold. Copy the shortest useful sequence into a sibling case when the expected outcome changes. For example, copy the restart case through the first disconnect and let the Worker finish before the first reconnect. Expect zero live attachments, one applied result and one Reviewer request. Keep the existing case so both orderings remain covered.

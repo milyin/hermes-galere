@@ -2,7 +2,7 @@
 
 The operator sets project goals and decides when to accept the work. Workers use the project's own tools to deliver it. Galère maintains cards and runs the agreed process.
 
-This is a design record. The plugin has yet to be built. The [implementation brief](docs/IMPLEMENTATION.md) brings together the work and acceptance checks for the first release. [Hermes integration notes](docs/HERMES.md) distinguish the requirements below from mechanisms that still need verification. The [testing harness design](docs/TESTING.md) explains how to replay working scenarios and turn real incidents into regression tests.
+This is the design record for the first release. See [Setup](docs/SETUP.md) to use it, [Contracts](docs/CONTRACTS.md) for the implemented interfaces and [Verification](docs/VERIFICATION.md) for tested environments and remaining limitations. The [implementation brief](docs/IMPLEMENTATION.md) records the acceptance checks. The [testing harness](docs/TESTING.md) explains how to replay scenarios and turn real incidents into regression tests.
 
 ## What survives a restart
 

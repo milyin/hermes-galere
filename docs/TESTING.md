@@ -1,8 +1,58 @@
 # Testing Galère with deterministic scenarios
 
-**Design proposal.** The harness tests Galère itself. Its input is a sequence of things Galère can observe or receive. Its output is a trace of what Galère actually did. The examples below are test data for a future runner.
+The harness tests Galère itself. Its input is a sequence of things Galère can observe or receive. Its output is a trace of what Galère actually did. The [runner](../tests/replay.py) executes all five documents twice and compares the traces and final observations.
 
 Consider a Developer who publishes a PR while the Hermes gateway is offline. When Hermes returns, did Galère collect the result, ask for a second implementation, or send two Reviewers? All three paths could leave the card looking correct. The test must count the requests, publications and transitions as well as inspect the final card.
+
+## Run the tests
+
+Use a development checkout in its own directory, for example `hermes-galere`. Keep tests out of your running Hermes installation. The root and the implementation both have Python initializers, so a checkout named exactly `galere` can shadow the inner package during pytest discovery.
+
+```sh
+python3.11 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+python -m tests.replay
+python -m tests.replay docs/scenarios/gateway-restart.yaml
+python -m pytest -q
+ruff check .
+ruff format --check .
+(cd ui && npm ci && npm run build)
+node --check desktop/plugin.js
+git diff --exit-code -- desktop/plugin.js
+```
+
+Git is needed even for the deterministic tests. Put `codex` and `gh` on PATH to exercise the real process adapters. Pytest reports skips when those executables are unavailable. The tests use temporary homes and scripted responses. The optional Linux scope check needs a functioning systemd user manager.
+
+```sh
+GALERE_TEST_SYSTEMD=1 python -m pytest -q tests/test_recovery.py
+```
+
+### Installed Hermes and browser
+
+This is a longer, opt-in test. Use a disposable environment containing a Hermes source checkout with its runtime dependencies, the packages above and matching `hermes`, `codex`, `gh` and `git` executables on PATH. The Python interpreter running the test needs to be able to import the Hermes modules. Commit changes first. This test clones **HEAD** into a temporary directory. If running Hermes directly from source, ensure its launcher can still find the checkout with a clean environment and an unrelated current directory.
+
+From the Hermes source tree, install its supported Node toolchain and desktop dependencies. Run `node apps/desktop/scripts/build-webapp.mjs` to produce the browser renderer. Back in the Galère checkout use absolute paths for an installed Chromium executable and the renderer.
+
+```sh
+python -m tests.native --hermes "$(command -v hermes)" \
+  --chrome /absolute/path/to/chrome \
+  --webapp-dist /absolute/path/to/hermes-agent/apps/desktop/dist-webapp
+```
+
+Omit the last two arguments to exercise installation, profiles, restart, delivery, removal and reinstall without Chromium. Add `--systemd` on Linux to launch the gateway in a temporary user service with `KillMode=mixed` and check the independent Worker scope. Use `--keep` only when diagnosing failures. The temporary root then retains logs, test-only keys, temporary browser sign-in data and the synthetic project. Keep it private and delete it when finished.
+
+The runner clears inherited account settings, starts local model endpoints, installs a disposable Git clone via Hermes, provisions four profiles and drives the real cron script. In that private clone only, [the fixture](../tests/native_external.py) redirects the GitHub HTTP client and Git clone URL to loopback servers. The checked-in plugin has no switch for substituting an origin. The test stops and starts the actual gateway while a Codex request is open and again after the response is ready. It checks the original PID, thread, slot count, offline result, review gate, operator approval, one merge and closure. Browser mode also verifies the same-thread operator conversation, explicit release, card controls, navigation, statistics and a narrow viewport.
+
+### How GitHub is simulated
+
+| Level | Real code | Substitute |
+|---|---|---|
+| Deterministic scenarios | Staff tool registration, Manager logic, transitions, persistence, scheduler and views | [Stateful repository fixture](../tests/fake.py) with named users, issues, labels, comments, commits, reviews, published artifacts and explicit time |
+| API contracts | App JWT signing, repository scope, access checks, pagination and acknowledgement recovery | Generated RSA keys and scripted HTTP responses in [test_github.py](../tests/test_github.py) |
+| Delivery and installed plugin | Codex app-server, shell commands, Git, `gh`, staff tools and GitHub REST clients | [HTTPS server](../tests/local_github.py) bound to loopback with an ephemeral certificate, installation token endpoint, REST and selected GraphQL queries. A [Git HTTP server](../tests/local_git.py) backs branches with a real bare repository. |
+
+The local server validates the App signature, short lifetime and scoped repository request in the native run. Test Workers push real commits, publish a PR, inspect its exact revision, sign a review and merge only after the fixture operator approves. The test compares the final Git tree and commit, all write operations and Manager closure. A lost-acknowledgement case checks that a successful write is discovered before a retry. Unsupported routes fail the fixture. The simulation makes no claim to reproduce all of GitHub's permissions, merge methods, CI or branch protection behavior.
 
 ## Starter scenarios
 
@@ -20,7 +70,7 @@ The first two are constructed examples. The other three preserve selected observ
 
 ## From a real failure to a regression test
 
-Start from an Activity entry, a Stats interval or a case the Repair Service is investigating. Keep a bounded, local record of structured facts with the ordinary run history. The proposed recorder observes the same boundaries the test runner will replace. Use the existing retention settings. It sends nothing upstream. Run the tests in a disposable checkout of the candidate repair, leaving the installed copy and live project untouched.
+Start from an Activity entry, a Stats interval or a case the Repair Service is investigating. Keep a bounded, local record of structured facts with the ordinary run history. Use the existing records and a synthetic reconstruction. Galère does not record every provider exchange or automatically send incidents upstream. Run the tests in a disposable checkout of the candidate repair, leaving the installed copy and live project untouched.
 
 ### What to keep
 
@@ -53,7 +103,7 @@ The [adapted case](scenarios/memory-pressure.yaml) preserves each reading in its
 
 ## What executes
 
-Use the production entry points and a fresh instance of the production store in a temporary directory. Inject dependencies only where the process interacts with the outside world. Keep the runner and its data out of the installed plugin.
+Use the production entry points and a fresh instance of the production store in a temporary directory. Inject dependencies only where the process interacts with the outside world. The runner and fixtures ship as source for reproduction. The plugin never imports or runs them.
 
 | Exercise Galère's real code | Supply from the test |
 |---|---|
@@ -106,7 +156,7 @@ On failure, show the first divergent step, virtual time, triggering input, expec
 
 The earlier workflow's [Hermes fixture](https://github.com/milyin/hermes-kanban-workflow/blob/e066441c5c4e180e69d7925824598fc90a59624b/doc/HERMES_FIXTURE.md) is a useful precedent for a local model and disposable home. Real processes use readiness signals and bounded waits. Compare causal ordering and counts across platforms. Exact wall-clock duration belongs only to the virtual clock tests.
 
-## Next cases to add
+## Additional regression cases
 
 | Variation | Decisive observation |
 |---|---|

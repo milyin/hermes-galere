@@ -2,32 +2,47 @@
 
 **English** · [Français](README.fr.md) · [Русский](README.ru.md)
 
-**An autonomous software development team for [Hermes Agent](https://github.com/NousResearch/hermes-agent).**
+**An autonomous development team for [Hermes Agent](https://github.com/NousResearch/hermes-agent).** Give Galère an existing repository, a target branch and a label. You set the goals in GitHub issues. Galère keeps work moving through development and independent review, then waits for your approval before integrating it.
 
-You set the goals for your project. Galère plans the work, assigns tasks, and follows each change through development and independent review. You decide what gets merged.
+[Set up your first repository](docs/SETUP.md) · [How it works](DESIGN.md) · [Testing](docs/TESTING.md) · [Verification and limits](docs/VERIFICATION.md)
 
-> We’re designing Galère. There’s no plugin to install yet.
+## Install
 
-## From issue to pull request
+Galère 0.1.0 uses the native Hermes plugin installer and the Hermes WebApp. It targets Linux and macOS with **Hermes 1.0.5 or later**, Git, GitHub CLI (`gh`) and Codex CLI. Linux has been exercised in WSL2. macOS verification is pending. This is a source release candidate. Catalog review is separate.
 
-You open a GitHub issue and add the label for your Galère installation.
+From a checkout containing this release, run the following as the default Hermes user.
 
-> If I mistype the model name during setup, let me correct it without losing my earlier answers.
+```sh
+hermes plugins install "file://$(git rev-parse --show-toplevel)" --enable --yes-deps
+hermes webapp
+```
 
-1. The **GitHub Manager** creates a card linked to the issue. Galère starts the project’s pipeline when the card is eligible.
-2. The **Developer** reproduces the problem, fixes the installer, and opens a pull request with test results.
-3. The **Reviewer** tests the proposed revision. They mistype the model name, correct it, and check that the earlier answers are still there. If the check fails, the same card goes back to the Developer.
-4. You approve the change. The **GitHub Manager** records your approval and the **Merger** integrates the fix once its dependencies are satisfied.
+Enable **Desktop** for Galère in Hermes Market if the sidebar entry is missing. In the default profile, [configure one GitHub App](docs/SETUP.md#2-create-and-install-a-github-app) and your model access. Open **Galère → Connect a project**. New projects start paused. Check the target branch, operator account and label before enabling automation.
 
-If a run stalls, the **Technician** attempts recovery and can call the **Repair Service**. Decisions that need your attention appear in the Hermes WebApp.
+## What happens to an issue
 
-## How Galère fits into Hermes
+Suppose you label an issue asking for a way to correct a mistyped model name during setup without losing your earlier answers.
 
-Galère builds on the process in [Hermes Kanban Workflow](https://github.com/milyin/hermes-kanban-workflow). It will manage its own cards without depending on Hermes Kanban. Cards track assignments, dependencies, and progress. Requirements, technical discussions, and review findings stay in the linked issues, pull requests, and project documents.
+1. The **GitHub Manager** creates a card linked to the issue. Galère captures the selected pipeline at first dispatch.
+2. The **Developer** reproduces the problem, fixes the installer and opens a signed PR with test results.
+3. The **Reviewer** checks that exact revision in a separate workspace. They deliberately mistype the model name, correct it and check the earlier answers. A failed check sends the card back to the Developer.
+4. You approve the PR or explicitly accept the work in the issue. The **Merger** checks prerequisites, prepares the integration locally and lands the approved work. The Manager verifies delivery before closing the issue.
 
-Hermes profiles administer the workflow. Workers use Codex directly in the first release. The [first-release design](DESIGN.md) targets Linux and macOS and describes how Galère will reconnect to Workers after a gateway restart.
+Use **Cards** to follow a session, take control and talk to the Worker. Return it to the workflow when you are ready. **Stats** aligns card and schedule timelines with slot use and machine health. The **Technician** handles stalled work and calls the **Repair Service** for problems it cannot fix.
 
-We plan to use the standard Hermes plugin installer and submit Galère to the [Nous Research plugin catalog](https://github.com/NousResearch/hermes-agent/tree/main/plugin-catalog).
+![Galère Overview in Hermes with a simulated project](docs/images/overview.png)
+
+[Cards and timeline screenshots](docs/CATALOG.md#webapp-gallery) use a synthetic project.
+
+## What you authorize
+
+- Galère builds on [Hermes Kanban Workflow](https://github.com/milyin/hermes-kanban-workflow) and stores its own cards. Hermes profiles administer the process. Workers receive links and use Codex, Git, `gh` and project tools directly. Requirements, technical discussions and deliveries live in the linked sources.
+- Starting automation provisions managed Hermes profiles, registers one recurring Hermes cron script and launches per-invocation processes. Closing the browser leaves them running. A Worker can outlive a gateway restart. Model calls may cost money.
+- The gateway user runs code from your repositories. Codex uses your own permissions and sign-in. Galère adds no sandbox and grants no interactive approvals. Use trusted repositories, limit the App's access and review your branch protections. Agents can publish issues, comments, reviews, commits and PRs. Approved work can be merged and closed.
+- The plugin uses Hermes' secret settings for GitHub App keys. It exchanges them for repository-scoped installation tokens. It calls GitHub, launches Hermes and Codex, and uses the model providers you configure. It reads profile settings through Hermes, checks its pause state, provisions profiles and a cron script, reads machine and process statistics, and copies plugin source into isolated local repair candidates. It never installs a proposed patch automatically.
+- Local plugin data includes workspaces, administrative history and bounded session logs. Project configuration and Worker memory are committed to a separate Git history. Optional remote sync publishes that history and merges changes from a configured base branch. Use a private, trusted configuration repository. Galère sends no telemetry.
+
+For the operational details see [Setup](docs/SETUP.md), [Contracts](docs/CONTRACTS.md) and [Catalog preparation](docs/CATALOG.md).
 
 ## Why Galère?
 

@@ -1,0 +1,91 @@
+# Galère 0.1 contracts
+
+[Operator setup](SETUP.md) · [Design](../DESIGN.md) · [Regression tests](TESTING.md)
+
+## Ownership and persistence
+
+A Galère installation belongs to one default Hermes home. It uses `plugin_data_dir("galere")` under that owner. Managed Staff profiles resolve the same store using their registered profile names. Unregistered secondary profiles cannot join it. The operator uses authenticated Hermes WebApp routes. A Staff tool resolves the actual Hermes profile on each call and checks that registration again at execution. The profile's role and project cannot be chosen by the model.
+
+| Identifier | Lifetime |
+|---|---|
+| Project ID | Local project. Restoring from a backup creates a new paused project. |
+| Card ID | One administrative record. The GitHub adapter reserves one canonical issue URL per project until deletion. |
+| Generation | Pipeline execution on that card. Starts at 1. Restart increments it. |
+| Snapshot | Ordered Worker names and a delivery Worker, captured on first dispatch or restart. A Technician repair can replace a broken snapshot explicitly. |
+| Session ID | One card, generation, Worker and harness. Codex stores the associated thread. Scheduled Workers get a new session each time. |
+| Run ID | A single reservation, supervisor and resulting invocation, including a retry or conversation. |
+| Request ID | Correlates one turn and its result. Every resend gets a new ID. |
+| Turn ID | Identifies the actual Codex turn. Recorded after the harness accepts the request. |
+| Occurrence | Project, job name and UTC due time, including skipped starts. |
+| Revision | Git commit of the versioned project configuration used by a run. Memory commits alone leave the active configuration revision unchanged. |
+
+SQLite serializes changes with short transactions. A partial unique index allows one uncollected run per card. A reservation counts against slots before process launch. A supervisor must successfully claim the reservation before running tools. The first terminal result is durable in `completions`. Collection applies the corresponding transition, marks the run handled and removes the completion together. A delayed or duplicate reply cannot advance a card a second time. External publication still requires read-back on retry.
+
+**Storage versions.** `galere.sqlite3` uses SQLite `user_version` 2. A new store creates the current tables. Version 1 upgrades in one write transaction by adding a nullable process identity to existing runs. Newer unknown versions are refused. Project documents have their own `version: 1` and strict typed fields in [config.py](../galere/config.py). Keep a consistent data snapshot with its matching code before downgrading.
+
+- `projects/<id>/configuration` contains `project.json` and Worker notes under `memory/`. The Git branch `galere-active` is local. The optional backup branch is push-only during operation. The configured base branch supplies reviewed upstream changes. Restore explicitly reads the backup. A merge error leaves the last working document active.
+- `work/cards/<card>/<Worker>` and `work/jobs/<run>` contain separate checkouts. Session history is owned by Codex. Staff use Hermes profile memory.
+- `detail/<run>.jsonl` holds a filtered transcript of commands, completion messages, errors and operator conversation. Logs and resource samples share an age and space budget, initially 30 days and 512 MiB. Active logs are protected. Administrative events, execution summaries, costs where reported and timestamps survive pruning. Treat local data, Codex history and backups as sensitive.
+- `repairs/<id>/candidate` and `repair.patch` are local proposals. Changing versions triggers assessment of existing records by the Repair Service. No patch is auto-installed.
+
+## Card operations
+
+The core accepts a short title, integer priority, pipeline name and an opaque map of named links. For example, `{"task":"work:42","guide":"wiki:release"}` is valid. Only an adapter assigns external meaning. Each dependency is a prerequisite card ID in the same project. An edit replaces the entire set atomically. Cycles reject the edit. The effective priority of a prerequisite rises to the highest urgency propagated by its open, unheld dependents. Higher numbers run first, then creation order and ID.
+
+| Command or event | Effect |
+|---|---|
+| `card.create`, `card.edit`, `card.dependencies` | Create or update a card, its links and prerequisites. Keep its assigned external task URL. Changing the selected pipeline affects the next capture. |
+| Valid step result | Advance one step. The final work step enters `approval`. The Reviewer must explicitly return `approved`. |
+| `changes_requested` | Clear agreement and return to the first Developer step, or the first step if there is no Developer. |
+| `blocked` | Save the reason. A `question` link raises an operator request. The Manager derives dependencies from the source discussion. |
+| `card.retry`, `card.route` | Retry an interrupted step or choose a named work step in the captured sequence. Routing clears agreement. The Manager may release a Worker block. Operational stalls belong to the Technician. |
+| `card.take`, `say`, `discard`, `card.release` | Hold the card, queue or withdraw operator input for a session, then return it explicitly. An in-flight automatic answer is held. A conversation cannot advance the card. |
+| `card.park`, `card.unpark` | Keep the card and session association, stop work and delete checkouts. Unparking recreates checkouts on demand. |
+| `card.restart` | Cancel old work, increment the generation, clear sessions, messages, retries and acceptance, request cleanup and start at step one. Keep history, links and dependencies. |
+| `card.delete` | Cancel, release the external source, remove dependency edges, notices and session bindings, clear links and retire the record. Statistics retain a deleted-card marker. |
+| Acceptance | For GitHub cards the Manager verifies agreement on GitHub. For generic cards the operator can use `card.accept`. Code enters `delivery` and a report enters `verify` directly. |
+| Merger success | Enter `verify`. An invalidated approval before integration returns to `approval`. |
+| Closure | The Manager verifies delivery and closes the source and card. Generic cards use `card.close`. Release checkouts. |
+
+**Dependency gates.** Work can start once every prerequisite is reviewed and awaiting approval, in delivery, in verification or closed. A held prerequisite cannot satisfy the gate. Integration and closure require closed prerequisites. A new dependency never kills an active Worker. The next transition can retain a successful result and still show a dependency wait. Resource pressure leaves an eligible card ready for a later pulse.
+
+## Worker protocol
+
+The supervisor resolves the current Worker settings, exchanges short-lived App credentials and prepares checkouts. It starts Codex through the local app-server protocol. The prompt combines common instructions, role, GitHub conventions, the project and Worker overrides, any schedule prompt, project memory, links and the request ID. Workers have no Galère card tool. The project discussion contains the actual task and findings.
+
+Return one JSON object. Here is a normal development result.
+
+```json
+{
+  "request": "2e9be40dc56c96ac4425",
+  "status": "ready",
+  "links": {
+    "task": "https://github.com/acme/widget/issues/42",
+    "delivery": "https://github.com/acme/widget/pull/57"
+  },
+  "memory": "The project runs its isolated integration suite with make integration."
+}
+```
+
+- Copy the request ID exactly. A Reviewer uses `approved` for success. Other card steps use `ready`. All card steps may return `blocked` or `changes_requested`. Scheduled Workers use `ready` or `blocked`. A direct operator conversation uses ordinary text.
+- Omit `links` to preserve the map. A supplied map replaces it completely and must retain the original `task`. Use up to 64 entries with values of 1–2,048 characters. The GitHub convention uses `delivery`, `delivery-2` and so on for PRs, `report` for an issue comment and `question` for an operator request.
+- A block requires a short `reason`. Optional `memory` and `reason` strings accept at most 4,096 characters each. The complete response is limited to 64,000 characters. Include no credentials.
+- Missing, malformed and misaddressed card replies trigger a resend request to the same Worker. The default allows two resends. Exhaustion stalls the card for the Technician. Each request instructs the Worker to inspect existing evidence and avoid repeating a publication. Scheduled jobs skip missed starts and never build a backlog.
+
+## GitHub evidence
+
+Use an ordinary full issue URL in every PR body. The signature is `Worker version+revision, harness, model, effort`. For example, `Developer 0.1.0+01933b6a, codex, example-model, high`. This is visible attribution. The adapter separately checks the actual GitHub account, matching invocation settings and revision evidence.
+
+A Reviewer signs a review or comment identifying the full PR head SHA. For a report the Reviewer signs a separate issue comment containing the report permalink. The Manager interprets operator intent. It supplies a permalink to a clear issue comment, or uses the operator's current approvals on all PR heads. The adapter checks authorship, stores the evidence and rechecks it before handoff. Natural language still requires model judgment. A mechanical change to an approved head needs a signed Merger comment containing both full SHAs. The Manager checks merged target branches and any participating peer deliveries before closing. A lost closure acknowledgement causes a fresh read.
+
+## Scheduler and recovery
+
+A native Hermes script job calls the installation's `galere-pulse` command. Only one pulse runs at a time. It reconciles invocations, cleans workspaces, samples machine resources, evaluates UTC schedules, performs health checks, dispatches independent project work and handles retention and Git sync. Staff consume no Worker slots. Health counts misses across services. At the default threshold of six in an hour it calls the Repair Service.
+
+Each invocation runs in a separate supervisor. Linux uses a transient systemd user scope when the user bus is available. The process record includes PID, boot identity and kernel start ticks on Linux, and process creation time on other systems. An unclaimed reservation can time out after two minutes. Uncertain ownership keeps the slot occupied for investigation. Recovery rechecks the reservation and heartbeat before publishing a lost result. Cleanup is deferred until the previous owner finishes. A cleanup error blocks reuse of that checkout and raises an incident.
+
+## WebApp and Staff interfaces
+
+The WebApp uses the Hermes SDK's authenticated plugin REST mount. `GET /status` reports installation state. `POST /view` and `POST /action` use `{"action":"…","data":{…}}`. A successful response contains `ok` and `value`. A refused operation returns `ok: false` and an error. Read actions include `overview`, `detail`, `activity`, `stats`, `memory` and `session`. A session read takes a run ID and byte offset and returns complete log entries with the next offset. Polling survives a viewer disconnect. No public socket or separate web server is required.
+
+The registered `galere_staff` tool accepts `action` and optional `data`. Its `help` action lists the active role's allowed commands. The GitHub Manager's repository actions use a private, per-invocation Unix socket. A managed profile can request a scoped verification, backup operation or authorized label change from the owner by a one-use ID. The owner resolves the GitHub App key in its own Hermes credential scope. [service.py](../galere/service.py) and [staff.py](../galere/staff.py) define the available actions. Both use [cards.py](../galere/cards.py) for transitions.

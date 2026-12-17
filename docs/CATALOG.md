@@ -1,0 +1,48 @@
+# Preparing Galère for the Hermes catalog
+
+The source installation is usable independently of the catalog. A catalog entry needs a public revision and human review from Nous. No entry is submitted by Galère.
+
+## Release procedure
+
+1. Read the [catalog admission policy](https://github.com/NousResearch/hermes-agent/blob/main/plugin-catalog/README.md#admission-policy) and [submission guide](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/developer-guide/plugins/catalog-submission.md). The implementation targets the interfaces in [Hermes v1.0.5](https://github.com/NousResearch/hermes-agent/tree/e84079c39520fd83a678a41cbeaab2c01dc4c114). Review the latest policy and supported versions when publishing.
+2. Run the [test suite and the installed-plugin exercise](TESTING.md). Check the intended platforms. macOS remains a target awaiting a native test. Confirm the runtime and installation disclosures in all three introductions. Decide on distribution terms before a public release. The repository currently makes no explicit license grant.
+3. Rebuild the desktop component and compare it with the checked-in source bundle. Commit the reviewed files, including screenshots. Check that the release tree has no credentials, test environments or private reports. Use the same version in `plugin.yaml` and `galere/__init__.py`. Give updates a new version.
+4. Run the validation commands below from the root of a clean checkout at the exact revision intended for submission. Use a disposable Hermes home for tests. The Python entry generator needs PyYAML.
+
+```sh
+hermes plugins validate "$PWD" --install-deps
+hermes plugins doctor "$PWD" --ci
+python scripts/catalog_entry.py HEAD > /tmp/galere.yaml
+git rev-parse HEAD
+```
+
+5. Inspect the generated entry. Confirm that an unauthenticated clone of `https://github.com/milyin/hermes-galere` contains the full pinned SHA and all referenced documentation and images. A local validation with a Git mirror cannot establish public reachability.
+6. The owner or a major contributor can submit a pull request to `NousResearch/hermes-agent` adding only `plugin-catalog/galere.yaml`. Include the functionality, why it is useful, the following disclosures, tests and remaining limitations. The entry uses the community tier and automation category. Review or merge is up to the maintainers. New pins require new reviews.
+
+## What to disclose in the submission
+
+Galère manages projects through its own card engine, configurable Worker pipelines and a browser UI in Hermes. GitHub Manager and Project Manager profiles administer each project. A Technician and Repair Service are shared. Workers use Codex directly. The default sequence is development and independent review, then operator approval and integration. The project keeps requirements and results in its existing repositories.
+
+| Surface | Use |
+|---|---|
+| `plugin.yaml` and `__init__.py` | Register one tool, `galere_staff`, the `pre_llm_call` Staff context hook and the internal `galere-pulse` CLI dispatch command. No middleware, provider or additional messaging platform. |
+| `desktop/plugin.js` | Readable browser bundle built from `ui/` with esbuild. Uses Hermes SDK contributions and scoped REST. React and the SDK come from the host. No runtime download of UI code. |
+| `dashboard/` | Python API on the authenticated Hermes plugin mount. No separate public server. Private Unix sockets carry GitHub Manager requests during authorized passes. |
+| Credentials | The owner sets `GALERE_GITHUB_KEYS` as an optional Hermes secret needed for GitHub access. It is read through Hermes secret scope to sign GitHub App assertions. Temporary tokens for configured repositories go to Git, `gh` and the respective Worker environment. Hermes and Codex handle their own model credentials. |
+| Dependencies | Hermes supplies the Python runtime libraries. Test-only packages are listed in `requirements-dev.txt`. The operator supplies compatible `hermes`, `codex`, `git` and `gh` executables on the gateway PATH. No external binary installer is included. |
+| Files and processes | Reads model settings, profile locations, pause state, available machine resources and process identity. Creates managed profiles and links, an explicitly enabled native Hermes cron script and one supervisor per invocation. A supervisor can survive gateway restart. The UI can request cancellation. |
+| Network and side effects | Uses GitHub.com and the selected model providers. Model use can incur charges. Workers can run repository code, post issues, comments, reviews, commits and PRs, and integrate approved work as a bot. Branch protections and the operator's execution policies still apply. |
+| Retention | Keeps local cards, history, diagnostics, checkouts, metrics and repair records. Age and disk limits govern details. Commits project configuration and Worker memory in Git and optionally pushes them to a dedicated backup branch. A trusted base can change the active project settings. No usage telemetry is sent by Galère. |
+| Updates | Repair candidates are separate Git checkouts with a local patch and test evidence. Only the operator can replace the installed plugin through Hermes. Catalog updates use a new reviewed pin. |
+
+The default in-process plugin mode is needed for the cron entry point. Keep the risks, setup and recovery instructions visible in the [README](../README.md) and [setup guide](SETUP.md). See the [verification record](VERIFICATION.md) for what has actually been exercised.
+
+## WebApp gallery
+
+These captures show the installed WebApp component with a synthetic project and simulated invocations. Scheduling was disabled during capture.
+
+![Overview with approvals, an operator question and two active Workers](images/overview.png)
+
+![Cards in dark mode with dependencies and inherited priority](images/cards.png)
+
+![Six-hour timeline with card and schedule lanes, occupied slots and machine readings](images/stats.png)

@@ -6,7 +6,20 @@
 
 Vous fixez les objectifs du projet. Galère planifie le travail, répartit les tâches et veille à ce que chaque modification fasse l’objet d’une revue indépendante. Vous décidez quelles modifications intégrer.
 
-> Galère est en cours de conception. Il n’y a pas encore de plugin à installer.
+[Guide d’installation](docs/SETUP.md) · [Conception](DESIGN.md) · [Tests](docs/TESTING.md) · [Vérifications et limites](docs/VERIFICATION.md) (en anglais)
+
+## Installation
+
+La version 0.1.0 utilise le gestionnaire de plugins et l’interface web d’Hermes. Prévoyez Hermes 1.0.5 ou une version ultérieure, Git, GitHub CLI (`gh`) et Codex CLI. Les essais ont été effectués sous Linux avec WSL2. La vérification sous macOS reste à faire. La publication au catalogue de Nous Research dépend d’une revue distincte.
+
+Depuis le dépôt contenant cette version, avec le compte qui exécute le profil par défaut d’Hermes, lancez les commandes suivantes.
+
+```sh
+hermes plugins install "file://$(git rev-parse --show-toplevel)" --enable --yes-deps
+hermes webapp
+```
+
+Si Galère n’apparaît pas dans la barre latérale, activez son volet **Desktop** dans Hermes Market. Dans le profil par défaut, [configurez une GitHub App](docs/SETUP.md#2-create-and-install-a-github-app) et l’accès aux modèles. Choisissez **Galère → Connect a project**. Le projet reste en pause jusqu’à ce que vous décidiez de démarrer. Vérifiez la branche cible, le compte de l’opérateur et l’étiquette de prise en charge.
 
 ## Du ticket à la pull request
 
@@ -21,13 +34,18 @@ Vous ouvrez un ticket sur GitHub et lui ajoutez l’étiquette de votre installa
 
 Si une exécution se bloque, **le technicien** tente de la relancer et peut faire appel au **service de réparation**. Les décisions qui vous reviennent apparaissent dans l’interface web d’Hermes.
 
-## Galère dans Hermes
+[Aperçu de l’interface](docs/CATALOG.md#webapp-gallery) avec un projet de démonstration.
 
-Galère reprend la démarche de [Hermes Kanban Workflow](https://github.com/milyin/hermes-kanban-workflow). Elle gérera ses propres fiches sans dépendre d’Hermes Kanban. Chaque fiche indique à qui la tâche est confiée, de quelles autres tâches elle dépend et où elle en est. Les exigences, les échanges techniques et les conclusions des revues restent dans les tickets, les pull requests et les documents liés.
+## Ce que vous autorisez
 
-Des profils Hermes administrent le processus. La première version est prévue pour Linux et macOS. Les agents chargés du travail sur le projet utiliseront directement Codex. Le [document de conception](DESIGN.md) (en anglais) explique comment Galère se reconnectera à ces agents après un redémarrage de la passerelle Hermes.
+Galère reprend le processus de [Hermes Kanban Workflow](https://github.com/milyin/hermes-kanban-workflow) avec son propre gestionnaire de fiches. Les profils Hermes administrent le travail. Les agents chargés du projet reçoivent des liens et utilisent directement Codex, Git et `gh`. Les spécifications et les discussions techniques restent dans les sources liées.
 
-Nous prévoyons d’utiliser le système d’installation de plugins d’Hermes et de proposer Galère au [catalogue de plugins de Nous Research](https://github.com/NousResearch/hermes-agent/tree/main/plugin-catalog).
+Dans **Cards**, vous pouvez suivre une session, dialoguer avec l’agent et rendre la main au processus automatique. **Stats** affiche les interventions par fiche et par tâche planifiée, ainsi que l’utilisation des ressources.
+
+- Le démarrage crée des profils Hermes, installe une tâche cron dans Hermes et lance des processus pour chaque intervention. Le travail continue après la fermeture du navigateur. Les appels aux modèles peuvent être facturés.
+- Les agents exécutent du code avec les droits que vous avez accordés à Codex sur la machine de la passerelle. Galère n’ajoute pas de bac à sable et ne valide pas les demandes d’autorisation à votre place. Limitez l’accès aux dépôts de confiance. Les agents peuvent publier des tickets, des commentaires, des revues, des commits et des pull requests, puis intégrer et clore les travaux approuvés.
+- Les clés privées des GitHub Apps passent par le gestionnaire de secrets d’Hermes. Galère utilise des jetons temporaires limités aux dépôts concernés. Hermes et Codex contactent les fournisseurs de modèles configurés.
+- Galère lit la configuration des profils via Hermes, vérifie les ressources et les processus et garde localement l’historique, les espaces de travail et les journaux. Les correctifs proposés restent dans des copies locales distinctes. La configuration du projet et la mémoire des agents de développement sont versionnées dans Git. La synchronisation facultative envoie ces données au dépôt choisi et intègre les modifications de sa branche de référence. Utilisez un dépôt privé de confiance. Galère ne transmet aucune télémétrie.
 
 ## Pourquoi « Galère » ?
 
