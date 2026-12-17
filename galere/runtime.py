@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 import psutil
 
@@ -19,6 +20,19 @@ from .manager import InvalidAgreement, Manager
 from .projects import Projects
 from .scheduler import Scheduler, complete, incident
 from .store import Error
+
+
+def owner_key(pid):
+    """Linux adjusts the wall-clock boot time even during a live turn.
+
+    Pair the kernel's immutable process start ticks with this boot's UUID.
+    Names in /proc/PID/stat can contain spaces and closing parentheses.
+    """
+    if not sys.platform.startswith("linux"):
+        return None
+    boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    fields = Path(f"/proc/{pid}/stat").read_bytes().rsplit(b")", 1)[1].split()
+    return f"{boot}/{int(fields[19])}"
 
 
 class Processes:
@@ -60,10 +74,18 @@ class Processes:
             return None
         try:
             proc = psutil.Process(run["owner"])
-            if proc.create_time() != run["started_pid"] or proc.status() == psutil.STATUS_ZOMBIE:
+            if run.get("owner_key"):
+                if owner_key(proc.pid) != run["owner_key"]:
+                    return None
+            elif proc.create_time() != run["started_pid"]:
+                # Pre-migration turns can still be running during an upgrade.
+                if sys.platform.startswith("linux") and run["id"] in proc.cmdline():
+                    raise psutil.AccessDenied(proc.pid)
+                return None
+            if proc.status() == psutil.STATUS_ZOMBIE:
                 return None
             return proc
-        except psutil.NoSuchProcess:
+        except (psutil.NoSuchProcess, FileNotFoundError, ProcessLookupError):
             return None
 
     def observe(self, run):
@@ -74,7 +96,7 @@ class Processes:
         try:
             if not self.owner(run):
                 return "lost"
-        except psutil.AccessDenied:
+        except (psutil.AccessDenied, OSError):
             return "uncertain"
         if self.store.now() - run["heartbeat"] > 300:
             return "uncertain"
@@ -98,7 +120,7 @@ class Processes:
                     except psutil.NoSuchProcess:
                         pass
                 psutil.wait_procs(survivors, timeout=1)
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
+        except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
             return
 
 
@@ -182,7 +204,9 @@ def _staff(store, run, log, check):
 
 def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
     """Claim once before any external write. A saved completion outlives this process."""
-    run = runs.claim(store, run_id, os.getpid(), psutil.Process().create_time())
+    run = runs.claim(
+        store, run_id, os.getpid(), psutil.Process().create_time(), owner_key=owner_key(os.getpid())
+    )
     if not run:
         return
     apps = apps or Apps()

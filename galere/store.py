@@ -81,7 +81,7 @@ CREATE TABLE IF NOT EXISTS runs (
     card TEXT, generation INTEGER, job TEXT, due REAL,
     worker TEXT NOT NULL, kind TEXT NOT NULL, purpose TEXT NOT NULL, session TEXT,
     turn TEXT, state TEXT NOT NULL, config TEXT NOT NULL, context TEXT NOT NULL,
-    start REAL NOT NULL, finish REAL, heartbeat REAL, owner INTEGER, started_pid REAL,
+    start REAL NOT NULL, finish REAL, heartbeat REAL, owner INTEGER, started_pid REAL, owner_key TEXT,
     result TEXT, message TEXT DEFAULT '', metrics TEXT DEFAULT '{}',
     cancel TEXT DEFAULT '', handled INTEGER NOT NULL DEFAULT 0
 );
@@ -205,11 +205,21 @@ class Store:
         self.ident = new_id or (lambda: secrets.token_hex(10))
         conn = self.connect()
         try:
-            version = conn.execute("PRAGMA user_version").fetchone()["user_version"]
-            if version > 1:
-                raise Error("This data needs a newer Galère. Restore the matching plugin version.")
-            if version == 0:
-                conn.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + "\nPRAGMA user_version=1;\nCOMMIT;")
+            if conn.execute("PRAGMA user_version").fetchone()["user_version"] != 2:
+                # First launch can race another profile or the cron dispatcher.
+                # Re-read under the same lock as the migration.
+                with conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    version = conn.execute("PRAGMA user_version").fetchone()["user_version"]
+                    if version > 2:
+                        raise Error("This data needs a newer Galère. Restore the matching plugin version.")
+                    if version == 0:
+                        for statement in SCHEMA.split(";"):
+                            if statement.strip():
+                                conn.execute(statement)
+                    if version == 1:
+                        conn.execute("ALTER TABLE runs ADD COLUMN owner_key TEXT")
+                    conn.execute("PRAGMA user_version=2")
                 self.path.chmod(0o600)
         finally:
             conn.close()

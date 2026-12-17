@@ -98,3 +98,65 @@ def test_independent_invocation(tmp_path, monkeypatch):
             assert len(tx.all("SELECT * FROM events WHERE kind='result.applied'")) == 1
             assert tx.run(r["id"])["finish"] == reply["finish"]
             assert len(calls) == 1
+
+
+def reserved(store):
+    p = Projects(store).create(project(), paused=False)
+    Service(store).operator("card.create", dict(title="Recover", project=p, links={"task": "work:X"}))
+    return engine(store).reserve_next(p)
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux kernel process identity")
+def test_owner_survives_clock_step_and_detects_reuse(tmp_path):
+    from galere.runs import claim
+    from galere.runtime import Processes, owner_key
+
+    store = Store(tmp_path)
+    r = reserved(store)
+    pid = os.getpid()
+    # Simulate the kernel's wall-clock boot time changing between two checks.
+    proc = Processes(store)
+    r = claim(store, r["id"], pid, time.time() - 20000, owner_key=owner_key(pid))
+    assert proc.observe(r) == "active"
+    assert proc.owner(r).pid == pid
+    assert proc.observe(dict(r, owner_key="other-boot/1")) == "lost"
+
+
+def test_recovery_racing_claim_or_heartbeat(tmp_path):
+    from galere.runs import claim, heartbeat
+    from galere.scheduler import complete
+
+    store = Store(tmp_path)
+    r = reserved(store)
+    started = claim(store, r["id"], 42, 0)
+    assert not complete(store, r["request"], error="lost", observed=r)
+    store.now = lambda: started["heartbeat"] + 1
+    assert heartbeat(store, r["id"])
+    assert not complete(store, r["request"], error="lost", observed=started)
+    with store.transaction(read=True) as tx:
+        assert not tx.one("SELECT 1 FROM completions")
+        assert tx.run(r["id"])["state"] == "running"
+
+
+def test_late_claim_after_lost_reservation(tmp_path):
+    from galere.runs import claim
+    from galere.scheduler import complete
+
+    store = Store(tmp_path)
+    r = reserved(store)
+    assert complete(store, r["request"], error="lost", observed=r)
+    assert claim(store, r["id"], 42, 0) is None
+
+
+def test_v1_store_upgrade_retains_runs(tmp_path):
+    import sqlite3
+
+    store = Store(tmp_path)
+    r = reserved(store)
+    with sqlite3.connect(store.path) as conn:
+        conn.execute("ALTER TABLE runs DROP COLUMN owner_key")
+        conn.execute("PRAGMA user_version=1")
+    for _ in range(2):
+        with Store(tmp_path).transaction(read=True) as tx:
+            assert tx.one("PRAGMA user_version")["user_version"] == 2
+            assert tx.run(r["id"]) == r

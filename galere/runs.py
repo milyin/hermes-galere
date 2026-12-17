@@ -4,18 +4,21 @@ from .prompts import signature
 from .store import Error, encode
 
 
-def claim(store, run_id, pid, born):
+def claim(store, run_id, pid, born, *, owner_key=None):
     with store.transaction("supervisor") as tx:
         run = tx.run(run_id)
         if run["handled"] or run["state"] != "reserved" or run["cancel"]:
             return None
+        if tx.one("SELECT 1 FROM completions WHERE request=?", run["request"]):
+            return None
         tx.execute(
-            """UPDATE runs SET state='running',start=?,heartbeat=?,owner=?,started_pid=?
+            """UPDATE runs SET state='running',start=?,heartbeat=?,owner=?,started_pid=?,owner_key=?
                  WHERE id=?""",
             tx.at,
             tx.at,
             pid,
             born,
+            owner_key,
             run_id,
         )
         tx.event(

@@ -83,11 +83,14 @@ def session_for(tx, ident, project, card, name, harness):
     return session
 
 
-def complete(store, request, raw=None, *, error="", metrics=None, at=None):
+def complete(store, request, raw=None, *, error="", metrics=None, at=None, observed=None):
     """Durably publish a terminal result, even if the gateway is down."""
     with store.transaction("supervisor", at=at) as tx:
-        run = tx.one("SELECT id FROM runs WHERE request=? AND handled=0", request)
+        run = tx.one("SELECT id,state,owner,heartbeat FROM runs WHERE request=? AND handled=0", request)
         if not run:
+            return False
+        if observed and any(run[k] != observed[k] for k in ("state", "owner", "heartbeat")):
+            # A supervisor claimed the reservation or checked in while we probed.
             return False
         return bool(
             tx.execute(
@@ -483,7 +486,12 @@ class Scheduler:
                 self.transport.stop(run)
             state = self.transport.observe(run)
             if state == "lost":
-                complete(self.store, run["request"], error="Process exited before a result was received")
+                complete(
+                    self.store,
+                    run["request"],
+                    error="Process exited before a result was received",
+                    observed=run,
+                )
             if state == "uncertain":
                 with self.store.transaction() as tx:
                     incident(tx, run, "Cannot verify Worker ownership")
