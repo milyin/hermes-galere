@@ -10,10 +10,10 @@
 
 Galère 0.1.0 uses the native Hermes plugin installer and the Hermes WebApp. It targets Linux and macOS with **Hermes 1.0.5 or later**, Git, GitHub CLI (`gh`) and Codex CLI. Linux has been exercised in WSL2. macOS verification is pending. This is a source release candidate. Catalog review is separate.
 
-From a checkout containing this release, run the following as the default Hermes user.
+Use the default Hermes profile to install Galère directly from GitHub and open the WebApp.
 
 ```sh
-hermes plugins install "file://$(git rev-parse --show-toplevel)" --enable --yes-deps
+hermes plugins install milyin/hermes-galere --enable
 hermes webapp
 ```
 

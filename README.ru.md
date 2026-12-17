@@ -12,10 +12,10 @@
 
 Версия 0.1.0 устанавливается штатным менеджером плагинов Hermes и работает в его веб-интерфейсе. Потребуются Hermes версии 1.0.5 или новее, Git, GitHub CLI (`gh`) и Codex CLI. Проверки проводились в Linux под WSL2. Проверка на macOS ещё предстоит. Для публикации в каталоге Nous Research нужен отдельный процесс рецензирования.
 
-В каталоге репозитория с этой версией выполните команды от имени пользователя, который запускает основной профиль Hermes.
+В основном профиле Hermes установите Galère напрямую с GitHub и откройте веб-интерфейс.
 
 ```sh
-hermes plugins install "file://$(git rev-parse --show-toplevel)" --enable --yes-deps
+hermes plugins install milyin/hermes-galere --enable
 hermes webapp
 ```
 
