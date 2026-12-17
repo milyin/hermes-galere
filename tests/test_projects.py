@@ -119,6 +119,20 @@ def test_impossible_schedule_cannot_diverge_git_and_active_config(tmp_path):
     assert history.document() == config(lab)["config"]
 
 
+def test_oversize_document_cannot_create_an_unrestorable_backup(tmp_path):
+    lab = Lab(tmp_path)
+    history = History(lab.store, lab.project)
+    row = config(lab)
+    cfg = row["config"]
+    for i in range(32):
+        cfg["workers"][f"Helper{i}"] = {"prompt": "界" * 25000}
+    for action in ("create", "configure"):
+        with pytest.raises(Error, match="2 MB"):
+            lab.operator(action, config=cfg, revision=row["revision"])
+    assert history.git("rev-parse", "HEAD") == row["revision"]
+    assert list((lab.store.root / "projects").iterdir()) == [history.path.parent]
+
+
 def test_remote_conflict_keeps_local_and_restores_backup(tmp_path):
     lab, seed, origin = setup(tmp_path)
     history = History(lab.store, lab.project)

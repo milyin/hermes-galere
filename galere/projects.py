@@ -13,6 +13,8 @@ from .logs import ENCODED_KEY
 from .scheduler import set_jobs
 from .store import Error, encode
 
+DOCUMENT_LIMIT = 2_000_000
+MEMORY_LIMIT = 256_000
 _SECRET = re.compile(
     r"-----BEGIN [\w ]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|(?<![a-z0-9])sk-)[A-Za-z0-9_-]{18,}"
     r"|https?://[^/\s]+:[^/\s]+@",
@@ -100,13 +102,14 @@ class History:
         return self.git("rev-parse", "HEAD")
 
     def config(self, cfg):
-        return self.commit(
-            "project.json", json.dumps(cfg, indent=2, ensure_ascii=False) + "\n", "Update project settings"
-        )
+        text = json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
+        if len(text.encode()) > DOCUMENT_LIMIT:
+            raise Error("Reduce project settings below 2 MB to keep backups restorable")
+        return self.commit("project.json", text, "Update project settings")
 
     def document(self):
         path = self.path / "project.json"
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > 2000000:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > DOCUMENT_LIMIT:
             raise Error("Missing or invalid project.json")
         try:
             return Project.parse(json.loads(public(path.read_text(encoding="utf-8"))))
@@ -130,7 +133,7 @@ class History:
             mode, _, _, size = fields.split()
             if (
                 mode != "100644"
-                or int(size) > 2000000
+                or int(size) > DOCUMENT_LIMIT
                 or not re.fullmatch(
                     r"project.json|memory/[a-zA-Z][a-zA-Z0-9_-]{0,47}\.md|README(?:\.md)?|LICENSE(?:\.md)?",
                     filename,
@@ -140,7 +143,7 @@ class History:
                     "Use a dedicated configuration repository with only project.json, memory, README and LICENSE"
                 )
             if filename.startswith("memory/"):
-                if int(size) > 256000:
+                if int(size) > MEMORY_LIMIT:
                     raise Error("Reduce this Worker's memory below 256 KB")
                 public(self.git("show", ref + ":" + filename))
 
@@ -154,10 +157,15 @@ class Projects:
         cfg = Project.parse(raw)
         public(encode(cfg))
         history = History(self.store, self.store.ident())
-        with host.lock(history.mutex):
-            history.init()
-            rev = history.config(cfg)
-            self._insert(history.id, cfg, rev, paused)
+        history.path.parent.mkdir(parents=True, mode=0o700, exist_ok=False)
+        try:
+            with host.lock(history.mutex):
+                history.init()
+                rev = history.config(cfg)
+                self._insert(history.id, cfg, rev, paused)
+        except Exception:
+            shutil.rmtree(history.path.parent, ignore_errors=True)
+            raise
         return history.id
 
     def _insert(self, project, cfg, rev, paused):
@@ -200,7 +208,7 @@ class Projects:
             if note.strip() in existing and not replace:
                 return
             value = note if replace else existing.rstrip() + "\n\n" + note.strip() + "\n"
-            if len(value.encode()) > 256000:
+            if len(value.encode()) > MEMORY_LIMIT:
                 raise Error("Reduce this Worker's memory below 256 KB")
             rev = history.commit(
                 "memory/" + worker + ".md", value.lstrip(), f"Record {worker} project memory"
@@ -227,6 +235,7 @@ class Projects:
         cfg = {"apps": {alias: app}}
         url, env = self.remote(cfg, backup)
         history = History(self.store, self.store.ident())
+        history.path.parent.mkdir(parents=True, mode=0o700, exist_ok=False)
         try:
             with host.lock(history.mutex):
                 history.init()
