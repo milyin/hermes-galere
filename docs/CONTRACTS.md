@@ -46,6 +46,7 @@ The core accepts a short title, integer priority, pipeline name and an opaque ma
 | Acceptance | For GitHub cards the Manager verifies agreement on GitHub. For generic cards the operator can use `card.accept`. Code enters `delivery` and a report enters `verify` directly. |
 | Merger success | Enter `verify`. An invalidated approval before integration returns to `approval`. |
 | Closure | The Manager verifies delivery and closes the source and card. Generic cards use `card.close`. Release checkouts. |
+| Reopened issue | A new eligible intake reuses the closed card, selects the current label route and restarts it. Its history and links remain. Old sessions and agreement do not carry over. |
 
 **Dependency gates.** Work can start once every prerequisite is reviewed and awaiting approval, in delivery, in verification or closed. A held prerequisite cannot satisfy the gate. Integration and closure require closed prerequisites. A new dependency never kills an active Worker. The next transition can retain a successful result and still show a dependency wait. Resource pressure leaves an eligible card ready for a later pulse.
 
@@ -76,7 +77,7 @@ Return one JSON object. Here is a normal development result.
 
 Use an ordinary full issue URL in every PR body. The signature is `Worker version+revision, harness, model, effort`. For example, `Developer 0.1.0+01933b6a, codex, example-model, high`. This is visible attribution. The adapter separately checks the actual GitHub account, matching invocation settings and revision evidence.
 
-A Reviewer signs a review or comment identifying the full PR head SHA. For a report the Reviewer signs a separate issue comment containing the report permalink. The Manager interprets operator intent. It supplies a permalink to a clear issue comment, or uses the operator's current approvals on all PR heads. The adapter checks authorship, stores the evidence and rechecks it before handoff. Natural language still requires model judgment. A mechanical change to an approved head needs a signed Merger comment containing both full SHAs. The Manager checks merged target branches and any participating peer deliveries before closing. A lost closure acknowledgement causes a fresh read.
+A Reviewer signs a review or comment identifying the full PR head SHA. Put the exact attribution on its own line. For a report the Reviewer signs a separate issue comment containing the report permalink. Editing the report requires current review and agreement. The Manager interprets operator intent. It supplies a permalink to a clear issue comment, or uses the operator's current approvals on all PR heads. The adapter checks authorship, stores the evidence and rechecks it before handoff. Natural language still requires model judgment. A mechanical change to an approved head needs a signed Merger comment containing both full SHAs. The Manager checks merged target branches, later requests for changes and any participating peer deliveries before closing. A lost closure acknowledgement causes a fresh read.
 
 ## Scheduler and recovery
 

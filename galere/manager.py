@@ -28,12 +28,17 @@ def labels(issue):
     return {i["name"].casefold() for i in issue["labels"]}
 
 
+def edited(item):
+    return item.get("updated_at") or item.get("submitted_at") or item.get("created_at") or ""
+
+
 def message(item):
     return dict(
         author=actor(item),
         url=item.get("html_url"),
         text=(item.get("body") or "")[:6000],
         at=item.get("submitted_at") or item.get("created_at"),
+        updated=edited(item),
         state=item.get("state"),
         head=item.get("commit_id"),
     )
@@ -141,12 +146,16 @@ class Manager:
     def intake(self, data):
         url = canonical(self.cfg, data["issue"], "issues")
         with self.store.transaction(read=True) as tx:
-            prev = tx.one("SELECT id FROM cards WHERE project=? AND source=?", self.project, url)
-            if prev:
+            prev = tx.one(
+                "SELECT id,phase,generation FROM cards WHERE project=? AND source=?", self.project, url
+            )
+            if prev and prev["phase"] != "closed":
                 return prev["id"]
         issue = self.gh.issue(url)
         tags = labels(issue)
         if issue["state"] != "open" or self.cfg["label"].casefold() not in tags:
+            if prev:
+                return prev["id"]
             raise Error("Only open issues with this installation's intake label are eligible")
         bots = {a["slug"].casefold() + "[bot]" for a in self.cfg["apps"].values()}
         if (
@@ -160,6 +169,25 @@ class Manager:
             self.cfg["default_pipeline"],
         )
         with self.store.transaction("GitHubManager") as tx:
+            if prev:
+                # The issue was reopened and selected for intake again. Keep one
+                # card, but never reuse a closed generation's sessions or approval.
+                card = prev["id"]
+                row = tx.card(card, self.project)
+                if row["phase"] != "closed" or row["generation"] != prev["generation"]:
+                    return card
+                cards.command(
+                    tx,
+                    self.project,
+                    card,
+                    "edit",
+                    {
+                        "title": issue["title"][:250],
+                        "pipeline": pipeline,
+                        "priority": data.get("priority", row["priority"]),
+                    },
+                )
+                return cards.command(tx, self.project, card, "restart")
             return cards.create(
                 tx,
                 self.store.ident,
@@ -202,14 +230,18 @@ class Manager:
         return [r["config"] for r in runs if r["config"]["role"] == role]
 
     def _signed(self, row, role, repo, items, *, head=None):
-        for cfg in self._authors(row, role):
-            for item in items:
-                body = item.get("body") or ""
+        authors = self._authors(row, role)
+        for item in sorted(items, key=edited, reverse=True):
+            body = item.get("body") or ""
+            if item.get("state") in {"CHANGES_REQUESTED", "DISMISSED", "PENDING"}:
+                continue
+            lines = {line.strip() for line in body.splitlines()}
+            for cfg in authors:
                 if (
                     cfg.get("signature")
-                    and cfg["signature"] in body
+                    and cfg["signature"] in lines
                     and actor(item) == cfg["identity"].get(repo, "").casefold()
-                    and (not head or head in body or head == item.get("commit_id"))
+                    and (not head or (head == item["commit_id"] if item.get("commit_id") else head in body))
                 ):
                     return item
         raise InvalidAgreement(f"A signed {role} publication for this deliverable is missing")
@@ -221,13 +253,18 @@ class Manager:
         if self._authors(row, "Reviewer"):
             self._signed(row, "Reviewer", repo, notes, head=pull["head"]["sha"])
 
-    def _report(self, row, issue):
+    def _report(self, row, issue, decision):
         repo = reference(self.cfg, issue["html_url"])[0]["name"]
         comments = issue["comments_log"]
         url = row["links"].get("report")
         report = next((i for i in comments if url and i["html_url"] == url), None)
         if not report:
             raise InvalidAgreement("Supply the permalink to the report published on this issue")
+        proof = {"url": url, "digest": digest(report)}
+        if row["acceptance"] and row["acceptance"].get("report") != proof:
+            raise InvalidAgreement("The accepted report changed")
+        if edited(decision) and edited(report) > edited(decision):
+            raise InvalidAgreement("The report changed after the operator's agreement")
         if self._authors(row, "Developer"):
             self._signed(row, "Developer", repo, [report])
         if self._authors(row, "Reviewer"):
@@ -235,38 +272,41 @@ class Manager:
                 row,
                 "Reviewer",
                 repo,
-                [i for i in comments if url in (i.get("body") or "") and i["html_url"] != url],
+                [
+                    i
+                    for i in comments
+                    if re.search(re.escape(url) + r"(?![0-9])", i.get("body") or "") and i["html_url"] != url
+                ],
             )
-            if (report.get("updated_at") or "") > (
-                review.get("updated_at") or review.get("created_at") or ""
-            ):
+            if edited(report) > edited(review):
                 raise InvalidAgreement("The report changed after its review")
-        return {"url": url, "digest": digest(report)}
+        return proof
 
     def _decision(self, issue, comment):
         if not comment:
             return None
         return evidence(issue["comments_log"], comment, self.operator)
 
-    def _approval(self, pull, decision):
+    def _approval(self, pull, decision, *, approved_head=None):
         relevant = [
             r
             for r in pull["reviews"]
             if actor(r) == self.operator and r["state"] in {"APPROVED", "CHANGES_REQUESTED", "DISMISSED"}
         ]
         if decision:
+            if edited(decision) and (pull.get("created_at") or "") > edited(decision):
+                raise InvalidAgreement("This delivery was created after the operator's agreement")
             if (
                 relevant
                 and relevant[-1]["state"] == "CHANGES_REQUESTED"
-                and (relevant[-1].get("submitted_at") or "") >= (decision.get("updated_at") or "")
+                and edited(relevant[-1]) >= edited(decision)
             ):
                 raise InvalidAgreement("The operator requested changes after the issue comment")
             return decision["html_url"]
-        if (
-            not relevant
-            or relevant[-1]["state"] != "APPROVED"
-            or relevant[-1]["commit_id"] != pull["head"]["sha"]
-        ):
+        allowed = {pull["head"]["sha"]}
+        if approved_head:
+            allowed.add(approved_head)
+        if not relevant or relevant[-1]["state"] != "APPROVED" or relevant[-1]["commit_id"] not in allowed:
             raise InvalidAgreement("Each delivery needs the operator's approval on its current head")
         return relevant[-1]["html_url"]
 
@@ -283,7 +323,7 @@ class Manager:
         if not urls:
             if not decision:
                 raise Error("A report needs the operator's agreement on the issue")
-            accepted["report"] = self._report(row, issue)
+            accepted["report"] = self._report(row, issue, decision)
         for url in urls:
             repo, _, _ = reference(self.cfg, url)
             pull = self.gh.pull(url)
@@ -362,9 +402,9 @@ class Manager:
                 raise Error("Finish the approved pipeline and its prerequisites first")
         issue = self.gh.issue(row["source"])
         approval = row["acceptance"]
-        self._agreement(row, issue)
-        if "report" in approval and self._report(row, issue) != approval["report"]:
-            raise InvalidAgreement("The accepted report changed")
+        decision = self._agreement(row, issue)
+        if "report" in approval:
+            self._report(row, issue, decision)
         for url, record in approval["pulls"].items():
             pull = self.gh.pull(url)
             if (
@@ -378,6 +418,7 @@ class Manager:
                 repo = reference(self.cfg, url)[0]["name"]
                 notes = [c for c in pull["comments_log"] if record["head"] in (c.get("body") or "")]
                 self._signed(row, "Merger", repo, notes, head=pull["head"]["sha"])
+            self._approval(pull, decision, approved_head=record["head"])
             if not approval.get("comment"):
                 review = evidence(pull["reviews"], record["approval"], self.operator)
                 if review["commit_id"] != record["head"] or review["state"] != "APPROVED":

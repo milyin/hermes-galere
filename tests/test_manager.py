@@ -100,6 +100,34 @@ def test_external_intake_and_operator_feedback(tmp_path):
     assert lab.board()[key]["step"] == 1
 
 
+def test_reopened_source_reuses_card_but_starts_once_with_current_route(tmp_path):
+    from galere.workspace import clean
+
+    lab = Lab(
+        tmp_path,
+        routes={"new-label": "updated"},
+        pipelines={"standard": {}, "updated": {"steps": ["QA", "Developer", "Reviewer"]}},
+    )
+    card = deliver(lab)
+    land(lab, card)
+    lab.tool("close", card=card)
+    assert lab.tool("intake", issue=ISSUE) == card and lab.board()[card]["closed"]
+    issue = lab.forge.issues[ISSUE]
+    issue.update(state="open", labels=[dict(name="new-label")])
+    assert lab.tool("intake", issue=ISSUE) == card and lab.board()[card]["closed"]
+    issue["labels"].append(dict(name="build"))
+    assert lab.tool("intake", issue=ISSUE) == lab.tool("intake", issue=ISSUE) == card
+    latest = lab.board()[card]
+    assert latest["generation"] == 2 and latest["pipeline"] == "updated"
+    assert latest["phase"] == "work" and not latest["acceptance"]
+    assert list(lab.board()) == [card]
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.one("SELECT 1 FROM sessions WHERE card=?", card)
+    clean(lab.store)
+    lab.engine.tick()
+    assert lab.active("QA")["generation"] == 2
+
+
 def test_contributor_policy_and_worker_issue(tmp_path):
     for policy, author in (("allow", "someone"), ("authorize", "example[bot]")):
         lab = Lab(tmp_path / policy, external_issues=policy)
@@ -122,8 +150,11 @@ def test_contributor_policy_and_worker_issue(tmp_path):
     "problem",
     [
         "no_developer",
+        "quoted_signature",
         "review_actor",
         "old_review",
+        "negative_review",
+        "other_review_revision",
         "another_task",
         "stale",
         "changes",
@@ -140,6 +171,12 @@ def test_delivery_never_uses_stale_or_unattributed_work(tmp_path, problem):
     lab.forge.approve(actor="somebody" if problem == "no_agreement" else "operator")
     if problem == "no_developer":
         pr["body"] = ISSUE
+    if problem == "quoted_signature":
+        pr["body"] = pr["body"].replace("\n", "\n> ")
+    if problem == "negative_review":
+        pr["comments_log"][0].update(state="CHANGES_REQUESTED")
+    if problem == "other_review_revision":
+        pr["comments_log"][0].update(commit_id="2" * 40)
     if problem == "review_actor":
         pr["comments_log"][0]["user"]["login"] = "other"
     if problem == "old_review":
@@ -232,6 +269,38 @@ def test_coordinated_repositories_and_mechanical_change(tmp_path):
     assert lab.board()[card]["closed"] and not lab.service.read("overview", {})["notices"]
 
 
+@pytest.mark.parametrize("by_comment", [False, True])
+def test_late_request_for_changes_prevents_closure(tmp_path, by_comment):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    pull = lab.forge.pulls[PR]
+    if by_comment:
+        decision = item("operator", ISSUE + "#issuecomment-6", "Proceed", created_at="2026-03-01T10:00:00Z")
+        lab.forge.issues[ISSUE]["comments_log"].append(decision)
+        pull.update(created_at="2026-03-01T11:00:00Z")
+        with pytest.raises(InvalidAgreement, match="created after"):
+            lab.tool("confirm", card=card, comment=decision["html_url"])
+        decision["updated_at"] = "2026-03-01T12:00:00Z"
+        lab.tool("confirm", card=card, comment=decision["html_url"])
+        lab.engine.tick()
+    else:
+        agreement(lab, card)
+    pull["reviews"].append(
+        item(
+            "operator",
+            PR + "#no",
+            state="CHANGES_REQUESTED",
+            commit_id=HEAD,
+            submitted_at="2026-03-01T12:25:00Z",
+        )
+    )
+    lab.forge.merge(lab.active("Merger"))
+    lab.act("Merger")
+    with pytest.raises(InvalidAgreement):
+        lab.tool("close", card=card)
+    assert lab.forge.issues[ISSUE]["state"] == "open" and not lab.board()[card]["closed"]
+
+
 def test_rejected_integration_returns_to_development(tmp_path):
     lab = Lab(tmp_path)
     card = deliver(lab)
@@ -274,6 +343,55 @@ def test_report_needs_review_and_current_operator_agreement(tmp_path):
     notes[0]["body"] = notes[0]["body"].removesuffix(" New conclusion")
     lab.tool("close", card=card)
     assert lab.forge.issues[ISSUE]["state"] == "closed"
+
+
+def test_revised_report_needs_review_and_consent_for_the_latest_text(tmp_path):
+    lab = Lab(tmp_path)
+    card = intake(lab)
+    url = ISSUE + "#issuecomment-14"
+    notes = lab.forge.issues[ISSUE]["comments_log"]
+    developer = lab.act("Developer", links={"task": ISSUE, "report": url})
+    reviewer = lab.act("Reviewer", "approved")
+    signature = prompts.signature(reviewer)
+    notes.extend(
+        [
+            item(
+                "example[bot]",
+                url,
+                "Revised\n" + prompts.signature(developer),
+                updated_at="2026-03-03T20:00:00Z",
+            ),
+            item(
+                "example[bot]",
+                ISSUE + "#issuecomment-15",
+                "Read " + url + "\n" + signature,
+                created_at="2026-03-02T20:00:00Z",
+            ),
+            item(
+                "example[bot]",
+                ISSUE + "#issuecomment-16",
+                "Old link " + url + "0\n" + signature,
+                created_at="2026-03-04T20:00:00Z",
+            ),
+            item("operator", ISSUE + "#issuecomment-17", "I accept", created_at="2026-03-02T20:10:00Z"),
+        ]
+    )
+    with pytest.raises(InvalidAgreement, match="operator"):
+        lab.tool("confirm", card=card, comment=notes[3]["html_url"])
+    notes[3].update(updated_at="2026-03-04T23:00:00Z")
+    with pytest.raises(InvalidAgreement, match="after its review"):
+        lab.tool("confirm", card=card, comment=notes[3]["html_url"])
+    notes.append(
+        item(
+            "example[bot]",
+            ISSUE + "#issuecomment-18",
+            "Reviewed " + url + "\n" + signature,
+            created_at="2026-03-04T20:00:00Z",
+        )
+    )
+    lab.tool("confirm", card=card, comment=notes[3]["html_url"])
+    lab.tool("close", card=card)
+    assert lab.board()[card]["closed"]
 
 
 @pytest.mark.parametrize("remove", [False, True])
