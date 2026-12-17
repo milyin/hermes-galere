@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import re
 from pathlib import Path
@@ -9,8 +10,18 @@ from pathlib import Path
 from .config import settings
 from .store import Error, encode
 
+# Match the format accepted by the Hermes secret editor as well as raw PEM.
+# Only use complete base64 triples from the header, so LF and CRLF both match.
+ENCODED_KEY = re.compile(
+    "(?:"
+    + "|".join(
+        re.escape(base64.b64encode(header[: len(header) // 3 * 3]).decode())
+        for header in (b"-----BEGIN RSA PRIVATE KEY-----", b"-----BEGIN PRIVATE KEY-----")
+    )
+    + ")[A-Za-z0-9+/=]*"
+)
 CREDENTIAL = re.compile(
-    r"(?i)(?:gh[pousr]_|github_pat_|sk-)[A-Za-z0-9._-]{8,}|"
+    r"(?i)(?:gh[pousr]_|github_pat_|(?<![a-z0-9])sk-)[A-Za-z0-9._-]{8,}|"
     r"(?:(?:bearer|basic)\s+|(?:token|secret|password|api_key)\s*[=:]\s*)[^\s,;]+|"
     r"-----BEGIN [\w ]*PRIVATE KEY-----[\s\S]*?(?:-----END [\w ]*PRIVATE KEY-----|$)"
 )
@@ -20,7 +31,7 @@ def redact(text, secrets=()):
     for value in secrets:
         if value:
             text = text.replace(value, "[redacted]")
-    return CREDENTIAL.sub("[redacted]", text)
+    return CREDENTIAL.sub("[redacted]", ENCODED_KEY.sub("[redacted]", text))
 
 
 def location(store, run):

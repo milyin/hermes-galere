@@ -9,18 +9,19 @@ import subprocess
 
 from . import host
 from .config import App, Backup, Project
+from .logs import ENCODED_KEY
 from .scheduler import set_jobs
 from .store import Error, encode
 
 _SECRET = re.compile(
-    r"-----BEGIN [\w ]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_-]{18,}"
+    r"-----BEGIN [\w ]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|(?<![a-z0-9])sk-)[A-Za-z0-9_-]{18,}"
     r"|https?://[^/\s]+:[^/\s]+@",
     re.I,
 )
 
 
 def public(text):
-    if _SECRET.search(text):
+    if _SECRET.search(text) or ENCODED_KEY.search(text):
         raise Error("This looks like a credential. Use Hermes' plugin secret settings.")
     return text
 

@@ -184,3 +184,21 @@ def test_git_changes_apply_staff_model_to_managed_profiles(tmp_path, monkeypatch
     assert lab.operator("sync") == ""
     assert lab.operator("sync") == ""
     assert calls == ["galere-gm"]
+
+
+@pytest.mark.parametrize("kind", ["RSA PRIVATE KEY", "PRIVATE KEY"])
+def test_encoded_pem_stays_out_of_git_and_detail_logs(tmp_path, kind):
+    import base64
+
+    from galere.logs import redact
+
+    private = base64.b64encode(
+        f"-----BEGIN {kind}-----\nsynthetic-fixture\n-----END {kind}-----\n".encode()
+    ).decode()
+    lab = Lab(tmp_path)
+    with pytest.raises(Error, match="credential"):
+        lab.operator("memory", worker="Developer", text=private)
+    assert redact("The secret was " + private) == "The secret was [redacted]"
+    branch = "task-implement-an-additional-widget"
+    assert redact(branch) == branch
+    lab.operator("memory", worker="Developer", text=branch)
