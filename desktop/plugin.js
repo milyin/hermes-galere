@@ -1440,11 +1440,13 @@ function Wizard() {
 function Activation({ project }) {
   const { close, state, perform, write } = useApp();
   const [phase, set] = useState5("");
-  const config = state.project?.config;
+  const config = state.project?.id === project ? state.project.config : null;
   const activate = () => perform(
     async () => {
       set("Checking Codex and Git");
       await write("check_tools");
+      set("Checking GitHub access");
+      await write("verify", { project });
       for (const role of ["GitHubManager", "ProjectManager", "Technician", "RepairService"]) {
         set("Preparing " + role);
         await write("profile", { project, role });

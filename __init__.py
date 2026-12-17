@@ -8,10 +8,10 @@ def _pulse(args):
     store, staff = installation()
     if staff:
         raise ValueError("The Galère scheduler belongs to the default Hermes profile")
-    if args.label:
-        from .galere.labels import apply
+    if args.owner:
+        from .galere.owner import apply
 
-        apply(store, args.label)
+        apply(store, args.owner)
     elif args.run:
         supervise(store, args.run)
     else:
@@ -21,7 +21,7 @@ def _pulse(args):
 def _parser(parser):
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--run", help="Claim a scheduled invocation")
-    group.add_argument("--label", help="Apply a Project Manager request")
+    group.add_argument("--owner", help="Handle a pending installation request")
     parser.set_defaults(func=_pulse)
 
 

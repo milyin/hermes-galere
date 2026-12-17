@@ -108,7 +108,11 @@ class Service:
             self.projects.remember(p, data["worker"], data["text"], replace=True)
             return True
         if action == "verify":
-            return self.apps.verify(Project.parse(data["config"]))
+            cfg = data.get("config")
+            if cfg is None:
+                with self.store.transaction(read=True) as tx:
+                    cfg = tx.project(p)["config"]
+            return self.apps.verify(Project.parse(cfg))
         if action == "check_tools":
             from .codex import check_access
 

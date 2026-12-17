@@ -133,3 +133,31 @@ def test_registered_project_staff_scope(tmp_path):
         lab.service.staff(pm, "terminate", {})
     with pytest.raises(Error, match="outside"):
         lab.tool("configure", **doc)
+
+
+def test_webapp_owner_command_one_use_and_scoped_credentials(tmp_path, monkeypatch):
+    from galere import api, owner
+    from galere.github import Apps
+
+    lab = Lab(tmp_path)
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, lab.profile))
+    requests = []
+
+    def cli(store, cmd, flag, key, **kwargs):
+        assert cmd == host.PULSE and flag == "--owner"
+        requests.append(key)
+        owner.apply(store, key)
+        with pytest.raises(Error, match="expired"):
+            owner.apply(store, key)
+
+    monkeypatch.setattr(host, "hermes", cli)
+    monkeypatch.setattr(Apps, "verify", lambda self, cfg: [cfg["operator"]])
+    assert api.action({"action": "verify", "data": {"project": lab.project}}) == {
+        "ok": True,
+        "value": ["operator"],
+    }
+    assert len(requests) == 1
+    with pytest.raises(Error):
+        owner.request(lab.store, "remove", {"project": lab.project})
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.one("SELECT 1 FROM options WHERE name LIKE 'owner-%'")

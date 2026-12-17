@@ -149,9 +149,12 @@ def execute(service, staff, action, data):
     if action == "configure":
         return service.configure(project, data, role)
     if action == "label":
-        from .labels import request
+        from . import owner
 
-        return request(service, project, data)
+        params = dict(project=project, issue=data["issue"], label=data["label"])
+        if service.github:
+            return owner.label(service.store, params, service.github)
+        return owner.request(service.store, "label", params)
     if action in ("prepare", "propose", "retain"):
         from .repairs import repair
 

@@ -24,6 +24,7 @@ def status():
 
 
 def _call(envelope, *, write):
+    from . import owner
     from .service import Service
 
     action = envelope.get("action")
@@ -34,7 +35,10 @@ def _call(envelope, *, write):
         store, staff = host.installation()
         app = Service(store)
         if write:
-            result = app.operator(action, data)
+            if staff and action in owner.OPERATOR:
+                result = owner.request(store, action, data)
+            else:
+                result = app.operator(action, data)
             if action.startswith("card.") or action in ("say", "resume", "remove"):
                 _wake(app)
         else:
