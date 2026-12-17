@@ -12,7 +12,8 @@ The source installation is usable independently of the catalog. A catalog entry 
 ```sh
 hermes plugins validate "$PWD" --install-deps
 hermes plugins doctor "$PWD" --ci
-python scripts/catalog_entry.py HEAD > /tmp/galere.yaml
+mkdir -p dist
+python scripts/catalog_entry.py HEAD > dist/galere.yaml
 git rev-parse HEAD
 ```
 

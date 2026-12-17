@@ -1,0 +1,49 @@
+# Galère 0.1.0 verification
+
+Tested on 17 December 2026 in disposable Linux homes. See [Setup](SETUP.md) for the first repository, [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
+
+## What ran
+
+| Check | Result |
+|---|---|
+| `python -m pytest -q` | 109 passed on Python 3.11.17 and 109 passed on Python 3.14.9. Both runs included the Codex, Git and GitHub CLI process tests. |
+| `python -m tests.replay` | All five fixture documents, eight cases, two equal traces per case in fresh stores on each interpreter. A separate negative test deliberately changes the expected dispatch count and verifies failure. |
+| `GALERE_TEST_SYSTEMD=1 python -m pytest -q tests/test_recovery.py` | Seven passed, including live cancellation, offline completion, ownership checks and the SQLite upgrade. |
+| `ruff check .` and `ruff format --check .` | Passed. |
+| `cd ui && npm ci --ignore-scripts && npm audit && npm run build` | Audit reported zero vulnerabilities. The build reproduced the tracked `desktop/plugin.js` byte for byte. `node --check desktop/plugin.js` passed from the repository root. |
+| `hermes plugins validate "$PWD" --install-deps` and `hermes plugins doctor "$PWD" --ci` | Passed with the Hermes package manager runtime installed. Manifest, SDK surface, capability registration and security checks passed. The validator describes the CLI limitation in optional host isolation mode. |
+| Installed Hermes and browser | Passed with a foreground gateway and a transient systemd user service using `KillMode=mixed`. The [native runner](../tests/native.py) and [Chromium checks](../tests/native_browser.py) cover the paths below. |
+| Catalog validator | The Hermes [pinned-entry validator](https://github.com/NousResearch/hermes-agent/blob/e84079c39520fd83a678a41cbeaab2c01dc4c114/scripts/ci/catalog_validate_pinned_entries.py) accepted the generated entry using a local Git mirror. Public clone access and maintainer acceptance remain separate checks. |
+
+### Environment
+
+- Linux x86-64 on WSL2, kernel `6.18.58.1-microsoft-standard-WSL2`, systemd 249, Git 2.34.1.
+- [Hermes v1.0.5](https://github.com/NousResearch/hermes-agent/tree/e84079c39520fd83a678a41cbeaab2c01dc4c114), the minimum verified release. The CLI, gateway and browser renderer came from this revision. [Hermes integration notes](HERMES.md) also record the separate upstream contract tests.
+- Codex CLI 0.178.0, GitHub CLI 2.4.0, Chrome for Testing 158.0.8127.88, Node 26.12.1, npm 11.20.0 and esbuild 0.28.2.
+- pytest 9.2.0 on Python 3.11 and pytest 9.1.1 on the Hermes Python 3.14 environment. Ruff 0.17.7.
+
+## Installed process checks
+
+The source installation and the delivery test exercise different boundaries. The native installer, validator and Doctor ran on the ordinary plugin. The end-to-end delivery test uses a disposable clone that [routes Git and GitHub requests to local servers](../tests/native_external.py). All GitHub App keys, operator decisions and repository data in that test are synthetic. Hermes and Codex talk to local scripted model endpoints.
+
+1. Install through `hermes plugins install`, enable the plugin, provision four managed profiles and create, edit and remove the native no-agent cron job. The interactive Project Manager used its Hermes role context and changed shared settings in Git. The Technician inspected health and escalated to the Repair Service, which prepared a separate local candidate.
+2. Run the GitHub Manager's registered tool. The gateway's own cron dispatched the Developer with no browser open. The supervisor signed a short-lived GitHub App assertion and requested selected repository access. The fixture verified the assertion and scope.
+3. Stop the gateway during a Codex turn. Restart and check the same process, thread, one occupied slot and exactly one Developer request. Stop again, let the turn finish offline, restart and collect the saved result once. The service test also checked the Worker's independent systemd scope.
+4. Push a commit to a temporary bare Git repository. The real `gh` executable published a PR against the local HTTPS fixture. A Reviewer checked the exact revision in its own checkout. The Merger remained idle until the fixture operator approved the head. The test verified one merge, the target commit, source closure, card closure and workspace cleanup.
+5. Run the Architect schedule twice and QA once. Check three different harness threads and the absence of leftover scheduled workspaces. Only the second Architect run received the first run's project note.
+6. In the Hermes browser renderer, take control of a blocked card, send a message through the same Codex thread, inspect its reply and release it explicitly. Exercise the eight pages, configuration, statistics, card controls, project wizard, limited App permissions, activation, pause, removal and narrow layouts. Separate profile-switch checks exercised the shared board from managed profiles.
+7. Disable cron, remove a project and verify removal of its profiles. Remove the plugin and reinstall it through Hermes. The shared profiles and installation database survived. An additional update exercise preserved an existing paused project and upgraded the run records from schema 1 to 2.
+
+### Additional failure and maintenance checks
+
+- The deterministic and adapter suites exercise operator holds, priority inheritance, cycles, stacks, coordinated repositories, signed mechanical adjustments, current approvals, stale replies, reopened issues, report revisions, separate bot identities and lost acknowledgements. They also cover repeated misses, cleanup failures, age and disk pruning, conflict handling and restoring project Git.
+- Separate real-process checks parked and restarted a card while Codex was running. They checked process termination, slot release, directory cleanup, preservation of a parked thread and removal of restarted session associations.
+- A local repair exercise added a failing synthetic test in a candidate checkout, applied a prompt fix, reran the test, recorded a proposal and installed the candidate through Hermes. Reinstalling the original source restored the original prompt while preserving the project, profile links and repair notebook. The operator chooses which version to install.
+
+## Limits and checks for a real deployment
+
+- **Live accounts.** No production repository was changed and no paid model was used. The tests verify routing for supplied agent decisions. Model judgment, real account access, token policies, GitHub protections, CI and project commands need a first small delivery under the operator's own settings. Follow [the first delivery procedure](SETUP.md#5-follow-the-first-delivery).
+- **Host behavior.** Use the default in-process plugin mode. Hermes 1.0.5 omits the plugin CLI hook in optional host isolation. A direct browser reload can show chat until the contributed page loads. Select **Chats → Galère** to return. See [host reproducers](HERMES.md#host-limits-and-reproducers).
+- **Process lifetime.** The Linux tests cover gateway restarts. A machine reboot can lose a live process. Recovery then uses durable results or bounded retries with retained harness history when available. macOS and the stock launchd gateway still require a native run. Windows is outside this release.
+- **Access and costs.** Workers run with the gateway user's Codex policy. A turn that requests interactive approval stops. Galère does not approve it automatically. Stats record the usage reported by the harness. Monetary totals remain unavailable when an adapter provides no price.
+- **Distribution.** The catalog file is a submission draft. Publish the exact reviewed commit and documentation, choose distribution terms and complete the [catalog review process](CATALOG.md) before advertising a public catalog install.

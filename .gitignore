@@ -6,4 +6,5 @@ __pycache__/
 .coverage
 node_modules/
 test-results/
+/dist/
 .DS_Store

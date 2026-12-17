@@ -64,6 +64,8 @@ See GitHub's [App registration guide](https://docs.github.com/en/apps/creating-g
 
 Use the default Hermes profile. The following command installs a clone of the committed checkout you run it from. It also works before the source has been published. The browser bundle is checked in. Building it locally is optional.
 
+If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.1.0.bundle hermes-galere` and `cd hermes-galere`. Keep that checkout for updates. If you already have the checkout, start here.
+
 ```sh
 hermes plugins install "file://$(git rev-parse --show-toplevel)" --enable --yes-deps
 hermes plugins config galere
