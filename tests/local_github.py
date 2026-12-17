@@ -4,10 +4,12 @@ Only loopback is bound. Every request must use a synthetic actor, and an
 unimplemented route is an error. This deliberately models the subset we use.
 """
 
+import base64
 import ipaddress
 import json
 import ssl
 import threading
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,7 +17,7 @@ from urllib.parse import urlsplit
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.x509.oid import NameOID
 
 from .fake import HEAD, ISSUE, PR, Forge, item
@@ -61,8 +63,36 @@ class API:
         self.unexpected = []
         self.merged = []
         self.tokens = {"fixture-grant": "example[bot]", "fixture-manager": "manager[bot]"}
+        self.app = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.issued = 0
+
+    def app_secret(self):
+        private = self.app.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        )
+        return base64.b64encode(private).decode()
+
+    def installation(self, method, path, assertion, body):
+        header, claims, signature = [
+            base64.urlsafe_b64decode(i + "=" * (-len(i) % 4)) for i in assertion.split(".")
+        ]
+        self.app.public_key().verify(
+            signature, assertion.rsplit(".", 1)[0].encode(), padding.PKCS1v15(), hashes.SHA256()
+        )
+        payload = json.loads(claims)
+        assert json.loads(header)["alg"] == "RS256"
+        assert payload["iss"] == "1" and payload["iat"] <= time.time() < payload["exp"]
+        if path == "/api/v3/app":
+            assert method == "GET"
+            return dict(id=1, slug="example")
+        assert method == "POST" and path == "/api/v3/app/installations/1/access_tokens"
+        assert body == {"repositories": ["project"]}
+        self.issued += 1
+        return dict(token="fixture-grant", repositories=[dict(full_name="demo/project")])
 
     def request(self, method, path, token, body):
+        if path.startswith("/api/v3/app"):
+            return self.installation(method, path, token, body)
         actor = self.tokens[token]
         self.requests.append((method, path, actor))
         issue = self.forge.issues[ISSUE]
@@ -89,6 +119,10 @@ class API:
             }
         route = path.removeprefix("/api/v3/repos/demo/project/")
         if method == "GET":
+            if route == "branches/main":
+                return {"name": "main"}
+            if path == "/api/v3/users/operator":
+                return {"type": "User", "login": "operator"}
             if route == "issues":
                 return [issue] if issue["state"] == "open" else []
             if route == "issues/1":
@@ -139,7 +173,7 @@ class API:
             pr.update(merged=True, state="closed")
             self.merged.append(self.head)
             return dict(sha=self.head, merged=True)
-        if token == "fixture-manager" and method == "PATCH" and route == "issues/1":
+        if (token == "fixture-manager" or self.issued) and method == "PATCH" and route == "issues/1":
             assert self.merged and body == {"state": "closed"}
             issue.update(state="closed")
             return issue

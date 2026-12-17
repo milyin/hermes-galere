@@ -21,16 +21,9 @@ def run_fixture(store, run_id):
     ctx = ssl.create_default_context(cafile=data["env"]["SSL_CERT_FILE"])
     with httpx.Client(verify=ctx, trust_env=False) as http:
 
-        class Access:
-            client = http
-
-            def grants(self, cfg, worker):
-                assert [r["name"] for r in cfg["repositories"]] == ["demo/project"]
-                return {"demo/project": "fixture-manager" if worker == "GitHubManager" else "fixture-grant"}
-
         def checkout(store, run, grants):
             folder, env, repos = workspace.prepare(store, run, grants, remote=lambda name: data["git"])
             assert Path(env.get("CODEX_HOME", Path(env["HOME"]) / ".codex")).resolve() == root / "home/.codex"
             return folder, {**env, **data["env"]}, repos
 
-        runtime.supervise(store, run_id, apps=Access(), prepare=checkout)
+        runtime.supervise(store, run_id, apps=github.Apps(client=http), prepare=checkout)

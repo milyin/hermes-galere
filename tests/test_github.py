@@ -185,3 +185,21 @@ def test_github_errors_and_redirects_do_not_leak_secrets(status):
     assert str(status) in str(exc.value)
     for secret in ("sensitive", "hidden", "private"):
         assert secret not in str(exc.value)
+
+
+def test_scoped_app_on_local_https_origin(tmp_path, monkeypatch):
+    import ssl
+
+    from galere import github
+
+    from .local_github import local_github
+
+    with local_github(tmp_path) as api:
+        monkeypatch.setattr(github, "API", api.base)
+        ctx = ssl.create_default_context(cafile=api.env["SSL_CERT_FILE"])
+        with httpx.Client(verify=ctx, trust_env=False) as http:
+            apps = Apps(api.app_secret, http)
+            cfg = Project.parse(project())
+            assert apps.verify(cfg) == [dict(repository="demo/project", identity="example[bot]")]
+            assert apps.grants(cfg, "GitHubManager") == {"demo/project": "fixture-grant"}
+            assert api.issued == 1 and not api.unexpected

@@ -271,6 +271,10 @@ def run(root, source, hermes, browser=None, dist=None):
             endpoint(worker) as (port, calls),
             provider(staff) as (model, dialogs),
         ):
+            from hermes_cli.config import save_env_value
+
+            assert os.environ["HERMES_HOME"] == str(agent)
+            save_env_value("GALERE_GITHUB_KEYS", api.app_secret(), env_path=agent / ".env")
             script.api = api
             (root / "fixture.json").write_text(json.dumps(dict(api=api.base, env=api.env, git=api.git.url)))
             codex_home(home / ".codex", port)
@@ -343,6 +347,7 @@ def run(root, source, hermes, browser=None, dist=None):
                 and not api.unexpected
             )
             assert len(calls) == 6 and len(script.results) == 3
+            assert api.issued == 6 and api.app_secret() not in str(calls) + str(dialogs)
             assert not (workspace.directory(store, dev)).exists()
             print("PASS one delivery via installed profiles, Codex, gh and a local HTTPS origin")
             if browser:
