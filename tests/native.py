@@ -78,12 +78,13 @@ class Native:
             sock.bind(("127.0.0.1", 0))
             self.port = sock.getsockname()[1]
 
-    def command(self, *args, timeout=120):
+    def command(self, *args, timeout=120, message=None):
         result = subprocess.run(
             [self.hermes, *args],
             cwd=self.root,
             capture_output=True,
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL if message is None else None,
+            input=message,
             text=True,
             timeout=timeout,
         )
@@ -212,7 +213,8 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
     package = agent / "plugins/galere"
     assert (package / "plugin.yaml").is_file()
     sys.path.insert(0, str(package))
-    from galere import host, logs, runtime, workspace
+    from galere import host, logs, prompts, runtime, workspace
+    from galere.projects import History
     from galere.scheduler import slots
     from galere.service import Service
 
@@ -327,6 +329,40 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
                 path.write_text(yaml.safe_dump(cfg))
             assert app.operator("check_tools", {})["model"] == "local-transport-only"
             native.start()
+            # Use an operator request without the Staff prompt assembled for cron.
+            # The interactive hook must supply the role and project context.
+            current = state("SELECT config,revision FROM projects WHERE id=?", project_id)
+            instruction = "Use the isolated smoke test."
+            current["config"]["instructions"] = instruction
+            tools.extend(
+                [
+                    dict(action="help"),
+                    dict(action="configuration"),
+                    dict(action="configure", data=current),
+                    dict(action="history"),
+                ]
+            )
+            native.command(
+                "-p",
+                profiles["ProjectManager"],
+                "chat",
+                "--query-file",
+                "-",
+                "--oneshot",
+                "--format",
+                "stream-json",
+                "--toolsets",
+                "galere,memory",
+                message=f"Add this project instruction to the configuration and check its history. {instruction}",
+            )
+            assert not tools and not errors, (tools, errors)
+            assert prompts.base("ProjectManager").splitlines()[0][:64] in str(dialogs[0]["messages"])
+            assert "Assigned project Port test" in str(dialogs[0]["messages"])
+            changed = state("SELECT config,revision FROM projects WHERE id=?", project_id)
+            assert changed["revision"] != current["revision"]
+            assert History(store, project_id).document() == changed["config"] == current["config"]
+            assert not state("SELECT id FROM runs WHERE worker='ProjectManager'")
+            print("PASS interactive Project Manager updated shared settings in Git without a scheduled turn")
             # Run the real CLI, including Staff tools and the owner profile.
             tools.append(dict(action="health"))
             with store.transaction() as tx:
