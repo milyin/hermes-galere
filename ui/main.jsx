@@ -486,9 +486,12 @@ export default {
   id: 'galere',
   name: 'Galère',
   register(ctx) {
+    // Keep the trailing slash. Without it Hermes can mistake a direct page
+    // reload for a chat session ID before plugin routes have been registered.
+    const path = '/galere/'
     ctx.registerMany([
-      { id: 'page', area: ROUTES_AREA, data: { path: '/galere' }, render: () => <App ctx={ctx} /> },
-      { id: 'nav', area: SIDEBAR_NAV_AREA, data: { path: '/galere', label: 'Galère', codicon: 'project' } },
+      { id: 'page', area: ROUTES_AREA, data: { path }, render: () => <App ctx={ctx} /> },
+      { id: 'nav', area: SIDEBAR_NAV_AREA, data: { path, label: 'Galère', codicon: 'project' } },
     ])
   },
 }

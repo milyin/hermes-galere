@@ -133,7 +133,9 @@ export function Overview() {
   return (
     <>
       <Heading name={p.name} note={p.repositories.map((x) => x.name + ' · ' + x.branch).join('   /   ')}>
-        <Tag tone={project.paused ? 'amber' : 'good'}>{project.paused ? 'Paused' : 'Active'}</Tag>
+        {(project.paused || !needsSetup) && (
+          <Tag tone={project.paused ? 'amber' : 'good'}>{project.paused ? 'Paused' : 'Active'}</Tag>
+        )}
         {needsSetup ? (
           <Button tone="primary" icon="play" onClick={() => open('activation', { project: project.id })}>
             Start automation
@@ -318,7 +320,11 @@ export function Cards() {
                       <button className="gl-name">{row.title}</button>
                       <p>
                         {id(row.id)}
-                        {row.dependencies.length ? ' · ' + row.dependencies.length + ' prerequisites' : ''}
+                        {row.dependencies.length
+                          ? ' · ' +
+                            row.dependencies.length +
+                            (row.dependencies.length === 1 ? ' prerequisite' : ' prerequisites')
+                          : ''}
                       </p>
                     </td>
                     <td>
@@ -329,7 +335,7 @@ export function Cards() {
                     </td>
                     <td>
                       {row.effective}
-                      {row.effective !== row.priority && <small> ↑ {row.priority}</small>}
+                      {row.effective !== row.priority && <small> (base {row.priority})</small>}
                     </td>
                     <td>
                       <small>{format(row.changed, true)}</small>

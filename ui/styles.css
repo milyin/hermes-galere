@@ -729,7 +729,7 @@
 }
 .gl-axis-row {
   display: grid;
-  grid-template-columns: clamp(150px, 22cqw, 224px) minmax(0, 1fr);
+  grid-template-columns: clamp(150px, 23cqw, 340px) minmax(0, 1fr);
   align-items: center;
   min-height: 48px;
   border-bottom: 1px solid var(--edge);
@@ -812,7 +812,26 @@
   line-height: 24px;
 }
 .gl-track .gl-block span {
-  padding: 0 6px;
+  padding: 0 4px;
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.gl-track .gl-block.run {
+  container-type: inline-size;
+}
+.gl-track .gl-block .gl-short-role {
+  display: none;
+}
+@container (max-width: 86px) {
+  .gl-track .gl-block span:first-child {
+    display: none;
+  }
+}
+@container (min-width: 48px) and (max-width: 86px) {
+  .gl-track .gl-block .gl-short-role {
+    display: block;
+  }
 }
 .gl-track .gl-block.live.run {
   border-right: 2px dashed #defeed;

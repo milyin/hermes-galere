@@ -5,6 +5,7 @@ import {
   Heading,
   Pairs,
   Panel,
+  Sheet,
   Tag,
   age,
   count,
@@ -17,6 +18,26 @@ import {
 } from './common'
 
 const pct = (n) => Math.min(100, Math.max(0, n)) + '%'
+const compact = {
+  Developer: 'Dev',
+  Reviewer: 'Rev',
+  Merger: 'Merge',
+  GitHubManager: 'GM',
+  Architect: 'Arch',
+  QA: 'QA',
+  Technician: 'Tech',
+  RepairService: 'Repair',
+}
+const titles = {
+  reason: 'Reason',
+  job: 'Job',
+  floor_mib: 'Available memory floor (MiB)',
+  disk_floor_mib: 'Free disk floor (MiB)',
+  ceiling: 'CPU ceiling (%)',
+  cpu_percent: 'CPU usage (%)',
+  disk_mib: 'Free disk (MiB)',
+  available_mib: 'Available memory (MiB)',
+}
 const hours = [
   ['15m', 900],
   ['1h', 3600],
@@ -159,7 +180,12 @@ function Timeline({ stats, projects }) {
                     : { left: pct(x(r.at)) }
                 }
               >
-                {run && <span>{label(r.worker)}</span>}
+                {run && (
+                  <>
+                    <span>{label(r.worker)}</span>
+                    <span className="gl-short-role">{compact[r.worker] || r.worker}</span>
+                  </>
+                )}
               </button>
             )
           })}
@@ -251,7 +277,7 @@ function Timeline({ stats, projects }) {
         </div>
       </Panel>
       {selected && (
-        <Panel
+        <Sheet
           name={
             selected.worker
               ? label(selected.worker)
@@ -259,9 +285,9 @@ function Timeline({ stats, projects }) {
                 ? 'Launch refused'
                 : 'Occurrence skipped'
           }
-          sub={format(selected.at, true)}
-          action={<Button icon="close" aria-label="Close selection" onClick={() => select()} />}
+          close={() => select()}
         >
+          <p>{format(selected.at, true)}</p>
           <div className="gl-pad">
             {selected.kind === 'run' ? (
               <>
@@ -270,6 +296,7 @@ function Timeline({ stats, projects }) {
                     ['Run', selected.id],
                     ['Outcome', selected.result || selected.message || selected.state],
                     ['Duration', age((selected.finish || stats.now) - selected.start)],
+                    ['Purpose', selected.purpose],
                     ['Model', selected.config.model || 'Default'],
                     ['Reasoning', selected.config.effort],
                     ['Harness', selected.config.harness],
@@ -293,13 +320,13 @@ function Timeline({ stats, projects }) {
               </>
             ) : (
               <Pairs
-                items={Object.entries(selected.details || { reason: selected.reason, job: selected.job }).map(
-                  ([k, v]) => [k, String(v)],
-                )}
+                items={Object.entries(selected.details || { reason: selected.reason, job: selected.job })
+                  .filter(([, v]) => v != null)
+                  .map(([k, v]) => [titles[k] || k, v === 'cpu' ? 'CPU' : String(v)])}
               />
             )}
           </div>
-        </Panel>
+        </Sheet>
       )}
     </>
   )
