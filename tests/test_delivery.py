@@ -144,6 +144,8 @@ def test_real_gh_worker_delivery(tmp_path, monkeypatch):
                         api.unexpected,
                     )
                     assert "fixture-grant" not in str(logs.transcript(lab.store, run))
+                    # The tool call and its follow-up each used two synthetic tokens.
+                    assert run["metrics"]["tokens"] == 4
                 if role == "Reviewer":
                     assert not lab.engine.reserve_next(lab.project)
                     api.forge.approve(head=api.head)

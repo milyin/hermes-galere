@@ -57,6 +57,7 @@ def test_real_codex_thread(tmp_path, monkeypatch):
                 raise
             assert json.loads(raw)["request"] == run["request"]
             assert run["config"]["model"] == "local-transport-only"
+            assert metrics["tokens"] == 2  # Exclude the earlier turn on resume.
             assert "fixture-grant" not in repr(calls)
             with lab.store.transaction(read=True) as tx:
                 threads.append(tx.one("SELECT thread FROM sessions WHERE id=?", run["session"])["thread"])

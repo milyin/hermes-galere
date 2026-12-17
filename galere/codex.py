@@ -126,6 +126,7 @@ class Client:
     def answer(self, thread, turn, deadline):
         text = ""
         metrics = {}
+        previous_total = None
         while True:
             msg = self.pending.popleft() if self.pending else self.receive(deadline)
             event, params = msg.get("method"), msg.get("params", {})
@@ -143,13 +144,20 @@ class Client:
                 elif item.get("type") == "fileChange":
                     self.log.write("files", ", ".join(c["path"] for c in item.get("changes", [])))
             elif event == "thread/tokenUsage/updated":
-                usage = params["tokenUsage"]["last"]
-                metrics = {
-                    "tokens": usage["totalTokens"],
-                    "input": usage["inputTokens"],
-                    "output": usage["outputTokens"],
-                    "cached": usage["cachedInputTokens"],
-                }
+                # A single turn can make many model calls. "total" counts the
+                # whole thread, including earlier conversations and retries.
+                usage = params["tokenUsage"]
+                total = usage.get("total", {}).get("totalTokens")
+                if total is not None and total == previous_total:
+                    continue
+                previous_total = total
+                for name, field in (
+                    ("tokens", "totalTokens"),
+                    ("input", "inputTokens"),
+                    ("output", "outputTokens"),
+                    ("cached", "cachedInputTokens"),
+                ):
+                    metrics[name] = metrics.get(name, 0) + usage["last"].get(field, 0)
             elif event == "error":
                 self.log.write("error", params.get("error", {}).get("message", "Codex error"))
             elif event == "turn/completed" and params["turn"]["id"] == turn:
