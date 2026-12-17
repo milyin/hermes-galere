@@ -233,7 +233,11 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
         {
             "config": project(
                 name="Port test",
-                schedules={"intake": dict(agent="GitHubManager", cron="*/10 * * * *", enabled=False)},
+                schedules={
+                    "intake": dict(agent="GitHubManager", cron="*/10 * * * *", enabled=False),
+                    "plan": dict(agent="Architect", cron="0 9 * * *", enabled=False, prompt="Plan test"),
+                    "quality": dict(agent="QA", cron="0 21 * * *", enabled=False, prompt="QA test"),
+                },
             )
         },
     )
@@ -245,12 +249,18 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
     entered = threading.Event()
     release = threading.Event()
     script = Script(store)
+    scheduled = []
+    memory = "Use make check-fixture for this particular project."
 
     def worker(request):
         if not entered.is_set():
             entered.set()
             assert release.wait(140)
         live = state("SELECT * FROM runs WHERE handled=0 AND kind='worker'")
+        if live["purpose"] == "schedule":
+            thread = state("SELECT thread FROM sessions WHERE id=?", live["session"])["thread"]
+            scheduled.append((live["worker"], thread, str(request["input"])))
+            return json.dumps(dict(request=live["request"], status="ready", memory=memory))
         if live["context"]["links"].get("task") == "work:session-test":
             if live["purpose"] == "dialogue":
                 assert "Explain your result" in str(request["input"])
@@ -364,7 +374,9 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
             assert not state("SELECT id FROM runs WHERE worker='ProjectManager'")
             print("PASS interactive Project Manager updated shared settings in Git without a scheduled turn")
             # Run the real CLI, including Staff tools and the owner profile.
-            tools.append(dict(action="health"))
+            tools.extend(
+                [dict(action="health"), dict(action="escalate", data=dict(reason="Fixture incident"))]
+            )
             with store.transaction() as tx:
                 tech = app.engine()._reserve(
                     tx, "", "Technician", job="triage-technician", due=tx.at, prompt="test"
@@ -373,7 +385,23 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
             successful(tech)
             assert not tools and not errors
             app.engine().reconcile()
-            print("Technician called the installed tool through Hermes")
+            tools.extend(
+                [
+                    dict(action="health"),
+                    dict(action="repairs"),
+                    dict(action="prepare", data=dict(title="Fixture investigation")),
+                ]
+            )
+            app.engine().triage()
+            repair = state("SELECT * FROM runs WHERE worker='RepairService'")
+            successful(repair)
+            assert not tools and not errors
+            app.engine().reconcile()
+            entry = state("SELECT details FROM repairs WHERE title='Fixture investigation'")
+            candidate = Path(entry["details"]["path"])
+            assert candidate.is_relative_to(store.root / "repairs")
+            assert (candidate / "plugin.yaml").read_bytes() == (package / "plugin.yaml").read_bytes()
+            print("PASS Technician escalated to Repair Service and prepared an isolated local checkout")
             app.operator("scheduler", dict(enabled=True))
             app.operator("resume", dict(project=project_id))
             manager("intake", dict(issue=ISSUE))
@@ -432,6 +460,21 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
             assert api.issued == 6 and api.app_secret() not in str(calls) + str(dialogs)
             assert not (workspace.directory(store, dev)).exists()
             print("PASS one delivery via installed profiles, Codex, gh and a local HTTPS origin")
+            for name in ("plan", "plan", "quality"):
+                key = app.operator("run", dict(project=project_id, job=name))
+                run = state("SELECT * FROM runs WHERE id=?", key)
+                successful(run)
+                pulse()
+                assert not state("SELECT id FROM sessions WHERE id=?", run["session"])
+                assert not workspace.directory(store, run).exists()
+            assert [x[0] for x in scheduled] == ["Architect", "Architect", "QA"]
+            assert all(x[1] for x in scheduled) and len({x[1] for x in scheduled}) == 3
+            assert [memory in x[2] for x in scheduled] == [False, True, False]
+            assert "QA test" in scheduled[2][2] and "Plan test" in scheduled[0][2]
+            history = History(store, project_id)
+            assert history.memory("Architect").strip() == history.memory("QA").strip() == memory
+            assert len(calls) == 9 and api.issued == 9
+            print("PASS separate fresh scheduled threads, cleanup and per-Worker project memory")
             if browser:
                 from .native_browser import check
 
@@ -464,7 +507,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
                 check(native, browser, check_answer)
                 resumed = state("SELECT phase,hold FROM cards WHERE id=?", test_card)
                 assert resumed == {"phase": "blocked", "hold": ""}
-                assert len(calls) == 8 and api.issued >= 10 and not api.unexpected
+                assert len(calls) == 11 and api.issued >= 13 and not api.unexpected
                 assert state("SELECT count(*) AS n FROM projects WHERE removed is NULL")["n"] == 1
                 assert state("SELECT count(*) AS n FROM profiles WHERE managed=1")["n"] == 4
                 print("PASS operator conversation in the same Worker thread with explicit release")
