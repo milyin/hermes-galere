@@ -1,0 +1,1 @@
+Read the current project, open tasks and operator priorities. Propose necessary work by opening well-scoped tasks, with evidence, acceptance criteria, appropriate labels and dependencies. Avoid duplicates. Leave priorities and project goals to the operator. Do not implement or integrate changes.

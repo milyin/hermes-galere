@@ -1,0 +1,183 @@
+"""Controlled process and GitHub boundaries. No fallback to a real service."""
+
+import copy
+import itertools
+from pathlib import Path
+
+from galere import cards, prompts, runs
+from galere.projects import History
+from galere.scheduler import Scheduler, complete
+from galere.service import Service
+from galere.store import Error, Store, encode
+
+ISSUE = "https://github.com/demo/project/issues/1"
+PR = "https://github.com/demo/project/pull/2"
+HEAD = "1" * 40
+
+
+def project(**overrides):
+    cfg = dict(name="Test", repositories=[dict(name="demo/project")],
+               operator="operator", label="build", schedules={},
+               apps=dict(default=dict(id=1, installation=1, slug="example")))
+    return {**cfg, **overrides}
+
+
+def item(user, url, body="", **attrs):
+    return {"user": {"login": user}, "html_url": url, "body": body, **attrs}
+
+
+class Forge:
+    def __init__(self, trace):
+        self.trace = trace
+        self.issues = {}
+        self.pulls = {}
+        self.lose_close = False
+
+    def scan(self):
+        return list(self.issues.values())
+
+    def open(self, url=ISSUE, author="operator", label="build"):
+        assert url not in self.issues
+        self.issues[url] = item(author, url, title="Example", state="open", labels=[dict(name=label)],
+                                comments_log=[])
+
+    def issue(self, url):
+        return copy.deepcopy(self.issues[url])
+
+    def pull(self, url):
+        return copy.deepcopy(self.pulls[url])
+
+    def write(self, action, actor, **details):
+        self.trace("github.writes", action=action, actor=actor, **details)
+
+    def publish(self, run, url=PR, issue=ISSUE, head=HEAD, base="main"):
+        assert run["config"]["role"] == "Developer" and issue in run["context"]["links"].values()
+        actor = run["config"]["identity"]["demo/project"]
+        self.write("publish", actor, url=url, head=head)
+        assert issue in self.issues and url not in self.pulls
+        self.pulls[url] = item(actor, url, "Refs " + issue + "\n" + prompts.signature(run),
+                               state="open", merged=False, head=dict(sha=head), base=dict(ref=base),
+                               reviews=[], comments_log=[])
+
+    def report(self, run, url=PR, head=HEAD):
+        assert run["config"]["role"] == "Reviewer" and url in run["context"]["links"].values()
+        actor = run["config"]["identity"]["demo/project"]
+        self.write("report", actor, url=url, head=head)
+        assert head == self.pulls[url]["head"]["sha"]
+        self.pulls[url]["comments_log"].append(
+            item(actor, url + "#issuecomment-1", head + "\n" + prompts.signature(run)))
+
+    def approve(self, actor="operator", url=PR, head=HEAD):
+        reviews = self.pulls[url]["reviews"]
+        reviews.append(item(actor, url + "#pullrequestreview-" + str(len(reviews) + 1),
+                            state="APPROVED", commit_id=head))
+
+    def merge(self, run, url=PR, head=HEAD):
+        assert run["config"]["role"] == "Merger" and url in run["context"]["links"].values()
+        self.write("merge", run["config"]["identity"]["demo/project"], url=url, head=head)
+        assert head == self.pulls[url]["head"]["sha"]
+        assert run["context"]["evidence"]["pulls"][url]["head"] == head
+        assert not self.pulls[url]["merged"]
+        self.pulls[url].update(state="closed", merged=True)
+
+    def close(self, url):
+        if self.issues[url]["state"] != "closed":
+            self.write("close", "example[bot]", url=url)
+            self.issues[url]["state"] = "closed"
+            if self.lose_close:
+                self.lose_close = False
+                raise Error("lost acknowledgement")
+
+
+class Lab:
+    """Time, IDs, harness state, external publications and observer survive reboot."""
+    epoch = 1767571200
+
+    def __init__(self, path, **config):
+        self.path = Path(path)
+        self.t = 0
+        self.ids = itertools.count()
+        self.trace = []
+        self.pending = {}
+        self.completed = {}
+        self.forge = Forge(self.record)
+        self.metrics = dict(available_mib=8192, disk_mib=32768, cpu_percent=1)
+        self.boot()
+        self.project = self.service.projects.create(project(**config), paused=False)
+        self.profile = dict(role="GitHubManager", name="galere-gm", project=self.project, managed=1)
+        with self.store.transaction() as tx:
+            tx.execute("INSERT INTO profiles VALUES(?,?,?,1)", "galere-gm", "GitHubManager", self.project)
+
+    def now(self):
+        return self.epoch + self.t
+
+    def boot(self):
+        self.seen = set()
+        self.store = Store(self.path, now=self.now, new_id=lambda: f"id{next(self.ids):05d}")
+        self.engine = Scheduler(self.store, self, probe=lambda: dict(self.metrics))
+        self.service = Service(self.store, github=self.forge, scheduler=self.engine)
+        self.engine.memory = self.service.projects.remember
+
+    def record(self, operation, **row):
+        self.trace.append({"operation": operation, "at": self.t, **row})
+        assert len(self.trace) < 10000, "trace budget exhausted"
+
+    def start(self, r):
+        run = runs.claim(self.store, r["id"], 42, self.now())
+        assert run and r["request"] not in self.pending
+        self.seen.add(run["id"])
+        self.pending[run["request"]] = run
+        if run["kind"] == "worker":
+            runs.identify(self.store, run, run["config"]["model"] or "test", thread="thread-" + run["session"])
+            history = History(self.store, run["project"])
+            text = prompts.worker(run, history.memory(run["worker"]), [])
+            assert run["request"] in text or run["purpose"] == "dialogue"
+        else:
+            text = prompts.staff(run)
+        self.record(run["kind"] + ".request", request=run["request"], worker=run["worker"],
+                    run=run["id"], session=run["session"], purpose=run["purpose"],
+                    links=list(run["context"]["links"].values()), prompt=text)
+
+    def observe(self, run):
+        if run["request"] not in self.pending:
+            return "lost"
+        if run["id"] not in self.seen:
+            self.record("worker.attach", run=run["id"], session=run["session"])
+            self.seen.add(run["id"])
+        return "active"
+
+    def stop(self, run):
+        self.pending.pop(run["request"], None)
+
+    def reply(self, request, status="ready", raw=None, **data):
+        run = self.pending.pop(request)
+        if status == "blocked":
+            data.setdefault("reason", "Missing prerequisite")
+        if raw is None:
+            raw = encode(dict(status=status, request=request, **data))
+        self.completed[request] = raw
+        complete(self.store, request, raw)
+        return run
+
+    def active(self, worker):
+        matches = [r for r in self.pending.values() if r["worker"] == worker]
+        assert len(matches) == 1, (worker, self.pending.keys())
+        return matches[0]
+
+    def act(self, worker, status="ready", **data):
+        r = self.reply(self.active(worker)["request"], status, **data)
+        self.engine.tick(timers=False)
+        return r
+
+    def operator(self, action, **data):
+        return self.service.operator(action, dict(project=self.project, **data))
+
+    def create(self, **data):
+        return self.operator("card.create", **{"title": "Task", "links": {"task": "work:X"}, **data})
+
+    def board(self):
+        with self.store.transaction(read=True) as tx:
+            return cards.board(tx, self.project)
+
+    def tool(self, action, **data):
+        return self.service.staff(self.profile, action, data)

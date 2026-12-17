@@ -1,0 +1,14 @@
+name: galere
+version: 0.1.0
+author: milyin
+description: "Galère runs project workflows with Hermes Staff, Codex Workers and a WebApp for the operator."
+requires_hermes: ">=1.0.5"
+provides_tools:
+  - galere_staff
+provides_hooks:
+  - pre_llm_call
+config_schema:
+  github_keys:
+    type: secret
+    env: GALERE_GITHUB_KEYS
+    description: "Base64 GitHub App private key or a JSON map of App IDs to base64 keys. Keep keys out of project files."

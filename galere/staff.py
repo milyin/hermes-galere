@@ -1,0 +1,168 @@
+"""The registered tool resolves identity from Hermes, never from model input."""
+
+from . import host
+from .store import Error, encode
+
+SCHEMA = {
+    "name": "galere_staff",
+    "description": "Operate Galère as the active Staff profile. Call help for role commands and fields.",
+    "parameters": {
+        "type": "object",
+        "properties": {"action": {"type": "string"}, "data": {"type": "object"}},
+        "required": ["action"],
+    },
+}
+
+
+def available():
+    try:
+        return bool(host.installation()[1])
+    except (OSError, Error):
+        return False
+
+
+def context(**kwargs):
+    """Keep interactive profile chats aligned with the managed team."""
+    from .config import settings
+    from .prompts import base
+
+    try:
+        store, profile = host.installation()
+        if not profile:
+            return None
+        role, project = profile["role"], profile["project"]
+        with store.transaction(read=True) as tx:
+            config = tx.project(project)["config"] if project else settings(tx)
+        role_text = base(role)
+        if role_text in str(kwargs.get("user_message", "")):
+            return None
+        parts = [role_text, config["staff"][role]["prompt"],
+                 "Use galere_staff with action help. If deferred, use tool_search to discover galere_staff."]
+        if project:
+            parts.append("Assigned project " + config["name"] + ". Operator @" + config["operator"])
+        return {"context": "\n\n".join(filter(None, parts))}
+    except (OSError, Error):
+        return None
+
+
+def resolve():
+    from .service import Service
+    store, staff = host.installation()
+    return Service(store), staff
+
+
+def register_tool(ctx, resolver=resolve):
+    def handler(args, **kwargs):
+        return handle(args, resolver)
+
+    ctx.register_tool(name="galere_staff", toolset="galere", schema=SCHEMA,
+                      handler=handler, check_fn=available)
+
+
+def handle(args, resolver):
+    try:
+        service, staff = resolver()
+        if not staff:
+            raise Error("Use a managed Staff profile")
+        return encode({"ok": True, "result": service.staff(staff, args["action"], args.get("data") or {})})
+    except (Error, KeyError, TypeError) as exc:
+        return encode({"ok": False, "error": str(exc)[:500]})
+
+
+COMMON = {
+    "help": "No data. List actions. Each call has {action, data}.",
+    "cards": "List cards. Installation profiles supply project.",
+    "history": "Recent Activity. Optional card and project.",
+    "configuration": "Current project settings and revision. Installation profiles supply project.",
+}
+COMMANDS = {
+    "GitHubManager": {
+        "scan": "List eligible sources and tracked cards. Always scan first.",
+        "inspect": "Supply card ID or issue URL to read fresh discussions and reviews.",
+        "intake": "issue URL, optional priority integer and authorization (operator comment permalink for external issues).",
+        "dependencies": "card and dependencies (complete array of prerequisite card IDs, including [] to remove).",
+        "retry": "card. Release a Worker block after confirming resolution or tracking the dependency.",
+        "priority": "card and priority integer.",
+        "feedback": "card, evidence (operator feedback permalink), optional worker in snapshot.",
+        "question": "card, title and url to a project question for the operator.",
+        "resolve": "card with an answered question.",
+        "confirm": "card. Check current operator PR approvals or supply comment (operator issue comment permalink agreeing to close).",
+        "close": "card and peers (array of ALL same-issue PR URLs for other participating installation labels). Verify landing first.",
+    },
+    "ProjectManager": {
+        "configure": "Complete config object and revision from configuration. Confirm scope with the operator.",
+    },
+    "Technician": {
+        "health": "Inspect incidents, failed cards, current runs and samples.",
+        "terminate": "run ID of a verified unresponsive invocation.",
+        "repair": "project, card, pipeline name and optional worker. Select an existing valid pipeline.",
+        "retry": "project and card. Resume a stalled step after addressing its cause.",
+        "escalate": "reason, optionally run. Refer to Repair Service only.",
+    },
+    "RepairService": {
+        "health": "Inspect incidents, failed cards, current runs and samples.",
+        "repairs": "Read the local repair notebook including earlier versions.",
+        "prepare": "title, optional project. Make a separate local candidate checkout.",
+        "propose": "id, diagnosis, test, before, after and rollback. Record verified evidence and propose the local patch.",
+        "retain": "id and assessment of an earlier fix for this version.",
+        "intervention": "title describing required operator action and optional project.",
+    },
+}
+
+
+def execute(service, staff, action, data):
+    from . import cards, views
+    from .scheduler import incident
+
+    role = staff["role"]
+    project = staff["project"] or data.get("project", "")
+    allowed = {**COMMON, **COMMANDS[role]}
+    if action not in allowed:
+        raise Error("This action is outside " + role + "'s role")
+    if staff["project"] and data.get("project", project) != project:
+        raise Error("This profile is assigned to another project")
+    if action == "help":
+        return {"role": role, "project": project, "actions": allowed}
+    with service.store.transaction(role, read=True) as tx:
+        if action == "health":
+            return views.health(tx)
+        if action == "cards":
+            return list(cards.board(tx, project).values())
+        if action == "configuration":
+            p = tx.project(project)
+            return {"config": p["config"], "revision": p["revision"]}
+        if action == "history":
+            events = views.activity(tx, project, data.get("card"), 50)
+            return [r for r in events if not project or r["project"] == project]
+        if action == "repairs":
+            return tx.all("SELECT * FROM repairs ORDER BY created DESC LIMIT 50")
+        if role == "GitHubManager" and tx.project(project)["paused"]:
+            raise Error("This project is paused")
+    if role == "GitHubManager" and action in {"scan", "inspect", "intake", "confirm", "close", "feedback"}:
+        return service.manager(project, action, data)
+    if action == "configure":
+        return service.configure(project, data, role)
+    if action in ("prepare", "propose", "retain"):
+        from .repairs import repair
+        return repair(service.store, action, data)
+    with service.store.transaction(role) as tx:
+        if action == "terminate":
+            run = tx.run(data["run"])
+            if run["handled"] or run["worker"] in ("Technician", "RepairService"):
+                raise Error("Choose an active project invocation")
+            tx.execute("UPDATE runs SET cancel='terminate' WHERE id=?", run["id"])
+            tx.event("run.terminate", run["project"], card=run["card"], run=run["id"])
+        elif action == "escalate":
+            incident(tx, tx.run(data["run"]) if data.get("run") else None, str(data["reason"])[:500], repair=True)
+        elif action == "intervention":
+            tx.notice("repair-service", "repair", data["title"][:500], project=project)
+        elif action == "resolve":
+            tx.card(data["card"], project)
+            tx.clear("question-" + data["card"])
+        else:
+            if action == "priority":
+                action, data = "edit", {"card": data["card"], "priority": data["priority"]}
+            if role == "GitHubManager" and action == "retry" and tx.card(data["card"], project)["phase"] != "blocked":
+                raise Error("Operational recovery belongs to the Technician")
+            return cards.command(tx, project, data["card"], action, data)
+    return True

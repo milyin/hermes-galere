@@ -1,0 +1,206 @@
+"""Versioned, non-secret project documents. Defaults are the new-project template."""
+
+from __future__ import annotations
+
+import re
+from typing import Annotated, Literal
+
+from croniter import croniter
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
+
+from .store import Error
+
+Name = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]{0,47}$")]
+RepoName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$", max_length=160)]
+Account = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$")]
+Label = Annotated[str, StringConstraints(min_length=1, max_length=50, pattern=r"^[^\r\n,]+$")]
+Prompt = Annotated[str, StringConstraints(max_length=32000)]
+Model = Annotated[str, StringConstraints(pattern=r"^([a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,150})?$")]
+Effort = Literal["none", "minimal", "low", "medium", "high", "xhigh"]
+STAFF = {"GitHubManager", "ProjectManager", "Technician", "RepairService"}
+
+
+class Document(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, validate_default=True)
+
+    @classmethod
+    def parse(cls, raw):
+        try:
+            return cls.model_validate(raw).model_dump()
+        except ValidationError as exc:
+            fields = [".".join(map(str, item["loc"])) + " " + item["msg"]
+                      for item in exc.errors()[:5]]
+            raise Error(" · ".join(fields)) from None
+
+
+class App(Document):
+    id: int = Field(ge=1)
+    installation: int = Field(ge=1)
+    slug: Name
+
+
+class Repository(Document):
+    name: RepoName
+    branch: str = "main"
+    app: Name = "default"
+    identities: dict[Name, Name] = Field(default_factory=dict)
+
+    @field_validator("branch")
+    @classmethod
+    def valid_branch(cls, value):
+        if (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._/-]{0,199}", value)
+                or ".." in value or "//" in value or value.endswith((".", "/"))
+                or any(p.startswith(".") or p.endswith(".lock") for p in value.split("/"))
+                or value == "HEAD"):
+            raise ValueError("Choose a valid Git branch")
+        return value
+
+    @field_validator("name")
+    @classmethod
+    def valid_repo(cls, value):
+        if value.split("/")[1] in (".", "..") or value.lower().endswith(".git"):
+            raise ValueError("Use owner/repository without a .git suffix")
+        return value
+
+
+class Backup(Repository):
+    backup: str = "galere/active"
+
+    @model_validator(mode="after")
+    def branches(self):
+        self.valid_branch(self.backup)
+        if self.branch == self.backup:
+            raise ValueError("The live backup and base branches must differ")
+        return self
+
+
+class Agent(Document):
+    model: Model = ""
+    effort: Effort = "high"
+    prompt: Prompt = ""
+
+
+class Staff(Agent):
+    provider: Model = ""
+
+
+class Worker(Agent):
+    harness: Literal["codex"] = "codex"
+    role: Literal["Developer", "Reviewer", "Merger", "Architect", "QA", "Custom"] = "Custom"
+    app: Name | None = None
+
+
+class Pipeline(Document):
+    steps: list[Name] = Field(default_factory=lambda: ["Developer", "Reviewer"], min_length=1, max_length=32)
+    delivery: Name = "Merger"
+
+
+class Job(Document):
+    agent: Name
+    cron: str
+    prompt: Prompt = ""
+    enabled: bool = True
+
+    @field_validator("cron")
+    @classmethod
+    def validate_cron(cls, value):
+        if (len(value) > 160 or len(value.split()) != 5
+                or not re.fullmatch("[0-9 ,*/?-]+", value) or not croniter.is_valid(value)):
+            raise ValueError("Use a five-field numeric UTC cron expression")
+        return value
+
+
+def default_workers():
+    return {name: Worker(role=name) for name in ("Developer", "Reviewer", "Merger", "Architect", "QA")}
+
+
+def default_jobs():
+    return {
+        "intake": Job(agent="GitHubManager", cron="*/10 * * * *"),
+        "plan": Job(agent="Architect", cron="0 8 * * 1-5", enabled=False),
+        "qa": Job(agent="QA", cron="0 22 * * *", enabled=False),
+    }
+
+
+class Project(Document):
+    version: Literal[1] = 1
+    name: str = Field(min_length=1, max_length=100)
+    operator: Account
+    label: Label = "galere"
+    slots: int = Field(default=1, ge=1, le=128)
+    repositories: list[Repository] = Field(min_length=1, max_length=50)
+    apps: dict[Name, App] = Field(min_length=1, max_length=100)
+    workers: dict[Name, Worker] = Field(default_factory=default_workers, min_length=1, max_length=100)
+    staff: dict[Name, Staff] = Field(default_factory=lambda: {"GitHubManager": Staff(), "ProjectManager": Staff()})
+    pipelines: dict[Name, Pipeline] = Field(default_factory=lambda: {"standard": Pipeline()}, min_length=1)
+    default_pipeline: Name = "standard"
+    routes: dict[Label, Name] = Field(default_factory=dict)
+    schedules: dict[Name, Job] = Field(default_factory=default_jobs)
+    peers: dict[Label, str] = Field(default_factory=dict)
+    instructions: Prompt = ""
+    external_issues: Literal["authorize", "allow"] = "authorize"
+    backup: Backup | None = None
+
+    @model_validator(mode="after")
+    def cross_check(self):
+        if set(self.staff) != {"GitHubManager", "ProjectManager"} or set(self.workers) & STAFF:
+            raise ValueError("Reserve Staff names and configure both project profiles")
+        if len({r.name.lower() for r in self.repositories}) != len(self.repositories):
+            raise ValueError("Repository names must be distinct")
+        for r in self.repositories + ([self.backup] if self.backup else []):
+            if r.app not in self.apps or set(r.identities.values()) - self.apps.keys():
+                raise ValueError(f"{r.name} references an unknown App")
+            if r.identities.keys() - self.workers.keys() - self.staff.keys():
+                raise ValueError(f"{r.name} references an unknown identity")
+        for worker in self.workers.values():
+            if worker.app and worker.app not in self.apps:
+                raise ValueError("Worker references an unknown App")
+        if self.default_pipeline not in self.pipelines or set(self.routes.values()) - self.pipelines.keys():
+            raise ValueError("Check the default pipeline and label routes")
+        for name, pipe in self.pipelines.items():
+            if set(pipe.steps + [pipe.delivery]) - self.workers.keys():
+                raise ValueError(f"{name} references an unknown Worker")
+            if self.workers[pipe.delivery].role != "Merger" or any(
+                    self.workers[w].role == "Merger" for w in pipe.steps):
+                raise ValueError("Reserve the Merger for approved delivery")
+        for job in self.schedules.values():
+            if job.agent != "GitHubManager" and job.agent not in self.workers:
+                raise ValueError("Schedules can run project Workers and the GitHub Manager")
+            if job.agent in self.workers and self.workers[job.agent].role == "Merger":
+                raise ValueError("A Merger needs an approved card")
+        for label, branch in self.peers.items():
+            Repository.valid_branch(branch)
+            if label.casefold() == self.label.casefold():
+                raise ValueError("Each participating installation needs a distinct label")
+        return self
+
+
+class Settings(Document):
+    memory_mib: int = Field(default=1024, ge=0)
+    disk_mib: int = Field(default=2048, ge=0)
+    cpu_percent: int = Field(default=95, ge=0, le=100)
+    retries: int = Field(default=2, ge=0, le=10)
+    detail_days: int = Field(default=30, ge=1, le=3650)
+    detail_mib: int = Field(default=512, ge=1)
+    miss_limit: int = Field(default=6, ge=2)
+    miss_minutes: int = Field(default=60, ge=1)
+    run_minutes: int = Field(default=120, ge=1, le=1440)
+    staff: dict[Name, Staff] = Field(default_factory=lambda: {
+        "Technician": Staff(), "RepairService": Staff(effort="xhigh")})
+    technician: Job = Field(default_factory=lambda: Job(agent="Technician", cron="*/15 * * * *", enabled=False))
+
+    @model_validator(mode="after")
+    def valid_profiles(self):
+        if set(self.staff) != {"Technician", "RepairService"} or self.technician.agent != "Technician":
+            raise ValueError("Configure the installation Technician and Repair Service")
+        return self
+
+
+def settings(tx):
+    return tx.option("settings") or Settings().model_dump()
+
+
+def selected_app(cfg, repo, agent):
+    worker_app = cfg["workers"].get(agent, {}).get("app")
+    alias = repo["identities"].get(agent) or worker_app or repo["app"]
+    return cfg["apps"][alias]

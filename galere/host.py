@@ -1,0 +1,224 @@
+"""Public Hermes integration points. Resolve the active profile on every request."""
+
+from __future__ import annotations
+
+import fcntl
+import os
+import re
+import shutil
+import subprocess
+from contextlib import contextmanager
+from pathlib import Path
+
+from .store import Error, Store
+
+PACKAGE = Path(__file__).resolve().parents[1]
+PULSE = "galere-pulse"
+CRON = """# Managed by the Galère Hermes plugin.
+from pathlib import Path
+import subprocess
+import os
+
+home = Path(__file__).resolve().parent.parent
+env = {k: os.environ[k] for k in ("PATH","HOME","TMPDIR","LANG","LC_ALL","USER","LOGNAME",
+       "XDG_RUNTIME_DIR","DBUS_SESSION_BUS_ADDRESS","CODEX_HOME") if k in os.environ}
+env["HERMES_HOME"] = str(home)
+subprocess.run(["hermes", "-p", "default", "galere-pulse"], env=env,
+               stdin=subprocess.DEVNULL, check=True, timeout=100)
+"""
+
+
+def installation():
+    from plugins.plugin_storage import plugin_data_dir
+
+    here = Path(plugin_data_dir("galere")).resolve()
+    home = here.parent.parent
+    if home.parent.name != "profiles":
+        return Store(here), None
+    root = home.parent.parent / "plugin-data" / "galere"
+    if not (root / "galere.sqlite3").is_file():
+        raise Error("Open Galère in the default Hermes profile first")
+    store = Store(root)
+    with store.transaction(read=True) as tx:
+        staff = tx.one("SELECT * FROM profiles WHERE name=? AND managed=1", home.name)
+    if not staff:
+        raise Error("Only the owner and registered Galère profiles share this installation")
+    return store, staff
+
+
+def secret():
+    from agent.secret_scope import get_secret
+
+    return get_secret("GALERE_GITHUB_KEYS") or ""
+
+
+def environment(home, *, worker=False):
+    # A fresh environment avoids inheriting a different profile's credentials,
+    # terminal approval settings or unrelated Git authentication.
+    names = ("PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL",
+             "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "CODEX_HOME", "TZ",
+             "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTPS_PROXY", "NO_PROXY")
+    env = {k: os.environ[k] for k in names if k in os.environ}
+    if not worker:
+        env["HERMES_HOME"] = str(home)
+    return env
+
+
+def home(store):
+    return store.root.parent.parent
+
+
+def hermes(store, *args, profile="default", allow_failure=False, timeout=60):
+    env = environment(home(store))
+    try:
+        proc = subprocess.run(["hermes", "-p", profile, *args], env=env, cwd=store.root,
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
+                              text=True, errors="replace")
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Error(f"Could not run Hermes {args[0]}. Check the gateway PATH and logs.") from exc
+    if proc.returncode and not allow_failure:
+        raise Error(f"Hermes {args[0]} {args[1]} failed for {profile}. Check the Hermes logs.")
+    return proc
+
+
+@contextmanager
+def lock(path, *, wait=True):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with path.open("a") as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        try:
+            yield
+        finally:
+            fcntl.flock(stream, fcntl.LOCK_UN)
+
+
+def scheduler(store, enabled, minutes=1):
+    if type(enabled) is not bool:
+        raise Error("Choose whether the Hermes scheduler should be enabled")
+    if type(minutes) is not int or minutes not in (1, 2, 5, 10, 15, 30):
+        raise Error("Choose a supported polling interval")
+    script = home(store) / "scripts" / (PULSE + ".py")
+    with lock(store.root / "host.lock"):
+        with store.transaction(read=True) as tx:
+            state = tx.option("cron", {})
+        if script.exists() and (script.is_symlink() or script.read_text() != CRON):
+            raise Error(f"Move the unrelated or modified script {script} before continuing")
+        if enabled:
+            probe = hermes(store, PULSE, "--help", allow_failure=True)
+            if probe.returncode or "--run" not in probe.stdout:
+                raise Error("The Galère cron entry point is unavailable. Enable the plugin in the default "
+                            "profile. Hermes host isolation currently omits plugin CLI commands.")
+            script.parent.mkdir(mode=0o700, exist_ok=True)
+            if not script.exists():
+                with script.open("x") as out:
+                    out.write(CRON)
+            expr = f"*/{minutes} * * * *"
+            if state.get("id"):
+                hermes(store, "cron", "edit", state["id"], "--schedule", expr, "--catch-up", "off")
+                hermes(store, "cron", "resume", state["id"])
+            else:
+                result = hermes(store, "cron", "create", expr, "--name", PULSE, "--script", script.name,
+                                "--no-agent", "--catch-up", "off", "--deliver", "local")
+                match = re.search(r"Created job: ([a-zA-Z0-9_-]+)", result.stdout)
+                state["id"] = match.group(1) if match else PULSE
+            state.update(enabled=True, minutes=minutes)
+        else:
+            if state.get("id"):
+                hermes(store, "cron", "remove", state["id"])
+            script.unlink(missing_ok=True)
+            state = {"enabled": False}
+        with store.transaction("operator") as tx:
+            tx.set_option("cron", state)
+            tx.event("scheduler.changed", **state)
+        return state
+
+
+def profile_name(role, project):
+    short = {"GitHubManager": "gm", "ProjectManager": "pm",
+             "Technician": "technician", "RepairService": "repair"}[role]
+    return "galere-" + short + ("-" + project[:12] if project else "")
+
+
+def provision(store, role, project=""):
+    """Register only newly created profiles. A name collision is never adopted."""
+    name = profile_name(role, project)
+    directory = home(store) / "profiles" / name
+    with lock(store.root / "host.lock"):
+        with store.transaction(read=True) as tx:
+            existing = tx.one("SELECT * FROM profiles WHERE name=?", name)
+        if not existing:
+            if directory.exists() or directory.is_symlink():
+                raise Error("A different profile already uses " + name)
+            hermes(store, "profile", "create", name, "--no-alias", "--no-skills", "--no-credentials",
+                   "--description", "Galère " + role)
+            with store.transaction("operator") as tx:
+                tx.execute("INSERT INTO profiles VALUES(?,?,?,0)", name, role, project)
+        if directory.is_symlink() or not directory.is_dir():
+            raise Error("Cannot find managed profile " + name)
+        installed = directory / "plugins" / "galere"
+        if not installed.exists():
+            installed.parent.mkdir(exist_ok=True)
+            installed.symlink_to(PACKAGE, target_is_directory=True)
+        if installed.resolve() != PACKAGE:
+            raise Error("This profile already contains a different plugin installation")
+        if not existing or not existing["managed"]:
+            hermes(store, "plugins", "enable", "galere", profile=name)
+            with store.transaction("operator") as tx:
+                tx.execute("UPDATE profiles SET managed=1 WHERE name=?", name)
+                tx.event("profile.created", project, role=role, name=name)
+        configure_profile(store, name)
+        return name
+
+
+def configure_profile(store, name):
+    """Keep chat model settings in sync without mirroring the owner's credentials."""
+    from hermes_cli.config_effective import load_root_config
+    from .config import settings
+
+    with store.transaction(read=True) as tx:
+        profile = tx.one("SELECT * FROM profiles WHERE name=? AND managed=1", name)
+        if not profile:
+            return
+        project = profile["project"]
+        cfg = tx.project(project)["config"] if project else settings(tx)
+        agent = cfg["staff"][profile["role"]]
+        previous = tx.option("profile-" + name, {})
+    model = load_root_config().get("model", {})
+    if isinstance(model, str):
+        model = {"default": model}
+    pairs = {"model.default": agent["model"] or model.get("default"),
+             "model.provider": agent["provider"] or model.get("provider"),
+             "agent.reasoning_effort": agent["effort"]}
+    values = {k: v for k, v in pairs.items()
+              if isinstance(v, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,150}", v)}
+    if previous == values:
+        return
+    for key in previous.keys() - values.keys():
+        hermes(store, "config", "unset", key, profile=name)
+    for key, value in values.items():
+        if previous.get(key) != value:
+            hermes(store, "config", "set", key, value, profile=name)
+    with store.transaction("operator") as tx:
+        tx.set_option("profile-" + name, values)
+
+
+def unregister(store, project):
+    with lock(store.root / "host.lock"):
+        with store.transaction(read=True) as tx:
+            profiles = tx.all("SELECT * FROM profiles WHERE project=?", project)
+        for profile in profiles:
+            name = profile["name"]
+            path = home(store) / "profiles" / name
+            if (name != profile_name(profile["role"], project) or path.is_symlink()
+                    or (path.exists() and (path / "plugins" / "galere").resolve() != PACKAGE)):
+                raise Error("Profile ownership changed. Check " + name)
+            if path.exists():
+                hermes(store, "profile", "delete", name, "-y")
+            with store.transaction("operator") as tx:
+                tx.execute("DELETE FROM profiles WHERE name=?", name)
+                tx.set_option("profile-" + name, {})
+                tx.event("profile.removed", project, name=name)
+
+
+def prerequisites():
+    return {name: bool(shutil.which(name)) for name in ("hermes", "git", "gh", "codex")}

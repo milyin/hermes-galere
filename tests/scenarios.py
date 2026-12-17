@@ -1,0 +1,305 @@
+"""Version 1 scenario runner. No executable expressions or dynamic operation lookup."""
+
+import hashlib
+import json
+import re
+from pathlib import Path
+
+import jsonschema
+import yaml
+
+from galere import staff, views
+from galere.scheduler import complete, slots
+
+from .fake import HEAD, ISSUE, PR, Lab
+
+DIRECTORY = Path(__file__).resolve().parents[1] / "docs" / "scenarios"
+SCHEMA = json.loads((DIRECTORY / "scenario.schema.json").read_text())
+INPUTS = {
+    "operator.create": "", "host.memory": "available_mib", "health.sample": "", "scheduler.wake": "",
+    "gateway.crash": "", "gateway.start": "", "worker.reply": "request result? raw? links?",
+    "worker.redeliver": "request", "github.open": "issue author label", "github.approve": "actor pr head",
+    "github.publish": "request pr issue head", "github.report": "request pr head",
+    "github.merge": "request pr head", "staff.reply": "request script",
+}
+FIELDS = {
+    "worker.request": "at request worker run session purpose links", "staff.request": "at request worker run",
+    "worker.attach": "at run session", "github.writes": "at actor action url head",
+    "admission.refused": "at reason available_mib floor_mib disk_mib cpu_percent",
+    "result.applied": "at worker run result request", "cards": "id closed blocked eligible state phase priority",
+    "active": "worker run session request", "slots": "used", "timeline": "kind run at start finish available_mib",
+    "samples": "at available_mib cpu_percent disk_mib", "occurrences": "job at outcome reason",
+    "github.issues": "issue closed",
+}
+SYMBOLS = {"I": ISSUE, "P": PR, "h1": HEAD}
+REFERENCE = re.compile(r"^\$([a-z][a-z0-9_-]*)\.([a-z][a-z0-9_]*)$")
+
+
+class Invalid(ValueError):
+    """The scenario cannot be executed as written."""
+
+
+def require(condition, reason):
+    if not condition:
+        raise Invalid(reason)
+
+
+class Loader(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        keys = [self.construct_object(n, deep=True) for n, _ in node.value]
+        require(all(isinstance(k, str) for k in keys) and len(set(keys)) == len(keys),
+                "Duplicate or non-string key")
+        return super().construct_mapping(node, deep)
+
+
+def document(path):
+    raw = path.read_text()
+    require(len(raw) < 200000 and not any(isinstance(t, (yaml.AliasToken, yaml.AnchorToken, yaml.TagToken))
+                                        for t in yaml.scan(raw)), "Unsupported YAML feature")
+    data = yaml.load(raw, Loader=Loader)
+    json.dumps(data, allow_nan=False)
+    jsonschema.Draft7Validator(SCHEMA).validate(data)
+    require(path.stem == data["id"], "Filename must match id")
+    return data
+
+
+def visit(obj, resolve):
+    if isinstance(obj, dict):
+        return {k: visit(v, resolve) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [visit(v, resolve) for v in obj]
+    if isinstance(obj, str) and obj.startswith("$"):
+        match = REFERENCE.fullmatch(obj)
+        require(match, "Invalid reference " + obj)
+        return resolve(match[1], match[2])
+    return obj
+
+
+def validate(data, params):
+    jsonschema.Draft7Validator(SCHEMA).validate(data)
+    require(data["fixture"] in ("card", "scheduled", "github"), "Unknown fixture")
+    require(len(data["steps"]) < 5000, "Too many steps")
+    last = -1
+    bindings = {"case": params}
+
+    def check(key, field):
+        require(key in bindings and field in bindings[key], f"Undefined reference {key}.{field}")
+
+    for step in data["steps"]:
+        require(last <= step["at"] <= 7 * 86400, "Time moved backwards or exceeded the fixture budget")
+        last = step["at"]
+        visit(step, check)
+        if "send" in step:
+            op = step["send"]
+            require(op in INPUTS, "Unknown input " + op)
+            if op.startswith(("github.", "staff.")):
+                require(data["fixture"] == "github", "Wrong fixture")
+            payload = step.get("with", {})
+            fields = INPUTS[op].split()
+            require({f for f in fields if not f.endswith("?")} <= set(payload)
+                    <= {f.rstrip("?") for f in fields}, "Wrong fields for " + op)
+            if op == "worker.reply":
+                require(("raw" in payload) != ("result" in payload), "Supply raw or result")
+                require("raw" not in payload or isinstance(payload["raw"], str), "raw must be text")
+                require("links" not in payload or isinstance(payload["links"], list), "links must be an array")
+            if op == "staff.reply":
+                require(payload["script"] in ("intake", "inspect", "confirm", "close"), "Unknown script")
+            for key in ("actor", "author"):
+                if key in payload:
+                    require(payload[key] in ("operator", "collaborator"), "Unknown actor")
+        else:
+            op = step["expect"]
+            require(op in FIELDS, "Unknown observation " + op)
+            require(set(step.get("match", {})) <= set(FIELDS[op].split()), "Unknown observation field")
+            if "as" in step:
+                key = step["as"]
+                require(key not in bindings, "Duplicate binding")
+                bindings[key] = FIELDS[op].split()
+
+
+def equal(x, y):
+    if type(x) is not type(y):
+        return False
+    if isinstance(x, list):
+        return len(x) == len(y) and all(equal(a, b) for a, b in zip(x, y))
+    if isinstance(x, dict):
+        return x.keys() == y.keys() and all(equal(v, y[k]) for k, v in x.items())
+    return x == y
+
+
+class Scenario:
+    def __init__(self, path, data, params):
+        validate(data, params)
+        self.data = data
+        self.params = params
+        self.checked = set()
+        self.bindings = {"case": params}
+        settings = {}
+        if data["fixture"] == "scheduled":
+            settings = dict(slots=2, schedules=dict(plan=dict(agent="Architect", cron="* * * * *")))
+        if data["fixture"] == "github":
+            settings = dict(schedules=dict(intake=dict(agent="GitHubManager", cron="* * * * *")))
+        self.lab = Lab(path, **settings)
+        self.online = True
+        self.tape = []
+        staff.register_tool(self, lambda: (self.lab.service, self.lab.profile))
+
+    def register_tool(self, **kw):
+        assert kw["name"] == kw["schema"]["name"] == "galere_staff"
+        self.handler = kw["handler"]
+
+    def call(self, action, **data):
+        reply = json.loads(self.handler({"action": action, "data": data}))
+        self.lab.record("staff.tool", action=action, accepted=reply["ok"])
+        assert reply["ok"], reply
+        return reply["result"]
+
+    def staff_script(self, script):
+        scan = self.call("scan")
+        assert any(i["url"] == ISSUE for i in scan["issues"])
+        if script == "intake":
+            assert self.call("inspect", issue=ISSUE)["issue"]["author"] == "operator"
+            self.call("intake", issue=ISSUE)
+            return
+        card, = scan["cards"]
+        state = self.call("inspect", card=card["id"])
+        pr, = state["pulls"]
+        assert pr["url"] == PR and pr["head"] == HEAD
+        if script == "inspect":
+            assert pr["reviews"][-1]["author"] == "collaborator"
+        elif script == "confirm":
+            assert pr["reviews"][-1]["author"] == "operator"
+            self.call("confirm", card=card["id"])
+        else:
+            assert script == "close" and pr["merged"]
+            self.call("close", card=card["id"])
+
+    def advance(self, target):
+        lab = self.lab
+        while self.online:
+            with lab.store.transaction(read=True) as tx:
+                due = tx.one("SELECT min(due) AS due FROM schedules")["due"]
+            if not due or due > lab.epoch + target:
+                break
+            lab.t = int(due) - lab.epoch
+            lab.engine.tick()
+            self.invariants()
+        lab.t = target
+
+    def send(self, op, args):
+        l = self.lab
+        req = args.get("request")
+        if req and op != "worker.redeliver":
+            require(req in l.pending, "No pending request " + str(req))
+            run = l.pending[req]
+            require(run["kind"] == ("staff" if op == "staff.reply" else "worker"), "Wrong actor")
+        if op == "gateway.crash":
+            require(self.online, "Gateway already offline")
+            l.engine = l.service = None
+            self.online = False
+        elif op == "gateway.start":
+            require(not self.online, "Gateway already running")
+            self.online = True
+            l.boot()
+            l.engine.tick()
+        elif op == "operator.create":
+            require(self.online, "Cannot reach operator API")
+            l.create()
+        elif op == "worker.reply":
+            result = args.get("result", "ready")
+            require(result in ("ready", "approved", "blocked", "changes_requested"), "Unknown result")
+            fields = {}
+            if "links" in args:
+                fields["links"] = {k: SYMBOLS[v] for k, v in zip(("task", "delivery"), args["links"], strict=True)}
+            l.reply(req, result, raw=args.get("raw"), **fields)
+        elif op == "worker.redeliver":
+            require(req in l.completed, "Unobserved completion")
+            complete(l.store, req, l.completed[req])
+        elif op == "host.memory":
+            l.metrics["available_mib"] = args["available_mib"]
+        elif op == "health.sample":
+            l.engine.sample()
+        elif op == "staff.reply":
+            self.staff_script(args["script"])
+            l.reply(req)
+        elif op == "github.open":
+            l.forge.open(SYMBOLS[args["issue"]], args["author"], args["label"])
+        elif op.startswith("github."):
+            url, head = SYMBOLS[args["pr"]], SYMBOLS[args["head"]]
+            if op == "github.approve":
+                l.forge.approve(args["actor"], url, head)
+            elif op == "github.publish":
+                l.forge.publish(run, url, SYMBOLS[args["issue"]], head)
+            elif op == "github.report":
+                l.forge.report(run, url, head)
+            elif op == "github.merge":
+                l.forge.merge(run, url, head)
+        if self.online and op in {"scheduler.wake", "operator.create", "worker.reply", "worker.redeliver", "staff.reply"}:
+            l.engine.tick(timers=False)
+
+    def observations(self, op):
+        l = self.lab
+        if op == "github.issues":
+            return [{"issue": "I", "closed": i["state"] == "closed"} for i in l.forge.issues.values()]
+
+        def normalize(r):
+            r = dict(r)
+            for key in ("start", "finish", "at"):
+                if key in r and r[key] is not None:
+                    r[key] -= l.epoch
+                    if int(r[key]) == r[key]:
+                        r[key] = int(r[key])
+            return r
+
+        if op in ("worker.request", "worker.attach", "staff.request", "github.writes"):
+            aliases = {v: k for k, v in SYMBOLS.items()}
+            return [{**i, "links": [aliases.get(k, k) for k in i.get("links", [])]}
+                    for i in l.trace if i["operation"] == op]
+        if op == "cards":
+            return list(l.board().values())
+        with l.store.transaction(read=True) as tx:
+            if op == "active":
+                return tx.all("SELECT id AS run,worker,request,session FROM runs WHERE kind='worker' AND handled=0")
+            if op == "slots":
+                return [dict(used=slots(tx, l.project))]
+            if op in ("timeline", "samples", "occurrences"):
+                return [normalize(r) for r in views.stats(tx, l.project, l.epoch - 1, l.now())[op]]
+            return [normalize({**r, **r["details"]}) for r in tx.all("SELECT * FROM events WHERE kind=?", op)]
+
+    def invariants(self):
+        rows = self.lab.board()
+        active = self.observations("active")
+        assert len(active) == self.observations("slots")[0]["used"]
+        assert len(set(r["run"] for r in active)) == len(active)
+        for card in rows.values():
+            if card["closed"] and card["source"]:
+                assert card["acceptance"] and self.lab.forge.issues[card["source"]]["state"] == "closed"
+        return {"active": active, "states": [(k, r["state"]) for k, r in rows.items()]}
+
+    def play(self):
+        for number, instruction in enumerate(self.data["steps"], 1):
+            try:
+                step = visit(instruction, lambda key, field: self.bindings[key][field])
+                self.advance(step["at"])
+                if "send" in step:
+                    self.send(step["send"], step.get("with", {}))
+                else:
+                    rows = self.observations(step["expect"])
+                    matches = [r for r in rows if all(k in r and equal(r[k], v)
+                                                       for k, v in step.get("match", {}).items())]
+                    assert len(matches) == step["count"], f"expected {step['count']} matches, got {len(matches)}"
+                    self.checked.update(i["request"] for i in matches if i.get("request"))
+                    if "as" in step:
+                        self.bindings[step["as"]] = matches[0]
+                self.tape.append(self.invariants())
+            except Invalid:
+                raise
+            except Exception as exc:
+                digest = hashlib.sha256(json.dumps(self.data, sort_keys=True).encode()).hexdigest()[:10]
+                around = [{k: v for k, v in i.items() if k != "prompt"} for i in self.lab.trace[-5:]]
+                with self.lab.store.transaction(read=True) as tx:
+                    due = tx.all("SELECT * FROM schedules")
+                raise AssertionError(f"{self.data['id']}@{digest} {self.params} step {number} t={self.lab.t} "
+                                     f"{instruction}: {exc}\n{self.invariants()}, timers={due}, trace={around}") from exc
+        require(not self.lab.pending.keys() - self.checked, "Unchecked pending request")
+        return self.tape, self.lab.trace, [self.observations(k) for k in FIELDS]

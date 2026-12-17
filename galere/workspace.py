@@ -1,0 +1,83 @@
+"""A disposable scheduled workspace or one persistent workspace per card and Worker."""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import tempfile
+
+from . import host
+from .github import git_auth, worker_environment
+from .store import Error
+
+
+def directory(store, run):
+    root = store.root / "work"
+    if run["card"]:
+        return root / "cards" / run["card"] / run["worker"]
+    return root / "jobs" / run["id"]
+
+
+def _git(cwd, env, *args):
+    try:
+        result = subprocess.run(["git", *args], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                capture_output=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise Error("Workspace Git process failed. Check Git availability and connectivity.") from exc
+    if result.returncode:
+        raise Error("Workspace Git " + args[0] + " failed. Check the target branch and GitHub App permissions.")
+    return result.stdout.decode(errors="replace").strip()
+
+
+def repository(name):
+    return "https://github.com/" + name + ".git"
+
+
+def prepare(store, run, grants, *, remote=repository):
+    folder = directory(store, run)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    env = host.environment(host.home(store), worker=True)
+    env.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1",
+               GIT_CEILING_DIRECTORIES=str(folder.parent), GH_CONFIG_DIR=str(folder / ".gh"))
+    auth, names = worker_environment(grants)
+    env.update(auth)
+    directories = []
+    for repo in run["context"]["project"]["repositories"]:
+        name = repo["name"]
+        identity = run["config"]["identity"][name]
+        dest = folder / name.replace("/", "--")
+        auth_env = {**env, **git_auth(grants[name])}
+        url = remote(name)
+        if dest.is_symlink():
+            raise Error("The checkout path is a symbolic link")
+        if not dest.exists():
+            with tempfile.TemporaryDirectory(dir=folder) as temp:
+                _git(folder, auth_env, "clone", "--quiet", "--branch", repo["branch"], "--", url, temp)
+                shutil.move(temp, dest)
+        elif _git(dest, auth_env, "remote", "get-url", "origin") != url:
+            raise Error("Checkout origin changed. Park and unpark to rebuild it.")
+        else:
+            _git(dest, auth_env, "fetch", "--prune", "origin")
+        _git(dest, auth_env, "config", "--local", "user.name", identity)
+        _git(dest, auth_env, "config", "--local", "user.email", identity + "@users.noreply.github.com")
+        directories.append(dict(name=name, branch=repo["branch"], directory=dest.name,
+                                token_variable=names[name], actor=identity))
+    return folder, env, directories
+
+
+def clean(store):
+    with host.lock(store.root / "clean.lock"):
+        with store.transaction(read=True) as tx:
+            pending = tx.all("""SELECT * FROM cleanup c WHERE c.card IS NULL OR NOT EXISTS
+                (SELECT 1 FROM runs r WHERE r.card=c.card AND r.handled=0)""")
+        for record in pending:
+            path = store.root / "work" / record["path"]
+            if path.parent.parent != store.root / "work" or path.parent.is_symlink():
+                raise Error("Unexpected workspace path")
+            if path.is_symlink():
+                path.unlink()
+            elif path.exists():
+                shutil.rmtree(path)
+            with store.transaction() as tx:
+                tx.execute("DELETE FROM cleanup WHERE id=?", record["id"])
+                tx.event("workspace.cleaned", record["project"], card=record["card"])
