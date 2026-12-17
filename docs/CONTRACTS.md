@@ -69,7 +69,7 @@ Return one JSON object. Here is a normal development result.
 ```
 
 - Copy the request ID exactly. A Reviewer uses `approved` for success. Other card steps use `ready`. All card steps may return `blocked` or `changes_requested`. Scheduled Workers use `ready` or `blocked`. A direct operator conversation uses ordinary text.
-- Omit `links` to preserve the map. A supplied map replaces it completely and must retain the original `task`. Use up to 64 entries with values of 1–2,048 characters. The GitHub convention uses `delivery`, `delivery-2` and so on for PRs, `report` for an issue comment and `question` for an operator request.
+- Omit `links` to preserve the map. A supplied map replaces it completely and must retain the original `task`. Use up to 64 entries with values of 1–2,048 characters. The GitHub convention uses `delivery`, `delivery-2` and so on for PRs, `report` for an issue comment and `question` for an operator request. The Manager attaches the operator's comment as `feedback` when routing a reply to a Worker. A question or feedback link to a previous PR does not count as a current delivery.
 - A block requires a short `reason`. Optional `memory` and `reason` strings accept at most 4,096 characters each. The complete response is limited to 64,000 characters. Include no credentials.
 - Missing, malformed and misaddressed card replies trigger a resend request to the same Worker. The default allows two resends. Exhaustion stalls the card for the Technician. Each request instructs the Worker to inspect existing evidence and avoid repeating a publication. Scheduled jobs skip missed starts and never build a backlog.
 

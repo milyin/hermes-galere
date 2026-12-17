@@ -199,7 +199,7 @@ class Service:
                 )
                 tx.event("session.input", p, card=row["id"], session=session["id"])
             return row["id"]
-        if action == "card.create":
+        if action in {"card.create", "card.edit"}:
             with self.store.transaction("operator") as tx:
                 task = data.get("links", {}).get("task")
                 match = LINK.fullmatch(task) if isinstance(task, str) else None
@@ -207,6 +207,13 @@ class Service:
                 if match and match[2] == "issues":
                     source = canonical(tx.project(p)["config"], task, "issues")
                     data = {**data, "links": {**data["links"], "task": source}}
+                if action == "card.edit":
+                    row = tx.card(data["card"], p)
+                    if source and not row["source"]:
+                        if tx.one("SELECT 1 FROM cards WHERE project=? AND source=?", p, source):
+                            raise Error("Another card already tracks this issue")
+                        cards.change(tx, row, source=source)
+                    return cards.command(tx, p, row["id"], "edit", data)
                 return cards.create(tx, self.store.ident, p, data, source=source)
         if action.startswith("card."):
             name = action[5:]

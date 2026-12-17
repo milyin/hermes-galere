@@ -95,9 +95,44 @@ def test_external_intake_and_operator_feedback(tmp_path):
     issue["comments_log"].append(feedback)
     assert lab.tool("feedback", card=key, evidence=feedback["html_url"], worker="Reviewer") == "routed"
     lab.engine.tick()
-    assert lab.active("Reviewer")
+    assert lab.active("Reviewer")["context"]["links"]["feedback"] == feedback["html_url"]
     assert lab.tool("feedback", card=key, evidence=feedback["html_url"]) == "already routed"
     assert lab.board()[key]["step"] == 1
+
+
+def test_linking_existing_card_to_github_reserves_issue_and_requires_external_evidence(tmp_path):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    bound, other = lab.create(), lab.create()
+    refs = dict(task=ISSUE.replace("/demo/", "/DEMO/") + "#issuecomment-20")
+    lab.operator("card.edit", card=bound, links=refs)
+    assert lab.board()[bound]["links"] == {"task": ISSUE}
+    assert lab.tool("intake", issue=ISSUE) == bound
+    with pytest.raises(Error, match="already tracks"):
+        lab.operator("card.edit", card=other, links=refs)
+    with pytest.raises(Error, match="original task"):
+        lab.operator("card.edit", card=bound, links={"task": ISSUE + "2"})
+    with pytest.raises(Error, match="external workspace"):
+        lab.operator("card.accept", card=bound)
+    assert lab.board()[other]["source"] is None
+
+
+def test_previous_pull_feedback_remains_context_when_delivery_is_replaced(tmp_path):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    link = PR + "#issuecomment-37"
+    lab.forge.pulls[PR]["comments_log"].append(item("operator", link, "Rework this"))
+    lab.tool("feedback", card=card, evidence=link)
+    lab.engine.tick()
+    dev = lab.active("Developer")
+    assert dev["context"]["links"] == {"task": ISSUE, "delivery": PR, "feedback": link}
+    replacement = PR + "3"
+    lab.forge.publish(dev, url=replacement)
+    lab.act("Developer", links={**dev["context"]["links"], "delivery": replacement})
+    lab.forge.report(lab.active("Reviewer"), url=replacement)
+    lab.act("Reviewer", "approved")
+    lab.forge.approve(url=replacement)
+    assert list(lab.tool("confirm", card=card)["pulls"]) == [replacement]
 
 
 def test_reopened_source_reuses_card_but_starts_once_with_current_route(tmp_path):

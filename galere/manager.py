@@ -59,7 +59,9 @@ def linked(body, url):
 
 def deliveries(cfg, refs):
     result = []
-    for value in refs.values():
+    for key, value in refs.items():
+        if key in {"question", "feedback"}:
+            continue
         match = LINK.fullmatch(value)
         if match and match[2] == "pull":
             url = canonical(cfg, value, "pull")
@@ -215,7 +217,12 @@ class Manager:
             seen = tx.option(key, [])
             if marker in seen:
                 return "already routed"
+            current = tx.card(row["id"], self.project)
+            if current["generation"] != row["generation"] or current["links"] != row["links"]:
+                raise Error("Card changed while reading feedback")
             cards.command(tx, self.project, row["id"], "route", data)
+            refs = {**row["links"], "feedback": item["html_url"]}
+            cards.command(tx, self.project, row["id"], "edit", {"links": refs})
             tx.set_option(key, seen + [marker])
         return "routed"
 
