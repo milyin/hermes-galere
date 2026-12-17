@@ -164,6 +164,8 @@ class Project(Document):
             raise ValueError("Reserve Staff names and configure both project profiles")
         if len({r.name.lower() for r in self.repositories}) != len(self.repositories):
             raise ValueError("Repository names must be distinct")
+        if len({r.name.lower().replace("/", "--") for r in self.repositories}) != len(self.repositories):
+            raise ValueError("Repository names map to the same checkout directory")
         for r in self.repositories + ([self.backup] if self.backup else []):
             if r.app not in self.apps or set(r.identities.values()) - self.apps.keys():
                 raise ValueError(f"{r.name} references an unknown App")

@@ -80,18 +80,49 @@ def prepare(store, run, grants, *, remote=repository):
 
 
 def clean(store):
+    """Keep failed cleanups pending without stopping unrelated projects."""
+    from .scheduler import incident
+
     with host.lock(store.root / "clean.lock"):
         with store.transaction(read=True) as tx:
             pending = tx.all("""SELECT * FROM cleanup c WHERE c.card IS NULL OR NOT EXISTS
                 (SELECT 1 FROM runs r WHERE r.card=c.card AND r.handled=0)""")
         for record in pending:
-            path = store.root / "work" / record["path"]
-            if path.parent.parent != store.root / "work" or path.parent.is_symlink():
-                raise Error("Unexpected workspace path")
-            if path.is_symlink():
-                path.unlink()
-            elif path.exists():
-                shutil.rmtree(path)
+            work = store.root / "work"
+            path = work / record["path"]
+            notice = "cleanup-" + record["id"]
+            try:
+                expected = ("cards/" if record["card"] else "jobs/") + record["id"]
+                if (
+                    record["path"] != expected
+                    or path.parent.parent != work
+                    or path.name in {"", ".", ".."}
+                    or work.is_symlink()
+                    or path.parent.is_symlink()
+                ):
+                    raise Error("Unexpected workspace path")
+                if path.is_symlink():
+                    path.unlink()
+                else:
+                    try:
+                        shutil.rmtree(path)
+                    except FileNotFoundError:
+                        if path.exists():
+                            raise
+            except (OSError, Error) as exc:
+                with store.transaction() as tx:
+                    if not tx.option(notice):
+                        tx.set_option(notice, True)
+                        tx.event(
+                            "workspace.cleanup_failed",
+                            record["project"],
+                            card=record["card"],
+                            workspace=record["id"],
+                            reason=type(exc).__name__,
+                        )
+                        incident(tx, None, "Could not release workspace " + record["id"])
+                continue
             with store.transaction() as tx:
                 tx.execute("DELETE FROM cleanup WHERE id=?", record["id"])
+                tx.execute("DELETE FROM options WHERE name=?", notice)
                 tx.event("workspace.cleaned", record["project"], card=record["card"])

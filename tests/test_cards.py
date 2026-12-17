@@ -301,3 +301,38 @@ def test_operator_can_withdraw_waiting_input_while_paused(tmp_path):
     lab.operator("resume")
     lab.engine.tick()
     assert lab.active("Developer")["purpose"] == "resend"
+
+
+def test_cleanup_failure_does_not_hold_other_cards(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    a = lab.create()
+    b = lab.create()
+    for c in (a, b):
+        folder = lab.store.root / "work/cards" / c
+        folder.mkdir(parents=True)
+        lab.operator("card.restart", card=c)
+    original = workspace.shutil.rmtree
+
+    def fail_one(path):
+        if path.name == a:
+            raise PermissionError("Test failure")
+        original(path)
+
+    with monkeypatch.context() as m:
+        m.setattr(workspace.shutil, "rmtree", fail_one)
+        workspace.clean(lab.store)
+        workspace.clean(lab.store)
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == b
+    with lab.store.transaction(read=True) as tx:
+        assert tx.option("triage-technician")
+        assert len(tx.all("SELECT 1 FROM events WHERE kind='workspace.cleanup_failed'")) == 1
+    workspace.clean(lab.store)
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.all("SELECT 1 FROM cleanup")
+    assert not list((lab.store.root / "work/cards").iterdir())
+
+
+def test_workspace_aliases_must_be_unique():
+    with pytest.raises(Error, match="checkout directory"):
+        Project.parse(project(repositories=[dict(name="org/repo--a"), dict(name="org--repo/a")]))

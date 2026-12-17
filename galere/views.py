@@ -102,7 +102,7 @@ def health(tx):
         "problems": tx.all("""SELECT id,project,title,phase,reason,step,pipeline,snapshot,hold
                    FROM cards WHERE deleted IS NULL AND phase IN ('blocked','invalid','stalled') LIMIT 100"""),
         "incidents": tx.all("""SELECT * FROM events WHERE kind IN
-                ('health.escalated','pipeline.invalid','schedule.skipped','run.failed','sync.failed')
+                ('health.escalated','pipeline.invalid','schedule.skipped','run.failed','sync.failed','workspace.cleanup_failed')
                 ORDER BY seq DESC LIMIT 40"""),
         "failures": tx.all("""SELECT id,project,worker,job,card,purpose,message,finish
                    FROM runs WHERE state='failed' ORDER BY finish DESC LIMIT 25"""),
