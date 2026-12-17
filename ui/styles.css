@@ -197,6 +197,7 @@
 .gl-frame {
   height: 100%;
   overflow: auto;
+  overflow-anchor: none;
   max-width: 1420px;
   margin: auto;
   padding: 0 clamp(16px, 3.8cqw, 48px) 40px;
@@ -275,6 +276,10 @@
   box-shadow: 0 0 0 3px #389e7422;
 }
 .gl-nav {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--bg);
   display: flex;
   gap: clamp(12px, 2.4cqw, 30px);
   overflow-x: auto;
@@ -897,18 +902,56 @@
     gap: 8px;
   }
 }
+@container (max-width:620px) {
+  .gl-nav:has(> button:nth-child(3)) {
+    display: grid;
+    grid-template-columns: 1.28fr 0.9fr 0.85fr 1fr;
+    gap: 0 5px;
+    padding-bottom: 5px;
+  }
+  .gl-nav button {
+    justify-content: center;
+    gap: 4px;
+    font-size: 12px;
+    padding: 9px 0;
+  }
+  .gl-nav button[aria-current] {
+    background: var(--tint);
+    border-radius: 6px;
+    border-color: transparent;
+  }
+  .gl-nav button span {
+    font-size: 10px;
+    padding-inline: 1px;
+  }
+}
 @container (max-width:520px) {
   .gl-frame {
     padding: 0 13px 20px;
   }
   .gl-head {
-    padding-top: 14px;
+    padding: 14px 0 10px;
+    flex-wrap: nowrap;
+    gap: 5px;
   }
-  .gl-head .gl-signal {
+  .gl-brand {
+    font-size: 18px;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .gl-brand svg {
+    width: 27px;
+    height: 27px;
+  }
+  .gl-head .gl-signal,
+  .gl-head .gl-divider {
     display: none;
   }
-  .gl-root .gl-project {
-    max-width: 32cqw;
+  .gl-root select.gl-project {
+    max-width: 43cqw;
+    margin-left: 4px;
+    padding: 7px;
+    font-size: 12px;
   }
   .gl-heading h2 {
     font-size: 19px;

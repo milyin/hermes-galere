@@ -258,9 +258,13 @@ export function Pairs({ items }) {
 }
 export function Sheet({ name, close, children, footer, wide = false }) {
   const ref = useRef()
+  const { pending } = useApp()
   useEffect(() => {
-    const el = ref.current
-    el?.focus()
+    const previous = document.activeElement
+    ref.current?.focus({ preventScroll: true })
+    return () => {
+      if (previous?.isConnected) previous.focus({ preventScroll: true })
+    }
   }, [])
   return (
     <div
@@ -268,7 +272,23 @@ export function Sheet({ name, close, children, footer, wide = false }) {
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.stopPropagation()
-          close()
+          if (!pending) close()
+        }
+        if (e.key === 'Tab') {
+          const controls = [...ref.current.querySelectorAll('button,a[href],input,textarea,select')].filter(
+            (el) => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length,
+          )
+          const first = controls[0],
+            last = controls.at(-1)
+          if (
+            !first ||
+            (e.shiftKey && (e.target === first || e.target === ref.current)) ||
+            (!e.shiftKey && e.target === last)
+          ) {
+            e.preventDefault()
+            const target = e.shiftKey ? last : first
+            target?.focus()
+          }
         }
       }}
     >

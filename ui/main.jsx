@@ -292,6 +292,7 @@ function App({ ctx }) {
   const [notice, announce] = useState()
   const [confirmation, confirm] = useState()
   const seq = useRef(0)
+  const frame = useRef()
   const call = useCallback(
     async (route, action, data) => {
       const res = await ctx.rest('/' + route, { method: 'POST', body: { action, data }, timeoutMs: 120000 })
@@ -376,6 +377,9 @@ function App({ ctx }) {
     session: Session,
   }
   const current = state?.project
+  useEffect(() => {
+    frame.current?.scrollTo(0, 0)
+  }, [page, current?.id])
   const live =
     state?.cron.enabled && state.pulse && state.now - state.pulse < Math.max(150, state.cron.minutes * 125)
   const api = {
@@ -402,7 +406,7 @@ function App({ ctx }) {
       <div className="gl-root">
         <style>{styles}</style>
         {state ? (
-          <div className="gl-frame">
+          <div className="gl-frame" ref={frame}>
             <div className="gl-head">
               <Brand />
               {current && (
@@ -436,11 +440,16 @@ function App({ ctx }) {
               </button>
               <Button tone="ghost" icon="refresh" aria-label="Refresh" onClick={() => reload((v) => v + 1)} />
             </div>
-            <nav className="gl-nav">
+            <nav className="gl-nav" aria-label="Galère">
               {kinds
                 .filter((k) => current || ['Overview', 'Settings'].includes(k))
                 .map((k) => (
-                  <button key={k} aria-current={page === k ? 'page' : undefined} onClick={() => go(k)}>
+                  <button
+                    key={k}
+                    aria-label={k}
+                    aria-current={page === k ? 'page' : undefined}
+                    onClick={() => go(k)}
+                  >
                     <Icon name={k} />
                     {k}
                     {k === 'Overview' && state.notices.length > 0 && <span>{state.notices.length}</span>}
