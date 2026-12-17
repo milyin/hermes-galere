@@ -17,7 +17,7 @@ python -m tests.replay docs/scenarios/gateway-restart.yaml
 python -m pytest -q
 ruff check .
 ruff format --check .
-(cd ui && npm ci && npm run build)
+(cd ui && npm ci --ignore-scripts && npm audit && npm run build)
 node --check desktop/plugin.js
 git diff --exit-code -- desktop/plugin.js
 ```
