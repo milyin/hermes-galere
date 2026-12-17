@@ -124,6 +124,43 @@ def check(native, chrome, check_answer=None):
             button("Delete")
             button("Delete card")
             app.get_by_role("dialog").first.wait_for(state="hidden")
+            nav("Settings")
+            button("Connect a project")
+            for name, value in {
+                "Project name": "Activation check",
+                "Operator account": "operator",
+                "Repository": "demo/project",
+                "Intake label": "activation-check",
+                "App slug": "example",
+                "App ID": "1",
+                "Installation ID": "1",
+            }.items():
+                app.get_by_role("dialog").get_by_label(name, exact=True).fill(value)
+            button("Verify access")
+            has("example[bot] · demo/project")
+            button("Create project")
+            button("Keep paused")
+            has("Activation check")
+            nav("Schedules")
+            job = app.locator(".gl-line").filter(has_text="intake · GitHub Manager")
+            job.get_by_role("button", name="Edit").click()
+            app.get_by_role("dialog").get_by_role("checkbox", name="Enabled").uncheck()
+            button("Save changes")
+            job.get_by_text("Off", exact=True).wait_for()
+            nav("Overview")
+            button("Start automation")
+            button("Enable and start")
+            app.get_by_role("dialog").first.wait_for(state="hidden", timeout=150000)
+            button("Pause")
+            has("Paused")
+            nav("Team")
+            assert app.get_by_role("button", name="Chat", exact=True).count() == 4
+            nav("Settings")
+            button("Remove project")
+            button("Remove project")
+            app.get_by_role("dialog").first.wait_for(state="hidden", timeout=60000)
+            has("Port test")
+            print("PASS project wizard, scoped App verification, schedule edit, activation and removal")
             nav("Overview")
             page.set_viewport_size(dict(width=425, height=870))
             page.wait_for_timeout(500)

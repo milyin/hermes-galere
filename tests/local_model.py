@@ -28,8 +28,12 @@ def endpoint(respond):
 
             def event(kind, **kwargs):
                 data = json.dumps(dict(type=kind, **kwargs))
-                self.wfile.write(f"event: {kind}\ndata: {data}\n\n".encode())
-                self.wfile.flush()
+                try:
+                    self.wfile.write(f"event: {kind}\ndata: {data}\n\n".encode())
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError):
+                    # The operator may deliberately cancel the active turn.
+                    self.close_connection = True
 
             event("response.created", response=dict(id=rid, status="in_progress"))
             text = respond(body)

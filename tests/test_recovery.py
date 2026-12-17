@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from galere import workspace
 from galere.projects import Projects
 from galere.runtime import engine
 from galere.scheduler import slots
@@ -31,7 +32,8 @@ def until(probe, *, seconds=25):
 
 
 @pytest.mark.skipif(not shutil.which("codex"), reason="requires Codex CLI")
-def test_independent_invocation(tmp_path, monkeypatch):
+@pytest.mark.parametrize("interrupt", [None, "park", "restart"])
+def test_independent_invocation(tmp_path, monkeypatch, interrupt):
     s = Store(tmp_path / "store")
     p = Projects(s).create(project(), paused=False)
     card = Service(s).operator("card.create", dict(title="Recover", project=p, links={"task": "work:X"}))
@@ -60,10 +62,10 @@ def test_independent_invocation(tmp_path, monkeypatch):
     release = threading.Event()
 
     def respond(body):
-        first.set()
-        assert release.wait(25)
         with s.transaction(read=True) as tx:
             r = tx.one("SELECT * FROM runs WHERE card=? AND handled=0", card)
+        first.set()
+        assert release.wait(25)
         return json.dumps(dict(status="ready", request=r["request"]))
 
     def saved():
@@ -83,6 +85,24 @@ def test_independent_invocation(tmp_path, monkeypatch):
                 assert r["state"] == "running" and slots(tx, p) == 1
                 assert tx.one("SELECT thread FROM sessions WHERE id=?", r["session"])["thread"]
                 assert tx.one("SELECT count(*) AS n FROM runs")["n"] == 1
+            if interrupt:
+                work = workspace.directory(s, r)
+                assert work.is_dir()
+                Service(replacement).operator("card." + interrupt, dict(project=p, card=card))
+                scheduler.reconcile()
+                workspace.clean(replacement)
+                assert scheduler.transport.owner(r) is None
+                assert not work.exists()
+                with replacement.transaction(read=True) as tx:
+                    assert slots(tx, p) == 0 and tx.run(r["id"])["state"] == "cancelled"
+                    assert bool(tx.one("SELECT thread FROM sessions WHERE id=?", r["session"])) == (
+                        interrupt == "park"
+                    )
+                    assert tx.card(card)["step"] == 0 and tx.card(card)["generation"] == (
+                        2 if interrupt == "restart" else 1
+                    )
+                    assert not tx.one("SELECT 1 FROM events WHERE kind='result.applied'")
+                return
             del scheduler, replacement
         finally:
             release.set()

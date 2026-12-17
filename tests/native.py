@@ -151,7 +151,7 @@ class Native:
 
 
 def fixture_clone(root, source):
-    """Inject two explicit supervisor arguments in an unshared test build only.
+    """Redirect the external HTTP and Git transports in an unshared test build only.
 
     The native launcher, cron script and supervisor are unmodified. Hermes can
     prioritize its own executable over PATH, so an external command shim would
@@ -166,11 +166,22 @@ def fixture_clone(root, source):
     entry.write_text(
         original.replace(
             "supervise(store, args.run)",
-            "from .fixture_external import run_fixture\n        run_fixture(store, args.run)",
+            "from .galere.fixture_external import run_fixture\n        run_fixture(store, args.run)",
         )
     )
-    shutil.copyfile(source / "tests/native_external.py", work / "fixture_external.py")
-    subprocess.run(["git", "add", "__init__.py", "fixture_external.py"], cwd=work, check=True)
+    github = work / "galere/github.py"
+    original = github.read_text()
+    assert original.count("response = client.request(") == 1
+    github.write_text(
+        original.replace(
+            "response = client.request(",
+            "from .fixture_external import send\n        response = send(client,",
+        )
+    )
+    shutil.copyfile(source / "tests/native_external.py", work / "galere/fixture_external.py")
+    subprocess.run(
+        ["git", "add", "__init__.py", "galere/fixture_external.py", "galere/github.py"], cwd=work, check=True
+    )
     subprocess.run(
         [
             "git",
@@ -415,7 +426,9 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
                 check(native, browser, check_answer)
                 resumed = state("SELECT phase,hold FROM cards WHERE id=?", test_card)
                 assert resumed == {"phase": "blocked", "hold": ""}
-                assert len(calls) == 8
+                assert len(calls) == 8 and api.issued >= 10 and not api.unexpected
+                assert state("SELECT count(*) AS n FROM projects WHERE removed is NULL")["n"] == 1
+                assert state("SELECT count(*) AS n FROM profiles WHERE managed=1")["n"] == 4
                 print("PASS operator conversation in the same Worker thread with explicit release")
             app.operator("scheduler", dict(enabled=False))
             assert not (agent / "scripts" / (host.PULSE + ".py")).exists()
