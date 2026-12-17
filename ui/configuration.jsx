@@ -8,7 +8,6 @@ import {
   Heading,
   Icon,
   Input,
-  Link,
   Pairs,
   Panel,
   Sheet,
@@ -827,7 +826,9 @@ export function Settings() {
             </Tag>
           ))}
           <Button onClick={() => act('check_tools')}>Check Codex</Button>
-          <Link url="https://github.com/milyin/hermes-galere/blob/main/docs/SETUP.md">Setup guide</Link>
+          <button className="gl-text-btn" onClick={() => open('guide')}>
+            Setup guide
+          </button>
         </div>
       </Panel>
       {project && <ProjectSettings key={project.revision} />}

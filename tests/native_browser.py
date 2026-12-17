@@ -145,6 +145,13 @@ def check(native, chrome, check_answer=None):
                 "Installation ID": "1",
             }.items():
                 app.get_by_role("dialog").get_by_label(name, exact=True).fill(value)
+            button("Setup guide")
+            has("Store the App key in Hermes")
+            button("Back")
+            assert (
+                app.get_by_role("dialog").get_by_label("Repository", exact=True).input_value()
+                == "demo/project"
+            )
             button("Verify access")
             has("example[bot] · demo/project")
             has("Check permissions for contents (write)")

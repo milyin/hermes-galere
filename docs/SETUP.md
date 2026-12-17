@@ -111,7 +111,7 @@ gh label create galere-main --repo acme/widget --color 467A71 --description "Rea
 
 Review the open issues that already carry this label. Galère may start working on them as soon as the project is active.
 
-Open **Galère → Connect a project → Existing repository**. Use **Settings → Connect a project** to add another.
+Open **Galère → Connect a project → Existing repository**. Use **Settings → Connect a project** to add another. The **Setup guide** in the project form opens a local checklist. Select **Back** to return to the same form with your entries intact.
 
 | Field | Example | How it is used |
 |---|---|---|
@@ -205,7 +205,7 @@ Both installations can take the same issue. When both labels are present, the Ma
 
 ## 7. Back up or restore configuration
 
-Each project has an independent local Git repository under the owner's `plugin-data/galere/projects/<project-id>/configuration`. Edits to `project.json` and `memory/<Worker>.md` are committed automatically. No GitHub backup is required for local operation.
+Each project has an independent local Git repository under the owner's `plugin-data/galere/projects/<project-id>/configuration`. Edits to `project.json` and `memory/<Worker>.md` are committed automatically. Keep the serialized project document within 2 MB and each Worker's memory within 256 KB. No GitHub backup is required for local operation.
 
 To set up automatic synchronization, create a **dedicated, private GitHub repository** that you trust. Initialize its base branch with a README and grant the backup App read and write access to contents. Limit who can update the base. Its configuration can change the operator, repositories, prompts and schedules that drive future work.
 

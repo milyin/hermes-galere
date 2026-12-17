@@ -21,7 +21,78 @@ import { Stats } from './stats'
 import styles from './styles.css'
 
 const pages = { Overview, Cards, Team, Pipelines, Schedules, Activity, Stats, Settings }
-const installation = 'https://github.com/milyin/hermes-galere/blob/main/docs/SETUP.md'
+
+function Guide() {
+  const { close, state } = useApp()
+  return (
+    <Sheet name="Set up your first repository" close={close} footer={<Button onClick={close}>Back</Button>}>
+      <div className="gl-row">
+        {Object.entries(state.prerequisites).map(([name, ok]) => (
+          <Tag key={name} tone={ok ? 'good' : 'amber'}>
+            {name} {ok ? 'found' : 'missing'}
+          </Tag>
+        ))}
+      </div>
+      <ol className="gl-list">
+        <li>
+          <b>Prepare the gateway account</b>
+          <p>
+            Check that Hermes chat works and run <code>codex login status</code> as the gateway user. Codex
+            needs permission to write its checkouts, run tests and reach GitHub without interactive approval.
+            Use trusted repositories. Staff and Worker calls can incur charges.
+          </p>
+        </li>
+        <li>
+          <b>Register one GitHub App</b>
+          <p>
+            In <Link url="https://github.com/settings/apps">GitHub Apps</Link>, create an App under your
+            account or organization. Use your project page as the homepage and turn off webhooks. For the
+            standard pipeline give Contents, Issues and Pull requests read and write access. Keep your branch
+            protections.
+          </p>
+        </li>
+        <li>
+          <b>Install it on selected repositories</b>
+          <p>
+            Record the numeric App ID and the slug from the App's public URL. Under Install App, choose the
+            repository owner and grant access to this repository. The last number in the installation's
+            Configure URL is the Installation ID.
+          </p>
+        </li>
+        <li>
+          <b>Store the App key in Hermes</b>
+          <p>
+            Generate a private key in GitHub and keep the PEM outside Git. Save the base64 encoding of the
+            entire file as one line in the default profile's GitHub keys field using{' '}
+            <code>hermes plugins config galere</code>. Treat the encoded value as a secret. Keep it out of
+            chats and project settings.
+          </p>
+        </li>
+        <li>
+          <b>Choose an intake label</b>
+          <p>
+            Create a label such as <code>galere-main</code> in GitHub. Connect the repository, specify a human
+            operator and the target branch, then verify access. The project starts paused. Review any existing
+            issues carrying that label, the team and the schedules before enabling automation.
+          </p>
+        </li>
+        <li>
+          <b>Follow the first delivery</b>
+          <p>
+            Check the Staff profiles' model access in Team. Label a small issue written by the operator. Run
+            intake from Schedules or wait for the next pass. After review, approve the current PR head on
+            GitHub. The Merger integrates it and the Manager verifies closure.
+          </p>
+        </li>
+      </ol>
+      <p>
+        The installation includes <code>docs/SETUP.md</code> with key encoding commands, Codex settings,
+        backup and recovery instructions.{' '}
+        <Link url="https://github.com/milyin/hermes-galere/blob/main/docs/SETUP.md">Online guide</Link>
+      </p>
+    </Sheet>
+  )
+}
 
 function Wizard() {
   const { close, perform, write, select, open, pending } = useApp()
@@ -106,7 +177,9 @@ function Wizard() {
       <h3>GitHub App</h3>
       <p>
         Save the base64 private key in Hermes → Plugins → Galère → Settings. Only enter the public IDs here.{' '}
-        <Link url={installation}>Setup guide</Link>
+        <button className="gl-text-btn" onClick={() => open('guide')}>
+          Setup guide
+        </button>
       </p>
       <div className="gl-form">
         {input('slug', 'App slug', 'team-galere')}
@@ -136,7 +209,7 @@ function Wizard() {
 }
 
 export function Activation({ project }) {
-  const { close, state, perform, write } = useApp()
+  const { close, state, perform, write, open } = useApp()
   const [phase, set] = useState('')
   const [limits, showLimits] = useState([])
   const config = state.project?.id === project ? state.project.config : null
@@ -217,7 +290,9 @@ export function Activation({ project }) {
       )}
       <p>
         Check that the gateway can run Git, gh and a signed-in Codex CLI.{' '}
-        <Link url={installation}>Read the install guide</Link>
+        <button className="gl-text-btn" onClick={() => open('guide')}>
+          Read the install guide
+        </button>
       </p>
     </Sheet>
   )
@@ -238,7 +313,9 @@ function Welcome() {
           <Button tone="primary" icon="plus" onClick={() => open('wizard')}>
             Connect a project
           </Button>
-          <Link url={installation}>Read the setup guide</Link>
+          <button className="gl-text-btn" onClick={() => open('guide')}>
+            Read the setup guide
+          </button>
         </div>
       </div>
       <Panel name="Before you start">
@@ -370,6 +447,7 @@ function App({ ctx }) {
   const ask = (name, note, work) => confirm({ name, note, work })
   const Page = pages[page]
   const sheets = {
+    guide: Guide,
     wizard: Wizard,
     activation: Activation,
     card: CardSheet,
