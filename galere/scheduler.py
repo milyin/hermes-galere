@@ -213,9 +213,9 @@ class Scheduler:
         )
         return tx.run(run)
 
-    def _admit(self, tx, proj, metrics, *, card=None, job=None):
-        project = proj["id"]
-        if slots(tx, project) >= proj["config"]["slots"]:
+    def _admit(self, tx, proj, metrics, *, card=None, job=None, staff=False):
+        project = proj["id"] if proj else ""
+        if not staff and slots(tx, project) >= proj["config"]["slots"]:
             return "slots"
         limits = settings(tx)
         why = refusal(metrics, limits)
@@ -294,8 +294,8 @@ class Scheduler:
             agent,
         ):
             reason = "running"
-        if not reason and agent not in STAFF:
-            reason = self._admit(tx, proj, metrics, job=name)
+        if not reason:
+            reason = self._admit(tx, proj, metrics, job=name, staff=agent in STAFF)
         run = None
         if not reason:
             run = self._reserve(tx, project, agent, job=name, due=due, prompt=job["prompt"])
@@ -516,12 +516,17 @@ class Scheduler:
 
     def triage(self):
         for role, key in [("RepairService", "triage-repair"), ("Technician", "triage-technician")]:
+            with self.store.transaction(read=True) as tx:
+                if not tx.option(key):
+                    continue
+            metrics = self.probe()
             with self.store.transaction() as tx:
                 case = tx.option(key)
                 if (
                     not case
                     or tx.one("SELECT id FROM runs WHERE worker=? AND handled=0", role)
                     or not tx.one("SELECT name FROM profiles WHERE role=? AND managed=1", role)
+                    or self._admit(tx, None, metrics, job=key, staff=True)
                 ):
                     continue
                 tx.set_option(key, None)

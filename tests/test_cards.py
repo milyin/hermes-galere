@@ -275,6 +275,33 @@ def test_mixed_misses_and_pause(tmp_path):
     assert len(lab.pending) == 1
 
 
+def test_staff_obey_machine_limits_without_consuming_project_slots(tmp_path):
+    lab = Lab(tmp_path, schedules=dict(intake=dict(cron="* * * * *", agent="GitHubManager")))
+    lab.create()
+    lab.engine.tick()
+    assert lab.active("Developer")
+    with lab.store.transaction() as tx:
+        tx.execute("INSERT INTO profiles VALUES('repair','RepairService','',1)")
+        tx.set_option("settings", Settings(miss_limit=2).model_dump())
+    lab.metrics["available_mib"] = 16
+    for lab.t in (60, 120):
+        lab.engine.tick()
+    assert len(lab.pending) == 1
+    with lab.store.transaction(read=True) as tx:
+        assert tx.option("triage-repair")
+        assert len(tx.all("SELECT * FROM occurrences WHERE reason='memory'")) == 2
+    lab.metrics["available_mib"] = 8192
+    lab.t = 125
+    lab.engine.tick()
+    assert lab.active("RepairService") and len(lab.pending) == 2
+    lab.t = 180
+    lab.engine.tick()
+    assert lab.active("GitHubManager") and len(lab.pending) == 3
+    with lab.store.transaction(read=True) as tx:
+        assert slots(tx, lab.project) == 1 and slots(tx, "") == 0
+        assert not tx.option("triage-repair")
+
+
 def test_only_project_or_worker_schedules():
     for role in ["ProjectManager", "Technician", "Merger"]:
         with pytest.raises(Error):
