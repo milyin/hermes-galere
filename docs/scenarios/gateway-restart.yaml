@@ -1,0 +1,35 @@
+version: 1
+id: gateway-restart
+fixture: card
+origin:
+  kind: constructed
+  note: One Developer turn spans two outages. The result arrives during the second.
+
+steps:
+  - {at: 0, send: operator.create}
+  - {at: 0, expect: worker.request, match: {worker: Developer}, count: 1, as: dev}
+  - {at: 2, send: gateway.crash}
+  - {at: 4, send: gateway.start}
+  - at: 4
+    expect: worker.attach
+    match: {run: $dev.run, session: $dev.session}
+    count: 1
+  - {at: 4, expect: slots, match: {used: 1}, count: 1}
+  - {at: 4, expect: worker.request, count: 1}
+
+  - {at: 5, send: gateway.crash}
+  - {at: 8, send: worker.reply, with: {request: $dev.request, result: ready}}
+  - {at: 8, expect: worker.request, count: 1}
+  - {at: 12, send: gateway.start}
+  - {at: 12, expect: worker.request, match: {worker: Reviewer}, count: 1, as: review}
+  - at: 12
+    expect: timeline
+    match: {run: $dev.run, start: 0, finish: 8}
+    count: 1
+
+  # A second delivery of the original completion must have no routing effect.
+  - {at: 13, send: worker.redeliver, with: {request: $dev.request}}
+  - {at: 13, expect: result.applied, match: {run: $dev.run}, count: 1}
+  - {at: 13, expect: worker.request, count: 2}
+  - {at: 13, expect: active, match: {run: $review.run}, count: 1}
+  - {at: 13, expect: slots, match: {used: 1}, count: 1}

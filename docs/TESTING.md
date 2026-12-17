@@ -1,0 +1,119 @@
+# Testing Galère with deterministic scenarios
+
+**Design proposal.** The harness tests Galère itself. Its input is a sequence of things Galère can observe or receive. Its output is a trace of what Galère actually did. The examples below are test data for a future runner.
+
+Consider a Developer who publishes a PR while the Hermes gateway is offline. When Hermes returns, did Galère collect the result, ask for a second implementation, or send two Reviewers? All three paths could leave the card looking correct. The test must count the requests, publications and transitions as well as inspect the final card.
+
+## Starter scenarios
+
+| Scenario | What it should catch |
+|---|---|
+| [Issue to delivery](scenarios/issue-to-delivery.yaml) | A duplicate intake, a review treated as operator approval, a premature merge or a second delivery. |
+| [Gateway restart](scenarios/gateway-restart.yaml) | A duplicate turn on reconnect, a lost offline result, a double transition or an incorrect slot count. |
+| [Memory pressure](scenarios/memory-pressure.yaml) | A refused launch counted as work, a leaked slot or a later reading that erases the original reason. Based on [four observed refusals](https://github.com/milyin/hermes-kanban-workflow/issues/217#issuecomment-7779883438). |
+| [Malformed review](scenarios/malformed-review.yaml) | A broken reply treated as a verdict or a second full review in place of a correction. Based on [a Reviewer returning invalid JSON](https://github.com/milyin/hermes-kanban-workflow/issues/119). |
+| [Overlapping schedule](scenarios/overlapping-schedule.yaml) | A skip counted as a failure, an unwanted catch-up run or reuse of the previous scheduled session. Based on [item 9 of a deployment report](https://github.com/milyin/hermes-kanban-workflow/issues/54). |
+
+The first two are constructed examples. The other three preserve selected observations from the earlier workflow. They document what was reconstructed. No Galère deployment has supplied a complete recording yet.
+
+[Writing a scenario](scenarios/README.md) defines the time model, fixtures, actions and assertions. The [versioned schema](scenarios/scenario.schema.json) checks document structure. The runner must also validate the order, actors, bindings and allowed operations before replay.
+
+## From a real failure to a regression test
+
+Start from an Activity entry, a Stats interval or a case the Repair Service is investigating. Keep a bounded, local record of structured facts with the ordinary run history. The proposed recorder observes the same boundaries the test runner will replace. Use the existing retention settings. It sends nothing upstream. Run the tests in a disposable checkout of the candidate repair, leaving the installed copy and live project untouched.
+
+### What to keep
+
+| Part of the local record | Contents | Use in a test |
+|---|---|---|
+| Starting conditions | Build and fixture versions, relevant configuration revisions, pipeline snapshot, active sessions, dependencies, occupied slots and due times | Recreate the smallest equivalent setup through normal commands. |
+| Inputs from outside Galère | Operator actions, actor identities, schedule occurrences, probe values, external reads, agent replies and process exits | Supply these as inputs at the corresponding time or request. |
+| Requests and effects | Worker prompts by purpose and link set, Staff tool requests, outbound writes, acknowledgements, state transitions and visible outcomes | Compare with actual behavior. Never feed an observed transition back as a command to force the same outcome. |
+| Ordering | Relative time, sequence within each source, actor, card, session, invocation, request and the event each reply answers | Reconstruct the order that mattered, including overlapping work. |
+
+Store references, status codes and selected structured fields. Exclude credentials, environment dumps, raw prompts, transcripts, repository contents and personal data. Replace identities, URLs, paths and revisions with consistent local aliases. Preserve equality, distinct actors and permission relationships. When the bug depends on text or malformed bytes, create a small synthetic equivalent and verify it reproduces the failure.
+
+### How to build the case
+
+1. **Find the first wrong effect.** Follow its request back to the last known good state. Include relevant earlier events, such as a different project consuming a resource. A screenshot or a final card alone can suggest a case but cannot establish event order.
+2. **Reconstruct the inputs.** Match a recorded reply to the observed request by role, task, session, attempt and relevant arguments. Do not assign responses by global call number. If a changed request makes the recording inapplicable, show the difference. Never substitute the next convenient reply.
+3. **Write an independent expectation.** Keep the observed failure in the incident note. Derive the assertion from the agreed rule. A recording in which two Reviewers started should yield an assertion requiring one. If the correct behavior is unsettled, keep the case as a reproducer until the operator settles it.
+4. **Reduce and vary.** Remove unrelated events one at a time, keeping each request with its reply and preserving the same first failing assertion. Move one relevant event across a boundary or change one data value to create a control. Preserve the original reproducer.
+5. **Verify and retain.** Where an affected build is available, demonstrate the intended failure there, then repeat against the proposed fix in clean environments. A scenario that fails to load on the old build has not reproduced the incident. Keep the case and the tested versions with the local repair. Rerun it when assessing a newer upstream release.
+
+Use `recorded` only when the relevant inputs and order are known. With missing data, explicitly reconstruct the gaps, label the case `adapted` and describe the assumptions. Use `constructed` for a new hypothesis. If a portable case needs another external behavior, add a small fixture operation and a contract check, leaving existing cases intact. A contract change that alters the meaning of older data needs a new fixture version or an explicit migration.
+
+Before sharing, run the sanitized case without the original capture. Inspect the scenario and its failure report for identifying content and secrets. Keep private recordings outside Git. Only a reviewed, self-contained example belongs in the shared scenario library. The Repair Service can do this as part of the same repair, without starting a second development pipeline.
+
+### Worked example from the previous workflow
+
+In [the memory incident](https://github.com/milyin/hermes-kanban-workflow/issues/217#issuecomment-7779883438), four attempted starts had less than 1,024 MiB available. A later periodic sample showed 1,291 MiB. The report establishes the readings but leaves the precise scheduling history incomplete.
+
+The [adapted case](scenarios/memory-pressure.yaml) preserves each reading in its own row. It supplies available memory to the probe. Galère must decide to refuse the start, release the slot and preserve the original measurement on the timeline. A later sample must leave that marker intact. The final scheduling opportunity and successful launch are a synthetic control. A fresh incident with the same shape needs only one additional parameter row.
+
+## What executes
+
+Use the production entry points and a fresh instance of the production store in a temporary directory. Inject dependencies only where the process interacts with the outside world. Keep the runner and its data out of the installed plugin.
+
+| Exercise Galère's real code | Supply from the test |
+|---|---|
+| Card commands, pipeline snapshots, validation, eligibility, priority, slot accounting and retries | WebApp operator actions, clock, timer delivery, resource readings and controlled ID generation |
+| Staff tool registration, identity checks and handling of card commands | Scripted Hermes model responses, including tool calls from the assigned profile |
+| Prompt assembly, Worker dispatch, result decoding and session recovery | A harness double that accepts requests, reports progress, holds a session open, returns bytes or exits |
+| Project integration, credentials selection and external effect checks | Synthetic App identities and a local simulation of the GitHub operations used by the scenario |
+| Durable run records, restart reconciliation, workspace cleanup and configuration updates | Disposable directories, local Git repositories, disconnects and process failures |
+| Activity, health, Stats and WebApp data | A reader of the real views plus a separate test log at the boundaries |
+
+Keep the role boundaries intact. A scripted Worker sees the instructions and links Galère sends. It cannot change a card. A scripted Staff member proposes a tool call through the same interface as a real profile. The test must observe the tool's actual response. A rejected call cannot make the requested change. The fake GitHub service knows about users, issues, reviews, commits and PRs. The card engine sees only its usual links and administrative data.
+
+The simulation proves what happens **given** a particular judgment. For example, it can check what happens when the Manager reports an operator's approval. Checking whether the Manager understood an ambiguous comment requires a separate evaluation of its prompt and model. Keep those results distinct from repeatable regression tests.
+
+## One run
+
+1. Validate the scenario and resolve its fixture version. Create a fresh home, project, store and local workspaces. Start from known configuration, memory and synthetic identities. Deny external connections and inherited credentials. Local integration tests can open only their own loopback endpoints and sockets.
+2. Set virtual time. Advance directly to the next input or due timer. Drive the real scheduler through its usual wake-up path. Give the harness control over wall time, elapsed time, random values, generated identifiers and completion order. There are no sleeps in a scenario.
+3. Deliver one input. Run all immediately runnable work until every remaining operation is waiting for time, a reply or an explicit release. A Worker can remain active at this point. Check assertions at that instant, before delivering the next input.
+4. On a simulated gateway failure, discard gateway memory and pending callbacks. Preserve only actual durable state, independent Worker processes represented by the double, and external state. Boot a fresh gateway component against that store. Let Galère discover survivors itself.
+5. Compare the observed actions and views with the assertions. Run once more from an empty home with identical inputs. Compare normalized traces and final views. A repeatable wrong outcome still fails the assertions.
+
+At equal timestamps, deliver already due timers in stable registration order and then scenario steps in file order. Run newly due work after each input. To test the reverse order, hold an observable event at its boundary and release it after the competing action. For example, deliver the old Worker's reply just before and just after **Restart Card**. Save the chosen order with the case. A random seed alone cannot reproduce a race.
+
+Unexpected external calls fail the case. No double falls back to a live provider. An unmatched reply, an ambiguous request, missing input, exhausted step budget or unsupported fixture version is a test error. Report it separately from a product assertion failure. Cap simulated time and event count so an immediate retry loop produces a useful failure.
+
+## What to compare
+
+Record each external request at the point it leaves Galère, even if the caller times out. Record committed state changes separately. Count attempts and effects independently. A lost acknowledgement can produce two attempts and one actual write. Check the external state to establish which happened.
+
+Use stable names for generated IDs and paths while preserving identity, actor, ordering and multiplicity. A second session must receive a second name. Keep the measured values, revision identities, elapsed times, outcome codes and links that affect the test. Compare structured fields and relevant prompt inputs. Exact prose comparisons belong only in cases about wording.
+
+Check these properties after every settled step and examine the entire trace for prohibited actions.
+
+- A card step has at most one active owner. A stale reply cannot progress a restarted, parked, deleted or operator-controlled card.
+- Worker slots equal the active card and scheduled Workers per project. Staff, refusals and skipped occurrences contribute zero. A gateway outage preserves the occupancy of surviving Workers.
+- No dependency cycle is committed. A dependency can stop a transition after a successful Worker reply.
+- A missed cron occurrence leaves no pending run. A refused card stays eligible for a later attempt. Neither event creates a runtime block.
+- In GitHub cases, require evidence of the operator's agreement before closure and verify delivery where a merge is required. Inspect the simulated external records as well as the card.
+
+On failure, show the first divergent step, virtual time, triggering input, expected and actual observation, relevant card and run IDs, active sessions, occupied slots and pending timers. Include a short surrounding trace and the exact scenario revision, parameters and event order needed to repeat it.
+
+## Where to run the scenarios
+
+| Check | Environment | Evidence |
+|---|---|---|
+| Every change | All deterministic cases, twice in fresh stores, without a network or model account | Same normalized traces and passing expectations. An intentional duplicate dispatch, ignored threshold or stale reply must break the corresponding check. |
+| Integration changes | Disposable Hermes home, scripted local provider, real plugin entry points, Codex app server with local responses, temporary Git repositories and a browser | Replay the relevant interactions through the real adapters. Compare observations with the simulation. Exercise profile switches, the card controls and Stats through the WebApp. |
+| Release candidate | Installed plugin on Linux and macOS, with a gateway and Workers isolated from the operator's installation | Check install, update and recovery with [real process lifetimes](HERMES.md#reconciliation-rules-to-test). Verify cleanup of test processes, sockets and workspaces, including after failure. |
+
+The earlier workflow's [Hermes fixture](https://github.com/milyin/hermes-kanban-workflow/blob/e066441c5c4e180e69d7925824598fc90a59624b/doc/HERMES_FIXTURE.md) is a useful precedent for a local model and disposable home. Real processes use readiness signals and bounded waits. Compare causal ordering and counts across platforms. Exact wall-clock duration belongs only to the virtual clock tests.
+
+## Next cases to add
+
+| Variation | Decisive observation |
+|---|---|
+| Reply arrives after takeover, parking, deletion or **Restart Card** | Old work cannot advance the card. Only Restart Card loads the latest pipeline for the same card and clears all of its sessions. |
+| Review is retried after a valid delivery, as in [issue 123](https://github.com/milyin/hermes-kanban-workflow/issues/123) | A routing retry preserves the delivery links. A new delivery supersedes them. |
+| A dependency appears as a Worker finishes | The engine can wait despite a successful result. A cycle is rejected. A later Manager correction unblocks the right step. |
+| Two projects share a busy machine and one scheduled Worker outlives its next occurrence | Each project respects its slots. No catch-up job appears. Repeated skips across services trigger repair. |
+| Two installations share an issue, or a stack receives approval out of order | No early closure or merge. Removing an intake label leaves an existing card intact. |
+| An external write succeeds but its acknowledgement is lost | The next attempt discovers the existing delivery. Exactly one external artifact exists. |
+| The Worker never returns a usable result | Retries stop at the configured bound. The Technician receives the case and can call the Repair Service. |

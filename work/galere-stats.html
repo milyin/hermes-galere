@@ -1,0 +1,257 @@
+<div id="galere-stats-demo" aria-label="Galère Stats preview, illustrative data">
+  <style>
+    #galere-stats-demo {
+      --paper:light-dark(#fff,#191b20);--ink:light-dark(#20242a,#f3f5f7);--dim:light-dark(#565e69,#b1bbc7);
+      --edge:light-dark(#e2e5e9,#363c45);--wash:light-dark(#f6f7f9,#242830);--quiet:light-dark(#eef1f4,#343941);
+      --note:light-dark(#9e400c,#ffb37b);--fail:light-dark(#b63624,#ff887a);--rule:light-dark(#586575,#c2ccdb);
+      --memory:light-dark(#147866,#63d6ba);--slots:light-dark(#3959ae,#9eafff);
+      --label:clamp(128px,23cqw,176px);--lane:41px;--height:25px;
+      font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+      font-variant-numeric:tabular-nums;color:var(--ink);background:var(--paper);
+      border:1px solid var(--edge);border-radius:14px;container-type:inline-size;
+    }
+    #galere-stats-demo *{box-sizing:border-box}
+    #galere-stats-demo .gs-pad{padding:16px 18px 14px}
+    #galere-stats-demo .gs-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-right:58px}
+    #galere-stats-demo h2{font:600 19px/1.25 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;letter-spacing:-.4px;margin:0}
+    #galere-stats-demo .gs-dim{color:var(--dim);font-size:12px}
+    #galere-stats-demo .gs-sep{color:var(--dim)}
+    #galere-stats-demo .gs-demo{background:var(--quiet);color:var(--dim);font-weight:500;font-size:11px;padding:2px 7px;border-radius:4px}
+    #galere-stats-demo .gs-nav{display:flex;align-items:center;gap:20px;flex-wrap:wrap;border-bottom:1px solid var(--edge);margin-top:11px}
+    #galere-stats-demo button{font:inherit;color:inherit;padding:0;border:0;background:transparent;cursor:pointer}
+    #galere-stats-demo .gs-nav button{padding:7px 0 9px;color:var(--dim);position:relative;font-size:13px;font-weight:500}
+    #galere-stats-demo .gs-nav button[aria-pressed=true]{color:var(--ink);font-weight:600}
+    #galere-stats-demo .gs-nav button[aria-pressed=true]:after{content:"";position:absolute;bottom:-1px;left:0;right:0;height:2px;background:var(--ink)}
+    #galere-stats-demo .gs-date{margin-left:auto;color:var(--dim);font-size:12px}
+    #galere-stats-demo .gs-grid{display:grid;grid-template-columns:var(--label) minmax(0,1fr);align-items:center}
+    #galere-stats-demo .gs-row{min-height:var(--lane);border-bottom:1px solid var(--edge)}
+    #galere-stats-demo .gs-side{padding-right:7px;line-height:1.28;overflow-wrap:anywhere}
+    #galere-stats-demo .gs-side b{font-weight:600;color:var(--dim);font-size:12px;margin-right:5px}
+    #galere-stats-demo .gs-title{font-size:10.5px;letter-spacing:1.05px;text-transform:uppercase;color:var(--dim);font-weight:600}
+    #galere-stats-demo .gs-rowhead{height:30px}
+    #galere-stats-demo .gs-rowhead:first-child{height:39px}
+    #galere-stats-demo .gs-track{height:100%;position:relative;min-width:0;background-image:linear-gradient(to right, var(--edge) 1px, transparent 1px);background-size:25% 100%}
+    #galere-stats-demo .gs-track:before{content:"";position:absolute;inset:0 0 0 auto;width:1px;background:var(--edge);pointer-events:none}
+    #galere-stats-demo .gs-track:after{content:"";position:absolute;top:0;bottom:-1px;left:var(--at);width:1px;pointer-events:none;background:var(--rule);opacity:.64;z-index:2}
+    #galere-stats-demo .gs-axis{position:relative;height:100%;font-size:11px;color:var(--dim)}
+    #galere-stats-demo .gs-axis span{position:absolute;top:50%;transform:translate(-50%,-50%)}
+    #galere-stats-demo .gs-axis span:first-child{transform:translate(0,-50%)}
+    #galere-stats-demo .gs-axis span:last-child{transform:translate(-100%,-50%)}
+    #galere-stats-demo .gs-track .gs-run{position:absolute;top:0;bottom:0;display:grid;grid-template-columns:minmax(0,1fr);align-items:center;min-width:0;z-index:3}
+    #galere-stats-demo .gs-run span{display:flex;align-items:center;justify-content:center;height:var(--height);font-size:11.5px;white-space:nowrap;letter-spacing:-.08px;border-radius:5px;min-width:0;font-weight:600;overflow:hidden;background:var(--tint);color:var(--tone);margin-inline:1px}
+    #galere-stats-demo .gs-run:hover span,#galere-stats-demo .gs-run[aria-pressed=true] span{background:var(--tone);color:var(--paper)}
+    #galere-stats-demo .gs-run[data-mode=wait] span{background:repeating-linear-gradient(130deg,var(--wash) 0px 4px,var(--edge) 4px 5px);color:var(--ink);font-weight:500}
+    #galere-stats-demo .gs-track .gs-mark{position:absolute;top:0;bottom:0;transform:translateX(-50%);width:26px;z-index:3;display:grid;place-items:center}
+    #galere-stats-demo .gs-event{font-size:15px;line-height:1;color:var(--fail);font-weight:700}
+    #galere-stats-demo .gs-mark .gs-event{display:grid;place-items:center;width:20px;height:20px;background:var(--paper);border-radius:50%}
+    #galere-stats-demo .gs-mark[aria-pressed=true] .gs-event{background:var(--fail);color:var(--paper)}
+    #galere-stats-demo .gs-skip{color:var(--note);font-size:18px}
+    #galere-stats-demo .gs-mark[aria-pressed=true] .gs-skip{background:var(--note)}
+    #galere-stats-demo .gs-legend{display:flex;flex-wrap:wrap;column-gap:18px;row-gap:5px;padding:12px 0;color:var(--dim);font-size:11.5px}
+    #galere-stats-demo .gs-legend>span{display:flex;align-items:center;gap:6px}
+    #galere-stats-demo .gs-wait{width:17px;height:10px;border-radius:2px;background:repeating-linear-gradient(130deg,var(--quiet) 0 3px,var(--dim) 3px 4px)}
+    #galere-stats-demo .gs-resource{min-height:67px;border-bottom:1px solid var(--edge)}
+    #galere-stats-demo .gs-resource small{font-size:11px;color:var(--dim);display:block;margin-top:3px}
+    #galere-stats-demo .gs-resource svg{display:block;width:100%;height:100%;position:absolute;overflow:visible}
+    #galere-stats-demo .gs-detail{background:var(--wash);border-radius:8px;padding:10px 12px;min-height:66px;display:grid;gap:3px;align-content:center;font-size:12px}
+    #galere-stats-demo .gs-detail strong{font-weight:600;font-size:13px}
+    #galere-stats-demo .gs-detail div{color:var(--dim)}
+    #galere-stats-demo .gs-summary{display:grid;grid-template-columns:minmax(90px,1fr) minmax(30px,2fr) 64px 44px;gap:10px;align-items:center;min-height:48px;border-bottom:1px solid var(--edge);font-size:12px}
+    #galere-stats-demo .gs-summary.gs-smallhead{font-size:11px;color:var(--dim);min-height:34px}
+    #galere-stats-demo .gs-rail{height:14px;border-radius:3px;background:var(--wash)}
+    #galere-stats-demo .gs-rail i{display:block;border-radius:3px;height:100%;background:var(--tone)}
+    #galere-stats-demo .gs-num{text-align:right}
+    #galere-stats-demo .gs-foot{padding-top:14px;display:flex;justify-content:space-between;font-size:12px;gap:10px;flex-wrap:wrap}
+    @media(pointer:coarse){#galere-stats-demo .gs-pad{--lane:46px}#galere-stats-demo .gs-nav button{min-height:44px}}
+    @container(max-width:550px){
+      #galere-stats-demo .gs-pad{padding:13px 10px 10px;--label:105px}
+      #galere-stats-demo .gs-side{font-size:12px}
+      #galere-stats-demo .gs-side b{display:block;font-size:10.5px}
+      #galere-stats-demo .gs-date{font-size:11px}
+      #galere-stats-demo .gs-nav{gap:12px}
+      #galere-stats-demo .gs-legend{column-gap:12px}
+      #galere-stats-demo .gs-summary{gap:5px;grid-template-columns:90px minmax(30px,2fr) 49px 33px}
+    }
+    @container(max-width:395px){
+      #galere-stats-demo .gs-pad{--label:91px}
+      #galere-stats-demo .gs-axis span:nth-child(even){display:none}
+      #galere-stats-demo .gs-track{background-size:50% 100%}
+      #galere-stats-demo .gs-date{font-size:10.5px}
+      #galere-stats-demo .gs-nav{gap:10px}
+      #galere-stats-demo .gs-top{padding-right:26px}
+    }
+  </style>
+  <div class="gs-pad">
+    <div class="gs-top"><span class="gs-dim">Galère</span><span class="gs-sep">/</span><h2>Stats</h2><span class="gs-demo">Sample data</span></div>
+    <div class="gs-nav" aria-label="Statistics view">
+      <button type="button" aria-pressed="true" data-page="runs">Timeline</button>
+      <button type="button" aria-pressed="false" data-page="agents">By agent</button>
+      <span class="gs-date">09:00–11:00 CET</span>
+    </div>
+    <div data-content="runs">
+      <div id="gs-lanes"></div>
+      <div class="gs-grid gs-rowhead"><div class="gs-title">Resources</div><div class="gs-track"></div></div>
+      <div class="gs-grid gs-resource"><div class="gs-side">Available RAM<small>1 GiB floor</small></div><div class="gs-track"><svg role="img" id="gs-ram" aria-label="Available RAM dipped below the 1 GiB threshold at 09:50."></svg></div></div>
+      <div class="gs-grid gs-resource"><div class="gs-side">Worker slots<small>4 total</small></div><div class="gs-track"><svg role="img" id="gs-usage" aria-label="Number of active Workers over time, excluding Staff."></svg></div></div>
+      <div class="gs-legend">
+        <span><i class="gs-wait"></i>Waiting</span>
+        <span><i class="gs-event" aria-hidden="true">◆</i>Launch deferred</span>
+        <span><i class="gs-event gs-skip" aria-hidden="true">×</i>Cron skipped</span>
+      </div>
+      <div id="gs-detail" class="gs-detail" aria-live="polite"></div>
+    </div>
+    <div data-content="agents" hidden>
+      <div class="gs-summary gs-smallhead"><span>Agent</span><span>Active time</span><span class="gs-num">Minutes</span><span class="gs-num">Runs</span></div>
+      <div id="gs-agent-rows"></div>
+      <div id="gs-total" class="gs-foot"></div>
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+  const root=document.getElementById("galere-stats-demo");
+  const $=s=>root.querySelector(s);
+  const all=s=>Array.from(root.querySelectorAll(s));
+  const types={
+    d:["Developer","Dev","D","light-dark(#214caa,#b6ceff)","light-dark(#dce9ff,#253e64)"],
+    r:["Reviewer","Rev","R","light-dark(#634199,#d4bdff)","light-dark(#eee3ff,#423356)"],
+    m:["Merger","Merge","M","light-dark(#106b4d,#8ee0bb)","light-dark(#d0f0e2,#204b40)"],
+    a:["Architect","Arch","A","light-dark(#87440c,#ffce8c)","light-dark(#ffebce,#503d25)"],
+    g:["GitHub Manager","GM","G","light-dark(#116579,#94dbe9)","light-dark(#cfedf2,#20424f)"],
+    q:["QA Engineer","QA","Q","light-dark(#943b68,#ffb5d8)","light-dark(#f9dfec,#582e49)"],
+    w:["Approval","Wait","…","var(--ink)","var(--quiet)"]
+  };
+  const labels=[["C42","Search"],["C57","Sync"],["C63","Backport"],["","Planning"],["","Intake"],["","Regression"]];
+  const data=[
+    [0,"d",0,28,"Ready for review"],[0,"r",28,43,"Approved"],[0,"w",43,82,"Operator approval received at 10:22"],[0,"m",82,101,"Merged"],
+    [1,"d",16,47,"Ready for review"],[1,"r",56,79,"Changes requested"],[1,"d",83,113,"Rework complete"],
+    [2,"defer",50,50,"Developer · 824 MiB available, 1,024 MiB required"],[2,"d",62,91,"Ready for review"],[2,"r",96,119,"Approved"],
+    [3,"a",2,18,"Planning complete"],[3,"a",62,78,"Planning complete"],
+    [4,"g",20,32,"Synchronized"],[4,"skip",50,50,"GitHub Manager · 824 MiB available, 1,024 MiB required"],[4,"g",80,92,"Synchronized"],[4,"g",110,119,"Synchronized"],
+    [5,"q",28,46,"Tests passed"],[5,"q",88,108,"Tests passed"]
+  ].map(([lane,role,start,end,note],id)=>({lane,role,start,end,note,id}));
+  const actual=data.filter(d=>d.start!==d.end&&d.role!=="w");
+  const workers=actual.filter(d=>d.role!=="g");
+  const usage=t=>workers.filter(d=>d.start<=t&&t<d.end).length;
+  const ram=[[0,3050],[5,2880],[10,2960],[15,2590],[20,2670],[25,2470],[30,2270],[35,2420],[40,1990],[45,1640],[50,824],[55,1780],[60,2140],[65,2430],[70,2260],[75,2510],[80,2860],[85,2440],[90,1800],[95,2080],[100,2080],[105,2390],[110,2780],[115,2810],[120,3050]];
+  const time=t=>String(9+Math.floor(t/60)).padStart(2,"0")+":"+String(t%60).padStart(2,"0");
+  const location=n=>labels[n].filter(Boolean).join(" ");
+  const label=d=>d.role==="defer"?"Launch deferred":d.role==="skip"?"Cron skipped":d.role==="w"?"Waiting for approval":types[d.role][0];
+  const when=d=>time(d.start)+(d.end>d.start?"–"+time(d.end)+" · "+(d.end-d.start)+" min":"");
+  let page="runs",active=7;
+  function node(tag,cls,container,str){
+    const element=document.createElement(tag);element.className=cls;
+    if(str!==undefined)element.textContent=str;container.append(element);return element;
+  }
+  function hue(el,key){
+    el.style.setProperty("--tone",types[key][3]);el.style.setProperty("--tint",types[key][4]);
+  }
+  const lanes=$("#gs-lanes");
+  const bars=[];
+  labels.forEach(([key,name],i)=>{
+    if(i===0||i===3){
+      const hdr=node("div","gs-grid gs-rowhead",lanes);
+      node("div","gs-title",hdr,i===0?"Cards":"Cron jobs");
+      if(i===0){
+        const axis=node("div","gs-axis",hdr);
+        for(const t of [0,30,60,90,120])node("span","",axis,time(t)).style.left=t/1.2+"%";
+      }else node("div","gs-track",hdr);
+    }
+    const row=node("div","gs-grid gs-row",lanes);
+    const side=node("div","gs-side",row);
+    if(key)node("b","",side,key);
+    side.append(name);
+    const track=node("div","gs-track",row);
+    for (const d of data.filter(a=>a.lane===i)){
+      const point=d.start===d.end;
+      const el=node("button",point?"gs-mark":"gs-run",track);
+      el.type="button";el.style.left=d.start/1.2+"%";
+      el.dataset.event=d.id;
+      el.setAttribute("aria-label",location(i)+" · "+label(d)+" · "+when(d)+" · "+d.note);
+      if(point){
+        node("span","gs-event"+(d.role==="skip"?" gs-skip":""),el,d.role==="skip"?"×":"◆");
+      } else {
+        el.style.width=(d.end-d.start)/1.2+"%";hue(el,d.role);
+        if(d.role==="w")el.dataset.mode="wait";
+        const text=node("span","",el);
+        bars.push({d,text,el});
+      }
+      el.addEventListener("click",()=>{active=d.id;select();save()});
+    }
+  });
+  const counts=Object.keys(types).filter(k=>k!=="w").map(k=>{
+    const runs=actual.filter(d=>d.role===k);
+    return {k,minutes:runs.reduce((n,d)=>n+d.end-d.start,0),count:runs.length};
+  }).sort((a,b)=>b.minutes-a.minutes);
+  for(const a of counts){
+    const row=node("div","gs-summary",$("#gs-agent-rows"));
+    node("span","",row,types[a.k][0]);
+    const bar=node("i","",node("div","gs-rail",row));
+    hue(bar,a.k);bar.style.width=100*a.minutes/counts[0].minutes+"%";
+    node("span","gs-num",row,a.minutes);
+    node("span","gs-num",row,a.count);
+  }
+  node("strong","",$("#gs-total"),counts.reduce((sum,d)=>sum+d.minutes,0)+" agent minutes");
+  node("span","gs-dim",$("#gs-total"),actual.length+" runs · 1 deferred launch · 1 skipped job");
+  function drawChart(selector,pts,limit,color,isStep,t){
+    const svg=$(selector),W=svg.clientWidth,H=svg.clientHeight;
+    if(!W||!H)return;
+    svg.replaceChildren();
+    const x=m=>m*W/120,y=v=>H-7-v/limit*(H-14);
+    function shape(tag,attrs){
+      const out=document.createElementNS("http://www.w3.org/2000/svg",tag);
+      for (const k in attrs)out.setAttribute(k,attrs[k]);svg.append(out);
+    }
+    if(!isStep){
+      shape("rect",{x:0,y:y(1024),width:W,height:y(0)-y(1024),fill:"var(--fail)",opacity:.065});
+      shape("line",{x1:0,x2:W,y1:y(1024),y2:y(1024),stroke:"var(--fail)","stroke-dasharray":"4 4","stroke-width":1.1});
+    }
+    let path="M0,"+y(pts[0][1]);
+    for(const [a,b] of pts.slice(1))path+=isStep?" H"+x(a)+" V"+y(b):" L"+x(a)+","+y(b);
+    shape("path",{d:path+" V"+y(0)+" H0 Z",fill:color,opacity:.09});
+    shape("path",{d:path,stroke:color,fill:"none","stroke-width":1.9,"stroke-linejoin":"round"});
+    const selected=isStep?usage(t):pts.find(a=>a[0]===t)?.[1];
+    if(selected!==undefined)shape("circle",{cx:x(t),cy:y(selected),r:3.5,fill:!isStep&&selected<1024?"var(--fail)":color});
+  }
+  function select(){
+    const d=data[active];const t=d.start===d.end?d.start:Math.round((d.start+d.end)/2);
+    root.style.setProperty("--at",t/1.2+"%");
+    for(const el of all("[data-event]"))el.setAttribute("aria-pressed",String(Number(el.dataset.event)===active));
+    const panel=$("#gs-detail");panel.replaceChildren();
+    node("strong","",panel,location(d.lane)+" · "+label(d)+" · "+when(d));
+    node("div","",panel,d.note+" · "+usage(t)+"/4 Worker slots in use at "+time(t));
+    drawChart("#gs-ram",ram,3450,"var(--memory)",false,t);
+    const times=Array.from(new Set([0,120,...workers.flatMap(d=>[d.start,d.end])])).sort((a,b)=>a-b);
+    drawChart("#gs-usage",times.map(k=>[k,usage(k)]),4,"var(--slots)",true,t);
+  }
+  const measure=document.createElement("canvas").getContext("2d");
+  function layout(){
+    if(page!=="runs")return;
+    for(const {d,text,el} of bars){
+      const size=el.clientWidth,words=types[d.role],font=getComputedStyle(text);
+      measure.font=font.fontWeight+" "+font.fontSize+" "+font.fontFamily;
+      text.textContent=words.slice(0,2).find(w=>measure.measureText(w).width+11<=size)||words[2];
+    }
+    select();
+  }
+  function view(){
+    for(const b of all("[data-page]"))b.setAttribute("aria-pressed",String(b.dataset.page===page));
+    for(const p of all("[data-content]"))p.hidden=p.dataset.content!==page;
+    layout();
+  }
+  function save(){
+    window.openai?.setWidgetState?.({modelContent:null,privateContent:{galereStats:{page,active}}})?.catch(()=>{});
+  }
+  function restore(state){
+    const saved=state?.privateContent?.galereStats;
+    if(!saved)return;
+    if(saved.page==="agents"||saved.page==="runs")page=saved.page;
+    if(Number.isInteger(saved.active)&&data[saved.active])active=saved.active;
+    view();
+  }
+  for(const el of all("[data-page]"))el.addEventListener("click",()=>{page=el.dataset.page;view();save()});
+  view();restore(window.openai?.widgetState);
+  window.addEventListener("openai:set_globals",e=>restore(e.detail?.globals?.widgetState));
+  new ResizeObserver(layout).observe(root);
+})();
+</script>

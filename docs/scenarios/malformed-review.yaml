@@ -1,0 +1,39 @@
+version: 1
+id: malformed-review
+fixture: card
+origin:
+  kind: adapted
+  reference: https://github.com/milyin/hermes-kanban-workflow/issues/119
+  note: A real newline invalidates the response. The private diagnostic and timing are synthetic.
+
+steps:
+  - {at: 0, send: operator.create}
+  - {at: 0, expect: worker.request, match: {worker: Developer}, count: 1, as: dev}
+  - {at: 1, send: worker.reply, with: {request: $dev.request, result: ready}}
+  - at: 1
+    expect: worker.request
+    match: {worker: Reviewer, purpose: task}
+    count: 1
+    as: review
+
+  # Preserve the literal line break. The double passes these bytes to the real decoder.
+  - at: 2
+    send: worker.reply
+    with:
+      request: $review.request
+      raw: |-
+        {"status":"blocked","reason":"Missing test
+        environment"}
+  - {at: 2, expect: result.applied, match: {worker: Reviewer}, count: 0}
+  - at: 2
+    expect: worker.request
+    match: {worker: Reviewer, session: $review.session, purpose: resend}
+    count: 1
+    as: correction
+
+  - {at: 3, send: worker.reply, with: {request: $correction.request, result: blocked}}
+  - {at: 3, expect: result.applied, match: {worker: Reviewer, result: blocked}, count: 1}
+  - {at: 3, expect: cards, match: {blocked: true}, count: 1}
+  - {at: 3, expect: worker.request, match: {worker: Reviewer, purpose: task}, count: 1}
+  - {at: 3, expect: worker.request, count: 3}
+  - {at: 3, expect: slots, match: {used: 0}, count: 1}

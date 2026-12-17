@@ -1,0 +1,121 @@
+# Galère first-release design
+
+The operator sets project goals and decides when to accept the work. Workers use the project's own tools to deliver it. Galère maintains cards and runs the agreed process.
+
+This is a design record. The plugin has yet to be built. The [implementation brief](docs/IMPLEMENTATION.md) brings together the work and acceptance checks for the first release. [Hermes integration notes](docs/HERMES.md) distinguish the requirements below from mechanisms that still need verification. The [testing harness design](docs/TESTING.md) explains how to replay working scenarios and turn real incidents into regression tests.
+
+## What survives a restart
+
+The first release targets **Linux and macOS**, with Codex as the Worker harness. The Hermes gateway schedules work. Closing the WebApp has no effect on runs. Galère needs no permanent service of its own.
+
+**A gateway restart must preserve an active Worker.** The current invocation can finish while the gateway is down. When the gateway returns, Galère reconciles outstanding runs before assigning new work. This applies to Workers running on cards and Workers running on a schedule.
+
+| What the returning gateway finds | What Galère does |
+|---|---|
+| The Worker is still running | Reconnect to the same run and session. Count its occupied slot and restore the live view. |
+| The Worker finished during the outage | Collect the saved result and apply it once. Preserve the actual start and finish times. |
+| A card Worker has exited without a result | Ask that Worker to resend the latest result in the same session when available. Pause after a bounded number of attempts and refer the problem to the Technician. |
+| Ownership is uncertain | Reconcile before sending another request. A disconnected viewer alone is insufficient evidence of failure. |
+| The operator took control, parked, deleted or restarted a card | Respect the operator's action. A late reply cannot advance a superseded run. |
+
+Recovery does not replay missed schedules. Surviving a gateway restart is distinct from surviving a machine reboot. After a reboot, recover from saved state and harness history where available.
+
+## People, Staff and Workers
+
+The operator manages Galère through the Hermes WebApp. Staff are Hermes profiles managed by Galère. Staff have access to the card API. Shared code handles scheduling, state transitions and health measurements.
+
+| Staff member | Responsibility |
+|---|---|
+| GitHub Manager | Reconcile a project's repositories, turn eligible issues into cards, maintain dependencies, recognize operator decisions and record closure. The Manager preserves the scope set in the linked sources. |
+| Project Manager | Help the operator configure the team, prompts, pipelines, schedules and labels in a Hermes profile conversation. May use project knowledge and execution history. Has no scheduled job in the first release. |
+| Technician | Recover stalled runs, terminate them if necessary and repair invalid card pipelines. Escalate only to the Repair Service. |
+| Repair Service | Use the strongest configured model to diagnose installation problems, prepare and test a local fix, retain the knowledge to reuse it and ask the operator for intervention when required. |
+
+Workers run through scripted calls to a harness. They receive instructions and named links, work directly in the project's workspace and return a result with links. They use familiar tools such as Git and `gh`. Galère adds no sandbox of its own. Hermes approvals still apply. Requirements, technical discussions, findings and deliverables stay in the external sources. The card engine treats issues, pull requests and repositories as links whose meaning belongs to the project.
+
+The **Architect** reads the project and the operator's priorities and proposes work through issues. The **Developer** implements a change or produces a report. The **Reviewer** independently checks the exact deliverable. The **Merger** integrates approved changes. The **QA Engineer** checks the resulting project and files issues for problems. Workers may open issues as needed. Projects can define additional named Workers.
+
+## Cards and pipelines
+
+A card holds administrative state, named links, priority, dependencies and its execution history. Each project can define multiple fixed pipelines. The default development sequence is **Developer → Reviewer**. The first start captures the selected pipeline. Normal retries keep that sequence. A running invocation retains its configuration, and the next invocation uses the Worker's current settings.
+
+1. The scheduler selects eligible cards by effective priority within the project. Prerequisites inherit urgency from the work they hold up. The engine rejects dependency cycles.
+2. The pipeline advances on a valid result. A review requesting changes returns work to the Developer. Missing replies follow the recovery rule above. A missing Worker invalidates the affected pipeline until repaired.
+3. A Worker can report a block. When the block involves another issue, the Worker describes it in the external discussion. The GitHub Manager derives the dependency from that discussion. Its prompt and the Worker's prompt share a convention, and the Manager can also interpret ordinary language.
+4. The Manager reconciles dependencies from outside the pipeline. The engine checks them at the relevant transition. A Worker can finish successfully while the card still has to wait. Work can proceed on a stack before its predecessors land.
+5. The GitHub Manager confirms **operator agreement to close** the work. Independent review alone is insufficient. A PR approval or a clear issue comment can express agreement. Reports can finish without a merge once reviewed and accepted.
+
+The Manager and operator have equal authority to edit cards. The external source governs reconciliation and may undo unsupported local changes. Deliberate operator holds remain in effect.
+
+### Sessions and operator controls
+
+Each card and Worker pair has a dedicated workspace and a persistent session during the task. Every new scheduled invocation starts a fresh session with the Worker's project memory. Reconnecting to an existing invocation continues its current session. Operators can follow a session and, where supported, take exclusive control to converse with the Worker. A conversation freezes automatic progression until the operator explicitly returns the card to the workflow.
+
+| WebApp action | Effect |
+|---|---|
+| View | Observe the session without changing ownership or routing. |
+| Park | Retain the card to prevent duplicate intake. Release resources and clean up its directories. |
+| Unpark | Recreate clean directories and resume retained harness history when available. |
+| Delete | Remove the card. A still-eligible source can produce a new card with fresh context. |
+| Restart Card | Stop active runs and clear every Worker session and directory for this card. Clear progress, intermediate results and retries. Take the latest definition of the assigned pipeline and schedule step one. |
+
+**Restart Card** preserves card identity, external links, dependencies, execution history, statistics and project memory. Old harness transcripts may remain under harness retention rules. Galère never resumes those sessions after this action. External work stays in place. There is no separate per-Worker reset.
+
+Apply prompt, model, effort and identity changes on the next invocation. Reuse the session where supported. Changing harness requires a fresh session and can retain the workspace.
+
+## GitHub project conventions
+
+One GitHub Manager covers all repositories in a project. A project specifies its repositories, target branches, operator account, intake label and label-to-pipeline rules. The default setup should let an operator start with one existing repository and one GitHub App. Setup instructions must cover creating and installing the App, configuring its access and verifying its identity. Multiple Apps and repository-specific identities are optional. The operator must be distinguishable from automation.
+
+- **Intake.** Each installation creates one card per eligible issue. The label selects open issues for intake. Removing it leaves existing cards intact. A closed issue needs reopening before intake. By default, issues from outside contributors require explicit operator authorization. Project prompts may adjust this policy.
+- **Communication.** The Manager recognizes operator instructions by account. It handles messages addressed to it and routes other operator feedback to the appropriate Worker. Workers and Staff can supply evidence about work and dependencies. Only the operator can authorize closure.
+- **Attribution.** A Worker publishes under its configured identity and signs with its name, prompt version, harness, model and reasoning level. A shared App works even when several Workers use it.
+- **Stacked changes.** A later change may be developed on top of an earlier one. Approval in the middle of a stack does not authorize merging its predecessors. The pipeline waits for outstanding prerequisites.
+- **Coordinated delivery.** The Merger considers PRs for the same issue together and checks the integration locally before pushing. If B refers to A's PR, the Merger may land A, update B to use A's target branch and then land B. The Merger judges which adjustments are mechanical. Substantive rework or an unresolved integration problem goes back to the Developer with an explanation on the issue. QA can detect incomplete integration after a crash.
+- **Closure.** The Manager confirms operator agreement and delivery. When multiple installations share an issue, the Manager checks other installations' labels and waits for their required PRs to merge. Removing a label can allow earlier closure. There are no participation comments. Use ordinary references that leave issue closure under the Manager's control.
+
+## Scheduling and health
+
+Each project has its own Worker slots. Scheduled Workers consume slots. Staff do not. Project priorities never compete in one global queue. Machine-wide CPU, available memory and disk checks can prevent new starts even with slots free. Eligible card work proceeds automatically when resources permit.
+
+Skip a scheduled occurrence if its previous run is active or the new run cannot start. Record the reason and keep no backlog. Scripted health checks count missed runs across services. Sustained misses trigger repair even if each individual service looks healthy. The Technician handles routine recovery and invokes the Repair Service when necessary.
+
+## Project configuration and data
+
+Manage the team, Worker settings, pipelines, schedules, cron prompts and project prompt overrides in one place. Apply project instructions over the base prompts. Keep GitHub conventions in the project layer. Each invocation records the actual prompt version, harness, model, effort and identity.
+
+| Location | Contents |
+|---|---|
+| Project Git | Automatically committed configuration and memory for each project and Worker pair. |
+| Local plugin data | Cards, execution records, statistics, Staff memory and repair records. |
+| Hermes secret management | Credentials required by the plugin. Project Git contains references only. |
+| Harness | Conversation history and session identifiers used to resume work. |
+
+With an optional remote, back up the active configuration on a dedicated branch and merge updates from the configured base branch. On conflict, report the problem and continue with the last working configuration.
+
+Start with simple, inspectable Worker memory in project Git. Keep the mechanism replaceable. The Repair Service owns proposals to improve base prompts. The Project Manager helps the operator edit project overrides.
+
+- **Pause** prevents new dispatches and scheduled work. Running Workers can finish.
+- **Resume** restores scheduling. The next GitHub Manager pass reconciles external changes.
+- **Remove** releases local resources and unregisters the project's managed profiles. External repositories remain untouched.
+- **Reinstall** restores backed-up configuration and memory from GitHub. Normal intake reconstructs cards from eligible sources. Local history, statistics and holds such as parking cannot be reconstructed this way. There is no dedicated import or export.
+
+A routine plugin update preserves local data. The Repair Service owns each repair from diagnosis through verification. It can prepare a tested local alternative for the operator, keep a record of each fix and propose a fix upstream. On a newer upstream release it reassesses the fixes, keeps useful ones available and reapplies or adapts them only when needed. Preserve a route back to a known working version. The catalog installation stays pinned until the operator changes it through Hermes.
+
+## WebApp
+
+**Overview** collects decisions awaiting the operator, including delivery approvals, project questions and installation interventions. Each entry points to its source and clears when resolved. **Cards** is the working table, with pipeline progress, editing, dependencies, session access and lifecycle controls. **Team**, **Pipelines**, **Schedules** and **Settings** configure the project. **Activity** records individual events.
+
+**Stats** opens on a project timeline and can include all projects grouped by project. Time runs horizontally. Each card and each cron job has one lane. Blocks show actual agent runs. Waiting periods, skipped jobs and refused launches have distinct markings. Align slot usage and machine health with the same time axis, including periods with no Workers. Show missing measurements as gaps. Selecting a run reveals its outcome and historical configuration.
+
+Other views cover resource pressure, agent usage and cost where reported, time working versus waiting, review iterations, retries and missed schedules. Keep card history until explicit deletion and retain execution summaries and aggregate statistics indefinitely. Detailed logs and fine-grained resource measurements default to 30 days. Configurable installation-wide age and disk limits remove the oldest details first.
+
+## Testing Galère
+
+Run the real card engine, scheduler, persistence, recovery and reporting against a simulated environment. A scenario controls time, external observations, agent replies and interruptions. It checks the resulting actions, including actions that must never happen. The same inputs must give the same ordered observations on every run.
+
+The [scenario library](docs/TESTING.md#starter-scenarios) includes examples adapted from earlier incidents. The Repair Service can reduce a failure to a local scenario, show it fails before a fix and passes afterwards, and keep it with the repair. Sharing a scenario upstream requires a separate review of its contents.
+
+## Later work
+
+Claude, Copilot, Hermes as a Worker harness, Forgejo, a Tester role, machine-exclusive performance runs, automated Project Manager experiments, richer memory retrieval and self-analysis, direct dispatch by bot mention, a dedicated CLI, messaging notifications and native backup of local data are outside the first release.

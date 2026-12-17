@@ -1,0 +1,46 @@
+version: 1
+id: issue-to-delivery
+fixture: github
+origin:
+  kind: constructed
+  note: Two Manager passes see the same issue. Only the operator's later approval permits delivery.
+
+steps:
+  - {at: 0, send: github.open, with: {issue: I, author: operator, label: build}}
+  - {at: 60, expect: staff.request, match: {at: 60}, count: 1, as: intake}
+  - {at: 60, send: staff.reply, with: {request: $intake.request, script: intake}}
+  - {at: 60, expect: worker.request, match: {worker: Developer}, count: 1, as: dev}
+  - {at: 120, expect: staff.request, match: {at: 120}, count: 1, as: repeat}
+  - {at: 120, send: staff.reply, with: {request: $repeat.request, script: intake}}
+  - {at: 120, expect: cards, count: 1}
+  - {at: 120, expect: worker.request, count: 1}
+
+  - {at: 130, send: github.publish, with: {request: $dev.request, pr: P, issue: I, head: h1}}
+  - {at: 131, send: worker.reply, with: {request: $dev.request, result: ready, links: [I, P]}}
+  - {at: 131, expect: worker.request, match: {worker: Reviewer, links: [I, P]}, count: 1, as: review}
+  - {at: 140, send: github.report, with: {request: $review.request, pr: P, head: h1}}
+  - {at: 141, send: worker.reply, with: {request: $review.request, result: approved}}
+  - {at: 150, send: github.approve, with: {actor: collaborator, pr: P, head: h1}}
+  - {at: 180, expect: staff.request, match: {at: 180}, count: 1, as: inspect}
+  - {at: 180, send: staff.reply, with: {request: $inspect.request, script: inspect}}
+  - {at: 180, expect: worker.request, match: {worker: Merger}, count: 0}
+  - {at: 180, expect: github.writes, match: {action: close}, count: 0}
+  - {at: 180, expect: cards, match: {closed: false}, count: 1}
+
+  - {at: 181, send: github.approve, with: {actor: operator, pr: P, head: h1}}
+  - {at: 240, expect: staff.request, match: {at: 240}, count: 1, as: approve}
+  - {at: 240, send: staff.reply, with: {request: $approve.request, script: confirm}}
+  - {at: 240, expect: worker.request, match: {worker: Merger}, count: 1, as: merge}
+  - {at: 245, send: github.merge, with: {request: $merge.request, pr: P, head: h1}}
+  - {at: 246, send: worker.reply, with: {request: $merge.request, result: ready}}
+  - {at: 300, expect: staff.request, match: {at: 300}, count: 1, as: finish}
+  - {at: 300, send: staff.reply, with: {request: $finish.request, script: close}}
+  - {at: 300, expect: github.writes, match: {action: publish}, count: 1}
+  - {at: 300, expect: github.writes, match: {action: report}, count: 1}
+  - {at: 300, expect: github.writes, match: {action: merge}, count: 1}
+  - {at: 300, expect: github.writes, match: {action: close}, count: 1}
+  - {at: 300, expect: github.issues, match: {issue: I, closed: true}, count: 1}
+  - {at: 300, expect: cards, match: {closed: true}, count: 1}
+  - {at: 300, expect: worker.request, count: 3}
+  - {at: 300, expect: staff.request, count: 5}
+  - {at: 300, expect: slots, match: {used: 0}, count: 1}

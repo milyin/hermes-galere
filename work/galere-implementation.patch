@@ -1,0 +1,851 @@
+diff --git a/DESIGN.md b/DESIGN.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..08e863c022226c1d795a694aae50e3c288a13ecf
+--- /dev/null
++++ b/DESIGN.md
+@@ -0,0 +1,121 @@
++# Galère first-release design
++
++The operator sets project goals and decides when to accept the work. Workers use the project's own tools to deliver it. Galère maintains cards and runs the agreed process.
++
++This is a design record. The plugin has yet to be built. The [implementation brief](docs/IMPLEMENTATION.md) brings together the work and acceptance checks for the first release. [Hermes integration notes](docs/HERMES.md) distinguish the requirements below from mechanisms that still need verification. The [testing harness design](docs/TESTING.md) explains how to replay working scenarios and turn real incidents into regression tests.
++
++## What survives a restart
++
++The first release targets **Linux and macOS**, with Codex as the Worker harness. The Hermes gateway schedules work. Closing the WebApp has no effect on runs. Galère needs no permanent service of its own.
++
++**A gateway restart must preserve an active Worker.** The current invocation can finish while the gateway is down. When the gateway returns, Galère reconciles outstanding runs before assigning new work. This applies to Workers running on cards and Workers running on a schedule.
++
++| What the returning gateway finds | What Galère does |
++|---|---|
++| The Worker is still running | Reconnect to the same run and session. Count its occupied slot and restore the live view. |
++| The Worker finished during the outage | Collect the saved result and apply it once. Preserve the actual start and finish times. |
++| A card Worker has exited without a result | Ask that Worker to resend the latest result in the same session when available. Pause after a bounded number of attempts and refer the problem to the Technician. |
++| Ownership is uncertain | Reconcile before sending another request. A disconnected viewer alone is insufficient evidence of failure. |
++| The operator took control, parked, deleted or restarted a card | Respect the operator's action. A late reply cannot advance a superseded run. |
++
++Recovery does not replay missed schedules. Surviving a gateway restart is distinct from surviving a machine reboot. After a reboot, recover from saved state and harness history where available.
++
++## People, Staff and Workers
++
++The operator manages Galère through the Hermes WebApp. Staff are Hermes profiles managed by Galère. Staff have access to the card API. Shared code handles scheduling, state transitions and health measurements.
++
++| Staff member | Responsibility |
++|---|---|
++| GitHub Manager | Reconcile a project's repositories, turn eligible issues into cards, maintain dependencies, recognize operator decisions and record closure. The Manager preserves the scope set in the linked sources. |
++| Project Manager | Help the operator configure the team, prompts, pipelines, schedules and labels in a Hermes profile conversation. May use project knowledge and execution history. Has no scheduled job in the first release. |
++| Technician | Recover stalled runs, terminate them if necessary and repair invalid card pipelines. Escalate only to the Repair Service. |
++| Repair Service | Use the strongest configured model to diagnose installation problems, prepare and test a local fix, retain the knowledge to reuse it and ask the operator for intervention when required. |
++
++Workers run through scripted calls to a harness. They receive instructions and named links, work directly in the project's workspace and return a result with links. They use familiar tools such as Git and `gh`. Galère adds no sandbox of its own. Hermes approvals still apply. Requirements, technical discussions, findings and deliverables stay in the external sources. The card engine treats issues, pull requests and repositories as links whose meaning belongs to the project.
++
++The **Architect** reads the project and the operator's priorities and proposes work through issues. The **Developer** implements a change or produces a report. The **Reviewer** independently checks the exact deliverable. The **Merger** integrates approved changes. The **QA Engineer** checks the resulting project and files issues for problems. Workers may open issues as needed. Projects can define additional named Workers.
++
++## Cards and pipelines
++
++A card holds administrative state, named links, priority, dependencies and its execution history. Each project can define multiple fixed pipelines. The default development sequence is **Developer → Reviewer**. The first start captures the selected pipeline. Normal retries keep that sequence. A running invocation retains its configuration, and the next invocation uses the Worker's current settings.
++
++1. The scheduler selects eligible cards by effective priority within the project. Prerequisites inherit urgency from the work they hold up. The engine rejects dependency cycles.
++2. The pipeline advances on a valid result. A review requesting changes returns work to the Developer. Missing replies follow the recovery rule above. A missing Worker invalidates the affected pipeline until repaired.
++3. A Worker can report a block. When the block involves another issue, the Worker describes it in the external discussion. The GitHub Manager derives the dependency from that discussion. Its prompt and the Worker's prompt share a convention, and the Manager can also interpret ordinary language.
++4. The Manager reconciles dependencies from outside the pipeline. The engine checks them at the relevant transition. A Worker can finish successfully while the card still has to wait. Work can proceed on a stack before its predecessors land.
++5. The GitHub Manager confirms **operator agreement to close** the work. Independent review alone is insufficient. A PR approval or a clear issue comment can express agreement. Reports can finish without a merge once reviewed and accepted.
++
++The Manager and operator have equal authority to edit cards. The external source governs reconciliation and may undo unsupported local changes. Deliberate operator holds remain in effect.
++
++### Sessions and operator controls
++
++Each card and Worker pair has a dedicated workspace and a persistent session during the task. Every new scheduled invocation starts a fresh session with the Worker's project memory. Reconnecting to an existing invocation continues its current session. Operators can follow a session and, where supported, take exclusive control to converse with the Worker. A conversation freezes automatic progression until the operator explicitly returns the card to the workflow.
++
++| WebApp action | Effect |
++|---|---|
++| View | Observe the session without changing ownership or routing. |
++| Park | Retain the card to prevent duplicate intake. Release resources and clean up its directories. |
++| Unpark | Recreate clean directories and resume retained harness history when available. |
++| Delete | Remove the card. A still-eligible source can produce a new card with fresh context. |
++| Restart Card | Stop active runs and clear every Worker session and directory for this card. Clear progress, intermediate results and retries. Take the latest definition of the assigned pipeline and schedule step one. |
++
++**Restart Card** preserves card identity, external links, dependencies, execution history, statistics and project memory. Old harness transcripts may remain under harness retention rules. Galère never resumes those sessions after this action. External work stays in place. There is no separate per-Worker reset.
++
++Apply prompt, model, effort and identity changes on the next invocation. Reuse the session where supported. Changing harness requires a fresh session and can retain the workspace.
++
++## GitHub project conventions
++
++One GitHub Manager covers all repositories in a project. A project specifies its repositories, target branches, operator account, intake label and label-to-pipeline rules. The default setup should let an operator start with one existing repository and one GitHub App. Setup instructions must cover creating and installing the App, configuring its access and verifying its identity. Multiple Apps and repository-specific identities are optional. The operator must be distinguishable from automation.
++
++- **Intake.** Each installation creates one card per eligible issue. The label selects open issues for intake. Removing it leaves existing cards intact. A closed issue needs reopening before intake. By default, issues from outside contributors require explicit operator authorization. Project prompts may adjust this policy.
++- **Communication.** The Manager recognizes operator instructions by account. It handles messages addressed to it and routes other operator feedback to the appropriate Worker. Workers and Staff can supply evidence about work and dependencies. Only the operator can authorize closure.
++- **Attribution.** A Worker publishes under its configured identity and signs with its name, prompt version, harness, model and reasoning level. A shared App works even when several Workers use it.
++- **Stacked changes.** A later change may be developed on top of an earlier one. Approval in the middle of a stack does not authorize merging its predecessors. The pipeline waits for outstanding prerequisites.
++- **Coordinated delivery.** The Merger considers PRs for the same issue together and checks the integration locally before pushing. If B refers to A's PR, the Merger may land A, update B to use A's target branch and then land B. The Merger judges which adjustments are mechanical. Substantive rework or an unresolved integration problem goes back to the Developer with an explanation on the issue. QA can detect incomplete integration after a crash.
++- **Closure.** The Manager confirms operator agreement and delivery. When multiple installations share an issue, the Manager checks other installations' labels and waits for their required PRs to merge. Removing a label can allow earlier closure. There are no participation comments. Use ordinary references that leave issue closure under the Manager's control.
++
++## Scheduling and health
++
++Each project has its own Worker slots. Scheduled Workers consume slots. Staff do not. Project priorities never compete in one global queue. Machine-wide CPU, available memory and disk checks can prevent new starts even with slots free. Eligible card work proceeds automatically when resources permit.
++
++Skip a scheduled occurrence if its previous run is active or the new run cannot start. Record the reason and keep no backlog. Scripted health checks count missed runs across services. Sustained misses trigger repair even if each individual service looks healthy. The Technician handles routine recovery and invokes the Repair Service when necessary.
++
++## Project configuration and data
++
++Manage the team, Worker settings, pipelines, schedules, cron prompts and project prompt overrides in one place. Apply project instructions over the base prompts. Keep GitHub conventions in the project layer. Each invocation records the actual prompt version, harness, model, effort and identity.
++
++| Location | Contents |
++|---|---|
++| Project Git | Automatically committed configuration and memory for each project and Worker pair. |
++| Local plugin data | Cards, execution records, statistics, Staff memory and repair records. |
++| Hermes secret management | Credentials required by the plugin. Project Git contains references only. |
++| Harness | Conversation history and session identifiers used to resume work. |
++
++With an optional remote, back up the active configuration on a dedicated branch and merge updates from the configured base branch. On conflict, report the problem and continue with the last working configuration.
++
++Start with simple, inspectable Worker memory in project Git. Keep the mechanism replaceable. The Repair Service owns proposals to improve base prompts. The Project Manager helps the operator edit project overrides.
++
++- **Pause** prevents new dispatches and scheduled work. Running Workers can finish.
++- **Resume** restores scheduling. The next GitHub Manager pass reconciles external changes.
++- **Remove** releases local resources and unregisters the project's managed profiles. External repositories remain untouched.
++- **Reinstall** restores backed-up configuration and memory from GitHub. Normal intake reconstructs cards from eligible sources. Local history, statistics and holds such as parking cannot be reconstructed this way. There is no dedicated import or export.
++
++A routine plugin update preserves local data. The Repair Service owns each repair from diagnosis through verification. It can prepare a tested local alternative for the operator, keep a record of each fix and propose a fix upstream. On a newer upstream release it reassesses the fixes, keeps useful ones available and reapplies or adapts them only when needed. Preserve a route back to a known working version. The catalog installation stays pinned until the operator changes it through Hermes.
++
++## WebApp
++
++**Overview** collects decisions awaiting the operator, including delivery approvals, project questions and installation interventions. Each entry points to its source and clears when resolved. **Cards** is the working table, with pipeline progress, editing, dependencies, session access and lifecycle controls. **Team**, **Pipelines**, **Schedules** and **Settings** configure the project. **Activity** records individual events.
++
++**Stats** opens on a project timeline and can include all projects grouped by project. Time runs horizontally. Each card and each cron job has one lane. Blocks show actual agent runs. Waiting periods, skipped jobs and refused launches have distinct markings. Align slot usage and machine health with the same time axis, including periods with no Workers. Show missing measurements as gaps. Selecting a run reveals its outcome and historical configuration.
++
++Other views cover resource pressure, agent usage and cost where reported, time working versus waiting, review iterations, retries and missed schedules. Keep card history until explicit deletion and retain execution summaries and aggregate statistics indefinitely. Detailed logs and fine-grained resource measurements default to 30 days. Configurable installation-wide age and disk limits remove the oldest details first.
++
++## Testing Galère
++
++Run the real card engine, scheduler, persistence, recovery and reporting against a simulated environment. A scenario controls time, external observations, agent replies and interruptions. It checks the resulting actions, including actions that must never happen. The same inputs must give the same ordered observations on every run.
++
++The [scenario library](docs/TESTING.md#starter-scenarios) includes examples adapted from earlier incidents. The Repair Service can reduce a failure to a local scenario, show it fails before a fix and passes afterwards, and keep it with the repair. Sharing a scenario upstream requires a separate review of its contents.
++
++## Later work
++
++Claude, Copilot, Hermes as a Worker harness, Forgejo, a Tester role, machine-exclusive performance runs, automated Project Manager experiments, richer memory retrieval and self-analysis, direct dispatch by bot mention, a dedicated CLI, messaging notifications and native backup of local data are outside the first release.
+diff --git a/README.fr.md b/README.fr.md
+index 0592115b9d7b72164f7ba0fc99ce99e3ca0b850d..eb3b4aa6f1bbf63b737a58ecf84bccafaf0c8336 100644
+--- a/README.fr.md
++++ b/README.fr.md
+@@ -10,22 +10,24 @@ Vous fixez les objectifs du projet. Galère planifie le travail, répartit les t
+ 
+ ## Du ticket à la pull request
+ 
+-Imaginons qu’un utilisateur ouvre un ticket sur GitHub.
++Vous ouvrez un ticket sur GitHub et lui ajoutez l’étiquette de votre installation de Galère.
+ 
+ > Si je me trompe en saisissant le nom du modèle pendant l’installation, j’aimerais pouvoir le corriger sans perdre mes réponses précédentes.
+ 
+-1. **L’architecte** évalue la demande au regard des objectifs du projet et lui attribue une priorité.
+-2. **Le coordinateur** crée une fiche liée au ticket, vérifie les dépendances et confie la tâche à un développeur.
+-3. **Le développeur** reproduit le problème, corrige le programme d’installation et ouvre une pull request avec les résultats des tests.
+-4. **Le relecteur** teste la version exacte du code proposée dans la pull request. Il saisit un nom incorrect, le corrige et vérifie que les réponses précédentes ont bien été conservées. Si le test échoue, la même fiche revient au développeur initial.
++1. **Le gestionnaire GitHub** crée une fiche liée au ticket. Galère lance le processus prévu pour le projet dès que les conditions de démarrage sont réunies.
++2. **Le développeur** reproduit le problème, corrige le programme d’installation et ouvre une pull request avec les résultats des tests.
++3. **Le relecteur** teste la révision proposée. Il saisit un nom incorrect, le corrige et vérifie que les réponses précédentes ont bien été conservées. Si le test échoue, la fiche revient au développeur.
++4. Vous approuvez la modification. **Le gestionnaire GitHub** enregistre votre accord et **l’agent de fusion** intègre le correctif dès que les dépendances le permettent.
+ 
+-Si le travail est bloqué, le coordinateur en cherche la cause et tente de résoudre le problème. Quand une décision vous revient, il vous explique ce qui bloque et vous pose une question précise.
++Si une exécution se bloque, **le technicien** tente de la relancer et peut faire appel au **service de réparation**. Les décisions qui vous reviennent apparaissent dans l’interface web d’Hermes.
+ 
+ ## Galère dans Hermes
+ 
+ Galère reprend la démarche de [Hermes Kanban Workflow](https://github.com/milyin/hermes-kanban-workflow). Elle gérera ses propres fiches sans dépendre d’Hermes Kanban. Chaque fiche indique à qui la tâche est confiée, de quelles autres tâches elle dépend et où elle en est. Les exigences, les échanges techniques et les conclusions des revues restent dans les tickets, les pull requests et les documents liés.
+ 
+-Nous prévoyons d’utiliser le système d’installation de plugins d’Hermes, d’intégrer une page à la Webapp d’Hermes et de proposer Galère au [catalogue de plugins de Nous Research](https://github.com/NousResearch/hermes-agent/tree/main/plugin-catalog).
++Des profils Hermes administrent le processus. La première version est prévue pour Linux et macOS. Les agents chargés du travail sur le projet utiliseront directement Codex. Le [document de conception](DESIGN.md) (en anglais) explique comment Galère se reconnectera à ces agents après un redémarrage de la passerelle Hermes.
++
++Nous prévoyons d’utiliser le système d’installation de plugins d’Hermes et de proposer Galère au [catalogue de plugins de Nous Research](https://github.com/NousResearch/hermes-agent/tree/main/plugin-catalog).
+ 
+ ## Pourquoi « Galère » ?
+ 
+diff --git a/README.md b/README.md
+index 23c47b5c25420cee6e30b5a973d1dfe9172cb088..fe388adfba02695aca829d0aee10c7d178685fc2 100644
+--- a/README.md
++++ b/README.md
+@@ -10,22 +10,24 @@ You set the goals for your project. Galère plans the work, assigns tasks, and f
+ 
+ ## From issue to pull request
+ 
+-Imagine a user opens an issue on GitHub.
++You open a GitHub issue and add the label for your Galère installation.
+ 
+ > If I mistype the model name during setup, let me correct it without losing my earlier answers.
+ 
+-1. The **Architect** weighs the request against the project’s goals and sets its priority.
+-2. The **Coordinator** creates a card linked to the issue, checks dependencies, and assigns the work.
+-3. The **Developer** reproduces the problem, fixes the installer, and opens a pull request with test results.
+-4. The **Reviewer** tests the exact revision in the pull request. They mistype the model name, correct it, and check that the earlier answers are still there. If the check fails, the same card goes back to the original developer.
++1. The **GitHub Manager** creates a card linked to the issue. Galère starts the project’s pipeline when the card is eligible.
++2. The **Developer** reproduces the problem, fixes the installer, and opens a pull request with test results.
++3. The **Reviewer** tests the proposed revision. They mistype the model name, correct it, and check that the earlier answers are still there. If the check fails, the same card goes back to the Developer.
++4. You approve the change. The **GitHub Manager** records your approval and the **Merger** integrates the fix once its dependencies are satisfied.
+ 
+-If work stalls, the Coordinator investigates and tries to get it moving again. If only you can make the next decision, the Coordinator explains what’s blocked and asks a specific question.
++If a run stalls, the **Technician** attempts recovery and can call the **Repair Service**. Decisions that need your attention appear in the Hermes WebApp.
+ 
+ ## How Galère fits into Hermes
+ 
+ Galère builds on the process in [Hermes Kanban Workflow](https://github.com/milyin/hermes-kanban-workflow). It will manage its own cards without depending on Hermes Kanban. Cards track assignments, dependencies, and progress. Requirements, technical discussions, and review findings stay in the linked issues, pull requests, and project documents.
+ 
+-We plan to use the standard Hermes plugin installer, provide a page in the Hermes Webapp, and submit Galère to the [Nous Research plugin catalog](https://github.com/NousResearch/hermes-agent/tree/main/plugin-catalog).
++Hermes profiles administer the workflow. Workers use Codex directly in the first release. The [first-release design](DESIGN.md) targets Linux and macOS and describes how Galère will reconnect to Workers after a gateway restart.
++
++We plan to use the standard Hermes plugin installer and submit Galère to the [Nous Research plugin catalog](https://github.com/NousResearch/hermes-agent/tree/main/plugin-catalog).
+ 
+ ## Why Galère?
+ 
+diff --git a/README.ru.md b/README.ru.md
+index 20a62dabc5898e0a6e466f7fe5f28909fb0a6f4b..b17a5aea1ad885fc4d9e72151e9d32816fbe8ec0 100644
+--- a/README.ru.md
++++ b/README.ru.md
+@@ -10,22 +10,24 @@
+ 
+ ## От задачи до пул-реквеста
+ 
+-Представим, что пользователь открыл задачу на GitHub.
++Вы открываете задачу на GitHub и добавляете метку своей установки Galère.
+ 
+ > Я ошибся в названии модели при установке. Можно сделать так, чтобы я мог исправить опечатку, не отвечая заново на все вопросы?
+ 
+-1. **Архитектор** определяет приоритет задачи с учётом целей проекта.
+-2. **Координатор** создаёт карточку со ссылкой на задачу, проверяет зависимости и назначает исполнителя.
+-3. **Разработчик** воспроизводит проблему, исправляет программу установки и открывает пул-реквест с результатами тестов.
+-4. **Ревьюер** проверяет именно ту версию кода, которую разработчик предложил в пул-реквесте. Он намеренно вводит неверное название модели, исправляет его и проверяет, сохранились ли предыдущие ответы. Если ответы пропали, карточка возвращается к тому же разработчику.
++1. **Менеджер GitHub** создаёт карточку со ссылкой на задачу. Как только карточку можно взять в работу, Galère запускает заданную для проекта последовательность этапов.
++2. **Разработчик** воспроизводит проблему, исправляет программу установки и открывает пул-реквест с результатами тестов.
++3. **Ревьюер** проверяет предложенную версию кода. Он намеренно вводит неверное название модели, исправляет его и проверяет, сохранились ли предыдущие ответы. Если ответы пропали, карточка возвращается к разработчику.
++4. Вы одобряете изменение. **Менеджер GitHub** фиксирует ваше согласие. Когда все зависимости выполнены, **агент слияния** вливает исправление в целевую ветку.
+ 
+-Если работа остановилась, координатор выясняет причину и пытается устранить её самостоятельно. Когда без вашего решения не обойтись, он объясняет, что мешает продолжить работу, и задаёт конкретный вопрос.
++Если работа застопорилась, **техник** пытается её возобновить и при необходимости обращается в **службу ремонта**. Вопросы, по которым нужно ваше решение, появляются в веб-интерфейсе Hermes.
+ 
+ ## Как Galère работает в Hermes
+ 
+ За основу мы взяли процесс из [Hermes Kanban Workflow](https://github.com/milyin/hermes-kanban-workflow). У Galère будет собственная система управления карточками, независимая от Hermes Kanban. В карточках видны исполнители, зависимости и ход работы. Требования, технические обсуждения и результаты ревью остаются в задачах, пул-реквестах и документах, на которые ссылается карточка.
+ 
+-Мы планируем использовать штатный механизм установки плагинов Hermes, добавить страницу Galère в веб-интерфейс Hermes и подать заявку на включение в [каталог плагинов Nous Research](https://github.com/NousResearch/hermes-agent/tree/main/plugin-catalog).
++Рабочим процессом управляют профили Hermes. Первая версия рассчитана на Linux и macOS. Исполнители будут работать с Codex напрямую. В [описании проекта](DESIGN.md) на английском языке мы объясняем, как Galère будет восстанавливать связь с исполнителями после перезапуска шлюза Hermes.
++
++Мы планируем использовать штатный механизм установки плагинов Hermes и подать заявку на включение в [каталог плагинов Nous Research](https://github.com/NousResearch/hermes-agent/tree/main/plugin-catalog).
+ 
+ ## Почему Galère?
+ 
+diff --git a/docs/HERMES.md b/docs/HERMES.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..08b6a6aaa0f835395d8d2a2b37eb03866b89ddea
+--- /dev/null
++++ b/docs/HERMES.md
+@@ -0,0 +1,74 @@
++# Hermes integration and recovery
++
++These are investigation notes for the [first-release design](../DESIGN.md). They describe a proposed integration and a Linux experiment. Galère has no installed implementation yet.
++
++## Keeping a Worker alive
++
++Hermes should own scheduling. A short-lived process dedicated to a single invocation should own its harness connection and save the result even when the gateway is unavailable. That process can exit after the run. The new gateway can then resume observation or read the saved result. A browser connection has no role in keeping the Worker alive.
++
++The distinction matters for three reasons.
++
++- Hermes cancels [plugin background tasks](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/developer-guide/plugins/index.md#clean-up-on-unload-and-run-supervised-background-tasks) when it unloads a plugin. An in-memory task can watch a Worker, but it cannot guarantee the Worker's lifetime.
++- The previous workflow's [Codex supervisor](https://github.com/milyin/hermes-kanban-workflow/blob/e066441c5c4e180e69d7925824598fc90a59624b/workflow/codex_session.py#L321-L349) terminates the app server when the launcher's control pipe closes. The process holding that pipe would itself have to survive.
++- Codex separates [resuming a thread](https://developers.openai.com/codex/app-server/) from starting a turn. [Live event replay](https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md#rejoining-a-running-thread) is best effort. A reconnect should read the recorded state before relying on live events.
++
++### Linux
++
++The [gateway service definition](https://github.com/NousResearch/hermes-agent/blob/e84079c39520fd83a678a41cbeaab2c01dc4c114/hermes_cli/gateway_systemd_unit_text.py#L75-L83) uses [systemd's mixed kill mode](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html). A child left in the gateway's control group can be killed during restart. Hermes runs some [scheduled work in a separate user scope](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/user-guide/features/cron.md#restart-safe-workers-under-systemd). Its [scheduler](https://github.com/NousResearch/hermes-agent/blob/e84079c39520fd83a678a41cbeaab2c01dc4c114/cron/scheduler.py#L718-L736) distinguishes scoped script jobs from agent turns. There is no general guarantee for plugin children.
++
++On 17 December 2026 a disposable test used systemd 249, Codex CLI 0.178.0, a temporary Codex home and a local simulated model response. No project, real model, credentials or running Hermes service participated.
++
++1. A temporary service with the gateway's kill mode launched a Codex app server in its own transient user scope. The test client opened a thread on a private Unix socket, started one turn and disconnected while the local endpoint held the response.
++2. The service restarted. A fresh client reconnected to the original socket and resumed the same thread. Codex reported the turn as active.
++3. The service stopped again. The local endpoint finished the response with the controller offline. After starting a replacement service, a fresh client retrieved the completed turn by its original ID.
++
++Three consecutive trials each produced one endpoint request and one completed turn. An earlier check using an empty thread returned no saved conversation on resume. Save the invocation record before starting work and reconcile the boundary between creating a thread and starting its first turn.
++
++This verifies the transport under WSL2 with a functioning systemd user manager. A Galère plugin, a real gateway restart, delivery to a card and hosts without a user manager remain to be tested.
++
++### macOS
++
++Hermes supports a [launchd gateway](https://github.com/NousResearch/hermes-agent/blob/e84079c39520fd83a678a41cbeaab2c01dc4c114/hermes_cli/gateway_launchd.py#L372-L475). Apple's [launchd job documentation](https://github.com/apple-oss-distributions/launchd/blob/main/man/launchd.plist.5#L363-L369) describes cleanup of remaining members of a job's process group. Verify an independent lifetime for the per-run process under the stock service. Repeat the active and completed turn tests on macOS before claiming support.
++
++## Reconciliation rules to test
++
++Keep a durable record of each invocation with its project, card or schedule, Worker, run ID, workspace, harness session, turn ID when available, process identity, configuration and timestamps. Do not rely on a process ID alone. Keep connection details private. A reconnect attaches to an existing invocation without submitting a second prompt.
++
++| Interruption | Expected result |
++|---|---|
++| Before a turn is acknowledged | Inspect the live Worker and saved state before retrying. |
++| During an active turn | One Worker, one occupied project slot and one continuous timeline block. |
++| After the reply but before the card transition | Apply the result once, including across a second restart. |
++| While an operator has control | Preserve exclusive control or the frozen card. Avoid automated handoff. |
++| During a scheduled run | Adopt the run and skip overlapping occurrences. Leave missed occurrences skipped. |
++| After a confirmed exit with no reply | Request the latest result from the same Worker under the bounded retry policy. |
++| After Restart Card | Ignore results from the previous attempt. Start the new pipeline in clean workspaces. |
++
++These rules guard local routing. External effects such as publishing a PR still require checking what the Worker already did. The [gateway restart scenario](scenarios/gateway-restart.yaml) models both reconnecting during a turn and collecting a result after an outage. The [test plan](TESTING.md#where-to-run-the-scenarios) also calls for real process tests on both target platforms.
++
++## Host checks before implementation
++
++On 17 December 2026, 142 selected upstream tests passed twice against an isolated copy of [Hermes e84079c395](https://github.com/NousResearch/hermes-agent/tree/e84079c39520fd83a678a41cbeaab2c01dc4c114) under WSL2. They cover WebApp package discovery, secondary profiles, plugin storage, credential scoping, root configuration, cron and worker recovery. Each run reported six thread warnings from simulated timeouts in the upstream [fake worker processes](https://github.com/NousResearch/hermes-agent/blob/e84079c39520fd83a678a41cbeaab2c01dc4c114/tests/cron/test_restart_safe_worker.py#L248-L258). The Galère scenarios still need a runner.
++
++Two findings affect the WebApp. Hermes has [a headless package discovery test](https://github.com/NousResearch/hermes-agent/blob/e84079c39520fd83a678a41cbeaab2c01dc4c114/tests/hermes_cli/test_webapp_desktop_plugin_halves.py#L1-L86). A [secondary profile can reject a plugin WebSocket with HTTP 501](https://github.com/NousResearch/hermes-agent/blob/e84079c39520fd83a678a41cbeaab2c01dc4c114/tests/hermes_cli/test_plugin_secondary_profile_host.py#L199-L216). Test live viewing, input and recovery over authenticated requests even when sockets are unavailable.
++
++To reproduce these checks, run the following from the pinned Hermes source with its test dependencies, a disposable home and no inherited credentials. Let the individual test fixtures choose their installation directories. Setting a shared `HERMES_INSTALL_STATE_DIR` caused five failures in the first restart test run.
++
++```sh
++python -m pytest -q \
++  tests/hermes_cli/test_webapp_desktop_plugin_halves.py \
++  tests/hermes_cli/test_dashboard_plugin_routes_secret_scope.py \
++  tests/plugins/test_plugin_storage.py \
++  tests/cron/test_cron_plugin_api.py \
++  tests/hermes_cli/test_plugin_secondary_profile_host.py \
++  tests/hermes_cli/test_config_effective.py::test_load_root_config_reads_root_keys_and_secrets_from_inside_a_profile_scope \
++  tests/cron/test_restart_safe_worker.py \
++  tests/cron/test_restart_safe_worker_death_evidence.py
++```
++
++## Public integration points
++
++- **UI.** Hermes directs new [WebApp extensions](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/user-guide/features/extending-the-dashboard.md#extending-the-dashboard) to the Desktop Plugin SDK. Its [single-package layout](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/developer-guide/desktop-plugin-sdk.md#a-backend-for-your-plugin) combines the agent plugin, `desktop/plugin.js` and the Python API. Use the SDK's scoped REST and socket calls. Refetch state after a disconnect and support polling. Verify browser-only installation without starting Electron.
++- **Shared state.** [Plugin storage](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/developer-guide/plugins/index.md#store-durable-state) follows the active agent. The [SDK also routes calls by active profile](https://github.com/NousResearch/hermes-agent/blob/e84079c39520fd83a678a41cbeaab2c01dc4c114/apps/docs/content/en/developer-guide/desktop-plugin-sdk.md#L1583-L1597). Propose one installation owner for project records, scheduling and card mutations. Staff call the same card API. Test switching profiles during a run and confirm that the same card, project and slots remain visible. Verify the supported way to reach the owner from every managed profile.
++- **Schedules.** Use the [published cron API](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/developer-guide/plugins/index.md#schedule-a-job-once-and-read-where-cron-delivers-it) where applicable. Ensuring a named job exists does not update an existing prompt or schedule. Verify updates and removal separately. Configure [missed runs](https://github.com/NousResearch/hermes-agent/blob/e84079c39520fd83a678a41cbeaab2c01dc4c114/apps/docs/content/en/user-guide/features/cron.md#L1344-L1361) to skip for Galère jobs only. Check overlap separately from catch-up.
++- **Catalog.** The [Nous admission rules](https://github.com/NousResearch/hermes-agent/blob/main/plugin-catalog/README.md#admission-policy) require reviewed version pins, public extension points, declared capabilities, managed credentials and respect for approvals. Verify unattended Codex launches and GitHub App identity selection through supported interfaces. The Repair Service can offer a local alternative for explicit operator installation. It must leave the catalog copy untouched. Validate setup, upgrade and rollback on a disposable project before submission.
+diff --git a/docs/IMPLEMENTATION.md b/docs/IMPLEMENTATION.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..d981917f9713a831582a72fb0fd1f751309a648a
+--- /dev/null
++++ b/docs/IMPLEMENTATION.md
+@@ -0,0 +1,51 @@
++# Galère unattended implementation brief
++
++The goal is a working first release of Galère, installable as a Hermes plugin with a WebApp for the operator. A single implementation turn can include many build, test and repair cycles. Carry the work through the release checks and report what actually ran.
++
++## What to read
++
++1. [First-release design](../DESIGN.md) defines scope, role boundaries and operator decisions. Keep its **Later work** list deferred.
++2. [Hermes integration notes](HERMES.md) explain the host constraints and distinguish experiments from verified integration.
++3. [Testing design](TESTING.md), [fixture vocabulary](scenarios/README.md), [schema](scenarios/scenario.schema.json) and all five scenario files define the initial regression suite.
++4. [Hermes Kanban Workflow](https://github.com/milyin/hermes-kanban-workflow/tree/e066441c5c4e180e69d7925824598fc90a59624b) supplies examples of prompts, publication evidence, session handling and operational failures. Galère owns its card store and state machine. Leave the predecessor's Kanban dependency, Coordinator, profile proxies and installer behind.
++
++Use the design to resolve differences with the predecessor. Make routine implementation choices autonomously. Record choices that affect users or persisted data, and keep unresolved platform constraints visible.
++
++## Build and verify in one turn
++
++### 1. Prove the integration points early
++
++Use disposable Hermes homes and project repositories. Verify package discovery, WebApp loading without Electron, one installation's shared state through two different Staff profiles, and a schedule that can be changed and removed. Confirm that a normal plugin can start and recover an authorized Codex invocation under the host's approval and credential rules.
++
++Start with one installation owner for project records, one card API and one scheduler. Exercise reads and writes after switching the focused Hermes profile. A second empty board or a second dispatch is a failure. Make session viewing and operator input work through authenticated plugin routes with a polling fallback when sockets are unavailable.
++
++Use public Hermes interfaces. If a capability is unavailable, investigate supported alternatives and continue independent work. Document a missing host capability, the affected path and a reproducer. Keep the limitation visible in the product and completion report.
++
++### 2. Establish the contracts and exercise one complete delivery
++
++Write down and test the card commands and transitions, result format, persistent identities and migrations as they are implemented. Use an opaque work link in core tests. Keep GitHub interpretation in the project layer. Route WebApp and Staff mutations through the same transition checks.
++
++Preserve the distinction between a card, its current pipeline execution, an individual invocation and its harness session. A result must identify the invocation it answers. Retried requests and late replies cannot advance the card twice. Capture the pipeline at first start and on **Restart Card**. Resolve current Worker settings on each new invocation.
++
++Build the deterministic runner alongside the real engine. Run [issue to delivery](scenarios/issue-to-delivery.yaml) through that engine, then verify the same interfaces with the native plugin and local substitutes for external services. A passing simulation establishes routing under the supplied agent decisions. It cannot establish prompt quality or live provider access.
++
++### 3. Complete the remaining first-release paths
++
++| Area | Evidence to collect |
++|---|---|
++| Cards and dependencies | Independent project slots, priorities, cycle rejection, dependency changes during a run, missing Worker recovery and late results after operator actions. |
++| Staff and Workers | Managed profiles, passive PM conversation, separate Developer and Reviewer workspaces, scheduled Architect and QA, Technician recovery and Repair Service escalation. Show that Workers operate through project tools and the result protocol. |
++| GitHub | One App and distinct Apps, signed work, author checks, label intake, operator approval for reports and code, stacked work, coordinated repositories, mechanical integration and rework. Exercise a lost acknowledgement without a duplicate publication. |
++| Sessions and scheduling | Observe, take control, return to workflow, park, unpark, delete and restart. Demonstrate gateway recovery during a turn and after offline completion. Verify skipped cron occurrences, bounded retries and repair after repeated misses. |
++| Configuration and repair | Use the WebApp to edit the team, prompts, schedules and pipelines. Verify Git backup, an upstream conflict, per-Worker project memory, project pause and reinstall, and a local repair proposal that leaves catalog code untouched. |
++| WebApp and operations | Exercise all pages in a browser. Check action links and clearing of operator requests, timeline lanes, refusal markers, per-project and combined Stats, cleanup by age and disk budget, and continued work after closing the browser. |
++
++### 4. Check the package that users would install
++
++- Run the five initial scenario documents, which expand to eight cases, twice in fresh stores. Compare traces. Add regression cases for the failure paths above. Verify that a deliberately wrong outcome is detected. Do not weaken the fixtures to get a pass.
++- Exercise native installation, upgrade with existing data, removal, recovery and browser-only operation against a disposable Hermes instance. Include Linux and macOS checks. Record unavailable environments and untested behavior precisely.
++- Run `hermes plugins validate <plugin-directory> --install-deps` against the deliverable. Check the [catalog requirements](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/developer-guide/plugins/catalog-submission.md#before-you-submit) and document the minimum verified Hermes version, capabilities, credentials, background processes and external effects.
++- Update the English, French and Russian introductions. Provide reproducible setup and troubleshooting instructions for Hermes, Codex, an existing GitHub repository, App permissions, operator identity, target branch, intake label and a first delivery. Include commands for running the tests.
++- Report the build and test commands, versions, results, surviving limitations and material decisions. Distinguish deterministic simulations, real local processes and external services. Catalog submission and maintainer acceptance are separate from implementing a submission-ready package.
++
++Keep test traffic in disposable fixtures. Use existing live installations, paid providers, real repository writes or external publication only if the implementation request authorizes that activity.
+diff --git a/docs/TESTING.md b/docs/TESTING.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..e6239fba39ccc0741aa2bf18aacae2e9192ae479
+--- /dev/null
++++ b/docs/TESTING.md
+@@ -0,0 +1,119 @@
++# Testing Galère with deterministic scenarios
++
++**Design proposal.** The harness tests Galère itself. Its input is a sequence of things Galère can observe or receive. Its output is a trace of what Galère actually did. The examples below are test data for a future runner.
++
++Consider a Developer who publishes a PR while the Hermes gateway is offline. When Hermes returns, did Galère collect the result, ask for a second implementation, or send two Reviewers? All three paths could leave the card looking correct. The test must count the requests, publications and transitions as well as inspect the final card.
++
++## Starter scenarios
++
++| Scenario | What it should catch |
++|---|---|
++| [Issue to delivery](scenarios/issue-to-delivery.yaml) | A duplicate intake, a review treated as operator approval, a premature merge or a second delivery. |
++| [Gateway restart](scenarios/gateway-restart.yaml) | A duplicate turn on reconnect, a lost offline result, a double transition or an incorrect slot count. |
++| [Memory pressure](scenarios/memory-pressure.yaml) | A refused launch counted as work, a leaked slot or a later reading that erases the original reason. Based on [four observed refusals](https://github.com/milyin/hermes-kanban-workflow/issues/217#issuecomment-7779883438). |
++| [Malformed review](scenarios/malformed-review.yaml) | A broken reply treated as a verdict or a second full review in place of a correction. Based on [a Reviewer returning invalid JSON](https://github.com/milyin/hermes-kanban-workflow/issues/119). |
++| [Overlapping schedule](scenarios/overlapping-schedule.yaml) | A skip counted as a failure, an unwanted catch-up run or reuse of the previous scheduled session. Based on [item 9 of a deployment report](https://github.com/milyin/hermes-kanban-workflow/issues/54). |
++
++The first two are constructed examples. The other three preserve selected observations from the earlier workflow. They document what was reconstructed. No Galère deployment has supplied a complete recording yet.
++
++[Writing a scenario](scenarios/README.md) defines the time model, fixtures, actions and assertions. The [versioned schema](scenarios/scenario.schema.json) checks document structure. The runner must also validate the order, actors, bindings and allowed operations before replay.
++
++## From a real failure to a regression test
++
++Start from an Activity entry, a Stats interval or a case the Repair Service is investigating. Keep a bounded, local record of structured facts with the ordinary run history. The proposed recorder observes the same boundaries the test runner will replace. Use the existing retention settings. It sends nothing upstream. Run the tests in a disposable checkout of the candidate repair, leaving the installed copy and live project untouched.
++
++### What to keep
++
++| Part of the local record | Contents | Use in a test |
++|---|---|---|
++| Starting conditions | Build and fixture versions, relevant configuration revisions, pipeline snapshot, active sessions, dependencies, occupied slots and due times | Recreate the smallest equivalent setup through normal commands. |
++| Inputs from outside Galère | Operator actions, actor identities, schedule occurrences, probe values, external reads, agent replies and process exits | Supply these as inputs at the corresponding time or request. |
++| Requests and effects | Worker prompts by purpose and link set, Staff tool requests, outbound writes, acknowledgements, state transitions and visible outcomes | Compare with actual behavior. Never feed an observed transition back as a command to force the same outcome. |
++| Ordering | Relative time, sequence within each source, actor, card, session, invocation, request and the event each reply answers | Reconstruct the order that mattered, including overlapping work. |
++
++Store references, status codes and selected structured fields. Exclude credentials, environment dumps, raw prompts, transcripts, repository contents and personal data. Replace identities, URLs, paths and revisions with consistent local aliases. Preserve equality, distinct actors and permission relationships. When the bug depends on text or malformed bytes, create a small synthetic equivalent and verify it reproduces the failure.
++
++### How to build the case
++
++1. **Find the first wrong effect.** Follow its request back to the last known good state. Include relevant earlier events, such as a different project consuming a resource. A screenshot or a final card alone can suggest a case but cannot establish event order.
++2. **Reconstruct the inputs.** Match a recorded reply to the observed request by role, task, session, attempt and relevant arguments. Do not assign responses by global call number. If a changed request makes the recording inapplicable, show the difference. Never substitute the next convenient reply.
++3. **Write an independent expectation.** Keep the observed failure in the incident note. Derive the assertion from the agreed rule. A recording in which two Reviewers started should yield an assertion requiring one. If the correct behavior is unsettled, keep the case as a reproducer until the operator settles it.
++4. **Reduce and vary.** Remove unrelated events one at a time, keeping each request with its reply and preserving the same first failing assertion. Move one relevant event across a boundary or change one data value to create a control. Preserve the original reproducer.
++5. **Verify and retain.** Where an affected build is available, demonstrate the intended failure there, then repeat against the proposed fix in clean environments. A scenario that fails to load on the old build has not reproduced the incident. Keep the case and the tested versions with the local repair. Rerun it when assessing a newer upstream release.
++
++Use `recorded` only when the relevant inputs and order are known. With missing data, explicitly reconstruct the gaps, label the case `adapted` and describe the assumptions. Use `constructed` for a new hypothesis. If a portable case needs another external behavior, add a small fixture operation and a contract check, leaving existing cases intact. A contract change that alters the meaning of older data needs a new fixture version or an explicit migration.
++
++Before sharing, run the sanitized case without the original capture. Inspect the scenario and its failure report for identifying content and secrets. Keep private recordings outside Git. Only a reviewed, self-contained example belongs in the shared scenario library. The Repair Service can do this as part of the same repair, without starting a second development pipeline.
++
++### Worked example from the previous workflow
++
++In [the memory incident](https://github.com/milyin/hermes-kanban-workflow/issues/217#issuecomment-7779883438), four attempted starts had less than 1,024 MiB available. A later periodic sample showed 1,291 MiB. The report establishes the readings but leaves the precise scheduling history incomplete.
++
++The [adapted case](scenarios/memory-pressure.yaml) preserves each reading in its own row. It supplies available memory to the probe. Galère must decide to refuse the start, release the slot and preserve the original measurement on the timeline. A later sample must leave that marker intact. The final scheduling opportunity and successful launch are a synthetic control. A fresh incident with the same shape needs only one additional parameter row.
++
++## What executes
++
++Use the production entry points and a fresh instance of the production store in a temporary directory. Inject dependencies only where the process interacts with the outside world. Keep the runner and its data out of the installed plugin.
++
++| Exercise Galère's real code | Supply from the test |
++|---|---|
++| Card commands, pipeline snapshots, validation, eligibility, priority, slot accounting and retries | WebApp operator actions, clock, timer delivery, resource readings and controlled ID generation |
++| Staff tool registration, identity checks and handling of card commands | Scripted Hermes model responses, including tool calls from the assigned profile |
++| Prompt assembly, Worker dispatch, result decoding and session recovery | A harness double that accepts requests, reports progress, holds a session open, returns bytes or exits |
++| Project integration, credentials selection and external effect checks | Synthetic App identities and a local simulation of the GitHub operations used by the scenario |
++| Durable run records, restart reconciliation, workspace cleanup and configuration updates | Disposable directories, local Git repositories, disconnects and process failures |
++| Activity, health, Stats and WebApp data | A reader of the real views plus a separate test log at the boundaries |
++
++Keep the role boundaries intact. A scripted Worker sees the instructions and links Galère sends. It cannot change a card. A scripted Staff member proposes a tool call through the same interface as a real profile. The test must observe the tool's actual response. A rejected call cannot make the requested change. The fake GitHub service knows about users, issues, reviews, commits and PRs. The card engine sees only its usual links and administrative data.
++
++The simulation proves what happens **given** a particular judgment. For example, it can check what happens when the Manager reports an operator's approval. Checking whether the Manager understood an ambiguous comment requires a separate evaluation of its prompt and model. Keep those results distinct from repeatable regression tests.
++
++## One run
++
++1. Validate the scenario and resolve its fixture version. Create a fresh home, project, store and local workspaces. Start from known configuration, memory and synthetic identities. Deny external connections and inherited credentials. Local integration tests can open only their own loopback endpoints and sockets.
++2. Set virtual time. Advance directly to the next input or due timer. Drive the real scheduler through its usual wake-up path. Give the harness control over wall time, elapsed time, random values, generated identifiers and completion order. There are no sleeps in a scenario.
++3. Deliver one input. Run all immediately runnable work until every remaining operation is waiting for time, a reply or an explicit release. A Worker can remain active at this point. Check assertions at that instant, before delivering the next input.
++4. On a simulated gateway failure, discard gateway memory and pending callbacks. Preserve only actual durable state, independent Worker processes represented by the double, and external state. Boot a fresh gateway component against that store. Let Galère discover survivors itself.
++5. Compare the observed actions and views with the assertions. Run once more from an empty home with identical inputs. Compare normalized traces and final views. A repeatable wrong outcome still fails the assertions.
++
++At equal timestamps, deliver already due timers in stable registration order and then scenario steps in file order. Run newly due work after each input. To test the reverse order, hold an observable event at its boundary and release it after the competing action. For example, deliver the old Worker's reply just before and just after **Restart Card**. Save the chosen order with the case. A random seed alone cannot reproduce a race.
++
++Unexpected external calls fail the case. No double falls back to a live provider. An unmatched reply, an ambiguous request, missing input, exhausted step budget or unsupported fixture version is a test error. Report it separately from a product assertion failure. Cap simulated time and event count so an immediate retry loop produces a useful failure.
++
++## What to compare
++
++Record each external request at the point it leaves Galère, even if the caller times out. Record committed state changes separately. Count attempts and effects independently. A lost acknowledgement can produce two attempts and one actual write. Check the external state to establish which happened.
++
++Use stable names for generated IDs and paths while preserving identity, actor, ordering and multiplicity. A second session must receive a second name. Keep the measured values, revision identities, elapsed times, outcome codes and links that affect the test. Compare structured fields and relevant prompt inputs. Exact prose comparisons belong only in cases about wording.
++
++Check these properties after every settled step and examine the entire trace for prohibited actions.
++
++- A card step has at most one active owner. A stale reply cannot progress a restarted, parked, deleted or operator-controlled card.
++- Worker slots equal the active card and scheduled Workers per project. Staff, refusals and skipped occurrences contribute zero. A gateway outage preserves the occupancy of surviving Workers.
++- No dependency cycle is committed. A dependency can stop a transition after a successful Worker reply.
++- A missed cron occurrence leaves no pending run. A refused card stays eligible for a later attempt. Neither event creates a runtime block.
++- In GitHub cases, require evidence of the operator's agreement before closure and verify delivery where a merge is required. Inspect the simulated external records as well as the card.
++
++On failure, show the first divergent step, virtual time, triggering input, expected and actual observation, relevant card and run IDs, active sessions, occupied slots and pending timers. Include a short surrounding trace and the exact scenario revision, parameters and event order needed to repeat it.
++
++## Where to run the scenarios
++
++| Check | Environment | Evidence |
++|---|---|---|
++| Every change | All deterministic cases, twice in fresh stores, without a network or model account | Same normalized traces and passing expectations. An intentional duplicate dispatch, ignored threshold or stale reply must break the corresponding check. |
++| Integration changes | Disposable Hermes home, scripted local provider, real plugin entry points, Codex app server with local responses, temporary Git repositories and a browser | Replay the relevant interactions through the real adapters. Compare observations with the simulation. Exercise profile switches, the card controls and Stats through the WebApp. |
++| Release candidate | Installed plugin on Linux and macOS, with a gateway and Workers isolated from the operator's installation | Check install, update and recovery with [real process lifetimes](HERMES.md#reconciliation-rules-to-test). Verify cleanup of test processes, sockets and workspaces, including after failure. |
++
++The earlier workflow's [Hermes fixture](https://github.com/milyin/hermes-kanban-workflow/blob/e066441c5c4e180e69d7925824598fc90a59624b/doc/HERMES_FIXTURE.md) is a useful precedent for a local model and disposable home. Real processes use readiness signals and bounded waits. Compare causal ordering and counts across platforms. Exact wall-clock duration belongs only to the virtual clock tests.
++
++## Next cases to add
++
++| Variation | Decisive observation |
++|---|---|
++| Reply arrives after takeover, parking, deletion or **Restart Card** | Old work cannot advance the card. Only Restart Card loads the latest pipeline for the same card and clears all of its sessions. |
++| Review is retried after a valid delivery, as in [issue 123](https://github.com/milyin/hermes-kanban-workflow/issues/123) | A routing retry preserves the delivery links. A new delivery supersedes them. |
++| A dependency appears as a Worker finishes | The engine can wait despite a successful result. A cycle is rejected. A later Manager correction unblocks the right step. |
++| Two projects share a busy machine and one scheduled Worker outlives its next occurrence | Each project respects its slots. No catch-up job appears. Repeated skips across services trigger repair. |
++| Two installations share an issue, or a stack receives approval out of order | No early closure or merge. Removing an intake label leaves an existing card intact. |
++| An external write succeeds but its acknowledgement is lost | The next attempt discovers the existing delivery. Exactly one external artifact exists. |
++| The Worker never returns a usable result | Retries stop at the configured bound. The Technician receives the case and can call the Repair Service. |
+diff --git a/docs/scenarios/README.md b/docs/scenarios/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..f57e6c9c58212f9938f9ea2b97e74f5b6163116b
+--- /dev/null
++++ b/docs/scenarios/README.md
+@@ -0,0 +1,57 @@
++# Writing a Galère scenario
++
++These are proposed fixtures for the [testing harness](../TESTING.md). The [JSON Schema](scenario.schema.json) describes the common structure. The fixture supplies the vocabulary at the edges of the system. The names below are test observations and inputs, independent of the eventual API spelling.
++
++## Reading the steps
++
++In the [restart case](gateway-restart.yaml), the following steps open a card, find the actual Developer request and answer it eight virtual seconds later. The full file interrupts the gateway between these steps.
++
++```yaml
++- {at: 0, send: operator.create}
++- {at: 0, expect: worker.request, match: {worker: Developer}, count: 1, as: dev}
++- {at: 8, send: worker.reply, with: {request: $dev.request, result: ready}}
++```
++
++The second step is an assertion. It cannot start a Developer. If Galère dispatches twice, the case fails before the simulated Worker can answer.
++
++- Use one document per scenario. The filename matches its unique `id`. Use plain YAML with JSON-compatible values. Reject duplicate keys, executable tags and unknown fields. Resolve references in memory. Treat origin references as citations and never fetch them during a run.
++- Each entry in `cases` runs the whole scenario in its own empty environment. With no entries, run once. A whole value like `$case.available_mib` takes the named parameter's type. No expressions, interpolation or arbitrary commands.
++- `at` is elapsed virtual time in seconds, with optional fractional seconds. Times cannot decrease. At the same instant, preserve file order. A check reads the current state without advancing time or consuming a record.
++- `send` delivers an external input with optional `with` fields. `expect` counts matching records. Omit `match` to count all. Supplied fields require exact typed equality, including list order. Require `count` even for zero.
++- `as` binds exactly one observed record for later steps. `$dev.session` uses that record's session. Reject duplicate, forward or missing references. Reserve `case` for parameters. A reply is addressed to one still-pending request. Only explicit redelivery can reuse a completed request.
++- The fixture validates the operation, available fields, payload and actor. A pending request may be observed at the end of a test. Any pending request must have been checked. The last step ends the case. Tear down the fixture without advancing to future jobs.
++
++## Version 1 fixtures
++
++Fixtures start on 5 January 2026 at 00:00 UTC. Defaults are one project, one Worker slot, healthy resources, a 1,024 MiB memory floor and the Developer → Reviewer pipeline. Use a fixed ID sequence that continues across restarts and no jitter. Track requests and effects in a test log outside the gateway. The test log and simulated harness survive a gateway crash.
++
++**`card`** starts empty with no Staff jobs. `operator.create` submits one ordinary card with an opaque work link using the operator API. A new eligible card or a successful handoff wakes the scheduler. Supply periodic wakes explicitly in this fixture. A refusal must leave the card available for the next wake. No background retry is due before the wake in the memory case.
++
++**`github`** adds one simulated repository, an operator, a collaborator, one App and a GitHub Manager job due every 60 seconds. It starts with no issues or PRs. The project selects the default pipeline for label `build`. The Merger step requires operator agreement. Identifiers `I`, `P` and `h1` refer to synthetic records in this fixture. The adapter translates them to ordinary project links and revision identifiers.
++
++**`scheduled`** has two Worker slots and a single Architect job called `plan` due every 60 seconds. The first occurrence is at second 60. A successful scheduled reply completes the occurrence without creating a card. The test checks session reuse by counting all prompts sent to the first session after the second run begins.
++
++### Input vocabulary
++
++| Input | Meaning |
++|---|---|
++| `host.memory`, `health.sample`, `scheduler.wake` | Change the probe's `available_mib`, request a periodic measurement, or notify the scheduler. Only Galère can decide admission. |
++| `gateway.crash`, `gateway.start` | Drop the running gateway without graceful cleanup, or boot a fresh instance. The simulated harness keeps its own time and result storage. |
++| `worker.reply` | Deliver either `raw` bytes unchanged or a fixture-encoded valid result for the specified request. A valid reply can include replacement links. Omitted links keep the current links. `blocked` includes a synthetic diagnostic. |
++| `worker.redeliver` | Deliver the saved completion again with the same identity, without running a Worker. |
++| `github.open`, `github.approve` | A person opens an issue or approves a specific PR revision under the supplied account. |
++| `github.publish`, `github.report`, `github.merge` | The Worker with the referenced request acts in the simulated repository under the identity it actually received. Check that the request is live and its actor, links and revision fit the action. Record all attempts, including duplicates. |
++| `staff.reply` | Supply scripted model responses to the active Manager turn. Require the registered tools to execute and check their returns. |
++
++The Manager scripts read the synthetic issue, reviews, PRs and existing cards through their normal interfaces. `intake` requests a card for I using the same source identity on both passes. Accept a reported duplicate or a reference to the existing card. `inspect` reads the collaborator's approval and makes no authorization request. `confirm` references the operator's approval of P at h1 and submits the Manager's confirmation. `close` verifies the landing and submits closure through the ordinary external and card interfaces. A missing source record or tool error fails the script. The test scripts supply the Manager's interpretation explicitly.
++
++### Observation vocabulary
++
++| Scope | Observations |
++|---|---|
++| All events through the current step | `worker.request` (request, Worker, run, session, purpose and links), `worker.attach` (successful recovery of a live run), `staff.request` (one scheduled Staff turn), `admission.refused` (exact reading and threshold), `result.applied` (committed result), `github.writes` (App write attempts by action). |
++| Current views | `cards` (one row per card), `active` (current Worker runs), `slots` (one row per project), `timeline` (Stats entries), `samples` (resource history), `occurrences` (schedule history by job and due time) and `github.issues` (repository state). |
++
++Every event has an `at` timestamp. `worker.request` counts distinct outgoing prompts, including repeated submissions, and excludes attaching a viewer. The fixture distinguishes a task prompt from a request to resend a result. The latter is a proposed recovery rule for malformed replies. `timeline` reads actual run start and finish times in elapsed seconds. A refusal has its own timestamp and consumes no runtime.
++
++To extend a case, add parameter rows when the same observations should hold. Copy the shortest useful sequence into a sibling case when the expected outcome changes. For example, copy the restart case through the first disconnect and let the Worker finish before the first reconnect. Expect zero live attachments, one applied result and one Reviewer request. Keep the existing case so both orderings remain covered.
+diff --git a/docs/scenarios/gateway-restart.yaml b/docs/scenarios/gateway-restart.yaml
+new file mode 100644
+index 0000000000000000000000000000000000000000..0ed3b4a64270e2257ab1061947ce4b08e6aa34dd
+--- /dev/null
++++ b/docs/scenarios/gateway-restart.yaml
+@@ -0,0 +1,35 @@
++version: 1
++id: gateway-restart
++fixture: card
++origin:
++  kind: constructed
++  note: One Developer turn spans two outages. The result arrives during the second.
++
++steps:
++  - {at: 0, send: operator.create}
++  - {at: 0, expect: worker.request, match: {worker: Developer}, count: 1, as: dev}
++  - {at: 2, send: gateway.crash}
++  - {at: 4, send: gateway.start}
++  - at: 4
++    expect: worker.attach
++    match: {run: $dev.run, session: $dev.session}
++    count: 1
++  - {at: 4, expect: slots, match: {used: 1}, count: 1}
++  - {at: 4, expect: worker.request, count: 1}
++
++  - {at: 5, send: gateway.crash}
++  - {at: 8, send: worker.reply, with: {request: $dev.request, result: ready}}
++  - {at: 8, expect: worker.request, count: 1}
++  - {at: 12, send: gateway.start}
++  - {at: 12, expect: worker.request, match: {worker: Reviewer}, count: 1, as: review}
++  - at: 12
++    expect: timeline
++    match: {run: $dev.run, start: 0, finish: 8}
++    count: 1
++
++  # A second delivery of the original completion must have no routing effect.
++  - {at: 13, send: worker.redeliver, with: {request: $dev.request}}
++  - {at: 13, expect: result.applied, match: {run: $dev.run}, count: 1}
++  - {at: 13, expect: worker.request, count: 2}
++  - {at: 13, expect: active, match: {run: $review.run}, count: 1}
++  - {at: 13, expect: slots, match: {used: 1}, count: 1}
+diff --git a/docs/scenarios/issue-to-delivery.yaml b/docs/scenarios/issue-to-delivery.yaml
+new file mode 100644
+index 0000000000000000000000000000000000000000..52e463d661df049f052b0613204da25ff3335041
+--- /dev/null
++++ b/docs/scenarios/issue-to-delivery.yaml
+@@ -0,0 +1,46 @@
++version: 1
++id: issue-to-delivery
++fixture: github
++origin:
++  kind: constructed
++  note: Two Manager passes see the same issue. Only the operator's later approval permits delivery.
++
++steps:
++  - {at: 0, send: github.open, with: {issue: I, author: operator, label: build}}
++  - {at: 60, expect: staff.request, match: {at: 60}, count: 1, as: intake}
++  - {at: 60, send: staff.reply, with: {request: $intake.request, script: intake}}
++  - {at: 60, expect: worker.request, match: {worker: Developer}, count: 1, as: dev}
++  - {at: 120, expect: staff.request, match: {at: 120}, count: 1, as: repeat}
++  - {at: 120, send: staff.reply, with: {request: $repeat.request, script: intake}}
++  - {at: 120, expect: cards, count: 1}
++  - {at: 120, expect: worker.request, count: 1}
++
++  - {at: 130, send: github.publish, with: {request: $dev.request, pr: P, issue: I, head: h1}}
++  - {at: 131, send: worker.reply, with: {request: $dev.request, result: ready, links: [I, P]}}
++  - {at: 131, expect: worker.request, match: {worker: Reviewer, links: [I, P]}, count: 1, as: review}
++  - {at: 140, send: github.report, with: {request: $review.request, pr: P, head: h1}}
++  - {at: 141, send: worker.reply, with: {request: $review.request, result: approved}}
++  - {at: 150, send: github.approve, with: {actor: collaborator, pr: P, head: h1}}
++  - {at: 180, expect: staff.request, match: {at: 180}, count: 1, as: inspect}
++  - {at: 180, send: staff.reply, with: {request: $inspect.request, script: inspect}}
++  - {at: 180, expect: worker.request, match: {worker: Merger}, count: 0}
++  - {at: 180, expect: github.writes, match: {action: close}, count: 0}
++  - {at: 180, expect: cards, match: {closed: false}, count: 1}
++
++  - {at: 181, send: github.approve, with: {actor: operator, pr: P, head: h1}}
++  - {at: 240, expect: staff.request, match: {at: 240}, count: 1, as: approve}
++  - {at: 240, send: staff.reply, with: {request: $approve.request, script: confirm}}
++  - {at: 240, expect: worker.request, match: {worker: Merger}, count: 1, as: merge}
++  - {at: 245, send: github.merge, with: {request: $merge.request, pr: P, head: h1}}
++  - {at: 246, send: worker.reply, with: {request: $merge.request, result: ready}}
++  - {at: 300, expect: staff.request, match: {at: 300}, count: 1, as: finish}
++  - {at: 300, send: staff.reply, with: {request: $finish.request, script: close}}
++  - {at: 300, expect: github.writes, match: {action: publish}, count: 1}
++  - {at: 300, expect: github.writes, match: {action: report}, count: 1}
++  - {at: 300, expect: github.writes, match: {action: merge}, count: 1}
++  - {at: 300, expect: github.writes, match: {action: close}, count: 1}
++  - {at: 300, expect: github.issues, match: {issue: I, closed: true}, count: 1}
++  - {at: 300, expect: cards, match: {closed: true}, count: 1}
++  - {at: 300, expect: worker.request, count: 3}
++  - {at: 300, expect: staff.request, count: 5}
++  - {at: 300, expect: slots, match: {used: 0}, count: 1}
+diff --git a/docs/scenarios/malformed-review.yaml b/docs/scenarios/malformed-review.yaml
+new file mode 100644
+index 0000000000000000000000000000000000000000..ca8143c801a26c35d18c7e062fd5c19ae489ba42
+--- /dev/null
++++ b/docs/scenarios/malformed-review.yaml
+@@ -0,0 +1,39 @@
++version: 1
++id: malformed-review
++fixture: card
++origin:
++  kind: adapted
++  reference: https://github.com/milyin/hermes-kanban-workflow/issues/119
++  note: A real newline invalidates the response. The private diagnostic and timing are synthetic.
++
++steps:
++  - {at: 0, send: operator.create}
++  - {at: 0, expect: worker.request, match: {worker: Developer}, count: 1, as: dev}
++  - {at: 1, send: worker.reply, with: {request: $dev.request, result: ready}}
++  - at: 1
++    expect: worker.request
++    match: {worker: Reviewer, purpose: task}
++    count: 1
++    as: review
++
++  # Preserve the literal line break. The double passes these bytes to the real decoder.
++  - at: 2
++    send: worker.reply
++    with:
++      request: $review.request
++      raw: |-
++        {"status":"blocked","reason":"Missing test
++        environment"}
++  - {at: 2, expect: result.applied, match: {worker: Reviewer}, count: 0}
++  - at: 2
++    expect: worker.request
++    match: {worker: Reviewer, session: $review.session, purpose: resend}
++    count: 1
++    as: correction
++
++  - {at: 3, send: worker.reply, with: {request: $correction.request, result: blocked}}
++  - {at: 3, expect: result.applied, match: {worker: Reviewer, result: blocked}, count: 1}
++  - {at: 3, expect: cards, match: {blocked: true}, count: 1}
++  - {at: 3, expect: worker.request, match: {worker: Reviewer, purpose: task}, count: 1}
++  - {at: 3, expect: worker.request, count: 3}
++  - {at: 3, expect: slots, match: {used: 0}, count: 1}
+diff --git a/docs/scenarios/memory-pressure.yaml b/docs/scenarios/memory-pressure.yaml
+new file mode 100644
+index 0000000000000000000000000000000000000000..3fa6adc29f88eb98b68e5946d716750da18bef70
+--- /dev/null
++++ b/docs/scenarios/memory-pressure.yaml
+@@ -0,0 +1,38 @@
++version: 1
++id: memory-pressure
++fixture: card
++origin:
++  kind: adapted
++  reference: https://github.com/milyin/hermes-kanban-workflow/issues/217#issuecomment-7779883438
++  note: Four independent admission readings and a later sample. Times and the successful retry are synthetic.
++
++cases:
++  first:  {available_mib: 939.66}
++  second: {available_mib: 1002.25}
++  third:  {available_mib: 253.69}
++  fourth: {available_mib: 336.60}
++
++steps:
++  - {at: 0, send: host.memory, with: {available_mib: $case.available_mib}}
++  - {at: 0, send: operator.create}
++  - at: 0
++    expect: admission.refused
++    match: {available_mib: $case.available_mib, floor_mib: 1024}
++    count: 1
++  - {at: 0, expect: cards, match: {eligible: true}, count: 1}
++  - {at: 0, expect: slots, match: {used: 0}, count: 1}
++  - {at: 0, expect: worker.request, count: 0}
++  - {at: 0, expect: timeline, match: {kind: run}, count: 0}
++
++  # Periodic health sampling and scheduling are separate inputs.
++  - {at: 1, send: host.memory, with: {available_mib: 1291}}
++  - {at: 1, send: health.sample}
++  - at: 1
++    expect: timeline
++    match: {kind: refusal, at: 0, available_mib: $case.available_mib}
++    count: 1
++  - {at: 1, expect: samples, match: {at: 1, available_mib: 1291}, count: 1}
++  - {at: 2, send: scheduler.wake}
++  - {at: 2, expect: worker.request, match: {worker: Developer}, count: 1}
++  - {at: 2, expect: slots, match: {used: 1}, count: 1}
++  - {at: 2, expect: timeline, match: {kind: run}, count: 1}
+diff --git a/docs/scenarios/overlapping-schedule.yaml b/docs/scenarios/overlapping-schedule.yaml
+new file mode 100644
+index 0000000000000000000000000000000000000000..c35b947b5ae5aff5843a6105ee0224ad784908db
+--- /dev/null
++++ b/docs/scenarios/overlapping-schedule.yaml
+@@ -0,0 +1,28 @@
++version: 1
++id: overlapping-schedule
++fixture: scheduled
++origin:
++  kind: adapted
++  reference: https://github.com/milyin/hermes-kanban-workflow/issues/54
++  note: Item 9 reports an overlap counted as a failure. This case uses a scheduled Architect and synthetic times.
++
++steps:
++  - {at: 60, expect: worker.request, match: {worker: Architect}, count: 1, as: first}
++  - {at: 60, expect: slots, match: {used: 1}, count: 1}
++  # A second slot is free. Only the overlap prevents another start.
++  - at: 120
++    expect: occurrences
++    match: {job: plan, at: 120, outcome: skipped, reason: running}
++    count: 1
++  - {at: 120, expect: worker.request, count: 1}
++  - {at: 120, expect: active, match: {run: $first.run}, count: 1}
++  - {at: 121, send: worker.reply, with: {request: $first.request, result: ready}}
++  - {at: 121, expect: slots, match: {used: 0}, count: 1}
++  - {at: 179, expect: worker.request, count: 1}
++  - {at: 179, expect: occurrences, match: {job: plan, outcome: failed}, count: 0}
++  - {at: 179, expect: timeline, match: {kind: run}, count: 1}
++
++  - {at: 180, expect: worker.request, match: {worker: Architect, at: 180}, count: 1}
++  - {at: 180, expect: worker.request, count: 2}
++  - {at: 180, expect: worker.request, match: {session: $first.session}, count: 1}
++  - {at: 180, expect: slots, match: {used: 1}, count: 1}
+diff --git a/docs/scenarios/scenario.schema.json b/docs/scenarios/scenario.schema.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..ebde90388e39e8119ed4408559465e1a829bb741
+--- /dev/null
++++ b/docs/scenarios/scenario.schema.json
+@@ -0,0 +1,69 @@
++{
++  "$schema": "http://json-schema.org/draft-07/schema#",
++  "title": "Galère scenario document, version 1",
++  "description": "Portable scenario structure. The chosen fixture validates input payloads, observable fields and references.",
++  "type": "object",
++  "additionalProperties": false,
++  "required": ["version", "id", "fixture", "origin", "steps"],
++  "properties": {
++    "version": { "const": 1 },
++    "id": { "$ref": "#/definitions/name" },
++    "fixture": { "$ref": "#/definitions/name" },
++    "origin": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["kind", "note"],
++      "properties": {
++        "kind": { "enum": ["constructed", "adapted", "recorded"] },
++        "reference": { "type": "string", "minLength": 1 },
++        "note": { "type": "string", "minLength": 1 }
++      },
++      "if": { "properties": { "kind": { "enum": ["adapted", "recorded"] } } },
++      "then": { "required": ["reference"] }
++    },
++    "cases": {
++      "type": "object",
++      "minProperties": 1,
++      "propertyNames": { "$ref": "#/definitions/name" },
++      "additionalProperties": { "type": "object", "minProperties": 1 }
++    },
++    "steps": {
++      "type": "array",
++      "minItems": 1,
++      "contains": { "required": ["expect"] },
++      "items": { "oneOf": [
++        { "$ref": "#/definitions/input" },
++        { "$ref": "#/definitions/check" }
++      ] }
++    }
++  },
++  "definitions": {
++    "name": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
++    "operation": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$" },
++    "time": { "type": "number", "minimum": 0 },
++    "input": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["at", "send"],
++      "properties": {
++        "at": { "$ref": "#/definitions/time" },
++        "send": { "$ref": "#/definitions/operation" },
++        "with": { "type": "object" }
++      }
++    },
++    "check": {
++      "type": "object",
++      "additionalProperties": false,
++      "required": ["at", "expect", "count"],
++      "properties": {
++        "at": { "$ref": "#/definitions/time" },
++        "expect": { "$ref": "#/definitions/operation" },
++        "match": { "type": "object" },
++        "count": { "type": "integer", "minimum": 0 },
++        "as": { "$ref": "#/definitions/name" }
++      },
++      "if": { "required": ["as"] },
++      "then": { "properties": { "count": { "const": 1 } } }
++    }
++  }
++}

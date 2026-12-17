@@ -1,0 +1,28 @@
+version: 1
+id: overlapping-schedule
+fixture: scheduled
+origin:
+  kind: adapted
+  reference: https://github.com/milyin/hermes-kanban-workflow/issues/54
+  note: Item 9 reports an overlap counted as a failure. This case uses a scheduled Architect and synthetic times.
+
+steps:
+  - {at: 60, expect: worker.request, match: {worker: Architect}, count: 1, as: first}
+  - {at: 60, expect: slots, match: {used: 1}, count: 1}
+  # A second slot is free. Only the overlap prevents another start.
+  - at: 120
+    expect: occurrences
+    match: {job: plan, at: 120, outcome: skipped, reason: running}
+    count: 1
+  - {at: 120, expect: worker.request, count: 1}
+  - {at: 120, expect: active, match: {run: $first.run}, count: 1}
+  - {at: 121, send: worker.reply, with: {request: $first.request, result: ready}}
+  - {at: 121, expect: slots, match: {used: 0}, count: 1}
+  - {at: 179, expect: worker.request, count: 1}
+  - {at: 179, expect: occurrences, match: {job: plan, outcome: failed}, count: 0}
+  - {at: 179, expect: timeline, match: {kind: run}, count: 1}
+
+  - {at: 180, expect: worker.request, match: {worker: Architect, at: 180}, count: 1}
+  - {at: 180, expect: worker.request, count: 2}
+  - {at: 180, expect: worker.request, match: {session: $first.session}, count: 1}
+  - {at: 180, expect: slots, match: {used: 1}, count: 1}

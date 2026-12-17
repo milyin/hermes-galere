@@ -1,0 +1,57 @@
+# Writing a Galère scenario
+
+These are proposed fixtures for the [testing harness](../TESTING.md). The [JSON Schema](scenario.schema.json) describes the common structure. The fixture supplies the vocabulary at the edges of the system. The names below are test observations and inputs, independent of the eventual API spelling.
+
+## Reading the steps
+
+In the [restart case](gateway-restart.yaml), the following steps open a card, find the actual Developer request and answer it eight virtual seconds later. The full file interrupts the gateway between these steps.
+
+```yaml
+- {at: 0, send: operator.create}
+- {at: 0, expect: worker.request, match: {worker: Developer}, count: 1, as: dev}
+- {at: 8, send: worker.reply, with: {request: $dev.request, result: ready}}
+```
+
+The second step is an assertion. It cannot start a Developer. If Galère dispatches twice, the case fails before the simulated Worker can answer.
+
+- Use one document per scenario. The filename matches its unique `id`. Use plain YAML with JSON-compatible values. Reject duplicate keys, executable tags and unknown fields. Resolve references in memory. Treat origin references as citations and never fetch them during a run.
+- Each entry in `cases` runs the whole scenario in its own empty environment. With no entries, run once. A whole value like `$case.available_mib` takes the named parameter's type. No expressions, interpolation or arbitrary commands.
+- `at` is elapsed virtual time in seconds, with optional fractional seconds. Times cannot decrease. At the same instant, preserve file order. A check reads the current state without advancing time or consuming a record.
+- `send` delivers an external input with optional `with` fields. `expect` counts matching records. Omit `match` to count all. Supplied fields require exact typed equality, including list order. Require `count` even for zero.
+- `as` binds exactly one observed record for later steps. `$dev.session` uses that record's session. Reject duplicate, forward or missing references. Reserve `case` for parameters. A reply is addressed to one still-pending request. Only explicit redelivery can reuse a completed request.
+- The fixture validates the operation, available fields, payload and actor. A pending request may be observed at the end of a test. Any pending request must have been checked. The last step ends the case. Tear down the fixture without advancing to future jobs.
+
+## Version 1 fixtures
+
+Fixtures start on 5 January 2026 at 00:00 UTC. Defaults are one project, one Worker slot, healthy resources, a 1,024 MiB memory floor and the Developer → Reviewer pipeline. Use a fixed ID sequence that continues across restarts and no jitter. Track requests and effects in a test log outside the gateway. The test log and simulated harness survive a gateway crash.
+
+**`card`** starts empty with no Staff jobs. `operator.create` submits one ordinary card with an opaque work link using the operator API. A new eligible card or a successful handoff wakes the scheduler. Supply periodic wakes explicitly in this fixture. A refusal must leave the card available for the next wake. No background retry is due before the wake in the memory case.
+
+**`github`** adds one simulated repository, an operator, a collaborator, one App and a GitHub Manager job due every 60 seconds. It starts with no issues or PRs. The project selects the default pipeline for label `build`. The Merger step requires operator agreement. Identifiers `I`, `P` and `h1` refer to synthetic records in this fixture. The adapter translates them to ordinary project links and revision identifiers.
+
+**`scheduled`** has two Worker slots and a single Architect job called `plan` due every 60 seconds. The first occurrence is at second 60. A successful scheduled reply completes the occurrence without creating a card. The test checks session reuse by counting all prompts sent to the first session after the second run begins.
+
+### Input vocabulary
+
+| Input | Meaning |
+|---|---|
+| `host.memory`, `health.sample`, `scheduler.wake` | Change the probe's `available_mib`, request a periodic measurement, or notify the scheduler. Only Galère can decide admission. |
+| `gateway.crash`, `gateway.start` | Drop the running gateway without graceful cleanup, or boot a fresh instance. The simulated harness keeps its own time and result storage. |
+| `worker.reply` | Deliver either `raw` bytes unchanged or a fixture-encoded valid result for the specified request. A valid reply can include replacement links. Omitted links keep the current links. `blocked` includes a synthetic diagnostic. |
+| `worker.redeliver` | Deliver the saved completion again with the same identity, without running a Worker. |
+| `github.open`, `github.approve` | A person opens an issue or approves a specific PR revision under the supplied account. |
+| `github.publish`, `github.report`, `github.merge` | The Worker with the referenced request acts in the simulated repository under the identity it actually received. Check that the request is live and its actor, links and revision fit the action. Record all attempts, including duplicates. |
+| `staff.reply` | Supply scripted model responses to the active Manager turn. Require the registered tools to execute and check their returns. |
+
+The Manager scripts read the synthetic issue, reviews, PRs and existing cards through their normal interfaces. `intake` requests a card for I using the same source identity on both passes. Accept a reported duplicate or a reference to the existing card. `inspect` reads the collaborator's approval and makes no authorization request. `confirm` references the operator's approval of P at h1 and submits the Manager's confirmation. `close` verifies the landing and submits closure through the ordinary external and card interfaces. A missing source record or tool error fails the script. The test scripts supply the Manager's interpretation explicitly.
+
+### Observation vocabulary
+
+| Scope | Observations |
+|---|---|
+| All events through the current step | `worker.request` (request, Worker, run, session, purpose and links), `worker.attach` (successful recovery of a live run), `staff.request` (one scheduled Staff turn), `admission.refused` (exact reading and threshold), `result.applied` (committed result), `github.writes` (App write attempts by action). |
+| Current views | `cards` (one row per card), `active` (current Worker runs), `slots` (one row per project), `timeline` (Stats entries), `samples` (resource history), `occurrences` (schedule history by job and due time) and `github.issues` (repository state). |
+
+Every event has an `at` timestamp. `worker.request` counts distinct outgoing prompts, including repeated submissions, and excludes attaching a viewer. The fixture distinguishes a task prompt from a request to resend a result. The latter is a proposed recovery rule for malformed replies. `timeline` reads actual run start and finish times in elapsed seconds. A refusal has its own timestamp and consumes no runtime.
+
+To extend a case, add parameter rows when the same observations should hold. Copy the shortest useful sequence into a sibling case when the expected outcome changes. For example, copy the restart case through the first disconnect and let the Worker finish before the first reconnect. Expect zero live attachments, one applied result and one Reviewer request. Keep the existing case so both orderings remain covered.

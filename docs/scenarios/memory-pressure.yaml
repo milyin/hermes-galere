@@ -1,0 +1,38 @@
+version: 1
+id: memory-pressure
+fixture: card
+origin:
+  kind: adapted
+  reference: https://github.com/milyin/hermes-kanban-workflow/issues/217#issuecomment-7779883438
+  note: Four independent admission readings and a later sample. Times and the successful retry are synthetic.
+
+cases:
+  first:  {available_mib: 939.66}
+  second: {available_mib: 1002.25}
+  third:  {available_mib: 253.69}
+  fourth: {available_mib: 336.60}
+
+steps:
+  - {at: 0, send: host.memory, with: {available_mib: $case.available_mib}}
+  - {at: 0, send: operator.create}
+  - at: 0
+    expect: admission.refused
+    match: {available_mib: $case.available_mib, floor_mib: 1024}
+    count: 1
+  - {at: 0, expect: cards, match: {eligible: true}, count: 1}
+  - {at: 0, expect: slots, match: {used: 0}, count: 1}
+  - {at: 0, expect: worker.request, count: 0}
+  - {at: 0, expect: timeline, match: {kind: run}, count: 0}
+
+  # Periodic health sampling and scheduling are separate inputs.
+  - {at: 1, send: host.memory, with: {available_mib: 1291}}
+  - {at: 1, send: health.sample}
+  - at: 1
+    expect: timeline
+    match: {kind: refusal, at: 0, available_mib: $case.available_mib}
+    count: 1
+  - {at: 1, expect: samples, match: {at: 1, available_mib: 1291}, count: 1}
+  - {at: 2, send: scheduler.wake}
+  - {at: 2, expect: worker.request, match: {worker: Developer}, count: 1}
+  - {at: 2, expect: slots, match: {used: 1}, count: 1}
+  - {at: 2, expect: timeline, match: {kind: run}, count: 1}
