@@ -1,4 +1,4 @@
-import React, { useId, useLayoutEffect, useRef, useState } from 'react'
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import {
   Button,
   Check,
@@ -12,7 +12,6 @@ import {
   IssueList,
   Link,
   Pairs,
-  Panel,
   Problem,
   Sheet,
   Tag,
@@ -22,6 +21,8 @@ import {
   useDismiss,
   validId,
 } from './common'
+
+import { Prerequisites } from './prerequisites'
 
 const github = 'https://github.com/'
 export const repoName = (text) =>
@@ -57,193 +58,6 @@ export const installId = (text) =>
     .replace(/\/$/, '')
 export const validSlug = (text) => /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/.test(text)
 
-const how = {
-  hermes: ['Hermes', 'https://hermesagent.com/docs/'],
-  gh: ['GitHub CLI', 'https://cli.github.com/'],
-  git: ['Git', 'https://git-scm.com/downloads'],
-  codex: ['Codex CLI', 'https://developers.openai.com/codex/cli/'],
-}
-export function Tools() {
-  const { state, perform, write } = useApp()
-  const [result, set] = useState()
-  const [running, check] = useState(false)
-  const missing = Object.entries(state.prerequisites)
-    .filter(([, ok]) => !ok)
-    .map(([name]) => name)
-  return (
-    <Panel
-      name="Gateway tools"
-      sub={
-        <>
-          The <Doc topic="gateway">gateway</Doc> is where Hermes runs. These checks use its system account.
-          You can connect a repository before finishing them.
-        </>
-      }
-    >
-      <div className="gl-line">
-        <div className="gl-stack">
-          <div className="gl-row">
-            {Object.entries(state.prerequisites).map(([name, ok]) => (
-              <Tag key={name} tone={ok ? 'good' : 'amber'}>
-                {name} {ok ? 'found' : 'missing'}
-              </Tag>
-            ))}
-          </div>
-          {missing.length > 0 ? (
-            <p>
-              Install{' '}
-              {missing.map((name) => (
-                <React.Fragment key={name}>
-                  <Link url={how[name]?.[1]}>{how[name]?.[0] || name}</Link>{' '}
-                </React.Fragment>
-              ))}
-              on the gateway, check its PATH and refresh this page.
-            </p>
-          ) : (
-            <p>
-              Check Codex sign-in and <Doc topic="codex">permissions for unattended work</Doc> without calling
-              a model.
-            </p>
-          )}
-          {result && (
-            <div className="gl-stack" role="status">
-              {result.error ? (
-                <p>
-                  {result.error} <Doc topic="codex">Check Codex settings</Doc>
-                </p>
-              ) : (
-                <>
-                  <p>Codex access checked{result.model ? ' · ' + result.model : ''}</p>
-                  {result.approval !== 'never' && (
-                    <p className="gl-advice">
-                      {result.approval
-                        ? 'Codex may ask for approval.'
-                        : 'Codex did not report an approval policy.'}{' '}
-                      An interactive request stops the Worker. Review{' '}
-                      <Doc topic="codex">unattended access</Doc> before starting.
-                    </p>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-        </div>
-        <Button
-          icon="check"
-          disabled={!!missing.length}
-          onClick={() =>
-            perform(async () => {
-              check(true)
-              set()
-              try {
-                set(await write('check_tools'))
-              } catch (e) {
-                set({ error: e.message })
-              } finally {
-                check(false)
-              }
-            })
-          }
-        >
-          {running ? 'Checking…' : 'Check Codex'}
-        </Button>
-      </div>
-      <div className="gl-line">
-        <div className="gl-stack">
-          <p>
-            <Doc topic="staff">Staff</Doc> are Hermes profiles that manage tasks and schedules. Check that you
-            can chat in Hermes.
-          </p>
-          <p>
-            <Doc topic="workers">Workers</Doc> are Codex agents that write and review code. Run{' '}
-            <code>codex login</code> as the system user that runs Hermes.
-          </p>
-          <Help title="Which accounts and permissions do I need?">
-            <p>
-              Codex needs to edit its local copies of the code, run tests and reach GitHub without interactive
-              approval. Check <Doc topic="tools">gateway tools and permissions</Doc> before starting.
-            </p>
-            <p>
-              A <Doc topic="app">GitHub App</Doc> lets agents publish as a bot. Galère supplies access to{' '}
-              <code>gh</code> for each run. You can skip <code>gh auth login</code>. Use your own GitHub
-              account to approve changes.
-            </p>
-            <p>
-              <Doc topic="accounts">Compare accounts</Doc> ·{' '}
-              <Doc topic="troubleshooting">Troubleshoot setup</Doc>
-            </p>
-          </Help>
-        </div>
-      </div>
-    </Panel>
-  )
-}
-
-export function Welcome() {
-  const { open, state } = useApp()
-  return (
-    <div className="gl-welcome">
-      <div>
-        <span className="gl-eyebrow">Get started</span>
-        <h1>Connect your first repository</h1>
-        <p>
-          Choose which GitHub issues to hand to coding agents. Galère tracks development and review, then
-          waits for your approval before merging.
-        </p>
-        <div className="gl-row">
-          <Button tone="primary" icon="plus" onClick={() => open('wizard')}>
-            Connect a project
-          </Button>
-          <Button onClick={() => open('wizard', { restore: true })}>Restore backup</Button>
-          <Doc topic="setup" standalone>
-            Setup guide
-          </Doc>
-        </div>
-      </div>
-      {state.staff && (
-        <Problem>
-          You’re viewing Galère from a Staff profile. Switch to the default Hermes profile to import a new App
-          key.
-        </Problem>
-      )}
-      <section className="gl-steps" aria-label="What happens next">
-        {[
-          [
-            'Choose a repository',
-            <>
-              Use a trusted project. Pick the branch and the <Doc topic="intake">intake label</Doc> that sends
-              issues to Galère.
-            </>,
-          ],
-          [
-            'Give agents a bot identity',
-            <>
-              Use an existing <Doc topic="app">GitHub App</Doc> or register one with a prefilled form. You’ll
-              need access to its settings.
-            </>,
-          ],
-          [
-            'Decide when to start',
-            <>
-              Projects start paused. Review the team and schedule before{' '}
-              <Doc topic="start">starting automation</Doc> that can use model credits.
-            </>,
-          ],
-        ].map(([name, note], i) => (
-          <div className="gl-stack" key={name}>
-            <span className="gl-step-num" aria-hidden="true">
-              {i + 1}
-            </span>
-            <h3>{name}</h3>
-            <p>{note}</p>
-          </div>
-        ))}
-      </section>
-      <Tools />
-    </div>
-  )
-}
-
 export function appSettings(owner, org) {
   return github + (org ? 'organizations/' + owner + '/' : '') + 'settings/apps'
 }
@@ -269,15 +83,15 @@ export function AccessGuide({ backup = false }) {
           <b>Contents</b>{' '}
           {backup
             ? 'lets Galère fetch and update the backup branch.'
-            : 'lets Workers read code, push changes and merge approved work.'}
+            : 'allows code changes and approved merges.'}
         </li>
         {!backup && (
           <>
             <li>
-              <b>Issues</b> lets the GitHub Manager track issues and lets Workers post updates.
+              <b>Issues</b> allows Galère to track tasks and post updates.
             </li>
             <li>
-              <b>Pull requests</b> lets Workers open changes and publish reviews.
+              <b>Pull requests</b> allows Galère to propose changes and post reviews.
             </li>
           </>
         )}
@@ -306,20 +120,41 @@ export function KeyNote() {
       </p>
       <p>
         To <Doc topic="terminal">import from a terminal</Doc> on the gateway, run{' '}
-        <code>hermes galere-import-key</code> in the default profile, then verify access here.
+        <code>hermes galere-import-key</code> in the default profile, then check the App here.
       </p>
     </Help>
   )
 }
-export function Registration({ owner, org, change, existing, choose, restore, children }) {
+export function Registration({
+  owner,
+  org,
+  change,
+  existing,
+  choose,
+  restore,
+  setBackup,
+  ownerField,
+  children,
+}) {
   const settings = appSettings(owner, org)
   return (
     <>
       <p>
-        A <Doc topic="app">GitHub App</Doc> lets the agents publish as a bot. You approve changes from your
-        own account.{' '}
+        A <Doc topic="app">GitHub App</Doc> gives Galère its own bot identity. You approve changes from your{' '}
+        <Doc topic="accounts">personal account</Doc>.{' '}
         {restore ? 'This App needs access to the backup repository.' : 'One App can serve the entire team.'}
       </p>
+      {setBackup && (
+        <Help title="Restoring a configuration backup?">
+          <Check checked={restore} onChange={setBackup}>
+            Request only Contents access for backups
+          </Check>
+          <p>
+            With this permission alone, you can restore a backup. To connect a project, also grant Issues and
+            Pull requests access.
+          </p>
+        </Help>
+      )}
       <div className="gl-switch" role="group" aria-label="App registration">
         {['Register a new App', 'Use existing App'].map((name, i) => (
           <button key={i} type="button" aria-pressed={existing === !!i} onClick={() => choose(!!i)}>
@@ -334,63 +169,308 @@ export function Registration({ owner, org, change, existing, choose, restore, ch
         note={
           existing
             ? 'Choose where the App was registered to open the right GitHub settings.'
-            : 'Register under ' +
-              owner +
-              ', the repository owner. A private App works only on its owner’s repositories.'
+            : 'Choose the account that owns the repository. A private App works only on its owner’s repositories.'
         }
         options={[
           ['self', 'My personal account'],
-          ['org', 'Organization · ' + owner],
+          ['org', ownerField !== undefined || !owner ? 'Organization' : 'Organization · ' + owner],
         ]}
       />
-      {existing ? (
-        <>
-          <div className="gl-stack">
-            <h3>Find your App on GitHub</h3>
-            <p>
-              Open <Link url={settings}>GitHub Apps</Link> and choose <b>Edit</b> beside the App. Ask the
-              owner for access if you can’t see it. <Doc topic="existing">Check an existing App</Doc>
-            </p>
-            <Help title="Which permissions does the App need?">
+      {ownerField}
+      {(validLogin(owner) || (existing && !org)) &&
+        (existing ? (
+          <>
+            <div className="gl-stack">
+              <h3>Find your App on GitHub</h3>
+              <p>
+                Open <Link url={settings}>GitHub Apps</Link> and choose <b>Edit</b> beside the App. Ask the
+                owner for access if you can’t see it. <Doc topic="existing">Check an existing App</Doc>
+              </p>
+              <Help title="Which permissions does the App need?">
+                <AccessGuide backup={restore} />
+              </Help>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="gl-stack">
+              <h4>Check these values on GitHub</h4>
+              <p>
+                Pick a unique name. For the homepage use <code>{github + owner}</code>. Leave{' '}
+                <b>Webhook → Active</b> off for scheduled checks. Choose <b>Only on this account</b>.
+              </p>
               <AccessGuide backup={restore} />
-            </Help>
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="gl-stack">
-            <h4>Check these values on GitHub</h4>
-            <p>
-              Pick a unique name. For the homepage use <code>{github + owner}</code>. Leave{' '}
-              <b>Webhook → Active</b> off for scheduled checks. Choose <b>Only on this account</b>.
-            </p>
-            <AccessGuide backup={restore} />
-            <Help title="What can I leave blank?">
-              <p>
-                Skip the callback and setup URLs, user authorization, device flow, webhook URL and secret.
-                Leave event subscriptions empty. If a browser drops a preset, use the values above.
+              <Help title="What can I leave blank?">
+                <p>
+                  Skip the callback and setup URLs, user authorization, device flow, webhook URL and secret.
+                  Leave event subscriptions empty. If a browser drops a preset, use the values above.
+                </p>
+                <p>
+                  If GitHub says the name is taken, add a short suffix. Use at most 34 characters. Keep the
+                  homepage a public URL and leave any private repository details out of the description.
+                </p>
+              </Help>
+            </div>
+            <div className="gl-row">
+              <Link button url={registration(owner, org, restore)}>
+                Open prefilled GitHub form
+              </Link>
+              <Doc topic="register" standalone>
+                GitHub form field guide
+              </Doc>
+              <p className="gl-grow">
+                Choose <b>Create GitHub App</b>, then return here.
               </p>
-              <p>
-                If GitHub says the name is taken, add a short suffix. Use at most 34 characters. Keep the
-                homepage a public URL and leave any private repository details out of the description.
-              </p>
-            </Help>
-          </div>
-          <div className="gl-row">
-            <Link button url={registration(owner, org, restore)}>
-              Open prefilled GitHub form
-            </Link>
-            <Doc topic="register" standalone>
-              GitHub form field guide
-            </Doc>
-            <p className="gl-grow">
-              Choose <b>Create GitHub App</b>, then return here.
-            </p>
-          </div>
-        </>
-      )}
+            </div>
+          </>
+        ))}
       {children}
     </>
+  )
+}
+
+function Progress({ labels, step }) {
+  return (
+    <ol className="gl-setup-progress" aria-label="Setup progress">
+      {labels.map((s, i) => (
+        <li key={s} aria-current={i === step ? 'step' : undefined} className={i <= step ? 'done' : ''}>
+          <span>{i < step ? <Icon size={13} name="check" /> : i + 1}</span> <span>{s}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+function useStepHeading(step, failure) {
+  const ref = useRef()
+  const focus = () => {
+    ref.current?.closest('.gl-sheet-body')?.scrollTo(0, 0)
+    ref.current?.focus({ preventScroll: true })
+  }
+  useLayoutEffect(focus, [step])
+  useLayoutEffect(() => {
+    if (failure) focus()
+  }, [failure])
+  return ref
+}
+
+export function AppSetup({
+  onVerified,
+  restore = false,
+  allowBackup = false,
+  initialOwner = '',
+  organization = false,
+}) {
+  const { setup, perform, pending, close, focusInvalid } = useApp()
+  const formId = useId()
+  const [known] = useState(() => setup.report?.apps || [])
+  const [existing, choose] = useState(() => !!setup.report?.checks.github.available)
+  const [org, change] = useState(organization)
+  const [account, edit] = useState(initialOwner)
+  const [backup, setBackup] = useState(restore)
+  const [app, setApp] = useState('')
+  const [imported, remember] = useState([])
+  const [step, advance] = useState(0)
+  const [errors, mark] = useState({})
+  const [failure, explain] = useState('')
+  const heading = useStepHeading(step, failure)
+  const id = app.trim()
+  const owner = account.trim().replace(/^@/, '')
+  const needOwner = org || !existing
+  const settings = appSettings(owner, org)
+  const dismiss = useDismiss(
+    !imported.includes(id) && (!!id || account !== initialOwner),
+    () => {
+      if (!setup.report && !setup.checking) setup.retry()
+      close()
+    },
+    'This discards the App details. Any imported key stays in Hermes.',
+  )
+  const next = () => {
+    if (pending) return
+    if (!step) {
+      const problems = {}
+      if (needOwner && !validLogin(owner))
+        problems.owner = 'Enter the account name from github.com/account, without a URL.'
+      if (!problems.owner && !validId(id))
+        problems.id =
+          'Use the number next to App ID on the GitHub App’s General page. Client IDs contain letters.'
+      mark(problems)
+      if (Object.keys(problems).length) return focusInvalid()
+      advance(1)
+      return
+    }
+    explain('')
+    perform(
+      async () => {
+        const result = await setup.check(id)
+        const checked = result?.apps.find((a) => a.id === Number(id))
+        if (!checked) {
+          // A different saved App may have failed independently.
+          explain(
+            (!result?.apps.length && result?.checks.github.error) ||
+              'Import the private key for App ' + id + ', then choose Check App.',
+          )
+          return
+        }
+        if (!checked.slug || (backup ? !checked.backup : checked.error)) {
+          explain(
+            (backup && checked.backup_error) ||
+              checked.error ||
+              'Check the App installation and repository permissions on GitHub.',
+          )
+          return
+        }
+        onVerified?.(id)
+        close()
+      },
+      (e) => {
+        explain(e.message)
+        return true
+      },
+    )
+  }
+  return (
+    <Sheet
+      name="Set up GitHub App"
+      close={dismiss}
+      wide
+      footer={
+        <>
+          <Button
+            onClick={() => {
+              if (!step) return dismiss()
+              explain('')
+              advance(0)
+            }}
+          >
+            {step ? 'Back' : 'Cancel'}
+          </Button>
+          <Button tone="primary" icon={step ? 'check' : 'arrow'} type="submit" form={formId}>
+            {step ? (setup.checking ? 'Checking App…' : 'Check App') : 'Continue to access'}
+          </Button>
+        </>
+      }
+    >
+      <Progress labels={['GitHub App', 'Installation and key']} step={step} />
+      <form
+        noValidate
+        id={formId}
+        onSubmit={(e) => {
+          e.preventDefault()
+          next()
+        }}
+      >
+        <fieldset className="gl-fields gl-registration" disabled={pending}>
+          <h3 ref={heading} tabIndex={-1} className="gl-step-title">
+            {step ? 'Give App ' + id + ' access to your repository' : 'Choose a GitHub App'}
+          </h3>
+          <Problem>{failure}</Problem>
+          {!step ? (
+            <>
+              <Registration
+                {...{ owner, org, existing, change, choose }}
+                restore={backup}
+                setBackup={allowBackup && setBackup}
+                ownerField={
+                  needOwner && (
+                    <Input
+                      label={org ? 'Organization name' : 'GitHub username'}
+                      value={account}
+                      onChange={(v) => {
+                        edit(v)
+                        mark({ ...errors, owner: null })
+                      }}
+                      error={errors.owner}
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      placeholder={org ? 'acme' : 'octocat'}
+                      note={
+                        existing
+                          ? 'Used to open the organization’s App settings.'
+                          : 'Enter the owner’s GitHub login to get a prefilled registration form. GitHub will give you an App ID.'
+                      }
+                    />
+                  )
+                }
+              >
+                {existing && known.length > 0 && (
+                  <div className="gl-row">
+                    <small>Saved keys</small>
+                    {known.map((a) => (
+                      <Button
+                        key={a.id}
+                        tone="small"
+                        onClick={() => {
+                          setApp(String(a.id))
+                          mark({})
+                        }}
+                      >
+                        {a.slug ? a.slug + ' · ' + a.id : 'App ' + a.id}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+                {(existing || validLogin(owner)) && (
+                  <Input
+                    label="App ID"
+                    inputMode="numeric"
+                    value={app}
+                    onChange={(v) => {
+                      setApp(v)
+                      mark({ ...errors, id: null })
+                    }}
+                    error={errors.id}
+                    note="Copy the number next to App ID on the App’s General page. Leave out the Client ID and Installation ID."
+                    placeholder="123456"
+                  />
+                )}
+              </Registration>
+            </>
+          ) : (
+            <>
+              <div className="gl-stack">
+                <h4>1. Install the App</h4>
+                <p>
+                  In <Link url={settings}>GitHub Apps</Link> choose <b>Edit → Install App</b>, then{' '}
+                  <b>Install</b> beside the repository owner. Choose <b>Only select repositories</b>, select{' '}
+                  {backup ? 'your backup repository' : 'the repositories Galère will work on'} and confirm.
+                  For an existing installation, use <b>Configure</b> to check access.{' '}
+                  <Doc topic="grant">Repository access guide</Doc>
+                </p>
+                <Help title="Which permissions does the App need?">
+                  <AccessGuide backup={backup} />
+                </Help>
+              </div>
+              <div className="gl-stack">
+                <h4>2. Import the private key</h4>
+                <p>
+                  Hermes uses this key to request short-lived access for the bot.{' '}
+                  {known.some((a) => String(a.id) === id) || imported.includes(id)
+                    ? 'A key is saved for this App. Skip this step unless you want to replace it.'
+                    : 'If you already imported the key, skip this step.'}
+                </p>
+                <KeyGuide settings={settings} />
+                <ImportKey
+                  appId={id}
+                  imported={imported.includes(id)}
+                  onSaved={() => {
+                    remember([...new Set([...imported, id])])
+                    explain('')
+                    setup.invalidate()
+                  }}
+                />
+                <KeyNote />
+              </div>
+              <p>
+                Choose <b>Check App</b> to test the key and installation permissions. You’ll verify access to
+                a specific repository when you connect it.
+              </p>
+            </>
+          )}
+        </fieldset>
+      </form>
+    </Sheet>
   )
 }
 
@@ -405,7 +485,6 @@ const initial = {
   slug: '',
   install: '',
 }
-const stepLabels = ['Repository', 'GitHub App', 'Access', 'Review']
 const fieldFor = {
   'backup.name': 'repo',
   'backup.backup': 'backup',
@@ -415,40 +494,47 @@ const fieldFor = {
   'apps.default.slug': 'slug',
   'apps.default.installation': 'install',
 }
-export function Wizard({ restore = false }) {
-  const { state, write, perform, pending, open, close, select, focusInvalid } = useApp()
+export function Wizard({ restore = false, checked = false }) {
+  const { setup, write, perform, pending, open, close, select, focusInvalid } = useApp()
   const formId = useId()
   const [values, set] = useState(initial)
   const [step, advance] = useState(0)
-  const [existing, choose] = useState(restore || !!state.project)
-  const [organization, selectOrg] = useState()
-  const [imported, remember] = useState([])
   const [manual, enter] = useState(false)
   const [errors, mark] = useState({})
   const [failure, explain] = useState('')
   const [app, identify] = useState()
   const [checks, record] = useState()
   const [phase, setPhase] = useState('')
-  const heading = useRef()
+  const [opening, wait] = useState(!checked)
+  const { report, check } = setup
+  useEffect(() => {
+    if (!checked)
+      check()
+        .catch(() => {})
+        .finally(() => wait(false))
+  }, [checked, check])
+  const ready = !opening && (restore ? report?.can_restore : report?.ready)
+  const heading = useStepHeading(ready ? step : -1, failure)
   const name = repoName(values.repo)
-  const owner = name.split('/')[0]
+  const owner = validRepo(name) ? name.split('/')[0] : ''
   const operator = values.operator.trim().replace(/^@/, '')
-  const org = organization ?? (!restore && !!operator && owner.toLowerCase() !== operator.toLowerCase())
-  const id = values.app.trim()
-  const settings = appSettings(owner, org)
+  const org = !restore && !!operator && owner.toLowerCase() !== operator.toLowerCase()
+  const apps = report?.apps || []
+  const preferred = apps.find((a) => (restore ? a.backup : a.slug && !a.error))
+  const id = values.app || String(preferred?.id || '')
   const dismiss = useDismiss(
     JSON.stringify(values) !== JSON.stringify(initial),
     close,
     'This discards the project details. Any key already imported stays in Hermes. Cancel to continue setup.',
   )
-  const focusStep = () => {
-    heading.current?.closest('.gl-sheet-body')?.scrollTo(0, 0)
-    heading.current?.focus({ preventScroll: true })
+  const chooseApp = (v) => {
+    identify()
+    record()
+    enter(false)
+    explain('')
+    mark({})
+    set({ ...values, app: v, slug: '', install: '' })
   }
-  useLayoutEffect(focusStep, [step])
-  useLayoutEffect(() => {
-    if (failure) focusStep()
-  }, [failure])
   const input = (key, label, note, placeholder, extra = {}) => (
     <Input
       {...{ label, note, placeholder }}
@@ -458,7 +544,6 @@ export function Wizard({ restore = false }) {
       autoCapitalize="none"
       spellCheck={false}
       onChange={(v) => {
-        if (key === 'repo') selectOrg(undefined)
         mark({ ...errors, [key]: null })
         explain('')
         record()
@@ -505,10 +590,9 @@ export function Wizard({ restore = false }) {
           problems.name = 'Enter a project name of up to 100 characters.'
       }
     }
-    if (step === 1 && !validId(id))
-      problems.app =
-        'Use the positive number next to App ID on the GitHub App’s General page. Client IDs contain letters.'
-    if (step === 2 && manual) {
+    if (!step && (!validId(id) || !apps.some((a) => String(a.id) === id)))
+      problems.app = 'Choose a saved GitHub App.'
+    if (!step && manual) {
       if (!validSlug(appSlug(values.slug)))
         problems.slug = 'Use the name after github.com/apps/ in the public App URL.'
       if (!validId(installId(values.install)))
@@ -527,57 +611,56 @@ export function Wizard({ restore = false }) {
       .map(([field, msg]) => [fieldFor[field] || field, msg])
       .filter(([k]) => Object.hasOwn(initial, k))
     if (fields.length) {
-      const first = fields[0][0]
-      advance(first === 'app' ? 1 : ['install', 'slug'].includes(first) ? 2 : 0)
+      advance(0)
       mark(Object.fromEntries(fields))
       focusInvalid()
     } else {
       explain(e.message)
+      if (e.fields?.prerequisites) {
+        advance(0)
+        setup.retry()
+      }
     }
     return true
   }
-  const verify = (skip = false) => {
-    if (skip && !validate()) return
+  const next = () => {
+    if (!ready || pending || !validate()) return
     explain('')
     perform(async () => {
-      setPhase('Looking up the App…')
-      const details = manual
-        ? { id: Number(id), slug: appSlug(values.slug), installation: Number(installId(values.install)) }
-        : await write('discover_app', { app_id: Number(id), repository: name })
-      identify(details)
-      if (!manual) set({ ...values, slug: details.slug, install: String(details.installation) })
-      setPhase('Checking access…')
-      record(restore || skip ? null : await write('verify', { config: config(details), check_label: true }))
-      setPhase('')
-      jump(3)
-    }, failed)
-  }
-  const next = () => {
-    if (pending || !validate()) return
-    if (step < 2) jump(step + 1)
-    else if (step === 2) verify()
-    else
-      perform(async () => {
-        explain('')
+      if (step === 0) {
+        setPhase('Looking up the App…')
+        const details = manual
+          ? { id: Number(id), slug: appSlug(values.slug), installation: Number(installId(values.install)) }
+          : await write('discover_app', { app_id: Number(id), repository: name })
+        identify(details)
+        if (!restore) {
+          setPhase('Checking access…')
+          const result = await write('verify', { config: config(details), check_label: true })
+          const limited = result.find((item) => item.warning)
+          if (limited)
+            throw new Error(
+              limited.warning + ' on ' + limited.repository + '. Update the App on GitHub and verify again.',
+            )
+          record(result)
+        }
+        setPhase('')
+        jump(1)
+      } else {
         setPhase(restore ? 'Restoring…' : 'Creating project…')
         const project = await write(restore ? 'restore' : 'create', { config: config(app) })
         select(project)
         open('activation', { project, created: true, restore })
-      }, failed)
+      }
+    }, failed)
   }
   const titles = [
     restore ? 'Find your configuration backup' : 'Where should Galère work?',
-    'Give agents a GitHub identity',
-    'Grant repository access',
     restore ? 'Restore a paused copy' : 'Check your project',
   ]
   const actions = [
-    'Continue to GitHub App',
-    'Continue to access',
     restore ? 'Find installation' : 'Verify access',
     restore ? 'Restore project' : 'Create project',
   ]
-  const known = Object.values(state.project?.config.apps || {})
   return (
     <Sheet
       name={restore ? 'Restore from GitHub' : 'Connect a project'}
@@ -585,280 +668,237 @@ export function Wizard({ restore = false }) {
       wide
       footer={
         <>
-          <Button onClick={() => (step === 0 ? dismiss() : jump(step - 1))}>
-            {step === 0 ? 'Cancel' : 'Back'}
+          <Button onClick={() => (step === 0 || !ready ? dismiss() : jump(step - 1))}>
+            {step === 0 || !ready ? 'Cancel' : 'Back'}
           </Button>
-          <Button tone="primary" icon={step < 2 ? 'arrow' : 'check'} type="submit" form={formId}>
-            {phase || actions[step]}
-          </Button>
+          {ready && (
+            <Button tone="primary" icon="check" type="submit" form={formId}>
+              {phase || actions[step]}
+            </Button>
+          )}
         </>
       }
     >
-      <ol className="gl-setup-progress" aria-label="Setup progress">
-        {stepLabels.map((s, i) => (
-          <li key={s} aria-current={i === step ? 'step' : undefined} className={i <= step ? 'done' : ''}>
-            <span>{i < step ? <Icon size={13} name="check" /> : i + 1}</span> <span>{s}</span>
-          </li>
-        ))}
-      </ol>
-      <form
-        noValidate
-        id={formId}
-        onSubmit={(e) => {
-          e.preventDefault()
-          next()
-        }}
-      >
-        <fieldset className={'gl-fields' + (step === 1 ? ' gl-registration' : '')} disabled={pending}>
-          <h3 ref={heading} tabIndex={-1} className="gl-step-title">
-            {titles[step]}
-          </h3>
+      {!ready ? (
+        <>
           <Problem>{failure}</Problem>
-          {step === 0 && (
-            <>
-              {restore && (
-                <p>
-                  <Doc topic="backup">Restore a backup</Doc> to recover the team, schedules, settings and
-                  Worker memory from Git. Cards, session history, Staff memory and secrets stay on the
-                  original machine.
-                </p>
-              )}
-              {input(
-                'repo',
-                restore ? 'Configuration repository' : 'Repository',
-                restore
-                  ? 'Use the repository that stores your Galère backup.'
-                  : 'Paste a GitHub URL or enter owner/repository. You can add other repositories later.',
-                restore ? 'octocat/galere-config' : 'octocat/widgets',
-              )}
-              {restore ? (
+          <Prerequisites inWizard restore={restore} />
+        </>
+      ) : (
+        <>
+          <Progress labels={['Repository', 'Review']} step={step} />
+          <form
+            noValidate
+            id={formId}
+            onSubmit={(e) => {
+              e.preventDefault()
+              next()
+            }}
+          >
+            <fieldset className="gl-fields" disabled={pending}>
+              <h3 ref={heading} tabIndex={-1} className="gl-step-title">
+                {titles[step]}
+              </h3>
+              <Problem>{failure}</Problem>
+              {step === 0 && (
                 <>
-                  {input(
-                    'backup',
-                    'Backup branch',
-                    'The branch Galère pushed the project to. Check the original project’s Backup settings.',
-                    'galere/active',
-                  )}
-                  <p>The backup includes the base branch used for future updates.</p>
-                </>
-              ) : (
-                <>
-                  {input(
-                    'operator',
-                    'Operator account',
-                    <>
-                      Your personal GitHub login. As the <Doc topic="operator">operator</Doc>, you approve
-                      work from this account.
-                    </>,
-                    'octocat',
+                  {restore && (
+                    <p>
+                      <Doc topic="backup">Restore a backup</Doc> to recover the team, schedules, settings and
+                      Worker memory from Git. Cards, session history, Staff memory and secrets stay on the
+                      original machine.
+                    </p>
                   )}
                   {input(
-                    'branch',
-                    'Target branch',
-                    'The existing branch that should receive approved changes. Check the branch selector in your repository.',
-                    'main',
+                    'repo',
+                    restore ? 'Configuration repository' : 'Repository',
+                    restore
+                      ? 'Use the repository that stores your Galère backup.'
+                      : 'Paste a GitHub URL or enter owner/repository. You can add other repositories later.',
+                    restore ? 'octocat/galere-config' : 'octocat/widgets',
                   )}
-                  {input(
-                    'label',
-                    'Intake label',
-                    <>
-                      Galère checks all open issues with this label. Outside issues also need your
-                      authorization in a comment by default. <Doc topic="intake">Intake rules</Doc>{' '}
-                      {validRepo(name) && <Link url={github + name + '/labels'}>Find or create a label</Link>}
-                    </>,
-                    'galere',
-                  )}
-                  {input(
-                    'name',
-                    'Project name (optional)',
-                    'Shown in Galère. Defaults to the repository name.',
-                    validRepo(name) ? name.split('/')[1] : 'widgets',
-                  )}
-                </>
-              )}
-              <div className="gl-callout">
-                The project stays paused until you start it. Use a trusted repository.{' '}
-                <Doc topic="workers">Workers</Doc> use Codex to run its code on the gateway.
-              </div>
-            </>
-          )}
-          {step === 1 && (
-            <Registration {...{ owner, org, existing, choose, restore }} change={selectOrg}>
-              {existing && known.length > 0 && (
-                <div className="gl-stack">
-                  <p>
-                    Reuse an App from {state.project.config.name} if it also has access to {name}.
-                  </p>
-                  <div className="gl-row">
-                    {known.map((item, i) => (
-                      <Button
-                        key={i}
-                        tone="small"
-                        onClick={() => {
-                          mark({})
-                          set({ ...values, app: String(item.id) })
-                        }}
-                      >
-                        Use {item.slug} · {item.id}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-              )}
-              {input(
-                'app',
-                'App ID',
-                <>
-                  Copy the numeric <Doc topic="app">App ID</Doc> from General. Client ID and Installation ID
-                  are different.
-                </>,
-                '123456',
-                { inputMode: 'numeric' },
-              )}
-            </Registration>
-          )}
-          {step === 2 && (
-            <>
-              <div className="gl-stack">
-                <h4>1. Install the App on {name}</h4>
-                <p>
-                  In <Link url={settings}>GitHub Apps</Link> choose <b>Edit → Install App</b>, then{' '}
-                  <b>Install</b> beside <b>{owner}</b>. Choose <b>Only select repositories</b>, add{' '}
-                  <b>{name}</b> and confirm. For an existing installation, use <b>Configure</b> to check
-                  access. <Doc topic="grant">Repository access guide</Doc>
-                </p>
-              </div>
-              <div className="gl-stack">
-                <h4>2. Import the private key for App {id}</h4>
-                <p>
-                  This lets Hermes request short-lived GitHub access for the bot.{' '}
-                  {imported.includes(id)
-                    ? 'Your key is ready to check.'
-                    : 'If you already imported this key, skip to the next step.'}
-                </p>
-                {!imported.includes(id) && <KeyGuide settings={settings} />}
-                <ImportKey
-                  appId={id}
-                  imported={imported.includes(id)}
-                  onSaved={() => {
-                    remember([...new Set([...imported, id])])
-                    explain('')
-                    record()
-                  }}
-                />
-                <KeyNote />
-              </div>
-              <div className="gl-stack">
-                <h4>3. {restore ? 'Find the installation' : 'Verify the connection'}</h4>
-                <p>
                   {restore ? (
-                    'Galère will look up the App and its installation. It will download the backup only after you confirm.'
+                    <>
+                      {input(
+                        'backup',
+                        'Backup branch',
+                        'The branch Galère pushed the project to. Check the original project’s Backup settings.',
+                        'galere/active',
+                      )}
+                      <p>The backup includes the base branch used for future updates.</p>
+                    </>
                   ) : (
                     <>
-                      Galère <Doc topic="verify">checks access</Doc> to the repository, branch, operator and
-                      label. This won’t change GitHub or start any jobs.
+                      {input(
+                        'operator',
+                        'Operator account',
+                        <>
+                          Your personal GitHub login. As the <Doc topic="operator">operator</Doc>, you approve
+                          work from this account.
+                        </>,
+                        'octocat',
+                      )}
+                      {input(
+                        'branch',
+                        'Target branch',
+                        'The existing branch that should receive approved changes. Check the branch selector in your repository.',
+                        'main',
+                      )}
+                      {input(
+                        'label',
+                        'Intake label',
+                        <>
+                          Galère checks all open issues with this label. Outside issues also need your
+                          authorization in a comment by default. <Doc topic="intake">Intake rules</Doc>{' '}
+                          {validRepo(name) && (
+                            <Link url={github + name + '/labels'}>Find or create a label</Link>
+                          )}
+                        </>,
+                        'galere',
+                      )}
+                      {input(
+                        'name',
+                        'Project name (optional)',
+                        'Shown in Galère. Defaults to the repository name.',
+                        validRepo(name) ? name.split('/')[1] : 'widgets',
+                      )}
                     </>
                   )}
-                </p>
-                <Check
-                  checked={manual}
-                  onChange={(v) => {
-                    enter(v)
-                    mark({})
-                    explain('')
-                  }}
-                >
-                  Enter App details manually
-                </Check>
-                {manual && (
-                  <>
-                    {input(
-                      'slug',
-                      'App slug',
-                      'Paste the public App URL or the part after github.com/apps/.',
-                      'galere-octocat',
+                  <div className="gl-stack">
+                    <Input
+                      label="GitHub App"
+                      value={id}
+                      onChange={chooseApp}
+                      error={errors.app}
+                      note={
+                        <>
+                          Choose an App installed on this repository.{' '}
+                          <Doc topic="grant">Change repository access</Doc>
+                        </>
+                      }
+                      options={apps.map((a) => [
+                        String(a.id),
+                        (a.slug ? a.slug + '[bot] · ' : 'App ') +
+                          a.id +
+                          (a.error && !(restore && a.backup) ? ' · Check access' : ''),
+                      ])}
+                    />
+                    <div className="gl-row">
+                      <Button
+                        onClick={() =>
+                          open('appSetup', {
+                            onVerified: chooseApp,
+                            initialOwner: owner,
+                            organization: org,
+                            restore,
+                          })
+                        }
+                      >
+                        Set up another App
+                      </Button>
+                    </div>
+                    <Check
+                      checked={manual}
+                      onChange={(v) => {
+                        enter(v)
+                        mark({})
+                        explain('')
+                      }}
+                    >
+                      Enter App details manually
+                    </Check>
+                    {manual && (
+                      <>
+                        {input(
+                          'slug',
+                          'App slug',
+                          'Paste the public App URL or the part after github.com/apps/.',
+                          'galere-octocat',
+                        )}
+                        {input(
+                          'install',
+                          'Installation ID',
+                          'In GitHub open Install App → Configure. Paste the URL or the number after /settings/installations/.',
+                          '987654',
+                          { inputMode: 'url' },
+                        )}
+                      </>
                     )}
-                    {input(
-                      'install',
-                      'Installation ID',
-                      'In GitHub open Install App → Configure. Paste the URL or the number after /settings/installations/.',
-                      '987654',
-                      { inputMode: 'url' },
+                  </div>
+                  <div className="gl-callout">
+                    {restore ? (
+                      <>Galère will download the backup only after you confirm.</>
+                    ) : (
+                      <>
+                        Galère <Doc topic="verify">checks access</Doc> without changing GitHub. Use a trusted
+                        repository. After you <Doc topic="start">start automation</Doc>, Codex can run its
+                        code on this computer and use model credits.
+                      </>
                     )}
-                    {!restore && (
-                      <div>
-                        <Button onClick={() => verify(true)}>Review without checking access</Button>
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
-            </>
-          )}
-          {step === 3 && (
-            <>
-              <Pairs
-                items={[
-                  ...(restore
-                    ? [
-                        ['Backup', name],
-                        ['Read from', values.backup.trim()],
-                      ]
-                    : [
-                        ['Project', config(app).name],
-                        ['Repository', name],
-                        ['Target branch', values.branch.trim()],
-                        ['Approvals', '@' + operator],
-                        [
-                          'Intake',
-                          <IssueList repository={name} intake={values.label.trim()}>
-                            Open issues labeled {values.label.trim()}
-                          </IssueList>,
-                        ],
-                      ]),
-                  ['Bot', app.slug + '[bot]'],
-                  ['App ID', app.id],
-                  ['Installation ID', app.installation],
-                ]}
-              />
-              {restore ? (
-                <>
-                  <p>
-                    Galère will fetch the backup and load its saved settings into a new local project. Import
-                    any other required App keys under Settings → GitHub access.
-                  </p>
-                  <div className="gl-advice">
-                    <h4>Check which installation will sync this backup</h4>
-                    <p>
-                      The shared scheduler can sync settings even while automation is paused. Stop the old
-                      installation from writing to this branch before restoring. To keep both copies, give
-                      them separate backup branches.
-                    </p>
                   </div>
                 </>
-              ) : (
+              )}
+              {step === 1 && (
                 <>
-                  {checks ? (
-                    <VerifiedApps checks={checks} />
+                  <Pairs
+                    items={[
+                      ...(restore
+                        ? [
+                            ['Backup', name],
+                            ['Read from', values.backup.trim()],
+                          ]
+                        : [
+                            ['Project', config(app).name],
+                            ['Repository', name],
+                            ['Target branch', values.branch.trim()],
+                            ['Approvals', '@' + operator],
+                            [
+                              'Intake',
+                              <IssueList repository={name} intake={values.label.trim()}>
+                                Open issues labeled {values.label.trim()}
+                              </IssueList>,
+                            ],
+                          ]),
+                      ['Bot', app.slug + '[bot]'],
+                      ['App ID', app.id],
+                      ['Installation ID', app.installation],
+                    ]}
+                  />
+                  {restore ? (
+                    <>
+                      <p>
+                        Galère will fetch the backup and load its saved settings into a new local project.
+                        Import any other required App keys under Settings → GitHub access.
+                      </p>
+                      <div className="gl-advice">
+                        <h4>Check which installation will sync this backup</h4>
+                        <p>
+                          The shared scheduler can sync settings even while automation is paused. Stop the old
+                          installation from writing to this branch before restoring. To keep both copies, give
+                          them separate backup branches.
+                        </p>
+                      </div>
+                    </>
                   ) : (
-                    <p>Access hasn’t been checked. Galère will check again before starting.</p>
+                    <>
+                      <VerifiedApps checks={checks} />
+                      <p>
+                        Galère checks for labeled issues every 10 minutes by default. It creates a{' '}
+                        <Doc topic="cards">card</Doc> for each task and waits for{' '}
+                        <Doc topic="approval">your approval on GitHub</Doc> before merging.
+                      </p>
+                    </>
                   )}
-                  <p>
-                    The <Doc topic="manager">GitHub Manager</Doc> checks for issues every 10 minutes by
-                    default. It creates a <Doc topic="cards">card</Doc> to track each task. A Developer and a
-                    Reviewer handle the work. The Merger waits for{' '}
-                    <Doc topic="approval">your approval on GitHub</Doc>.
-                  </p>
+                  <div className="gl-callout">
+                    This creates a paused project. You can review or change its settings before starting
+                    automation.
+                  </div>
                 </>
               )}
-              <div className="gl-callout">
-                This creates a paused project. You can review or change its settings before starting
-                automation.
-              </div>
-            </>
-          )}
-        </fieldset>
-      </form>
+            </fieldset>
+          </form>
+        </>
+      )}
     </Sheet>
   )
 }
@@ -878,7 +918,7 @@ export function Activation({ project, created = false, restore = false }) {
     .map((x) => label(x.agent))
   const activate = () =>
     perform(async () => {
-      let action = 'Checking gateway tools'
+      let action = 'Checking prerequisites'
       let target = 'Installation'
       explain('')
       try {

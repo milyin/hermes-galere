@@ -21,12 +21,13 @@ hermes plugins install milyin/hermes-galere --enable
 hermes webapp
 ```
 
-Si Hermes propose de modifier les réglages, appuyez sur Entrée pour passer cette étape. Laissez **GitHub keys** tel quel. Dans l’interface web, ouvrez **Galère → Connect a project**. Si Galère n’apparaît pas dans la barre latérale, activez son composant **Desktop** dans Hermes Market.
+Si Hermes propose de modifier les réglages, appuyez sur Entrée pour passer cette étape. Laissez **GitHub keys** tel quel. Ouvrez **Galère** dans l’interface web. Si Galère n’apparaît pas dans la barre latérale, activez son composant **Desktop** dans Hermes Market.
 
-1. Collez l’URL du dépôt GitHub. Indiquez votre identifiant personnel pour les approbations, la branche cible et l’étiquette des tickets à traiter.
-2. Choisissez **Register a new App** ou **Use existing App**. Les agents publient au nom du robot et vous approuvez avec votre compte personnel. Le [formulaire GitHub prérempli](docs/SETUP.md#register-the-bot) et la liste de vérification précisent les droits à accorder. Revenez dans Galère avec le numéro **App ID**.
-3. Installez l’application sur le dépôt choisi. Cliquez sur **Import .pem** et sélectionnez la clé privée téléchargée. Vous pouvez aussi lancer `hermes galere-import-key` sur la passerelle. Une fois la clé importée dans Hermes, vous pouvez supprimer le fichier téléchargé.
-4. Choisissez **Verify access → Create project → Keep paused**. Vérifiez l’équipe, les tâches planifiées et les tickets portant l’étiquette. Pour démarrer, ouvrez **Overview → Start automation** et [suivez une première modification simple](docs/SETUP.md#5-follow-the-first-delivery).
+1. Consultez le tableau [Prerequisites](docs/SETUP.md#prerequisites). Corrigez les problèmes signalés pour Git, GitHub CLI ou Codex sur la machine qui exécute Hermes. Relancez la vérification avec **Check again**.
+2. Choisissez **Set up GitHub App**. L’application publie au nom du robot et vous approuvez avec votre compte personnel. Utilisez le [formulaire GitHub prérempli](docs/SETUP.md#register-the-bot) ou une application existante. Saisissez son numéro **App ID** et installez-la sur le dépôt.
+3. Cliquez sur **Import .pem** pour enregistrer la clé privée dans Hermes, puis sur **Check App**. Vous pouvez aussi [importer la clé depuis un terminal](docs/SETUP.md#import-from-a-terminal-instead). Si une application est déjà prête, passez à l’étape suivante.
+4. Choisissez **Connect a project**. Indiquez l’URL du dépôt, votre identifiant GitHub, la branche cible et l’étiquette des tickets à traiter. Sélectionnez l’application, puis **Verify access → Create project → Keep paused**.
+5. Vérifiez l’équipe, les tâches planifiées et les tickets portant l’étiquette. Pour démarrer, ouvrez **Overview → Start automation** et [suivez une première modification simple](docs/SETUP.md#5-follow-the-first-delivery).
 
 ## Du ticket à la pull request
 

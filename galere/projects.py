@@ -30,6 +30,13 @@ def public(text):
     return text
 
 
+def document_text(cfg):
+    text = json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
+    if len(text.encode()) > DOCUMENT_LIMIT:
+        raise Error("Reduce project settings below 2 MB to keep backups restorable")
+    return public(text)
+
+
 def _write(path, text):
     public(text)
     if path.is_symlink() or path.parent.is_symlink():
@@ -104,10 +111,7 @@ class History:
         return self.git("rev-parse", "HEAD")
 
     def config(self, cfg):
-        text = json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
-        if len(text.encode()) > DOCUMENT_LIMIT:
-            raise Error("Reduce project settings below 2 MB to keep backups restorable")
-        return self.commit("project.json", text, "Update project settings")
+        return self.commit("project.json", document_text(cfg), "Update project settings")
 
     def document(self):
         path = self.path / "project.json"

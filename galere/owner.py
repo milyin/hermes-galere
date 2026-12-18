@@ -12,7 +12,7 @@ from .github import Apps, GitHub, canonical, reference
 from .projects import public
 from .store import Error, encode
 
-OPERATOR = {"verify", "discover_app", "sync", "restore"}
+OPERATOR = {"check_prerequisites", "check_tools", "create", "verify", "discover_app", "sync", "restore"}
 
 
 def label(store, data, github=None):

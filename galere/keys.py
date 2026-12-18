@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import base64
 import getpass
+import hashlib
 import json
 import os
 import re
@@ -20,7 +21,11 @@ from . import host
 from .store import Error, encode
 
 MAX_PEM = 64 * 1024
-APP_ID = re.compile(r"[1-9][0-9]*")
+APP_ID = re.compile(r"[1-9][0-9]{0,15}")
+
+
+def valid_id(value):
+    return bool(APP_ID.fullmatch(value)) and int(value) <= 2**53 - 1
 
 
 def _rsa(pem):
@@ -65,24 +70,46 @@ def _encoded_pem(raw):
     return base64.b64encode(raw).decode("ascii")
 
 
-def _existing_keys(store, app_id, value):
+def legacy_option(value):
+    """Bind the public App ID to this public key, even if the secret changes outside Galère."""
+    try:
+        public = _rsa(base64.b64decode(value, validate=True)).public_key()
+    except (ValueError, TypeError, UnsupportedAlgorithm):
+        return None
+    data = public.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    return "legacy-app-id-" + hashlib.sha256(data).hexdigest()
+
+
+def _existing_keys(store, value):
     value = (value or "").strip()
     if not value:
         return {}
     if value.startswith("{"):
         try:
             mapping = json.loads(value)
-            if all(APP_ID.fullmatch(k) and isinstance(v, str) for k, v in mapping.items()):
+            if all(valid_id(k) and isinstance(v, str) for k, v in mapping.items()):
                 return mapping
         except ValueError:
             pass
         raise Error("Check the existing App ID map in Hermes GitHub keys before importing.")
     # Older single-key installs have no ID in the secret. Preserve the existing
     # binding for every configured App before adding another identity.
+    option = legacy_option(value)
     with store.transaction(read=True) as tx:
         projects = tx.all("SELECT config FROM projects WHERE removed IS NULL")
+        previous = tx.option(option) if option else None
     known = {str(a["id"]) for p in projects for a in p["config"]["apps"].values()}
-    return {i: value for i in known or {app_id}}
+    if previous:
+        known.add(str(previous))
+    return {i: value for i in known}
+
+
+def app_ids(store, secret):
+    """Only numeric IDs leave the owner scope. Older single keys need an ID to sign with."""
+    ids = _existing_keys(store, secret)
+    if not all(map(valid_id, ids)):
+        raise Error("Check the numeric App IDs in Hermes GitHub keys.")
+    return sorted(map(int, ids))
 
 
 def import_key(app_id, raw, *, replace=False):
@@ -91,7 +118,7 @@ def import_key(app_id, raw, *, replace=False):
     if staff:
         raise Error("Switch to the default Hermes profile to import GitHub App keys.")
     app_id = str(app_id)
-    if not APP_ID.fullmatch(app_id) or type(replace) is not bool:
+    if not valid_id(app_id) or type(replace) is not bool:
         raise Error("Enter the numeric GitHub App ID before importing the key.")
     value = _encoded_pem(raw)
     with host.lock(store.root / "github-keys.lock"):
@@ -100,7 +127,18 @@ def import_key(app_id, raw, *, replace=False):
             previous_value = credentials.get(host.KEYS)
         except Exception:
             raise Error("Hermes could not open the default profile's secret store.") from None
-        keys = _existing_keys(store, app_id, previous_value)
+        previous_value = (previous_value or "").strip()
+        keys = _existing_keys(store, previous_value)
+        if not keys and previous_value and not previous_value.startswith("{"):
+            # The incoming App ID tells us nothing about a different, unlabelled key.
+            if not legacy_option(previous_value):
+                # An invalid setting (for example a path) can be explicitly replaced.
+                keys[app_id] = previous_value
+            elif previous_value != value:
+                raise Error(
+                    "A saved key has no App ID. In Prerequisites choose Use existing App, "
+                    "enter the original App ID and choose Check App before importing another key."
+                )
         if app_id in keys and keys[app_id] != value and not replace:
             return False
         for other, previous in keys.items():
@@ -156,7 +194,8 @@ def import_parser(parser):
         "Interactive import\n  hermes galere-import-key\n"
         "  Enter the App ID, then a path such as ~/Downloads/my-app.pem at the hidden prompt.\n\n"
         "Read PEM contents from standard input\n  hermes galere-import-key --app-id 123456 < app.pem\n\n"
-        "Finish in hermes webapp → Galère → Connect a project → Verify access.\n"
+        "Open hermes webapp → Galère → Prerequisites → Check again.\n"
+        "When ready, choose Connect a project → Verify access.\n"
         "Key import and rotation https://milyin.github.io/hermes-galere/docs/keys/"
     )
     parser.add_argument(
@@ -179,7 +218,7 @@ def import_command(args):
                 value = input("GitHub App ID (numeric): ").strip()
                 if not value:
                     raise SystemExit("Import cancelled.")
-                if APP_ID.fullmatch(value):
+                if valid_id(value):
                     app_id = value
                 else:
                     print("Use the number next to App ID. Client and installation IDs are separate.")
@@ -187,7 +226,7 @@ def import_command(args):
             if not args.app_id:
                 raise Error("Supply --app-id and pipe the PEM contents on standard input.")
             app_id = args.app_id
-        if not APP_ID.fullmatch(app_id):
+        if not valid_id(app_id):
             raise Error("Use the numeric App ID from the GitHub App registration.")
         if interactive:
             print("Enter the path on this machine. Only the key is saved. Press Ctrl+C to cancel.")
@@ -218,7 +257,9 @@ def import_command(args):
             import_key(app_id, raw, replace=True)
         print(f"Imported the key for GitHub App {app_id} into Hermes. You can delete the download.")
         print(
-            "Next, open hermes webapp → Galère → Connect a project or Settings → GitHub access. Choose Verify access."
+            "Open hermes webapp → Galère → Prerequisites → Check again.\n"
+            "For a new project choose Connect a project → Verify access. "
+            "For an existing one use Settings → GitHub access → Verify access."
         )
     except (EOFError, KeyboardInterrupt):
         raise SystemExit("Import cancelled.") from None

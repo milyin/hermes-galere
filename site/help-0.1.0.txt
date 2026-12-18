@@ -39,6 +39,7 @@ docs/schedules/#worker-slots
 docs/setup/
 docs/setup/#check-gateway-tools
 docs/setup/#configure-codex-for-unattended-work
+docs/setup/#prerequisites
 docs/team/#accounts-at-a-glance
 docs/team/#gateway
 docs/team/#github-app

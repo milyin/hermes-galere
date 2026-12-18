@@ -21,7 +21,7 @@ def _pulse(args):
 def _parser(parser):
     parser.description = (
         "Internal scheduler command. A run can start agents and publish changes. "
-        "For interactive setup use hermes webapp → Galère → Connect a project. "
+        "For interactive setup use hermes webapp → Galère → Prerequisites. "
         "Manage scheduling in Settings → Installation."
     )
     group = parser.add_mutually_exclusive_group()

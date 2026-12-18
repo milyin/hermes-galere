@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import shutil
 
-from . import cards, channel, host, staff, views
+from . import cards, channel, host, prerequisites, staff, views
 from .config import STAFF, InvalidFields, Project, Settings, schedule_preview, settings
 from .github import LINK, Apps, canonical
 from .manager import Manager
-from .projects import History, Projects
+from .projects import History, Projects, document_text
 from .scheduler import set_jobs
 from .store import Error
 
@@ -116,8 +116,15 @@ class Service:
     def operator(self, action, data):
         p = data.get("project", "")
         if action == "create":
-            return self.projects.create(data["config"])
+            cfg = Project.parse(data["config"])
+            document_text(cfg)
+            prerequisites.require_tools(self.store)
+            # A fresh, repository-scoped grant is stronger than an earlier App readiness result.
+            self.apps.verify(cfg, connecting=True)
+            return self.projects.create(cfg)
         if action == "restore":
+            prerequisites.require_tools(self.store)
+            # Restoration obtains its own scoped grant before fetching the backup.
             return self.projects.restore(data["config"])
         if action == "configure":
             return self.configure(p, data)
@@ -137,13 +144,10 @@ class Service:
             if data.get("check_label") is True:
                 return self.apps.verify(parsed, check_label=True)
             return self.apps.verify(parsed)
+        if action == "check_prerequisites":
+            return prerequisites.inspect(self.store, self.apps, data.get("app_id"))
         if action == "check_tools":
-            from .codex import check_access
-
-            missing = [k for k, v in host.prerequisites().items() if not v]
-            if missing:
-                raise Error("Missing on the Hermes gateway PATH: " + ", ".join(missing))
-            return check_access(self.store)
+            return prerequisites.require_tools(self.store)
         if action == "sync":
             return self.sync(p)
         if action == "profile":

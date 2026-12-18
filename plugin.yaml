@@ -2,7 +2,7 @@ name: galere
 version: 0.1.0
 author: milyin
 homepage: https://milyin.github.io/hermes-galere/
-description: "Turn labeled GitHub issues into reviewed pull requests with Codex. You approve delivery. Open Galère in the Hermes WebApp and choose Connect a project."
+description: "Turn labeled GitHub issues into reviewed pull requests with Codex. You approve delivery. Open Galère in the Hermes WebApp and check Prerequisites."
 requires_hermes: ">=1.0.5"
 provides_tools:
   - galere_staff
@@ -15,8 +15,8 @@ config_schema:
     label: GitHub keys (optional · .pem in hermes webapp)
     description: |-
       First setup? Press Enter, then choose Done. Run hermes webapp and open
-      Galère → Connect a project. It guides you through creating a GitHub App
-      so the team can publish as a bot and you can approve from your account.
+      Galère → Prerequisites → Set up GitHub App. The App publishes as a bot
+      so you can approve changes from your own account.
       For a downloaded key choose Import .pem or run hermes galere-import-key.
       App setup guide https://milyin.github.io/hermes-galere/docs/github-app/
       This field replaces ALL keys with one base64 PEM or an App ID to base64

@@ -1,21 +1,30 @@
 """Stress keyboard navigation and reflow in short WebApp windows, offline."""
 
+import json
+
 from playwright.sync_api import expect
 
 from .gallery import example
+from .test_github import key
 from .usability import run_browser_tasks
 
 
 def tab_through(w, *, dialog=False):
     """Catch focused fields hidden under fixed headers/footers or outside the panel."""
-    start = ".gl-sheet .gl-sheet-top button" if dialog else ".gl-nav button:last-child"
+    start = ".gl-overlay:not([inert]) .gl-sheet-top button" if dialog else ".gl-nav button:last-child"
     w.root.locator(start).first.focus()
+    # Headless Firefox can return to the last button after Tab leaves the window.
+    # Treat a real window blur as exiting the page, including for the modal trap.
+    w.page.evaluate("""() => {
+        window.tabLeftPage = false
+        window.onblur = () => { window.tabLeftPage = true }
+    }""")
     seen = set()
     for _ in range(120):
         w.page.keyboard.press("Tab")
         focus = w.page.evaluate("""() => {
             const e = document.activeElement
-            if (!e.closest('.gl-root')) return null
+            if (window.tabLeftPage || !e.closest('.gl-root')) return null
             const box = e.getBoundingClientRect()
             const hit = document.elementFromPoint(box.x + box.width/2, box.y + box.height/2)
             return {
@@ -41,7 +50,16 @@ def tab_through(w, *, dialog=False):
 
 def setup(w, width, height):
     w.page.set_viewport_size(dict(width=width, height=height))
+    if width == 840:
+        w.home.secret = json.dumps({"1": key()[1]})
+        w.click("Check again")
+        w.contains("Ready to connect.")
+        for size in (320, 640, 740, 840):
+            w.page.set_viewport_size(dict(width=size, height=height))
+            w.audit(f"prerequisites-{size}")
+            tab_through(w)
     w.click("Connect a project" if width == 840 else "Add project")
+    w.field("Repository").wait_for()
 
     def check(step):
         w.audit(f"{width}-{step}")
@@ -50,21 +68,23 @@ def setup(w, width, height):
     check("repository")
     w.field("Repository").fill("my-organization/" + "a" * 98)
     w.field("Operator account").fill("operator")
-    w.click("Continue to GitHub App")
+    w.click("Set up another App")
     w.click("Register a new App")
     check("register")
     w.field("App ID").fill("987654")
     w.click("Continue to access")
-    if width == 320:
-        check("access")
-        return
-    w.field("Enter App details manually").check()
     check("access")
+    w.click("Check App")
+    w.contains("Import the private key for App")
+    w.close()
+    w.click("Discard changes")
+    w.field("Enter App details manually").check()
+    check("manual")
     w.click("Verify access")
     w.field("App slug").fill("abc")
     w.field("Installation ID").fill("9876")
     w.click("Verify access")
-    w.contains("Import your GitHub App")
+    w.contains("GitHub reports the App slug")
     # Editing one character after a validation failure used to steal focus.
     w.field("App slug").focus()
     w.page.keyboard.press("End")

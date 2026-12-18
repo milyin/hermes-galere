@@ -230,18 +230,17 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
     store, _ = host.installation()
     assert store.root == agent / "plugin-data/galere"
     app = Service(store)
-    project_id = app.operator(
-        "create",
-        {
-            "config": project(
-                name="Port test",
-                schedules={
-                    "intake": dict(agent="GitHubManager", cron="*/10 * * * *", enabled=False),
-                    "plan": dict(agent="Architect", cron="0 9 * * *", enabled=False, prompt="Plan test"),
-                    "quality": dict(agent="QA", cron="0 21 * * *", enabled=False, prompt="QA test"),
-                },
-            )
-        },
+    # Seed the first project before the local GitHub and model servers start.
+    # The browser connects a second one through the public creation endpoint.
+    project_id = app.projects.create(
+        project(
+            name="Port test",
+            schedules={
+                "intake": dict(agent="GitHubManager", cron="*/10 * * * *", enabled=False),
+                "plan": dict(agent="Architect", cron="0 9 * * *", enabled=False, prompt="Plan test"),
+                "quality": dict(agent="QA", cron="0 21 * * *", enabled=False, prompt="QA test"),
+            },
+        )
     )
     print("Installed Galère into an empty home. Project", project_id)
     profiles = {}
@@ -525,9 +524,8 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
                     )
                     assert state("SELECT hold FROM cards WHERE id=?", test_card)["hold"] == "controlled"
 
-                # The wizard connects a second, intentionally limited project.
-                api.permissions["contents"] = "read"
-                check(native, browser, check_answer, api.rotate_key)
+                # The wizard connects a second project and checks its intake label.
+                check(native, browser, api, check_answer)
                 assert json.loads(credentials.get(host.KEYS)) == {"1": api.app_secret()}
                 resumed = state("SELECT phase,hold FROM cards WHERE id=?", test_card)
                 assert resumed == {"phase": "blocked", "hold": ""}

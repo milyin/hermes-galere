@@ -27,11 +27,11 @@ import {
   validId,
 } from './common'
 import { Cron, validName } from './configuration'
+import { Prerequisites } from './prerequisites'
 import {
   AccessGuide,
   KeyGuide,
   KeyNote,
-  Tools,
   Registration,
   appSlug,
   installId,
@@ -74,10 +74,14 @@ export function Settings() {
         name="Settings"
         note={'Galère ' + state.version + (project ? ' · ' + project.config.name : '')}
       >
-        <Button icon="plus" onClick={() => open('wizard')}>
-          Connect a project
-        </Button>
-        <Button onClick={() => open('wizard', { restore: true })}>Restore backup</Button>
+        {project && section !== 'Installation' && (
+          <>
+            <Button icon="plus" onClick={() => open('wizard')}>
+              Connect a project
+            </Button>
+            <Button onClick={() => open('wizard', { restore: true })}>Restore backup</Button>
+          </>
+        )}
       </Heading>
       <div className="gl-switch gl-settings" role="group" aria-label="Settings section">
         {sections
@@ -101,8 +105,8 @@ export function Settings() {
       {project && projectTab && <ProjectSettings {...{ section, show, raw, editJSON }} />}
       {section === 'Installation' && (
         <>
+          <Prerequisites />
           <Scheduler />
-          <Tools />
           <Limits />
         </>
       )}

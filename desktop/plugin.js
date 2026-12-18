@@ -1,5 +1,5 @@
 // main.jsx
-import React7, { useCallback, useEffect as useEffect5, useRef as useRef5, useState as useState7, useSyncExternalStore as useSyncExternalStore2 } from "react";
+import React8, { useCallback as useCallback2, useEffect as useEffect7, useRef as useRef6, useState as useState8, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
 
 // common.jsx
@@ -10,7 +10,7 @@ var documentation = "https://milyin.github.io/hermes-galere/docs/";
 var topics = {
   home: "",
   setup: "setup/",
-  tools: "setup/#check-gateway-tools",
+  tools: "setup/#prerequisites",
   codex: "setup/#configure-codex-for-unattended-work",
   gateway: "team/#gateway",
   operator: "team/#operator",
@@ -347,7 +347,7 @@ function ImportKey({ appId, onSaved, imported = false }) {
         if (file && valid) upload(file);
       }
     }
-  ), /* @__PURE__ */ React.createElement(Button, { disabled: !valid, onClick: () => picker.current.click() }, busy ? "Importing\u2026" : "Import .pem"), saved && saved === id2 || imported ? /* @__PURE__ */ React.createElement("div", { role: "status" }, /* @__PURE__ */ React.createElement(Tag, { tone: "good" }, "Key imported for App ", id2), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("small", null, "You can delete the download. Verify access to test the key."))) : /* @__PURE__ */ React.createElement("small", null, valid ? "Saves immediately in Hermes for App " + id2 : "Enter an App ID first")), /* @__PURE__ */ React.createElement(Problem, null, issue));
+  ), /* @__PURE__ */ React.createElement(Button, { disabled: !valid, onClick: () => picker.current.click() }, busy ? "Importing\u2026" : "Import .pem"), saved && saved === id2 || imported ? /* @__PURE__ */ React.createElement("div", { role: "status" }, /* @__PURE__ */ React.createElement(Tag, { tone: "good" }, "Key imported for App ", id2), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("small", null, "You can delete the download."))) : /* @__PURE__ */ React.createElement("small", null, valid ? "Saves immediately in Hermes for App " + id2 : "Enter an App ID first")), /* @__PURE__ */ React.createElement(Problem, null, issue));
 }
 function Heading({ name, note, children }) {
   return /* @__PURE__ */ React.createElement("div", { className: "gl-heading" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h2", null, name), note && /* @__PURE__ */ React.createElement("p", null, note)), /* @__PURE__ */ React.createElement("div", { className: "gl-row" }, children));
@@ -490,7 +490,153 @@ function useQuery(action, params, interval = 0) {
 }
 
 // setup.jsx
-import React2, { useId as useId2, useLayoutEffect as useLayoutEffect2, useRef as useRef2, useState as useState2 } from "react";
+import React3, { useEffect as useEffect3, useId as useId3, useLayoutEffect as useLayoutEffect2, useRef as useRef3, useState as useState3 } from "react";
+
+// prerequisites.jsx
+import React2, { useCallback, useEffect as useEffect2, useId as useId2, useRef as useRef2, useState as useState2 } from "react";
+function usePrerequisites(call) {
+  const request = useRef2(0);
+  const [status, set] = useState2({});
+  const invalidate = useCallback(() => {
+    ++request.current;
+    set({ stale: true });
+  }, []);
+  const check = useCallback(
+    async (id2) => {
+      const n = ++request.current;
+      set({ checking: true });
+      try {
+        const report = await call("action", "check_prerequisites", id2 ? { app_id: Number(id2) } : {});
+        if (n !== request.current) return;
+        set({ report });
+        return report;
+      } catch (e) {
+        if (n === request.current) set({ failure: e.message });
+        throw e;
+      }
+    },
+    [call]
+  );
+  const retry = useCallback(() => {
+    check().catch(() => {
+    });
+  }, [check]);
+  return { ...status, check, retry, invalidate };
+}
+var levels = { required: "Required", at_least_one: "At least one", optional: "Optional" };
+var tools = {
+  git: ["Git", "https://git-scm.com/downloads", "Can save project settings in Git."],
+  gh: ["GitHub CLI (gh)", "https://cli.github.com/", "Can use App credentials. No personal login needed."],
+  codex: [
+    "Codex CLI",
+    "https://developers.openai.com/codex/cli/",
+    "Account, write permissions and network settings checked."
+  ]
+};
+function Row({ name, item, requirement, available, missing, children, ready, action }) {
+  const level = item?.requirement || requirement;
+  return /* @__PURE__ */ React2.createElement("tr", null, /* @__PURE__ */ React2.createElement("th", { scope: "row" }, name), /* @__PURE__ */ React2.createElement("td", { "data-label": "Requirement" }, levels[level]), /* @__PURE__ */ React2.createElement("td", { "data-label": "Availability" }, item ? /* @__PURE__ */ React2.createElement(Tag, { tone: item.available ? "good" : level === "optional" ? "dim" : "amber" }, item.available ? available : missing) : "\u2014"), /* @__PURE__ */ React2.createElement("td", { "data-label": "Configuration" }, /* @__PURE__ */ React2.createElement("div", { className: "gl-check-result" }, /* @__PURE__ */ React2.createElement("div", { className: "gl-grow" }, item ? /* @__PURE__ */ React2.createElement(React2.Fragment, null, item.configured ? /* @__PURE__ */ React2.createElement("strong", { className: "gl-ready" }, "Ready") : level !== "optional" && /* @__PURE__ */ React2.createElement("strong", null, "Action needed"), item.configured ? ready : children) : "\u2014"), action)));
+}
+function Prerequisites({ inWizard = false, restore = false }) {
+  const { setup, open, state } = useApp();
+  const { report, checking, failure, retry, stale } = setup;
+  const statusId = useId2();
+  useEffect2(() => {
+    if (!inWizard) retry();
+  }, [inWizard, retry]);
+  const checks = report?.checks;
+  const backup = report?.apps.find((a) => a.backup);
+  const app = restore ? backup : report?.apps.find((a) => a.slug && !a.error);
+  const github2 = restore && checks ? {
+    ...checks.github,
+    configured: !!backup,
+    error: report.apps.find((a) => a.backup_error)?.backup_error || checks.github.error
+  } : checks?.github;
+  const message = failure ? "Couldn\u2019t finish the checks. Try again." : stale ? "Key saved. Choose Check App in the dialog or Check again here." : !report ? "Checking prerequisites\u2026" : report.ready ? "Ready to connect. Your project starts paused." : report.can_restore ? "You can restore a backup. Project access is still missing." : "Finish the required setup to continue.";
+  return /* @__PURE__ */ React2.createElement(
+    Panel,
+    {
+      name: "Prerequisites",
+      sub: /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Checks run on the ", /* @__PURE__ */ React2.createElement(Doc, { topic: "gateway" }, "computer running Hermes"), ".", " ", /* @__PURE__ */ React2.createElement(Doc, { topic: "tools" }, "What\u2019s checked")),
+      action: /* @__PURE__ */ React2.createElement(Button, { icon: "refresh", disabled: checking, onClick: retry }, checking ? "Checking\u2026" : "Check again")
+    },
+    /* @__PURE__ */ React2.createElement("div", { className: "gl-checklist" }, /* @__PURE__ */ React2.createElement("table", { "aria-label": "Prerequisites", "aria-busy": !!checking }, /* @__PURE__ */ React2.createElement("thead", null, /* @__PURE__ */ React2.createElement("tr", null, ["Item", "Requirement", "Availability", "Configuration"].map((head) => /* @__PURE__ */ React2.createElement("th", { key: head, scope: "col" }, head)))), /* @__PURE__ */ React2.createElement("tbody", null, Object.entries(tools).map(([key, [title2, url, detail]]) => {
+      const item = checks?.[key];
+      return /* @__PURE__ */ React2.createElement(
+        Row,
+        {
+          key,
+          name: title2,
+          item,
+          requirement: "required",
+          available: "Installed",
+          missing: "Missing",
+          ready: detail
+        },
+        item?.available ? /* @__PURE__ */ React2.createElement(React2.Fragment, null, item.error, " ", key === "codex" ? /* @__PURE__ */ React2.createElement(Doc, { topic: "codex" }, "Check Codex settings") : /* @__PURE__ */ React2.createElement(Doc, { topic: "tools" }, "Troubleshoot")) : /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement(Link, { inline: true, url }, "Install ", title2), " ", "for the account running Hermes, then check again.")
+      );
+    }), /* @__PURE__ */ React2.createElement(
+      Row,
+      {
+        name: /* @__PURE__ */ React2.createElement(Doc, { topic: "app" }, "GitHub App"),
+        item: github2,
+        requirement: "at_least_one",
+        available: "Key saved",
+        missing: "No key",
+        ready: /* @__PURE__ */ React2.createElement(React2.Fragment, null, app?.slug, "[bot]", " ", restore ? "can read and write backups." : "can work on selected repositories."),
+        action: /* @__PURE__ */ React2.createElement(
+          Button,
+          {
+            tone: app ? "small" : "primary",
+            onClick: () => open("appSetup", { restore, allowBackup: !inWizard })
+          },
+          app ? "Add or check App" : "Set up GitHub App"
+        )
+      },
+      !restore && backup && /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Backup access only. "),
+      github2?.error || (restore ? "Give Gal\xE8re access to the repository that stores your configuration backup." : "Give Gal\xE8re a bot identity to open pull requests. You approve them from your own account.")
+    ), /* @__PURE__ */ React2.createElement(
+      Row,
+      {
+        name: "Codex approvals",
+        item: checks?.approval,
+        requirement: "optional",
+        available: "Policy found",
+        missing: "Unknown",
+        ready: "Codex runs permitted commands without asking."
+      },
+      checks?.approval.available ? "Codex may prompt. A request for approval stops the run." : checks?.codex.configured ? "Codex did not report an approval policy." : "Check Codex access first.",
+      " ",
+      /* @__PURE__ */ React2.createElement(Doc, { topic: "codex" }, "Approval settings")
+    )))),
+    failure && /* @__PURE__ */ React2.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React2.createElement(Problem, null, failure)),
+    state.staff && /* @__PURE__ */ React2.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React2.createElement("p", null, "To import a new App key, switch to the default Hermes profile.")),
+    /* @__PURE__ */ React2.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React2.createElement("span", { role: "status", id: statusId }, message), !inWizard && /* @__PURE__ */ React2.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React2.createElement(
+      Button,
+      {
+        disabled: !report?.ready,
+        "aria-describedby": statusId,
+        tone: "primary",
+        icon: "plus",
+        onClick: () => open("wizard", { checked: true })
+      },
+      "Connect a project"
+    ), /* @__PURE__ */ React2.createElement(
+      Button,
+      {
+        disabled: !report?.can_restore,
+        "aria-describedby": statusId,
+        onClick: () => open("wizard", { checked: true, restore: true })
+      },
+      "Restore backup"
+    )))
+  );
+}
+function Welcome() {
+  return /* @__PURE__ */ React2.createElement("div", { className: "gl-welcome" }, /* @__PURE__ */ React2.createElement("div", null, /* @__PURE__ */ React2.createElement("span", { className: "gl-eyebrow" }, "Get started"), /* @__PURE__ */ React2.createElement("h1", null, "Connect your first repository"), /* @__PURE__ */ React2.createElement("p", null, "Choose which GitHub issues to hand to coding agents. Gal\xE8re tracks development and review, then waits for your approval before merging. ", /* @__PURE__ */ React2.createElement(Doc, { topic: "setup" }, "Setup guide"))), /* @__PURE__ */ React2.createElement(Prerequisites, null));
+}
+
+// setup.jsx
 var github = "https://github.com/";
 var repoName = (text) => text.trim().replace(/^(https?:\/\/github\.com\/|git@github\.com:)/i, "").replace(/\/$/, "").replace(/\.git$/i, "");
 var validRepo = (name) => /^[\w-]+\/[\w.-]+$/.test(name) && !name.split("/")[0].includes("_") && ![".", ".."].includes(name.split("/")[1]) && name.length <= 160;
@@ -500,62 +646,6 @@ var validLogin = (name) => /^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$/.test(name);
 var appSlug = (text) => text.trim().replace(/^https:\/\/github\.com\/apps\//i, "").replace(/\/$/, "").replace(/\[bot\]$/i, "");
 var installId = (text) => text.trim().replace(/^https:\/\/github\.com\/(?:organizations\/[^/]+\/)?settings\/installations\//i, "").replace(/\/$/, "");
 var validSlug = (text) => /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/.test(text);
-var how = {
-  hermes: ["Hermes", "https://hermesagent.com/docs/"],
-  gh: ["GitHub CLI", "https://cli.github.com/"],
-  git: ["Git", "https://git-scm.com/downloads"],
-  codex: ["Codex CLI", "https://developers.openai.com/codex/cli/"]
-};
-function Tools() {
-  const { state, perform, write } = useApp();
-  const [result, set] = useState2();
-  const [running, check] = useState2(false);
-  const missing = Object.entries(state.prerequisites).filter(([, ok]) => !ok).map(([name]) => name);
-  return /* @__PURE__ */ React2.createElement(
-    Panel,
-    {
-      name: "Gateway tools",
-      sub: /* @__PURE__ */ React2.createElement(React2.Fragment, null, "The ", /* @__PURE__ */ React2.createElement(Doc, { topic: "gateway" }, "gateway"), " is where Hermes runs. These checks use its system account. You can connect a repository before finishing them.")
-    },
-    /* @__PURE__ */ React2.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React2.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React2.createElement("div", { className: "gl-row" }, Object.entries(state.prerequisites).map(([name, ok]) => /* @__PURE__ */ React2.createElement(Tag, { key: name, tone: ok ? "good" : "amber" }, name, " ", ok ? "found" : "missing"))), missing.length > 0 ? /* @__PURE__ */ React2.createElement("p", null, "Install", " ", missing.map((name) => /* @__PURE__ */ React2.createElement(React2.Fragment, { key: name }, /* @__PURE__ */ React2.createElement(Link, { url: how[name]?.[1] }, how[name]?.[0] || name), " ")), "on the gateway, check its PATH and refresh this page.") : /* @__PURE__ */ React2.createElement("p", null, "Check Codex sign-in and ", /* @__PURE__ */ React2.createElement(Doc, { topic: "codex" }, "permissions for unattended work"), " without calling a model."), result && /* @__PURE__ */ React2.createElement("div", { className: "gl-stack", role: "status" }, result.error ? /* @__PURE__ */ React2.createElement("p", null, result.error, " ", /* @__PURE__ */ React2.createElement(Doc, { topic: "codex" }, "Check Codex settings")) : /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement("p", null, "Codex access checked", result.model ? " \xB7 " + result.model : ""), result.approval !== "never" && /* @__PURE__ */ React2.createElement("p", { className: "gl-advice" }, result.approval ? "Codex may ask for approval." : "Codex did not report an approval policy.", " ", "An interactive request stops the Worker. Review", " ", /* @__PURE__ */ React2.createElement(Doc, { topic: "codex" }, "unattended access"), " before starting.")))), /* @__PURE__ */ React2.createElement(
-      Button,
-      {
-        icon: "check",
-        disabled: !!missing.length,
-        onClick: () => perform(async () => {
-          check(true);
-          set();
-          try {
-            set(await write("check_tools"));
-          } catch (e) {
-            set({ error: e.message });
-          } finally {
-            check(false);
-          }
-        })
-      },
-      running ? "Checking\u2026" : "Check Codex"
-    )),
-    /* @__PURE__ */ React2.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React2.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React2.createElement("p", null, /* @__PURE__ */ React2.createElement(Doc, { topic: "staff" }, "Staff"), " are Hermes profiles that manage tasks and schedules. Check that you can chat in Hermes."), /* @__PURE__ */ React2.createElement("p", null, /* @__PURE__ */ React2.createElement(Doc, { topic: "workers" }, "Workers"), " are Codex agents that write and review code. Run", " ", /* @__PURE__ */ React2.createElement("code", null, "codex login"), " as the system user that runs Hermes."), /* @__PURE__ */ React2.createElement(Help, { title: "Which accounts and permissions do I need?" }, /* @__PURE__ */ React2.createElement("p", null, "Codex needs to edit its local copies of the code, run tests and reach GitHub without interactive approval. Check ", /* @__PURE__ */ React2.createElement(Doc, { topic: "tools" }, "gateway tools and permissions"), " before starting."), /* @__PURE__ */ React2.createElement("p", null, "A ", /* @__PURE__ */ React2.createElement(Doc, { topic: "app" }, "GitHub App"), " lets agents publish as a bot. Gal\xE8re supplies access to", " ", /* @__PURE__ */ React2.createElement("code", null, "gh"), " for each run. You can skip ", /* @__PURE__ */ React2.createElement("code", null, "gh auth login"), ". Use your own GitHub account to approve changes."), /* @__PURE__ */ React2.createElement("p", null, /* @__PURE__ */ React2.createElement(Doc, { topic: "accounts" }, "Compare accounts"), " \xB7", " ", /* @__PURE__ */ React2.createElement(Doc, { topic: "troubleshooting" }, "Troubleshoot setup")))))
-  );
-}
-function Welcome() {
-  const { open, state } = useApp();
-  return /* @__PURE__ */ React2.createElement("div", { className: "gl-welcome" }, /* @__PURE__ */ React2.createElement("div", null, /* @__PURE__ */ React2.createElement("span", { className: "gl-eyebrow" }, "Get started"), /* @__PURE__ */ React2.createElement("h1", null, "Connect your first repository"), /* @__PURE__ */ React2.createElement("p", null, "Choose which GitHub issues to hand to coding agents. Gal\xE8re tracks development and review, then waits for your approval before merging."), /* @__PURE__ */ React2.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React2.createElement(Button, { tone: "primary", icon: "plus", onClick: () => open("wizard") }, "Connect a project"), /* @__PURE__ */ React2.createElement(Button, { onClick: () => open("wizard", { restore: true }) }, "Restore backup"), /* @__PURE__ */ React2.createElement(Doc, { topic: "setup", standalone: true }, "Setup guide"))), state.staff && /* @__PURE__ */ React2.createElement(Problem, null, "You\u2019re viewing Gal\xE8re from a Staff profile. Switch to the default Hermes profile to import a new App key."), /* @__PURE__ */ React2.createElement("section", { className: "gl-steps", "aria-label": "What happens next" }, [
-    [
-      "Choose a repository",
-      /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Use a trusted project. Pick the branch and the ", /* @__PURE__ */ React2.createElement(Doc, { topic: "intake" }, "intake label"), " that sends issues to Gal\xE8re.")
-    ],
-    [
-      "Give agents a bot identity",
-      /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Use an existing ", /* @__PURE__ */ React2.createElement(Doc, { topic: "app" }, "GitHub App"), " or register one with a prefilled form. You\u2019ll need access to its settings.")
-    ],
-    [
-      "Decide when to start",
-      /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Projects start paused. Review the team and schedule before", " ", /* @__PURE__ */ React2.createElement(Doc, { topic: "start" }, "starting automation"), " that can use model credits.")
-    ]
-  ].map(([name, note], i) => /* @__PURE__ */ React2.createElement("div", { className: "gl-stack", key: name }, /* @__PURE__ */ React2.createElement("span", { className: "gl-step-num", "aria-hidden": "true" }, i + 1), /* @__PURE__ */ React2.createElement("h3", null, name), /* @__PURE__ */ React2.createElement("p", null, note)))), /* @__PURE__ */ React2.createElement(Tools, null));
-}
 function appSettings(owner, org) {
   return github + (org ? "organizations/" + owner + "/" : "") + "settings/apps";
 }
@@ -573,29 +663,219 @@ function registration(owner, org, restore) {
   return appSettings(owner, org) + "/new?" + params;
 }
 function AccessGuide({ backup = false }) {
-  return /* @__PURE__ */ React2.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React2.createElement("h4", null, "Repository permissions \xB7 Read and write"), /* @__PURE__ */ React2.createElement("ul", { className: "gl-bullets" }, /* @__PURE__ */ React2.createElement("li", null, /* @__PURE__ */ React2.createElement("b", null, "Contents"), " ", backup ? "lets Gal\xE8re fetch and update the backup branch." : "lets Workers read code, push changes and merge approved work."), !backup && /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement("li", null, /* @__PURE__ */ React2.createElement("b", null, "Issues"), " lets the GitHub Manager track issues and lets Workers post updates."), /* @__PURE__ */ React2.createElement("li", null, /* @__PURE__ */ React2.createElement("b", null, "Pull requests"), " lets Workers open changes and publish reviews."))), /* @__PURE__ */ React2.createElement("p", null, "GitHub also grants read access to metadata. Leave other permissions at their defaults."));
+  return /* @__PURE__ */ React3.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React3.createElement("h4", null, "Repository permissions \xB7 Read and write"), /* @__PURE__ */ React3.createElement("ul", { className: "gl-bullets" }, /* @__PURE__ */ React3.createElement("li", null, /* @__PURE__ */ React3.createElement("b", null, "Contents"), " ", backup ? "lets Gal\xE8re fetch and update the backup branch." : "allows code changes and approved merges."), !backup && /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement("li", null, /* @__PURE__ */ React3.createElement("b", null, "Issues"), " allows Gal\xE8re to track tasks and post updates."), /* @__PURE__ */ React3.createElement("li", null, /* @__PURE__ */ React3.createElement("b", null, "Pull requests"), " allows Gal\xE8re to propose changes and post reviews."))), /* @__PURE__ */ React3.createElement("p", null, "GitHub also grants read access to metadata. Leave other permissions at their defaults."));
 }
 function KeyGuide({ settings }) {
-  return /* @__PURE__ */ React2.createElement("p", null, "In ", /* @__PURE__ */ React2.createElement(Link, { url: settings || appSettings() }, "GitHub Apps"), " choose ", /* @__PURE__ */ React2.createElement("b", null, "Edit"), " next to the App, then", " ", /* @__PURE__ */ React2.createElement("b", null, "Credentials \u2192 Key pairs \u2192 New key"), ". If you see ", /* @__PURE__ */ React2.createElement("b", null, "Private keys"), ", choose", " ", /* @__PURE__ */ React2.createElement("b", null, "Generate a private key"), ". GitHub downloads a ", /* @__PURE__ */ React2.createElement(Doc, { topic: "download" }, "private key file"), " (", /* @__PURE__ */ React2.createElement("code", null, ".pem"), ").");
+  return /* @__PURE__ */ React3.createElement("p", null, "In ", /* @__PURE__ */ React3.createElement(Link, { url: settings || appSettings() }, "GitHub Apps"), " choose ", /* @__PURE__ */ React3.createElement("b", null, "Edit"), " next to the App, then", " ", /* @__PURE__ */ React3.createElement("b", null, "Credentials \u2192 Key pairs \u2192 New key"), ". If you see ", /* @__PURE__ */ React3.createElement("b", null, "Private keys"), ", choose", " ", /* @__PURE__ */ React3.createElement("b", null, "Generate a private key"), ". GitHub downloads a ", /* @__PURE__ */ React3.createElement(Doc, { topic: "download" }, "private key file"), " (", /* @__PURE__ */ React3.createElement("code", null, ".pem"), ").");
 }
 function KeyNote() {
-  return /* @__PURE__ */ React2.createElement(Help, { title: "Where is the key stored?" }, /* @__PURE__ */ React2.createElement("p", null, "Use localhost or HTTPS. Hermes saves the key contents in the", " ", /* @__PURE__ */ React2.createElement(Doc, { topic: "rotation" }, "default profile\u2019s secret settings"), ", separate from project Git. The file path stays on your device. Keep the key out of chats and project files."), /* @__PURE__ */ React2.createElement("p", null, "To ", /* @__PURE__ */ React2.createElement(Doc, { topic: "terminal" }, "import from a terminal"), " on the gateway, run", " ", /* @__PURE__ */ React2.createElement("code", null, "hermes galere-import-key"), " in the default profile, then verify access here."));
+  return /* @__PURE__ */ React3.createElement(Help, { title: "Where is the key stored?" }, /* @__PURE__ */ React3.createElement("p", null, "Use localhost or HTTPS. Hermes saves the key contents in the", " ", /* @__PURE__ */ React3.createElement(Doc, { topic: "rotation" }, "default profile\u2019s secret settings"), ", separate from project Git. The file path stays on your device. Keep the key out of chats and project files."), /* @__PURE__ */ React3.createElement("p", null, "To ", /* @__PURE__ */ React3.createElement(Doc, { topic: "terminal" }, "import from a terminal"), " on the gateway, run", " ", /* @__PURE__ */ React3.createElement("code", null, "hermes galere-import-key"), " in the default profile, then check the App here."));
 }
-function Registration({ owner, org, change, existing, choose, restore, children }) {
+function Registration({
+  owner,
+  org,
+  change,
+  existing,
+  choose,
+  restore,
+  setBackup,
+  ownerField,
+  children
+}) {
   const settings = appSettings(owner, org);
-  return /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement("p", null, "A ", /* @__PURE__ */ React2.createElement(Doc, { topic: "app" }, "GitHub App"), " lets the agents publish as a bot. You approve changes from your own account.", " ", restore ? "This App needs access to the backup repository." : "One App can serve the entire team."), /* @__PURE__ */ React2.createElement("div", { className: "gl-switch", role: "group", "aria-label": "App registration" }, ["Register a new App", "Use existing App"].map((name, i) => /* @__PURE__ */ React2.createElement("button", { key: i, type: "button", "aria-pressed": existing === !!i, onClick: () => choose(!!i) }, name))), /* @__PURE__ */ React2.createElement(
+  return /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement("p", null, "A ", /* @__PURE__ */ React3.createElement(Doc, { topic: "app" }, "GitHub App"), " gives Gal\xE8re its own bot identity. You approve changes from your", " ", /* @__PURE__ */ React3.createElement(Doc, { topic: "accounts" }, "personal account"), ".", " ", restore ? "This App needs access to the backup repository." : "One App can serve the entire team."), setBackup && /* @__PURE__ */ React3.createElement(Help, { title: "Restoring a configuration backup?" }, /* @__PURE__ */ React3.createElement(Check, { checked: restore, onChange: setBackup }, "Request only Contents access for backups"), /* @__PURE__ */ React3.createElement("p", null, "With this permission alone, you can restore a backup. To connect a project, also grant Issues and Pull requests access.")), /* @__PURE__ */ React3.createElement("div", { className: "gl-switch", role: "group", "aria-label": "App registration" }, ["Register a new App", "Use existing App"].map((name, i) => /* @__PURE__ */ React3.createElement("button", { key: i, type: "button", "aria-pressed": existing === !!i, onClick: () => choose(!!i) }, name))), /* @__PURE__ */ React3.createElement(
     Input,
     {
       label: "App owner",
       value: org ? "org" : "self",
       onChange: (v) => change(v === "org"),
-      note: existing ? "Choose where the App was registered to open the right GitHub settings." : "Register under " + owner + ", the repository owner. A private App works only on its owner\u2019s repositories.",
+      note: existing ? "Choose where the App was registered to open the right GitHub settings." : "Choose the account that owns the repository. A private App works only on its owner\u2019s repositories.",
       options: [
         ["self", "My personal account"],
-        ["org", "Organization \xB7 " + owner]
+        ["org", ownerField !== void 0 || !owner ? "Organization" : "Organization \xB7 " + owner]
       ]
     }
-  ), existing ? /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React2.createElement("h3", null, "Find your App on GitHub"), /* @__PURE__ */ React2.createElement("p", null, "Open ", /* @__PURE__ */ React2.createElement(Link, { url: settings }, "GitHub Apps"), " and choose ", /* @__PURE__ */ React2.createElement("b", null, "Edit"), " beside the App. Ask the owner for access if you can\u2019t see it. ", /* @__PURE__ */ React2.createElement(Doc, { topic: "existing" }, "Check an existing App")), /* @__PURE__ */ React2.createElement(Help, { title: "Which permissions does the App need?" }, /* @__PURE__ */ React2.createElement(AccessGuide, { backup: restore })))) : /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React2.createElement("h4", null, "Check these values on GitHub"), /* @__PURE__ */ React2.createElement("p", null, "Pick a unique name. For the homepage use ", /* @__PURE__ */ React2.createElement("code", null, github + owner), ". Leave", " ", /* @__PURE__ */ React2.createElement("b", null, "Webhook \u2192 Active"), " off for scheduled checks. Choose ", /* @__PURE__ */ React2.createElement("b", null, "Only on this account"), "."), /* @__PURE__ */ React2.createElement(AccessGuide, { backup: restore }), /* @__PURE__ */ React2.createElement(Help, { title: "What can I leave blank?" }, /* @__PURE__ */ React2.createElement("p", null, "Skip the callback and setup URLs, user authorization, device flow, webhook URL and secret. Leave event subscriptions empty. If a browser drops a preset, use the values above."), /* @__PURE__ */ React2.createElement("p", null, "If GitHub says the name is taken, add a short suffix. Use at most 34 characters. Keep the homepage a public URL and leave any private repository details out of the description."))), /* @__PURE__ */ React2.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React2.createElement(Link, { button: true, url: registration(owner, org, restore) }, "Open prefilled GitHub form"), /* @__PURE__ */ React2.createElement(Doc, { topic: "register", standalone: true }, "GitHub form field guide"), /* @__PURE__ */ React2.createElement("p", { className: "gl-grow" }, "Choose ", /* @__PURE__ */ React2.createElement("b", null, "Create GitHub App"), ", then return here."))), children);
+  ), ownerField, (validLogin(owner) || existing && !org) && (existing ? /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React3.createElement("h3", null, "Find your App on GitHub"), /* @__PURE__ */ React3.createElement("p", null, "Open ", /* @__PURE__ */ React3.createElement(Link, { url: settings }, "GitHub Apps"), " and choose ", /* @__PURE__ */ React3.createElement("b", null, "Edit"), " beside the App. Ask the owner for access if you can\u2019t see it. ", /* @__PURE__ */ React3.createElement(Doc, { topic: "existing" }, "Check an existing App")), /* @__PURE__ */ React3.createElement(Help, { title: "Which permissions does the App need?" }, /* @__PURE__ */ React3.createElement(AccessGuide, { backup: restore })))) : /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React3.createElement("h4", null, "Check these values on GitHub"), /* @__PURE__ */ React3.createElement("p", null, "Pick a unique name. For the homepage use ", /* @__PURE__ */ React3.createElement("code", null, github + owner), ". Leave", " ", /* @__PURE__ */ React3.createElement("b", null, "Webhook \u2192 Active"), " off for scheduled checks. Choose ", /* @__PURE__ */ React3.createElement("b", null, "Only on this account"), "."), /* @__PURE__ */ React3.createElement(AccessGuide, { backup: restore }), /* @__PURE__ */ React3.createElement(Help, { title: "What can I leave blank?" }, /* @__PURE__ */ React3.createElement("p", null, "Skip the callback and setup URLs, user authorization, device flow, webhook URL and secret. Leave event subscriptions empty. If a browser drops a preset, use the values above."), /* @__PURE__ */ React3.createElement("p", null, "If GitHub says the name is taken, add a short suffix. Use at most 34 characters. Keep the homepage a public URL and leave any private repository details out of the description."))), /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React3.createElement(Link, { button: true, url: registration(owner, org, restore) }, "Open prefilled GitHub form"), /* @__PURE__ */ React3.createElement(Doc, { topic: "register", standalone: true }, "GitHub form field guide"), /* @__PURE__ */ React3.createElement("p", { className: "gl-grow" }, "Choose ", /* @__PURE__ */ React3.createElement("b", null, "Create GitHub App"), ", then return here.")))), children);
+}
+function Progress({ labels, step }) {
+  return /* @__PURE__ */ React3.createElement("ol", { className: "gl-setup-progress", "aria-label": "Setup progress" }, labels.map((s, i) => /* @__PURE__ */ React3.createElement("li", { key: s, "aria-current": i === step ? "step" : void 0, className: i <= step ? "done" : "" }, /* @__PURE__ */ React3.createElement("span", null, i < step ? /* @__PURE__ */ React3.createElement(Icon, { size: 13, name: "check" }) : i + 1), " ", /* @__PURE__ */ React3.createElement("span", null, s))));
+}
+function useStepHeading(step, failure) {
+  const ref = useRef3();
+  const focus = () => {
+    ref.current?.closest(".gl-sheet-body")?.scrollTo(0, 0);
+    ref.current?.focus({ preventScroll: true });
+  };
+  useLayoutEffect2(focus, [step]);
+  useLayoutEffect2(() => {
+    if (failure) focus();
+  }, [failure]);
+  return ref;
+}
+function AppSetup({
+  onVerified,
+  restore = false,
+  allowBackup = false,
+  initialOwner = "",
+  organization = false
+}) {
+  const { setup, perform, pending, close, focusInvalid } = useApp();
+  const formId = useId3();
+  const [known] = useState3(() => setup.report?.apps || []);
+  const [existing, choose] = useState3(() => !!setup.report?.checks.github.available);
+  const [org, change] = useState3(organization);
+  const [account, edit] = useState3(initialOwner);
+  const [backup, setBackup] = useState3(restore);
+  const [app, setApp] = useState3("");
+  const [imported, remember] = useState3([]);
+  const [step, advance] = useState3(0);
+  const [errors, mark] = useState3({});
+  const [failure, explain] = useState3("");
+  const heading = useStepHeading(step, failure);
+  const id2 = app.trim();
+  const owner = account.trim().replace(/^@/, "");
+  const needOwner = org || !existing;
+  const settings = appSettings(owner, org);
+  const dismiss = useDismiss(
+    !imported.includes(id2) && (!!id2 || account !== initialOwner),
+    () => {
+      if (!setup.report && !setup.checking) setup.retry();
+      close();
+    },
+    "This discards the App details. Any imported key stays in Hermes."
+  );
+  const next = () => {
+    if (pending) return;
+    if (!step) {
+      const problems = {};
+      if (needOwner && !validLogin(owner))
+        problems.owner = "Enter the account name from github.com/account, without a URL.";
+      if (!problems.owner && !validId(id2))
+        problems.id = "Use the number next to App ID on the GitHub App\u2019s General page. Client IDs contain letters.";
+      mark(problems);
+      if (Object.keys(problems).length) return focusInvalid();
+      advance(1);
+      return;
+    }
+    explain("");
+    perform(
+      async () => {
+        const result = await setup.check(id2);
+        const checked = result?.apps.find((a) => a.id === Number(id2));
+        if (!checked) {
+          explain(
+            !result?.apps.length && result?.checks.github.error || "Import the private key for App " + id2 + ", then choose Check App."
+          );
+          return;
+        }
+        if (!checked.slug || (backup ? !checked.backup : checked.error)) {
+          explain(
+            backup && checked.backup_error || checked.error || "Check the App installation and repository permissions on GitHub."
+          );
+          return;
+        }
+        onVerified?.(id2);
+        close();
+      },
+      (e) => {
+        explain(e.message);
+        return true;
+      }
+    );
+  };
+  return /* @__PURE__ */ React3.createElement(
+    Sheet,
+    {
+      name: "Set up GitHub App",
+      close: dismiss,
+      wide: true,
+      footer: /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement(
+        Button,
+        {
+          onClick: () => {
+            if (!step) return dismiss();
+            explain("");
+            advance(0);
+          }
+        },
+        step ? "Back" : "Cancel"
+      ), /* @__PURE__ */ React3.createElement(Button, { tone: "primary", icon: step ? "check" : "arrow", type: "submit", form: formId }, step ? setup.checking ? "Checking App\u2026" : "Check App" : "Continue to access"))
+    },
+    /* @__PURE__ */ React3.createElement(Progress, { labels: ["GitHub App", "Installation and key"], step }),
+    /* @__PURE__ */ React3.createElement(
+      "form",
+      {
+        noValidate: true,
+        id: formId,
+        onSubmit: (e) => {
+          e.preventDefault();
+          next();
+        }
+      },
+      /* @__PURE__ */ React3.createElement("fieldset", { className: "gl-fields gl-registration", disabled: pending }, /* @__PURE__ */ React3.createElement("h3", { ref: heading, tabIndex: -1, className: "gl-step-title" }, step ? "Give App " + id2 + " access to your repository" : "Choose a GitHub App"), /* @__PURE__ */ React3.createElement(Problem, null, failure), !step ? /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement(
+        Registration,
+        {
+          ...{ owner, org, existing, change, choose },
+          restore: backup,
+          setBackup: allowBackup && setBackup,
+          ownerField: needOwner && /* @__PURE__ */ React3.createElement(
+            Input,
+            {
+              label: org ? "Organization name" : "GitHub username",
+              value: account,
+              onChange: (v) => {
+                edit(v);
+                mark({ ...errors, owner: null });
+              },
+              error: errors.owner,
+              autoCapitalize: "none",
+              spellCheck: false,
+              placeholder: org ? "acme" : "octocat",
+              note: existing ? "Used to open the organization\u2019s App settings." : "Enter the owner\u2019s GitHub login to get a prefilled registration form. GitHub will give you an App ID."
+            }
+          )
+        },
+        existing && known.length > 0 && /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React3.createElement("small", null, "Saved keys"), known.map((a) => /* @__PURE__ */ React3.createElement(
+          Button,
+          {
+            key: a.id,
+            tone: "small",
+            onClick: () => {
+              setApp(String(a.id));
+              mark({});
+            }
+          },
+          a.slug ? a.slug + " \xB7 " + a.id : "App " + a.id
+        ))),
+        (existing || validLogin(owner)) && /* @__PURE__ */ React3.createElement(
+          Input,
+          {
+            label: "App ID",
+            inputMode: "numeric",
+            value: app,
+            onChange: (v) => {
+              setApp(v);
+              mark({ ...errors, id: null });
+            },
+            error: errors.id,
+            note: "Copy the number next to App ID on the App\u2019s General page. Leave out the Client ID and Installation ID.",
+            placeholder: "123456"
+          }
+        )
+      )) : /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React3.createElement("h4", null, "1. Install the App"), /* @__PURE__ */ React3.createElement("p", null, "In ", /* @__PURE__ */ React3.createElement(Link, { url: settings }, "GitHub Apps"), " choose ", /* @__PURE__ */ React3.createElement("b", null, "Edit \u2192 Install App"), ", then", " ", /* @__PURE__ */ React3.createElement("b", null, "Install"), " beside the repository owner. Choose ", /* @__PURE__ */ React3.createElement("b", null, "Only select repositories"), ", select", " ", backup ? "your backup repository" : "the repositories Gal\xE8re will work on", " and confirm. For an existing installation, use ", /* @__PURE__ */ React3.createElement("b", null, "Configure"), " to check access.", " ", /* @__PURE__ */ React3.createElement(Doc, { topic: "grant" }, "Repository access guide")), /* @__PURE__ */ React3.createElement(Help, { title: "Which permissions does the App need?" }, /* @__PURE__ */ React3.createElement(AccessGuide, { backup }))), /* @__PURE__ */ React3.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React3.createElement("h4", null, "2. Import the private key"), /* @__PURE__ */ React3.createElement("p", null, "Hermes uses this key to request short-lived access for the bot.", " ", known.some((a) => String(a.id) === id2) || imported.includes(id2) ? "A key is saved for this App. Skip this step unless you want to replace it." : "If you already imported the key, skip this step."), /* @__PURE__ */ React3.createElement(KeyGuide, { settings }), /* @__PURE__ */ React3.createElement(
+        ImportKey,
+        {
+          appId: id2,
+          imported: imported.includes(id2),
+          onSaved: () => {
+            remember([.../* @__PURE__ */ new Set([...imported, id2])]);
+            explain("");
+            setup.invalidate();
+          }
+        }
+      ), /* @__PURE__ */ React3.createElement(KeyNote, null)), /* @__PURE__ */ React3.createElement("p", null, "Choose ", /* @__PURE__ */ React3.createElement("b", null, "Check App"), " to test the key and installation permissions. You\u2019ll verify access to a specific repository when you connect it.")))
+    )
+  );
 }
 var initial = {
   repo: "",
@@ -608,7 +888,6 @@ var initial = {
   slug: "",
   install: ""
 };
-var stepLabels = ["Repository", "GitHub App", "Access", "Review"];
 var fieldFor = {
   "backup.name": "repo",
   "backup.backup": "backup",
@@ -618,41 +897,47 @@ var fieldFor = {
   "apps.default.slug": "slug",
   "apps.default.installation": "install"
 };
-function Wizard({ restore = false }) {
-  const { state, write, perform, pending, open, close, select, focusInvalid } = useApp();
-  const formId = useId2();
-  const [values, set] = useState2(initial);
-  const [step, advance] = useState2(0);
-  const [existing, choose] = useState2(restore || !!state.project);
-  const [organization, selectOrg] = useState2();
-  const [imported, remember] = useState2([]);
-  const [manual, enter] = useState2(false);
-  const [errors, mark] = useState2({});
-  const [failure, explain] = useState2("");
-  const [app, identify] = useState2();
-  const [checks, record] = useState2();
-  const [phase, setPhase] = useState2("");
-  const heading = useRef2();
+function Wizard({ restore = false, checked = false }) {
+  const { setup, write, perform, pending, open, close, select, focusInvalid } = useApp();
+  const formId = useId3();
+  const [values, set] = useState3(initial);
+  const [step, advance] = useState3(0);
+  const [manual, enter] = useState3(false);
+  const [errors, mark] = useState3({});
+  const [failure, explain] = useState3("");
+  const [app, identify] = useState3();
+  const [checks, record] = useState3();
+  const [phase, setPhase] = useState3("");
+  const [opening, wait] = useState3(!checked);
+  const { report, check } = setup;
+  useEffect3(() => {
+    if (!checked)
+      check().catch(() => {
+      }).finally(() => wait(false));
+  }, [checked, check]);
+  const ready = !opening && (restore ? report?.can_restore : report?.ready);
+  const heading = useStepHeading(ready ? step : -1, failure);
   const name = repoName(values.repo);
-  const owner = name.split("/")[0];
+  const owner = validRepo(name) ? name.split("/")[0] : "";
   const operator = values.operator.trim().replace(/^@/, "");
-  const org = organization ?? (!restore && !!operator && owner.toLowerCase() !== operator.toLowerCase());
-  const id2 = values.app.trim();
-  const settings = appSettings(owner, org);
+  const org = !restore && !!operator && owner.toLowerCase() !== operator.toLowerCase();
+  const apps = report?.apps || [];
+  const preferred = apps.find((a) => restore ? a.backup : a.slug && !a.error);
+  const id2 = values.app || String(preferred?.id || "");
   const dismiss = useDismiss(
     JSON.stringify(values) !== JSON.stringify(initial),
     close,
     "This discards the project details. Any key already imported stays in Hermes. Cancel to continue setup."
   );
-  const focusStep = () => {
-    heading.current?.closest(".gl-sheet-body")?.scrollTo(0, 0);
-    heading.current?.focus({ preventScroll: true });
+  const chooseApp = (v) => {
+    identify();
+    record();
+    enter(false);
+    explain("");
+    mark({});
+    set({ ...values, app: v, slug: "", install: "" });
   };
-  useLayoutEffect2(focusStep, [step]);
-  useLayoutEffect2(() => {
-    if (failure) focusStep();
-  }, [failure]);
-  const input = (key, label2, note, placeholder, extra = {}) => /* @__PURE__ */ React2.createElement(
+  const input = (key, label2, note, placeholder, extra = {}) => /* @__PURE__ */ React3.createElement(
     Input,
     {
       ...{ label: label2, note, placeholder },
@@ -662,7 +947,6 @@ function Wizard({ restore = false }) {
       autoCapitalize: "none",
       spellCheck: false,
       onChange: (v) => {
-        if (key === "repo") selectOrg(void 0);
         mark({ ...errors, [key]: null });
         explain("");
         record();
@@ -704,9 +988,9 @@ function Wizard({ restore = false }) {
           problems.name = "Enter a project name of up to 100 characters.";
       }
     }
-    if (step === 1 && !validId(id2))
-      problems.app = "Use the positive number next to App ID on the GitHub App\u2019s General page. Client IDs contain letters.";
-    if (step === 2 && manual) {
+    if (!step && (!validId(id2) || !apps.some((a) => String(a.id) === id2)))
+      problems.app = "Choose a saved GitHub App.";
+    if (!step && manual) {
       if (!validSlug(appSlug(values.slug)))
         problems.slug = "Use the name after github.com/apps/ in the public App URL.";
       if (!validId(installId(values.install)))
@@ -723,65 +1007,63 @@ function Wizard({ restore = false }) {
     setPhase("");
     const fields = Object.entries(e.fields || {}).map(([field, msg]) => [fieldFor[field] || field, msg]).filter(([k]) => Object.hasOwn(initial, k));
     if (fields.length) {
-      const first = fields[0][0];
-      advance(first === "app" ? 1 : ["install", "slug"].includes(first) ? 2 : 0);
+      advance(0);
       mark(Object.fromEntries(fields));
       focusInvalid();
     } else {
       explain(e.message);
+      if (e.fields?.prerequisites) {
+        advance(0);
+        setup.retry();
+      }
     }
     return true;
   };
-  const verify = (skip = false) => {
-    if (skip && !validate()) return;
+  const next = () => {
+    if (!ready || pending || !validate()) return;
     explain("");
     perform(async () => {
-      setPhase("Looking up the App\u2026");
-      const details = manual ? { id: Number(id2), slug: appSlug(values.slug), installation: Number(installId(values.install)) } : await write("discover_app", { app_id: Number(id2), repository: name });
-      identify(details);
-      if (!manual) set({ ...values, slug: details.slug, install: String(details.installation) });
-      setPhase("Checking access\u2026");
-      record(restore || skip ? null : await write("verify", { config: config(details), check_label: true }));
-      setPhase("");
-      jump(3);
-    }, failed);
-  };
-  const next = () => {
-    if (pending || !validate()) return;
-    if (step < 2) jump(step + 1);
-    else if (step === 2) verify();
-    else
-      perform(async () => {
-        explain("");
+      if (step === 0) {
+        setPhase("Looking up the App\u2026");
+        const details = manual ? { id: Number(id2), slug: appSlug(values.slug), installation: Number(installId(values.install)) } : await write("discover_app", { app_id: Number(id2), repository: name });
+        identify(details);
+        if (!restore) {
+          setPhase("Checking access\u2026");
+          const result = await write("verify", { config: config(details), check_label: true });
+          const limited = result.find((item) => item.warning);
+          if (limited)
+            throw new Error(
+              limited.warning + " on " + limited.repository + ". Update the App on GitHub and verify again."
+            );
+          record(result);
+        }
+        setPhase("");
+        jump(1);
+      } else {
         setPhase(restore ? "Restoring\u2026" : "Creating project\u2026");
         const project = await write(restore ? "restore" : "create", { config: config(app) });
         select(project);
         open("activation", { project, created: true, restore });
-      }, failed);
+      }
+    }, failed);
   };
   const titles2 = [
     restore ? "Find your configuration backup" : "Where should Gal\xE8re work?",
-    "Give agents a GitHub identity",
-    "Grant repository access",
     restore ? "Restore a paused copy" : "Check your project"
   ];
   const actions = [
-    "Continue to GitHub App",
-    "Continue to access",
     restore ? "Find installation" : "Verify access",
     restore ? "Restore project" : "Create project"
   ];
-  const known = Object.values(state.project?.config.apps || {});
-  return /* @__PURE__ */ React2.createElement(
+  return /* @__PURE__ */ React3.createElement(
     Sheet,
     {
       name: restore ? "Restore from GitHub" : "Connect a project",
       close: dismiss,
       wide: true,
-      footer: /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement(Button, { onClick: () => step === 0 ? dismiss() : jump(step - 1) }, step === 0 ? "Cancel" : "Back"), /* @__PURE__ */ React2.createElement(Button, { tone: "primary", icon: step < 2 ? "arrow" : "check", type: "submit", form: formId }, phase || actions[step]))
+      footer: /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement(Button, { onClick: () => step === 0 || !ready ? dismiss() : jump(step - 1) }, step === 0 || !ready ? "Cancel" : "Back"), ready && /* @__PURE__ */ React3.createElement(Button, { tone: "primary", icon: "check", type: "submit", form: formId }, phase || actions[step]))
     },
-    /* @__PURE__ */ React2.createElement("ol", { className: "gl-setup-progress", "aria-label": "Setup progress" }, stepLabels.map((s, i) => /* @__PURE__ */ React2.createElement("li", { key: s, "aria-current": i === step ? "step" : void 0, className: i <= step ? "done" : "" }, /* @__PURE__ */ React2.createElement("span", null, i < step ? /* @__PURE__ */ React2.createElement(Icon, { size: 13, name: "check" }) : i + 1), " ", /* @__PURE__ */ React2.createElement("span", null, s)))),
-    /* @__PURE__ */ React2.createElement(
+    !ready ? /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement(Problem, null, failure), /* @__PURE__ */ React3.createElement(Prerequisites, { inWizard: true, restore })) : /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement(Progress, { labels: ["Repository", "Review"], step }), /* @__PURE__ */ React3.createElement(
       "form",
       {
         noValidate: true,
@@ -791,20 +1073,20 @@ function Wizard({ restore = false }) {
           next();
         }
       },
-      /* @__PURE__ */ React2.createElement("fieldset", { className: "gl-fields" + (step === 1 ? " gl-registration" : ""), disabled: pending }, /* @__PURE__ */ React2.createElement("h3", { ref: heading, tabIndex: -1, className: "gl-step-title" }, titles2[step]), /* @__PURE__ */ React2.createElement(Problem, null, failure), step === 0 && /* @__PURE__ */ React2.createElement(React2.Fragment, null, restore && /* @__PURE__ */ React2.createElement("p", null, /* @__PURE__ */ React2.createElement(Doc, { topic: "backup" }, "Restore a backup"), " to recover the team, schedules, settings and Worker memory from Git. Cards, session history, Staff memory and secrets stay on the original machine."), input(
+      /* @__PURE__ */ React3.createElement("fieldset", { className: "gl-fields", disabled: pending }, /* @__PURE__ */ React3.createElement("h3", { ref: heading, tabIndex: -1, className: "gl-step-title" }, titles2[step]), /* @__PURE__ */ React3.createElement(Problem, null, failure), step === 0 && /* @__PURE__ */ React3.createElement(React3.Fragment, null, restore && /* @__PURE__ */ React3.createElement("p", null, /* @__PURE__ */ React3.createElement(Doc, { topic: "backup" }, "Restore a backup"), " to recover the team, schedules, settings and Worker memory from Git. Cards, session history, Staff memory and secrets stay on the original machine."), input(
         "repo",
         restore ? "Configuration repository" : "Repository",
         restore ? "Use the repository that stores your Gal\xE8re backup." : "Paste a GitHub URL or enter owner/repository. You can add other repositories later.",
         restore ? "octocat/galere-config" : "octocat/widgets"
-      ), restore ? /* @__PURE__ */ React2.createElement(React2.Fragment, null, input(
+      ), restore ? /* @__PURE__ */ React3.createElement(React3.Fragment, null, input(
         "backup",
         "Backup branch",
         "The branch Gal\xE8re pushed the project to. Check the original project\u2019s Backup settings.",
         "galere/active"
-      ), /* @__PURE__ */ React2.createElement("p", null, "The backup includes the base branch used for future updates.")) : /* @__PURE__ */ React2.createElement(React2.Fragment, null, input(
+      ), /* @__PURE__ */ React3.createElement("p", null, "The backup includes the base branch used for future updates.")) : /* @__PURE__ */ React3.createElement(React3.Fragment, null, input(
         "operator",
         "Operator account",
-        /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Your personal GitHub login. As the ", /* @__PURE__ */ React2.createElement(Doc, { topic: "operator" }, "operator"), ", you approve work from this account."),
+        /* @__PURE__ */ React3.createElement(React3.Fragment, null, "Your personal GitHub login. As the ", /* @__PURE__ */ React3.createElement(Doc, { topic: "operator" }, "operator"), ", you approve work from this account."),
         "octocat"
       ), input(
         "branch",
@@ -814,45 +1096,38 @@ function Wizard({ restore = false }) {
       ), input(
         "label",
         "Intake label",
-        /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Gal\xE8re checks all open issues with this label. Outside issues also need your authorization in a comment by default. ", /* @__PURE__ */ React2.createElement(Doc, { topic: "intake" }, "Intake rules"), " ", validRepo(name) && /* @__PURE__ */ React2.createElement(Link, { url: github + name + "/labels" }, "Find or create a label")),
+        /* @__PURE__ */ React3.createElement(React3.Fragment, null, "Gal\xE8re checks all open issues with this label. Outside issues also need your authorization in a comment by default. ", /* @__PURE__ */ React3.createElement(Doc, { topic: "intake" }, "Intake rules"), " ", validRepo(name) && /* @__PURE__ */ React3.createElement(Link, { url: github + name + "/labels" }, "Find or create a label")),
         "galere"
       ), input(
         "name",
         "Project name (optional)",
         "Shown in Gal\xE8re. Defaults to the repository name.",
         validRepo(name) ? name.split("/")[1] : "widgets"
-      )), /* @__PURE__ */ React2.createElement("div", { className: "gl-callout" }, "The project stays paused until you start it. Use a trusted repository.", " ", /* @__PURE__ */ React2.createElement(Doc, { topic: "workers" }, "Workers"), " use Codex to run its code on the gateway.")), step === 1 && /* @__PURE__ */ React2.createElement(Registration, { ...{ owner, org, existing, choose, restore }, change: selectOrg }, existing && known.length > 0 && /* @__PURE__ */ React2.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React2.createElement("p", null, "Reuse an App from ", state.project.config.name, " if it also has access to ", name, "."), /* @__PURE__ */ React2.createElement("div", { className: "gl-row" }, known.map((item, i) => /* @__PURE__ */ React2.createElement(
+      )), /* @__PURE__ */ React3.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React3.createElement(
+        Input,
+        {
+          label: "GitHub App",
+          value: id2,
+          onChange: chooseApp,
+          error: errors.app,
+          note: /* @__PURE__ */ React3.createElement(React3.Fragment, null, "Choose an App installed on this repository.", " ", /* @__PURE__ */ React3.createElement(Doc, { topic: "grant" }, "Change repository access")),
+          options: apps.map((a) => [
+            String(a.id),
+            (a.slug ? a.slug + "[bot] \xB7 " : "App ") + a.id + (a.error && !(restore && a.backup) ? " \xB7 Check access" : "")
+          ])
+        }
+      ), /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React3.createElement(
         Button,
         {
-          key: i,
-          tone: "small",
-          onClick: () => {
-            mark({});
-            set({ ...values, app: String(item.id) });
-          }
+          onClick: () => open("appSetup", {
+            onVerified: chooseApp,
+            initialOwner: owner,
+            organization: org,
+            restore
+          })
         },
-        "Use ",
-        item.slug,
-        " \xB7 ",
-        item.id
-      )))), input(
-        "app",
-        "App ID",
-        /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Copy the numeric ", /* @__PURE__ */ React2.createElement(Doc, { topic: "app" }, "App ID"), " from General. Client ID and Installation ID are different."),
-        "123456",
-        { inputMode: "numeric" }
-      )), step === 2 && /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React2.createElement("h4", null, "1. Install the App on ", name), /* @__PURE__ */ React2.createElement("p", null, "In ", /* @__PURE__ */ React2.createElement(Link, { url: settings }, "GitHub Apps"), " choose ", /* @__PURE__ */ React2.createElement("b", null, "Edit \u2192 Install App"), ", then", " ", /* @__PURE__ */ React2.createElement("b", null, "Install"), " beside ", /* @__PURE__ */ React2.createElement("b", null, owner), ". Choose ", /* @__PURE__ */ React2.createElement("b", null, "Only select repositories"), ", add", " ", /* @__PURE__ */ React2.createElement("b", null, name), " and confirm. For an existing installation, use ", /* @__PURE__ */ React2.createElement("b", null, "Configure"), " to check access. ", /* @__PURE__ */ React2.createElement(Doc, { topic: "grant" }, "Repository access guide"))), /* @__PURE__ */ React2.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React2.createElement("h4", null, "2. Import the private key for App ", id2), /* @__PURE__ */ React2.createElement("p", null, "This lets Hermes request short-lived GitHub access for the bot.", " ", imported.includes(id2) ? "Your key is ready to check." : "If you already imported this key, skip to the next step."), !imported.includes(id2) && /* @__PURE__ */ React2.createElement(KeyGuide, { settings }), /* @__PURE__ */ React2.createElement(
-        ImportKey,
-        {
-          appId: id2,
-          imported: imported.includes(id2),
-          onSaved: () => {
-            remember([.../* @__PURE__ */ new Set([...imported, id2])]);
-            explain("");
-            record();
-          }
-        }
-      ), /* @__PURE__ */ React2.createElement(KeyNote, null)), /* @__PURE__ */ React2.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React2.createElement("h4", null, "3. ", restore ? "Find the installation" : "Verify the connection"), /* @__PURE__ */ React2.createElement("p", null, restore ? "Gal\xE8re will look up the App and its installation. It will download the backup only after you confirm." : /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Gal\xE8re ", /* @__PURE__ */ React2.createElement(Doc, { topic: "verify" }, "checks access"), " to the repository, branch, operator and label. This won\u2019t change GitHub or start any jobs.")), /* @__PURE__ */ React2.createElement(
+        "Set up another App"
+      )), /* @__PURE__ */ React3.createElement(
         Check,
         {
           checked: manual,
@@ -863,7 +1138,7 @@ function Wizard({ restore = false }) {
           }
         },
         "Enter App details manually"
-      ), manual && /* @__PURE__ */ React2.createElement(React2.Fragment, null, input(
+      ), manual && /* @__PURE__ */ React3.createElement(React3.Fragment, null, input(
         "slug",
         "App slug",
         "Paste the public App URL or the part after github.com/apps/.",
@@ -874,7 +1149,7 @@ function Wizard({ restore = false }) {
         "In GitHub open Install App \u2192 Configure. Paste the URL or the number after /settings/installations/.",
         "987654",
         { inputMode: "url" }
-      ), !restore && /* @__PURE__ */ React2.createElement("div", null, /* @__PURE__ */ React2.createElement(Button, { onClick: () => verify(true) }, "Review without checking access"))))), step === 3 && /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement(
+      ))), /* @__PURE__ */ React3.createElement("div", { className: "gl-callout" }, restore ? /* @__PURE__ */ React3.createElement(React3.Fragment, null, "Gal\xE8re will download the backup only after you confirm.") : /* @__PURE__ */ React3.createElement(React3.Fragment, null, "Gal\xE8re ", /* @__PURE__ */ React3.createElement(Doc, { topic: "verify" }, "checks access"), " without changing GitHub. Use a trusted repository. After you ", /* @__PURE__ */ React3.createElement(Doc, { topic: "start" }, "start automation"), ", Codex can run its code on this computer and use model credits."))), step === 1 && /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement(
         Pairs,
         {
           items: [
@@ -888,7 +1163,7 @@ function Wizard({ restore = false }) {
               ["Approvals", "@" + operator],
               [
                 "Intake",
-                /* @__PURE__ */ React2.createElement(IssueList, { repository: name, intake: values.label.trim() }, "Open issues labeled ", values.label.trim())
+                /* @__PURE__ */ React3.createElement(IssueList, { repository: name, intake: values.label.trim() }, "Open issues labeled ", values.label.trim())
               ]
             ],
             ["Bot", app.slug + "[bot]"],
@@ -896,23 +1171,23 @@ function Wizard({ restore = false }) {
             ["Installation ID", app.installation]
           ]
         }
-      ), restore ? /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement("p", null, "Gal\xE8re will fetch the backup and load its saved settings into a new local project. Import any other required App keys under Settings \u2192 GitHub access."), /* @__PURE__ */ React2.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React2.createElement("h4", null, "Check which installation will sync this backup"), /* @__PURE__ */ React2.createElement("p", null, "The shared scheduler can sync settings even while automation is paused. Stop the old installation from writing to this branch before restoring. To keep both copies, give them separate backup branches."))) : /* @__PURE__ */ React2.createElement(React2.Fragment, null, checks ? /* @__PURE__ */ React2.createElement(VerifiedApps, { checks }) : /* @__PURE__ */ React2.createElement("p", null, "Access hasn\u2019t been checked. Gal\xE8re will check again before starting."), /* @__PURE__ */ React2.createElement("p", null, "The ", /* @__PURE__ */ React2.createElement(Doc, { topic: "manager" }, "GitHub Manager"), " checks for issues every 10 minutes by default. It creates a ", /* @__PURE__ */ React2.createElement(Doc, { topic: "cards" }, "card"), " to track each task. A Developer and a Reviewer handle the work. The Merger waits for", " ", /* @__PURE__ */ React2.createElement(Doc, { topic: "approval" }, "your approval on GitHub"), ".")), /* @__PURE__ */ React2.createElement("div", { className: "gl-callout" }, "This creates a paused project. You can review or change its settings before starting automation.")))
-    )
+      ), restore ? /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement("p", null, "Gal\xE8re will fetch the backup and load its saved settings into a new local project. Import any other required App keys under Settings \u2192 GitHub access."), /* @__PURE__ */ React3.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React3.createElement("h4", null, "Check which installation will sync this backup"), /* @__PURE__ */ React3.createElement("p", null, "The shared scheduler can sync settings even while automation is paused. Stop the old installation from writing to this branch before restoring. To keep both copies, give them separate backup branches."))) : /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement(VerifiedApps, { checks }), /* @__PURE__ */ React3.createElement("p", null, "Gal\xE8re checks for labeled issues every 10 minutes by default. It creates a", " ", /* @__PURE__ */ React3.createElement(Doc, { topic: "cards" }, "card"), " for each task and waits for", " ", /* @__PURE__ */ React3.createElement(Doc, { topic: "approval" }, "your approval on GitHub"), " before merging.")), /* @__PURE__ */ React3.createElement("div", { className: "gl-callout" }, "This creates a paused project. You can review or change its settings before starting automation.")))
+    ))
   );
 }
 function Activation({ project, created = false, restore = false }) {
   const { state, perform, write, read, close, go, announce, refresh } = useApp();
-  const [phase, set] = useState2("");
-  const [limits2, warn] = useState2([]);
-  const [failure, explain] = useState2("");
-  const [destination, setDestination] = useState2("");
+  const [phase, set] = useState3("");
+  const [limits2, warn] = useState3([]);
+  const [failure, explain] = useState3("");
+  const [destination, setDestination] = useState3("");
   const current = state.project?.id === project ? state.project : null;
   const config = current?.config;
   const scheduler = !!state.cron.enabled;
   const affected = state.projects.filter((p) => p.id !== project && !p.paused);
   const enabled = Object.values(config?.schedules || {}).filter((x) => x.enabled).map((x) => label(x.agent));
   const activate = () => perform(async () => {
-    let action = "Checking gateway tools";
+    let action = "Checking prerequisites";
     let target = "Installation";
     explain("");
     try {
@@ -958,19 +1233,19 @@ function Activation({ project, created = false, restore = false }) {
       set("");
     }
   });
-  return /* @__PURE__ */ React2.createElement(
+  return /* @__PURE__ */ React3.createElement(
     Sheet,
     {
       name: "Start automation",
       close,
-      footer: /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement(Button, { onClick: close }, current?.paused ? "Keep paused" : "Close"), !!current?.paused ? /* @__PURE__ */ React2.createElement(Button, { tone: "primary", icon: "play", disabled: state.hermes_paused, onClick: activate }, phase ? phase + "\u2026" : limits2.length ? "Start with warnings" : scheduler ? "Start project" : "Enable scheduler and start") : null)
+      footer: /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement(Button, { onClick: close }, current?.paused ? "Keep paused" : "Close"), !!current?.paused ? /* @__PURE__ */ React3.createElement(Button, { tone: "primary", icon: "play", disabled: state.hermes_paused, onClick: activate }, phase ? phase + "\u2026" : limits2.length ? "Start with warnings" : scheduler ? "Start project" : "Enable scheduler and start") : null)
     },
-    !config ? /* @__PURE__ */ React2.createElement("p", { role: "status" }, "Opening the saved project\u2026") : /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React2.createElement("h3", null, config.name), /* @__PURE__ */ React2.createElement(Tag, { tone: current.paused ? "amber" : "good" }, current.paused ? "Paused" : "Running"), created && /* @__PURE__ */ React2.createElement("span", null, restore ? "Backup restored" : "Project created")), state.hermes_paused && /* @__PURE__ */ React2.createElement(Problem, null, "Hermes is paused for this installation. Resume Hermes before starting the project."), failure && /* @__PURE__ */ React2.createElement(Problem, null, failure, destination === "Installation" && /* @__PURE__ */ React2.createElement("p", null, /* @__PURE__ */ React2.createElement(Doc, { topic: "troubleshooting" }, "Troubleshoot startup")), destination && /* @__PURE__ */ React2.createElement("div", null, /* @__PURE__ */ React2.createElement(Button, { onClick: () => go(destination === "Team" ? "Team" : "Settings", destination) }, "Review ", destination))), phase && /* @__PURE__ */ React2.createElement("div", { role: "status" }, phase, "\u2026"), !!limits2.length && !phase && /* @__PURE__ */ React2.createElement("div", { className: "gl-stack", role: "alert" }, /* @__PURE__ */ React2.createElement("h3", null, "Check GitHub before starting"), /* @__PURE__ */ React2.createElement(VerifiedApps, { checks: limits2 }), /* @__PURE__ */ React2.createElement("p", null, "Fix this in GitHub or continue if these limits are intentional. Starting always rechecks access.")), /* @__PURE__ */ React2.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React2.createElement("h4", null, "Check which issues are eligible"), /* @__PURE__ */ React2.createElement("p", null, "Open issues labeled ", /* @__PURE__ */ React2.createElement("b", null, config.label), " can enter the queue.", " ", /* @__PURE__ */ React2.createElement(Doc, { topic: "workers" }, "Workers"), " run code on this machine, post comments and open pull requests. The Merger waits for ", /* @__PURE__ */ React2.createElement("b", null, "@", config.operator), " to approve."), !hasIntake(config) && /* @__PURE__ */ React2.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React2.createElement(IntakeOff, null)), /* @__PURE__ */ React2.createElement("div", { className: "gl-row" }, config.repositories.map((r) => /* @__PURE__ */ React2.createElement(IssueList, { key: r.name, repository: r.name, intake: config.label })))), /* @__PURE__ */ React2.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React2.createElement("h4", null, "What starts on this machine"), /* @__PURE__ */ React2.createElement("p", null, enabled.length ? "Scheduled agents in this project include " + enabled.join(", ") + "." : "No project schedules are enabled.", " ", "Staff and Worker runs can incur charges, including after you close this page."), /* @__PURE__ */ React2.createElement("p", null, "Check ", /* @__PURE__ */ React2.createElement(Doc, { topic: "codex" }, "Codex permissions"), " for unattended work. A request for interactive approval stops the Worker."), scheduler ? /* @__PURE__ */ React2.createElement("p", null, "Gal\xE8re will use the existing ", /* @__PURE__ */ React2.createElement(Doc, { topic: "scheduler" }, "shared scheduler"), ". Other projects keep their current state.") : /* @__PURE__ */ React2.createElement("p", null, "Gal\xE8re will enable one ", /* @__PURE__ */ React2.createElement(Doc, { topic: "scheduler" }, "shared Hermes cron job"), " every minute.", " ", affected.length ? "Scheduling will also restart for " + affected.map((x) => x.name).join(", ") + "." : "Other paused projects stay paused."), /* @__PURE__ */ React2.createElement("p", null, "Gal\xE8re checks Codex and GitHub, then prepares the ", /* @__PURE__ */ React2.createElement(Doc, { topic: "staff" }, "Staff profiles"), " that manage this workflow. If your provider needs a key per profile,", " ", /* @__PURE__ */ React2.createElement(Doc, { topic: "profiles" }, "check model access in Team"), ".")), /* @__PURE__ */ React2.createElement("p", null, "Keep this project paused to edit its team and schedules. Start it later from Overview."))
+    !config ? /* @__PURE__ */ React3.createElement("p", { role: "status" }, "Opening the saved project\u2026") : /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React3.createElement("h3", null, config.name), /* @__PURE__ */ React3.createElement(Tag, { tone: current.paused ? "amber" : "good" }, current.paused ? "Paused" : "Running"), created && /* @__PURE__ */ React3.createElement("span", null, restore ? "Backup restored" : "Project created")), state.hermes_paused && /* @__PURE__ */ React3.createElement(Problem, null, "Hermes is paused for this installation. Resume Hermes before starting the project."), failure && /* @__PURE__ */ React3.createElement(Problem, null, failure, destination === "Installation" && /* @__PURE__ */ React3.createElement("p", null, /* @__PURE__ */ React3.createElement(Doc, { topic: "troubleshooting" }, "Troubleshoot startup")), destination && /* @__PURE__ */ React3.createElement("div", null, /* @__PURE__ */ React3.createElement(Button, { onClick: () => go(destination === "Team" ? "Team" : "Settings", destination) }, "Review ", destination))), phase && /* @__PURE__ */ React3.createElement("div", { role: "status" }, phase, "\u2026"), !!limits2.length && !phase && /* @__PURE__ */ React3.createElement("div", { className: "gl-stack", role: "alert" }, /* @__PURE__ */ React3.createElement("h3", null, "Check GitHub before starting"), /* @__PURE__ */ React3.createElement(VerifiedApps, { checks: limits2 }), /* @__PURE__ */ React3.createElement("p", null, "Fix this in GitHub or continue if these limits are intentional. Starting always rechecks access.")), /* @__PURE__ */ React3.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React3.createElement("h4", null, "Check which issues are eligible"), /* @__PURE__ */ React3.createElement("p", null, "Open issues labeled ", /* @__PURE__ */ React3.createElement("b", null, config.label), " can enter the queue.", " ", /* @__PURE__ */ React3.createElement(Doc, { topic: "workers" }, "Workers"), " run code on this machine, post comments and open pull requests. The Merger waits for ", /* @__PURE__ */ React3.createElement("b", null, "@", config.operator), " to approve."), !hasIntake(config) && /* @__PURE__ */ React3.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React3.createElement(IntakeOff, null)), /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, config.repositories.map((r) => /* @__PURE__ */ React3.createElement(IssueList, { key: r.name, repository: r.name, intake: config.label })))), /* @__PURE__ */ React3.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React3.createElement("h4", null, "What starts on this machine"), /* @__PURE__ */ React3.createElement("p", null, enabled.length ? "Scheduled agents in this project include " + enabled.join(", ") + "." : "No project schedules are enabled.", " ", "Staff and Worker runs can incur charges, including after you close this page."), /* @__PURE__ */ React3.createElement("p", null, "Check ", /* @__PURE__ */ React3.createElement(Doc, { topic: "codex" }, "Codex permissions"), " for unattended work. A request for interactive approval stops the Worker."), scheduler ? /* @__PURE__ */ React3.createElement("p", null, "Gal\xE8re will use the existing ", /* @__PURE__ */ React3.createElement(Doc, { topic: "scheduler" }, "shared scheduler"), ". Other projects keep their current state.") : /* @__PURE__ */ React3.createElement("p", null, "Gal\xE8re will enable one ", /* @__PURE__ */ React3.createElement(Doc, { topic: "scheduler" }, "shared Hermes cron job"), " every minute.", " ", affected.length ? "Scheduling will also restart for " + affected.map((x) => x.name).join(", ") + "." : "Other paused projects stay paused."), /* @__PURE__ */ React3.createElement("p", null, "Gal\xE8re checks Codex and GitHub, then prepares the ", /* @__PURE__ */ React3.createElement(Doc, { topic: "staff" }, "Staff profiles"), " that manage this workflow. If your provider needs a key per profile,", " ", /* @__PURE__ */ React3.createElement(Doc, { topic: "profiles" }, "check model access in Team"), ".")), /* @__PURE__ */ React3.createElement("p", null, "Keep this project paused to edit its team and schedules. Start it later from Overview."))
   );
 }
 
 // work.jsx
-import React3, { useEffect as useEffect2, useRef as useRef3, useState as useState3 } from "react";
+import React4, { useEffect as useEffect4, useRef as useRef4, useState as useState4 } from "react";
 var activityNames = {
   "card.edit": "Card edited",
   "card.dependencies": "Prerequisites updated",
@@ -1003,9 +1278,9 @@ var eventReason = (event) => {
 };
 function EventList({ events }) {
   const { state, open } = useApp();
-  return events.length ? /* @__PURE__ */ React3.createElement("div", null, events.map((x) => {
+  return events.length ? /* @__PURE__ */ React4.createElement("div", null, events.map((x) => {
     const row = state.cards.find((c) => c.id === x.card);
-    return /* @__PURE__ */ React3.createElement("div", { key: x.seq, className: "gl-event" }, /* @__PURE__ */ React3.createElement("time", { dateTime: new Date(x.at * 1e3).toISOString() }, format(x.at, true)), /* @__PURE__ */ React3.createElement("span", { className: "gl-dot", style: { background: paint(x.details.worker || x.actor) } }), /* @__PURE__ */ React3.createElement("div", null, /* @__PURE__ */ React3.createElement("b", null, eventName(x.kind)), " ", x.details.worker && /* @__PURE__ */ React3.createElement("span", null, " \xB7 ", label(x.details.worker)), /* @__PURE__ */ React3.createElement("p", null, label(x.actor), !x.project ? " \xB7 Installation" : "", x.details.job ? " \xB7 " + x.details.job : "", x.card && !row ? " \xB7 Previous card " + id(x.card) : "", x.details.reason ? " \xB7 " + eventReason(x) : "", x.details.result ? " \xB7 " + x.details.result : "", x.details.revision ? " \xB7 " + id(x.details.revision) : "", x.details.message ? " \xB7 " + x.details.message : "")), row && /* @__PURE__ */ React3.createElement("button", { className: "gl-text-btn gl-truncate", onClick: () => open("card", { card: row.id }) }, row.title), x.run && /* @__PURE__ */ React3.createElement(
+    return /* @__PURE__ */ React4.createElement("div", { key: x.seq, className: "gl-event" }, /* @__PURE__ */ React4.createElement("time", { dateTime: new Date(x.at * 1e3).toISOString() }, format(x.at, true)), /* @__PURE__ */ React4.createElement("span", { className: "gl-dot", style: { background: paint(x.details.worker || x.actor) } }), /* @__PURE__ */ React4.createElement("div", null, /* @__PURE__ */ React4.createElement("b", null, eventName(x.kind)), " ", x.details.worker && /* @__PURE__ */ React4.createElement("span", null, " \xB7 ", label(x.details.worker)), /* @__PURE__ */ React4.createElement("p", null, label(x.actor), !x.project ? " \xB7 Installation" : "", x.details.job ? " \xB7 " + x.details.job : "", x.card && !row ? " \xB7 Previous card " + id(x.card) : "", x.details.reason ? " \xB7 " + eventReason(x) : "", x.details.result ? " \xB7 " + x.details.result : "", x.details.revision ? " \xB7 " + id(x.details.revision) : "", x.details.message ? " \xB7 " + x.details.message : "")), row && /* @__PURE__ */ React4.createElement("button", { className: "gl-text-btn gl-truncate", onClick: () => open("card", { card: row.id }) }, row.title), x.run && /* @__PURE__ */ React4.createElement(
       Button,
       {
         tone: "ghost",
@@ -1015,12 +1290,12 @@ function EventList({ events }) {
         onClick: () => open("session", { run: x.run, card: row?.id })
       }
     ));
-  })) : /* @__PURE__ */ React3.createElement(Empty, null, "No events in this view.");
+  })) : /* @__PURE__ */ React4.createElement(Empty, null, "No events in this view.");
 }
 function Activity() {
   const { project, state, go } = useApp();
-  const [limit, more] = useState3(80);
-  const [filter, set] = useState3("");
+  const [limit, more] = useState4(80);
+  const [filter, set] = useState4("");
   const events = useQuery("activity", { project: project.id, limit }, 8e3);
   const cards = new Map(state.cards.map((c) => [c.id, c.title]));
   const rows = events?.filter(
@@ -1033,14 +1308,14 @@ function Activity() {
       JSON.stringify(e)
     ].join(" ").toLowerCase().includes(filter.trim().toLowerCase())
   );
-  return /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement(
+  return /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement(
     Heading,
     {
       name: "Activity",
-      note: /* @__PURE__ */ React3.createElement(React3.Fragment, null, "Recent ", /* @__PURE__ */ React3.createElement(Doc, { topic: "stats" }, "events"), " for ", project.config.name, " and this installation, newest first. Times are local.")
+      note: /* @__PURE__ */ React4.createElement(React4.Fragment, null, "Recent ", /* @__PURE__ */ React4.createElement(Doc, { topic: "stats" }, "events"), " for ", project.config.name, " and this installation, newest first. Times are local.")
     },
-    /* @__PURE__ */ React3.createElement(Button, { onClick: () => go("Schedules") }, "Check schedules")
-  ), /* @__PURE__ */ React3.createElement("div", { className: "gl-row gl-filters gl-activity-filters" }, /* @__PURE__ */ React3.createElement(
+    /* @__PURE__ */ React4.createElement(Button, { onClick: () => go("Schedules") }, "Check schedules")
+  ), /* @__PURE__ */ React4.createElement("div", { className: "gl-row gl-filters gl-activity-filters" }, /* @__PURE__ */ React4.createElement(
     Input,
     {
       type: "search",
@@ -1049,13 +1324,13 @@ function Activity() {
       value: filter,
       onChange: set
     }
-  ), events && /* @__PURE__ */ React3.createElement("small", { role: "status" }, rows.length, " of ", events.length, " loaded events"), filter && /* @__PURE__ */ React3.createElement(Button, { onClick: () => set("") }, "Clear filter")), /* @__PURE__ */ React3.createElement(Panel, null, !events ? /* @__PURE__ */ React3.createElement(Empty, null, /* @__PURE__ */ React3.createElement("span", { role: "status" }, "Loading activity\u2026")) : !rows.length && filter ? /* @__PURE__ */ React3.createElement(Empty, null, "Nothing matches this filter.", " ", events.length >= limit && limit < 500 ? "Clear it or load earlier events." : "Clear it or try a different term.") : /* @__PURE__ */ React3.createElement(EventList, { events: rows })), events?.length >= limit && limit < 500 && /* @__PURE__ */ React3.createElement(Button, { onClick: () => more(Math.min(500, limit + 80)) }, "Show earlier events"), /* @__PURE__ */ React3.createElement("p", null, "Open a card by its title. Use the arrow on a run to read its session. A skipped job waits for the next scheduled time. See Schedules for the reason or use Run now when capacity is available."));
+  ), events && /* @__PURE__ */ React4.createElement("small", { role: "status" }, rows.length, " of ", events.length, " loaded events"), filter && /* @__PURE__ */ React4.createElement(Button, { onClick: () => set("") }, "Clear filter")), /* @__PURE__ */ React4.createElement(Panel, null, !events ? /* @__PURE__ */ React4.createElement(Empty, null, /* @__PURE__ */ React4.createElement("span", { role: "status" }, "Loading activity\u2026")) : !rows.length && filter ? /* @__PURE__ */ React4.createElement(Empty, null, "Nothing matches this filter.", " ", events.length >= limit && limit < 500 ? "Clear it or load earlier events." : "Clear it or try a different term.") : /* @__PURE__ */ React4.createElement(EventList, { events: rows })), events?.length >= limit && limit < 500 && /* @__PURE__ */ React4.createElement(Button, { onClick: () => more(Math.min(500, limit + 80)) }, "Show earlier events"), /* @__PURE__ */ React4.createElement("p", null, "Open a card by its title. Use the arrow on a run to read its session. A skipped job waits for the next scheduled time. See Schedules for the reason or use Run now when capacity is available."));
 }
 function Runs({ runs }) {
   const { state, open } = useApp();
   return runs.map((r) => {
     const card = state.cards.find((c) => c.id === r.card);
-    return /* @__PURE__ */ React3.createElement("div", { className: "gl-line", key: r.id }, /* @__PURE__ */ React3.createElement("div", { className: "gl-worker" }, /* @__PURE__ */ React3.createElement("i", { style: { background: paint(r.worker) } }), label(r.worker)), /* @__PURE__ */ React3.createElement("div", { className: "gl-grow gl-truncate" }, card?.title || r.job || id(r.card), /* @__PURE__ */ React3.createElement("p", null, format(r.start), " \xB7 ", age((r.finish || state.now) - r.start), " \xB7 ", r.result || r.state)), /* @__PURE__ */ React3.createElement(
+    return /* @__PURE__ */ React4.createElement("div", { className: "gl-line", key: r.id }, /* @__PURE__ */ React4.createElement("div", { className: "gl-worker" }, /* @__PURE__ */ React4.createElement("i", { style: { background: paint(r.worker) } }), label(r.worker)), /* @__PURE__ */ React4.createElement("div", { className: "gl-grow gl-truncate" }, card?.title || r.job || id(r.card), /* @__PURE__ */ React4.createElement("p", null, format(r.start), " \xB7 ", age((r.finish || state.now) - r.start), " \xB7 ", r.result || r.state)), /* @__PURE__ */ React4.createElement(
       Button,
       {
         tone: "small",
@@ -1075,7 +1350,7 @@ function Intake() {
     (s) => s.project === project.id && p.schedules[s.job]?.agent === "GitHubManager"
   );
   const scanning = state.active.some((r) => r.project === project.id && r.worker === "GitHubManager");
-  return /* @__PURE__ */ React3.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React3.createElement("h3", null, state.cards.length ? "GitHub intake" : "Bring in your first issue"), /* @__PURE__ */ React3.createElement("p", null, "On GitHub, open an issue as ", /* @__PURE__ */ React3.createElement("b", null, "@", p.operator), " and add the ", /* @__PURE__ */ React3.createElement("b", null, p.label), " label. The GitHub Manager creates a ", /* @__PURE__ */ React3.createElement(Doc, { topic: "cards" }, "card"), " on its next scan. Removing the label later leaves the card in place. ", /* @__PURE__ */ React3.createElement(Doc, { topic: "first" }, "Follow your first issue")), /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, p.repositories.map((r) => /* @__PURE__ */ React3.createElement(IssueList, { key: r.name, repository: r.name, intake: p.label }))), !scans.length && /* @__PURE__ */ React3.createElement(IntakeOff, null), /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React3.createElement("small", null, scanning ? "GitHub Manager is scanning now." : !scans.length ? null : project.paused ? "Scans begin after you start this project." : !live ? "Automatic scans require an active scheduler." : scans[0].due <= state.now ? "Scan due \xB7 waiting for the gateway." : "Next scan \xB7 " + format(scans[0].due, true) + " local time"), /* @__PURE__ */ React3.createElement("button", { className: "gl-text-btn", onClick: () => go("Schedules") }, "View schedules")));
+  return /* @__PURE__ */ React4.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React4.createElement("h3", null, state.cards.length ? "GitHub intake" : "Bring in your first issue"), /* @__PURE__ */ React4.createElement("p", null, "On GitHub, open an issue as ", /* @__PURE__ */ React4.createElement("b", null, "@", p.operator), " and add the ", /* @__PURE__ */ React4.createElement("b", null, p.label), " label. The GitHub Manager creates a ", /* @__PURE__ */ React4.createElement(Doc, { topic: "cards" }, "card"), " on its next scan. Removing the label later leaves the card in place. ", /* @__PURE__ */ React4.createElement(Doc, { topic: "first" }, "Follow your first issue")), /* @__PURE__ */ React4.createElement("div", { className: "gl-row" }, p.repositories.map((r) => /* @__PURE__ */ React4.createElement(IssueList, { key: r.name, repository: r.name, intake: p.label }))), !scans.length && /* @__PURE__ */ React4.createElement(IntakeOff, null), /* @__PURE__ */ React4.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React4.createElement("small", null, scanning ? "GitHub Manager is scanning now." : !scans.length ? null : project.paused ? "Scans begin after you start this project." : !live ? "Automatic scans require an active scheduler." : scans[0].due <= state.now ? "Scan due \xB7 waiting for the gateway." : "Next scan \xB7 " + format(scans[0].due, true) + " local time"), /* @__PURE__ */ React4.createElement("button", { className: "gl-text-btn", onClick: () => go("Schedules") }, "View schedules")));
 }
 function ProjectStatus() {
   const { state, project, go, live } = useApp();
@@ -1084,7 +1359,7 @@ function ProjectStatus() {
   const message = state.hermes_paused ? "Hermes is paused for the entire installation." : project.paused ? "No new work starts while this project is paused. Review the team and schedules, then start automation when ready." : !state.cron.enabled ? "The shared scheduler is off. Enable it to check GitHub and dispatch work for unpaused projects." : !live ? "Waiting for the Hermes gateway. Check that the gateway and the Gal\xE8re cron job are running." : !gm ? "The GitHub Manager profile is missing. Prepare it in Team to scan for issues." : "";
   const first = !state.cards.length;
   if (!message && !first && scheduled) return null;
-  return /* @__PURE__ */ React3.createElement("div", { className: "gl-panel" }, message && /* @__PURE__ */ React3.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React3.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React3.createElement("p", null, message)), state.hermes_paused || !project.paused && !live ? /* @__PURE__ */ React3.createElement(Button, { onClick: () => go("Settings", "Installation") }, "View installation") : /* @__PURE__ */ React3.createElement(Button, { onClick: () => go("Team") }, "Review team")), !first && !scheduled && /* @__PURE__ */ React3.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React3.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React3.createElement(IntakeOff, null)), /* @__PURE__ */ React3.createElement(Button, { onClick: () => go("Schedules") }, "View schedules")), first && /* @__PURE__ */ React3.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React3.createElement(Intake, null)));
+  return /* @__PURE__ */ React4.createElement("div", { className: "gl-panel" }, message && /* @__PURE__ */ React4.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React4.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React4.createElement("p", null, message)), state.hermes_paused || !project.paused && !live ? /* @__PURE__ */ React4.createElement(Button, { onClick: () => go("Settings", "Installation") }, "View installation") : /* @__PURE__ */ React4.createElement(Button, { onClick: () => go("Team") }, "Review team")), !first && !scheduled && /* @__PURE__ */ React4.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React4.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React4.createElement(IntakeOff, null)), /* @__PURE__ */ React4.createElement(Button, { onClick: () => go("Schedules") }, "View schedules")), first && /* @__PURE__ */ React4.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React4.createElement(Intake, null)));
 }
 function Overview() {
   const { state, project, act, open, go, select, ask, live } = useApp();
@@ -1097,7 +1372,7 @@ function Overview() {
     ["Awaiting approval", cards.filter((c) => c.state === "approval").length, "Cards", "approval"],
     ["Blocked or waiting", cards.filter(blockedCard).length, "Cards", "Blocked or waiting"]
   ];
-  return /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement(Heading, { name: p.name, note: p.repositories.map((x) => x.name + " \xB7 " + x.branch).join("   /   ") }, /* @__PURE__ */ React3.createElement(Tag, { tone: project.paused || !live ? "amber" : "good" }, project.paused ? "Paused" : live ? "Active" : "Waiting for scheduler"), project.paused ? /* @__PURE__ */ React3.createElement(Button, { tone: "primary", icon: "play", onClick: () => open("activation", { project: project.id }) }, "Start automation") : /* @__PURE__ */ React3.createElement(
+  return /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement(Heading, { name: p.name, note: p.repositories.map((x) => x.name + " \xB7 " + x.branch).join("   /   ") }, /* @__PURE__ */ React4.createElement(Tag, { tone: project.paused || !live ? "amber" : "good" }, project.paused ? "Paused" : live ? "Active" : "Waiting for scheduler"), project.paused ? /* @__PURE__ */ React4.createElement(Button, { tone: "primary", icon: "play", onClick: () => open("activation", { project: project.id }) }, "Start automation") : /* @__PURE__ */ React4.createElement(
     Button,
     {
       icon: "pause",
@@ -1105,9 +1380,9 @@ function Overview() {
       title: "Stop new work on this project and let active turns finish"
     },
     "Pause project"
-  ), /* @__PURE__ */ React3.createElement(Button, { icon: "plus", onClick: () => open("edit") }, "New card")), /* @__PURE__ */ React3.createElement(ProjectStatus, null), /* @__PURE__ */ React3.createElement("div", { className: "gl-metrics" }, metrics.map(([k, v, page, filter]) => /* @__PURE__ */ React3.createElement("button", { key: k, onClick: () => go(page, filter) }, /* @__PURE__ */ React3.createElement("span", null, k), /* @__PURE__ */ React3.createElement("strong", null, v)))), /* @__PURE__ */ React3.createElement("div", { className: "gl-two" }, /* @__PURE__ */ React3.createElement(Panel, { name: "Needs your decision", sub: "Across all projects" }, state.notices.map((n) => {
+  ), /* @__PURE__ */ React4.createElement(Button, { icon: "plus", onClick: () => open("edit") }, "New card")), /* @__PURE__ */ React4.createElement(ProjectStatus, null), /* @__PURE__ */ React4.createElement("div", { className: "gl-metrics" }, metrics.map(([k, v, page, filter]) => /* @__PURE__ */ React4.createElement("button", { key: k, onClick: () => go(page, filter) }, /* @__PURE__ */ React4.createElement("span", null, k), /* @__PURE__ */ React4.createElement("strong", null, v)))), /* @__PURE__ */ React4.createElement("div", { className: "gl-two" }, /* @__PURE__ */ React4.createElement(Panel, { name: "Needs your decision", sub: "Across all projects" }, state.notices.map((n) => {
     const other = state.projects.find((x) => x.id === n.project);
-    return /* @__PURE__ */ React3.createElement("div", { className: "gl-line", key: n.id }, /* @__PURE__ */ React3.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React3.createElement("span", { className: "gl-eyebrow" }, other?.name || "Installation", " \xB7 ", n.kind), /* @__PURE__ */ React3.createElement("h4", null, n.title), /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, n.url && /* @__PURE__ */ React3.createElement(Link, { url: n.url }, n.kind === "approval" ? "Review delivery" : n.kind === "question" ? "Open question" : "Open source"), n.card && /* @__PURE__ */ React3.createElement(
+    return /* @__PURE__ */ React4.createElement("div", { className: "gl-line", key: n.id }, /* @__PURE__ */ React4.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React4.createElement("span", { className: "gl-eyebrow" }, other?.name || "Installation", " \xB7 ", n.kind), /* @__PURE__ */ React4.createElement("h4", null, n.title), /* @__PURE__ */ React4.createElement("div", { className: "gl-row" }, n.url && /* @__PURE__ */ React4.createElement(Link, { url: n.url }, n.kind === "approval" ? "Review delivery" : n.kind === "question" ? "Open question" : "Open source"), n.card && /* @__PURE__ */ React4.createElement(
       "button",
       {
         className: "gl-text-btn",
@@ -1117,7 +1392,7 @@ function Overview() {
         }
       },
       "View card"
-    ), n.kind === "repair" && /* @__PURE__ */ React3.createElement("button", { className: "gl-text-btn", onClick: () => go("Settings", "Repairs") }, "Repair notes"))), ["repair", "question"].includes(n.kind) && /* @__PURE__ */ React3.createElement(
+    ), n.kind === "repair" && /* @__PURE__ */ React4.createElement("button", { className: "gl-text-btn", onClick: () => go("Settings", "Repairs") }, "Repair notes"))), ["repair", "question"].includes(n.kind) && /* @__PURE__ */ React4.createElement(
       Button,
       {
         tone: "small",
@@ -1130,28 +1405,28 @@ function Overview() {
       },
       "Mark as handled"
     ));
-  }), !state.notices.length && /* @__PURE__ */ React3.createElement(Empty, null, /* @__PURE__ */ React3.createElement(Icon, { name: "check", size: 22 }), "No decisions pending.")), /* @__PURE__ */ React3.createElement(
+  }), !state.notices.length && /* @__PURE__ */ React4.createElement(Empty, null, /* @__PURE__ */ React4.createElement(Icon, { name: "check", size: 22 }), "No decisions pending.")), /* @__PURE__ */ React4.createElement(
     Panel,
     {
       name: "In progress",
-      action: /* @__PURE__ */ React3.createElement("button", { className: "gl-text-btn", onClick: () => go("Stats") }, "Timeline \u2192")
+      action: /* @__PURE__ */ React4.createElement("button", { className: "gl-text-btn", onClick: () => go("Stats") }, "Timeline \u2192")
     },
-    /* @__PURE__ */ React3.createElement(Runs, { runs: active }),
-    !active.length && /* @__PURE__ */ React3.createElement(Empty, null, project.paused ? "Project paused. No active runs." : "No active runs.")
-  )), /* @__PURE__ */ React3.createElement(
+    /* @__PURE__ */ React4.createElement(Runs, { runs: active }),
+    !active.length && /* @__PURE__ */ React4.createElement(Empty, null, project.paused ? "Project paused. No active runs." : "No active runs.")
+  )), /* @__PURE__ */ React4.createElement(
     Panel,
     {
       name: "Latest activity",
-      action: /* @__PURE__ */ React3.createElement("button", { className: "gl-text-btn", onClick: () => go("Activity") }, "View all \u2192")
+      action: /* @__PURE__ */ React4.createElement("button", { className: "gl-text-btn", onClick: () => go("Activity") }, "View all \u2192")
     },
-    /* @__PURE__ */ React3.createElement(EventList, { events: state.events.slice(0, 6) })
+    /* @__PURE__ */ React4.createElement(EventList, { events: state.events.slice(0, 6) })
   ));
 }
 function Pipeline({ row }) {
   const { project } = useApp();
   const snap = row.snapshot || project.config.pipelines[row.pipeline];
-  if (!snap) return /* @__PURE__ */ React3.createElement(Tag, { value: "invalid" });
-  return /* @__PURE__ */ React3.createElement(
+  if (!snap) return /* @__PURE__ */ React4.createElement(Tag, { value: "invalid" });
+  return /* @__PURE__ */ React4.createElement(
     "div",
     {
       className: "gl-progress",
@@ -1159,7 +1434,7 @@ function Pipeline({ row }) {
     },
     [...snap.steps, "Approval", snap.delivery].map((step, i) => {
       const progress = row.step + (row.acceptance ? 1 : 0) + (["verify", "closed"].includes(row.phase) ? 1 : 0);
-      return /* @__PURE__ */ React3.createElement(
+      return /* @__PURE__ */ React4.createElement(
         "i",
         {
           key: i,
@@ -1167,24 +1442,24 @@ function Pipeline({ row }) {
         }
       );
     }),
-    /* @__PURE__ */ React3.createElement("small", null, row.phase === "closed" ? "Complete" : row.phase === "verify" ? "Verification" : row.phase === "approval" ? "Operator" : row.phase === "invalid" ? row.pipeline : row.acceptance ? snap.delivery : snap.steps[row.step] || row.pipeline)
+    /* @__PURE__ */ React4.createElement("small", null, row.phase === "closed" ? "Complete" : row.phase === "verify" ? "Verification" : row.phase === "approval" ? "Operator" : row.phase === "invalid" ? row.pipeline : row.acceptance ? snap.delivery : snap.steps[row.step] || row.pipeline)
   );
 }
 function Cards() {
   const { state, open, destination } = useApp();
-  const [query, search] = useState3("");
-  const [filter, choose] = useState3(destination || "Current");
+  const [query, search] = useState4("");
+  const [filter, choose] = useState4(destination || "Current");
   const rows = state.cards.filter(
     (r) => (filter === "Current" ? currentCard(r) : filter === "Blocked or waiting" ? blockedCard(r) : filter === "All" || r.state === filter) && (r.title + " " + r.id + " " + Object.values(r.links).join(" ")).toLowerCase().includes(query.toLowerCase())
   ).sort((a, b) => b.effective - a.effective || a.created - b.created);
-  return /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement(
+  return /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement(
     Heading,
     {
       name: "Cards",
-      note: /* @__PURE__ */ React3.createElement(React3.Fragment, null, "Open a card to check its ", /* @__PURE__ */ React3.createElement(Doc, { topic: "status" }, "status"), " or", " ", /* @__PURE__ */ React3.createElement(Doc, { topic: "conversation" }, "talk to a Worker"), ". Higher priorities run first.")
+      note: /* @__PURE__ */ React4.createElement(React4.Fragment, null, "Open a card to check its ", /* @__PURE__ */ React4.createElement(Doc, { topic: "status" }, "status"), " or", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "conversation" }, "talk to a Worker"), ". Higher priorities run first.")
     },
-    /* @__PURE__ */ React3.createElement(Button, { tone: "primary", icon: "plus", onClick: () => open("edit") }, "New card")
-  ), /* @__PURE__ */ React3.createElement("div", { className: "gl-row gl-filters" }, /* @__PURE__ */ React3.createElement(
+    /* @__PURE__ */ React4.createElement(Button, { tone: "primary", icon: "plus", onClick: () => open("edit") }, "New card")
+  ), /* @__PURE__ */ React4.createElement("div", { className: "gl-row gl-filters" }, /* @__PURE__ */ React4.createElement(
     Input,
     {
       type: "search",
@@ -1193,7 +1468,7 @@ function Cards() {
       value: query,
       onChange: search
     }
-  ), /* @__PURE__ */ React3.createElement(
+  ), /* @__PURE__ */ React4.createElement(
     Input,
     {
       label: "Card status",
@@ -1215,7 +1490,7 @@ function Cards() {
         k === "Current" ? "Open cards" : k === "All" ? "All cards" : states[k] || title(k)
       ])
     }
-  ), (query || filter !== "Current") && /* @__PURE__ */ React3.createElement(
+  ), (query || filter !== "Current") && /* @__PURE__ */ React4.createElement(
     Button,
     {
       onClick: () => {
@@ -1224,7 +1499,7 @@ function Cards() {
       }
     },
     "Reset filters"
-  ), /* @__PURE__ */ React3.createElement("small", { role: "status" }, rows.length, " of ", state.cards.length, " cards")), /* @__PURE__ */ React3.createElement(Panel, null, rows.length ? /* @__PURE__ */ React3.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Cards by priority" }, /* @__PURE__ */ React3.createElement("table", { className: "gl-card-table", "aria-label": "Cards" }, /* @__PURE__ */ React3.createElement("thead", null, /* @__PURE__ */ React3.createElement("tr", null, /* @__PURE__ */ React3.createElement("th", null, "Card"), /* @__PURE__ */ React3.createElement("th", null, "Status"), /* @__PURE__ */ React3.createElement("th", null, "Current step"), /* @__PURE__ */ React3.createElement("th", null, "Priority"), /* @__PURE__ */ React3.createElement("th", null, "Updated"))), /* @__PURE__ */ React3.createElement("tbody", null, rows.map((row) => /* @__PURE__ */ React3.createElement("tr", { key: row.id, onClick: () => open("card", { card: row.id }) }, /* @__PURE__ */ React3.createElement("td", null, /* @__PURE__ */ React3.createElement("button", { className: "gl-name", "aria-label": "Open card " + row.title }, row.title), /* @__PURE__ */ React3.createElement("p", null, id(row.id), row.dependencies.length ? " \xB7 " + row.dependencies.length + (row.dependencies.length === 1 ? " prerequisite" : " prerequisites") : "")), /* @__PURE__ */ React3.createElement("td", null, /* @__PURE__ */ React3.createElement(Tag, { value: row.state })), /* @__PURE__ */ React3.createElement("td", null, /* @__PURE__ */ React3.createElement(Pipeline, { row })), /* @__PURE__ */ React3.createElement("td", null, /* @__PURE__ */ React3.createElement("small", { className: "gl-narrow-only" }, "Priority "), row.effective, row.effective !== row.priority && /* @__PURE__ */ React3.createElement("small", null, " (base ", row.priority, ")")), /* @__PURE__ */ React3.createElement("td", null, /* @__PURE__ */ React3.createElement("small", null, /* @__PURE__ */ React3.createElement("span", { className: "gl-narrow-only" }, "Updated "), format(row.changed, true)))))))) : !state.cards.length ? /* @__PURE__ */ React3.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React3.createElement(Intake, null), /* @__PURE__ */ React3.createElement("p", null, "For work outside GitHub, create a card manually with one or more links to the task.")) : /* @__PURE__ */ React3.createElement(Empty, null, /* @__PURE__ */ React3.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React3.createElement("b", null, "No cards match this view."), /* @__PURE__ */ React3.createElement(
+  ), /* @__PURE__ */ React4.createElement("small", { role: "status" }, rows.length, " of ", state.cards.length, " cards")), /* @__PURE__ */ React4.createElement(Panel, null, rows.length ? /* @__PURE__ */ React4.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Cards by priority" }, /* @__PURE__ */ React4.createElement("table", { className: "gl-card-table", "aria-label": "Cards" }, /* @__PURE__ */ React4.createElement("thead", null, /* @__PURE__ */ React4.createElement("tr", null, /* @__PURE__ */ React4.createElement("th", null, "Card"), /* @__PURE__ */ React4.createElement("th", null, "Status"), /* @__PURE__ */ React4.createElement("th", null, "Current step"), /* @__PURE__ */ React4.createElement("th", null, "Priority"), /* @__PURE__ */ React4.createElement("th", null, "Updated"))), /* @__PURE__ */ React4.createElement("tbody", null, rows.map((row) => /* @__PURE__ */ React4.createElement("tr", { key: row.id, onClick: () => open("card", { card: row.id }) }, /* @__PURE__ */ React4.createElement("td", null, /* @__PURE__ */ React4.createElement("button", { className: "gl-name", "aria-label": "Open card " + row.title }, row.title), /* @__PURE__ */ React4.createElement("p", null, id(row.id), row.dependencies.length ? " \xB7 " + row.dependencies.length + (row.dependencies.length === 1 ? " prerequisite" : " prerequisites") : "")), /* @__PURE__ */ React4.createElement("td", null, /* @__PURE__ */ React4.createElement(Tag, { value: row.state })), /* @__PURE__ */ React4.createElement("td", null, /* @__PURE__ */ React4.createElement(Pipeline, { row })), /* @__PURE__ */ React4.createElement("td", null, /* @__PURE__ */ React4.createElement("small", { className: "gl-narrow-only" }, "Priority "), row.effective, row.effective !== row.priority && /* @__PURE__ */ React4.createElement("small", null, " (base ", row.priority, ")")), /* @__PURE__ */ React4.createElement("td", null, /* @__PURE__ */ React4.createElement("small", null, /* @__PURE__ */ React4.createElement("span", { className: "gl-narrow-only" }, "Updated "), format(row.changed, true)))))))) : !state.cards.length ? /* @__PURE__ */ React4.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React4.createElement(Intake, null), /* @__PURE__ */ React4.createElement("p", null, "For work outside GitHub, create a card manually with one or more links to the task.")) : /* @__PURE__ */ React4.createElement(Empty, null, /* @__PURE__ */ React4.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React4.createElement("b", null, "No cards match this view."), /* @__PURE__ */ React4.createElement(
     Button,
     {
       onClick: () => {
@@ -1233,11 +1508,11 @@ function Cards() {
       }
     },
     "Show all cards"
-  )))), !!state.cards.length && /* @__PURE__ */ React3.createElement(Help, { title: "How do priority and dependencies work?" }, /* @__PURE__ */ React3.createElement("p", null, "Open cards exclude parked and closed work. A ", /* @__PURE__ */ React3.createElement(Doc, { topic: "priority" }, "prerequisite"), " inherits the highest priority of cards that need it. A dependent card can start when its prerequisite reaches approval. Delivery waits until all prerequisites close."), /* @__PURE__ */ React3.createElement(Intake, null)));
+  )))), !!state.cards.length && /* @__PURE__ */ React4.createElement(Help, { title: "How do priority and dependencies work?" }, /* @__PURE__ */ React4.createElement("p", null, "Open cards exclude parked and closed work. A ", /* @__PURE__ */ React4.createElement(Doc, { topic: "priority" }, "prerequisite"), " inherits the highest priority of cards that need it. A dependent card can start when its prerequisite reaches approval. Delivery waits until all prerequisites close."), /* @__PURE__ */ React4.createElement(Intake, null)));
 }
 function CardEditor({ row }) {
   const { project, close, act, state, open, focusInvalid } = useApp();
-  const [base] = useState3(
+  const [base] = useState4(
     () => row || {
       title: "",
       priority: 0,
@@ -1246,10 +1521,10 @@ function CardEditor({ row }) {
       dependencies: []
     }
   );
-  const [data, set] = useState3(base);
-  const [refs, edit] = useState3(Object.entries(base.links));
-  const [errors, mark] = useState3({});
-  const [query, filter] = useState3("");
+  const [data, set] = useState4(base);
+  const [refs, edit] = useState4(Object.entries(base.links));
+  const [errors, mark] = useState4({});
+  const [query, filter] = useState4("");
   const dirty = JSON.stringify(data) !== JSON.stringify(base) || JSON.stringify(refs) !== JSON.stringify(Object.entries(base.links));
   const dismiss = useDismiss(dirty, close);
   const bind = (key) => ({
@@ -1320,16 +1595,16 @@ function CardEditor({ row }) {
     });
   };
   const pipelines = Object.keys(project.config.pipelines);
-  return /* @__PURE__ */ React3.createElement(
+  return /* @__PURE__ */ React4.createElement(
     Sheet,
     {
       name: row ? "Edit card" : "New card",
       close: dismiss,
       wide: true,
-      footer: /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement(Button, { onClick: dismiss }, "Cancel"), /* @__PURE__ */ React3.createElement(Button, { tone: "primary", disabled: !!existing || !!row && !dirty, onClick: save }, "Save card"))
+      footer: /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement(Button, { onClick: dismiss }, "Cancel"), /* @__PURE__ */ React4.createElement(Button, { tone: "primary", disabled: !!existing || !!row && !dirty, onClick: save }, "Save card"))
     },
-    !row && /* @__PURE__ */ React3.createElement("p", null, "Give the Worker links to the original instructions. A GitHub issue marked with", " ", /* @__PURE__ */ React3.createElement("b", null, project.config.label), " normally gets a card automatically. Manual work can start as soon as the project is running."),
-    /* @__PURE__ */ React3.createElement(
+    !row && /* @__PURE__ */ React4.createElement("p", null, "Give the Worker links to the original instructions. A GitHub issue marked with", " ", /* @__PURE__ */ React4.createElement("b", null, project.config.label), " normally gets a card automatically. Manual work can start as soon as the project is running."),
+    /* @__PURE__ */ React4.createElement(
       Input,
       {
         label: "Title",
@@ -1337,29 +1612,29 @@ function CardEditor({ row }) {
         ...bind("title")
       }
     ),
-    /* @__PURE__ */ React3.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React3.createElement(
+    /* @__PURE__ */ React4.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React4.createElement(
       Input,
       {
         label: "Priority",
         type: "number",
         min: -9999,
         max: 9999,
-        note: /* @__PURE__ */ React3.createElement(React3.Fragment, null, "Higher runs first. Zero is normal. ", /* @__PURE__ */ React3.createElement(Doc, { topic: "priority" }, "Effective priority")),
+        note: /* @__PURE__ */ React4.createElement(React4.Fragment, null, "Higher runs first. Zero is normal. ", /* @__PURE__ */ React4.createElement(Doc, { topic: "priority" }, "Effective priority")),
         ...bind("priority")
       }
-    ), /* @__PURE__ */ React3.createElement(
+    ), /* @__PURE__ */ React4.createElement(
       Input,
       {
         label: "Pipeline",
-        note: row?.snapshot ? /* @__PURE__ */ React3.createElement(React3.Fragment, null, "Changes apply on ", /* @__PURE__ */ React3.createElement(Doc, { topic: "snapshot" }, "restart"), ".") : /* @__PURE__ */ React3.createElement(React3.Fragment, null, "The ", /* @__PURE__ */ React3.createElement(Doc, { topic: "pipeline" }, "Worker sequence"), " is fixed when work begins."),
+        note: row?.snapshot ? /* @__PURE__ */ React4.createElement(React4.Fragment, null, "Changes apply on ", /* @__PURE__ */ React4.createElement(Doc, { topic: "snapshot" }, "restart"), ".") : /* @__PURE__ */ React4.createElement(React4.Fragment, null, "The ", /* @__PURE__ */ React4.createElement(Doc, { topic: "pipeline" }, "Worker sequence"), " is fixed when work begins."),
         options: pipelines.includes(data.pipeline) ? pipelines : [[data.pipeline, data.pipeline + " \xB7 removed"], ...pipelines],
         ...bind("pipeline")
       }
     )),
-    /* @__PURE__ */ React3.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React3.createElement("h3", null, "Task and reference links"), /* @__PURE__ */ React3.createElement("p", null, "Use ", /* @__PURE__ */ React3.createElement(Doc, { topic: "links" }, "task"), " for the primary source. A GitHub issue here binds this card to that issue and moves approval to GitHub. Give additional links distinct names like ", /* @__PURE__ */ React3.createElement("b", null, "design"), " or", " ", /* @__PURE__ */ React3.createElement("b", null, "notes"), "."), row?.source && /* @__PURE__ */ React3.createElement("p", null, "Keep the original issue link. The GitHub Manager can restore details from the issue on its next scan."), locked && /* @__PURE__ */ React3.createElement("p", null, "Links are locked during a turn and after approval.")),
+    /* @__PURE__ */ React4.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React4.createElement("h3", null, "Task and reference links"), /* @__PURE__ */ React4.createElement("p", null, "Use ", /* @__PURE__ */ React4.createElement(Doc, { topic: "links" }, "task"), " for the primary source. A GitHub issue here binds this card to that issue and moves approval to GitHub. Give additional links distinct names like ", /* @__PURE__ */ React4.createElement("b", null, "design"), " or", " ", /* @__PURE__ */ React4.createElement("b", null, "notes"), "."), row?.source && /* @__PURE__ */ React4.createElement("p", null, "Keep the original issue link. The GitHub Manager can restore details from the issue on its next scan."), locked && /* @__PURE__ */ React4.createElement("p", null, "Links are locked during a turn and after approval.")),
     refs.map(([name, url], i) => {
       const fixed = locked || !!(row?.source && name === "task" && url === row.source);
-      return /* @__PURE__ */ React3.createElement("div", { className: "gl-row gl-filters gl-references", key: i }, /* @__PURE__ */ React3.createElement(
+      return /* @__PURE__ */ React4.createElement("div", { className: "gl-row gl-filters gl-references", key: i }, /* @__PURE__ */ React4.createElement(
         Input,
         {
           label: "Link name " + (i + 1),
@@ -1368,7 +1643,7 @@ function CardEditor({ row }) {
           onChange: (v) => update(i, 0, v),
           error: errors["name" + i]
         }
-      ), /* @__PURE__ */ React3.createElement(
+      ), /* @__PURE__ */ React4.createElement(
         Input,
         {
           label: "Link " + (i + 1),
@@ -1378,7 +1653,7 @@ function CardEditor({ row }) {
           onChange: (v) => update(i, 1, v),
           error: errors["value" + i]
         }
-      ), refs.length > 1 && !fixed && /* @__PURE__ */ React3.createElement(
+      ), refs.length > 1 && !fixed && /* @__PURE__ */ React4.createElement(
         Button,
         {
           tone: "ghost",
@@ -1392,7 +1667,7 @@ function CardEditor({ row }) {
         }
       ));
     }),
-    existing && /* @__PURE__ */ React3.createElement(Problem, null, "This issue already has a card.", " ", /* @__PURE__ */ React3.createElement(
+    existing && /* @__PURE__ */ React4.createElement(Problem, null, "This issue already has a card.", " ", /* @__PURE__ */ React4.createElement(
       Button,
       {
         onClick: () => {
@@ -1403,8 +1678,8 @@ function CardEditor({ row }) {
       "Open ",
       existing.title
     )),
-    !locked && refs.length < 64 && /* @__PURE__ */ React3.createElement("div", null, /* @__PURE__ */ React3.createElement(Button, { icon: "plus", tone: "small", onClick: () => edit([...refs, ["", ""]]) }, "Add link")),
-    /* @__PURE__ */ React3.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React3.createElement("h3", null, "Prerequisites \xB7 ", data.dependencies.length, " selected"), choices.length ? /* @__PURE__ */ React3.createElement("p", null, "Choose cards this one needs. Work can build on a prerequisite at approval. Delivery waits until it closes. Cards depending on this card can\u2019t be selected.") : /* @__PURE__ */ React3.createElement("p", null, "You can add prerequisites once another card exists in this project."), choices.length > 7 && /* @__PURE__ */ React3.createElement(Input, { type: "search", label: "Find a prerequisite", value: query, onChange: filter }), available.map((c) => /* @__PURE__ */ React3.createElement(
+    !locked && refs.length < 64 && /* @__PURE__ */ React4.createElement("div", null, /* @__PURE__ */ React4.createElement(Button, { icon: "plus", tone: "small", onClick: () => edit([...refs, ["", ""]]) }, "Add link")),
+    /* @__PURE__ */ React4.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React4.createElement("h3", null, "Prerequisites \xB7 ", data.dependencies.length, " selected"), choices.length ? /* @__PURE__ */ React4.createElement("p", null, "Choose cards this one needs. Work can build on a prerequisite at approval. Delivery waits until it closes. Cards depending on this card can\u2019t be selected.") : /* @__PURE__ */ React4.createElement("p", null, "You can add prerequisites once another card exists in this project."), choices.length > 7 && /* @__PURE__ */ React4.createElement(Input, { type: "search", label: "Find a prerequisite", value: query, onChange: filter }), available.map((c) => /* @__PURE__ */ React4.createElement(
       Check,
       {
         key: c.id,
@@ -1417,7 +1692,7 @@ function CardEditor({ row }) {
       c.title,
       " \xB7 ",
       blocked.has(c.id) ? "Would create a cycle" : states[c.state] || title(c.state)
-    )), !!choices.length && !available.length && /* @__PURE__ */ React3.createElement("p", null, "No matching cards. Try another title or ID."))
+    )), !!choices.length && !available.length && /* @__PURE__ */ React4.createElement("p", null, "No matching cards. Try another title or ID."))
   );
 }
 function NextAction({ row, queued }) {
@@ -1438,24 +1713,24 @@ function NextAction({ row, queued }) {
     delivery: "Approval recorded. The Merger is next.",
     work: "Ready for " + step + ". Eligible work starts automatically as capacity becomes available."
   }[row.state];
-  return /* @__PURE__ */ React3.createElement("div", { className: "gl-stack gl-advice" }, /* @__PURE__ */ React3.createElement("h4", null, "What happens next"), /* @__PURE__ */ React3.createElement("div", null, description2, " ", ["approval", "delivery", "verify"].includes(row.state) && /* @__PURE__ */ React3.createElement(Doc, { topic: "approval" }, "Approval and delivery rules"), ["stalled", "invalid", "parked", "blocked", "closed"].includes(row.state) && /* @__PURE__ */ React3.createElement(Doc, { topic: "restart" }, "When to retry, park or restart"), row.state === "waiting" && /* @__PURE__ */ React3.createElement(Doc, { topic: "priority" }, "How dependencies work")), row.waiting.length > 0 && row.state !== "waiting" && !row.closed && /* @__PURE__ */ React3.createElement("p", null, "Some prerequisites are still unresolved. Check them below before delivery or closure."), row.eligible && (owner?.paused || !live) && /* @__PURE__ */ React3.createElement("p", null, owner?.paused ? "Start this project from Overview to run new work." : "Check the shared scheduler in Settings \u2192 Installation."), row.reason && /* @__PURE__ */ React3.createElement("div", null, /* @__PURE__ */ React3.createElement("b", null, "Last result"), " \xB7 ", row.reason));
+  return /* @__PURE__ */ React4.createElement("div", { className: "gl-stack gl-advice" }, /* @__PURE__ */ React4.createElement("h4", null, "What happens next"), /* @__PURE__ */ React4.createElement("div", null, description2, " ", ["approval", "delivery", "verify"].includes(row.state) && /* @__PURE__ */ React4.createElement(Doc, { topic: "approval" }, "Approval and delivery rules"), ["stalled", "invalid", "parked", "blocked", "closed"].includes(row.state) && /* @__PURE__ */ React4.createElement(Doc, { topic: "restart" }, "When to retry, park or restart"), row.state === "waiting" && /* @__PURE__ */ React4.createElement(Doc, { topic: "priority" }, "How dependencies work")), row.waiting.length > 0 && row.state !== "waiting" && !row.closed && /* @__PURE__ */ React4.createElement("p", null, "Some prerequisites are still unresolved. Check them below before delivery or closure."), row.eligible && (owner?.paused || !live) && /* @__PURE__ */ React4.createElement("p", null, owner?.paused ? "Start this project from Overview to run new work." : "Check the shared scheduler in Settings \u2192 Installation."), row.reason && /* @__PURE__ */ React4.createElement("div", null, /* @__PURE__ */ React4.createElement("b", null, "Last result"), " \xB7 ", row.reason));
 }
 function CardSheet({ card }) {
   const { state, open, close, act, ask } = useApp();
   const data = useQuery("detail", { card }, 3500);
-  if (!data) return /* @__PURE__ */ React3.createElement(Sheet, { name: "Loading card", close });
+  if (!data) return /* @__PURE__ */ React4.createElement(Sheet, { name: "Loading card", close });
   const row = data.card;
   const send = (action, extra = {}, done) => act("card." + action, { project: row.project, card, ...extra }, done);
   const confirm = (name, note, action) => ask(name, note, () => send(action, {}, action === "delete" ? close : void 0));
   const live = row.hold === "controlled";
   const held = !!row.hold;
-  return /* @__PURE__ */ React3.createElement(
+  return /* @__PURE__ */ React4.createElement(
     Sheet,
     {
       name: "Card " + id(card),
       close,
       wide: true,
-      footer: /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement(
+      footer: /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement(
         Button,
         {
           tone: "dangerText",
@@ -1466,7 +1741,7 @@ function CardSheet({ card }) {
           )
         },
         "Delete"
-      ), /* @__PURE__ */ React3.createElement("span", { className: "gl-spacer" }), row.hold === "parked" ? /* @__PURE__ */ React3.createElement(Button, { onClick: () => send("unpark") }, "Unpark") : !row.closed && /* @__PURE__ */ React3.createElement(
+      ), /* @__PURE__ */ React4.createElement("span", { className: "gl-spacer" }), row.hold === "parked" ? /* @__PURE__ */ React4.createElement(Button, { onClick: () => send("unpark") }, "Unpark") : !row.closed && /* @__PURE__ */ React4.createElement(
         Button,
         {
           onClick: () => confirm(
@@ -1476,7 +1751,7 @@ function CardSheet({ card }) {
           )
         },
         "Park"
-      ), /* @__PURE__ */ React3.createElement(
+      ), /* @__PURE__ */ React4.createElement(
         Button,
         {
           onClick: () => confirm(
@@ -1486,17 +1761,17 @@ function CardSheet({ card }) {
           )
         },
         "Restart card"
-      ), /* @__PURE__ */ React3.createElement(Button, { tone: "primary", icon: "edit", onClick: () => open("edit", { row }) }, "Edit"))
+      ), /* @__PURE__ */ React4.createElement(Button, { tone: "primary", icon: "edit", onClick: () => open("edit", { row }) }, "Edit"))
     },
-    /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React3.createElement(Tag, { value: row.state }), /* @__PURE__ */ React3.createElement("span", null, "Priority ", row.priority, " \xB7 ", /* @__PURE__ */ React3.createElement(Doc, { topic: "priority" }, "effective priority"), " ", row.effective)),
-    /* @__PURE__ */ React3.createElement("h2", null, row.title),
-    /* @__PURE__ */ React3.createElement(Pipeline, { row }),
-    row.snapshot && /* @__PURE__ */ React3.createElement("p", null, row.snapshot.steps.join(" \u2192 "), " \u2192 Operator \u2192 ", row.snapshot.delivery, " \xB7 execution ", row.generation),
-    /* @__PURE__ */ React3.createElement(NextAction, { row, queued: data.queued.length }),
-    /* @__PURE__ */ React3.createElement("h3", null, "Task and results"),
-    /* @__PURE__ */ React3.createElement(Pairs, { items: Object.entries(row.links).map(([k, url]) => [k, /* @__PURE__ */ React3.createElement(Link, { url })]) }),
-    row.dependencies.length > 0 && /* @__PURE__ */ React3.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React3.createElement("h3", null, "Prerequisites"), row.dependencies.map((d) => /* @__PURE__ */ React3.createElement("button", { key: d, className: "gl-text-btn", onClick: () => open("card", { card: d }) }, state.cards.find((c) => c.id === d)?.title || d, " ", row.waiting.includes(d) ? " \xB7 waiting" : ""))),
-    /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, live ? /* @__PURE__ */ React3.createElement(Button, { disabled: !!row.run || data.queued.length > 0, onClick: () => send("release") }, "Return to workflow") : !held && !row.closed && data.sessions.length > 0 && /* @__PURE__ */ React3.createElement(Button, { onClick: () => send("take") }, "Take control"), !held && !row.run && ["blocked", "stalled", "invalid"].includes(row.phase) && /* @__PURE__ */ React3.createElement(Button, { onClick: () => send("retry") }, "Retry step"), !held && !row.source && row.phase === "approval" && /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement(
+    /* @__PURE__ */ React4.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React4.createElement(Tag, { value: row.state }), /* @__PURE__ */ React4.createElement("span", null, "Priority ", row.priority, " \xB7 ", /* @__PURE__ */ React4.createElement(Doc, { topic: "priority" }, "effective priority"), " ", row.effective)),
+    /* @__PURE__ */ React4.createElement("h2", null, row.title),
+    /* @__PURE__ */ React4.createElement(Pipeline, { row }),
+    row.snapshot && /* @__PURE__ */ React4.createElement("p", null, row.snapshot.steps.join(" \u2192 "), " \u2192 Operator \u2192 ", row.snapshot.delivery, " \xB7 execution ", row.generation),
+    /* @__PURE__ */ React4.createElement(NextAction, { row, queued: data.queued.length }),
+    /* @__PURE__ */ React4.createElement("h3", null, "Task and results"),
+    /* @__PURE__ */ React4.createElement(Pairs, { items: Object.entries(row.links).map(([k, url]) => [k, /* @__PURE__ */ React4.createElement(Link, { url })]) }),
+    row.dependencies.length > 0 && /* @__PURE__ */ React4.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React4.createElement("h3", null, "Prerequisites"), row.dependencies.map((d) => /* @__PURE__ */ React4.createElement("button", { key: d, className: "gl-text-btn", onClick: () => open("card", { card: d }) }, state.cards.find((c) => c.id === d)?.title || d, " ", row.waiting.includes(d) ? " \xB7 waiting" : ""))),
+    /* @__PURE__ */ React4.createElement("div", { className: "gl-row" }, live ? /* @__PURE__ */ React4.createElement(Button, { disabled: !!row.run || data.queued.length > 0, onClick: () => send("release") }, "Return to workflow") : !held && !row.closed && data.sessions.length > 0 && /* @__PURE__ */ React4.createElement(Button, { onClick: () => send("take") }, "Take control"), !held && !row.run && ["blocked", "stalled", "invalid"].includes(row.phase) && /* @__PURE__ */ React4.createElement(Button, { onClick: () => send("retry") }, "Retry step"), !held && !row.source && row.phase === "approval" && /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement(
       Button,
       {
         onClick: () => ask(
@@ -1507,7 +1782,7 @@ function CardSheet({ card }) {
         )
       },
       "Accept report"
-    ), /* @__PURE__ */ React3.createElement(
+    ), /* @__PURE__ */ React4.createElement(
       Button,
       {
         tone: "primary",
@@ -1519,7 +1794,7 @@ function CardSheet({ card }) {
         )
       },
       "Authorize delivery"
-    )), !held && !row.source && row.phase === "verify" && /* @__PURE__ */ React3.createElement(
+    )), !held && !row.source && row.phase === "verify" && /* @__PURE__ */ React4.createElement(
       Button,
       {
         disabled: !!row.waiting.length,
@@ -1530,7 +1805,7 @@ function CardSheet({ card }) {
         )
       },
       "Close card"
-    ), !held && !row.run && !row.closed && row.snapshot && /* @__PURE__ */ React3.createElement(
+    ), !held && !row.run && !row.closed && row.snapshot && /* @__PURE__ */ React4.createElement(
       "select",
       {
         "aria-label": "Return to step",
@@ -1545,28 +1820,28 @@ function CardSheet({ card }) {
             );
         }
       },
-      /* @__PURE__ */ React3.createElement("option", { value: "" }, "Return to step\u2026"),
-      [...new Set(row.snapshot.steps)].map((x, i) => /* @__PURE__ */ React3.createElement("option", { key: i }, x))
+      /* @__PURE__ */ React4.createElement("option", { value: "" }, "Return to step\u2026"),
+      [...new Set(row.snapshot.steps)].map((x, i) => /* @__PURE__ */ React4.createElement("option", { key: i }, x))
     )),
-    /* @__PURE__ */ React3.createElement(
+    /* @__PURE__ */ React4.createElement(
       Panel,
       {
         name: "Sessions and runs",
-        sub: row.closed || row.hold === "parked" ? "Available history is read-only." : live ? /* @__PURE__ */ React3.createElement(React3.Fragment, null, "Reading a ", /* @__PURE__ */ React3.createElement(Doc, { topic: "workspace" }, "session"), " leaves work running.", " ", /* @__PURE__ */ React3.createElement(Doc, { topic: "conversation" }, "Take control"), " to hold the card and send a message.") : "View a run without pausing. Take control to freeze this card after the current turn."
+        sub: row.closed || row.hold === "parked" ? "Available history is read-only." : live ? /* @__PURE__ */ React4.createElement(React4.Fragment, null, "Reading a ", /* @__PURE__ */ React4.createElement(Doc, { topic: "workspace" }, "session"), " leaves work running.", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "conversation" }, "Take control"), " to hold the card and send a message.") : "View a run without pausing. Take control to freeze this card after the current turn."
       },
-      data.runs.length ? /* @__PURE__ */ React3.createElement(Runs, { runs: data.runs }) : /* @__PURE__ */ React3.createElement(Empty, null, "No Worker has started.")
+      data.runs.length ? /* @__PURE__ */ React4.createElement(Runs, { runs: data.runs }) : /* @__PURE__ */ React4.createElement(Empty, null, "No Worker has started.")
     ),
-    /* @__PURE__ */ React3.createElement(Panel, { name: "History" }, /* @__PURE__ */ React3.createElement(EventList, { events: data.events }))
+    /* @__PURE__ */ React4.createElement(Panel, { name: "History" }, /* @__PURE__ */ React4.createElement(EventList, { events: data.events }))
   );
 }
 function Session({ run, card, info }) {
   const { state, close, act, read, ask, live } = useApp();
-  const [lines, show] = useState3([]);
-  const [text, set] = useState3("");
-  const [meta, update] = useState3(info);
-  const [active, follow] = useState3(run);
-  const [disconnected, offline] = useState3(false);
-  const [following, auto] = useState3(true);
+  const [lines, show] = useState4([]);
+  const [text, set] = useState4("");
+  const [meta, update] = useState4(info);
+  const [active, follow] = useState4(run);
+  const [disconnected, offline] = useState4(false);
+  const [following, auto] = useState4(true);
   const dismiss = useDismiss(
     !!text.trim(),
     close,
@@ -1576,16 +1851,16 @@ function Session({ run, card, info }) {
   const row = detail?.card;
   const base = detail?.runs?.find((x) => x.id === run) || info;
   const latest = detail?.runs?.find((x) => x.session === base?.session);
-  const [watch, setWatch] = useState3(info?.purpose === "dialogue" || !info?.finish);
+  const [watch, setWatch] = useState4(info?.purpose === "dialogue" || !info?.finish);
   const held = row?.hold === "controlled";
-  const end = useRef3();
-  useEffect2(() => {
+  const end = useRef4();
+  useEffect4(() => {
     if (held && watch && latest && latest.id !== active) {
       follow(latest.id);
       update(latest);
     }
   }, [held, watch, latest?.id]);
-  useEffect2(() => {
+  useEffect4(() => {
     let timer, alive = true, offset = 0;
     const refresh = async () => {
       try {
@@ -1611,7 +1886,7 @@ function Session({ run, card, info }) {
       clearTimeout(timer);
     };
   }, [active]);
-  useEffect2(() => {
+  useEffect4(() => {
     if (following && end.current) end.current.scrollTop = end.current.scrollHeight;
   }, [lines, following]);
   const session = detail?.sessions?.find((s) => s.id === base?.session);
@@ -1620,7 +1895,7 @@ function Session({ run, card, info }) {
     setWatch(true);
   });
   const cfg = meta?.config;
-  return /* @__PURE__ */ React3.createElement(Sheet, { name: label(meta?.worker || "Session") + " \xB7 " + id(active), close: dismiss, wide: true }, row && /* @__PURE__ */ React3.createElement("h3", null, row.title), meta && /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React3.createElement(Tag, { value: meta.state }), meta.result && /* @__PURE__ */ React3.createElement("b", null, meta.result), format(meta.start, true), /* @__PURE__ */ React3.createElement("small", null, age((meta.finish || state.now) - meta.start))), cfg && /* @__PURE__ */ React3.createElement(
+  return /* @__PURE__ */ React4.createElement(Sheet, { name: label(meta?.worker || "Session") + " \xB7 " + id(active), close: dismiss, wide: true }, row && /* @__PURE__ */ React4.createElement("h3", null, row.title), meta && /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React4.createElement(Tag, { value: meta.state }), meta.result && /* @__PURE__ */ React4.createElement("b", null, meta.result), format(meta.start, true), /* @__PURE__ */ React4.createElement("small", null, age((meta.finish || state.now) - meta.start))), cfg && /* @__PURE__ */ React4.createElement(
     Pairs,
     {
       items: [
@@ -1632,7 +1907,7 @@ function Session({ run, card, info }) {
         ["Tokens", meta.metrics?.tokens]
       ]
     }
-  ), meta.message && /* @__PURE__ */ React3.createElement("div", { className: "gl-callout" }, meta.message)), /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React3.createElement("h3", null, "Session output"), /* @__PURE__ */ React3.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React3.createElement(Check, { checked: following, onChange: auto }, "Follow latest output")), /* @__PURE__ */ React3.createElement(
+  ), meta.message && /* @__PURE__ */ React4.createElement("div", { className: "gl-callout" }, meta.message)), /* @__PURE__ */ React4.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React4.createElement("h3", null, "Session output"), /* @__PURE__ */ React4.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React4.createElement(Check, { checked: following, onChange: auto }, "Follow latest output")), /* @__PURE__ */ React4.createElement(
     "div",
     {
       className: "gl-transcript",
@@ -1646,8 +1921,8 @@ function Session({ run, card, info }) {
         if (el.scrollHeight - el.scrollTop - el.clientHeight > 32) auto(false);
       }
     },
-    lines.length ? lines.map((x, i) => /* @__PURE__ */ React3.createElement("div", { key: i }, /* @__PURE__ */ React3.createElement("span", null, format(x.at), " \xB7 ", x.kind, " \xB7 ", id(x.run)), /* @__PURE__ */ React3.createElement("pre", null, x.text))) : /* @__PURE__ */ React3.createElement("span", null, meta?.finish ? "No saved output for this run. Check the result and the card history." : "Waiting for the first output\u2026")
-  ), disconnected && /* @__PURE__ */ React3.createElement("p", { role: "status" }, "Connection lost. Retrying in four seconds. Check Hermes if this continues."), !card && /* @__PURE__ */ React3.createElement("p", null, "Scheduled runs start a new session each time. This view is read-only.", " ", /* @__PURE__ */ React3.createElement(Doc, { topic: "retention" }, "How long logs are kept")), row && (!session || row.closed || row.hold === "parked") && /* @__PURE__ */ React3.createElement("p", null, row.hold === "parked" ? "Unpark the card before taking control." : "This run belongs to a closed or previous session. Its output is read-only."), session && !row.closed && row.hold !== "parked" && (held ? /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement("p", null, /* @__PURE__ */ React3.createElement(Doc, { topic: "conversation" }, "Operator control"), " freezes automatic progression.", " ", !live ? "Check Settings \u2192 Installation. An active scheduler delivers queued messages." : state.projects.find((p) => p.id === row.project)?.paused ? "Resume the project to deliver messages." : "Messages run in this session after the active turn finishes and a slot is available."), detail.queued.map((entry) => /* @__PURE__ */ React3.createElement("div", { className: "gl-row", key: entry.id }, /* @__PURE__ */ React3.createElement("small", null, "Queued for ", label(detail.sessions.find((s) => s.id === entry.session)?.worker || "Worker"), " ", "\xB7 ", format(entry.at)), /* @__PURE__ */ React3.createElement(
+    lines.length ? lines.map((x, i) => /* @__PURE__ */ React4.createElement("div", { key: i }, /* @__PURE__ */ React4.createElement("span", null, format(x.at), " \xB7 ", x.kind, " \xB7 ", id(x.run)), /* @__PURE__ */ React4.createElement("pre", null, x.text))) : /* @__PURE__ */ React4.createElement("span", null, meta?.finish ? "No saved output for this run. Check the result and the card history." : "Waiting for the first output\u2026")
+  ), disconnected && /* @__PURE__ */ React4.createElement("p", { role: "status" }, "Connection lost. Retrying in four seconds. Check Hermes if this continues."), !card && /* @__PURE__ */ React4.createElement("p", null, "Scheduled runs start a new session each time. This view is read-only.", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "retention" }, "How long logs are kept")), row && (!session || row.closed || row.hold === "parked") && /* @__PURE__ */ React4.createElement("p", null, row.hold === "parked" ? "Unpark the card before taking control." : "This run belongs to a closed or previous session. Its output is read-only."), session && !row.closed && row.hold !== "parked" && (held ? /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement("p", null, /* @__PURE__ */ React4.createElement(Doc, { topic: "conversation" }, "Operator control"), " freezes automatic progression.", " ", !live ? "Check Settings \u2192 Installation. An active scheduler delivers queued messages." : state.projects.find((p) => p.id === row.project)?.paused ? "Resume the project to deliver messages." : "Messages run in this session after the active turn finishes and a slot is available."), detail.queued.map((entry) => /* @__PURE__ */ React4.createElement("div", { className: "gl-row", key: entry.id }, /* @__PURE__ */ React4.createElement("small", null, "Queued for ", label(detail.sessions.find((s) => s.id === entry.session)?.worker || "Worker"), " ", "\xB7 ", format(entry.at)), /* @__PURE__ */ React4.createElement(
     Button,
     {
       tone: "small",
@@ -1658,7 +1933,7 @@ function Session({ run, card, info }) {
       )
     },
     "Discard message"
-  ))), /* @__PURE__ */ React3.createElement(
+  ))), /* @__PURE__ */ React4.createElement(
     Input,
     {
       rows: 3,
@@ -1668,18 +1943,18 @@ function Session({ run, card, info }) {
       value: text,
       onChange: set
     }
-  ), /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React3.createElement(Button, { tone: "primary", onClick: message, disabled: !text.trim() }, "Queue message"), /* @__PURE__ */ React3.createElement(
+  ), /* @__PURE__ */ React4.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React4.createElement(Button, { tone: "primary", onClick: message, disabled: !text.trim() }, "Queue message"), /* @__PURE__ */ React4.createElement(
     Button,
     {
       disabled: !!row.run || !!detail.queued.length || !!text.trim(),
       onClick: () => act("card.release", { project: row.project, card })
     },
     "Return to workflow"
-  ), /* @__PURE__ */ React3.createElement("small", null, text.trim() ? "Send or clear your draft before returning." : row.run || detail.queued.length ? "Wait for all turns and messages to finish before returning." : "Closing this window leaves the card under your control."))) : /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React3.createElement(Button, { onClick: () => act("card.take", { project: row.project, card }, () => setWatch(true)) }, "Take control"), /* @__PURE__ */ React3.createElement("small", null, "Viewing leaves the workflow running. Take control to chat with this Worker and hold the next step until you return the card."))));
+  ), /* @__PURE__ */ React4.createElement("small", null, text.trim() ? "Send or clear your draft before returning." : row.run || detail.queued.length ? "Wait for all turns and messages to finish before returning." : "Closing this window leaves the card under your control."))) : /* @__PURE__ */ React4.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React4.createElement(Button, { onClick: () => act("card.take", { project: row.project, card }, () => setWatch(true)) }, "Take control"), /* @__PURE__ */ React4.createElement("small", null, "Viewing leaves the workflow running. Take control to chat with this Worker and hold the next step until you return the card."))));
 }
 
 // configuration.jsx
-import React4, { useEffect as useEffect3, useState as useState4 } from "react";
+import React5, { useEffect as useEffect5, useState as useState5 } from "react";
 import { host } from "@hermes/plugin-sdk";
 var description = {
   GitHubManager: "Checks issues, comments and approvals. Creates cards and keeps them aligned with GitHub.",
@@ -1697,7 +1972,7 @@ var validName = (name) => /^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/.test(name);
 var nameHelp = "Start with a letter. Use up to 48 letters, digits, underscores or hyphens.";
 function useConfig() {
   const { project, state, act } = useApp();
-  const [draft, setDraft] = useState4();
+  const [draft, setDraft] = useState5();
   const edit = (key, name, value, installation = false) => setDraft({
     name,
     key,
@@ -1718,8 +1993,8 @@ function useConfig() {
 function useEditMap(model) {
   const { focusInvalid } = useApp();
   const { draft: d, setDraft, save } = model;
-  const [error, setError] = useState4("");
-  const [issues, mark] = useState4({});
+  const [error, setError] = useState5("");
+  const [issues, mark] = useState5({});
   const update = (patch) => {
     mark({});
     setDraft({ ...d, value: { ...d.value, ...patch } });
@@ -1733,7 +2008,7 @@ function useEditMap(model) {
     focusInvalid();
     return true;
   };
-  const keyField = /* @__PURE__ */ React4.createElement(
+  const keyField = /* @__PURE__ */ React5.createElement(
     Input,
     {
       label: "Name",
@@ -1783,7 +2058,7 @@ function usedBy(d) {
 }
 function References({ draft }) {
   const uses = usedBy(draft);
-  return uses.length ? /* @__PURE__ */ React4.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React4.createElement("b", null, "In use \xB7 ", uses.join(" \xB7 ")), /* @__PURE__ */ React4.createElement("p", null, draft.key === "workers" ? "Before deleting this Worker, change its assignments in Pipelines, Schedules or Settings \u2192 Project." : "Before deleting this pipeline, change the default or the matching label rules below the pipeline list.")) : null;
+  return uses.length ? /* @__PURE__ */ React5.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React5.createElement("b", null, "In use \xB7 ", uses.join(" \xB7 ")), /* @__PURE__ */ React5.createElement("p", null, draft.key === "workers" ? "Before deleting this Worker, change its assignments in Pipelines, Schedules or Settings \u2192 Project." : "Before deleting this pipeline, change the default or the matching label rules below the pipeline list.")) : null;
 }
 function EditActions({ model, commit, allowDelete = true }) {
   const { ask } = useApp();
@@ -1793,7 +2068,7 @@ function EditActions({ model, commit, allowDelete = true }) {
     pipelines: "Change the default and label rules first. Started cards keep their captured steps. Select another pipeline before restarting affected cards.",
     schedules: "Stop future scheduled turns. This leaves any current run and its history in place."
   }[d.key];
-  return /* @__PURE__ */ React4.createElement(React4.Fragment, null, d.existing && allowDelete && /* @__PURE__ */ React4.createElement(
+  return /* @__PURE__ */ React5.createElement(React5.Fragment, null, d.existing && allowDelete && /* @__PURE__ */ React5.createElement(
     Button,
     {
       tone: "dangerText",
@@ -1801,7 +2076,7 @@ function EditActions({ model, commit, allowDelete = true }) {
       onClick: () => ask("Delete " + d.name, warning, () => commit(true))
     },
     "Delete"
-  ), /* @__PURE__ */ React4.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React4.createElement(Button, { onClick: dismiss }, "Cancel"), /* @__PURE__ */ React4.createElement(Button, { tone: "primary", onClick: () => commit(false) }, "Save changes"));
+  ), /* @__PURE__ */ React5.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React5.createElement(Button, { onClick: dismiss }, "Cancel"), /* @__PURE__ */ React5.createElement(Button, { tone: "primary", onClick: () => commit(false) }, "Save changes"));
 }
 function AgentForm({ model }) {
   const { act } = useApp();
@@ -1816,16 +2091,16 @@ function AgentForm({ model }) {
     model.close,
     showFields
   ) : commit;
-  return /* @__PURE__ */ React4.createElement(
+  return /* @__PURE__ */ React5.createElement(
     Sheet,
     {
       name: d.existing ? label(d.name) : "Add Worker",
       close: model.dismiss,
-      footer: /* @__PURE__ */ React4.createElement(EditActions, { model, commit: save, allowDelete: !isStaff })
+      footer: /* @__PURE__ */ React5.createElement(EditActions, { model, commit: save, allowDelete: !isStaff })
     },
-    /* @__PURE__ */ React4.createElement("div", { className: d.installation ? "gl-callout" : "gl-stack" }, d.installation ? "Shared across every project. " : "", description[isStaff ? d.name : d.value.role]),
-    /* @__PURE__ */ React4.createElement(References, { draft: d }),
-    /* @__PURE__ */ React4.createElement("div", { className: "gl-form" }, !isStaff && keyField, !isStaff && /* @__PURE__ */ React4.createElement(
+    /* @__PURE__ */ React5.createElement("div", { className: d.installation ? "gl-callout" : "gl-stack" }, d.installation ? "Shared across every project. " : "", description[isStaff ? d.name : d.value.role]),
+    /* @__PURE__ */ React5.createElement(References, { draft: d }),
+    /* @__PURE__ */ React5.createElement("div", { className: "gl-form" }, !isStaff && keyField, !isStaff && /* @__PURE__ */ React5.createElement(
       Input,
       {
         label: "Role",
@@ -1833,7 +2108,7 @@ function AgentForm({ model }) {
         ...bind("role"),
         options: ["Developer", "Reviewer", "Merger", "Architect", "QA", "Custom"]
       }
-    ), isStaff ? /* @__PURE__ */ React4.createElement(
+    ), isStaff ? /* @__PURE__ */ React5.createElement(
       Input,
       {
         label: "Hermes provider",
@@ -1841,23 +2116,23 @@ function AgentForm({ model }) {
         ...bind("provider"),
         placeholder: "Profile default"
       }
-    ) : /* @__PURE__ */ React4.createElement(
+    ) : /* @__PURE__ */ React5.createElement(
       Input,
       {
         label: "Harness",
-        note: /* @__PURE__ */ React4.createElement(React4.Fragment, null, "The ", /* @__PURE__ */ React4.createElement(Doc, { topic: "workers" }, "program that runs this Worker"), " on the gateway."),
+        note: /* @__PURE__ */ React5.createElement(React5.Fragment, null, "The ", /* @__PURE__ */ React5.createElement(Doc, { topic: "workers" }, "program that runs this Worker"), " on the gateway."),
         options: ["codex"],
         ...bind("harness")
       }
-    ), /* @__PURE__ */ React4.createElement(
+    ), /* @__PURE__ */ React5.createElement(
       Input,
       {
         label: "Model",
-        note: /* @__PURE__ */ React4.createElement(React4.Fragment, null, "Use a ", /* @__PURE__ */ React4.createElement(Doc, { topic: "model" }, "model ID"), " or leave blank for the default."),
+        note: /* @__PURE__ */ React5.createElement(React5.Fragment, null, "Use a ", /* @__PURE__ */ React5.createElement(Doc, { topic: "model" }, "model ID"), " or leave blank for the default."),
         placeholder: isStaff ? "Profile default" : "Codex default",
         ...bind("model")
       }
-    ), /* @__PURE__ */ React4.createElement(
+    ), /* @__PURE__ */ React5.createElement(
       Input,
       {
         label: "Reasoning",
@@ -1865,7 +2140,7 @@ function AgentForm({ model }) {
         options: ["none", "minimal", "low", "medium", "high", "xhigh"],
         ...bind("effort")
       }
-    ), !isStaff && /* @__PURE__ */ React4.createElement(
+    ), !isStaff && /* @__PURE__ */ React5.createElement(
       Input,
       {
         label: "App identity",
@@ -1875,7 +2150,7 @@ function AgentForm({ model }) {
         onChange: (v) => update({ app: v || null })
       }
     )),
-    /* @__PURE__ */ React4.createElement(
+    /* @__PURE__ */ React5.createElement(
       Input,
       {
         label: "Prompt override",
@@ -1885,26 +2160,26 @@ function AgentForm({ model }) {
         maxLength: 32e3
       }
     ),
-    /* @__PURE__ */ React4.createElement("p", null, d.installation ? "Saved in this installation\u2019s settings. Existing turns keep their configuration." : "Saved to project Git. The next turn uses these settings. Add new Workers to a pipeline or schedule to assign work.")
+    /* @__PURE__ */ React5.createElement("p", null, d.installation ? "Saved in this installation\u2019s settings. Existing turns keep their configuration." : "Saved to project Git. The next turn uses these settings. Add new Workers to a pipeline or schedule to assign work.")
   );
 }
 function Memory({ name, close }) {
   const { project } = useApp();
   const text = useQuery("memory", { project: project.id, worker: name });
-  return text === void 0 ? /* @__PURE__ */ React4.createElement(Sheet, { name: name + " memory", close }, /* @__PURE__ */ React4.createElement("p", { role: "status" }, "Loading notes\u2026")) : /* @__PURE__ */ React4.createElement(MemoryEdit, { name, close, text });
+  return text === void 0 ? /* @__PURE__ */ React5.createElement(Sheet, { name: name + " memory", close }, /* @__PURE__ */ React5.createElement("p", { role: "status" }, "Loading notes\u2026")) : /* @__PURE__ */ React5.createElement(MemoryEdit, { name, close, text });
 }
 function MemoryEdit({ text, name, close }) {
   const { act } = useApp();
-  const [base] = useState4(text);
-  const [value, set] = useState4(text);
+  const [base] = useState5(text);
+  const [value, set] = useState5(text);
   const dismiss = useDismiss(base !== value, close);
   const size = new TextEncoder().encode(value).length;
-  return /* @__PURE__ */ React4.createElement(
+  return /* @__PURE__ */ React5.createElement(
     Sheet,
     {
       name: name + " memory",
       close: dismiss,
-      footer: /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement(Button, { onClick: dismiss }, "Cancel"), /* @__PURE__ */ React4.createElement(
+      footer: /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(Button, { onClick: dismiss }, "Cancel"), /* @__PURE__ */ React5.createElement(
         Button,
         {
           tone: "primary",
@@ -1914,8 +2189,8 @@ function MemoryEdit({ text, name, close }) {
         "Save to Git"
       ))
     },
-    /* @__PURE__ */ React4.createElement("p", null, /* @__PURE__ */ React4.createElement(Doc, { topic: "memory" }, "Worker memory"), " follows ", name, " across tasks in this project. Saving replaces its current notes in project Git and any synced backup. Keep secrets out of memory."),
-    /* @__PURE__ */ React4.createElement(
+    /* @__PURE__ */ React5.createElement("p", null, /* @__PURE__ */ React5.createElement(Doc, { topic: "memory" }, "Worker memory"), " follows ", name, " across tasks in this project. Saving replaces its current notes in project Git and any synced backup. Keep secrets out of memory."),
+    /* @__PURE__ */ React5.createElement(
       Input,
       {
         label: "Project notes",
@@ -1932,12 +2207,12 @@ function Team() {
   const { state, project, act, fail } = useApp();
   const model = useConfig();
   const { cfg, edit, draft } = model;
-  const [memory, view] = useState4();
+  const [memory, view] = useState5();
   const fresh = { harness: "codex", role: "Custom", model: "", effort: "high", prompt: "", app: null };
   const agents = (group, staff, global = false) => Object.entries(group).map(([name, value]) => {
     const assigned = staff ? [] : assignments(cfg, name);
     const profile = staff && state.profiles.find((p) => p.role === name && p.project === (global ? "" : project.id) && p.managed);
-    return /* @__PURE__ */ React4.createElement("div", { key: name, className: "gl-line" }, /* @__PURE__ */ React4.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React4.createElement("div", { className: "gl-worker" }, /* @__PURE__ */ React4.createElement("i", { style: { background: paint(name) } }), label(name)), /* @__PURE__ */ React4.createElement("p", null, description[staff ? name : value.role]), /* @__PURE__ */ React4.createElement("p", null, staff ? profile?.name || "Profile not created" : value.role + " \xB7 codex", " \xB7", " ", value.model || "Default model", " \xB7 ", value.effort), !staff && /* @__PURE__ */ React4.createElement("small", null, assigned.join(" \xB7 ") || "Unassigned \xB7 add to a pipeline or schedule"), !!value.prompt && /* @__PURE__ */ React4.createElement("div", null, /* @__PURE__ */ React4.createElement("small", null, "Custom instructions"))), !staff && /* @__PURE__ */ React4.createElement(Button, { tone: "small", "aria-label": "Memory \xB7 " + label(name), onClick: () => view(name) }, "Memory"), staff && (profile ? /* @__PURE__ */ React4.createElement(
+    return /* @__PURE__ */ React5.createElement("div", { key: name, className: "gl-line" }, /* @__PURE__ */ React5.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React5.createElement("div", { className: "gl-worker" }, /* @__PURE__ */ React5.createElement("i", { style: { background: paint(name) } }), label(name)), /* @__PURE__ */ React5.createElement("p", null, description[staff ? name : value.role]), /* @__PURE__ */ React5.createElement("p", null, staff ? profile?.name || "Profile not created" : value.role + " \xB7 codex", " \xB7", " ", value.model || "Default model", " \xB7 ", value.effort), !staff && /* @__PURE__ */ React5.createElement("small", null, assigned.join(" \xB7 ") || "Unassigned \xB7 add to a pipeline or schedule"), !!value.prompt && /* @__PURE__ */ React5.createElement("div", null, /* @__PURE__ */ React5.createElement("small", null, "Custom instructions"))), !staff && /* @__PURE__ */ React5.createElement(Button, { tone: "small", "aria-label": "Memory \xB7 " + label(name), onClick: () => view(name) }, "Memory"), staff && (profile ? /* @__PURE__ */ React5.createElement(
       Button,
       {
         tone: "small",
@@ -1955,7 +2230,7 @@ function Team() {
         }
       },
       "Chat"
-    ) : /* @__PURE__ */ React4.createElement(
+    ) : /* @__PURE__ */ React5.createElement(
       Button,
       {
         tone: "small",
@@ -1963,7 +2238,7 @@ function Team() {
         onClick: () => act("profile", { role: name })
       },
       "Create profile"
-    )), /* @__PURE__ */ React4.createElement(
+    )), /* @__PURE__ */ React5.createElement(
       Button,
       {
         tone: "small",
@@ -1974,54 +2249,54 @@ function Team() {
       "Edit"
     ));
   });
-  return /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement(
+  return /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(
     Heading,
     {
       name: "Team",
-      note: /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement(Doc, { topic: "workers" }, "Workers"), " use Codex to do project work. ", /* @__PURE__ */ React4.createElement(Doc, { topic: "staff" }, "Staff"), " ", "are Hermes profiles that manage the workflow.")
+      note: /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(Doc, { topic: "workers" }, "Workers"), " use Codex to do project work. ", /* @__PURE__ */ React5.createElement(Doc, { topic: "staff" }, "Staff"), " ", "are Hermes profiles that manage the workflow.")
     },
-    /* @__PURE__ */ React4.createElement(Button, { tone: "primary", icon: "plus", onClick: () => edit("workers", "", fresh) }, "Add Worker")
-  ), /* @__PURE__ */ React4.createElement(
+    /* @__PURE__ */ React5.createElement(Button, { tone: "primary", icon: "plus", onClick: () => edit("workers", "", fresh) }, "Add Worker")
+  ), /* @__PURE__ */ React5.createElement(
     Panel,
     {
       name: "Workers",
-      sub: /* @__PURE__ */ React4.createElement(React4.Fragment, null, "A Worker keeps one ", /* @__PURE__ */ React4.createElement(Doc, { topic: "workspace" }, "workspace"), " per card.", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "memory" }, "Memory"), " carries project notes across runs. Changes take effect next turn.")
+      sub: /* @__PURE__ */ React5.createElement(React5.Fragment, null, "A Worker keeps one ", /* @__PURE__ */ React5.createElement(Doc, { topic: "workspace" }, "workspace"), " per card.", " ", /* @__PURE__ */ React5.createElement(Doc, { topic: "memory" }, "Memory"), " carries project notes across runs. Changes take effect next turn.")
     },
     agents(cfg.workers, false)
-  ), /* @__PURE__ */ React4.createElement(
+  ), /* @__PURE__ */ React5.createElement(
     Panel,
     {
       name: "Project Staff",
-      sub: /* @__PURE__ */ React4.createElement(React4.Fragment, null, "Starting automation creates these Hermes profiles. Create one now to chat before starting. Check each profile\u2019s ", /* @__PURE__ */ React4.createElement(Doc, { topic: "profiles" }, "model access"), " in Hermes.")
+      sub: /* @__PURE__ */ React5.createElement(React5.Fragment, null, "Starting automation creates these Hermes profiles. Create one now to chat before starting. Check each profile\u2019s ", /* @__PURE__ */ React5.createElement(Doc, { topic: "profiles" }, "model access"), " in Hermes.")
     },
     agents(cfg.staff, true)
-  ), /* @__PURE__ */ React4.createElement(
+  ), /* @__PURE__ */ React5.createElement(
     Panel,
     {
       name: "Installation Staff",
       sub: "Updates to these profiles affect every project. Choose when the Technician runs in Settings \u2192 Installation."
     },
     agents(state.settings.staff, true, true)
-  ), draft && /* @__PURE__ */ React4.createElement(AgentForm, { model }), memory && /* @__PURE__ */ React4.createElement(Memory, { name: memory, close: () => view() }));
+  ), draft && /* @__PURE__ */ React5.createElement(AgentForm, { model }), memory && /* @__PURE__ */ React5.createElement(Memory, { name: memory, close: () => view() }));
 }
 function PipelineEdit({ model }) {
   const { d, bind, commit, keyField, update } = useEditMap(model);
   const workers = Object.keys(d.cfg.workers);
   const normal = workers.filter((x) => d.cfg.workers[x].role !== "Merger");
   const steps = d.value.steps;
-  return /* @__PURE__ */ React4.createElement(
+  return /* @__PURE__ */ React5.createElement(
     Sheet,
     {
       name: d.existing ? "Edit pipeline" : "New pipeline",
       close: model.dismiss,
-      footer: /* @__PURE__ */ React4.createElement(EditActions, { model, commit })
+      footer: /* @__PURE__ */ React5.createElement(EditActions, { model, commit })
     },
-    /* @__PURE__ */ React4.createElement("p", null, d.existing ? "Changing the steps affects new work and restarts. Cards in progress keep their current sequence." : "Start from a copy of the default pipeline. Save it, then add a label rule or choose it when creating a card."),
+    /* @__PURE__ */ React5.createElement("p", null, d.existing ? "Changing the steps affects new work and restarts. Cards in progress keep their current sequence." : "Start from a copy of the default pipeline. Save it, then add a label rule or choose it when creating a card."),
     keyField,
-    /* @__PURE__ */ React4.createElement(References, { draft: d }),
-    /* @__PURE__ */ React4.createElement("h3", null, "Worker sequence"),
-    /* @__PURE__ */ React4.createElement("p", null, "Work goes from top to bottom. Add Workers in Team. The Merger handles", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "approval" }, "approved deliveries"), "."),
-    steps.map((s, i) => /* @__PURE__ */ React4.createElement("div", { className: "gl-row", key: i }, /* @__PURE__ */ React4.createElement("span", null, i + 1), /* @__PURE__ */ React4.createElement(
+    /* @__PURE__ */ React5.createElement(References, { draft: d }),
+    /* @__PURE__ */ React5.createElement("h3", null, "Worker sequence"),
+    /* @__PURE__ */ React5.createElement("p", null, "Work goes from top to bottom. Add Workers in Team. The Merger handles", " ", /* @__PURE__ */ React5.createElement(Doc, { topic: "approval" }, "approved deliveries"), "."),
+    steps.map((s, i) => /* @__PURE__ */ React5.createElement("div", { className: "gl-row", key: i }, /* @__PURE__ */ React5.createElement("span", null, i + 1), /* @__PURE__ */ React5.createElement(
       "select",
       {
         className: "gl-grow",
@@ -2029,8 +2304,8 @@ function PipelineEdit({ model }) {
         value: s,
         onChange: (e) => update({ steps: steps.map((x, j) => j === i ? e.target.value : x) })
       },
-      normal.map((w) => /* @__PURE__ */ React4.createElement("option", { key: w }, w))
-    ), /* @__PURE__ */ React4.createElement(
+      normal.map((w) => /* @__PURE__ */ React5.createElement("option", { key: w }, w))
+    ), /* @__PURE__ */ React5.createElement(
       Button,
       {
         "aria-label": "Move up \xB7 step " + (i + 1),
@@ -2042,7 +2317,7 @@ function PipelineEdit({ model }) {
         }
       },
       "Move up"
-    ), /* @__PURE__ */ React4.createElement(
+    ), /* @__PURE__ */ React5.createElement(
       Button,
       {
         icon: "close",
@@ -2052,7 +2327,7 @@ function PipelineEdit({ model }) {
         onClick: () => update({ steps: steps.filter((x, j) => j !== i) })
       }
     ))),
-    /* @__PURE__ */ React4.createElement("div", null, /* @__PURE__ */ React4.createElement(
+    /* @__PURE__ */ React5.createElement("div", null, /* @__PURE__ */ React5.createElement(
       Button,
       {
         disabled: steps.length >= 32,
@@ -2061,7 +2336,7 @@ function PipelineEdit({ model }) {
       },
       "Add step"
     )),
-    /* @__PURE__ */ React4.createElement(
+    /* @__PURE__ */ React5.createElement(
       Input,
       {
         label: "Merger after approval",
@@ -2075,8 +2350,8 @@ function PipelineEdit({ model }) {
 function Routes({ model }) {
   const { cfg, save } = model;
   const { project, focusInvalid } = useApp();
-  const [draft, set] = useState4();
-  const [errors, mark] = useState4({});
+  const [draft, set] = useState5();
+  const [errors, mark] = useState5({});
   const savedRules = Object.entries(cfg.routes);
   const { routes, fallback } = draft || { routes: savedRules, fallback: cfg.default_pipeline };
   const dirty = JSON.stringify(routes) !== JSON.stringify(savedRules) || fallback !== cfg.default_pipeline;
@@ -2113,13 +2388,13 @@ function Routes({ model }) {
     }
     save({ ...cfg, routes: Object.fromEntries(entries), default_pipeline: fallback }, reset, draft.revision);
   };
-  return /* @__PURE__ */ React4.createElement(
+  return /* @__PURE__ */ React5.createElement(
     Panel,
     {
       name: "Issue routing",
-      sub: /* @__PURE__ */ React4.createElement(React4.Fragment, null, "The ", /* @__PURE__ */ React4.createElement(Doc, { topic: "intake" }, "intake label"), " ", /* @__PURE__ */ React4.createElement("b", null, cfg.label), " brings issues into this project. The first matching ", /* @__PURE__ */ React4.createElement(Doc, { topic: "routing" }, "routing rule"), " below chooses the pipeline.")
+      sub: /* @__PURE__ */ React5.createElement(React5.Fragment, null, "The ", /* @__PURE__ */ React5.createElement(Doc, { topic: "intake" }, "intake label"), " ", /* @__PURE__ */ React5.createElement("b", null, cfg.label), " brings issues into this project. The first matching ", /* @__PURE__ */ React5.createElement(Doc, { topic: "routing" }, "routing rule"), " below chooses the pipeline.")
     },
-    /* @__PURE__ */ React4.createElement("div", { className: "gl-pad" }, stale && /* @__PURE__ */ React4.createElement(Problem, null, "Project settings changed while you were editing. Keep a copy of your rules, then reload them to see the latest pipelines."), routes.map(([tag, v], i) => /* @__PURE__ */ React4.createElement("div", { key: i, className: "gl-row gl-filters" }, /* @__PURE__ */ React4.createElement(
+    /* @__PURE__ */ React5.createElement("div", { className: "gl-pad" }, stale && /* @__PURE__ */ React5.createElement(Problem, null, "Project settings changed while you were editing. Keep a copy of your rules, then reload them to see the latest pipelines."), routes.map(([tag, v], i) => /* @__PURE__ */ React5.createElement("div", { key: i, className: "gl-row gl-filters" }, /* @__PURE__ */ React5.createElement(
       Input,
       {
         label: "Issue label " + (i + 1),
@@ -2128,7 +2403,7 @@ function Routes({ model }) {
         error: errors[i],
         onChange: (v2) => edit(i, 0, v2)
       }
-    ), /* @__PURE__ */ React4.createElement(
+    ), /* @__PURE__ */ React5.createElement(
       Input,
       {
         label: "Pipeline " + (i + 1),
@@ -2136,7 +2411,7 @@ function Routes({ model }) {
         value: v,
         onChange: (x) => edit(i, 1, x)
       }
-    ), routes.length > 1 && /* @__PURE__ */ React4.createElement(
+    ), routes.length > 1 && /* @__PURE__ */ React5.createElement(
       Button,
       {
         "aria-label": "Move up \xB7 rule " + (i + 1),
@@ -2148,7 +2423,7 @@ function Routes({ model }) {
         }
       },
       "Move up"
-    ), /* @__PURE__ */ React4.createElement(
+    ), /* @__PURE__ */ React5.createElement(
       Button,
       {
         "aria-label": "Remove rule " + (i + 1),
@@ -2156,7 +2431,7 @@ function Routes({ model }) {
         onClick: () => update(routes.filter((_, k) => k !== i))
       },
       "Remove"
-    ))), /* @__PURE__ */ React4.createElement(
+    ))), /* @__PURE__ */ React5.createElement(
       Input,
       {
         label: "Default pipeline",
@@ -2165,19 +2440,19 @@ function Routes({ model }) {
         value: fallback,
         onChange: (x) => update(routes, x)
       }
-    ), /* @__PURE__ */ React4.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React4.createElement(Button, { icon: "plus", onClick: () => update([...routes, ["", fallback]]) }, "Add rule"), (dirty || stale) && /* @__PURE__ */ React4.createElement(Button, { onClick: reset }, stale ? "Reload rules" : "Discard edits"), /* @__PURE__ */ React4.createElement(Button, { tone: "primary", disabled: !dirty || stale, onClick: submit }, "Save routing")))
+    ), /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React5.createElement(Button, { icon: "plus", onClick: () => update([...routes, ["", fallback]]) }, "Add rule"), (dirty || stale) && /* @__PURE__ */ React5.createElement(Button, { onClick: reset }, stale ? "Reload rules" : "Discard edits"), /* @__PURE__ */ React5.createElement(Button, { tone: "primary", disabled: !dirty || stale, onClick: submit }, "Save routing")))
   );
 }
 function Pipelines() {
   const model = useConfig();
   const { cfg, draft, edit } = model;
-  return /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement(
+  return /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(
     Heading,
     {
       name: "Pipelines",
-      note: /* @__PURE__ */ React4.createElement(React4.Fragment, null, "A ", /* @__PURE__ */ React4.createElement(Doc, { topic: "pipeline" }, "pipeline"), " sets the order of Workers. A card keeps that sequence once it starts. ", /* @__PURE__ */ React4.createElement(Doc, { topic: "snapshot" }, "Restart the card"), " to use a revised sequence.")
+      note: /* @__PURE__ */ React5.createElement(React5.Fragment, null, "A ", /* @__PURE__ */ React5.createElement(Doc, { topic: "pipeline" }, "pipeline"), " sets the order of Workers. A card keeps that sequence once it starts. ", /* @__PURE__ */ React5.createElement(Doc, { topic: "snapshot" }, "Restart the card"), " to use a revised sequence.")
     },
-    /* @__PURE__ */ React4.createElement(
+    /* @__PURE__ */ React5.createElement(
       Button,
       {
         tone: "primary",
@@ -2186,13 +2461,13 @@ function Pipelines() {
       },
       "New pipeline"
     )
-  ), Object.entries(cfg.pipelines).map(([name, p]) => /* @__PURE__ */ React4.createElement(
+  ), Object.entries(cfg.pipelines).map(([name, p]) => /* @__PURE__ */ React5.createElement(
     Panel,
     {
       key: name,
       name,
       sub: cfg.default_pipeline === name ? "Default pipeline" : void 0,
-      action: /* @__PURE__ */ React4.createElement(
+      action: /* @__PURE__ */ React5.createElement(
         Button,
         {
           tone: "small",
@@ -2203,13 +2478,13 @@ function Pipelines() {
         "Edit"
       )
     },
-    /* @__PURE__ */ React4.createElement("div", { className: "gl-flow" }, [...p.steps, "Your approval", p.delivery].map((x, i) => /* @__PURE__ */ React4.createElement(React4.Fragment, { key: i }, i > 0 && /* @__PURE__ */ React4.createElement(Icon, { name: "arrow" }), /* @__PURE__ */ React4.createElement("span", { style: { borderBottomColor: paint(x) } }, x))))
-  )), /* @__PURE__ */ React4.createElement(Routes, { model }), draft && /* @__PURE__ */ React4.createElement(PipelineEdit, { model }));
+    /* @__PURE__ */ React5.createElement("div", { className: "gl-flow" }, [...p.steps, "Your approval", p.delivery].map((x, i) => /* @__PURE__ */ React5.createElement(React5.Fragment, { key: i }, i > 0 && /* @__PURE__ */ React5.createElement(Icon, { name: "arrow" }), /* @__PURE__ */ React5.createElement("span", { style: { borderBottomColor: paint(x) } }, x))))
+  )), /* @__PURE__ */ React5.createElement(Routes, { model }), draft && /* @__PURE__ */ React5.createElement(PipelineEdit, { model }));
 }
 function Cron({ value, onChange, error }) {
   const { read } = useApp();
-  const [preview, set] = useState4();
-  useEffect3(() => {
+  const [preview, set] = useState5();
+  useEffect5(() => {
     let active = true;
     const update = setTimeout(async () => {
       try {
@@ -2225,32 +2500,32 @@ function Cron({ value, onChange, error }) {
     };
   }, [value]);
   const result = preview?.value === value ? preview : null;
-  return /* @__PURE__ */ React4.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React4.createElement(
+  return /* @__PURE__ */ React5.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React5.createElement(
     Input,
     {
       label: "Cron in UTC",
       value,
       onChange,
       error: error || result?.error,
-      note: /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement(Doc, { topic: "cron" }, "Cron expressions"), " use five fields in order \u2014 minute, hour, day of month, month, day of week. Use * for every value. The schedule stays in UTC when local clocks change.")
+      note: /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(Doc, { topic: "cron" }, "Cron expressions"), " use five fields in order \u2014 minute, hour, day of month, month, day of week. Use * for every value. The schedule stays in UTC when local clocks change.")
     }
-  ), /* @__PURE__ */ React4.createElement("div", { className: "gl-row" }, [
+  ), /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, [
     ["Every 10 minutes", "*/10 * * * *"],
     ["Hourly", "0 * * * *"],
     ["Weekdays at 08:00 UTC", "0 8 * * 1-5"]
-  ].map(([label2, cron]) => /* @__PURE__ */ React4.createElement(Button, { key: cron, tone: "small", onClick: () => onChange(cron) }, label2))), /* @__PURE__ */ React4.createElement("div", { role: "status" }, result?.dates ? /* @__PURE__ */ React4.createElement("div", { className: "gl-advice gl-stack" }, /* @__PURE__ */ React4.createElement("b", null, "Next three times if enabled \xB7 ", Intl.DateTimeFormat().resolvedOptions().timeZone), result.dates.map((at) => /* @__PURE__ */ React4.createElement("span", { key: at }, format(at, true)))) : result?.error ? null : "Checking times\u2026"));
+  ].map(([label2, cron]) => /* @__PURE__ */ React5.createElement(Button, { key: cron, tone: "small", onClick: () => onChange(cron) }, label2))), /* @__PURE__ */ React5.createElement("div", { role: "status" }, result?.dates ? /* @__PURE__ */ React5.createElement("div", { className: "gl-advice gl-stack" }, /* @__PURE__ */ React5.createElement("b", null, "Next three times if enabled \xB7 ", Intl.DateTimeFormat().resolvedOptions().timeZone), result.dates.map((at) => /* @__PURE__ */ React5.createElement("span", { key: at }, format(at, true)))) : result?.error ? null : "Checking times\u2026"));
 }
 function JobEdit({ model }) {
   const { d, bind, commit, keyField, update } = useEditMap(model);
-  return /* @__PURE__ */ React4.createElement(
+  return /* @__PURE__ */ React5.createElement(
     Sheet,
     {
       name: d.existing ? "Edit schedule" : "New schedule",
       close: model.dismiss,
-      footer: /* @__PURE__ */ React4.createElement(EditActions, { model, commit })
+      footer: /* @__PURE__ */ React5.createElement(EditActions, { model, commit })
     },
     keyField,
-    /* @__PURE__ */ React4.createElement(
+    /* @__PURE__ */ React5.createElement(
       Input,
       {
         label: "Agent",
@@ -2262,8 +2537,8 @@ function JobEdit({ model }) {
         ]
       }
     ),
-    /* @__PURE__ */ React4.createElement(Cron, { ...bind("cron") }),
-    /* @__PURE__ */ React4.createElement(
+    /* @__PURE__ */ React5.createElement(Cron, { ...bind("cron") }),
+    /* @__PURE__ */ React5.createElement(
       Input,
       {
         label: "Scheduled prompt",
@@ -2273,8 +2548,8 @@ function JobEdit({ model }) {
         ...bind("prompt")
       }
     ),
-    /* @__PURE__ */ React4.createElement(Check, { checked: d.value.enabled, onChange: (v) => update({ enabled: v }) }, "Run automatically on this schedule"),
-    /* @__PURE__ */ React4.createElement("p", null, "Saving updates project Git. Run now can start a single turn even if automatic runs are off.")
+    /* @__PURE__ */ React5.createElement(Check, { checked: d.value.enabled, onChange: (v) => update({ enabled: v }) }, "Run automatically on this schedule"),
+    /* @__PURE__ */ React5.createElement("p", null, "Saving updates project Git. Run now can start a single turn even if automatic runs are off.")
   );
 }
 function Schedules() {
@@ -2282,13 +2557,13 @@ function Schedules() {
   const model = useConfig();
   const { cfg, draft, edit } = model;
   const reason = state.hermes_paused ? "Hermes is paused. Resume it before running jobs." : project.paused ? "Start the project in Overview to run jobs." : !state.cron.enabled ? "Enable the scheduler in Settings \u2192 Installation to run jobs." : "";
-  return /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement(
+  return /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(
     Heading,
     {
       name: "Schedules",
-      note: /* @__PURE__ */ React4.createElement(React4.Fragment, null, "Times are shown in your local time zone. The ", /* @__PURE__ */ React4.createElement(Doc, { topic: "scheduler" }, "scheduler"), " skips missed or overlapping runs without creating a backlog.")
+      note: /* @__PURE__ */ React5.createElement(React5.Fragment, null, "Times are shown in your local time zone. The ", /* @__PURE__ */ React5.createElement(Doc, { topic: "scheduler" }, "scheduler"), " skips missed or overlapping runs without creating a backlog.")
     },
-    /* @__PURE__ */ React4.createElement(
+    /* @__PURE__ */ React5.createElement(
       Button,
       {
         tone: "primary",
@@ -2302,17 +2577,17 @@ function Schedules() {
       },
       "New schedule"
     )
-  ), (reason || !live) && /* @__PURE__ */ React4.createElement("div", { className: "gl-row gl-advice" }, reason || "The gateway hasn\u2019t checked in recently. Automatic runs may be delayed.", project.paused && !state.hermes_paused ? /* @__PURE__ */ React4.createElement(Button, { onClick: () => go("Overview") }, "Open Overview") : /* @__PURE__ */ React4.createElement(Button, { onClick: () => go("Settings", "Installation") }, "View installation")), !hasIntake(cfg) && !!Object.keys(cfg.schedules).length && /* @__PURE__ */ React4.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React4.createElement(IntakeOff, null)), /* @__PURE__ */ React4.createElement(
+  ), (reason || !live) && /* @__PURE__ */ React5.createElement("div", { className: "gl-row gl-advice" }, reason || "The gateway hasn\u2019t checked in recently. Automatic runs may be delayed.", project.paused && !state.hermes_paused ? /* @__PURE__ */ React5.createElement(Button, { onClick: () => go("Overview") }, "Open Overview") : /* @__PURE__ */ React5.createElement(Button, { onClick: () => go("Settings", "Installation") }, "View installation")), !hasIntake(cfg) && !!Object.keys(cfg.schedules).length && /* @__PURE__ */ React5.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React5.createElement(IntakeOff, null)), /* @__PURE__ */ React5.createElement(
     Panel,
     {
       name: "Project jobs",
       sub: "Run now requests one turn. It leaves the schedule unchanged, even for jobs marked Off."
     },
-    !Object.keys(cfg.schedules).length && /* @__PURE__ */ React4.createElement(Empty, null, "No project jobs. Add a GitHub Manager schedule to scan for issues and approvals."),
+    !Object.keys(cfg.schedules).length && /* @__PURE__ */ React5.createElement(Empty, null, "No project jobs. Add a GitHub Manager schedule to scan for issues and approvals."),
     Object.entries(cfg.schedules).map(([name, value]) => {
       const due = state.schedules.find((x) => x.job === name && x.project === project.id);
       const status = !value.enabled ? "Off" : project.paused ? "Paused" : !live ? "Waiting for scheduler" : "Enabled";
-      return /* @__PURE__ */ React4.createElement("div", { key: name, className: "gl-line" }, /* @__PURE__ */ React4.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React4.createElement("h4", null, name, " \xB7 ", label(value.agent)), /* @__PURE__ */ React4.createElement("p", null, description[cfg.workers[value.agent]?.role || value.agent]), /* @__PURE__ */ React4.createElement("p", null, /* @__PURE__ */ React4.createElement("code", null, value.cron), " UTC", status === "Enabled" && due && " \xB7 Next " + format(due.due, true) + " local time")), /* @__PURE__ */ React4.createElement(Tag, { tone: status === "Enabled" ? "good" : "dim" }, status), /* @__PURE__ */ React4.createElement(
+      return /* @__PURE__ */ React5.createElement("div", { key: name, className: "gl-line" }, /* @__PURE__ */ React5.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React5.createElement("h4", null, name, " \xB7 ", label(value.agent)), /* @__PURE__ */ React5.createElement("p", null, description[cfg.workers[value.agent]?.role || value.agent]), /* @__PURE__ */ React5.createElement("p", null, /* @__PURE__ */ React5.createElement("code", null, value.cron), " UTC", status === "Enabled" && due && " \xB7 Next " + format(due.due, true) + " local time")), /* @__PURE__ */ React5.createElement(Tag, { tone: status === "Enabled" ? "good" : "dim" }, status), /* @__PURE__ */ React5.createElement(
         Button,
         {
           tone: "small",
@@ -2327,7 +2602,7 @@ function Schedules() {
           )
         },
         "Run now"
-      ), /* @__PURE__ */ React4.createElement(
+      ), /* @__PURE__ */ React5.createElement(
         Button,
         {
           tone: "small",
@@ -2338,11 +2613,11 @@ function Schedules() {
         "Edit"
       ));
     })
-  ), /* @__PURE__ */ React4.createElement(Panel, { name: "Recent runs and skips", sub: "This project and installation jobs \xB7 latest 50 occurrences" }, state.occurrences.map((x) => /* @__PURE__ */ React4.createElement("div", { key: x.project + x.job + x.at, className: "gl-line" }, /* @__PURE__ */ React4.createElement("time", null, format(x.at, true)), /* @__PURE__ */ React4.createElement("b", { className: "gl-grow" }, x.job, !x.project && " \xB7 Installation"), /* @__PURE__ */ React4.createElement(Tag, { value: x.outcome }), /* @__PURE__ */ React4.createElement("small", null, skipReason(x.reason)), x.run && /* @__PURE__ */ React4.createElement(Button, { tone: "small", onClick: () => open("session", { run: x.run }) }, "View session"))), !state.occurrences.length && /* @__PURE__ */ React4.createElement(Empty, null, "No runs yet. Scheduled and manual runs will appear here.")), draft && /* @__PURE__ */ React4.createElement(JobEdit, { model }));
+  ), /* @__PURE__ */ React5.createElement(Panel, { name: "Recent runs and skips", sub: "This project and installation jobs \xB7 latest 50 occurrences" }, state.occurrences.map((x) => /* @__PURE__ */ React5.createElement("div", { key: x.project + x.job + x.at, className: "gl-line" }, /* @__PURE__ */ React5.createElement("time", null, format(x.at, true)), /* @__PURE__ */ React5.createElement("b", { className: "gl-grow" }, x.job, !x.project && " \xB7 Installation"), /* @__PURE__ */ React5.createElement(Tag, { value: x.outcome }), /* @__PURE__ */ React5.createElement("small", null, skipReason(x.reason)), x.run && /* @__PURE__ */ React5.createElement(Button, { tone: "small", onClick: () => open("session", { run: x.run }) }, "View session"))), !state.occurrences.length && /* @__PURE__ */ React5.createElement(Empty, null, "No runs yet. Scheduled and manual runs will appear here.")), draft && /* @__PURE__ */ React5.createElement(JobEdit, { model }));
 }
 
 // settings.jsx
-import React5, { useEffect as useEffect4, useRef as useRef4, useState as useState5, useSyncExternalStore } from "react";
+import React6, { useEffect as useEffect6, useRef as useRef5, useState as useState6, useSyncExternalStore } from "react";
 import { ToggleRow } from "@hermes/plugin-sdk";
 var tabs = ["Project", "GitHub access", "Backup"];
 var sections = [...tabs, "Installation", "Repairs", "Developer settings"];
@@ -2358,8 +2633,8 @@ var numeric = (value) => validId(String(value)) ? Number(value) : value;
 var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function Settings() {
   const { state, project, open, guard, destination, selection } = useApp();
-  const [section, show] = useState5(destination || (project ? "Project" : "Installation"));
-  const [raw, editJSON] = useState5(null);
+  const [section, show] = useState6(destination || (project ? "Project" : "Installation"));
+  const [raw, editJSON] = useState6(null);
   const projectTab = tabs.includes(section);
   const choose = (next) => {
     if (next === section) return;
@@ -2370,15 +2645,14 @@ function Settings() {
         show(next);
       });
   };
-  return /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(
+  return /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement(
     Heading,
     {
       name: "Settings",
       note: "Gal\xE8re " + state.version + (project ? " \xB7 " + project.config.name : "")
     },
-    /* @__PURE__ */ React5.createElement(Button, { icon: "plus", onClick: () => open("wizard") }, "Connect a project"),
-    /* @__PURE__ */ React5.createElement(Button, { onClick: () => open("wizard", { restore: true }) }, "Restore backup")
-  ), /* @__PURE__ */ React5.createElement("div", { className: "gl-switch gl-settings", role: "group", "aria-label": "Settings section" }, sections.filter((s) => project || !tabs.includes(s)).map((s) => /* @__PURE__ */ React5.createElement(
+    project && section !== "Installation" && /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement(Button, { icon: "plus", onClick: () => open("wizard") }, "Connect a project"), /* @__PURE__ */ React6.createElement(Button, { onClick: () => open("wizard", { restore: true }) }, "Restore backup"))
+  ), /* @__PURE__ */ React6.createElement("div", { className: "gl-switch gl-settings", role: "group", "aria-label": "Settings section" }, sections.filter((s) => project || !tabs.includes(s)).map((s) => /* @__PURE__ */ React6.createElement(
     "button",
     {
       key: s,
@@ -2387,14 +2661,14 @@ function Settings() {
       "aria-pressed": section === s
     },
     s
-  ))), /* @__PURE__ */ React5.createElement("p", null, raw === null ? scopes[section] : "Editing all project sections. Choose Back to form to return to individual fields."), project && projectTab && /* @__PURE__ */ React5.createElement(ProjectSettings, { ...{ section, show, raw, editJSON } }), section === "Installation" && /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(Scheduler, null), /* @__PURE__ */ React5.createElement(Tools, null), /* @__PURE__ */ React5.createElement(Limits, null)), section === "Repairs" && /* @__PURE__ */ React5.createElement(Repairs, null), section === "Developer settings" && /* @__PURE__ */ React5.createElement(DeveloperSettings, { selection }));
+  ))), /* @__PURE__ */ React6.createElement("p", null, raw === null ? scopes[section] : "Editing all project sections. Choose Back to form to return to individual fields."), project && projectTab && /* @__PURE__ */ React6.createElement(ProjectSettings, { ...{ section, show, raw, editJSON } }), section === "Installation" && /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement(Prerequisites, null), /* @__PURE__ */ React6.createElement(Scheduler, null), /* @__PURE__ */ React6.createElement(Limits, null)), section === "Repairs" && /* @__PURE__ */ React6.createElement(Repairs, null), section === "Developer settings" && /* @__PURE__ */ React6.createElement(DeveloperSettings, { selection }));
 }
 function DeveloperSettings({ selection, native = false }) {
   const enabled = useSyncExternalStore(selection.subscribe, selection.get);
   const label2 = "Allow text selection";
   const hint = "Drag across text, including button labels and messages. Press Ctrl+C or \u2318C to copy.";
   if (native)
-    return /* @__PURE__ */ React5.createElement("section", { "data-selectable-text": enabled || void 0 }, /* @__PURE__ */ React5.createElement("h3", null, "Developer settings"), /* @__PURE__ */ React5.createElement(
+    return /* @__PURE__ */ React6.createElement("section", { "data-selectable-text": enabled || void 0 }, /* @__PURE__ */ React6.createElement("h3", null, "Developer settings"), /* @__PURE__ */ React6.createElement(
       ToggleRow,
       {
         label: label2,
@@ -2403,7 +2677,7 @@ function DeveloperSettings({ selection, native = false }) {
         onChange: selection.set
       }
     ));
-  return /* @__PURE__ */ React5.createElement(Panel, { name: "Interface text" }, /* @__PURE__ */ React5.createElement("div", { className: "gl-pad gl-stack" }, /* @__PURE__ */ React5.createElement(Check, { checked: enabled, onChange: selection.set }, label2), /* @__PURE__ */ React5.createElement("p", null, hint, " ", /* @__PURE__ */ React5.createElement(Doc, { topic: "developer" }, "Text selection settings")), /* @__PURE__ */ React5.createElement("p", null, "With a form open, press Ctrl+K or \u2318K and search for \u201Ctext selection\u201D to switch without losing your draft.")));
+  return /* @__PURE__ */ React6.createElement(Panel, { name: "Interface text" }, /* @__PURE__ */ React6.createElement("div", { className: "gl-pad gl-stack" }, /* @__PURE__ */ React6.createElement(Check, { checked: enabled, onChange: selection.set }, label2), /* @__PURE__ */ React6.createElement("p", null, hint, " ", /* @__PURE__ */ React6.createElement(Doc, { topic: "developer" }, "Text selection settings")), /* @__PURE__ */ React6.createElement("p", null, "With a form open, press Ctrl+K or \u2318K and search for \u201Ctext selection\u201D to switch without losing your draft.")));
 }
 function normalize(cfg) {
   const next = copy(cfg);
@@ -2424,11 +2698,11 @@ function normalize(cfg) {
 }
 function ProjectSettings({ section, show, raw, editJSON }) {
   const { project, act, ask, read, perform, write, select, announce, pending, focusInvalid } = useApp();
-  const [draft, set] = useState5();
-  const [verified, check] = useState5();
-  const [errors, mark] = useState5({});
-  const [issue, explain] = useState5("");
-  const [working, status] = useState5("");
+  const [draft, set] = useState6();
+  const [verified, check] = useState6();
+  const [errors, mark] = useState6({});
+  const [issue, explain] = useState6("");
+  const [working, status] = useState6("");
   const cfg = draft?.config || project.config;
   const revision = draft?.revision || project.revision;
   const stale = revision !== project.revision;
@@ -2500,7 +2774,7 @@ function ProjectSettings({ section, show, raw, editJSON }) {
     }
   }, error);
   const model = { cfg, patch, errors, dirty, check, verify, verified, working };
-  return /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React5.createElement("small", null, dirty ? "Unsaved changes \xB7 all three project sections" : "Project Git \xB7 " + id(revision)), /* @__PURE__ */ React5.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React5.createElement(
+  return /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React6.createElement("small", null, dirty ? "Unsaved changes \xB7 all three project sections" : "Project Git \xB7 " + id(revision)), /* @__PURE__ */ React6.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React6.createElement(
     Button,
     {
       tone: "small",
@@ -2514,13 +2788,13 @@ function ProjectSettings({ section, show, raw, editJSON }) {
       }
     },
     advanced ? "Back to form" : "Edit JSON"
-  )), stale && /* @__PURE__ */ React5.createElement(Problem, null, "Project settings changed while you were editing. Keep a copy of your draft before reloading. Your changes have not been saved."), issue && !advanced && /* @__PURE__ */ React5.createElement("div", { tabIndex: -1, className: "gl-form-error" }, /* @__PURE__ */ React5.createElement(Problem, null, issue)), advanced ? /* @__PURE__ */ React5.createElement(
+  )), stale && /* @__PURE__ */ React6.createElement(Problem, null, "Project settings changed while you were editing. Keep a copy of your draft before reloading. Your changes have not been saved."), issue && !advanced && /* @__PURE__ */ React6.createElement("div", { tabIndex: -1, className: "gl-form-error" }, /* @__PURE__ */ React6.createElement(Problem, null, issue)), advanced ? /* @__PURE__ */ React6.createElement(
     Panel,
     {
       name: "Advanced project settings",
-      sub: /* @__PURE__ */ React5.createElement(React5.Fragment, null, "JSON covers the ", /* @__PURE__ */ React5.createElement(Doc, { topic: "config" }, "complete project configuration"), ". Back to form validates and applies edits to the draft.")
+      sub: /* @__PURE__ */ React6.createElement(React6.Fragment, null, "JSON covers the ", /* @__PURE__ */ React6.createElement(Doc, { topic: "config" }, "complete project configuration"), ". Back to form validates and applies edits to the draft.")
     },
-    /* @__PURE__ */ React5.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React5.createElement(
+    /* @__PURE__ */ React6.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React6.createElement(
       Input,
       {
         rows: 20,
@@ -2535,8 +2809,8 @@ function ProjectSettings({ section, show, raw, editJSON }) {
         error: issue,
         note: "Use double quotes and no comments. Keep keys, tokens and credentials out of this file."
       }
-    ), /* @__PURE__ */ React5.createElement(Help, { title: "How do I coordinate two installations?" }, /* @__PURE__ */ React5.createElement("p", null, "Map each other intake label to its target branch in ", /* @__PURE__ */ React5.createElement("code", null, "peers"), ". For example, use", " ", /* @__PURE__ */ React5.createElement("code", null, '{"galere-lts":"release/1.x"}'), ". When both labels are present, GitHub Manager checks both deliveries before closing the issue.")))
-  ) : /* @__PURE__ */ React5.createElement(React5.Fragment, null, section === "Project" && /* @__PURE__ */ React5.createElement(Project, { ...model }), section === "GitHub access" && /* @__PURE__ */ React5.createElement(GitHub, { ...model }), section === "Backup" && /* @__PURE__ */ React5.createElement(Backup, { ...model })), /* @__PURE__ */ React5.createElement("div", { className: "gl-row gl-save" + (dirty ? " gl-saving" : "") }, /* @__PURE__ */ React5.createElement(Button, { tone: "primary", disabled: !dirty || stale, onClick: () => saveConfig() }, working && working !== "Verifying\u2026" ? working : "Save to Git"), (dirty || stale || advanced) && /* @__PURE__ */ React5.createElement(
+    ), /* @__PURE__ */ React6.createElement(Help, { title: "How do I coordinate two installations?" }, /* @__PURE__ */ React6.createElement("p", null, "Map each other intake label to its target branch in ", /* @__PURE__ */ React6.createElement("code", null, "peers"), ". For example, use", " ", /* @__PURE__ */ React6.createElement("code", null, '{"galere-lts":"release/1.x"}'), ". When both labels are present, GitHub Manager checks both deliveries before closing the issue.")))
+  ) : /* @__PURE__ */ React6.createElement(React6.Fragment, null, section === "Project" && /* @__PURE__ */ React6.createElement(Project, { ...model }), section === "GitHub access" && /* @__PURE__ */ React6.createElement(GitHub, { ...model }), section === "Backup" && /* @__PURE__ */ React6.createElement(Backup, { ...model })), /* @__PURE__ */ React6.createElement("div", { className: "gl-row gl-save" + (dirty ? " gl-saving" : "") }, /* @__PURE__ */ React6.createElement(Button, { tone: "primary", disabled: !dirty || stale, onClick: () => saveConfig() }, working && working !== "Verifying\u2026" ? working : "Save to Git"), (dirty || stale || advanced) && /* @__PURE__ */ React6.createElement(
     Button,
     {
       onClick: () => dirty ? ask(
@@ -2546,7 +2820,7 @@ function ProjectSettings({ section, show, raw, editJSON }) {
       ) : reset()
     },
     stale ? "Reload project" : "Discard edits"
-  ), /* @__PURE__ */ React5.createElement("small", null, stale ? "Settings changed elsewhere. Copy your edits before reloading." : "Changes apply to future turns. Configured backups sync separately.")), section === "Project" && !advanced && /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React5.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React5.createElement(
+  ), /* @__PURE__ */ React6.createElement("small", null, stale ? "Settings changed elsewhere. Copy your edits before reloading." : "Changes apply to future turns. Configured backups sync separately.")), section === "Project" && !advanced && /* @__PURE__ */ React6.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React6.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React6.createElement(
     Button,
     {
       tone: "dangerText",
@@ -2563,31 +2837,31 @@ function ProjectSettings({ section, show, raw, editJSON }) {
 function Project({ cfg, patch, errors }) {
   const bind = (k) => ({ value: cfg[k], onChange: (v) => patch({ [k]: v }), error: errors[k] });
   const aliases = Object.keys(cfg.apps);
-  return /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(Panel, { name: "Project and intake" }, /* @__PURE__ */ React5.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React5.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React5.createElement(Input, { label: "Project name", note: "Shown in the project selector.", ...bind("name") }), /* @__PURE__ */ React5.createElement(
+  return /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement(Panel, { name: "Project and intake" }, /* @__PURE__ */ React6.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React6.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React6.createElement(Input, { label: "Project name", note: "Shown in the project selector.", ...bind("name") }), /* @__PURE__ */ React6.createElement(
     Input,
     {
       label: "Operator account",
-      note: /* @__PURE__ */ React5.createElement(React5.Fragment, null, "The ", /* @__PURE__ */ React5.createElement(Doc, { topic: "operator" }, "GitHub account"), " that can approve work."),
+      note: /* @__PURE__ */ React6.createElement(React6.Fragment, null, "The ", /* @__PURE__ */ React6.createElement(Doc, { topic: "operator" }, "GitHub account"), " that can approve work."),
       ...bind("operator")
     }
-  ), /* @__PURE__ */ React5.createElement(
+  ), /* @__PURE__ */ React6.createElement(
     Input,
     {
       label: "Intake label",
-      note: /* @__PURE__ */ React5.createElement(React5.Fragment, null, "Selects ", /* @__PURE__ */ React5.createElement(Doc, { topic: "intake" }, "eligible open issues"), " for this installation."),
+      note: /* @__PURE__ */ React6.createElement(React6.Fragment, null, "Selects ", /* @__PURE__ */ React6.createElement(Doc, { topic: "intake" }, "eligible open issues"), " for this installation."),
       ...bind("label")
     }
-  )), /* @__PURE__ */ React5.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React5.createElement(
+  )), /* @__PURE__ */ React6.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React6.createElement(
     Input,
     {
       label: "Worker slots",
-      note: /* @__PURE__ */ React5.createElement(React5.Fragment, null, "Each ", /* @__PURE__ */ React5.createElement(Doc, { topic: "slots" }, "slot"), " lets one Worker run at a time in this project. Choose 1\u2013128. Staff run separately."),
+      note: /* @__PURE__ */ React6.createElement(React6.Fragment, null, "Each ", /* @__PURE__ */ React6.createElement(Doc, { topic: "slots" }, "slot"), " lets one Worker run at a time in this project. Choose 1\u2013128. Staff run separately."),
       ...bind("slots"),
       type: "number",
       min: 1,
       max: 128
     }
-  ), /* @__PURE__ */ React5.createElement(
+  ), /* @__PURE__ */ React6.createElement(
     Input,
     {
       label: "Outside contributions",
@@ -2598,20 +2872,20 @@ function Project({ cfg, patch, errors }) {
         ["allow", "Accept all labeled issues"]
       ]
     }
-  )), cfg.external_issues === "allow" && /* @__PURE__ */ React5.createElement("div", { className: "gl-callout" }, "Anyone who can get an issue labeled can submit tasks. Workers can run code on the gateway. Use this only with trusted contributors."), /* @__PURE__ */ React5.createElement(
+  )), cfg.external_issues === "allow" && /* @__PURE__ */ React6.createElement("div", { className: "gl-callout" }, "Anyone who can get an issue labeled can submit tasks. Workers can run code on the gateway. Use this only with trusted contributors."), /* @__PURE__ */ React6.createElement(
     Input,
     {
       label: "Project instructions",
       rows: 4,
       maxLength: 32e3,
       ...bind("instructions"),
-      note: /* @__PURE__ */ React5.createElement(React5.Fragment, null, "Add shared guidance to ", /* @__PURE__ */ React5.createElement(Doc, { topic: "model" }, "Worker prompts"), ", such as a test command. Keep task details in the linked source and credentials out of Git.")
+      note: /* @__PURE__ */ React6.createElement(React6.Fragment, null, "Add shared guidance to ", /* @__PURE__ */ React6.createElement(Doc, { topic: "model" }, "Worker prompts"), ", such as a test command. Keep task details in the linked source and credentials out of Git.")
     }
-  ))), /* @__PURE__ */ React5.createElement(
+  ))), /* @__PURE__ */ React6.createElement(
     Panel,
     {
       name: "Repositories",
-      sub: /* @__PURE__ */ React5.createElement(React5.Fragment, null, "The ", /* @__PURE__ */ React5.createElement(Doc, { topic: "manager" }, "GitHub Manager"), " checks all repositories here. Choose a target branch and a ", /* @__PURE__ */ React5.createElement(Doc, { topic: "repositories" }, "default bot"), " for each.")
+      sub: /* @__PURE__ */ React6.createElement(React6.Fragment, null, "The ", /* @__PURE__ */ React6.createElement(Doc, { topic: "manager" }, "GitHub Manager"), " checks all repositories here. Choose a target branch and a ", /* @__PURE__ */ React6.createElement(Doc, { topic: "repositories" }, "default bot"), " for each.")
     },
     cfg.repositories.map((repo, i) => {
       const change = (key, value) => patch({ repositories: cfg.repositories.map((r, j) => i === j ? { ...repo, [key]: value } : r) });
@@ -2622,7 +2896,7 @@ function Project({ cfg, patch, errors }) {
       });
       const assignment = repo.identities || {};
       const suffix = cfg.repositories.length === 1 ? "" : " " + (i + 1);
-      return /* @__PURE__ */ React5.createElement("div", { key: i, className: "gl-pad gl-rule" }, /* @__PURE__ */ React5.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React5.createElement(
+      return /* @__PURE__ */ React6.createElement("div", { key: i, className: "gl-pad gl-rule" }, /* @__PURE__ */ React6.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React6.createElement(
         Input,
         {
           label: "Repository" + suffix,
@@ -2630,14 +2904,14 @@ function Project({ cfg, patch, errors }) {
           note: "GitHub URL or owner/repository",
           ...field("name")
         }
-      ), /* @__PURE__ */ React5.createElement(
+      ), /* @__PURE__ */ React6.createElement(
         Input,
         {
           label: "Target branch" + suffix,
           note: "Existing branch for delivery",
           ...field("branch")
         }
-      ), /* @__PURE__ */ React5.createElement(
+      ), /* @__PURE__ */ React6.createElement(
         Input,
         {
           label: "Default App" + suffix,
@@ -2645,7 +2919,7 @@ function Project({ cfg, patch, errors }) {
           options: aliases,
           ...field("app")
         }
-      )), /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, validRepo(repoName(repo.name)) && /* @__PURE__ */ React5.createElement(Link, { url: "https://github.com/" + repoName(repo.name) + "/labels" }, "Check intake label"), /* @__PURE__ */ React5.createElement("span", { className: "gl-spacer" }), cfg.repositories.length > 1 && /* @__PURE__ */ React5.createElement(
+      )), /* @__PURE__ */ React6.createElement("div", { className: "gl-row" }, validRepo(repoName(repo.name)) && /* @__PURE__ */ React6.createElement(Link, { url: "https://github.com/" + repoName(repo.name) + "/labels" }, "Check intake label"), /* @__PURE__ */ React6.createElement("span", { className: "gl-spacer" }), cfg.repositories.length > 1 && /* @__PURE__ */ React6.createElement(
         Button,
         {
           tone: "dangerText small",
@@ -2653,7 +2927,7 @@ function Project({ cfg, patch, errors }) {
           onClick: () => patch({ repositories: cfg.repositories.filter((_, k) => k !== i) })
         },
         "Remove repository"
-      )), (aliases.length > 1 || !!Object.keys(assignment).length) && /* @__PURE__ */ React5.createElement(Help, { title: "Assign Apps by agent \xB7 " + Object.keys(assignment).length + " overrides" }, /* @__PURE__ */ React5.createElement("p", null, "These choices take precedence over the Worker\u2019s App and the repository default. Each selected App needs access to this repository."), /* @__PURE__ */ React5.createElement("div", { className: "gl-form" }, [...Object.keys(cfg.staff), ...Object.keys(cfg.workers)].map((agent) => /* @__PURE__ */ React5.createElement(
+      )), (aliases.length > 1 || !!Object.keys(assignment).length) && /* @__PURE__ */ React6.createElement(Help, { title: "Assign Apps by agent \xB7 " + Object.keys(assignment).length + " overrides" }, /* @__PURE__ */ React6.createElement("p", null, "These choices take precedence over the Worker\u2019s App and the repository default. Each selected App needs access to this repository."), /* @__PURE__ */ React6.createElement("div", { className: "gl-form" }, [...Object.keys(cfg.staff), ...Object.keys(cfg.workers)].map((agent) => /* @__PURE__ */ React6.createElement(
         Input,
         {
           key: agent,
@@ -2669,7 +2943,7 @@ function Project({ cfg, patch, errors }) {
         }
       )))));
     }),
-    /* @__PURE__ */ React5.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React5.createElement(
+    /* @__PURE__ */ React6.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React6.createElement(
       Button,
       {
         icon: "plus",
@@ -2682,21 +2956,21 @@ function Project({ cfg, patch, errors }) {
         })
       },
       "Add repository"
-    ), /* @__PURE__ */ React5.createElement("small", null, "Verify access in GitHub access before starting new work."))
-  ), /* @__PURE__ */ React5.createElement(Help, { title: "Sharing a repository with another installation?" }, /* @__PURE__ */ React5.createElement("p", null, "Give each installation a distinct intake label. Removing one leaves existing cards intact but can change the checks before closing an issue. Set up ", /* @__PURE__ */ React5.createElement(Doc, { topic: "peers" }, "peer labels"), " (", /* @__PURE__ */ React5.createElement("code", null, "peers"), ") in Edit JSON to coordinate delivery across branches.")));
+    ), /* @__PURE__ */ React6.createElement("small", null, "Verify access in GitHub access before starting new work."))
+  ), /* @__PURE__ */ React6.createElement(Help, { title: "Sharing a repository with another installation?" }, /* @__PURE__ */ React6.createElement("p", null, "Give each installation a distinct intake label. Removing one leaves existing cards intact but can change the checks before closing an issue. Set up ", /* @__PURE__ */ React6.createElement(Doc, { topic: "peers" }, "peer labels"), " (", /* @__PURE__ */ React6.createElement("code", null, "peers"), ") in Edit JSON to coordinate delivery across branches.")));
 }
 function AddApp({ cfg, patch, close }) {
   const { focusInvalid } = useApp();
-  const [alias, set] = useState5("");
+  const [alias, set] = useState6("");
   const repos = [...cfg.repositories, cfg.backup].filter(Boolean).map((r) => repoName(r.name)).filter(validRepo);
-  const [target, pick] = useState5("");
+  const [target, pick] = useState6("");
   const repo = target || repos[0];
   const owner = repo?.split("/")[0];
-  const [org, selectOrg] = useState5();
-  const [existing, choose] = useState5(true);
+  const [org, selectOrg] = useState6();
+  const [existing, choose] = useState6(true);
   const backupOnly = cfg.backup && repo === repoName(cfg.backup.name) && !cfg.repositories.some((r) => repoName(r.name) === repo);
-  const [id2, enter] = useState5("");
-  const [error, warn] = useState5({});
+  const [id2, enter] = useState6("");
+  const [error, warn] = useState6({});
   const dismiss = useDismiss(!!alias || !!id2, close);
   const add = () => {
     const name = alias.trim();
@@ -2714,16 +2988,16 @@ function AddApp({ cfg, patch, close }) {
     patch({ apps: { ...cfg.apps, [name]: { id: Number(id2), slug: "", installation: "" } } });
     close(name, repo);
   };
-  return /* @__PURE__ */ React5.createElement(
+  return /* @__PURE__ */ React6.createElement(
     Sheet,
     {
       name: "Add GitHub App",
       wide: true,
       close: dismiss,
-      footer: /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(Button, { onClick: dismiss }, "Cancel"), /* @__PURE__ */ React5.createElement(Button, { tone: "primary", onClick: add }, "Add to draft"))
+      footer: /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement(Button, { onClick: dismiss }, "Cancel"), /* @__PURE__ */ React6.createElement(Button, { tone: "primary", onClick: add }, "Add to draft"))
     },
-    /* @__PURE__ */ React5.createElement("p", null, "Use another bot for a repository, a Worker or the backup. A new alias can also point to a different installation of the same App."),
-    /* @__PURE__ */ React5.createElement(
+    /* @__PURE__ */ React6.createElement("p", null, "Use another bot for a repository, a Worker or the backup. A new alias can also point to a different installation of the same App."),
+    /* @__PURE__ */ React6.createElement(
       Input,
       {
         label: "App alias",
@@ -2733,7 +3007,7 @@ function AddApp({ cfg, patch, close }) {
         onChange: set
       }
     ),
-    !!repo && /* @__PURE__ */ React5.createElement(React5.Fragment, null, repos.length > 1 && /* @__PURE__ */ React5.createElement(
+    !!repo && /* @__PURE__ */ React6.createElement(React6.Fragment, null, repos.length > 1 && /* @__PURE__ */ React6.createElement(
       Input,
       {
         label: "Repository for lookup",
@@ -2745,7 +3019,7 @@ function AddApp({ cfg, patch, close }) {
           selectOrg(void 0);
         }
       }
-    ), /* @__PURE__ */ React5.createElement(
+    ), /* @__PURE__ */ React6.createElement(
       Registration,
       {
         owner,
@@ -2756,7 +3030,7 @@ function AddApp({ cfg, patch, close }) {
         restore: backupOnly
       }
     )),
-    /* @__PURE__ */ React5.createElement(
+    /* @__PURE__ */ React6.createElement(
       Input,
       {
         label: "App ID",
@@ -2767,13 +3041,13 @@ function AddApp({ cfg, patch, close }) {
         onChange: enter
       }
     ),
-    /* @__PURE__ */ React5.createElement("p", null, "Next, import a key if needed and find the installation. Assign the alias in Project, Team or Backup before verifying.")
+    /* @__PURE__ */ React6.createElement("p", null, "Next, import a key if needed and find the installation. Assign the alias in Project, Team or Backup before verifying.")
   );
 }
 function AppIdentity({ model, name, added, initialRepo }) {
   const { cfg, patch, errors, check } = model;
   const { perform, write } = useApp();
-  const ref = useRef4();
+  const ref = useRef5();
   const app = cfg.apps[name];
   const choices = [
     ...new Set(
@@ -2786,19 +3060,19 @@ function AppIdentity({ model, name, added, initialRepo }) {
   const backup = cfg.backup?.app === name;
   const agents = Object.entries(cfg.workers).filter(([, w]) => w.app === name).map(([k]) => k);
   const used = !!uses.length || agents.length > 0 || backup;
-  const [repo, choose] = useState5(
+  const [repo, choose] = useState6(
     initialRepo || uses[0]?.name || (backup ? cfg.backup.name : choices[0]) || ""
   );
-  const [result, display] = useState5("");
-  const [issue, warn] = useState5("");
-  const [busy, lookup] = useState5(false);
+  const [result, display] = useState6("");
+  const [issue, warn] = useState6("");
+  const [busy, lookup] = useState6(false);
   const target = repoName(repo);
   const change = (values) => {
     warn("");
     display("");
     patch({ apps: { ...cfg.apps, [name]: { ...app, ...values } } });
   };
-  useEffect4(() => {
+  useEffect6(() => {
     if (added) {
       ref.current?.scrollIntoView({ block: "center" });
       ref.current?.querySelector("input:not([type=file])")?.focus({ preventScroll: true });
@@ -2824,7 +3098,7 @@ function AppIdentity({ model, name, added, initialRepo }) {
       }
     });
   };
-  const input = (key, caption, note) => /* @__PURE__ */ React5.createElement(
+  const input = (key, caption, note) => /* @__PURE__ */ React6.createElement(
     Input,
     {
       label: name + " \xB7 " + caption,
@@ -2835,7 +3109,7 @@ function AppIdentity({ model, name, added, initialRepo }) {
       inputMode: key === "id" ? "numeric" : "text"
     }
   );
-  return /* @__PURE__ */ React5.createElement("section", { className: "gl-pad gl-rule", ref }, /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React5.createElement("h3", null, name), used ? /* @__PURE__ */ React5.createElement(Tag, { tone: "good" }, "Assigned") : /* @__PURE__ */ React5.createElement(Tag, null, "Unassigned"), !used && Object.keys(cfg.apps).length > 1 && /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React5.createElement(
+  return /* @__PURE__ */ React6.createElement("section", { className: "gl-pad gl-rule", ref }, /* @__PURE__ */ React6.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React6.createElement("h3", null, name), used ? /* @__PURE__ */ React6.createElement(Tag, { tone: "good" }, "Assigned") : /* @__PURE__ */ React6.createElement(Tag, null, "Unassigned"), !used && Object.keys(cfg.apps).length > 1 && /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React6.createElement(
     Button,
     {
       tone: "dangerText small",
@@ -2846,7 +3120,7 @@ function AppIdentity({ model, name, added, initialRepo }) {
       }
     },
     "Remove alias"
-  ))), /* @__PURE__ */ React5.createElement("p", null, used ? "Used by " + [...uses.map((r) => r.name), ...agents, ...backup ? ["configuration backup"] : []].join(", ") + ". To remove this alias, change its assignments first." : "Choose this alias in Project, Team or Backup. Removing an alias leaves the key in Hermes."), /* @__PURE__ */ React5.createElement("div", { className: "gl-form" }, input("id", "App ID", "Number next to App ID in the App\u2019s General settings."), /* @__PURE__ */ React5.createElement(ImportKey, { appId: app.id, onSaved: () => check() })), /* @__PURE__ */ React5.createElement("div", { className: "gl-row gl-filters" }, /* @__PURE__ */ React5.createElement(
+  ))), /* @__PURE__ */ React6.createElement("p", null, used ? "Used by " + [...uses.map((r) => r.name), ...agents, ...backup ? ["configuration backup"] : []].join(", ") + ". To remove this alias, change its assignments first." : "Choose this alias in Project, Team or Backup. Removing an alias leaves the key in Hermes."), /* @__PURE__ */ React6.createElement("div", { className: "gl-form" }, input("id", "App ID", "Number next to App ID in the App\u2019s General settings."), /* @__PURE__ */ React6.createElement(ImportKey, { appId: app.id, onSaved: () => check() })), /* @__PURE__ */ React6.createElement("div", { className: "gl-row gl-filters" }, /* @__PURE__ */ React6.createElement(
     Input,
     {
       label: name + " \xB7 Lookup repository",
@@ -2858,7 +3132,7 @@ function AppIdentity({ model, name, added, initialRepo }) {
       },
       note: "Use owner/repository to find the two values below. This lookup value is temporary."
     }
-  ), /* @__PURE__ */ React5.createElement(Button, { onClick: discover }, busy ? "Looking up\u2026" : "Find installation")), /* @__PURE__ */ React5.createElement(Problem, null, issue), result && /* @__PURE__ */ React5.createElement("div", { role: "status" }, result), /* @__PURE__ */ React5.createElement("div", { className: "gl-form" }, input("slug", "App slug", "Public App URL or name after github.com/apps/."), input(
+  ), /* @__PURE__ */ React6.createElement(Button, { onClick: discover }, busy ? "Looking up\u2026" : "Find installation")), /* @__PURE__ */ React6.createElement(Problem, null, issue), result && /* @__PURE__ */ React6.createElement("div", { role: "status" }, result), /* @__PURE__ */ React6.createElement("div", { className: "gl-form" }, input("slug", "App slug", "Public App URL or name after github.com/apps/."), input(
     "installation",
     "Installation ID",
     "Use Install App \u2192 Configure. Paste the URL or its final number."
@@ -2866,17 +3140,17 @@ function AppIdentity({ model, name, added, initialRepo }) {
 }
 function GitHub(model) {
   const { cfg, patch, verify, verified, working } = model;
-  const [adding, add] = useState5(false);
-  const [latest, scroll] = useState5({});
-  return /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(
+  const [adding, add] = useState6(false);
+  const [latest, scroll] = useState6({});
+  return /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement(
     Panel,
     {
       name: "GitHub Apps",
-      sub: /* @__PURE__ */ React5.createElement(React5.Fragment, null, "One ", /* @__PURE__ */ React5.createElement(Doc, { topic: "app" }, "GitHub App"), " can serve the entire project. Import a key once per App. Imports take effect immediately across projects, even if you discard the draft."),
-      action: /* @__PURE__ */ React5.createElement(Button, { icon: "plus", onClick: () => add(true), disabled: Object.keys(cfg.apps).length >= 100 }, "Add App")
+      sub: /* @__PURE__ */ React6.createElement(React6.Fragment, null, "One ", /* @__PURE__ */ React6.createElement(Doc, { topic: "app" }, "GitHub App"), " can serve the entire project. Import a key once per App. Imports take effect immediately across projects, even if you discard the draft."),
+      action: /* @__PURE__ */ React6.createElement(Button, { icon: "plus", onClick: () => add(true), disabled: Object.keys(cfg.apps).length >= 100 }, "Add App")
     },
-    /* @__PURE__ */ React5.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React5.createElement(Help, { title: "How do I install an App or rotate a key?" }, /* @__PURE__ */ React5.createElement("p", null, "Register the App under the repository owner. From GitHub Apps choose Edit \u2192 Install App and select only the repositories you need. For organizations, use the organization\u2019s Developer settings."), /* @__PURE__ */ React5.createElement(AccessGuide, null), /* @__PURE__ */ React5.createElement(KeyGuide, null), /* @__PURE__ */ React5.createElement("p", null, "To ", /* @__PURE__ */ React5.createElement(Doc, { topic: "rotation" }, "rotate the key"), ", import the new file under the same ID. Verify all affected projects before deleting the old key on GitHub.")), /* @__PURE__ */ React5.createElement(KeyNote, null)),
-    Object.keys(cfg.apps).map((name) => /* @__PURE__ */ React5.createElement(
+    /* @__PURE__ */ React6.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React6.createElement(Help, { title: "How do I install an App or rotate a key?" }, /* @__PURE__ */ React6.createElement("p", null, "Register the App under the repository owner. From GitHub Apps choose Edit \u2192 Install App and select only the repositories you need. For organizations, use the organization\u2019s Developer settings."), /* @__PURE__ */ React6.createElement(AccessGuide, null), /* @__PURE__ */ React6.createElement(KeyGuide, null), /* @__PURE__ */ React6.createElement("p", null, "To ", /* @__PURE__ */ React6.createElement(Doc, { topic: "rotation" }, "rotate the key"), ", import the new file under the same ID. Verify all affected projects before deleting the old key on GitHub.")), /* @__PURE__ */ React6.createElement(KeyNote, null)),
+    Object.keys(cfg.apps).map((name) => /* @__PURE__ */ React6.createElement(
       AppIdentity,
       {
         key: name,
@@ -2886,14 +3160,14 @@ function GitHub(model) {
         initialRepo: name === latest.name ? latest.repo : void 0
       }
     ))
-  ), /* @__PURE__ */ React5.createElement(
+  ), /* @__PURE__ */ React6.createElement(
     Panel,
     {
       name: "Test repository access",
       sub: "Checks the assigned Apps, branches, operator and intake label using this draft. Skips unassigned Apps and the separate backup repository. No changes are published."
     },
-    /* @__PURE__ */ React5.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React5.createElement("div", null, /* @__PURE__ */ React5.createElement(Button, { icon: "check", onClick: verify }, working === "Verifying\u2026" ? working : "Verify access")), verified && /* @__PURE__ */ React5.createElement("div", { className: "gl-stack", role: "status" }, /* @__PURE__ */ React5.createElement(VerifiedApps, { checks: verified })))
-  ), adding && /* @__PURE__ */ React5.createElement(
+    /* @__PURE__ */ React6.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React6.createElement("div", null, /* @__PURE__ */ React6.createElement(Button, { icon: "check", onClick: verify }, working === "Verifying\u2026" ? working : "Verify access")), verified && /* @__PURE__ */ React6.createElement("div", { className: "gl-stack", role: "status" }, /* @__PURE__ */ React6.createElement(VerifiedApps, { checks: verified })))
+  ), adding && /* @__PURE__ */ React6.createElement(
     AddApp,
     {
       cfg,
@@ -2908,19 +3182,19 @@ function GitHub(model) {
 function Backup({ cfg, patch, errors, dirty }) {
   const { project, act, ask, state } = useApp();
   const b = cfg.backup;
-  const [last, remember] = useState5();
+  const [last, remember] = useState6();
   const change = (key) => ({
     value: b[key],
     onChange: (v) => patch({ backup: { ...b, [key]: v } }),
     error: errors["backup." + key] || (key === "backup" ? errors.backup : void 0)
   });
-  return /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(
+  return /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement(
     Panel,
     {
       name: "Configuration backup",
-      sub: /* @__PURE__ */ React5.createElement(React5.Fragment, null, "Gal\xE8re already keeps local Git history. A ", /* @__PURE__ */ React5.createElement(Doc, { topic: "backup" }, "remote backup"), " of the project settings and Worker notes is optional.")
+      sub: /* @__PURE__ */ React6.createElement(React6.Fragment, null, "Gal\xE8re already keeps local Git history. A ", /* @__PURE__ */ React6.createElement(Doc, { topic: "backup" }, "remote backup"), " of the project settings and Worker notes is optional.")
     },
-    /* @__PURE__ */ React5.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React5.createElement(
+    /* @__PURE__ */ React6.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React6.createElement(
       Check,
       {
         checked: !!b,
@@ -2938,7 +3212,7 @@ function Backup({ cfg, patch, errors, dirty }) {
         }
       },
       "Sync this project with GitHub"
-    ), /* @__PURE__ */ React5.createElement("p", null, "Includes the team, prompts, pipelines, schedules and Worker memory. Cards, session logs, Staff memory, repair notes and private keys stay on this machine."), b ? /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React5.createElement("h4", null, "Use a dedicated private repository"), /* @__PURE__ */ React5.createElement("p", null, "Initialize it with a README and restrict who can update the base branch. Merged changes can replace your operator, prompts and schedules. Saving enables sync even while the project is paused.")), /* @__PURE__ */ React5.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React5.createElement(
+    ), /* @__PURE__ */ React6.createElement("p", null, "Includes the team, prompts, pipelines, schedules and Worker memory. Cards, session logs, Staff memory, repair notes and private keys stay on this machine."), b ? /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React6.createElement("h4", null, "Use a dedicated private repository"), /* @__PURE__ */ React6.createElement("p", null, "Initialize it with a README and restrict who can update the base branch. Merged changes can replace your operator, prompts and schedules. Saving enables sync even while the project is paused.")), /* @__PURE__ */ React6.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React6.createElement(
       Input,
       {
         label: "Configuration repository",
@@ -2946,7 +3220,7 @@ function Backup({ cfg, patch, errors, dirty }) {
         note: "Use a GitHub URL or owner/repository.",
         ...change("name")
       }
-    ), /* @__PURE__ */ React5.createElement(
+    ), /* @__PURE__ */ React6.createElement(
       Input,
       {
         label: "Backup App",
@@ -2954,22 +3228,22 @@ function Backup({ cfg, patch, errors, dirty }) {
         options: Object.keys(cfg.apps),
         ...change("app")
       }
-    )), /* @__PURE__ */ React5.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React5.createElement(
+    )), /* @__PURE__ */ React6.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React6.createElement(
       Input,
       {
         label: "Back up to",
         note: "Use a fresh branch. Gal\xE8re pushes here. Avoid editing this branch.",
         ...change("backup")
       }
-    ), /* @__PURE__ */ React5.createElement(
+    ), /* @__PURE__ */ React6.createElement(
       Input,
       {
         label: "Merge from",
         note: "Existing base branch for incoming changes. Often main.",
         ...change("branch")
       }
-    )), /* @__PURE__ */ React5.createElement(Help, { title: "How does synchronization work?" }, /* @__PURE__ */ React5.createElement("p", null, "Gal\xE8re pushes local commits to the backup branch, merges the base into local settings and pushes the merged revision to the backup. It never force-pushes. Change App and backup connections locally."), /* @__PURE__ */ React5.createElement("p", null, "Conflicts leave local settings active. Reconcile changes in the base branch, then sync again. If someone edited the backup branch, preserve its history and choose a fresh branch."))) : project.config.backup ? /* @__PURE__ */ React5.createElement("p", null, "Save to stop syncing. Your existing GitHub backup stays in place.") : /* @__PURE__ */ React5.createElement("p", null, "Enable this option to choose a repository and separate branches for backups and incoming changes."))
-  ), b && /* @__PURE__ */ React5.createElement(Panel, { name: "Sync status" }, /* @__PURE__ */ React5.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React5.createElement("div", { className: "gl-grow gl-stack" }, /* @__PURE__ */ React5.createElement("p", null, project.last_sync ? "Last attempt \xB7 " + format(project.last_sync, true) : "No sync recorded yet."), project.sync_message && /* @__PURE__ */ React5.createElement(Problem, null, project.sync_message), /* @__PURE__ */ React5.createElement("p", null, state.cron.enabled ? "The scheduler checks for backups due about every ten minutes." : "Automatic sync needs the shared scheduler. You can still sync manually."), dirty && /* @__PURE__ */ React5.createElement("p", null, "Save the project or discard pending changes before syncing.")), /* @__PURE__ */ React5.createElement(
+    )), /* @__PURE__ */ React6.createElement(Help, { title: "How does synchronization work?" }, /* @__PURE__ */ React6.createElement("p", null, "Gal\xE8re pushes local commits to the backup branch, merges the base into local settings and pushes the merged revision to the backup. It never force-pushes. Change App and backup connections locally."), /* @__PURE__ */ React6.createElement("p", null, "Conflicts leave local settings active. Reconcile changes in the base branch, then sync again. If someone edited the backup branch, preserve its history and choose a fresh branch."))) : project.config.backup ? /* @__PURE__ */ React6.createElement("p", null, "Save to stop syncing. Your existing GitHub backup stays in place.") : /* @__PURE__ */ React6.createElement("p", null, "Enable this option to choose a repository and separate branches for backups and incoming changes."))
+  ), b && /* @__PURE__ */ React6.createElement(Panel, { name: "Sync status" }, /* @__PURE__ */ React6.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React6.createElement("div", { className: "gl-grow gl-stack" }, /* @__PURE__ */ React6.createElement("p", null, project.last_sync ? "Last attempt \xB7 " + format(project.last_sync, true) : "No sync recorded yet."), project.sync_message && /* @__PURE__ */ React6.createElement(Problem, null, project.sync_message), /* @__PURE__ */ React6.createElement("p", null, state.cron.enabled ? "The scheduler checks for backups due about every ten minutes." : "Automatic sync needs the shared scheduler. You can still sync manually."), dirty && /* @__PURE__ */ React6.createElement("p", null, "Save the project or discard pending changes before syncing.")), /* @__PURE__ */ React6.createElement(
     Button,
     {
       icon: "refresh",
@@ -2991,13 +3265,13 @@ function Scheduler() {
   const backups = state.projects.filter((p) => p.backup).map((p) => p.name);
   const effect = unpaused.length ? "Unpaused projects \xB7 " + unpaused.join(", ") + "." : "No project is currently unpaused.";
   const job = enabled ? "Disable scheduler" : "Enable scheduler";
-  return /* @__PURE__ */ React5.createElement(
+  return /* @__PURE__ */ React6.createElement(
     Panel,
     {
       name: "Hermes scheduler",
-      sub: /* @__PURE__ */ React5.createElement(React5.Fragment, null, "The ", /* @__PURE__ */ React5.createElement(Doc, { topic: "scheduler" }, "scheduler"), " checks for work, collects results and syncs backups even after you close the WebApp. ", /* @__PURE__ */ React5.createElement(Doc, { topic: "maintenance" }, "Pause or update Gal\xE8re"))
+      sub: /* @__PURE__ */ React6.createElement(React6.Fragment, null, "The ", /* @__PURE__ */ React6.createElement(Doc, { topic: "scheduler" }, "scheduler"), " checks for work, collects results and syncs backups even after you close the WebApp. ", /* @__PURE__ */ React6.createElement(Doc, { topic: "maintenance" }, "Pause or update Gal\xE8re"))
     },
-    /* @__PURE__ */ React5.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React5.createElement("div", { className: "gl-grow gl-stack" }, /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React5.createElement(Tag, { tone: live ? "good" : "amber" }, status), enabled && /* @__PURE__ */ React5.createElement("span", null, minutes > 1 ? "Every " + minutes + " minutes" : "Every minute"), /* @__PURE__ */ React5.createElement("small", null, state.pulse ? "Last check \xB7 " + format(state.pulse, true) : "No checks recorded yet")), /* @__PURE__ */ React5.createElement("p", null, effect, " ", backups.length > 0 && "Automatic backups \xB7 " + backups.join(", ") + "."), state.hermes_paused ? /* @__PURE__ */ React5.createElement("p", null, "Hermes has stopped new work. Resume Hermes separately before expecting any runs.") : enabled && !live ? /* @__PURE__ */ React5.createElement("p", null, "Allow two checks after enabling. If none arrive, run ", /* @__PURE__ */ React5.createElement("code", null, "hermes gateway status"), " and", " ", /* @__PURE__ */ React5.createElement("code", null, "hermes cron list"), " in the default profile.") : !enabled ? /* @__PURE__ */ React5.createElement("p", null, "Enabling adds one shared cron job. Paused projects stay paused. Start projects from Overview.") : null), /* @__PURE__ */ React5.createElement(
+    /* @__PURE__ */ React6.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React6.createElement("div", { className: "gl-grow gl-stack" }, /* @__PURE__ */ React6.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React6.createElement(Tag, { tone: live ? "good" : "amber" }, status), enabled && /* @__PURE__ */ React6.createElement("span", null, minutes > 1 ? "Every " + minutes + " minutes" : "Every minute"), /* @__PURE__ */ React6.createElement("small", null, state.pulse ? "Last check \xB7 " + format(state.pulse, true) : "No checks recorded yet")), /* @__PURE__ */ React6.createElement("p", null, effect, " ", backups.length > 0 && "Automatic backups \xB7 " + backups.join(", ") + "."), state.hermes_paused ? /* @__PURE__ */ React6.createElement("p", null, "Hermes has stopped new work. Resume Hermes separately before expecting any runs.") : enabled && !live ? /* @__PURE__ */ React6.createElement("p", null, "Allow two checks after enabling. If none arrive, run ", /* @__PURE__ */ React6.createElement("code", null, "hermes gateway status"), " and", " ", /* @__PURE__ */ React6.createElement("code", null, "hermes cron list"), " in the default profile.") : !enabled ? /* @__PURE__ */ React6.createElement("p", null, "Enabling adds one shared cron job. Paused projects stay paused. Start projects from Overview.") : null), /* @__PURE__ */ React6.createElement(
       Button,
       {
         onClick: () => ask(
@@ -3049,8 +3323,8 @@ var limits = {
 };
 function Limits() {
   const { state, act, ask, focusInvalid } = useApp();
-  const [draft, set] = useState5();
-  const [errors, mark] = useState5({});
+  const [draft, set] = useState6();
+  const [errors, mark] = useState6({});
   const base = draft?.base || state.settings;
   const value = draft?.value || base;
   const stale = !same(base, state.settings);
@@ -3086,9 +3360,9 @@ function Limits() {
       );
     else commit();
   };
-  const fields = (...names2) => /* @__PURE__ */ React5.createElement("div", { className: "gl-form" }, names2.map((k) => {
+  const fields = (...names2) => /* @__PURE__ */ React6.createElement("div", { className: "gl-form" }, names2.map((k) => {
     const [label2, min, max, note] = limits[k];
-    return /* @__PURE__ */ React5.createElement(
+    return /* @__PURE__ */ React6.createElement(
       Input,
       {
         key: k,
@@ -3103,13 +3377,13 @@ function Limits() {
       }
     );
   }));
-  return /* @__PURE__ */ React5.createElement(
+  return /* @__PURE__ */ React6.createElement(
     Panel,
     {
       name: "Machine limits and recovery",
-      sub: /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(Doc, { topic: "limits" }, "Machine limits"), " and ", /* @__PURE__ */ React5.createElement(Doc, { topic: "retention" }, "log retention"), " apply to all projects. Active work can finish when the machine is busy.")
+      sub: /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement(Doc, { topic: "limits" }, "Machine limits"), " and ", /* @__PURE__ */ React6.createElement(Doc, { topic: "retention" }, "log retention"), " apply to all projects. Active work can finish when the machine is busy.")
     },
-    /* @__PURE__ */ React5.createElement("div", { className: "gl-pad" }, stale && /* @__PURE__ */ React5.createElement(Problem, null, "Installation settings changed. Reload them before saving a new value."), /* @__PURE__ */ React5.createElement("div", null, /* @__PURE__ */ React5.createElement("h4", null, "Before starting work"), /* @__PURE__ */ React5.createElement("p", null, "Set a resource threshold to zero to disable that check. See Stats for machine readings.")), fields("memory_mib", "disk_mib", "cpu_percent"), /* @__PURE__ */ React5.createElement("h4", null, "Recovery"), fields("retries", "run_minutes", "miss_limit", "miss_minutes"), value.run_minutes > 55 && /* @__PURE__ */ React5.createElement("p", null, "Long runs may lose repository access when the GitHub App token expires after one hour."), /* @__PURE__ */ React5.createElement(Check, { checked: tech.enabled, onChange: (enabled) => changeTech({ enabled }) }, "Run periodic Technician checks in addition to incident recovery"), tech.enabled && /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(Cron, { value: tech.cron, onChange: (cron) => changeTech({ cron }) }), /* @__PURE__ */ React5.createElement(
+    /* @__PURE__ */ React6.createElement("div", { className: "gl-pad" }, stale && /* @__PURE__ */ React6.createElement(Problem, null, "Installation settings changed. Reload them before saving a new value."), /* @__PURE__ */ React6.createElement("div", null, /* @__PURE__ */ React6.createElement("h4", null, "Before starting work"), /* @__PURE__ */ React6.createElement("p", null, "Set a resource threshold to zero to disable that check. See Stats for machine readings.")), fields("memory_mib", "disk_mib", "cpu_percent"), /* @__PURE__ */ React6.createElement("h4", null, "Recovery"), fields("retries", "run_minutes", "miss_limit", "miss_minutes"), value.run_minutes > 55 && /* @__PURE__ */ React6.createElement("p", null, "Long runs may lose repository access when the GitHub App token expires after one hour."), /* @__PURE__ */ React6.createElement(Check, { checked: tech.enabled, onChange: (enabled) => changeTech({ enabled }) }, "Run periodic Technician checks in addition to incident recovery"), tech.enabled && /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement(Cron, { value: tech.cron, onChange: (cron) => changeTech({ cron }) }), /* @__PURE__ */ React6.createElement(
       Input,
       {
         label: "Technician scheduled prompt",
@@ -3119,20 +3393,20 @@ function Limits() {
         value: tech.prompt,
         onChange: (prompt) => changeTech({ prompt })
       }
-    )), /* @__PURE__ */ React5.createElement("h4", null, "Session output and resource samples"), fields("detail_days", "detail_mib"), /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React5.createElement(Button, { tone: "primary", disabled: !dirty || stale, onClick: save }, "Save installation settings"), (dirty || stale) && /* @__PURE__ */ React5.createElement(Button, { onClick: reset }, stale ? "Reload installation settings" : "Discard edits")))
+    )), /* @__PURE__ */ React6.createElement("h4", null, "Session output and resource samples"), fields("detail_days", "detail_mib"), /* @__PURE__ */ React6.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React6.createElement(Button, { tone: "primary", disabled: !dirty || stale, onClick: save }, "Save installation settings"), (dirty || stale) && /* @__PURE__ */ React6.createElement(Button, { onClick: reset }, stale ? "Reload installation settings" : "Discard edits")))
   );
 }
 function Repairs() {
   const { state } = useApp();
-  return /* @__PURE__ */ React5.createElement(
+  return /* @__PURE__ */ React6.createElement(
     Panel,
     {
       name: "Repair notebook",
       sub: "Proposals are local. Only the operator can choose to replace the installed plugin."
     },
-    /* @__PURE__ */ React5.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React5.createElement("p", null, "The ", /* @__PURE__ */ React5.createElement(Doc, { topic: "technician" }, "Technician"), " can stop stalled work and call the Repair Service. Review the diagnosis and patch, repeat the reported test and check the rollback instructions before installing any change."), /* @__PURE__ */ React5.createElement("div", null, /* @__PURE__ */ React5.createElement(Doc, { topic: "repair", standalone: true }, "Review, install or roll back a repair"))),
-    !state.repairs.length && /* @__PURE__ */ React5.createElement(Empty, null, "No local repairs recorded."),
-    state.repairs.map((x) => /* @__PURE__ */ React5.createElement("div", { key: x.id, className: "gl-pad gl-rule" }, /* @__PURE__ */ React5.createElement(Help, { title: x.title + " \xB7 " + title(x.status) + " \xB7 " + format(x.created, true) }, /* @__PURE__ */ React5.createElement("p", null, state.projects.find((p) => p.id === x.project)?.name || "Installation", " \xB7 Gal\xE8re ", x.version), /* @__PURE__ */ React5.createElement(
+    /* @__PURE__ */ React6.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React6.createElement("p", null, "The ", /* @__PURE__ */ React6.createElement(Doc, { topic: "technician" }, "Technician"), " can stop stalled work and call the Repair Service. Review the diagnosis and patch, repeat the reported test and check the rollback instructions before installing any change."), /* @__PURE__ */ React6.createElement("div", null, /* @__PURE__ */ React6.createElement(Doc, { topic: "repair", standalone: true }, "Review, install or roll back a repair"))),
+    !state.repairs.length && /* @__PURE__ */ React6.createElement(Empty, null, "No local repairs recorded."),
+    state.repairs.map((x) => /* @__PURE__ */ React6.createElement("div", { key: x.id, className: "gl-pad gl-rule" }, /* @__PURE__ */ React6.createElement(Help, { title: x.title + " \xB7 " + title(x.status) + " \xB7 " + format(x.created, true) }, /* @__PURE__ */ React6.createElement("p", null, state.projects.find((p) => p.id === x.project)?.name || "Installation", " \xB7 Gal\xE8re ", x.version), /* @__PURE__ */ React6.createElement(
       Pairs,
       {
         items: Object.entries(x.details).map(([k, v]) => [
@@ -3140,12 +3414,12 @@ function Repairs() {
           String(v)
         ])
       }
-    ), x.history?.map((row, i) => /* @__PURE__ */ React5.createElement("p", { key: i }, format(row.at, true), " \xB7 ", row.version, " \xB7 ", row.status, " ", row.assessment)))))
+    ), x.history?.map((row, i) => /* @__PURE__ */ React6.createElement("p", { key: i }, format(row.at, true), " \xB7 ", row.version, " \xB7 ", row.status, " ", row.assessment)))))
   );
 }
 
 // stats.jsx
-import React6, { useState as useState6 } from "react";
+import React7, { useState as useState7 } from "react";
 var pct = (n) => Math.min(100, Math.max(0, n)) + "%";
 var compact = {
   Developer: "Dev",
@@ -3181,7 +3455,7 @@ var readings = [
   ["cpu_percent", "CPU", "%", "var(--gl-orange)"]
 ];
 function Chart({ stats, points, max, caption, unit, color, step = false }) {
-  const [selected, select] = useState6();
+  const [selected, select] = useState7();
   const span = stats.end - stats.start;
   const gap = 180;
   const x = (at) => (at - stats.start) * 1e3 / span;
@@ -3206,7 +3480,7 @@ function Chart({ stats, points, max, caption, unit, color, step = false }) {
     }
     select(best);
   };
-  return /* @__PURE__ */ React6.createElement("div", { className: "gl-axis-row" }, /* @__PURE__ */ React6.createElement("div", null, /* @__PURE__ */ React6.createElement("b", null, caption), /* @__PURE__ */ React6.createElement("p", null, reading)), /* @__PURE__ */ React6.createElement(
+  return /* @__PURE__ */ React7.createElement("div", { className: "gl-axis-row" }, /* @__PURE__ */ React7.createElement("div", null, /* @__PURE__ */ React7.createElement("b", null, caption), /* @__PURE__ */ React7.createElement("p", null, reading)), /* @__PURE__ */ React7.createElement(
     "div",
     {
       className: "gl-track",
@@ -3242,7 +3516,7 @@ function Chart({ stats, points, max, caption, unit, color, step = false }) {
         }
       } : {}
     },
-    /* @__PURE__ */ React6.createElement("svg", { viewBox: "0 0 1000 46", preserveAspectRatio: "none", height: "46", width: "100%", "aria-hidden": "true" }, /* @__PURE__ */ React6.createElement(
+    /* @__PURE__ */ React7.createElement("svg", { viewBox: "0 0 1000 46", preserveAspectRatio: "none", height: "46", width: "100%", "aria-hidden": "true" }, /* @__PURE__ */ React7.createElement(
       "path",
       {
         d,
@@ -3254,7 +3528,7 @@ function Chart({ stats, points, max, caption, unit, color, step = false }) {
         strokeLinecap: "round"
       }
     )),
-    cursor >= 0 && last && /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement("span", { className: "gl-marker-line", style: { left: pct(x(last[0]) / 10) } }), /* @__PURE__ */ React6.createElement(
+    cursor >= 0 && last && /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement("span", { className: "gl-marker-line", style: { left: pct(x(last[0]) / 10) } }), /* @__PURE__ */ React7.createElement(
       "span",
       {
         className: "gl-marker-note",
@@ -3278,8 +3552,8 @@ function laneSlots(stats, project) {
   return values;
 }
 function TimelineList({ stats, projects, select }) {
-  const [q, set] = useState6("");
-  const [limit, more] = useState6(40);
+  const [q, set] = useState7("");
+  const [limit, more] = useState7(40);
   const cards = new Map(stats.lanes.map((c) => [c.id, c]));
   const projectNames = new Map(projects.map((p) => [p.id, p.name]));
   const rows = stats.timeline.map((r) => {
@@ -3290,13 +3564,13 @@ function TimelineList({ stats, projects, select }) {
   }).reverse().filter(
     (row) => [row.source, row.project, row.summary].join(" ").toLowerCase().includes(q.trim().toLowerCase())
   );
-  return /* @__PURE__ */ React6.createElement(
+  return /* @__PURE__ */ React7.createElement(
     Panel,
     {
       name: "Timeline events",
       sub: "Newest first. Select an event to inspect the run, its session or a reason work did not start."
     },
-    /* @__PURE__ */ React6.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React6.createElement(
+    /* @__PURE__ */ React7.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React7.createElement(
       Input,
       {
         type: "search",
@@ -3308,16 +3582,16 @@ function TimelineList({ stats, projects, select }) {
           more(40);
         }
       }
-    ), /* @__PURE__ */ React6.createElement("small", { role: "status" }, rows.length, " events"), q && /* @__PURE__ */ React6.createElement(Button, { onClick: () => set("") }, "Clear filter")),
-    rows.slice(0, limit).map(({ r, source, project, summary }, i) => /* @__PURE__ */ React6.createElement("div", { key: r.id || r.at + "-" + i, className: "gl-line" }, /* @__PURE__ */ React6.createElement("time", null, format(r.at, true)), /* @__PURE__ */ React6.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React6.createElement("b", null, source), /* @__PURE__ */ React6.createElement("p", null, project, " \xB7 ", summary)), /* @__PURE__ */ React6.createElement(Button, { "aria-label": "Inspect " + source + " \xB7 " + summary, onClick: () => select(r) }, "Inspect"))),
-    !rows.length && /* @__PURE__ */ React6.createElement(Empty, null, q ? "Clear the filter or try a different term." : "No events here. Choose a longer interval or check Schedules."),
-    rows.length > limit && /* @__PURE__ */ React6.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React6.createElement(Button, { onClick: () => more(limit + 40) }, "Show more events"))
+    ), /* @__PURE__ */ React7.createElement("small", { role: "status" }, rows.length, " events"), q && /* @__PURE__ */ React7.createElement(Button, { onClick: () => set("") }, "Clear filter")),
+    rows.slice(0, limit).map(({ r, source, project, summary }, i) => /* @__PURE__ */ React7.createElement("div", { key: r.id || r.at + "-" + i, className: "gl-line" }, /* @__PURE__ */ React7.createElement("time", null, format(r.at, true)), /* @__PURE__ */ React7.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React7.createElement("b", null, source), /* @__PURE__ */ React7.createElement("p", null, project, " \xB7 ", summary)), /* @__PURE__ */ React7.createElement(Button, { "aria-label": "Inspect " + source + " \xB7 " + summary, onClick: () => select(r) }, "Inspect"))),
+    !rows.length && /* @__PURE__ */ React7.createElement(Empty, null, q ? "Clear the filter or try a different term." : "No events here. Choose a longer interval or check Schedules."),
+    rows.length > limit && /* @__PURE__ */ React7.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React7.createElement(Button, { onClick: () => more(limit + 40) }, "Show more events"))
   );
 }
 function Timeline({ stats, projects, list }) {
   const { open, project, select: chooseProject } = useApp();
-  const [selected, select] = useState6();
-  const [group, showGroup] = useState6();
+  const [selected, select] = useState7();
+  const [group, showGroup] = useState7();
   const span = stats.end - stats.start;
   const x = (at) => (at - stats.start) * 100 / span;
   const position = (start, end) => ({
@@ -3345,7 +3619,7 @@ function Timeline({ stats, projects, list }) {
     const events = stats.timeline.filter(
       (r) => r.project === p && (card && r.card === card.id || job && r.job === job)
     );
-    return /* @__PURE__ */ React6.createElement("div", { className: "gl-axis-row", key: p + (card?.id || job) }, /* @__PURE__ */ React6.createElement("div", { className: "gl-lane-name", title: name }, card && !card.deleted ? /* @__PURE__ */ React6.createElement(
+    return /* @__PURE__ */ React7.createElement("div", { className: "gl-axis-row", key: p + (card?.id || job) }, /* @__PURE__ */ React7.createElement("div", { className: "gl-lane-name", title: name }, card && !card.deleted ? /* @__PURE__ */ React7.createElement(
       "button",
       {
         className: "gl-text-btn gl-truncate",
@@ -3355,7 +3629,7 @@ function Timeline({ stats, projects, list }) {
         }
       },
       name
-    ) : /* @__PURE__ */ React6.createElement("b", null, name), /* @__PURE__ */ React6.createElement("p", null, card ? age(card.working) + " work \xB7 " + age(card.waiting) + " wait" : "Schedule")), /* @__PURE__ */ React6.createElement("div", { className: "gl-track" }, card && /* @__PURE__ */ React6.createElement("div", { className: "gl-wait", style: position(card.from, card.to) }), !!events.length && /* @__PURE__ */ React6.createElement(
+    ) : /* @__PURE__ */ React7.createElement("b", null, name), /* @__PURE__ */ React7.createElement("p", null, card ? age(card.working) + " work \xB7 " + age(card.waiting) + " wait" : "Schedule")), /* @__PURE__ */ React7.createElement("div", { className: "gl-track" }, card && /* @__PURE__ */ React7.createElement("div", { className: "gl-wait", style: position(card.from, card.to) }), !!events.length && /* @__PURE__ */ React7.createElement(
       "button",
       {
         type: "button",
@@ -3363,11 +3637,11 @@ function Timeline({ stats, projects, list }) {
         title: "Inspect " + name,
         onClick: (e) => inspect(e, name, events)
       },
-      /* @__PURE__ */ React6.createElement("span", { className: "gl-sr" }, "Inspect lane ", name, " \xB7 ", events.length, " ", events.length === 1 ? "event" : "events"),
+      /* @__PURE__ */ React7.createElement("span", { className: "gl-sr" }, "Inspect lane ", name, " \xB7 ", events.length, " ", events.length === 1 ? "event" : "events"),
       events.map((r, i) => {
         const run = r.kind === "run";
         const text = (run ? label(r.worker) + " \xB7 " + age((r.finish || stats.now) - r.start) : r.kind + " \xB7 " + r.reason) + " \xB7 " + format(r.at, true);
-        return /* @__PURE__ */ React6.createElement(
+        return /* @__PURE__ */ React7.createElement(
           "span",
           {
             key: i,
@@ -3375,22 +3649,22 @@ function Timeline({ stats, projects, list }) {
             title: text,
             style: run ? { ...position(r.start, r.finish || stats.now), "--agent": paint(r.worker) } : { left: pct(x(r.at)) }
           },
-          run && /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement("span", null, label(r.worker)), /* @__PURE__ */ React6.createElement("span", { className: "gl-short-role" }, Object.hasOwn(compact, r.worker) ? compact[r.worker] : r.worker))
+          run && /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement("span", null, label(r.worker)), /* @__PURE__ */ React7.createElement("span", { className: "gl-short-role" }, Object.hasOwn(compact, r.worker) ? compact[r.worker] : r.worker))
         );
       })
     )));
   }
   const agents = [...new Set(stats.timeline.filter((r) => r.kind === "run").map((x2) => x2.worker))];
-  return /* @__PURE__ */ React6.createElement(React6.Fragment, null, list ? /* @__PURE__ */ React6.createElement(TimelineList, { stats, projects, select }) : /* @__PURE__ */ React6.createElement(
+  return /* @__PURE__ */ React7.createElement(React7.Fragment, null, list ? /* @__PURE__ */ React7.createElement(TimelineList, { stats, projects, select }) : /* @__PURE__ */ React7.createElement(
     Panel,
     {
       name: "Timeline",
       sub: "Each row is a card or scheduled job. Select a block for details, a lane for nearby events or Events to search all runs."
     },
-    !stats.timeline.length && /* @__PURE__ */ React6.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React6.createElement("p", null, "No runs or skips here yet. Try a longer interval or check the project\u2019s schedules.")),
-    /* @__PURE__ */ React6.createElement("div", { className: "gl-legend" }, agents.map((name) => /* @__PURE__ */ React6.createElement("span", { key: name }, /* @__PURE__ */ React6.createElement("i", { style: { background: paint(name) } }), label(name))), /* @__PURE__ */ React6.createElement("span", null, /* @__PURE__ */ React6.createElement("i", { className: "gl-stripe" }), "Waiting"), /* @__PURE__ */ React6.createElement("span", null, /* @__PURE__ */ React6.createElement("i", { className: "gl-ref" }), "Refused"), /* @__PURE__ */ React6.createElement("span", null, /* @__PURE__ */ React6.createElement("i", { className: "gl-skip" }), "Skipped")),
-    /* @__PURE__ */ React6.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React6.createElement(Help, { title: "How do I read this timeline?" }, /* @__PURE__ */ React6.createElement("p", null, "Time moves from left to right. Stripes show time outside Worker turns. A diamond marks a refused start due to resources. A thin orange line marks a skipped schedule. One occurrence can show both."), /* @__PURE__ */ React6.createElement("p", null, "Each chart shows the latest value in the selected interval. Point, tap or focus it and use the arrow keys to inspect readings. Home and End go to the first and last values. Machine health covers every project."))),
-    /* @__PURE__ */ React6.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Timeline and resource charts" }, /* @__PURE__ */ React6.createElement("div", { className: "gl-timeline" }, /* @__PURE__ */ React6.createElement("div", { className: "gl-axis-row gl-axis" }, /* @__PURE__ */ React6.createElement("div", null, "Local time"), /* @__PURE__ */ React6.createElement("div", null, axis.map((n) => /* @__PURE__ */ React6.createElement("time", { key: n, style: { left: pct(100 * n), transform: "translateX(-" + 100 * n + "%)" } }, tick(stats.start + span * n))))), projects.map((proj) => {
+    !stats.timeline.length && /* @__PURE__ */ React7.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React7.createElement("p", null, "No runs or skips here yet. Try a longer interval or check the project\u2019s schedules.")),
+    /* @__PURE__ */ React7.createElement("div", { className: "gl-legend" }, agents.map((name) => /* @__PURE__ */ React7.createElement("span", { key: name }, /* @__PURE__ */ React7.createElement("i", { style: { background: paint(name) } }), label(name))), /* @__PURE__ */ React7.createElement("span", null, /* @__PURE__ */ React7.createElement("i", { className: "gl-stripe" }), "Waiting"), /* @__PURE__ */ React7.createElement("span", null, /* @__PURE__ */ React7.createElement("i", { className: "gl-ref" }), "Refused"), /* @__PURE__ */ React7.createElement("span", null, /* @__PURE__ */ React7.createElement("i", { className: "gl-skip" }), "Skipped")),
+    /* @__PURE__ */ React7.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React7.createElement(Help, { title: "How do I read this timeline?" }, /* @__PURE__ */ React7.createElement("p", null, "Time moves from left to right. Stripes show time outside Worker turns. A diamond marks a refused start due to resources. A thin orange line marks a skipped schedule. One occurrence can show both."), /* @__PURE__ */ React7.createElement("p", null, "Each chart shows the latest value in the selected interval. Point, tap or focus it and use the arrow keys to inspect readings. Home and End go to the first and last values. Machine health covers every project."))),
+    /* @__PURE__ */ React7.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Timeline and resource charts" }, /* @__PURE__ */ React7.createElement("div", { className: "gl-timeline" }, /* @__PURE__ */ React7.createElement("div", { className: "gl-axis-row gl-axis" }, /* @__PURE__ */ React7.createElement("div", null, "Local time"), /* @__PURE__ */ React7.createElement("div", null, axis.map((n) => /* @__PURE__ */ React7.createElement("time", { key: n, style: { left: pct(100 * n), transform: "translateX(-" + 100 * n + "%)" } }, tick(stats.start + span * n))))), projects.map((proj) => {
       const tasks = stats.lanes.filter((r) => r.project === proj.id);
       const jobs = [
         ...new Set(
@@ -3398,7 +3672,7 @@ function Timeline({ stats, projects, list }) {
         )
       ];
       const usage = laneSlots(stats, proj.id);
-      return /* @__PURE__ */ React6.createElement(React6.Fragment, { key: proj.id }, /* @__PURE__ */ React6.createElement("div", { className: "gl-group" }, proj.name), tasks.map((row) => lane(proj.id, row.title, row)), jobs.map((name) => lane(proj.id, name, null, name)), proj.id && /* @__PURE__ */ React6.createElement(
+      return /* @__PURE__ */ React7.createElement(React7.Fragment, { key: proj.id }, /* @__PURE__ */ React7.createElement("div", { className: "gl-group" }, proj.name), tasks.map((row) => lane(proj.id, row.title, row)), jobs.map((name) => lane(proj.id, name, null, name)), proj.id && /* @__PURE__ */ React7.createElement(
         Chart,
         {
           stats,
@@ -3410,9 +3684,9 @@ function Timeline({ stats, projects, list }) {
           step: true
         }
       ));
-    }), /* @__PURE__ */ React6.createElement("div", { className: "gl-group" }, "Machine health \xB7 shared"), !stats.samples.length && /* @__PURE__ */ React6.createElement("p", null, "No measurements in this interval. Look at Settings \u2192 Installation for the scheduler and retention limits."), readings.map(([key, name, unit, color]) => {
+    }), /* @__PURE__ */ React7.createElement("div", { className: "gl-group" }, "Machine health \xB7 shared"), !stats.samples.length && /* @__PURE__ */ React7.createElement("p", null, "No measurements in this interval. Look at Settings \u2192 Installation for the scheduler and retention limits."), readings.map(([key, name, unit, color]) => {
       const points = stats.samples.map((r) => [r.at, r[key]]).filter((r) => r[1] != null);
-      return /* @__PURE__ */ React6.createElement(
+      return /* @__PURE__ */ React7.createElement(
         Chart,
         {
           key,
@@ -3425,15 +3699,15 @@ function Timeline({ stats, projects, list }) {
         }
       );
     })))
-  ), group && /* @__PURE__ */ React6.createElement(Sheet, { name: "Events \xB7 " + group.name, close: () => showGroup() }, /* @__PURE__ */ React6.createElement(TimelineList, { stats: { ...stats, timeline: group.events }, projects, select })), selected && /* @__PURE__ */ React6.createElement(
+  ), group && /* @__PURE__ */ React7.createElement(Sheet, { name: "Events \xB7 " + group.name, close: () => showGroup() }, /* @__PURE__ */ React7.createElement(TimelineList, { stats: { ...stats, timeline: group.events }, projects, select })), selected && /* @__PURE__ */ React7.createElement(
     Sheet,
     {
       name: selected.worker ? label(selected.worker) : selected.kind === "refusal" ? "Launch refused" : "Occurrence skipped",
       close: () => select()
     },
-    /* @__PURE__ */ React6.createElement("p", null, format(selected.at, true), " \xB7", " ", projects.find((p) => p.id === selected.project)?.name || "Previous project", " \xB7", " ", stats.lanes.find((c) => c.id === selected.card)?.title || selected.job || label(selected.worker)),
-    selected.kind !== "run" && /* @__PURE__ */ React6.createElement("div", { className: "gl-advice" }, skipReason(selected.reason), " ", selected.kind === "refusal" ? "Review machine limits in Settings \u2192 Installation." : "There is no backlog. Check Schedules to request a new run."),
-    /* @__PURE__ */ React6.createElement("div", { className: "gl-pad" }, selected.kind === "run" ? /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement(
+    /* @__PURE__ */ React7.createElement("p", null, format(selected.at, true), " \xB7", " ", projects.find((p) => p.id === selected.project)?.name || "Previous project", " \xB7", " ", stats.lanes.find((c) => c.id === selected.card)?.title || selected.job || label(selected.worker)),
+    selected.kind !== "run" && /* @__PURE__ */ React7.createElement("div", { className: "gl-advice" }, skipReason(selected.reason), " ", selected.kind === "refusal" ? "Review machine limits in Settings \u2192 Installation." : "There is no backlog. Check Schedules to request a new run."),
+    /* @__PURE__ */ React7.createElement("div", { className: "gl-pad" }, selected.kind === "run" ? /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement(
       Pairs,
       {
         items: [
@@ -3451,7 +3725,7 @@ function Timeline({ stats, projects, list }) {
           ]
         ]
       }
-    ), /* @__PURE__ */ React6.createElement("div", null, /* @__PURE__ */ React6.createElement(
+    ), /* @__PURE__ */ React7.createElement("div", null, /* @__PURE__ */ React7.createElement(
       Button,
       {
         onClick: () => open("session", {
@@ -3461,7 +3735,7 @@ function Timeline({ stats, projects, list }) {
         })
       },
       "View session"
-    ))) : /* @__PURE__ */ React6.createElement(
+    ))) : /* @__PURE__ */ React7.createElement(
       Pairs,
       {
         items: Object.entries(selected.details || { reason: selected.reason, job: selected.job }).filter(([, v]) => v != null).map(([k, v]) => [titles[k] || k, v === "cpu" ? "CPU" : String(v)])
@@ -3473,56 +3747,56 @@ function Usage({ stats }) {
   const { state } = useApp();
   const skipped = stats.occurrences.filter((x) => x.outcome === "skipped");
   const pn = (p) => state.projects.find((x) => x.id === p)?.name || "Installation";
-  return /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement(
+  return /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement(
     Panel,
     {
       name: "Agent usage",
       sub: "Working time counts only the selected interval. Token and cost totals use available reports for entire runs that overlap it. A dash means cost was unavailable."
     },
-    /* @__PURE__ */ React6.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Agent usage" }, /* @__PURE__ */ React6.createElement("table", { "aria-label": "Agent usage by project" }, /* @__PURE__ */ React6.createElement("thead", null, /* @__PURE__ */ React6.createElement("tr", null, ["Agent", "Runs", "Working", "Tokens", "Cost", "Rework", "Resends"].map((k) => /* @__PURE__ */ React6.createElement("th", { key: k }, k)))), /* @__PURE__ */ React6.createElement("tbody", null, stats.usage.map((x) => /* @__PURE__ */ React6.createElement("tr", { key: x.project + x.worker }, /* @__PURE__ */ React6.createElement("td", null, /* @__PURE__ */ React6.createElement("b", null, label(x.worker)), /* @__PURE__ */ React6.createElement("p", null, pn(x.project))), /* @__PURE__ */ React6.createElement("td", null, x.runs), /* @__PURE__ */ React6.createElement("td", null, age(x.seconds)), /* @__PURE__ */ React6.createElement("td", null, count(x.tokens)), /* @__PURE__ */ React6.createElement("td", null, x.cost == null ? "\u2014" : x.cost.toFixed(3)), /* @__PURE__ */ React6.createElement("td", null, x.changes), /* @__PURE__ */ React6.createElement("td", null, x.retries)))))),
-    stats.usage.length ? /* @__PURE__ */ React6.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React6.createElement("p", null, "Rework counts requests for changes. A resend is a retry after a missing or invalid response. A zero token count can mean the agent reported no usage data.")) : /* @__PURE__ */ React6.createElement(Empty, null, "No agent runs here. Try a longer interval or check Schedules.")
-  ), /* @__PURE__ */ React6.createElement(
+    /* @__PURE__ */ React7.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Agent usage" }, /* @__PURE__ */ React7.createElement("table", { "aria-label": "Agent usage by project" }, /* @__PURE__ */ React7.createElement("thead", null, /* @__PURE__ */ React7.createElement("tr", null, ["Agent", "Runs", "Working", "Tokens", "Cost", "Rework", "Resends"].map((k) => /* @__PURE__ */ React7.createElement("th", { key: k }, k)))), /* @__PURE__ */ React7.createElement("tbody", null, stats.usage.map((x) => /* @__PURE__ */ React7.createElement("tr", { key: x.project + x.worker }, /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement("b", null, label(x.worker)), /* @__PURE__ */ React7.createElement("p", null, pn(x.project))), /* @__PURE__ */ React7.createElement("td", null, x.runs), /* @__PURE__ */ React7.createElement("td", null, age(x.seconds)), /* @__PURE__ */ React7.createElement("td", null, count(x.tokens)), /* @__PURE__ */ React7.createElement("td", null, x.cost == null ? "\u2014" : x.cost.toFixed(3)), /* @__PURE__ */ React7.createElement("td", null, x.changes), /* @__PURE__ */ React7.createElement("td", null, x.retries)))))),
+    stats.usage.length ? /* @__PURE__ */ React7.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React7.createElement("p", null, "Rework counts requests for changes. A resend is a retry after a missing or invalid response. A zero token count can mean the agent reported no usage data.")) : /* @__PURE__ */ React7.createElement(Empty, null, "No agent runs here. Try a longer interval or check Schedules.")
+  ), /* @__PURE__ */ React7.createElement(
     Panel,
     {
       name: "Time by card",
       sub: "Working time includes conversations with an operator. Waiting time is the rest of each card\u2019s life in this interval."
     },
-    stats.lanes.map((c) => /* @__PURE__ */ React6.createElement("div", { key: c.id, className: "gl-line" }, /* @__PURE__ */ React6.createElement("span", { className: "gl-grow" }, c.title, /* @__PURE__ */ React6.createElement("small", null, " \xB7 ", pn(c.project))), /* @__PURE__ */ React6.createElement("div", { className: "gl-bar" }, /* @__PURE__ */ React6.createElement("i", { style: { width: pct(100 * c.working / Math.max(1, c.working + c.waiting)) } })), /* @__PURE__ */ React6.createElement("small", null, age(c.working), " work \xB7 ", age(c.waiting), " wait"))),
-    !stats.lanes.length && /* @__PURE__ */ React6.createElement(Empty, null, "No cards in this interval.")
-  ), /* @__PURE__ */ React6.createElement(
+    stats.lanes.map((c) => /* @__PURE__ */ React7.createElement("div", { key: c.id, className: "gl-line" }, /* @__PURE__ */ React7.createElement("span", { className: "gl-grow" }, c.title, /* @__PURE__ */ React7.createElement("small", null, " \xB7 ", pn(c.project))), /* @__PURE__ */ React7.createElement("div", { className: "gl-bar" }, /* @__PURE__ */ React7.createElement("i", { style: { width: pct(100 * c.working / Math.max(1, c.working + c.waiting)) } })), /* @__PURE__ */ React7.createElement("small", null, age(c.working), " work \xB7 ", age(c.waiting), " wait"))),
+    !stats.lanes.length && /* @__PURE__ */ React7.createElement(Empty, null, "No cards in this interval.")
+  ), /* @__PURE__ */ React7.createElement(
     Panel,
     {
       name: "Skipped occurrences \xB7 " + skipped.length,
       sub: "Showing the latest 50 skips. A skipped job waits for its next scheduled time."
     },
-    !skipped.length && /* @__PURE__ */ React6.createElement(Empty, null, "No skipped jobs in this interval."),
-    skipped.slice(-50).reverse().map((x) => /* @__PURE__ */ React6.createElement("div", { className: "gl-line", key: x.project + x.job + x.at }, /* @__PURE__ */ React6.createElement("span", { className: "gl-grow" }, pn(x.project), " \xB7 ", x.job), /* @__PURE__ */ React6.createElement(Tag, { value: "skipped" }), /* @__PURE__ */ React6.createElement("small", null, skipReason(x.reason)), /* @__PURE__ */ React6.createElement("small", null, format(x.at, true))))
+    !skipped.length && /* @__PURE__ */ React7.createElement(Empty, null, "No skipped jobs in this interval."),
+    skipped.slice(-50).reverse().map((x) => /* @__PURE__ */ React7.createElement("div", { className: "gl-line", key: x.project + x.job + x.at }, /* @__PURE__ */ React7.createElement("span", { className: "gl-grow" }, pn(x.project), " \xB7 ", x.job), /* @__PURE__ */ React7.createElement(Tag, { value: "skipped" }), /* @__PURE__ */ React7.createElement("small", null, skipReason(x.reason)), /* @__PURE__ */ React7.createElement("small", null, format(x.at, true))))
   ));
 }
 function Stats() {
   const { project, state } = useApp();
-  const [all, both] = useState6(false);
-  const [span, zoom] = useState6(21600);
-  const [step, shift] = useState6(0);
-  const [view, set] = useState6("Timeline");
+  const [all, both] = useState7(false);
+  const [span, zoom] = useState7(21600);
+  const [step, shift] = useState7(0);
+  const [view, set] = useState7("Timeline");
   const data = useQuery("stats", { project: all ? "" : project.id, span, step }, 15e3);
   const projects = all ? [...state.projects, { id: "", name: "Installation Staff" }] : state.projects.filter((x) => x.id === project.id);
-  return /* @__PURE__ */ React6.createElement(React6.Fragment, null, /* @__PURE__ */ React6.createElement(
+  return /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement(
     Heading,
     {
       name: "Stats",
-      note: /* @__PURE__ */ React6.createElement(React6.Fragment, null, "Read the ", /* @__PURE__ */ React6.createElement(Doc, { topic: "stats" }, "timeline and usage totals"), ", investigate missed starts and check", " ", /* @__PURE__ */ React6.createElement(Doc, { topic: "limits" }, "machine limits"), ".")
+      note: /* @__PURE__ */ React7.createElement(React7.Fragment, null, "Read the ", /* @__PURE__ */ React7.createElement(Doc, { topic: "stats" }, "timeline and usage totals"), ", investigate missed starts and check", " ", /* @__PURE__ */ React7.createElement(Doc, { topic: "limits" }, "machine limits"), ".")
     },
-    /* @__PURE__ */ React6.createElement("div", { className: "gl-row gl-time-window" }, /* @__PURE__ */ React6.createElement(
+    /* @__PURE__ */ React7.createElement("div", { className: "gl-row gl-time-window" }, /* @__PURE__ */ React7.createElement(
       "select",
       {
         "aria-label": "Scope",
         value: all ? "all" : "project",
         onChange: (e) => both(e.target.value === "all")
       },
-      /* @__PURE__ */ React6.createElement("option", { value: "project" }, project.config.name),
-      /* @__PURE__ */ React6.createElement("option", { value: "all" }, "All projects")
-    ), /* @__PURE__ */ React6.createElement("div", { className: "gl-row gl-range" }, /* @__PURE__ */ React6.createElement(
+      /* @__PURE__ */ React7.createElement("option", { value: "project" }, project.config.name),
+      /* @__PURE__ */ React7.createElement("option", { value: "all" }, "All projects")
+    ), /* @__PURE__ */ React7.createElement("div", { className: "gl-row gl-range" }, /* @__PURE__ */ React7.createElement(
       Button,
       {
         icon: "left",
@@ -3530,7 +3804,7 @@ function Stats() {
         title: "Previous interval",
         onClick: () => shift(step + 1)
       }
-    ), /* @__PURE__ */ React6.createElement(
+    ), /* @__PURE__ */ React7.createElement(
       "select",
       {
         "aria-label": "Interval",
@@ -3540,8 +3814,8 @@ function Stats() {
           shift(0);
         }
       },
-      hours.map(([name, time]) => /* @__PURE__ */ React6.createElement("option", { key: time, value: time }, name))
-    ), /* @__PURE__ */ React6.createElement(
+      hours.map(([name, time]) => /* @__PURE__ */ React7.createElement("option", { key: time, value: time }, name))
+    ), /* @__PURE__ */ React7.createElement(
       Button,
       {
         icon: "right",
@@ -3550,8 +3824,8 @@ function Stats() {
         disabled: !step,
         onClick: () => shift(step - 1)
       }
-    ), !!step && /* @__PURE__ */ React6.createElement(Button, { onClick: () => shift(0) }, "Now")))
-  ), /* @__PURE__ */ React6.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React6.createElement("div", { className: "gl-switch", role: "group", "aria-label": "Statistics view" }, ["Timeline", "Events", "Usage"].map((k) => /* @__PURE__ */ React6.createElement("button", { key: k, "aria-pressed": k === view, onClick: () => set(k) }, k))), data && /* @__PURE__ */ React6.createElement("p", null, format(data.start, true), " \u2014 ", format(data.end, true), " \xB7", " ", Intl.DateTimeFormat().resolvedOptions().timeZone)), data ? view !== "Usage" ? /* @__PURE__ */ React6.createElement(
+    ), !!step && /* @__PURE__ */ React7.createElement(Button, { onClick: () => shift(0) }, "Now")))
+  ), /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React7.createElement("div", { className: "gl-switch", role: "group", "aria-label": "Statistics view" }, ["Timeline", "Events", "Usage"].map((k) => /* @__PURE__ */ React7.createElement("button", { key: k, "aria-pressed": k === view, onClick: () => set(k) }, k))), data && /* @__PURE__ */ React7.createElement("p", null, format(data.start, true), " \u2014 ", format(data.end, true), " \xB7", " ", Intl.DateTimeFormat().resolvedOptions().timeZone)), data ? view !== "Usage" ? /* @__PURE__ */ React7.createElement(
     Timeline,
     {
       key: String(all) + step + span,
@@ -3559,15 +3833,22 @@ function Stats() {
       projects,
       list: view === "Events"
     }
-  ) : /* @__PURE__ */ React6.createElement(Usage, { stats: data }) : /* @__PURE__ */ React6.createElement(Empty, null, "Loading statistics\u2026"));
+  ) : /* @__PURE__ */ React7.createElement(Usage, { stats: data }) : /* @__PURE__ */ React7.createElement(Empty, null, "Loading statistics\u2026"));
 }
 
 // styles.css
-var styles_default = ".gl-root {\n  --bg: light-dark(#f6f7f8, #17191c);\n  --paper: light-dark(#fff, #212329);\n  --ink: light-dark(#192730, #edf2f4);\n  --dim: light-dark(#60707a, #aebac4);\n  --edge: light-dark(#dce2e5, #373e46);\n  --tint: light-dark(#eaf1f0, #283833);\n  --accent: light-dark(#125f55, #75d6ba);\n  --primary: light-dark(#10584e, #9be4ce);\n  --inverted: light-dark(white, #0b372e);\n  --gl-teal: #239988;\n  --gl-green: #55994e;\n  --gl-red: #c15451;\n  --gl-blue: #4378ba;\n  --gl-purple: #8e67b6;\n  --gl-orange: #bb7426;\n  --gl-indigo: #6070a3;\n  --gl-brown: #957453;\n  --danger: light-dark(#ac3835, #ff9993);\n  --quiet: light-dark(#edf0f3, #30363e);\n  font:\n    13px/1.5 -apple-system,\n    BlinkMacSystemFont,\n    'Segoe UI',\n    sans-serif;\n  font-variant-numeric: tabular-nums;\n  background: var(--bg);\n  color: var(--ink);\n  height: 100%;\n  width: 100%;\n  min-height: 0;\n  min-width: 0;\n  overflow: hidden;\n  position: relative;\n  container-type: inline-size;\n  display: flex;\n  flex-direction: column;\n  text-align: left;\n  isolation: isolate;\n}\n.gl-root * {\n  box-sizing: border-box;\n}\n.gl-root :is(h1, h2, h3, h4, p, ol, dl, dd, pre) {\n  margin: 0;\n}\n.gl-root h1 {\n  font-size: clamp(24px, 4cqw, 35px);\n  font-weight: 650;\n  letter-spacing: -0.04em;\n  line-height: 1.2;\n}\n.gl-root h2 {\n  font-size: 22px;\n  letter-spacing: -0.035em;\n  font-weight: 625;\n  line-height: 1.3;\n}\n.gl-root h3 {\n  font-size: 15px;\n  letter-spacing: -0.02em;\n  font-weight: 625;\n  line-height: 1.4;\n}\n.gl-root h4 {\n  font-size: 14px;\n  font-weight: 550;\n  line-height: 1.45;\n  margin: 3px 0;\n}\n.gl-root :is(p, small, time) {\n  font-size: 12px;\n  color: var(--dim);\n  line-height: 1.55;\n}\n.gl-root :is(p, dd, h2, h3, h4, pre, .gl-link) {\n  overflow-wrap: anywhere;\n}\n.gl-root :is(.gl-mono, code, pre) {\n  font:\n    12px/1.55 ui-monospace,\n    SFMono-Regular,\n    Consolas,\n    monospace;\n}\n.gl-root :is(input, textarea, select, button) {\n  font: inherit;\n  color: inherit;\n  line-height: 1.45;\n  margin: 0;\n}\n.gl-root :is(input:not([type='checkbox']), textarea, select) {\n  border-radius: 7px;\n  border: 1px solid var(--edge);\n  padding: 7px 10px;\n  background: var(--paper);\n  min-width: 0;\n  max-width: 100%;\n  box-shadow: 0 1px 2px #17272706;\n}\n.gl-root input[type='checkbox'] {\n  width: 15px;\n  height: 15px;\n  accent-color: var(--accent);\n  flex-shrink: 0;\n}\n.gl-root :is(input, textarea)::placeholder {\n  color: var(--dim);\n  opacity: 1;\n}\n.gl-root textarea {\n  resize: vertical;\n  min-height: 64px;\n  white-space: pre-wrap;\n}\n.gl-root button {\n  border: 0;\n  background: transparent;\n  cursor: pointer;\n  padding: 0;\n  text-align: inherit;\n}\n.gl-root :is(button, input, select, textarea):disabled,\n.gl-root button[aria-disabled='true'] {\n  cursor: default;\n  opacity: 0.5;\n}\n.gl-root :is(button, a, select, input, textarea, summary, [tabindex='0']):focus-visible {\n  outline: 2px solid var(--accent);\n  outline-offset: 2px;\n}\n.gl-root .gl-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  border: 1px solid var(--edge);\n  border-radius: 7px;\n  color: var(--ink);\n  font-weight: 520;\n  background: var(--paper);\n  padding: 7px 12px;\n  min-height: 34px;\n  transition:\n    background 0.12s,\n    border-color 0.12s;\n  max-width: 100%;\n  overflow-wrap: anywhere;\n  text-align: center;\n  box-shadow: 0 1px 2px #1c332006;\n}\n.gl-root .gl-btn:hover:not(:disabled) {\n  background: var(--tint);\n  border-color: color-mix(in srgb, var(--accent) 45%, var(--edge));\n}\n.gl-root .gl-btn.primary {\n  background: var(--primary);\n  border-color: var(--primary);\n  color: var(--inverted);\n}\n.gl-root .gl-btn.primary:hover:not(:disabled) {\n  background: color-mix(in srgb, var(--primary) 88%, #000);\n}\n.gl-root .gl-btn.ghost,\n.gl-root .gl-btn.dangerText {\n  background: transparent;\n  border-color: transparent;\n  box-shadow: none;\n  padding: 6px 8px;\n  color: var(--dim);\n}\n.gl-root .gl-btn.small {\n  font-size: 12px;\n  min-height: 29px;\n  padding: 5px 9px;\n}\n.gl-root .gl-btn.dangerText {\n  color: var(--danger);\n}\n.gl-root .gl-btn.danger,\n.gl-root .gl-btn.danger:hover:not(:disabled) {\n  background: #ac3835;\n  color: white;\n}\n.gl-root .gl-link,\n.gl-root .gl-text-btn {\n  display: inline-flex;\n  gap: 3px;\n  align-items: center;\n  color: var(--accent);\n  text-decoration: none;\n  font-weight: 550;\n}\n.gl-root .gl-link:hover,\n.gl-root .gl-text-btn:hover {\n  text-decoration: underline;\n}\n.gl-root .gl-link svg,\n.gl-root .gl-btn svg {\n  flex-shrink: 0;\n}\n.gl-root .gl-link.gl-doc {\n  display: inline-block;\n  max-width: 100%;\n  vertical-align: baseline;\n}\n.gl-root .gl-head > .gl-link {\n  justify-self: end;\n  margin-inline: 5px;\n  font-size: 13px;\n  min-height: 32px;\n}\n/* Firefox can't start a selection on bare text inside a flex or scrollable button. */\n.gl-root[data-selectable-text='true'] .gl-text-btn {\n  display: inline-block;\n  overflow: clip;\n}\n.gl-frame {\n  flex: 1;\n  width: 100%;\n  min-height: 0;\n  overflow: auto;\n  overflow-anchor: none;\n  scroll-padding-top: 56px;\n  max-width: 1420px;\n  margin: auto;\n  padding: 0 clamp(16px, 3.8cqw, 48px) 40px;\n}\n.gl-head,\n.gl-row,\n.gl-heading,\n.gl-panel-title,\n.gl-sheet-top,\n.gl-sheet footer,\n.gl-line,\n.gl-brand,\n.gl-worker,\n.gl-check,\n.gl-flow {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  flex-wrap: wrap;\n}\n.gl-head {\n  padding: 24px 0 16px;\n  gap: 8px;\n}\n.gl-brand {\n  font-size: 20px;\n  letter-spacing: -0.04em;\n  font-weight: 650;\n}\n.gl-divider {\n  height: 22px;\n  width: 1px;\n  background: var(--edge);\n  margin: 0 6px;\n}\n.gl-root select.gl-project {\n  max-width: min(36cqw, 480px);\n  font-weight: 550;\n  text-overflow: ellipsis;\n}\n.gl-spacer {\n  flex: 1;\n}\n.gl-grow {\n  flex: 1 1 160px;\n  min-width: 0;\n}\n.gl-root .gl-truncate {\n  display: block;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  min-width: 0;\n}\n.gl-root .gl-signal {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  font-size: 12px;\n  color: var(--dim);\n}\n.gl-signal i,\n.gl-worker i,\n.gl-dot,\n.gl-legend i {\n  display: inline-block;\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  background: #c99042;\n}\n.gl-signal i.on {\n  background: #339878;\n  box-shadow: 0 0 0 3px #389e7422;\n}\n.gl-nav {\n  position: sticky;\n  top: 0;\n  z-index: 10;\n  background: var(--bg);\n  display: flex;\n  gap: clamp(12px, 2.4cqw, 30px);\n  overflow-x: auto;\n  border-bottom: 1px solid var(--edge);\n  scrollbar-width: thin;\n}\n.gl-nav button {\n  display: inline-flex;\n  align-items: center;\n  gap: 7px;\n  padding: 9px 0 12px;\n  font-weight: 525;\n  color: var(--dim);\n  border-bottom: 2px solid transparent;\n}\n.gl-nav button:hover,\n.gl-nav button[aria-current] {\n  color: var(--accent);\n  border-bottom-color: currentColor;\n}\n.gl-nav .gl-nav-count {\n  font-size: 11px;\n  background: var(--tint);\n  border-radius: 4px;\n  padding: 0 4px;\n}\n.gl-body,\n.gl-pad,\n.gl-sheet-body,\n.gl-welcome {\n  display: flex;\n  flex-direction: column;\n  gap: 18px;\n}\n.gl-body {\n  padding-top: 25px;\n}\n.gl-heading,\n.gl-panel-title,\n.gl-sheet-top,\n.gl-line {\n  justify-content: space-between;\n}\n.gl-heading {\n  min-height: 38px;\n  gap: 15px;\n  margin-bottom: 3px;\n}\n.gl-heading p,\n.gl-panel-title p {\n  margin-top: 4px;\n}\n.gl-heading p {\n  font-size: 13px;\n}\n.gl-eyebrow,\n.gl-group {\n  text-transform: uppercase;\n  font-size: 10.5px;\n  font-weight: 650;\n  letter-spacing: 0.09em;\n  color: var(--dim);\n}\n.gl-welcome {\n  width: min(890px, 100%);\n  margin: clamp(4px, 2cqw, 30px) auto;\n  gap: 26px;\n}\n.gl-welcome h1 {\n  margin-top: 9px;\n}\n.gl-welcome > div:first-child p {\n  font-size: 15px;\n  max-width: 640px;\n  margin: 12px 0 22px;\n}\n.gl-flow {\n  padding: 16px 19px;\n  gap: 12px;\n  color: var(--dim);\n}\n.gl-welcome .gl-flow {\n  justify-content: center;\n  padding: 0;\n}\n.gl-flow span {\n  font-weight: 540;\n  border: 1px solid var(--edge);\n  background: var(--paper);\n  border-bottom: 2px solid var(--edge);\n  padding: 6px 12px;\n  border-radius: 6px;\n  color: var(--ink);\n}\n.gl-panel {\n  background: var(--paper);\n  border: 1px solid var(--edge);\n  border-radius: 12px;\n  min-width: 0;\n  box-shadow: 0 2px 3px #22363703;\n  overflow: hidden;\n}\n.gl-panel-title,\n.gl-pad {\n  padding: 16px 19px;\n}\n.gl-line {\n  padding: 13px 19px;\n  gap: 11px;\n}\n.gl-panel-title + .gl-line,\n.gl-line + .gl-line,\n.gl-panel-title + .gl-pad,\n.gl-panel-title + .gl-flow,\n.gl-panel .gl-event {\n  border-top: 1px solid var(--edge);\n}\n.gl-line p {\n  margin-top: 2px;\n}\n.gl-empty {\n  padding: 36px 20px;\n  min-height: 110px;\n  display: flex;\n  justify-content: center;\n  align-items: center;\n  gap: 10px;\n  color: var(--dim);\n  text-align: center;\n}\n.gl-metrics,\n.gl-two,\n.gl-form {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 13px;\n}\n.gl-two {\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 18px;\n}\n.gl-form {\n  grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr));\n  align-items: end;\n  gap: 14px;\n}\n.gl-metrics button {\n  padding: 15px 19px;\n  border-radius: 11px;\n  border: 1px solid var(--edge);\n  background: var(--paper);\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  color: var(--dim);\n  font-size: 12px;\n}\n.gl-metrics button:hover {\n  border-color: var(--accent);\n}\n.gl-metrics strong {\n  font-size: 26px;\n  font-weight: 560;\n  letter-spacing: -0.04em;\n  color: var(--ink);\n}\n.gl-tag {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  border-radius: 5px;\n  font-weight: 550;\n  padding: 3px 7px;\n  font-size: 11.5px;\n  line-height: 1.45;\n  white-space: nowrap;\n  color: var(--dim);\n  background: color-mix(in srgb, currentColor 10%, var(--paper));\n}\n.gl-tag.amber {\n  color: light-dark(#91520d, #ffc576);\n}\n.gl-tag.good {\n  color: light-dark(#116754, #70d9b8);\n}\n.gl-tag.blue {\n  color: light-dark(#2b5b9b, #9ebffc);\n}\n.gl-tag.purple {\n  color: light-dark(#704596, #cca8ee);\n}\n.gl-tag.red {\n  color: var(--danger);\n}\n.gl-worker {\n  font-weight: 575;\n  gap: 7px;\n  min-width: 100px;\n}\n.gl-event {\n  display: grid;\n  grid-template-columns: auto 10px minmax(100px, 1fr) minmax(0, 32%) auto;\n  gap: 11px;\n  align-items: center;\n  padding: 10px 19px;\n}\n.gl-event time {\n  max-width: 154px;\n  font-size: 11px;\n}\n.gl-event b {\n  font-weight: 540;\n}\n.gl-event > .gl-btn {\n  grid-column: 5;\n}\n.gl-scroll {\n  overflow: auto;\n}\n.gl-root table {\n  border-collapse: collapse;\n  font-size: 13px;\n  width: 100%;\n  text-align: left;\n}\n.gl-root :is(td, th) {\n  border-bottom: 1px solid var(--edge);\n  padding: 13px 16px;\n  text-align: left;\n  vertical-align: middle;\n}\n.gl-root th {\n  background: var(--bg);\n  font-size: 11.5px;\n  color: var(--dim);\n  font-weight: 580;\n  white-space: nowrap;\n}\n.gl-root td:first-child {\n  min-width: 165px;\n  max-width: 400px;\n}\n.gl-root tbody tr:last-child td {\n  border-bottom: 0;\n}\n.gl-root tr:has(.gl-name) {\n  cursor: pointer;\n}\n.gl-root tr:has(.gl-name):hover {\n  background: var(--tint);\n}\n.gl-root .gl-name {\n  font-weight: 560;\n  overflow-wrap: anywhere;\n}\n.gl-progress {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n  min-width: 124px;\n}\n.gl-progress i {\n  height: 6px;\n  width: 13px;\n  background: var(--edge);\n  border-radius: 2px;\n}\n.gl-progress small {\n  margin-left: 4px;\n}\n.gl-short {\n  width: 128px;\n}\n.gl-overlay {\n  position: absolute;\n  inset: 0;\n  background: #071e2b55;\n  z-index: 30;\n  display: flex;\n  justify-content: flex-end;\n  align-items: stretch;\n}\n.gl-sheet {\n  width: min(100%, 520px);\n  display: flex;\n  flex-direction: column;\n  color: var(--ink);\n  background: var(--paper);\n  box-shadow: -8px 0 50px #102e2a1a;\n  outline: 0;\n}\n.gl-sheet.wide {\n  width: min(100%, 700px);\n}\n.gl-sheet-body {\n  padding: 20px 24px;\n  overflow: auto;\n  flex: 1;\n  overscroll-behavior: contain;\n}\n.gl-sheet-body > * {\n  flex-shrink: 0;\n}\n.gl-sheet-top,\n.gl-sheet footer {\n  padding: 15px 23px;\n  border-bottom: 1px solid var(--edge);\n}\n.gl-sheet-top h2 {\n  font-size: 19px;\n}\n.gl-sheet footer {\n  border: 0;\n  border-top: 1px solid var(--edge);\n  justify-content: flex-end;\n}\n.gl-sheet-body > p {\n  font-size: 13px;\n}\n.gl-field {\n  min-width: 0;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 6px;\n}\n.gl-field > label {\n  font-size: 13px;\n  font-weight: 560;\n}\n.gl-check {\n  gap: 8px;\n  cursor: pointer;\n  flex-wrap: nowrap;\n}\n.gl-list {\n  padding-left: 20px;\n  display: grid;\n  gap: 15px;\n}\n.gl-pairs {\n  display: grid;\n  grid-template-columns: minmax(95px, 25%) 1fr;\n  gap: 8px;\n  overflow-wrap: anywhere;\n}\n.gl-pairs dt {\n  color: var(--dim);\n}\n.gl-pairs dd {\n  min-width: 0;\n}\n.gl-switch {\n  flex-wrap: wrap;\n  border: 1px solid var(--edge);\n  border-radius: 8px;\n  display: flex;\n  padding: 3px;\n  gap: 3px;\n  background: var(--bg);\n}\n.gl-switch button {\n  flex: 1 1 auto;\n  overflow-wrap: normal;\n  padding: 5px 12px;\n  text-align: center;\n  border-radius: 5px;\n  color: var(--dim);\n  min-width: min-content;\n}\n.gl-switch button[aria-pressed='true'] {\n  background: var(--paper);\n  box-shadow: 0 1px 4px #102c241a;\n  color: var(--ink);\n  font-weight: 550;\n}\n.gl-callout {\n  padding: 12px;\n  border-radius: 7px;\n  background: var(--tint);\n  color: var(--accent);\n  overflow-wrap: anywhere;\n}\n.gl-message,\n.gl-problem {\n  color: var(--accent);\n  background: var(--tint);\n  overflow-wrap: anywhere;\n  border-radius: 7px;\n  padding: 11px 14px;\n}\n.gl-message {\n  display: flex;\n  flex-shrink: 0;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n}\n.gl-root > .gl-message,\n.gl-sheet > .gl-message,\n.gl-root > .gl-problem {\n  border-radius: 0;\n  max-height: 28vh;\n  overflow: auto;\n}\n.gl-message button {\n  min-width: 28px;\n  min-height: 28px;\n  display: grid;\n  place-items: center;\n}\n.gl-root .gl-problem {\n  color: var(--danger);\n  background: color-mix(in srgb, var(--danger) 7%, var(--paper));\n  border-left: 3px solid var(--danger);\n}\n.gl-invalid {\n  color: var(--danger);\n  font-weight: 550;\n}\n.gl-root :is(input, textarea, select)[aria-invalid='true'] {\n  border: 1.5px solid var(--danger);\n}\n.gl-root .gl-stack,\n.gl-root .gl-fields {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  gap: 8px;\n}\n.gl-root .gl-fields {\n  margin: 0;\n  border: none;\n  padding: 0;\n  gap: 19px;\n}\n.gl-root .gl-stack p,\n.gl-fields p,\n.gl-help summary,\n.gl-root .gl-field small {\n  font-size: 13px;\n}\n.gl-root .gl-help {\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-help summary {\n  color: var(--accent);\n  cursor: pointer;\n  font-weight: 550;\n  min-height: 26px;\n  padding: 3px 0;\n}\n.gl-root .gl-help[open] summary {\n  margin-bottom: 4px;\n}\n.gl-root .gl-bullets {\n  display: grid;\n  gap: 4px;\n  margin: 0;\n  padding: 0 0 0 17px;\n  color: var(--dim);\n}\n.gl-bullets b {\n  color: var(--ink);\n}\n.gl-root .gl-check {\n  min-height: 26px;\n  align-items: center;\n}\n.gl-root .gl-link.gl-btn {\n  color: var(--accent);\n  border-color: var(--accent);\n  text-decoration: none;\n}\n.gl-root .gl-link svg {\n  flex-shrink: 0;\n}\n.gl-root .gl-steps {\n  display: grid;\n  grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr));\n  gap: 22px;\n}\n.gl-step-num {\n  display: grid;\n  place-items: center;\n  width: 27px;\n  height: 27px;\n  color: var(--accent);\n  background: var(--tint);\n  border-radius: 50%;\n  font-weight: 600;\n}\n.gl-root .gl-setup-progress {\n  list-style: none;\n  padding: 0;\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 6px;\n  color: var(--dim);\n  font-size: 12px;\n}\n.gl-setup-progress li {\n  display: flex;\n  gap: 4px;\n  align-items: center;\n  flex-wrap: wrap;\n  border-top: 3px solid var(--edge);\n  padding-top: 6px;\n}\n.gl-setup-progress .done {\n  border-color: var(--accent);\n  color: var(--accent);\n}\n.gl-setup-progress [aria-current] {\n  font-weight: 650;\n}\n.gl-root .gl-step-title {\n  font-size: 18px;\n  outline: none;\n}\n.gl-root .gl-sheet-body {\n  scroll-padding: 18px;\n}\n.gl-root :is(.gl-fields, .gl-sheet-body, .gl-line, .gl-row, .gl-stack, .gl-heading, .gl-tag) {\n  overflow-wrap: anywhere;\n}\n.gl-root :is(.gl-row, .gl-line, .gl-heading, .gl-panel-title, .gl-head) > * {\n  min-width: 0;\n}\n.gl-sheet-top,\n.gl-sheet footer {\n  flex-shrink: 0;\n}\n@media (max-height: 430px) {\n  .gl-sheet .gl-sheet-top,\n  .gl-sheet footer {\n    padding: 6px 12px;\n  }\n  .gl-sheet-body {\n    padding: 10px 12px;\n  }\n}\n.gl-transcript {\n  display: flex;\n  flex-direction: column;\n  gap: 14px;\n  background: #172328;\n  color: #dae6e9;\n  border-radius: 9px;\n  min-height: 180px;\n  max-height: 48vh;\n  overflow: auto;\n  padding: 17px;\n}\n.gl-transcript span {\n  font-size: 11px;\n  color: #7acbb9;\n}\n.gl-transcript pre {\n  white-space: pre-wrap;\n  margin-top: 3px;\n}\n.gl-root details summary {\n  cursor: pointer;\n}\n\n.gl-timeline {\n  min-width: 610px;\n  padding: 0 20px 16px;\n}\n.gl-legend {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 14px;\n  padding: 0 20px 16px;\n  color: var(--dim);\n  font-size: 12px;\n}\n.gl-legend span {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n}\n.gl-legend i {\n  border-radius: 2px;\n  width: 10px;\n  height: 10px;\n}\n.gl-axis-row {\n  display: grid;\n  grid-template-columns: clamp(150px, 23cqw, 340px) minmax(0, 1fr);\n  align-items: center;\n  min-height: 48px;\n  border-bottom: 1px solid var(--edge);\n}\n.gl-axis-row > div:first-child {\n  min-width: 0;\n  padding: 7px 12px 7px 0;\n}\n.gl-axis-row b,\n.gl-axis-row .gl-text-btn {\n  font-size: 12px;\n  font-weight: 560;\n}\n.gl-axis-row .gl-text-btn {\n  width: 100%;\n  text-align: left;\n}\n.gl-axis-row p {\n  font-size: 10.5px;\n}\n.gl-axis {\n  min-height: 34px;\n  font-size: 11px;\n  color: var(--dim);\n  border-top: 1px solid var(--edge);\n}\n.gl-axis > div:last-child {\n  position: relative;\n  height: 19px;\n}\n.gl-axis time {\n  position: absolute;\n  white-space: nowrap;\n  font-size: 11px;\n}\n.gl-group {\n  padding: 10px 0 7px;\n  border-bottom: 1px solid var(--edge);\n}\n.gl-track {\n  height: 100%;\n  position: relative;\n  background-image: linear-gradient(to right, var(--edge) 1px, transparent 1px);\n  background-size: 25% 100%;\n  border-right: 1px solid var(--edge);\n}\n.gl-track svg {\n  display: block;\n  width: 100%;\n  height: 100%;\n  position: absolute;\n}\n.gl-track .gl-wait,\n.gl-legend .gl-stripe {\n  background: repeating-linear-gradient(\n    130deg,\n    var(--edge),\n    var(--edge) 2px,\n    transparent 2px,\n    transparent 5px\n  );\n}\n.gl-track .gl-wait {\n  position: absolute;\n  top: calc(50% - 6px);\n  height: 12px;\n}\n.gl-track .gl-block {\n  position: absolute;\n  top: calc(50% - 12px);\n  height: 24px;\n  border-radius: 4px;\n  min-width: 5px;\n  color: white;\n  font-size: 11px;\n  overflow: hidden;\n  white-space: nowrap;\n  box-shadow: 0 0 0 1px var(--paper);\n  font-weight: 550;\n  line-height: 24px;\n}\n.gl-track .gl-block span {\n  padding: 0 4px;\n  display: block;\n  text-overflow: ellipsis;\n  overflow: hidden;\n}\n.gl-track .gl-block.run {\n  container-type: inline-size;\n}\n.gl-track .gl-block .gl-short-role {\n  display: none;\n}\n@container (max-width: 86px) {\n  .gl-track .gl-block span:first-child {\n    display: none;\n  }\n}\n@container (min-width: 48px) and (max-width: 86px) {\n  .gl-track .gl-block .gl-short-role {\n    display: block;\n  }\n}\n.gl-track .gl-block.live.run {\n  border-right: 2px dashed #defeed;\n}\n.gl-track .gl-lane-events {\n  position: absolute;\n  inset: 0;\n  width: 100%;\n  height: 100%;\n}\n.gl-track .gl-lane-events:hover {\n  background: color-mix(in srgb, var(--accent) 4%, transparent);\n}\n.gl-track .gl-lane-events:focus-visible {\n  outline-offset: -2px;\n}\n.gl-track .gl-block:hover {\n  outline: 2px solid var(--ink);\n  z-index: 6;\n}\n.gl-track .gl-block.refusal,\n.gl-legend .gl-ref {\n  border-radius: 2px;\n  transform: rotate(45deg);\n  background: var(--gl-red);\n}\n.gl-track .gl-block.refusal {\n  width: 11px;\n  height: 11px;\n  margin-left: -5px;\n  top: calc(50% - 6px);\n}\n.gl-track .gl-block.skip,\n.gl-legend .gl-skip {\n  border-radius: 1px;\n  background: var(--gl-orange);\n  width: 4px;\n  min-width: 4px;\n}\n.gl-marker-note {\n  position: absolute;\n  bottom: 0;\n  background: var(--ink);\n  color: var(--paper);\n  padding: 1px 5px;\n  border-radius: 4px;\n  font-size: 10px;\n  transform: translateX(-50%);\n}\n.gl-bar {\n  background: var(--edge);\n  height: 7px;\n  border-radius: 2px;\n  width: 30%;\n  overflow: hidden;\n}\n.gl-bar i {\n  display: block;\n  height: 100%;\n  background: var(--gl-blue);\n}\n@container (max-width:820px) {\n  .gl-metrics {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n  .gl-two {\n    grid-template-columns: 1fr;\n  }\n  .gl-event {\n    padding: 9px 13px;\n    gap: 8px;\n  }\n}\n@container (max-width:930px) {\n  .gl-nav button svg {\n    display: none;\n  }\n}\n@container (max-width:730px) {\n  .gl-frame {\n    scroll-padding-top: 90px;\n  }\n  .gl-nav:has(> button:nth-child(3)) {\n    display: grid;\n    grid-template-columns: 1.28fr 0.9fr 0.85fr 1fr;\n    gap: 0 5px;\n    padding-bottom: 5px;\n  }\n  .gl-nav button {\n    justify-content: center;\n    gap: 4px;\n    font-size: 12px;\n    padding: 9px 0;\n  }\n  .gl-nav button[aria-current] {\n    background: var(--tint);\n    border-radius: 6px;\n    border-color: transparent;\n  }\n  .gl-nav .gl-nav-count {\n    font-size: 10px;\n    padding-inline: 1px;\n  }\n}\n@container (max-width:520px) {\n  .gl-frame {\n    padding: 0 13px 20px;\n  }\n  .gl-head {\n    padding: 12px 0 7px;\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto auto;\n    gap: 5px;\n  }\n  .gl-head .gl-signal {\n    grid-row: 1;\n    grid-column: 2;\n    justify-self: end;\n    min-height: 32px;\n  }\n  .gl-head > .gl-link {\n    grid-row: 2;\n    grid-column: 2;\n  }\n  .gl-head .gl-btn[aria-label='Refresh'] {\n    grid-row: 1;\n    grid-column: 3;\n  }\n  .gl-head .gl-btn[aria-label='Add project'] {\n    grid-row: 2;\n    grid-column: 3;\n  }\n  .gl-brand {\n    font-size: 18px;\n    gap: 6px;\n    flex-wrap: nowrap;\n  }\n  .gl-brand svg {\n    width: 27px;\n    height: 27px;\n  }\n  .gl-head .gl-spacer,\n  .gl-head .gl-divider {\n    display: none;\n  }\n  .gl-root select.gl-project {\n    grid-row: 2;\n    grid-column: 1;\n    max-width: 100%;\n    padding: 7px;\n    font-size: 14px;\n  }\n  .gl-heading h2 {\n    font-size: 19px;\n  }\n  .gl-nav {\n    gap: 17px;\n  }\n  .gl-panel-title,\n  .gl-pad,\n  .gl-line,\n  .gl-sheet-body,\n  .gl-sheet-top,\n  .gl-sheet footer {\n    padding: 13px;\n  }\n  .gl-metrics button {\n    padding: 12px;\n  }\n  .gl-metrics strong {\n    font-size: 23px;\n  }\n  .gl-overlay .gl-sheet {\n    width: 100%;\n  }\n  .gl-event {\n    grid-template-columns: 1fr auto;\n    gap: 4px;\n  }\n  .gl-event .gl-dot {\n    display: none;\n  }\n  .gl-event > .gl-btn {\n    grid-column: 2;\n    grid-row: 2;\n  }\n  .gl-heading .gl-row,\n  .gl-sheet footer {\n    gap: 6px;\n  }\n  .gl-flow {\n    gap: 5px;\n    padding: 13px;\n  }\n  .gl-flow span {\n    font-size: 11px;\n    padding: 4px 6px;\n  }\n  .gl-sheet footer .gl-btn {\n    padding: 6px 9px;\n  }\n  .gl-short {\n    width: 90px;\n  }\n}\n.gl-root .gl-fields.gl-registration {\n  gap: 13px;\n}\n.gl-registration .gl-stack {\n  gap: 5px;\n}\n.gl-registration .gl-grow {\n  flex: 1 1 235px;\n}\n.gl-root .gl-help .gl-stack {\n  gap: 9px;\n}\n.gl-root .gl-link:not(.gl-btn) {\n  text-decoration: underline;\n  text-decoration-thickness: 1px;\n  text-underline-offset: 2px;\n}\n.gl-root .gl-link:not(.gl-btn):hover {\n  text-decoration-thickness: 2px;\n}\n.gl-root .gl-text-btn {\n  min-height: 26px;\n}\n.gl-root .gl-stack .gl-tag {\n  align-self: flex-start;\n}\n.gl-filters {\n  align-items: flex-end;\n}\n.gl-filters .gl-field {\n  flex: 1 1 165px;\n}\n.gl-filters .gl-field:first-child {\n  flex: 1.75 1 220px;\n}\n.gl-filters small[role='status'] {\n  padding: 7px 0;\n}\n.gl-references .gl-field:first-child {\n  flex: 1 1 125px;\n}\n.gl-references .gl-field:nth-child(2) {\n  flex: 3 1 215px;\n}\n.gl-advice {\n  background: var(--bg);\n  border-radius: 8px;\n  padding: 13px 15px;\n}\n.gl-root .gl-name {\n  min-height: 26px;\n}\n.gl-root .gl-scroll:focus-visible {\n  outline-offset: -3px;\n}\n\n.gl-root .gl-event > div {\n  overflow-wrap: anywhere;\n}\n.gl-sheet-body .gl-event {\n  padding: 10px 12px;\n  gap: 8px;\n}\n.gl-root .gl-event .gl-text-btn {\n  min-width: 0;\n}\n@container (max-width:520px) {\n  .gl-root .gl-event time {\n    max-width: none;\n    grid-column: 1;\n    font-size: 11px;\n  }\n  .gl-event > div {\n    grid-row: 2;\n    grid-column: 1;\n  }\n  .gl-root .gl-event .gl-text-btn {\n    grid-row: 3;\n    grid-column: 1;\n  }\n}\n.gl-rule {\n  border-top: 1px solid var(--edge);\n}\n.gl-settings button {\n  flex: 1 0 auto;\n  min-height: 34px;\n}\n.gl-save {\n  padding: 10px 0;\n}\n.gl-root .gl-line .gl-grow {\n  flex-basis: 260px;\n  overflow-wrap: anywhere;\n}\n.gl-stack.gl-grow .gl-row {\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-steps p {\n  max-width: 48ch;\n}\n.gl-root .gl-field :is(label, small) {\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-form .gl-stack {\n  align-self: center;\n}\n.gl-root .gl-panel-title > div:first-child {\n  flex: 1 1 270px;\n}\n.gl-root .gl-signal {\n  min-height: 26px;\n}\n.gl-root .gl-settings {\n  align-items: stretch;\n}\n@container (max-width:620px) {\n  .gl-root .gl-settings button {\n    flex: 1 1 auto;\n    padding: 6px;\n  }\n  .gl-fields .gl-switch {\n    flex-wrap: wrap;\n  }\n  .gl-root .gl-field > input,\n  .gl-root .gl-field > select,\n  .gl-root .gl-field > textarea {\n    font-size: 16px;\n  }\n}\n.gl-marker-line {\n  position: absolute;\n  background: var(--ink);\n  height: 100%;\n  width: 1px;\n}\n.gl-marker-note {\n  white-space: nowrap;\n  pointer-events: none;\n}\n.gl-track[role='slider'] {\n  cursor: crosshair;\n}\n.gl-track .gl-block.run {\n  background: color-mix(in srgb, var(--agent) 74%, #0a1a1f);\n}\n.gl-root .gl-axis-row p {\n  font-size: 12px;\n}\n.gl-root .gl-legend {\n  padding-bottom: 8px;\n}\n.gl-root .gl-truncate.gl-text-btn {\n  min-height: 28px;\n}\n.gl-root .gl-track:focus-visible {\n  outline-offset: 0;\n}\n\n/* Read alerts once in the topmost dialog. Keep the underlying page still. */\n.gl-root:has(.gl-overlay) > .gl-message,\n.gl-overlay[inert] .gl-message {\n  display: none;\n}\n.gl-message button[aria-label='Dismiss'] {\n  flex-shrink: 0;\n}\n.gl-message .gl-btn {\n  display: inline-flex;\n  flex-shrink: 0;\n}\n.gl-root .gl-form-error,\n.gl-root .gl-field {\n  scroll-margin-block: 18px;\n}\n.gl-save.gl-saving {\n  padding: 12px;\n  background: var(--paper);\n  border: 1px solid var(--edge);\n  border-radius: 10px;\n}\n@media (min-height: 560px) {\n  @container (min-width:620px) {\n    .gl-save.gl-saving {\n      position: sticky;\n      bottom: 10px;\n      z-index: 2;\n      box-shadow: 0 6px 24px #11192010;\n    }\n    .gl-frame:has(.gl-saving) {\n      scroll-padding-bottom: 114px;\n    }\n  }\n}\n\n.gl-narrow-only {\n  display: none;\n}\n.gl-root .gl-sr {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip-path: inset(50%);\n  white-space: nowrap;\n  padding: 0;\n  margin: -1px;\n  border: 0;\n}\n\n.gl-root .gl-activity-filters .gl-field {\n  flex: 1 1 270px;\n  max-width: 460px;\n}\n.gl-root .gl-setup-progress li > span:first-child {\n  display: inline-flex;\n  justify-content: center;\n  align-items: center;\n  min-height: 18px;\n}\n.gl-time-window > select {\n  max-width: 250px;\n}\n.gl-root .gl-range {\n  gap: 6px;\n}\n@container (max-width:680px) {\n  .gl-root .gl-card-table,\n  .gl-root .gl-card-table tbody {\n    display: block;\n  }\n  .gl-root .gl-card-table thead {\n    position: absolute;\n    clip-path: inset(50%);\n    overflow: hidden;\n    width: 1px;\n    height: 1px;\n  }\n  .gl-card-table tr {\n    display: flex;\n    flex-wrap: wrap;\n    align-items: center;\n    padding: 14px;\n    gap: 6px 12px;\n  }\n  .gl-root .gl-card-table tbody tr + tr {\n    border-top: 1px solid var(--edge);\n  }\n  .gl-root .gl-card-table td {\n    border: 0;\n    padding: 0;\n    min-width: 0;\n    max-width: 100%;\n    overflow-wrap: anywhere;\n  }\n  .gl-root .gl-card-table td:first-child {\n    flex-basis: 100%;\n    min-width: 0;\n    max-width: none;\n    padding-bottom: 4px;\n  }\n  .gl-root .gl-card-table td:last-child {\n    flex-basis: 100%;\n  }\n  .gl-narrow-only {\n    display: inline;\n  }\n  .gl-root .gl-card-table .gl-name {\n    text-align: left;\n  }\n  .gl-root .gl-card-table .gl-progress {\n    min-width: 0;\n  }\n}\n@container (max-width:620px) {\n  .gl-root .gl-time-window {\n    align-items: stretch;\n    flex-direction: column;\n    gap: 10px;\n  }\n  .gl-root .gl-time-window > select {\n    max-width: min(100%, 265px);\n  }\n}\n@container (max-width:450px) {\n  .gl-root .gl-setup-progress {\n    font-size: 11.5px;\n    gap: 5px;\n    grid-template-columns: 1.13fr 1.15fr 1fr 1fr;\n  }\n  .gl-root .gl-setup-progress li {\n    flex-direction: column;\n    justify-content: flex-start;\n    align-items: flex-start;\n    flex-wrap: nowrap;\n    gap: 1px;\n  }\n}\n";
+var styles_default = ".gl-root {\n  --bg: light-dark(#f6f7f8, #17191c);\n  --paper: light-dark(#fff, #212329);\n  --ink: light-dark(#192730, #edf2f4);\n  --dim: light-dark(#60707a, #aebac4);\n  --edge: light-dark(#dce2e5, #373e46);\n  --tint: light-dark(#eaf1f0, #283833);\n  --accent: light-dark(#125f55, #75d6ba);\n  --primary: light-dark(#10584e, #9be4ce);\n  --inverted: light-dark(white, #0b372e);\n  --gl-teal: #239988;\n  --gl-green: #55994e;\n  --gl-red: #c15451;\n  --gl-blue: #4378ba;\n  --gl-purple: #8e67b6;\n  --gl-orange: #bb7426;\n  --gl-indigo: #6070a3;\n  --gl-brown: #957453;\n  --danger: light-dark(#ac3835, #ff9993);\n  --quiet: light-dark(#edf0f3, #30363e);\n  font:\n    13px/1.5 -apple-system,\n    BlinkMacSystemFont,\n    'Segoe UI',\n    sans-serif;\n  font-variant-numeric: tabular-nums;\n  background: var(--bg);\n  color: var(--ink);\n  height: 100%;\n  width: 100%;\n  min-height: 0;\n  min-width: 0;\n  overflow: hidden;\n  position: relative;\n  container-type: inline-size;\n  display: flex;\n  flex-direction: column;\n  text-align: left;\n  isolation: isolate;\n}\n.gl-root * {\n  box-sizing: border-box;\n}\n.gl-root :is(h1, h2, h3, h4, p, ol, dl, dd, pre) {\n  margin: 0;\n}\n.gl-root h1 {\n  font-size: clamp(24px, 4cqw, 35px);\n  font-weight: 650;\n  letter-spacing: -0.04em;\n  line-height: 1.2;\n}\n.gl-root h2 {\n  font-size: 22px;\n  letter-spacing: -0.035em;\n  font-weight: 625;\n  line-height: 1.3;\n}\n.gl-root h3 {\n  font-size: 15px;\n  letter-spacing: -0.02em;\n  font-weight: 625;\n  line-height: 1.4;\n}\n.gl-root h4 {\n  font-size: 14px;\n  font-weight: 550;\n  line-height: 1.45;\n  margin: 3px 0;\n}\n.gl-root :is(p, small, time) {\n  font-size: 12px;\n  color: var(--dim);\n  line-height: 1.55;\n}\n.gl-root :is(p, dd, h2, h3, h4, pre, .gl-link) {\n  overflow-wrap: anywhere;\n}\n.gl-root :is(.gl-mono, code, pre) {\n  font:\n    12px/1.55 ui-monospace,\n    SFMono-Regular,\n    Consolas,\n    monospace;\n}\n.gl-root :is(input, textarea, select, button) {\n  font: inherit;\n  color: inherit;\n  line-height: 1.45;\n  margin: 0;\n}\n.gl-root :is(input:not([type='checkbox']), textarea, select) {\n  border-radius: 7px;\n  border: 1px solid var(--edge);\n  padding: 7px 10px;\n  background: var(--paper);\n  min-width: 0;\n  max-width: 100%;\n  box-shadow: 0 1px 2px #17272706;\n}\n.gl-root input[type='checkbox'] {\n  width: 15px;\n  height: 15px;\n  accent-color: var(--accent);\n  flex-shrink: 0;\n}\n.gl-root :is(input, textarea)::placeholder {\n  color: var(--dim);\n  opacity: 1;\n}\n.gl-root textarea {\n  resize: vertical;\n  min-height: 64px;\n  white-space: pre-wrap;\n}\n.gl-root button {\n  border: 0;\n  background: transparent;\n  cursor: pointer;\n  padding: 0;\n  text-align: inherit;\n}\n.gl-root :is(button, input, select, textarea):disabled,\n.gl-root button[aria-disabled='true'] {\n  cursor: default;\n  opacity: 0.5;\n}\n.gl-root :is(button, a, select, input, textarea, summary, [tabindex='0']):focus-visible {\n  outline: 2px solid var(--accent);\n  outline-offset: 2px;\n}\n.gl-root .gl-btn {\n  display: inline-flex;\n  align-items: center;\n  justify-content: center;\n  gap: 6px;\n  border: 1px solid var(--edge);\n  border-radius: 7px;\n  color: var(--ink);\n  font-weight: 520;\n  background: var(--paper);\n  padding: 7px 12px;\n  min-height: 34px;\n  transition:\n    background 0.12s,\n    border-color 0.12s;\n  max-width: 100%;\n  overflow-wrap: anywhere;\n  text-align: center;\n  box-shadow: 0 1px 2px #1c332006;\n}\n.gl-root .gl-btn:hover:not(:disabled) {\n  background: var(--tint);\n  border-color: color-mix(in srgb, var(--accent) 45%, var(--edge));\n}\n.gl-root .gl-btn.primary {\n  background: var(--primary);\n  border-color: var(--primary);\n  color: var(--inverted);\n}\n.gl-root .gl-btn.primary:hover:not(:disabled) {\n  background: color-mix(in srgb, var(--primary) 88%, #000);\n}\n.gl-root .gl-btn.ghost,\n.gl-root .gl-btn.dangerText {\n  background: transparent;\n  border-color: transparent;\n  box-shadow: none;\n  padding: 6px 8px;\n  color: var(--dim);\n}\n.gl-root .gl-btn.small {\n  font-size: 12px;\n  min-height: 29px;\n  padding: 5px 9px;\n}\n.gl-root .gl-btn.dangerText {\n  color: var(--danger);\n}\n.gl-root .gl-btn.danger,\n.gl-root .gl-btn.danger:hover:not(:disabled) {\n  background: #ac3835;\n  color: white;\n}\n.gl-root .gl-link,\n.gl-root .gl-text-btn {\n  display: inline-flex;\n  gap: 3px;\n  align-items: center;\n  color: var(--accent);\n  text-decoration: none;\n  font-weight: 550;\n}\n.gl-root .gl-link:hover,\n.gl-root .gl-text-btn:hover {\n  text-decoration: underline;\n}\n.gl-root .gl-link svg,\n.gl-root .gl-btn svg {\n  flex-shrink: 0;\n}\n.gl-root .gl-link.gl-doc {\n  display: inline-block;\n  max-width: 100%;\n  vertical-align: baseline;\n}\n.gl-root .gl-head > .gl-link {\n  justify-self: end;\n  margin-inline: 5px;\n  font-size: 13px;\n  min-height: 32px;\n}\n/* Firefox can't start a selection on bare text inside a flex or scrollable button. */\n.gl-root[data-selectable-text='true'] .gl-text-btn {\n  display: inline-block;\n  overflow: clip;\n}\n.gl-frame {\n  flex: 1;\n  width: 100%;\n  min-height: 0;\n  overflow: auto;\n  overflow-anchor: none;\n  scroll-padding-top: 56px;\n  max-width: 1420px;\n  margin: auto;\n  padding: 0 clamp(16px, 3.8cqw, 48px) 40px;\n}\n.gl-head,\n.gl-row,\n.gl-heading,\n.gl-panel-title,\n.gl-sheet-top,\n.gl-sheet footer,\n.gl-line,\n.gl-brand,\n.gl-worker,\n.gl-check,\n.gl-flow {\n  display: flex;\n  align-items: center;\n  gap: 10px;\n  flex-wrap: wrap;\n}\n.gl-head {\n  padding: 24px 0 16px;\n  gap: 8px;\n}\n.gl-brand {\n  font-size: 20px;\n  letter-spacing: -0.04em;\n  font-weight: 650;\n}\n.gl-divider {\n  height: 22px;\n  width: 1px;\n  background: var(--edge);\n  margin: 0 6px;\n}\n.gl-root select.gl-project {\n  max-width: min(36cqw, 480px);\n  font-weight: 550;\n  text-overflow: ellipsis;\n}\n.gl-spacer {\n  flex: 1;\n}\n.gl-grow {\n  flex: 1 1 160px;\n  min-width: 0;\n}\n.gl-root .gl-truncate {\n  display: block;\n  overflow: hidden;\n  text-overflow: ellipsis;\n  white-space: nowrap;\n  min-width: 0;\n}\n.gl-root .gl-signal {\n  display: flex;\n  align-items: center;\n  gap: 7px;\n  font-size: 12px;\n  color: var(--dim);\n}\n.gl-signal i,\n.gl-worker i,\n.gl-dot,\n.gl-legend i {\n  display: inline-block;\n  width: 8px;\n  height: 8px;\n  border-radius: 50%;\n  background: #c99042;\n}\n.gl-signal i.on {\n  background: #339878;\n  box-shadow: 0 0 0 3px #389e7422;\n}\n.gl-nav {\n  position: sticky;\n  top: 0;\n  z-index: 10;\n  background: var(--bg);\n  display: flex;\n  gap: clamp(12px, 2.4cqw, 30px);\n  overflow-x: auto;\n  border-bottom: 1px solid var(--edge);\n  scrollbar-width: thin;\n}\n.gl-nav button {\n  display: inline-flex;\n  align-items: center;\n  gap: 7px;\n  padding: 9px 0 12px;\n  font-weight: 525;\n  color: var(--dim);\n  border-bottom: 2px solid transparent;\n}\n.gl-nav button:hover,\n.gl-nav button[aria-current] {\n  color: var(--accent);\n  border-bottom-color: currentColor;\n}\n.gl-nav .gl-nav-count {\n  font-size: 11px;\n  background: var(--tint);\n  border-radius: 4px;\n  padding: 0 4px;\n}\n.gl-body,\n.gl-pad,\n.gl-sheet-body,\n.gl-welcome {\n  display: flex;\n  flex-direction: column;\n  gap: 18px;\n}\n.gl-body {\n  padding-top: 25px;\n}\n.gl-heading,\n.gl-panel-title,\n.gl-sheet-top,\n.gl-line {\n  justify-content: space-between;\n}\n.gl-heading {\n  min-height: 38px;\n  gap: 15px;\n  margin-bottom: 3px;\n}\n.gl-heading p,\n.gl-panel-title p {\n  margin-top: 4px;\n}\n.gl-heading p {\n  font-size: 13px;\n}\n.gl-eyebrow,\n.gl-group {\n  text-transform: uppercase;\n  font-size: 10.5px;\n  font-weight: 650;\n  letter-spacing: 0.09em;\n  color: var(--dim);\n}\n.gl-welcome {\n  width: min(990px, 100%);\n  margin: clamp(0px, 1cqw, 14px) auto;\n  gap: 20px;\n}\n.gl-welcome h1 {\n  margin-top: 9px;\n}\n.gl-welcome > div:first-child p {\n  font-size: 14px;\n  max-width: 710px;\n  margin: 9px 0 0;\n}\n.gl-flow {\n  padding: 16px 19px;\n  gap: 12px;\n  color: var(--dim);\n}\n.gl-welcome .gl-flow {\n  justify-content: center;\n  padding: 0;\n}\n.gl-flow span {\n  font-weight: 540;\n  border: 1px solid var(--edge);\n  background: var(--paper);\n  border-bottom: 2px solid var(--edge);\n  padding: 6px 12px;\n  border-radius: 6px;\n  color: var(--ink);\n}\n.gl-panel {\n  background: var(--paper);\n  border: 1px solid var(--edge);\n  border-radius: 12px;\n  min-width: 0;\n  box-shadow: 0 2px 3px #22363703;\n  overflow: hidden;\n}\n.gl-panel-title,\n.gl-pad {\n  padding: 16px 19px;\n}\n.gl-line {\n  padding: 13px 19px;\n  gap: 11px;\n}\n.gl-panel-title + .gl-line,\n.gl-line + .gl-line,\n.gl-panel-title + .gl-pad,\n.gl-panel-title + .gl-flow,\n.gl-panel .gl-event {\n  border-top: 1px solid var(--edge);\n}\n.gl-line p {\n  margin-top: 2px;\n}\n.gl-empty {\n  padding: 36px 20px;\n  min-height: 110px;\n  display: flex;\n  justify-content: center;\n  align-items: center;\n  gap: 10px;\n  color: var(--dim);\n  text-align: center;\n}\n.gl-metrics,\n.gl-two,\n.gl-form {\n  display: grid;\n  grid-template-columns: repeat(4, minmax(0, 1fr));\n  gap: 13px;\n}\n.gl-two {\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 18px;\n}\n.gl-form {\n  grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr));\n  align-items: end;\n  gap: 14px;\n}\n.gl-metrics button {\n  padding: 15px 19px;\n  border-radius: 11px;\n  border: 1px solid var(--edge);\n  background: var(--paper);\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  color: var(--dim);\n  font-size: 12px;\n}\n.gl-metrics button:hover {\n  border-color: var(--accent);\n}\n.gl-metrics strong {\n  font-size: 26px;\n  font-weight: 560;\n  letter-spacing: -0.04em;\n  color: var(--ink);\n}\n.gl-tag {\n  display: inline-flex;\n  align-items: center;\n  gap: 5px;\n  border-radius: 5px;\n  font-weight: 550;\n  padding: 3px 7px;\n  font-size: 11.5px;\n  line-height: 1.45;\n  white-space: nowrap;\n  color: var(--dim);\n  background: color-mix(in srgb, currentColor 10%, var(--paper));\n}\n.gl-tag.amber {\n  color: light-dark(#91520d, #ffc576);\n}\n.gl-tag.good {\n  color: light-dark(#116754, #70d9b8);\n}\n.gl-tag.blue {\n  color: light-dark(#2b5b9b, #9ebffc);\n}\n.gl-tag.purple {\n  color: light-dark(#704596, #cca8ee);\n}\n.gl-tag.red {\n  color: var(--danger);\n}\n.gl-worker {\n  font-weight: 575;\n  gap: 7px;\n  min-width: 100px;\n}\n.gl-event {\n  display: grid;\n  grid-template-columns: auto 10px minmax(100px, 1fr) minmax(0, 32%) auto;\n  gap: 11px;\n  align-items: center;\n  padding: 10px 19px;\n}\n.gl-event time {\n  max-width: 154px;\n  font-size: 11px;\n}\n.gl-event b {\n  font-weight: 540;\n}\n.gl-event > .gl-btn {\n  grid-column: 5;\n}\n.gl-scroll {\n  overflow: auto;\n}\n.gl-root table {\n  border-collapse: collapse;\n  font-size: 13px;\n  width: 100%;\n  text-align: left;\n}\n.gl-root :is(td, th) {\n  border-bottom: 1px solid var(--edge);\n  padding: 13px 16px;\n  text-align: left;\n  vertical-align: middle;\n}\n.gl-root th {\n  background: var(--bg);\n  font-size: 11.5px;\n  color: var(--dim);\n  font-weight: 580;\n  white-space: nowrap;\n}\n.gl-root td:first-child {\n  min-width: 165px;\n  max-width: 400px;\n}\n.gl-root tbody tr:last-child td {\n  border-bottom: 0;\n}\n.gl-root tr:has(.gl-name) {\n  cursor: pointer;\n}\n.gl-root tr:has(.gl-name):hover {\n  background: var(--tint);\n}\n.gl-root .gl-name {\n  font-weight: 560;\n  overflow-wrap: anywhere;\n}\n.gl-progress {\n  display: flex;\n  align-items: center;\n  gap: 3px;\n  min-width: 124px;\n}\n.gl-progress i {\n  height: 6px;\n  width: 13px;\n  background: var(--edge);\n  border-radius: 2px;\n}\n.gl-progress small {\n  margin-left: 4px;\n}\n.gl-short {\n  width: 128px;\n}\n.gl-overlay {\n  position: absolute;\n  inset: 0;\n  background: #071e2b55;\n  z-index: 30;\n  display: flex;\n  justify-content: flex-end;\n  align-items: stretch;\n}\n.gl-sheet {\n  width: min(100%, 520px);\n  display: flex;\n  flex-direction: column;\n  color: var(--ink);\n  background: var(--paper);\n  box-shadow: -8px 0 50px #102e2a1a;\n  outline: 0;\n}\n.gl-sheet.wide {\n  width: min(100%, 700px);\n}\n.gl-sheet-body {\n  padding: 20px 24px;\n  overflow: auto;\n  flex: 1;\n  overscroll-behavior: contain;\n}\n.gl-sheet-body > * {\n  flex-shrink: 0;\n}\n.gl-sheet-top,\n.gl-sheet footer {\n  padding: 15px 23px;\n  border-bottom: 1px solid var(--edge);\n}\n.gl-sheet-top h2 {\n  font-size: 19px;\n}\n.gl-sheet footer {\n  border: 0;\n  border-top: 1px solid var(--edge);\n  justify-content: flex-end;\n}\n.gl-sheet-body > p {\n  font-size: 13px;\n}\n.gl-field {\n  min-width: 0;\n  display: grid;\n  grid-template-columns: minmax(0, 1fr);\n  gap: 6px;\n}\n.gl-field > label {\n  font-size: 13px;\n  font-weight: 560;\n}\n.gl-check {\n  gap: 8px;\n  cursor: pointer;\n  flex-wrap: nowrap;\n}\n.gl-list {\n  padding-left: 20px;\n  display: grid;\n  gap: 15px;\n}\n.gl-pairs {\n  display: grid;\n  grid-template-columns: minmax(95px, 25%) 1fr;\n  gap: 8px;\n  overflow-wrap: anywhere;\n}\n.gl-pairs dt {\n  color: var(--dim);\n}\n.gl-pairs dd {\n  min-width: 0;\n}\n.gl-switch {\n  flex-wrap: wrap;\n  border: 1px solid var(--edge);\n  border-radius: 8px;\n  display: flex;\n  padding: 3px;\n  gap: 3px;\n  background: var(--bg);\n}\n.gl-switch button {\n  flex: 1 1 auto;\n  overflow-wrap: normal;\n  padding: 5px 12px;\n  text-align: center;\n  border-radius: 5px;\n  color: var(--dim);\n  min-width: min-content;\n}\n.gl-switch button[aria-pressed='true'] {\n  background: var(--paper);\n  box-shadow: 0 1px 4px #102c241a;\n  color: var(--ink);\n  font-weight: 550;\n}\n.gl-callout {\n  padding: 12px;\n  border-radius: 7px;\n  background: var(--tint);\n  color: var(--accent);\n  overflow-wrap: anywhere;\n}\n.gl-message,\n.gl-problem {\n  color: var(--accent);\n  background: var(--tint);\n  overflow-wrap: anywhere;\n  border-radius: 7px;\n  padding: 11px 14px;\n}\n.gl-message {\n  display: flex;\n  flex-shrink: 0;\n  align-items: center;\n  justify-content: space-between;\n  gap: 12px;\n}\n.gl-root > .gl-message,\n.gl-sheet > .gl-message,\n.gl-root > .gl-problem {\n  border-radius: 0;\n  max-height: 28vh;\n  overflow: auto;\n}\n.gl-message button {\n  min-width: 28px;\n  min-height: 28px;\n  display: grid;\n  place-items: center;\n}\n.gl-root .gl-problem {\n  color: var(--danger);\n  background: color-mix(in srgb, var(--danger) 7%, var(--paper));\n  border-left: 3px solid var(--danger);\n}\n.gl-invalid {\n  color: var(--danger);\n  font-weight: 550;\n}\n.gl-root :is(input, textarea, select)[aria-invalid='true'] {\n  border: 1.5px solid var(--danger);\n}\n.gl-root .gl-stack,\n.gl-root .gl-fields {\n  display: flex;\n  flex-direction: column;\n  min-width: 0;\n  gap: 8px;\n}\n.gl-root .gl-fields {\n  margin: 0;\n  border: none;\n  padding: 0;\n  gap: 19px;\n}\n.gl-root .gl-stack p,\n.gl-fields p,\n.gl-help summary,\n.gl-root .gl-field small {\n  font-size: 13px;\n}\n.gl-root .gl-help {\n  min-width: 0;\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-help summary {\n  color: var(--accent);\n  cursor: pointer;\n  font-weight: 550;\n  min-height: 26px;\n  padding: 3px 0;\n}\n.gl-root .gl-help[open] summary {\n  margin-bottom: 4px;\n}\n.gl-root .gl-bullets {\n  display: grid;\n  gap: 4px;\n  margin: 0;\n  padding: 0 0 0 17px;\n  color: var(--dim);\n}\n.gl-bullets b {\n  color: var(--ink);\n}\n.gl-root .gl-check {\n  min-height: 26px;\n  align-items: center;\n}\n.gl-root .gl-link.gl-btn {\n  color: var(--accent);\n  border-color: var(--accent);\n  text-decoration: none;\n}\n.gl-root .gl-link svg {\n  flex-shrink: 0;\n}\n.gl-checklist {\n  container: checklist / inline-size;\n  border-block: 1px solid var(--edge);\n}\n.gl-root .gl-checklist :is(th, td) {\n  padding: 11px 16px;\n}\n.gl-root .gl-checklist tbody th {\n  background: transparent;\n  color: var(--ink);\n  font-size: 13px;\n}\n.gl-root .gl-checklist tbody tr:last-child th {\n  border: 0;\n}\n.gl-check-result {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 8px 14px;\n  align-items: center;\n  color: var(--dim);\n  font-size: 12px;\n  overflow-wrap: anywhere;\n}\n.gl-check-result .gl-grow {\n  flex-basis: 210px;\n}\n.gl-check-result strong {\n  color: light-dark(#91520d, #ffc576);\n  margin-right: 7px;\n  font-weight: 600;\n}\n.gl-check-result strong.gl-ready {\n  color: var(--accent);\n}\n@container checklist (max-width: 660px) {\n  .gl-root .gl-checklist :is(table, tbody) {\n    display: block;\n  }\n  .gl-root .gl-checklist thead {\n    position: absolute;\n    clip-path: inset(50%);\n    overflow: hidden;\n    width: 1px;\n    height: 1px;\n  }\n  .gl-root .gl-checklist tr {\n    display: flex;\n    align-items: center;\n    gap: 6px 12px;\n    flex-wrap: wrap;\n    padding: 12px 16px;\n  }\n  .gl-root .gl-checklist tr + tr {\n    border-top: 1px solid var(--edge);\n  }\n  .gl-root .gl-checklist :is(th, td) {\n    padding: 0;\n    border: 0;\n    min-width: 0;\n    max-width: 100%;\n    white-space: normal;\n    overflow-wrap: anywhere;\n  }\n  .gl-root .gl-checklist th {\n    margin-right: auto;\n  }\n  .gl-checklist td[data-label='Requirement'] {\n    font-size: 12px;\n    color: var(--dim);\n  }\n  .gl-checklist td:last-child {\n    flex-basis: 100%;\n  }\n}\n.gl-root .gl-setup-progress {\n  list-style: none;\n  padding: 0;\n  display: grid;\n  grid-template-columns: repeat(2, minmax(0, 1fr));\n  gap: 6px;\n  color: var(--dim);\n  font-size: 12px;\n}\n.gl-setup-progress li {\n  display: flex;\n  gap: 4px;\n  align-items: center;\n  flex-wrap: wrap;\n  border-top: 3px solid var(--edge);\n  padding-top: 6px;\n}\n.gl-setup-progress .done {\n  border-color: var(--accent);\n  color: var(--accent);\n}\n.gl-setup-progress [aria-current] {\n  font-weight: 650;\n}\n.gl-root .gl-step-title {\n  font-size: 18px;\n  outline: none;\n}\n.gl-root .gl-sheet-body {\n  scroll-padding: 18px;\n}\n.gl-root :is(.gl-fields, .gl-sheet-body, .gl-line, .gl-row, .gl-stack, .gl-heading, .gl-tag) {\n  overflow-wrap: anywhere;\n}\n.gl-root :is(.gl-row, .gl-line, .gl-heading, .gl-panel-title, .gl-head) > * {\n  min-width: 0;\n}\n.gl-sheet-top,\n.gl-sheet footer {\n  flex-shrink: 0;\n}\n@media (max-height: 430px) {\n  .gl-sheet .gl-sheet-top,\n  .gl-sheet footer {\n    padding: 6px 12px;\n  }\n  .gl-sheet-body {\n    padding: 10px 12px;\n  }\n}\n.gl-transcript {\n  display: flex;\n  flex-direction: column;\n  gap: 14px;\n  background: #172328;\n  color: #dae6e9;\n  border-radius: 9px;\n  min-height: 180px;\n  max-height: 48vh;\n  overflow: auto;\n  padding: 17px;\n}\n.gl-transcript span {\n  font-size: 11px;\n  color: #7acbb9;\n}\n.gl-transcript pre {\n  white-space: pre-wrap;\n  margin-top: 3px;\n}\n.gl-root details summary {\n  cursor: pointer;\n}\n\n.gl-timeline {\n  min-width: 610px;\n  padding: 0 20px 16px;\n}\n.gl-legend {\n  display: flex;\n  flex-wrap: wrap;\n  gap: 14px;\n  padding: 0 20px 16px;\n  color: var(--dim);\n  font-size: 12px;\n}\n.gl-legend span {\n  display: inline-flex;\n  align-items: center;\n  gap: 6px;\n}\n.gl-legend i {\n  border-radius: 2px;\n  width: 10px;\n  height: 10px;\n}\n.gl-axis-row {\n  display: grid;\n  grid-template-columns: clamp(150px, 23cqw, 340px) minmax(0, 1fr);\n  align-items: center;\n  min-height: 48px;\n  border-bottom: 1px solid var(--edge);\n}\n.gl-axis-row > div:first-child {\n  min-width: 0;\n  padding: 7px 12px 7px 0;\n}\n.gl-axis-row b,\n.gl-axis-row .gl-text-btn {\n  font-size: 12px;\n  font-weight: 560;\n}\n.gl-axis-row .gl-text-btn {\n  width: 100%;\n  text-align: left;\n}\n.gl-axis-row p {\n  font-size: 10.5px;\n}\n.gl-axis {\n  min-height: 34px;\n  font-size: 11px;\n  color: var(--dim);\n  border-top: 1px solid var(--edge);\n}\n.gl-axis > div:last-child {\n  position: relative;\n  height: 19px;\n}\n.gl-axis time {\n  position: absolute;\n  white-space: nowrap;\n  font-size: 11px;\n}\n.gl-group {\n  padding: 10px 0 7px;\n  border-bottom: 1px solid var(--edge);\n}\n.gl-track {\n  height: 100%;\n  position: relative;\n  background-image: linear-gradient(to right, var(--edge) 1px, transparent 1px);\n  background-size: 25% 100%;\n  border-right: 1px solid var(--edge);\n}\n.gl-track svg {\n  display: block;\n  width: 100%;\n  height: 100%;\n  position: absolute;\n}\n.gl-track .gl-wait,\n.gl-legend .gl-stripe {\n  background: repeating-linear-gradient(\n    130deg,\n    var(--edge),\n    var(--edge) 2px,\n    transparent 2px,\n    transparent 5px\n  );\n}\n.gl-track .gl-wait {\n  position: absolute;\n  top: calc(50% - 6px);\n  height: 12px;\n}\n.gl-track .gl-block {\n  position: absolute;\n  top: calc(50% - 12px);\n  height: 24px;\n  border-radius: 4px;\n  min-width: 5px;\n  color: white;\n  font-size: 11px;\n  overflow: hidden;\n  white-space: nowrap;\n  box-shadow: 0 0 0 1px var(--paper);\n  font-weight: 550;\n  line-height: 24px;\n}\n.gl-track .gl-block span {\n  padding: 0 4px;\n  display: block;\n  text-overflow: ellipsis;\n  overflow: hidden;\n}\n.gl-track .gl-block.run {\n  container-type: inline-size;\n}\n.gl-track .gl-block .gl-short-role {\n  display: none;\n}\n@container (max-width: 86px) {\n  .gl-track .gl-block span:first-child {\n    display: none;\n  }\n}\n@container (min-width: 48px) and (max-width: 86px) {\n  .gl-track .gl-block .gl-short-role {\n    display: block;\n  }\n}\n.gl-track .gl-block.live.run {\n  border-right: 2px dashed #defeed;\n}\n.gl-track .gl-lane-events {\n  position: absolute;\n  inset: 0;\n  width: 100%;\n  height: 100%;\n}\n.gl-track .gl-lane-events:hover {\n  background: color-mix(in srgb, var(--accent) 4%, transparent);\n}\n.gl-track .gl-lane-events:focus-visible {\n  outline-offset: -2px;\n}\n.gl-track .gl-block:hover {\n  outline: 2px solid var(--ink);\n  z-index: 6;\n}\n.gl-track .gl-block.refusal,\n.gl-legend .gl-ref {\n  border-radius: 2px;\n  transform: rotate(45deg);\n  background: var(--gl-red);\n}\n.gl-track .gl-block.refusal {\n  width: 11px;\n  height: 11px;\n  margin-left: -5px;\n  top: calc(50% - 6px);\n}\n.gl-track .gl-block.skip,\n.gl-legend .gl-skip {\n  border-radius: 1px;\n  background: var(--gl-orange);\n  width: 4px;\n  min-width: 4px;\n}\n.gl-marker-note {\n  position: absolute;\n  bottom: 0;\n  background: var(--ink);\n  color: var(--paper);\n  padding: 1px 5px;\n  border-radius: 4px;\n  font-size: 10px;\n  transform: translateX(-50%);\n}\n.gl-bar {\n  background: var(--edge);\n  height: 7px;\n  border-radius: 2px;\n  width: 30%;\n  overflow: hidden;\n}\n.gl-bar i {\n  display: block;\n  height: 100%;\n  background: var(--gl-blue);\n}\n@container (max-width:820px) {\n  .gl-metrics {\n    grid-template-columns: repeat(2, minmax(0, 1fr));\n  }\n  .gl-two {\n    grid-template-columns: 1fr;\n  }\n  .gl-event {\n    padding: 9px 13px;\n    gap: 8px;\n  }\n}\n@container (max-width:930px) {\n  .gl-nav button svg {\n    display: none;\n  }\n}\n@container (max-width:730px) {\n  .gl-frame {\n    scroll-padding-top: 90px;\n  }\n  .gl-nav:has(> button:nth-child(3)) {\n    display: grid;\n    grid-template-columns: 1.28fr 0.9fr 0.85fr 1fr;\n    gap: 0 5px;\n    padding-bottom: 5px;\n  }\n  .gl-nav button {\n    justify-content: center;\n    gap: 4px;\n    font-size: 12px;\n    padding: 9px 0;\n  }\n  .gl-nav button[aria-current] {\n    background: var(--tint);\n    border-radius: 6px;\n    border-color: transparent;\n  }\n  .gl-nav .gl-nav-count {\n    font-size: 10px;\n    padding-inline: 1px;\n  }\n}\n@container (max-width:520px) {\n  .gl-frame {\n    padding: 0 13px 20px;\n  }\n  .gl-head {\n    padding: 12px 0 7px;\n    display: grid;\n    grid-template-columns: minmax(0, 1fr) auto auto;\n    gap: 5px;\n  }\n  .gl-head .gl-signal {\n    grid-row: 1;\n    grid-column: 2;\n    justify-self: end;\n    min-height: 32px;\n  }\n  .gl-head > .gl-link {\n    grid-row: 2;\n    grid-column: 2;\n  }\n  .gl-head .gl-btn[aria-label='Refresh'] {\n    grid-row: 1;\n    grid-column: 3;\n  }\n  .gl-head .gl-btn[aria-label='Add project'] {\n    grid-row: 2;\n    grid-column: 3;\n  }\n  .gl-brand {\n    font-size: 18px;\n    gap: 6px;\n    flex-wrap: nowrap;\n  }\n  .gl-brand svg {\n    width: 27px;\n    height: 27px;\n  }\n  .gl-head .gl-spacer,\n  .gl-head .gl-divider {\n    display: none;\n  }\n  .gl-root select.gl-project {\n    grid-row: 2;\n    grid-column: 1;\n    max-width: 100%;\n    padding: 7px;\n    font-size: 14px;\n  }\n  .gl-heading h2 {\n    font-size: 19px;\n  }\n  .gl-nav {\n    gap: 17px;\n  }\n  .gl-panel-title,\n  .gl-pad,\n  .gl-line,\n  .gl-sheet-body,\n  .gl-sheet-top,\n  .gl-sheet footer {\n    padding: 13px;\n  }\n  .gl-metrics button {\n    padding: 12px;\n  }\n  .gl-metrics strong {\n    font-size: 23px;\n  }\n  .gl-overlay .gl-sheet {\n    width: 100%;\n  }\n  .gl-event {\n    grid-template-columns: 1fr auto;\n    gap: 4px;\n  }\n  .gl-event .gl-dot {\n    display: none;\n  }\n  .gl-event > .gl-btn {\n    grid-column: 2;\n    grid-row: 2;\n  }\n  .gl-heading .gl-row,\n  .gl-sheet footer {\n    gap: 6px;\n  }\n  .gl-flow {\n    gap: 5px;\n    padding: 13px;\n  }\n  .gl-flow span {\n    font-size: 11px;\n    padding: 4px 6px;\n  }\n  .gl-sheet footer .gl-btn {\n    padding: 6px 9px;\n  }\n  .gl-short {\n    width: 90px;\n  }\n}\n.gl-root .gl-fields.gl-registration {\n  gap: 13px;\n}\n.gl-registration .gl-stack {\n  gap: 5px;\n}\n.gl-registration .gl-grow {\n  flex: 1 1 235px;\n}\n.gl-root .gl-help .gl-stack {\n  gap: 9px;\n}\n.gl-root .gl-link:not(.gl-btn) {\n  text-decoration: underline;\n  text-decoration-thickness: 1px;\n  text-underline-offset: 2px;\n}\n.gl-root .gl-link:not(.gl-btn):hover {\n  text-decoration-thickness: 2px;\n}\n.gl-root .gl-text-btn {\n  min-height: 26px;\n}\n.gl-root .gl-stack .gl-tag {\n  align-self: flex-start;\n}\n.gl-filters {\n  align-items: flex-end;\n}\n.gl-filters .gl-field {\n  flex: 1 1 165px;\n}\n.gl-filters .gl-field:first-child {\n  flex: 1.75 1 220px;\n}\n.gl-filters small[role='status'] {\n  padding: 7px 0;\n}\n.gl-references .gl-field:first-child {\n  flex: 1 1 125px;\n}\n.gl-references .gl-field:nth-child(2) {\n  flex: 3 1 215px;\n}\n.gl-advice {\n  background: var(--bg);\n  border-radius: 8px;\n  padding: 13px 15px;\n}\n.gl-root .gl-name {\n  min-height: 26px;\n}\n.gl-root .gl-scroll:focus-visible {\n  outline-offset: -3px;\n}\n\n.gl-root .gl-event > div {\n  overflow-wrap: anywhere;\n}\n.gl-sheet-body .gl-event {\n  padding: 10px 12px;\n  gap: 8px;\n}\n.gl-root .gl-event .gl-text-btn {\n  min-width: 0;\n}\n@container (max-width:520px) {\n  .gl-root .gl-event time {\n    max-width: none;\n    grid-column: 1;\n    font-size: 11px;\n  }\n  .gl-event > div {\n    grid-row: 2;\n    grid-column: 1;\n  }\n  .gl-root .gl-event .gl-text-btn {\n    grid-row: 3;\n    grid-column: 1;\n  }\n}\n.gl-rule {\n  border-top: 1px solid var(--edge);\n}\n.gl-settings button {\n  flex: 1 0 auto;\n  min-height: 34px;\n}\n.gl-save {\n  padding: 10px 0;\n}\n.gl-root .gl-line .gl-grow {\n  flex-basis: 260px;\n  overflow-wrap: anywhere;\n}\n.gl-stack.gl-grow .gl-row {\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-field :is(label, small) {\n  overflow-wrap: anywhere;\n}\n.gl-root .gl-form .gl-stack {\n  align-self: center;\n}\n.gl-root .gl-panel-title > div:first-child {\n  flex: 1 1 270px;\n}\n.gl-root .gl-signal {\n  min-height: 26px;\n}\n.gl-root .gl-settings {\n  align-items: stretch;\n}\n@container (max-width:620px) {\n  .gl-root .gl-settings button {\n    flex: 1 1 auto;\n    padding: 6px;\n  }\n  .gl-fields .gl-switch {\n    flex-wrap: wrap;\n  }\n  .gl-root .gl-field > input,\n  .gl-root .gl-field > select,\n  .gl-root .gl-field > textarea {\n    font-size: 16px;\n  }\n}\n.gl-marker-line {\n  position: absolute;\n  background: var(--ink);\n  height: 100%;\n  width: 1px;\n}\n.gl-marker-note {\n  white-space: nowrap;\n  pointer-events: none;\n}\n.gl-track[role='slider'] {\n  cursor: crosshair;\n}\n.gl-track .gl-block.run {\n  background: color-mix(in srgb, var(--agent) 74%, #0a1a1f);\n}\n.gl-root .gl-axis-row p {\n  font-size: 12px;\n}\n.gl-root .gl-legend {\n  padding-bottom: 8px;\n}\n.gl-root .gl-truncate.gl-text-btn {\n  min-height: 28px;\n}\n.gl-root .gl-track:focus-visible {\n  outline-offset: 0;\n}\n\n/* Read alerts once in the topmost dialog. Keep the underlying page still. */\n.gl-root:has(.gl-overlay) > .gl-message,\n.gl-overlay[inert] .gl-message {\n  display: none;\n}\n.gl-message button[aria-label='Dismiss'] {\n  flex-shrink: 0;\n}\n.gl-message .gl-btn {\n  display: inline-flex;\n  flex-shrink: 0;\n}\n.gl-root .gl-form-error,\n.gl-root .gl-field {\n  scroll-margin-block: 18px;\n}\n.gl-save.gl-saving {\n  padding: 12px;\n  background: var(--paper);\n  border: 1px solid var(--edge);\n  border-radius: 10px;\n}\n@media (min-height: 560px) {\n  @container (min-width:620px) {\n    .gl-save.gl-saving {\n      position: sticky;\n      bottom: 10px;\n      z-index: 2;\n      box-shadow: 0 6px 24px #11192010;\n    }\n    .gl-frame:has(.gl-saving) {\n      scroll-padding-bottom: 114px;\n    }\n  }\n}\n\n.gl-narrow-only {\n  display: none;\n}\n.gl-root .gl-sr {\n  position: absolute;\n  width: 1px;\n  height: 1px;\n  overflow: hidden;\n  clip-path: inset(50%);\n  white-space: nowrap;\n  padding: 0;\n  margin: -1px;\n  border: 0;\n}\n\n.gl-root .gl-activity-filters .gl-field {\n  flex: 1 1 270px;\n  max-width: 460px;\n}\n.gl-root .gl-setup-progress li > span:first-child {\n  display: inline-flex;\n  justify-content: center;\n  align-items: center;\n  min-height: 18px;\n}\n.gl-time-window > select {\n  max-width: 250px;\n}\n.gl-root .gl-range {\n  gap: 6px;\n}\n@container (max-width:680px) {\n  .gl-root .gl-card-table,\n  .gl-root .gl-card-table tbody {\n    display: block;\n  }\n  .gl-root .gl-card-table thead {\n    position: absolute;\n    clip-path: inset(50%);\n    overflow: hidden;\n    width: 1px;\n    height: 1px;\n  }\n  .gl-card-table tr {\n    display: flex;\n    flex-wrap: wrap;\n    align-items: center;\n    padding: 14px;\n    gap: 6px 12px;\n  }\n  .gl-root .gl-card-table tbody tr + tr {\n    border-top: 1px solid var(--edge);\n  }\n  .gl-root .gl-card-table td {\n    border: 0;\n    padding: 0;\n    min-width: 0;\n    max-width: 100%;\n    overflow-wrap: anywhere;\n  }\n  .gl-root .gl-card-table td:first-child {\n    flex-basis: 100%;\n    min-width: 0;\n    max-width: none;\n    padding-bottom: 4px;\n  }\n  .gl-root .gl-card-table td:last-child {\n    flex-basis: 100%;\n  }\n  .gl-narrow-only {\n    display: inline;\n  }\n  .gl-root .gl-card-table .gl-name {\n    text-align: left;\n  }\n  .gl-root .gl-card-table .gl-progress {\n    min-width: 0;\n  }\n}\n@container (max-width:620px) {\n  .gl-root .gl-time-window {\n    align-items: stretch;\n    flex-direction: column;\n    gap: 10px;\n  }\n  .gl-root .gl-time-window > select {\n    max-width: min(100%, 265px);\n  }\n}\n@container (max-width:450px) {\n  .gl-root .gl-setup-progress {\n    font-size: 11.5px;\n    gap: 5px;\n  }\n  .gl-root .gl-setup-progress li {\n    flex-direction: column;\n    justify-content: flex-start;\n    align-items: flex-start;\n    flex-wrap: nowrap;\n    gap: 1px;\n  }\n}\n";
 
 // main.jsx
 var pages = { Overview, Cards, Team, Pipelines, Schedules, Activity, Stats, Settings };
-var sheets = { wizard: Wizard, activation: Activation, card: CardSheet, edit: CardEditor, session: Session };
+var sheets = {
+  wizard: Wizard,
+  appSetup: AppSetup,
+  activation: Activation,
+  card: CardSheet,
+  edit: CardEditor,
+  session: Session
+};
 function textSelectionPreference(storage) {
   const key = "allowTextSelection";
   let enabled = storage.get(key, false) === true;
@@ -3587,24 +3868,24 @@ function textSelectionPreference(storage) {
 }
 function App({ ctx, selection }) {
   const selectable = useSyncExternalStore2(selection.subscribe, selection.get);
-  const pointer = useRef5();
-  const [state, setState] = useState7();
-  const [project, setProject] = useState7("");
-  const [page, setPage] = useState7("Overview");
-  const [{ destination, visit }, jump] = useState7({ destination: "", visit: 0 });
-  const [stack, setStack] = useState7([]);
-  const [pending, busy] = useState7(false);
-  const [revision, reload] = useState7(0);
-  const [notice, announce] = useState7();
-  const [unreachable, warn] = useState7("");
-  const [confirmation, confirm] = useState7();
-  const drafts = useRef5(/* @__PURE__ */ new Set());
-  const writing = useRef5(false);
-  const seq = useRef5(0);
-  const frame = useRef5();
-  const root = useRef5();
+  const pointer = useRef6();
+  const [state, setState] = useState8();
+  const [project, setProject] = useState8("");
+  const [page, setPage] = useState8("Overview");
+  const [{ destination, visit }, jump] = useState8({ destination: "", visit: 0 });
+  const [stack, setStack] = useState8([]);
+  const [pending, busy] = useState8(false);
+  const [revision, reload] = useState8(0);
+  const [notice, announce] = useState8();
+  const [unreachable, warn] = useState8("");
+  const [confirmation, confirm] = useState8();
+  const drafts = useRef6(/* @__PURE__ */ new Set());
+  const writing = useRef6(false);
+  const seq = useRef6(0);
+  const frame = useRef6();
+  const root = useRef6();
   const focusInvalid = useInvalidFocus(root, pending);
-  const call = useCallback(
+  const call = useCallback2(
     async (route, action, data) => {
       let res;
       try {
@@ -3620,11 +3901,13 @@ function App({ ctx, selection }) {
     },
     [ctx]
   );
+  const setup = usePrerequisites(call);
   const read = (action, data = {}) => call("view", action, data);
   const write = (action, data = {}) => call("action", action, data);
   const fail = (e, retry) => announce({ error: true, text: e.message || String(e), retry });
   const retryRead = () => {
     announce();
+    if (root.current?.querySelector(".gl-checklist") && !setup.checking) setup.retry();
     reload((n) => n + 1);
   };
   const clearSuccess = () => {
@@ -3648,7 +3931,7 @@ function App({ ctx, selection }) {
       clearTimeout(slow);
     }
   };
-  useEffect5(() => {
+  useEffect7(() => {
     let active = true;
     let timer;
     const poll = async () => {
@@ -3662,7 +3945,7 @@ function App({ ctx, selection }) {
       clearTimeout(timer);
     };
   }, [project, revision]);
-  useEffect5(() => {
+  useEffect7(() => {
     if (!notice || notice.error) return;
     const t = setTimeout(() => announce(), 5e3);
     return () => clearTimeout(t);
@@ -3748,13 +4031,14 @@ function App({ ctx, selection }) {
   }, onError);
   const Page = pages[page];
   const current = state?.project;
-  useEffect5(() => {
+  useEffect7(() => {
     frame.current?.scrollTo(0, 0);
   }, [page, current?.id]);
   const live = !!(state?.cron.enabled && !state.hermes_paused && state.pulse && state.now - state.pulse < Math.max(150, (state.cron.minutes || 1) * 125));
   const status = state?.hermes_paused ? "Hermes paused" : live ? "Scheduler active" : state?.cron.enabled ? "Waiting for gateway" : "Scheduling off";
   const api = {
     ctx,
+    setup,
     selection,
     selectable,
     state,
@@ -3782,7 +4066,7 @@ function App({ ctx, selection }) {
     retryRead,
     announce
   };
-  return /* @__PURE__ */ React7.createElement(Context.Provider, { value: api }, /* @__PURE__ */ React7.createElement(
+  return /* @__PURE__ */ React8.createElement(Context.Provider, { value: api }, /* @__PURE__ */ React8.createElement(
     "div",
     {
       ref: root,
@@ -3803,10 +4087,10 @@ function App({ ctx, selection }) {
         if (e.target.closest("button, a, summary")) clearSuccess();
       }
     },
-    /* @__PURE__ */ React7.createElement("style", null, styles_default),
-    /* @__PURE__ */ React7.createElement(Message, null),
-    unreachable && /* @__PURE__ */ React7.createElement(Problem, null, /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React7.createElement("span", null, state ? "Showing the last available data. " : "", unreachable), /* @__PURE__ */ React7.createElement(Button, { onClick: () => reload((v) => v + 1) }, "Try again"), /* @__PURE__ */ React7.createElement(Doc, { topic: "troubleshooting", standalone: true }, "Troubleshooting"), project && /* @__PURE__ */ React7.createElement(Button, { onClick: () => guard(() => select("")) }, "Open first project"))),
-    state ? /* @__PURE__ */ React7.createElement("div", { className: "gl-frame", ref: frame }, /* @__PURE__ */ React7.createElement("div", { className: "gl-head" }, /* @__PURE__ */ React7.createElement(Brand, null), current && /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement("span", { className: "gl-divider" }), /* @__PURE__ */ React7.createElement(
+    /* @__PURE__ */ React8.createElement("style", null, styles_default),
+    /* @__PURE__ */ React8.createElement(Message, null),
+    unreachable && /* @__PURE__ */ React8.createElement(Problem, null, /* @__PURE__ */ React8.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React8.createElement("span", null, state ? "Showing the last available data. " : "", unreachable), /* @__PURE__ */ React8.createElement(Button, { onClick: () => reload((v) => v + 1) }, "Try again"), /* @__PURE__ */ React8.createElement(Doc, { topic: "troubleshooting", standalone: true }, "Troubleshooting"), project && /* @__PURE__ */ React8.createElement(Button, { onClick: () => guard(() => select("")) }, "Open first project"))),
+    state ? /* @__PURE__ */ React8.createElement("div", { className: "gl-frame", ref: frame }, /* @__PURE__ */ React8.createElement("div", { className: "gl-head" }, /* @__PURE__ */ React8.createElement(Brand, null), current && /* @__PURE__ */ React8.createElement(React8.Fragment, null, /* @__PURE__ */ React8.createElement("span", { className: "gl-divider" }), /* @__PURE__ */ React8.createElement(
       "select",
       {
         "aria-label": "Project",
@@ -3818,8 +4102,8 @@ function App({ ctx, selection }) {
           guard(() => select(id2));
         }
       },
-      state.projects.map((x) => /* @__PURE__ */ React7.createElement("option", { key: x.id, value: x.id }, x.name, state.projects.some((p) => p.id !== x.id && p.name === x.name) && " \xB7 " + x.id.slice(0, 7)))
-    ), /* @__PURE__ */ React7.createElement(
+      state.projects.map((x) => /* @__PURE__ */ React8.createElement("option", { key: x.id, value: x.id }, x.name, state.projects.some((p) => p.id !== x.id && p.name === x.name) && " \xB7 " + x.id.slice(0, 7)))
+    ), /* @__PURE__ */ React8.createElement(
       Button,
       {
         tone: "ghost",
@@ -3828,16 +4112,16 @@ function App({ ctx, selection }) {
         icon: "plus",
         onClick: () => open("wizard")
       }
-    )), /* @__PURE__ */ React7.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React7.createElement(Doc, { topic: "home", standalone: true }, "Docs"), /* @__PURE__ */ React7.createElement(
+    )), /* @__PURE__ */ React8.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React8.createElement(Doc, { topic: "home", standalone: true }, "Docs"), /* @__PURE__ */ React8.createElement(
       "button",
       {
         className: "gl-signal",
         title: "View scheduling for this installation",
         onClick: () => go("Settings", "Installation")
       },
-      /* @__PURE__ */ React7.createElement("i", { className: live ? "on" : "" }),
-      /* @__PURE__ */ React7.createElement("span", null, status)
-    ), /* @__PURE__ */ React7.createElement(
+      /* @__PURE__ */ React8.createElement("i", { className: live ? "on" : "" }),
+      /* @__PURE__ */ React8.createElement("span", null, status)
+    ), /* @__PURE__ */ React8.createElement(
       Button,
       {
         tone: "ghost",
@@ -3846,17 +4130,17 @@ function App({ ctx, selection }) {
         title: "Refresh current data",
         onClick: retryRead
       }
-    )), /* @__PURE__ */ React7.createElement("nav", { className: "gl-nav", "aria-label": "Gal\xE8re" }, kinds.filter((k) => current || ["Overview", "Settings"].includes(k)).map((k) => /* @__PURE__ */ React7.createElement("button", { key: k, "aria-current": page === k ? "page" : void 0, onClick: () => go(k) }, /* @__PURE__ */ React7.createElement(Icon, { name: k }), /* @__PURE__ */ React7.createElement("span", null, k), k === "Overview" && state.notices.length > 0 && /* @__PURE__ */ React7.createElement("span", { className: "gl-nav-count" }, state.notices.length, /* @__PURE__ */ React7.createElement("i", { className: "gl-sr" }, state.notices.length === 1 ? " pending decision" : " pending decisions"))))), /* @__PURE__ */ React7.createElement("main", { className: "gl-body", key: visit + "-" + page + current?.id }, project && current?.id !== project ? /* @__PURE__ */ React7.createElement("p", { role: "status" }, "Opening project\u2026") : !current && page !== "Settings" ? /* @__PURE__ */ React7.createElement(Welcome, null) : /* @__PURE__ */ React7.createElement(Page, null))) : !unreachable && /* @__PURE__ */ React7.createElement("div", { role: "status", className: "gl-empty" }, "Connecting to Hermes\u2026"),
+    )), /* @__PURE__ */ React8.createElement("nav", { className: "gl-nav", "aria-label": "Gal\xE8re" }, kinds.filter((k) => current || ["Overview", "Settings"].includes(k)).map((k) => /* @__PURE__ */ React8.createElement("button", { key: k, "aria-current": page === k ? "page" : void 0, onClick: () => go(k) }, /* @__PURE__ */ React8.createElement(Icon, { name: k }), /* @__PURE__ */ React8.createElement("span", null, k), k === "Overview" && state.notices.length > 0 && /* @__PURE__ */ React8.createElement("span", { className: "gl-nav-count" }, state.notices.length, /* @__PURE__ */ React8.createElement("i", { className: "gl-sr" }, state.notices.length === 1 ? " pending decision" : " pending decisions"))))), /* @__PURE__ */ React8.createElement("main", { className: "gl-body", key: visit + "-" + page + current?.id }, project && current?.id !== project ? /* @__PURE__ */ React8.createElement("p", { role: "status" }, "Opening project\u2026") : !current && page !== "Settings" ? /* @__PURE__ */ React8.createElement(Welcome, null) : /* @__PURE__ */ React8.createElement(Page, null))) : !unreachable && /* @__PURE__ */ React8.createElement("div", { role: "status", className: "gl-empty" }, "Connecting to Hermes\u2026"),
     stack.map(({ kind, ...props }, index) => {
       const Component = sheets[kind];
-      return /* @__PURE__ */ React7.createElement(Component, { key: kind + index, ...props });
+      return /* @__PURE__ */ React8.createElement(Component, { key: kind + index, ...props });
     }),
-    confirmation && /* @__PURE__ */ React7.createElement(
+    confirmation && /* @__PURE__ */ React8.createElement(
       Sheet,
       {
         name: confirmation.name,
         close: () => confirm(),
-        footer: /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement(Button, { onClick: () => confirm() }, "Cancel"), /* @__PURE__ */ React7.createElement(
+        footer: /* @__PURE__ */ React8.createElement(React8.Fragment, null, /* @__PURE__ */ React8.createElement(Button, { onClick: () => confirm() }, "Cancel"), /* @__PURE__ */ React8.createElement(
           Button,
           {
             tone: confirmation.tone,
@@ -3868,7 +4152,7 @@ function App({ ctx, selection }) {
           confirmation.name
         ))
       },
-      /* @__PURE__ */ React7.createElement("div", null, confirmation.note)
+      /* @__PURE__ */ React8.createElement("div", null, confirmation.note)
     )
   ));
 }
@@ -3880,7 +4164,7 @@ var main_default = {
     ctx.registerSettingsPage?.({
       id: "preferences",
       title: "Gal\xE8re",
-      render: () => /* @__PURE__ */ React7.createElement(DeveloperSettings, { selection, native: true })
+      render: () => /* @__PURE__ */ React8.createElement(DeveloperSettings, { selection, native: true })
     });
     const path = "/galere/";
     ctx.registerMany([
@@ -3888,7 +4172,7 @@ var main_default = {
         id: "page",
         area: ROUTES_AREA,
         data: { path },
-        render: () => /* @__PURE__ */ React7.createElement(App, { ctx, selection })
+        render: () => /* @__PURE__ */ React8.createElement(App, { ctx, selection })
       },
       { id: "nav", area: SIDEBAR_NAV_AREA, data: { path, label: "Gal\xE8re", codicon: "project" } },
       {

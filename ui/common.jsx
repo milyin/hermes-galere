@@ -393,7 +393,7 @@ export function ImportKey({ appId, onSaved, imported = false }) {
           <div role="status">
             <Tag tone="good">Key imported for App {id}</Tag>
             <div>
-              <small>You can delete the download. Verify access to test the key.</small>
+              <small>You can delete the download.</small>
             </div>
           </div>
         ) : (

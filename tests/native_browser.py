@@ -26,7 +26,7 @@ def check_text_selection(page, wizard):
     print("PASS Hermes command palette enabled text selection without losing the draft")
 
 
-def check(native, engine, check_answer=None, rotate_key=None):
+def check(native, engine, github, check_answer=None):
     response = native.command("webapp", "--no-open", "--skip-build")
     origin = f"http://127.0.0.1:{native.port}"
     match = re.search(re.escape(origin) + r"/[^\s]+", response)
@@ -141,8 +141,63 @@ def check(native, engine, check_answer=None, rotate_key=None):
             button("Close")
             nav("Settings")
             button("Installation")
-            button("Check Codex")
-            app.get_by_text("Codex access checked", exact=False).first.wait_for()
+            has("Prerequisites")
+            app.get_by_text("Ready to connect.", exact=False).first.wait_for()
+            button("Check again")
+            app.get_by_text("Ready to connect.", exact=False).first.wait_for()
+            app.get_by_text("example[bot] can work", exact=False).first.wait_for()
+            page.screenshot(path=native.root / "prerequisites.png")
+            button("Add or check App")
+            button("Register a new App")
+            app.get_by_label("App owner", exact=True).select_option("org")
+            app.get_by_label("Organization name", exact=True).fill("demo")
+            has("Open prefilled GitHub form")
+            with context.expect_page(timeout=8000) as popup:
+                app.get_by_role("link", name="Open prefilled GitHub form").click()
+            registration = popup.value
+            registration.wait_for_load_state("domcontentloaded")
+            assert registration.title() == "Registration fixture"
+            url = urlparse(registration.url)
+            fields = parse_qs(url.query)
+            assert url.hostname == "github.com" and url.path == "/organizations/demo/settings/apps/new"
+            assert {k for k, v in fields.items() if v == ["write"]} == {"contents", "issues", "pull_requests"}
+            assert fields["public"] == fields["webhook_active"] == ["false"]
+            assert "demo/project" not in str(fields)
+            assert not registration.evaluate("Boolean(window.opener)")
+            registration.close()
+            page.bring_to_front()
+            print("PASS Hermes opened a prefilled registration from Prerequisites in a separate tab")
+            button("Use existing App")
+            app.get_by_role("dialog").get_by_label("App ID", exact=True).fill("1")
+            button("Continue to access")
+            has("Credentials → Key pairs → New key")
+            app.get_by_text("Where is the key stored?", exact=True).click()
+            has("hermes galere-import-key")
+            wizard = app.get_by_role("dialog", name="Set up GitHub App")
+
+            def upload(contents):
+                with page.expect_file_chooser() as picker:
+                    wizard.get_by_role("button", name="Import .pem", exact=True).click()
+                picker.value.set_files(
+                    dict(name="replacement.pem", mimeType="application/x-pem-file", buffer=contents)
+                )
+
+            upload(b"malformed key")
+            has("Choose one unencrypted RSA private key downloaded from your GitHub App.")
+            replacement = github.rotate_key()
+            upload(replacement)
+            has("Replace key")
+            button("Cancel")
+            upload(replacement)
+            button("Replace key")
+            has("Key imported for App 1")
+            app.get_by_text("You can delete the download.", exact=False).first.wait_for()
+            assert "replacement.pem" not in app.inner_text()
+            print("PASS browser rejected invalid key, cancelled then confirmed replacement")
+            button("Check App")
+            app.get_by_role("dialog").first.wait_for(state="hidden")
+            app.get_by_text("Ready to connect.", exact=False).first.wait_for()
+            print("PASS gateway tools and installed App verified with the replaced key")
             nav("Overview")
             button("New card")
             sheet = app.get_by_role("dialog")
@@ -191,61 +246,8 @@ def check(native, engine, check_answer=None, rotate_key=None):
             page.bring_to_front()
             assert app.get_by_role("dialog").get_by_label("Intake label").input_value() == "activation-check"
             print("PASS Hermes opened contextual help without exposing or losing the project draft")
-            button("Continue to GitHub App")
-            button("Register a new App")
-            has("Open prefilled GitHub form")
-            with context.expect_page(timeout=8000) as popup:
-                app.get_by_role("link", name="Open prefilled GitHub form").click()
-            registration = popup.value
-            registration.wait_for_load_state("domcontentloaded")
-            assert registration.title() == "Registration fixture"
-            url = urlparse(registration.url)
-            fields = parse_qs(url.query)
-            assert url.hostname == "github.com" and url.path == "/organizations/demo/settings/apps/new"
-            assert {k for k, v in fields.items() if v == ["write"]} == {"contents", "issues", "pull_requests"}
-            assert fields["public"] == fields["webhook_active"] == ["false"]
-            assert "demo/project" not in str(fields)
-            assert not registration.evaluate("Boolean(window.opener)")
-            registration.close()
-            page.bring_to_front()
-            print("PASS Hermes opened a prefilled registration in a separate tab and preserved the wizard")
-            button("Back")
-            assert (
-                app.get_by_role("dialog").get_by_label("Repository", exact=True).input_value()
-                == "demo/project"
-            )
-            button("Continue to GitHub App")
-            button("Use existing App")
-            app.get_by_role("dialog").get_by_label("App ID", exact=True).fill("1")
-            button("Continue to access")
-            has("Credentials → Key pairs → New key")
-            app.get_by_text("Where is the key stored?", exact=True).click()
-            has("hermes galere-import-key")
-            if rotate_key:
-                wizard = app.get_by_role("dialog", name="Connect a project")
-
-                def upload(contents):
-                    with page.expect_file_chooser() as picker:
-                        wizard.get_by_role("button", name="Import .pem", exact=True).click()
-                    picker.value.set_files(
-                        dict(name="replacement.pem", mimeType="application/x-pem-file", buffer=contents)
-                    )
-
-                upload(b"malformed key")
-                has("Choose one unencrypted RSA private key downloaded from your GitHub App.")
-                replacement = rotate_key()
-                upload(replacement)
-                has("Replace key")
-                button("Cancel")
-                upload(replacement)
-                button("Replace key")
-                has("Key imported for App 1")
-                app.get_by_text("You can delete the download.", exact=False).first.wait_for()
-                assert "replacement.pem" not in app.inner_text()
-                print("PASS browser rejected invalid key, cancelled then confirmed replacement")
             button("Verify access")
             has("example[bot] · demo/project")
-            app.get_by_text("Check permissions for contents (write)", exact=False).first.wait_for()
             button("Create project")
             button("Keep paused")
             has("Activation check")
@@ -258,12 +260,14 @@ def check(native, engine, check_answer=None, rotate_key=None):
             button("Save changes")
             job.get_by_text("Off", exact=True).wait_for()
             nav("Overview")
+            github.permissions["contents"] = "read"
             button("Start automation")
             if app.get_by_role("button", name="Enable scheduler and start").count():
                 button("Enable scheduler and start")
             else:
                 button("Start project")
             has("Check GitHub before starting")
+            app.get_by_text("Check permissions for contents (write)", exact=False).first.wait_for()
             button("Start with warnings")
             app.get_by_role("dialog").first.wait_for(state="hidden", timeout=150000)
             button("Pause project")

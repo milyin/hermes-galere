@@ -160,8 +160,8 @@ def test_remote_conflict_keeps_local_and_restores_backup(tmp_path):
     # The owner resolves the conflict upstream. The warning clears on sync.
     upstream(seed, value=4)
     assert lab.operator("sync") == "" and not lab.service.read("overview", {})["notices"]
-    restored = lab.operator(
-        "restore", config={"apps": config(lab)["config"]["apps"], "backup": {"name": "demo/config"}}
+    restored = lab.service.projects.restore(
+        {"apps": config(lab)["config"]["apps"], "backup": {"name": "demo/config"}}
     )
     with lab.store.transaction(read=True) as tx:
         new = tx.project(restored)

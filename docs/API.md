@@ -46,7 +46,7 @@ Times are Unix seconds. Cron expressions use five numeric fields in UTC. Convert
 
 | `/view` action | `data` and result |
 |---|---|
-| `overview` | Optional `project`. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, notices, resource sample and installation state. Without a selection the first available project opens. |
+| `overview` | Optional `project`. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, notices, resource sample and installation state. Without a selection the first available project opens. The `prerequisites` flags cover executable discovery only. Use `check_prerequisites` to test configuration. |
 | `template` | `config`. Validate and expand project defaults in memory. Use the complete result as an editable draft. |
 | `schedule_preview` | `cron`. Next three timestamps. No job is scheduled. |
 | `detail` | `card`. Card status, dependencies, events, sessions, runs and queued message IDs. |
@@ -78,13 +78,20 @@ Use `POST /action`. Review the selected project and side effects before sending 
 
 ### Connections and configuration
 
+Run `check_prerequisites` once on opening [Prerequisites](SETUP.md#prerequisites) and again after setup changes. Keep this action out of the overview polling loop. It runs local probes and contacts GitHub when a key and App ID are available. It starts no model turn. A managed profile uses the default profile’s checks through the installation owner.
+
+The result contains `ready` for new projects, `can_restore` for backups, `checks` and `apps`. Each check reports `available`, `configured`, a `requirement` (`required`, `optional` or `at_least_one`) and an optional `error`. Git, GitHub CLI and Codex must pass. The Codex approval policy is advisory. For a standard project, one installation must grant Contents, Issues and Pull requests read and write access. Backups require Contents read and write access.
+
+The `apps` list contains numeric IDs. An inspected entry can include a verified `slug`, a `backup` flag and an `error`. When restoring a backup, prefer `backup_error` if present. It describes only the permissions needed for backups. An ID alone means Galère stopped after finding a usable App or reaching the time limit. Pass `app_id` to check that entry first. For an [older key without an ID](SETUP.md#storage-and-rotation), Galère associates the verified App ID with a fingerprint of its public key after authentication. Check the chosen App’s own result even when a different App makes `ready` true.
+
 | Action | Required input and effect |
 |---|---|
+| `check_prerequisites` | Optional numeric `app_id` to check first. Returns the readiness report above. No private keys, installation lists or tokens are returned. |
 | `discover_app` | `app_id` (number) and `repository` (`owner/name`). Uses the saved key to read the App and that repository’s installation. Returns only `id`, `slug` and `installation`. |
 | `verify` | Either a `config` draft or stored `project`. Requests scoped tokens, checks each assigned bot, target branch, human login and reported permissions. Optional `check_label: true` adds `label_status` (`present`, `missing` or `unknown`) for the GitHub Manager. Review each `warning`. Backup access is separate. |
 | `check_tools` | No fields. Checks executables, Codex sign-in and policy without sending a model task. A successful check can still report an [interactive approval policy](SETUP.md#configure-codex-for-unattended-work). |
-| `create` | `config`. Creates local configuration Git and a paused project. Returns its ID. |
-| `restore` | `config` with `apps` and `backup`. Supply a backup repository `name`, `backup` branch and `app` alias (default `default`). Fetches settings and Worker notes, returns a new paused project ID. The saved document supplies the base branch. |
+| `create` | `config`. Rechecks tools, selected grants, role permissions, branches and operator before writing any project. Creates local configuration Git and a paused project. Returns its ID. |
+| `restore` | `config` with `apps` and `backup`. Supply a backup repository `name`, `backup` branch and `app` alias (default `default`). Checks tools and backup access, fetches settings and Worker notes, returns a new paused project ID. The saved document supplies the base branch. |
 | `configure` | `project`, current `revision` and complete `config`. Commits and returns the revision. Refresh and reconcile a stale draft before resubmitting. Preserve route order and unrelated fields. |
 | `memory` | `project`, `worker` and replacement `text`. Include `expected` with the previous note, even if empty, to detect intervening edits. Commits to project Git. |
 | `sync` | `project`. Pushes backup and merges from the configured base. Empty string means success. On a nonempty message review the warning and backup state. |

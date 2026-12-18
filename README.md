@@ -17,14 +17,13 @@ hermes plugins install milyin/hermes-galere --enable
 hermes webapp
 ```
 
-If Hermes offers to edit settings, press Enter to skip. Leave **GitHub keys** unchanged. In the WebApp, open **Galère → Connect a project**. If the sidebar entry is missing, enable Galère’s **Desktop** component in Hermes Market.
+If Hermes offers to edit settings, press Enter to skip. Leave **GitHub keys** unchanged. Open **Galère** in the WebApp. If the sidebar entry is missing, enable Galère’s **Desktop** component in Hermes Market.
 
-[Staff](docs/TEAM.md#staff) are Hermes profiles that manage the workflow. [Workers](docs/TEAM.md#workers) are Codex agents that write and review code. Check that you can chat in Hermes and that `codex login status` works as the user running Hermes. [Check which account does what](docs/TEAM.md#accounts-at-a-glance).
-
-1. Paste the GitHub repository URL. Enter your personal login for approvals, the target branch and a label for issues to pick up.
-2. Choose **Register a new App** or **Use existing App**. The App lets agents publish as a bot while you approve from your own account. The [prefilled GitHub form](docs/SETUP.md#register-the-bot) and checklist show what to grant. Return with the numeric **App ID**.
-3. Install the App on the selected repository. Choose **Import .pem** and select the downloaded private key. Alternatively run `hermes galere-import-key` on the gateway. Hermes saves the key once. You can delete the download after import.
-4. Choose **Verify access → Create project → Keep paused**. Review the team, schedules and labeled issues. When ready, choose **Overview → Start automation** and [follow a small first delivery](docs/SETUP.md#5-follow-the-first-delivery).
+1. Check [Prerequisites](docs/SETUP.md#prerequisites). Fix any missing Git, GitHub CLI or Codex access on the computer running Hermes. Choose **Check again** after a change.
+2. Choose **Set up GitHub App**. The App publishes as a bot so you can approve from your own account. Use the [prefilled GitHub form](docs/SETUP.md#register-the-bot) or an existing App. Enter its numeric **App ID** and install it on the repository.
+3. Use **Import .pem** to save the private key in Hermes, then **Check App**. You can also [import from a terminal](docs/SETUP.md#import-from-a-terminal-instead). If an App is already ready, skip to the next step.
+4. Choose **Connect a project**. Enter the repository URL, your GitHub login, target branch and issue label. Select the App and choose **Verify access → Create project → Keep paused**.
+5. Review the team, schedules and labeled issues. When ready, choose **Overview → Start automation** and [follow a small first delivery](docs/SETUP.md#5-follow-the-first-delivery).
 
 ## What happens to an issue
 

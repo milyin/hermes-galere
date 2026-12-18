@@ -4,14 +4,14 @@ Galère is a plugin for [Hermes Agent](https://github.com/NousResearch/hermes-ag
 
 ## Start here
 
-- [Who does what](TEAM.md) — Understand Staff, Workers, the gateway and your GitHub account.
-- [Install Galère](SETUP.md) — Check the gateway, open the WebApp and choose a trusted repository.
+- [Install Galère](SETUP.md) — Open the WebApp and check [Prerequisites](SETUP.md#prerequisites).
 - [Set up a GitHub App](SETUP.md#2-create-and-install-a-github-app) — Give agents a bot identity and import its private key.
 - [Connect your project](SETUP.md#4-connect-an-existing-repository) — Verify access and review what will run.
 - [Follow your first issue](FIRST-ISSUE.md) — Give the team a small task, check the review and approve a change.
 
 ## Run a project
 
+- [Who does what](TEAM.md) — Understand Staff, Workers, the gateway and your GitHub account.
 - [Find your way around the WebApp](WEBAPP.md) — Find a task, act on a notice and see which project a control affects.
 - [Manage cards](CARDS.md) — Read statuses, coordinate dependencies, talk to a Worker or restart a task.
 - [Review a delivery](SETUP.md#5-follow-the-first-delivery) — Approve code or a report and confirm closure.

@@ -1,0 +1,411 @@
+"""Prerequisites must be useful before a project exists and binding at connection time."""
+
+import asyncio
+import base64
+import json
+import shutil
+import subprocess
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from galere import api, codex, github, host, keys, owner, prerequisites
+from galere.config import InvalidFields
+from galere.github import Apps
+from galere.service import Service
+from galere.store import Error, Store
+
+from .fake import project, webapp_request
+from .test_github import key, unpack
+
+
+@pytest.fixture
+def gateway(tmp_path, monkeypatch):
+    store = Store(tmp_path / "plugin-data/galere")
+    settings = SimpleNamespace(
+        tools=dict.fromkeys(("git", "gh", "codex"), True),
+        approval="on-request",
+        calls=[],
+        secret="",
+        installs={},
+        permissions={"contents": "write", "issues": "write", "pull_requests": "write"},
+    )
+    monkeypatch.setattr(host, "installation", lambda: (store, None))
+    monkeypatch.setattr(host, "prerequisites", lambda: dict(settings.tools))
+    monkeypatch.setattr(prerequisites, "_git", lambda store: None)
+    monkeypatch.setattr(prerequisites, "_gh", lambda store: None)
+    monkeypatch.setattr(codex, "check_access", lambda store: {"approval": settings.approval})
+
+    def github(request):
+        path = request.url.path
+        settings.calls.append((request.method, path))
+        assert request.url.host == "api.github.com"
+        if path.startswith("/app"):
+            jwt = request.headers["Authorization"].removeprefix("Bearer ")
+            app = int(json.loads(unpack(jwt)[1])["iss"])
+            if path == "/app":
+                if app not in settings.installs:
+                    return httpx.Response(401, json={"message": "raw response must stay private"})
+                return httpx.Response(200, json=dict(id=app, slug="example"))
+            if path == "/app/installations":
+                assert request.method == "GET" and request.url.params["per_page"] == "100"
+                start = (int(request.url.params["page"]) - 1) * 100
+                return httpx.Response(200, json=settings.installs[app][start : start + 100])
+            assert path == "/app/installations/1/access_tokens" and request.method == "POST"
+            assert json.loads(request.content) == {"repositories": ["project"]}
+            return httpx.Response(
+                201,
+                json=dict(
+                    token="private-grant",
+                    repositories=[dict(full_name="demo/project")],
+                    permissions=settings.permissions,
+                ),
+            )
+        assert request.headers["Authorization"] == "Bearer private-grant"
+        if path == "/repos/demo/project/branches/main":
+            return httpx.Response(200, json={})
+        assert path == "/users/operator"
+        return httpx.Response(200, json=dict(login="operator", type="User"))
+
+    with httpx.Client(transport=httpx.MockTransport(github)) as client:
+        service = Service(store, apps=Apps(lambda: settings.secret, client))
+        settings.service = service
+        settings.inspect = lambda **data: service.operator("check_prerequisites", data)
+        yield settings
+
+
+def install(app=1, **fields):
+    return {
+        "id": 1,
+        "app_id": app,
+        "suspended_at": None,
+        "permissions": dict(contents="write", issues="write", pull_requests="write"),
+        "account": {"login": "private-customer"},
+        **fields,
+    }
+
+
+def test_overview_never_launches_probes_or_requests_tokens(gateway, monkeypatch):
+    gateway.secret = json.dumps({"1": key()[1]})
+    monkeypatch.setattr(codex, "check_access", lambda store: pytest.fail("unexpected probe"))
+    for _ in range(3):
+        overview = gateway.service.read("overview", {})
+        assert overview["prerequisites"] == gateway.tools
+    assert not gateway.calls
+
+
+def test_preflight_is_read_only_and_one_good_app_is_enough(gateway):
+    private = key()[1]
+    gateway.secret = json.dumps(dict.fromkeys(["1", "2", "3"], private))
+    gateway.installs[2] = [install(2, suspended_at="yesterday")] * 100 + [install(2)]
+    result = gateway.inspect()
+    assert result["ready"] and result["can_restore"]
+    assert result["checks"]["github"] == dict(requirement="at_least_one", available=True, configured=True)
+    assert result["checks"]["approval"] == dict(requirement="optional", available=True, configured=False)
+    assert result["apps"][1] == dict(id=2, slug="example", backup=True)
+    assert result["apps"][2] == {"id": 3}
+    assert [m for m, _ in gateway.calls] == ["GET"] * 4
+    for secret in (private, "raw response", "private-customer", "private-grant"):
+        assert secret not in json.dumps(result)
+    gateway.approval = "never"
+    gateway.calls.clear()
+    result = gateway.inspect(app_id=2)
+    assert result["checks"]["approval"]["configured"]
+    assert len(gateway.calls) == 3
+    assert not gateway.service.read("overview", {})["projects"]
+
+
+@pytest.mark.parametrize("bad_id", [True, -1, None, 0, 1.3, 2**53, "2", "", []])
+def test_bad_ids_never_select_a_key(gateway, bad_id):
+    if bad_id is None:
+        assert not gateway.inspect()["ready"]
+    else:
+        with pytest.raises(InvalidFields):
+            gateway.inspect(app_id=bad_id)
+    assert not gateway.calls
+
+
+def test_legacy_key_requires_matching_id_and_keeps_only_public_identifiers(gateway):
+    gateway.secret = key()[1]
+    assert "without an App ID" in gateway.inspect()["checks"]["github"]["error"]
+    assert not gateway.inspect(app_id=2)["ready"]
+    assert not gateway.inspect()["apps"]
+    gateway.installs[1] = [install()]
+    assert gateway.inspect(app_id=1)["ready"]
+    assert gateway.inspect()["ready"]
+    store = gateway.service.store
+    assert keys.app_ids(store, gateway.secret) == [1]
+    with store.transaction(read=True) as tx:
+        assert tx.option(keys.legacy_option(gateway.secret)) == 1
+    assert gateway.secret.encode() not in (store.root / "galere.sqlite3").read_bytes()
+    assert keys.app_ids(store, key()[1]) == []
+
+
+def test_unlabelled_key_cannot_be_overwritten_by_an_unrelated_import(gateway, monkeypatch):
+    private = gateway.secret = key()[1]
+    new = key()[1]
+
+    def save(name, value, *, level):
+        assert name == host.KEYS and level == "agent"
+        gateway.secret = value
+
+    credentials = SimpleNamespace(get=lambda name: gateway.secret, set=save)
+    monkeypatch.setattr(host, "credential_store", lambda: credentials)
+    for replace in (False, True):
+        with pytest.raises(Error, match="original App ID"):
+            keys.import_key("2", base64.b64decode(new), replace=replace)
+        assert gateway.secret == private
+    # Even a suspended App can authenticate its key. It cannot unlock connection.
+    gateway.installs[1] = [install(suspended_at="yesterday")]
+    assert not gateway.inspect(app_id=1)["ready"]
+    assert keys.import_key("2", base64.b64decode(new))
+    assert json.loads(gateway.secret) == {"1": private, "2": new}
+
+
+def test_read_failure_hides_the_provider_error_and_keeps_other_checks(gateway):
+    def unavailable():
+        raise RuntimeError("sensitive provider message")
+
+    gateway.service.apps.secret = unavailable
+    report = gateway.inspect()
+    assert not report["ready"] and "sensitive" not in str(report)
+    assert "secret settings" in report["checks"]["github"]["error"]
+    assert report["checks"]["git"]["configured"]
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        '{"x":"private-text"}',
+        '{"1":',
+        '{"1":null}',
+        '{"1":"private-text"}',
+        '{"9007199254740992":"private-text"}',
+    ],
+)
+def test_malformed_key_settings_are_not_echoed(gateway, value):
+    gateway.secret = value
+    result = gateway.inspect()
+    assert not result["ready"] and not result["can_restore"] and not gateway.calls
+    assert result["checks"]["github"]["error"]
+    assert "private-text" not in json.dumps(result)
+
+
+def test_installed_is_distinct_from_configured_and_optional(gateway, monkeypatch):
+    gateway.tools["gh"] = False
+
+    def fail(_):
+        raise Error("Storage is full.")
+
+    monkeypatch.setattr(prerequisites, "_git", fail)
+    monkeypatch.setattr(prerequisites, "_gh", lambda _: pytest.fail("missing executable"))
+    monkeypatch.setattr(codex, "check_access", fail)
+    checks = gateway.inspect()["checks"]
+    assert checks["git"]["available"] and not checks["git"]["configured"]
+    assert not checks["gh"]["available"] and not checks["gh"]["configured"]
+    assert checks["codex"]["error"] == "Storage is full."
+    assert not checks["approval"]["available"]
+    assert not checks["github"]["available"]
+    assert "hermes" not in checks
+    with pytest.raises(Error, match="Storage is full"):
+        gateway.service.operator("check_tools", {})
+
+
+def test_missing_or_suspended_installation_and_backup_only_rights(gateway):
+    gateway.secret = json.dumps({"1": key()[1]})
+    for entries in ([], [install(suspended_at="yesterday")], [install(2)]):
+        gateway.installs[1] = entries
+        report = gateway.inspect()
+        assert not report["ready"] and not report["can_restore"]
+        assert report["checks"]["github"]["available"]
+    gateway.installs[1] = [install(permissions={})]
+    report = gateway.inspect()
+    assert not report["ready"] and not report["can_restore"]
+    assert "Contents read and write" in report["apps"][0]["backup_error"]
+    assert "issues" not in report["apps"][0]["backup_error"]
+    gateway.permissions = {"contents": "write"}
+    gateway.installs[1] = [install(permissions=gateway.permissions)]
+    report = gateway.inspect()
+    assert not report["ready"] and report["can_restore"]
+    assert "backup_error" not in report["apps"][0]
+    assert "pull requests" in report["checks"]["github"]["error"]
+    source = {"app": "default", "name": "demo/project"}
+    url, auth = gateway.service.apps.backup(project(), source)
+    assert url == "https://github.com/demo/project.git" and auth["GH_TOKEN"] == "private-grant"
+    with pytest.raises(InvalidFields, match="issues"):
+        gateway.service.operator("create", {"config": project()})
+    gateway.tools["codex"] = False
+    assert not gateway.inspect()["can_restore"]
+
+
+def test_connect_and_restore_recheck_even_if_browser_claims_ready(gateway):
+    gateway.installs[1] = [install()]
+    gateway.secret = json.dumps({"1": key()[1]})
+    assert gateway.inspect()["ready"]
+    data = {"config": project(), "ready": True, "can_restore": True}
+    restore = {**data, "config": {**data["config"], "backup": {"name": "demo/project"}}}
+    do = gateway.service.operator
+    gateway.tools["git"] = False
+    with pytest.raises(InvalidFields, match="Git needs attention") as failure:
+        do("create", data)
+    assert "prerequisites" in failure.value.fields
+    with pytest.raises(InvalidFields, match="Git needs attention"):
+        do("restore", restore)
+    gateway.tools["git"] = True
+    gateway.secret = ""
+    with pytest.raises(Error, match="Import your GitHub App"):
+        do("create", data)
+    with pytest.raises(Error, match="Import your GitHub App"):
+        do("restore", restore)
+    gateway.secret = json.dumps({"1": key()[1]})
+    assert "warning" not in do("verify", data)[0]
+    gateway.permissions["contents"] = "read"
+    with pytest.raises(Error, match="contents"):
+        do("create", data)
+    with pytest.raises(Error, match="Contents"):
+        do("restore", restore)
+    assert not gateway.service.read("overview", {})["projects"]
+    gateway.permissions["contents"] = "write"
+    p = do("create", data)
+    project_row = gateway.service.read("overview", {"project": p})["project"]
+    assert project_row["paused"]
+    assert gateway.secret not in json.dumps(project_row)
+
+
+def test_managed_profile_uses_owner_for_probes_and_create(gateway, monkeypatch):
+    store = gateway.service.store
+    monkeypatch.setattr(host, "installation", lambda: (store, {"role": "Technician"}))
+    calls = []
+
+    def use_owner(s, action, data):
+        assert s is store and action in owner.OPERATOR
+        calls.append(action)
+        return "owner"
+
+    monkeypatch.setattr(owner, "request", use_owner)
+    app = FastAPI()
+    app.include_router(api.router)
+    for action in ["check_prerequisites", "check_tools", "create", "restore"]:
+        response = asyncio.run(webapp_request(app, "/action", json={"action": action}))
+        assert response.json() == {"ok": True, "value": "owner"} and calls[-1] == action
+
+
+@pytest.mark.parametrize("name", ["git", "gh"])
+def test_real_local_probe_is_isolated(name, tmp_path, monkeypatch):
+    if not shutil.which(name):
+        pytest.skip(f"requires {name}")
+    store = Store(tmp_path / "data")
+    home = tmp_path / "empty"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("GITHUB_TOKEN", "must-not-use")
+    monkeypatch.setenv("GH_TOKEN", "must-not-use")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "no-user-config"))
+    before = set(store.root.iterdir())
+    getattr(prerequisites, "_" + name)(store)
+    assert set(store.root.iterdir()) == before
+    assert not list(home.iterdir())
+
+
+def test_failed_probe_does_not_copy_program_output_or_credentials(gateway, monkeypatch):
+    def fail(*args, **kwargs):
+        raise subprocess.CalledProcessError(1, "git", output="sensitive", stderr="also-sensitive")
+
+    monkeypatch.setattr(subprocess, "run", fail)
+    with pytest.raises(Error, match="installation") as exc:
+        prerequisites._command(gateway.service.store.root, {}, "git", "status")
+    assert "sensitive" not in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "sandbox",
+    [
+        {},
+        {"type": "unrecognized"},
+        {"type": "readOnly", "networkAccess": True},
+        {"type": "workspaceWrite"},
+        {"type": "workspaceWrite", "networkAccess": False},
+        {"type": "externalSandbox"},
+        {"type": "externalSandbox", "networkAccess": "restricted"},
+    ],
+)
+def test_codex_requires_explicit_write_and_network_access(sandbox):
+    with pytest.raises(Error, match="reach GitHub"):
+        codex._checked_access({"model": "fixture", "sandbox": sandbox}, {"requiresOpenaiAuth": False})
+
+
+def test_codex_checks_sign_in_and_model_without_returning_account_details():
+    bound = {"model": "fixture", "approvalPolicy": "never"}
+    for mode in (
+        {"type": "dangerFullAccess"},
+        {"type": "workspaceWrite", "networkAccess": True},
+        {"type": "externalSandbox", "networkAccess": "enabled"},
+    ):
+        bound["sandbox"] = mode
+        for account in ({}, {"requiresOpenaiAuth": True, "account": None}):
+            with pytest.raises(Error, match="codex login"):
+                codex._checked_access(bound, account)
+        for account in (
+            {"account": {"type": "chatgpt", "email": "private@example.org"}},
+            {"requiresOpenaiAuth": False, "account": None},
+        ):
+            assert codex._checked_access(bound, account) == dict(
+                model="fixture", access=mode["type"], approval="never"
+            )
+    with pytest.raises(Error, match="default model"):
+        codex._checked_access({**bound, "model": ""}, {"requiresOpenaiAuth": False})
+
+
+def test_codex_check_has_a_deadline_and_cleans_up(tmp_path, monkeypatch):
+    folder = Store(tmp_path / "data")
+    binary = tmp_path / "codex"
+    binary.write_text("#!/bin/sh\nwhile read -r line; do :; done\n")
+    binary.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    before = set(folder.root.iterdir())
+    # Advance only the probe's clock, leaving subprocess shutdown deadlines alone.
+    ticks = iter([10, 10, 26])
+    monkeypatch.setattr(codex, "time", SimpleNamespace(monotonic=lambda: next(ticks)))
+    with pytest.raises(Error, match="took too long"):
+        codex.check_access(folder)
+    assert set(folder.root.iterdir()) == before
+
+
+@pytest.mark.parametrize(
+    "reply", ["exit 2", """echo '{"id":1,"error":{"message":"private configuration"}}'"""]
+)
+def test_failed_codex_probe_explains_recovery_without_a_session_log(tmp_path, monkeypatch, reply):
+    store = Store(tmp_path / "data")
+    binary = tmp_path / "codex"
+    binary.write_text("#!/bin/sh\nread -r line\n" + reply + "\n")
+    binary.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(Error, match="Update Codex CLI") as exc:
+        codex.check_access(store)
+    assert "private" not in str(exc.value) and "session log" not in str(exc.value)
+
+
+def test_github_requests_share_the_remaining_owner_budget(gateway, monkeypatch):
+    gateway.secret = json.dumps({"1": key()[1]})
+    now = [0.0]
+    clock = SimpleNamespace(monotonic=lambda: now[0])
+    monkeypatch.setattr(prerequisites, "time", clock)
+    monkeypatch.setattr(github, "time", clock)
+
+    def slow_tools(_):
+        now[0] += 70
+        return {}, {}
+
+    monkeypatch.setattr(prerequisites, "tools", slow_tools)
+
+    def verify_timeout(request):
+        assert request.extensions["timeout"]["read"] == 5
+        now[0] += 6
+        return httpx.Response(200, json=dict(id=1, slug="demo"))
+
+    with httpx.Client(transport=httpx.MockTransport(verify_timeout)) as client:
+        gateway.service.apps.client = client
+        report = gateway.inspect()
+    assert not report["ready"] and "timed out" in report["checks"]["github"]["error"]

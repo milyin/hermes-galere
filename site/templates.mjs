@@ -201,7 +201,7 @@ export function homepage(options) {
         </section>
         <div class="wrap">
           <section aria-label="Install Galère" class="install">
-            <div><p>Install in Hermes</p><a href="${docs}setup/#check-gateway-tools">Requirements and sign-in ${icon('arrow', 15)}</a></div>
+            <div><p>Install in Hermes</p><a href="${docs}setup/#prerequisites">Requirements and sign-in ${icon('arrow', 15)}</a></div>
             <pre><code>hermes plugins install milyin/hermes-galere --enable</code></pre>
           </section>
         </div>

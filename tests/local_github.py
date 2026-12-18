@@ -94,6 +94,9 @@ class API:
         if path == "/api/v3/app":
             assert method == "GET"
             return dict(id=1, slug="example")
+        if path.split("?")[0] == "/api/v3/app/installations":
+            assert method == "GET"
+            return [dict(id=1, app_id=1, suspended_at=None, permissions=self.permissions)]
         if path == "/api/v3/repos/demo/project/installation":
             assert method == "GET"
             return dict(id=1, app_id=1)

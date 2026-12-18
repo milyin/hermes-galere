@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
 import { Brand, Button, Context, Doc, Icon, Message, Problem, Sheet, kinds, useInvalidFocus } from './common'
-import { Activation, Welcome, Wizard } from './setup'
+import { Activation, AppSetup, Wizard } from './setup'
+import { usePrerequisites, Welcome } from './prerequisites'
 import { Activity, CardEditor, CardSheet, Cards, Overview, Session } from './work'
 import { Pipelines, Schedules, Team } from './configuration'
 import { DeveloperSettings, Settings } from './settings'
@@ -10,7 +11,14 @@ import styles from './styles.css'
 
 const pages = { Overview, Cards, Team, Pipelines, Schedules, Activity, Stats, Settings }
 
-const sheets = { wizard: Wizard, activation: Activation, card: CardSheet, edit: CardEditor, session: Session }
+const sheets = {
+  wizard: Wizard,
+  appSetup: AppSetup,
+  activation: Activation,
+  card: CardSheet,
+  edit: CardEditor,
+  session: Session,
+}
 
 // The command palette can change the preference while a Galère form is open.
 function textSelectionPreference(storage) {
@@ -66,11 +74,13 @@ function App({ ctx, selection }) {
     },
     [ctx],
   )
+  const setup = usePrerequisites(call)
   const read = (action, data = {}) => call('view', action, data)
   const write = (action, data = {}) => call('action', action, data)
   const fail = (e, retry) => announce({ error: true, text: e.message || String(e), retry })
   const retryRead = () => {
     announce()
+    if (root.current?.querySelector('.gl-checklist') && !setup.checking) setup.retry()
     reload((n) => n + 1)
   }
   // A previous save must never look like confirmation of a new, unsaved draft.
@@ -216,6 +226,7 @@ function App({ ctx, selection }) {
         : 'Scheduling off'
   const api = {
     ctx,
+    setup,
     selection,
     selectable,
     state,

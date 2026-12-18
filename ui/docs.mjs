@@ -4,7 +4,7 @@ export const documentation = 'https://milyin.github.io/hermes-galere/docs/'
 export const topics = {
   home: '',
   setup: 'setup/',
-  tools: 'setup/#check-gateway-tools',
+  tools: 'setup/#prerequisites',
   codex: 'setup/#configure-codex-for-unattended-work',
   gateway: 'team/#gateway',
   operator: 'team/#operator',

@@ -1,0 +1,270 @@
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Button, Doc, Link, Panel, Problem, Tag, useApp } from './common'
+
+// A check may finish after another check or a key replacement. Only the newest
+// response can open the form. Ordinary five-second overview polls never run probes.
+export function usePrerequisites(call) {
+  const request = useRef(0)
+  const [status, set] = useState({})
+  const invalidate = useCallback(() => {
+    ++request.current
+    set({ stale: true })
+  }, [])
+  const check = useCallback(
+    async (id) => {
+      const n = ++request.current
+      set({ checking: true })
+      try {
+        const report = await call('action', 'check_prerequisites', id ? { app_id: Number(id) } : {})
+        if (n !== request.current) return
+        set({ report })
+        return report
+      } catch (e) {
+        if (n === request.current) set({ failure: e.message })
+        throw e
+      }
+    },
+    [call],
+  )
+  const retry = useCallback(() => {
+    check().catch(() => {})
+  }, [check])
+  return { ...status, check, retry, invalidate }
+}
+
+const levels = { required: 'Required', at_least_one: 'At least one', optional: 'Optional' }
+const tools = {
+  git: ['Git', 'https://git-scm.com/downloads', 'Can save project settings in Git.'],
+  gh: ['GitHub CLI (gh)', 'https://cli.github.com/', 'Can use App credentials. No personal login needed.'],
+  codex: [
+    'Codex CLI',
+    'https://developers.openai.com/codex/cli/',
+    'Account, write permissions and network settings checked.',
+  ],
+}
+
+function Row({ name, item, requirement, available, missing, children, ready, action }) {
+  const level = item?.requirement || requirement
+  return (
+    <tr>
+      <th scope="row">{name}</th>
+      <td data-label="Requirement">{levels[level]}</td>
+      <td data-label="Availability">
+        {item ? (
+          <Tag tone={item.available ? 'good' : level === 'optional' ? 'dim' : 'amber'}>
+            {item.available ? available : missing}
+          </Tag>
+        ) : (
+          '—'
+        )}
+      </td>
+      <td data-label="Configuration">
+        <div className="gl-check-result">
+          <div className="gl-grow">
+            {item ? (
+              <>
+                {item.configured ? (
+                  <strong className="gl-ready">Ready</strong>
+                ) : (
+                  level !== 'optional' && <strong>Action needed</strong>
+                )}
+                {item.configured ? ready : children}
+              </>
+            ) : (
+              '—'
+            )}
+          </div>
+          {action}
+        </div>
+      </td>
+    </tr>
+  )
+}
+
+export function Prerequisites({ inWizard = false, restore = false }) {
+  const { setup, open, state } = useApp()
+  const { report, checking, failure, retry, stale } = setup
+  const statusId = useId()
+  useEffect(() => {
+    if (!inWizard) retry()
+  }, [inWizard, retry])
+  const checks = report?.checks
+  const backup = report?.apps.find((a) => a.backup)
+  const app = restore ? backup : report?.apps.find((a) => a.slug && !a.error)
+  const github =
+    restore && checks
+      ? {
+          ...checks.github,
+          configured: !!backup,
+          error: report.apps.find((a) => a.backup_error)?.backup_error || checks.github.error,
+        }
+      : checks?.github
+  const message = failure
+    ? 'Couldn’t finish the checks. Try again.'
+    : stale
+      ? 'Key saved. Choose Check App in the dialog or Check again here.'
+      : !report
+        ? 'Checking prerequisites…'
+        : report.ready
+          ? 'Ready to connect. Your project starts paused.'
+          : report.can_restore
+            ? 'You can restore a backup. Project access is still missing.'
+            : 'Finish the required setup to continue.'
+  return (
+    <Panel
+      name="Prerequisites"
+      sub={
+        <>
+          Checks run on the <Doc topic="gateway">computer running Hermes</Doc>.{' '}
+          <Doc topic="tools">What’s checked</Doc>
+        </>
+      }
+      action={
+        <Button icon="refresh" disabled={checking} onClick={retry}>
+          {checking ? 'Checking…' : 'Check again'}
+        </Button>
+      }
+    >
+      <div className="gl-checklist">
+        <table aria-label="Prerequisites" aria-busy={!!checking}>
+          <thead>
+            <tr>
+              {['Item', 'Requirement', 'Availability', 'Configuration'].map((head) => (
+                <th key={head} scope="col">
+                  {head}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {Object.entries(tools).map(([key, [title, url, detail]]) => {
+              const item = checks?.[key]
+              return (
+                <Row
+                  key={key}
+                  name={title}
+                  item={item}
+                  requirement="required"
+                  available="Installed"
+                  missing="Missing"
+                  ready={detail}
+                >
+                  {item?.available ? (
+                    <>
+                      {item.error}{' '}
+                      {key === 'codex' ? (
+                        <Doc topic="codex">Check Codex settings</Doc>
+                      ) : (
+                        <Doc topic="tools">Troubleshoot</Doc>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <Link inline url={url}>
+                        Install {title}
+                      </Link>{' '}
+                      for the account running Hermes, then check again.
+                    </>
+                  )}
+                </Row>
+              )
+            })}
+            <Row
+              name={<Doc topic="app">GitHub App</Doc>}
+              item={github}
+              requirement="at_least_one"
+              available="Key saved"
+              missing="No key"
+              ready={
+                <>
+                  {app?.slug}[bot]{' '}
+                  {restore ? 'can read and write backups.' : 'can work on selected repositories.'}
+                </>
+              }
+              action={
+                <Button
+                  tone={app ? 'small' : 'primary'}
+                  onClick={() => open('appSetup', { restore, allowBackup: !inWizard })}
+                >
+                  {app ? 'Add or check App' : 'Set up GitHub App'}
+                </Button>
+              }
+            >
+              {!restore && backup && <>Backup access only. </>}
+              {github?.error ||
+                (restore
+                  ? 'Give Galère access to the repository that stores your configuration backup.'
+                  : 'Give Galère a bot identity to open pull requests. You approve them from your own account.')}
+            </Row>
+            <Row
+              name="Codex approvals"
+              item={checks?.approval}
+              requirement="optional"
+              available="Policy found"
+              missing="Unknown"
+              ready="Codex runs permitted commands without asking."
+            >
+              {checks?.approval.available
+                ? 'Codex may prompt. A request for approval stops the run.'
+                : checks?.codex.configured
+                  ? 'Codex did not report an approval policy.'
+                  : 'Check Codex access first.'}{' '}
+              <Doc topic="codex">Approval settings</Doc>
+            </Row>
+          </tbody>
+        </table>
+      </div>
+      {failure && (
+        <div className="gl-pad">
+          <Problem>{failure}</Problem>
+        </div>
+      )}
+      {state.staff && (
+        <div className="gl-line">
+          <p>To import a new App key, switch to the default Hermes profile.</p>
+        </div>
+      )}
+      <div className="gl-line">
+        <span role="status" id={statusId}>
+          {message}
+        </span>
+        {!inWizard && (
+          <div className="gl-row">
+            <Button
+              disabled={!report?.ready}
+              aria-describedby={statusId}
+              tone="primary"
+              icon="plus"
+              onClick={() => open('wizard', { checked: true })}
+            >
+              Connect a project
+            </Button>
+            <Button
+              disabled={!report?.can_restore}
+              aria-describedby={statusId}
+              onClick={() => open('wizard', { checked: true, restore: true })}
+            >
+              Restore backup
+            </Button>
+          </div>
+        )}
+      </div>
+    </Panel>
+  )
+}
+
+export function Welcome() {
+  return (
+    <div className="gl-welcome">
+      <div>
+        <span className="gl-eyebrow">Get started</span>
+        <h1>Connect your first repository</h1>
+        <p>
+          Choose which GitHub issues to hand to coding agents. Galère tracks development and review, then
+          waits for your approval before merging. <Doc topic="setup">Setup guide</Doc>
+        </p>
+      </div>
+      <Prerequisites />
+    </div>
+  )
+}

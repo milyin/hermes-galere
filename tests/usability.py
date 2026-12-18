@@ -22,7 +22,7 @@ from galere.github import Apps
 from galere.logs import Log
 from galere.scheduler import Scheduler, complete
 from galere.service import Service
-from galere.store import Store
+from galere.store import Error, Store
 
 from .browser_engine import add_browser_options, browser_target, drag_text, launch
 from .fake import project, webapp_request
@@ -30,7 +30,7 @@ from .local_git import local_git
 from .test_github import key
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOLS = dict.fromkeys(["hermes", "git", "gh", "codex"], True)
+TOOLS = dict.fromkeys(["git", "gh", "codex"], True)
 
 
 class BrowserHome:
@@ -45,6 +45,8 @@ class BrowserHome:
         self.staff = None
         self.secret = ""
         self.tools = TOOLS.copy()
+        self.login = True
+        self.suspended = False
         self.offline = False
         self.errors = []
         self.label = True
@@ -60,6 +62,9 @@ class BrowserHome:
         for module, name, fn in [
             (host, "installation", lambda: (self.store, self.staff)),
             (host, "prerequisites", lambda: self.tools),
+            ("galere.prerequisites", "_git", lambda store: None),
+            ("galere.prerequisites", "_gh", lambda store: None),
+            ("galere.owner", "request", lambda store, action, data: self.service.operator(action, data)),
             (host, "hermes", self.reject),
             (host, "credential_store", lambda: self),
             (host, "secret", lambda: self.secret),
@@ -68,11 +73,7 @@ class BrowserHome:
             (host, "unregister", self.reject),
             (api, "_wake", lambda app: None),
             ("galere.service", "Service", lambda store: self.service),
-            (
-                "galere.codex",
-                "check_access",
-                lambda store: {"model": "fixture-model", "approval": "on-request"},
-            ),
+            ("galere.codex", "check_access", self.access),
         ]:
             target = (
                 patch(module + "." + name, fn) if isinstance(module, str) else patch.object(module, name, fn)
@@ -81,6 +82,11 @@ class BrowserHome:
         app = FastAPI()
         app.include_router(api.router)
         self.api = app
+
+    def access(self, store):
+        if not self.login:
+            raise Error("Run codex login as the system user that runs Hermes, then check again.")
+        return {"model": "fixture-model", "approval": "on-request"}
 
     def start(self, r):
         claimed = runs.claim(self.store, r["id"], 42, self.now)
@@ -132,6 +138,9 @@ class BrowserHome:
         assert request.url.host == "api.github.com"
         if path == "/app":
             value = dict(id=1, slug="example")
+        elif path == "/app/installations":
+            assert request.method == "GET"
+            value = [dict(id=2, app_id=1, suspended_at=self.suspended or None, permissions=self.permissions)]
         elif path in {"/repos/demo/project/installation", "/repos/demo/config/installation"}:
             value = dict(id=2, app_id=1)
         elif path == "/app/installations/2/access_tokens":
@@ -163,7 +172,7 @@ class BrowserHome:
     def create(self, **kw):
         cfg = project(**kw)
         cfg.pop("schedules")
-        return self.service.operator("create", {"config": cfg})
+        return self.service.projects.create(cfg)
 
     def overview(self):
         return self.service.read("overview", {})
@@ -284,11 +293,19 @@ def text_selection(w):
     expect(w.field("Repository")).to_have_value("personal GitHub login")
     w.field("Repository").fill("demo/project")
     w.field("Operator account").fill("operator")
-    w.click("Continue to GitHub App")
+    w.click("Set up another App")
+    w.click("Register a new App")
     link = w.root.get_by_role("link", name="Open prefilled GitHub form")
-    assert drag_text(link, "prefilled GitHub") == "prefilled GitHub"
+    # Firefox can report an empty Selection string inside a stacked dialog
+    # while the selected range still copies correctly. Test the actual paste.
+    drag_text(link, "prefilled GitHub")
+    w.page.keyboard.press("ControlOrMeta+c")
+    w.field("App ID").click()
+    w.page.keyboard.press("ControlOrMeta+v")
+    expect(w.field("App ID")).to_have_value("prefilled GitHub")
+    w.field("App ID").fill("")
     assert len(w.page.context.pages) == 1
-    w.click("Back")
+    w.click("Cancel")
     # A palette command can change the setting without leaving an unsaved form.
     for state, selection in [("off", ""), ("on", "personal GitHub login")]:
         w.page.evaluate("window.textSelectionCommand.run()")
@@ -302,50 +319,84 @@ def text_selection(w):
     toggle.uncheck()
     w.nav("Overview")
     assert not drag_text(title, "your first")
-    assert not w.home.actions
+    assert set(w.home.actions) == {"check_prerequisites"}
 
 
-def connect(w):
-    w.audit("start")
+def prerequisites(w):
     docs = "https://milyin.github.io/hermes-galere/docs/"
+    table = w.root.get_by_role("table", name="Prerequisites")
+    expect(table.get_by_role("columnheader")).to_have_text(
+        ["Item", "Requirement", "Availability", "Configuration"]
+    )
+    expect(table.get_by_role("rowheader")).to_have_text(
+        ["Git", "GitHub CLI (gh)", "Codex CLI", "GitHub App", "Codex approvals"]
+    )
+    expect(table.get_by_text("Required", exact=True)).to_have_count(3)
+    expect(table.get_by_text("Installed", exact=True)).to_have_count(3)
+    w.has("At least one")
+    w.has("Optional")
+    w.has("No key")
+    w.contains("A request for approval stops the run.")
+    assert all(term not in w.root.inner_text() for term in ("Staff", "Workers", "Gateway tools"))
     for label, target in [
         ("Docs", ""),
         ("Setup guide", "setup/"),
-        ("Staff", "team/#staff"),
-        ("Workers", "team/#workers"),
-        ("intake label", "cards/#intake-label"),
+        ("GitHub App", "team/#github-app"),
+        ("computer running Hermes", "team/#gateway"),
+        ("Approval settings", "setup/#configure-codex-for-unattended-work"),
     ]:
         assert w.link(label).geturl() == docs + target
-    w.contains("are Hermes profiles that manage tasks")
-    w.contains("are Codex agents that write and review code")
-    w.click("Check Codex")
-    w.has("Codex access checked · fixture-model")
-    w.contains("Codex may ask for approval.")
-    assert w.link("unattended access").geturl() == docs + "setup/#configure-codex-for-unattended-work"
-    w.click("Connect a project")
-    w.audit("repository")
-    w.page.keyboard.press("Shift+Tab")
-    expect(w.button("Continue to GitHub App")).to_be_focused()
-    w.page.keyboard.press("Tab")
-    expect(w.button("Close")).to_be_focused()
-    w.click("Continue to GitHub App")
-    expect(w.field("Repository")).to_be_focused()
-    w.audit("errors")
-    w.field("Repository").fill("https://github.com/demo/project.git")
-    w.field("Operator account").fill("@operator")
-    w.field("Target branch").fill("draft")
-    w.click("Continue to GitHub App")
+
+    def blocked():
+        expect(w.button("Connect a project")).to_be_disabled()
+        expect(w.button("Restore backup")).to_be_disabled()
+        expect(w.button("Connect a project")).to_have_accessible_description(
+            "Finish the required setup to continue."
+            if not w.home.failure
+            else "Couldn’t finish the checks. Try again."
+        )
+        assert not w.home.overview()["projects"]
+
+    blocked()
+    w.audit("start")
+    w.page.set_viewport_size(dict(width=320, height=670))
+    w.audit("prerequisites-phone")
+    w.page.set_viewport_size(dict(width=1280, height=860))
+    w.nav("Settings")
+    w.has("No key")
+    blocked()
+    w.home.failure = "check_prerequisites"
+    w.click("Check again")
+    w.has("Test connection lost. Try again.")
+    blocked()
+    w.audit("prerequisites-offline")
+    w.home.failure = ""
+    w.nav("Overview")
+    w.click("Set up GitHub App")
+    expect(w.field("App ID")).not_to_be_visible()
+    w.contains("GitHub will give you an App ID")
+    w.field("App owner").select_option("org")
+    w.field("Organization name").fill("../private")
+    expect(w.root.get_by_role("link", name="Open prefilled GitHub form")).to_have_count(0)
+    w.click("Continue to access")
+    expect(w.field("Organization name")).to_be_focused()
+    w.field("Organization name").fill("demo")
     w.audit("register")
     guide = w.root.get_by_role("link", name="GitHub form field guide", exact=True)
     expect(guide).to_have_attribute("href", docs + "github-app/#register-the-bot")
     expect(guide).to_have_attribute("target", "_blank")
     expect(guide).to_have_attribute("rel", "noopener noreferrer")
-    assert w.link("App ID").geturl() == docs + "team/#github-app"
     link = w.link("Open prefilled GitHub form")
     assert link.hostname == "github.com" and link.path == "/organizations/demo/settings/apps/new"
     fields = parse_qs(link.query)
     assert fields["public"] == fields["webhook_active"] == ["false"]
     assert {k for k, v in fields.items() if v == ["write"]} == {"contents", "issues", "pull_requests"}
+    w.root.get_by_text("Restoring a configuration backup?", exact=True).click()
+    backup_only = w.field("Request only Contents access for backups")
+    backup_only.check()
+    query = parse_qs(w.link("Open prefilled GitHub form").query)
+    assert {k for k, v in query.items() if v == ["write"]} == {"contents"}
+    backup_only.uncheck()
     w.field("App owner").select_option("self")
     assert w.link("Open prefilled GitHub form").path == "/settings/apps/new"
     w.click("Use existing App")
@@ -356,30 +407,124 @@ def connect(w):
     w.field("App ID").fill("1")
     w.click("Continue to access")
     w.audit("access")
-    w.click("Verify access")
-    w.has(
-        "Import your GitHub App's .pem file in Galère or run hermes galere-import-key in the default Hermes profile."
-    )
+    w.click("Check App")
+    w.contains("Import the private key for App 1")
     w.upload(b"this is not a private key")
-    expect(w.root.get_by_role("alert")).to_be_visible()
+    w.contains("Choose one unencrypted RSA private key")
     w.audit("invalid-key")
     w.upload(base64.b64decode(key()[1]))
     w.has("Key imported for App 1")
+    expect(w.root.locator(".gl-body [role=status]").first).to_contain_text("Key saved.")
+    w.home.suspended = True
+    w.click("Check App")
+    w.dialog("Set up GitHub App").get_by_text("resume its suspended installation", exact=False).wait_for()
+    w.audit("suspended-app")
+    w.close()
+    w.contains("resume its suspended installation")
+    blocked()
+    w.click("Set up GitHub App")
+    w.field("App ID").fill("99")
+    w.click("Continue to access")
+    w.click("Check App")
+    expect(w.dialog("Set up GitHub App").get_by_role("alert")).to_contain_text(
+        "Import the private key for App 99"
+    )
+    w.close()
+    w.click("Discard changes")
+    w.home.suspended = False
+    w.home.permissions["issues"] = "read"
+    w.click("Check again")
+    w.contains("Backup access only")
+    expect(w.button("Connect a project")).to_be_disabled()
+    expect(w.button("Restore backup")).to_be_enabled()
+    w.audit("backup-only")
+    w.home.permissions["issues"] = "write"
+    w.home.login = False
+    w.click("Check again")
+    w.contains("codex login")
+    blocked()
+    w.audit("codex-sign-in")
+    w.home.login = True
+    w.click("Check again")
+    w.contains("example[bot] can work")
+    expect(w.button("Connect a project")).to_be_enabled()
+    expect(w.button("Restore backup")).to_be_enabled()
+    w.audit("prerequisites-ready")
+    assert set(w.home.actions) == {"check_prerequisites"}
+    # A slow successful result from the old page cannot unlock the form over a
+    # later failed check. Hold the reply while switching to the Installation tab.
+    w.page.evaluate("""() => {
+        const call = window.galereCall
+        let resume
+        const delay = new Promise(resolve => { resume = resolve })
+        let first = true
+        window.galereCall = async (route, body) => {
+            if (body.action !== 'check_prerequisites' || !first) return call(route, body)
+            first = false
+            const result = await call(route, body)
+            window.heldSuccess = result.value.ready
+            await delay
+            return result
+        }
+        window.resumeCheck = () => { window.galereCall = call; resume() }
+    }""")
+    w.click("Check again")
+    w.page.wait_for_function("() => window.heldSuccess")
+    expect(w.button("Connect a project")).to_be_disabled()
+    expect(w.button("Restore backup")).to_be_disabled()
+    w.audit("checking-prerequisites")
+    w.home.login = False
+    w.nav("Settings")
+    w.contains("codex login")
+    w.page.evaluate("window.resumeCheck()")
+    w.audit("prerequisites-after-navigation")
+    blocked()
+    w.home.login = True
+    w.nav("Overview")
+    expect(w.button("Connect a project")).to_be_enabled()
+
+
+def connect(w):
+    w.click("Connect a project")
+    w.audit("repository")
+    w.page.keyboard.press("Shift+Tab")
+    expect(w.button("Verify access")).to_be_focused()
+    w.page.keyboard.press("Tab")
+    expect(w.button("Close")).to_be_focused()
+    w.click("Verify access")
+    expect(w.field("Repository")).to_be_focused()
+    w.audit("errors")
+    w.field("Repository").fill("https://github.com/demo/project.git")
+    w.field("Operator account").fill("@operator")
+    w.field("Target branch").fill("draft")
+    expect(w.field("GitHub App")).to_have_value("1")
     w.click("Verify access")
     expect(w.field("Target branch")).to_be_focused()
     w.audit("wrong-branch")
     w.field("Target branch").fill("main")
-    w.click("Continue to GitHub App")
-    expect(w.field("App ID")).to_have_value("1")
-    w.click("Continue to access")
-    w.has("Key imported for App 1")
     w.home.label = False
     w.click("Verify access")
     w.has("Access verified")
     w.audit("review")
+    # Losing access after review must prevent a save, preserve the draft and
+    # show the failed prerequisite until the installation is repaired.
+    w.home.permissions["contents"] = "read"
+    w.click("Create project")
+    dialog = w.dialog("Connect a project")
+    expect(dialog.get_by_role("alert")).to_contain_text("Grant example")
+    expect(dialog.get_by_role("table")).to_contain_text("grant example contents (write)")
+    assert not w.home.overview()["projects"]
+    expect(w.button("Create project")).not_to_be_visible()
+    w.home.permissions["contents"] = "write"
+    w.home.service.apps.cache.clear()
+    w.click("Check again")
+    expect(w.field("Repository")).to_have_value("https://github.com/demo/project.git")
+    w.click("Verify access")
     w.home.failure = "create"
+    probes = w.home.actions.count("check_prerequisites")
     w.click("Create project")
     w.has("Test connection lost. Try again.")
+    assert w.home.actions.count("check_prerequisites") == probes
     w.home.failure = ""
     w.home.label = True
     w.click("Create project")
@@ -863,12 +1008,13 @@ def narrow(w):
     w.field("Repository").fill("demo/project")
     w.field("Operator account").fill("operator")
     w.audit("connect-phone")
-    w.click("Continue to GitHub App")
+    w.click("Set up another App")
     w.click("Register a new App")
     w.audit("register-phone")
     w.field("App ID").fill("1")
     w.click("Continue to access")
     w.audit("access-phone")
+    w.click("Check App")
     w.click("Verify access")
     w.has("Access verified")
     w.audit("review-phone")
@@ -924,13 +1070,17 @@ def recovery(w):
     expect(w.button("Import .pem")).not_to_be_visible()
     w.audit("staff")
     w.click("Installation")
-    w.has("gh missing")
-    expect(w.button("Check Codex")).to_be_disabled()
+    w.has("Install GitHub CLI (gh)")
+    expect(w.button("Connect a project")).to_be_disabled()
+    w.click("Add project")
+    w.dialog("Connect a project").get_by_text("Install GitHub CLI (gh)").wait_for()
+    expect(w.field("Repository")).not_to_be_visible()
+    w.close()
     w.audit("tool-missing")
     w.home.tools["gh"] = True
     w.home.staff = None
     w.click("Refresh")
-    w.has("gh found")
+    w.contains("Can use App credentials.")
     w.click("GitHub access")
     secret = w.home.secret
     pem = key()[1]
@@ -953,9 +1103,7 @@ def recovery(w):
     w.click("Connect a project")
     w.field("Repository").fill("demo/project")
     w.field("Operator account").fill("operator")
-    w.click("Continue to GitHub App")
-    w.click("Use example · 1")
-    w.click("Continue to access")
+    expect(w.field("GitHub App")).to_have_value("1")
     w.field("Enter App details manually").check()
     w.field("App slug").fill("https://github.com/apps/example")
     w.field("Installation ID").fill("https://github.com/organizations/demo/settings/installations/2")
@@ -972,9 +1120,10 @@ def recovery(w):
     slug.fill("example")
     w.audit("manual")
     before = len(w.home.actions)
-    w.click("Review without checking access")
-    w.contains("Access hasn’t been checked")
-    assert len(w.home.actions) == before
+    expect(w.button("Review without checking access")).to_have_count(0)
+    w.click("Verify access")
+    w.has("Access verified")
+    assert w.home.actions[before:] == ["verify"]
     w.close()
     w.click("Discard changes")
     w.has("Find installation")
@@ -999,16 +1148,38 @@ def backup_and_restore(w, folder):
         saved = w.home.overview()["project"]
         assert remote.head("galere/active") == saved["revision"]
         before = len(remote.commands)
-        w.click("Restore backup")
-        w.field("Configuration repository").fill("demo/config")
+        # A restore started from another Settings section can encounter a missing
+        # prerequisite too. It should never ask for issue or PR permissions.
+        with patch.object(w.home, "permissions", {"contents": "read"}):
+            w.click("Restore backup")
+            gate = w.dialog("Restore from GitHub")
+            expect(gate.get_by_role("table")).to_contain_text("Contents read and write")
+            expect(gate.get_by_role("table")).not_to_contain_text("issues (write)")
+            expect(gate.get_by_label("Configuration repository", exact=True)).not_to_be_visible()
+            w.click("Set up GitHub App")
+            w.contains("This App needs access to the backup repository.")
+            w.click("example · 1")
+            w.click("Continue to access")
+            w.click("Check App")
+            error = w.dialog("Set up GitHub App").get_by_role("alert")
+            expect(error).to_contain_text("Contents read and write")
+            expect(error).not_to_contain_text("pull requests")
+            w.audit("restore-access")
+            w.home.permissions["contents"] = "write"
+            w.click("Check App")
+            w.dialog("Set up GitHub App").wait_for(state="hidden")
+        w.dialog("Restore from GitHub").get_by_label("Configuration repository", exact=True).fill(
+            "demo/config"
+        )
         w.audit("restore")
-        w.click("Continue to GitHub App")
+        w.click("Set up another App")
         w.click("Register a new App")
         query = parse_qs(w.link("Open prefilled GitHub form").query)
         assert {k for k, v in query.items() if v == ["write"]} == {"contents"}
         w.click("Use existing App")
-        w.click("Use example · 1")
+        w.click("example · 1")
         w.click("Continue to access")
+        w.click("Check App")
         w.click("Find installation")
         w.has("Restore project")
         assert len(remote.commands) == before
@@ -1062,6 +1233,7 @@ def run_browser_tasks(tasks, description):
 
 
 def scenarios(w):
+    prerequisites(w)
     text_selection(w)
     connect(w)
     settings(w)

@@ -319,4 +319,5 @@ def unregister(store, project):
 
 
 def prerequisites():
-    return {name: bool(shutil.which(name)) for name in ("hermes", "git", "gh", "codex")}
+    """Cheap presence hints for overview polling. Run configuration probes separately."""
+    return {name: bool(shutil.which(name)) for name in ("git", "gh", "codex")}

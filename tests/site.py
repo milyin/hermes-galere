@@ -92,7 +92,18 @@ def check(browser, directory):
         assert screen.evaluate("img => img.naturalWidth > 0")
     page.get_by_role("link", name="Get started", exact=True).click()
     expect(page).to_have_url(ORIGIN + PREVIEW + "docs/setup/")
-    page.locator("article").get_by_role("link", name="Staff", exact=True).first.click()
+    article = page.locator("article")
+    article.get_by_role("link", name="Check prerequisites", exact=True).first.click()
+    expect(page).to_have_url(ORIGIN + PREVIEW + "docs/setup/#prerequisites")
+    assert (
+        page.locator("#prerequisites").bounding_box()["y"] >= page.locator("header").bounding_box()["height"]
+    )
+    article.get_by_role("link", name="Register a bot", exact=True).first.click()
+    expect(page).to_have_url(ORIGIN + PREVIEW + "docs/github-app/#register-the-bot")
+    page.keyboard.press("Control+k")
+    page.get_by_role("searchbox").fill("Staff")
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
     expect(page).to_have_url(ORIGIN + PREVIEW + "docs/team/#staff")
     assert page.locator("#staff").bounding_box()["y"] >= page.locator("header").bounding_box()["height"]
     page.keyboard.press("Control+k")

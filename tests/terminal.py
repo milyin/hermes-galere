@@ -60,6 +60,7 @@ def run(root, hermes):
         editor.send("\r")
         editor.expect_exact("New value (Enter keeps the current one)")
         assert "Press Enter" in editor.before and "hermes galere-import-key" in editor.before
+        assert "Prerequisites" in editor.before
         editor.sendline("")
         editor.expect_exact("unchanged")
         editor.send("\x1b")
@@ -103,6 +104,7 @@ def run(root, hermes):
         importer.sendline(path)
         importer.expect_exact("Imported the key for GitHub App 17")
         assert name not in importer.before and app_key not in importer.before
+        importer.expect_exact("Prerequisites")
         importer.expect_exact("Verify access")
         done(importer)
     pem.unlink()

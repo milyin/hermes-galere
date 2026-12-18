@@ -21,6 +21,9 @@ class Interrupted(Error):
     pass
 
 
+PROBE_ERROR = "Codex could not report its settings. Update Codex CLI and check its configuration."
+
+
 def shutdown(process):
     """Stop only this invocation's process tree, giving the app server time to exit."""
     try:
@@ -72,7 +75,7 @@ class Client:
             if self.selector.select(timeout=1):
                 raw = os.read(self.process.stdout.fileno(), 65536)
                 if not raw:
-                    raise Error("Codex exited without a result")
+                    raise Error(PROBE_ERROR if self.log is None else "Codex exited without a result")
                 self.buffer.extend(raw)
                 if len(self.buffer) > 32000000:
                     raise Error("Oversized Codex response")
@@ -94,6 +97,8 @@ class Client:
                 self.pending.append(msg)
                 continue
             if msg.get("error"):
+                if self.log is None:
+                    raise Error(PROBE_ERROR)
                 message = str(msg["error"].get("message", "unknown error"))
                 if self.log:
                     self.log.write("error", message[:1000])
@@ -168,6 +173,28 @@ class Client:
                 return text, metrics
 
 
+def _checked_access(bound, account):
+    # Custom providers may explicitly opt out of OpenAI authentication.
+    if account.get("requiresOpenaiAuth") is not False and not account.get("account"):
+        raise Error("Run codex login as the system user that runs Hermes, then check again.")
+    if not isinstance(bound.get("model"), str) or not bound["model"].strip():
+        raise Error("Choose a default model in Codex for the account running Hermes.")
+    mode = bound.get("sandbox") or {}
+    kind, network = mode.get("type"), mode.get("networkAccess")
+    # Codex defines different network fields for these two modes. Both default
+    # to restricted when the field is omitted. Read-only and unknown modes fail.
+    if not (
+        (kind == "dangerFullAccess" and network is None)
+        or (kind == "workspaceWrite" and network is True)
+        or (kind == "externalSandbox" and network == "enabled")
+    ):
+        raise Error(
+            "Codex needs permission to write in its workspace and reach GitHub. "
+            "Check the Codex settings for the account running Hermes."
+        )
+    return {"model": bound["model"], "access": kind, "approval": bound.get("approvalPolicy")}
+
+
 def check_access(store):
     """Query the installed harness. No model turn, shell command or project checkout."""
     env = host.environment(host.home(store), worker=True)
@@ -182,24 +209,18 @@ def check_access(store):
                 stderr=subprocess.DEVNULL,
             )
         except OSError as exc:
-            raise Error("The Hermes gateway cannot launch codex. Check its PATH.") from exc
-        client = Client(proc, lambda: None, None)
+            raise Error("Hermes cannot start Codex. Check its installation and permissions.") from exc
+        deadline = time.monotonic() + 15
+
+        def check_deadline():
+            if time.monotonic() > deadline:
+                raise Error("Codex took too long to respond. Check its configuration and try again.")
+
+        client = Client(proc, check_deadline, None)
         try:
             bound = client.thread(folder, "", None, ephemeral=True)
             account = client.rpc("account/read", {"refreshToken": False})
-            if account.get("requiresOpenaiAuth") and not account.get("account"):
-                raise Error("Sign in to Codex as the gateway user with codex login.")
-            mode = bound.get("sandbox") or {}
-            if mode.get("type") == "readOnly" or mode.get("networkAccess") is False:
-                raise Error(
-                    "Codex needs working directory writes and network access to run gh. "
-                    "Check the Codex settings for the gateway user. See the setup guide."
-                )
-            return {
-                "model": bound.get("model"),
-                "access": mode.get("type"),
-                "approval": bound.get("approvalPolicy"),
-            }
+            return _checked_access(bound, account)
         finally:
             client.selector.close()
             shutdown(proc)

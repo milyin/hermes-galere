@@ -70,16 +70,19 @@ class GitHubResponseError(Error):
         super().__init__(f"GitHub returned {status} for {method} {path.split('?')[0]}. {hint}")
 
 
-def request(client, method, path, token, body=None):
+def request(client, method, path, token, body=None, *, deadline=None):
     if not path.startswith("/") or ".." in path.split("/"):
         raise Error("Invalid GitHub endpoint")
+    timeout = 15 if deadline is None else min(15, deadline - time.monotonic())
+    if timeout <= 0:
+        raise Error("The GitHub check timed out. Check again.")
     try:
         response = client.request(
             method,
             API + path,
             json=body,
             headers={**HEADERS, "Authorization": "Bearer " + token},
-            timeout=15,
+            timeout=timeout,
             follow_redirects=False,
         )
         if response.status_code not in (200, 201, 202, 204):
@@ -99,18 +102,84 @@ class Apps:
     def token(self, app, repos):
         return self._grant(app, repos)[0]
 
-    def _identity(self, app_id):
-        secret = self.secret()
+    def credentials(self):
+        try:
+            return (self.secret() or "").strip()
+        except Exception:
+            # A secret provider can include private data in its error.
+            raise Error("Could not read the default profile’s secret settings.") from None
+
+    def _identity(self, app_id, *, secret=None, deadline=None):
+        if secret is None:
+            secret = self.credentials()
         if not secret:
             raise Error(
                 "Import your GitHub App's .pem file in Galère or run hermes galere-import-key "
                 "in the default Hermes profile."
             )
         assertion = jwt(app_id, secret, self.clock())
-        info = request(self.client, "GET", "/app", assertion)
-        if info.get("id") != app_id or not info.get("slug"):
+        info = request(self.client, "GET", "/app", assertion, deadline=deadline)
+        if (
+            not isinstance(info, dict)
+            or info.get("id") != app_id
+            or not isinstance(info.get("slug"), str)
+            or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}", info["slug"])
+        ):
             raise Error("Check the App ID and key against the same GitHub App registration.")
         return assertion, info["slug"]
+
+    def check_app(self, app_id, secret, deadline):
+        """Check the standard project or backup permissions without minting repository tokens."""
+        assertion, slug = self._identity(app_id, secret=secret, deadline=deadline)
+        backup = False
+        missing = None
+        page = 1
+        while time.monotonic() < deadline:
+            results = request(
+                self.client,
+                "GET",
+                f"/app/installations?per_page=100&page={page}",
+                assertion,
+                deadline=deadline,
+            )
+            if not isinstance(results, list):
+                raise Error("GitHub did not return the App installations. Check again.")
+            for item in results:
+                if (
+                    not isinstance(item, dict)
+                    or item.get("app_id") != app_id
+                    or not item.get("id")
+                    or item.get("suspended_at")
+                ):
+                    continue
+                grants = item.get("permissions")
+                if not isinstance(grants, dict):
+                    raise Error("GitHub did not report the installation permissions. Check again.")
+                gaps = permission_gaps({"GitHubManager", "Developer"}, grants)
+                if not gaps:
+                    return {"slug": slug, "backup": True}
+                if missing is None or len(gaps) < len(missing):
+                    missing = gaps
+                backup |= grants.get("contents") in {"write", "admin"}
+            if len(results) < 100:
+                if missing:
+                    result = {
+                        "slug": slug,
+                        "backup": backup,
+                        "error": f"To connect a project, grant {slug} " + ", ".join(missing) + " on GitHub.",
+                    }
+                    if not backup:
+                        result["backup_error"] = (
+                            f"To restore a backup, grant {slug} Contents read and write access on GitHub."
+                        )
+                    return result
+                return {
+                    "slug": slug,
+                    "backup": False,
+                    "error": f"{slug} authenticated. Install the App on GitHub or resume its suspended installation.",
+                }
+            page += 1
+        raise Error("The installation check timed out. Check again.")
 
     def discover(self, app_id, repository):
         """Only return the public identifiers needed by the form. Never list other installations."""
@@ -133,14 +202,14 @@ class Apps:
             raise Error("The App is suspended. Ask its owner to resume the installation on GitHub.")
         return App.parse({"id": app_id, "slug": slug, "installation": installation["id"]})
 
-    def _grant(self, app, repos):
+    def _grant(self, app, repos, *, fresh=False):
         owners = {r.split("/")[0].lower() for r in repos}
         if len(owners) != 1:
             raise Error("An installation must belong to one repository owner")
         key = (app["id"], app["installation"], app["slug"], tuple(sorted(repos)))
         expires, token, permissions = self.cache.get(key, (0, "", {}))
         now = self.clock()
-        if now >= expires:
+        if fresh or now >= expires:
             assertion, slug = self._identity(app["id"])
             if slug != app["slug"]:
                 raise Error(f"GitHub reports the App slug {slug}. Use that slug or check the App ID.")
@@ -174,11 +243,22 @@ class Apps:
                 grants[name] = token
         return grants
 
+    def _connection_grant(self, app, repo):
+        """Check the current key and permissions even after successful form validation."""
+        try:
+            return self._grant(app, [repo], fresh=True)
+        except Error as exc:
+            raise InvalidFields({"prerequisites": str(exc)}) from exc
+
     def backup(self, cfg, backup):
-        token = self.token(cfg["apps"][backup["app"]], [backup["name"]])
+        token, permissions = self._connection_grant(cfg["apps"][backup["app"]], backup["name"])
+        if permissions.get("contents") not in {"write", "admin"}:
+            raise InvalidFields(
+                {"prerequisites": "Grant the App Contents read and write access on the backup repository."}
+            )
         return "https://github.com/" + backup["name"] + ".git", git_auth(token)
 
-    def verify(self, cfg, *, check_label=False):
+    def verify(self, cfg, *, check_label=False, connecting=False):
         checked = []
         for index, repo in enumerate(cfg["repositories"]):
             groups = {}
@@ -189,7 +269,18 @@ class Apps:
                 groups.setdefault(key, (app, set()))[1].add(role)
             for app, roles in groups.values():
                 item = {"repository": repo["name"], "identity": app["slug"] + "[bot]"}
-                token, permissions = self._grant(app, [repo["name"]])
+                if connecting:
+                    token, permissions = self._connection_grant(app, repo["name"])
+                else:
+                    token, permissions = self._grant(app, [repo["name"]])
+                missing = permission_gaps(roles, permissions)
+                if missing and connecting:
+                    message = (
+                        f"Grant {app['slug']} "
+                        + ", ".join(missing)
+                        + f" on {repo['name']} and verify access again."
+                    )
+                    raise InvalidFields({"prerequisites": message})
                 path = "/repos/" + repo["name"]
                 try:
                     request(self.client, "GET", path + "/branches/" + quote(repo["branch"], safe=""), token)
@@ -223,7 +314,6 @@ class Apps:
                         item["label_status"] = "missing" if exc.status == 404 else "unknown"
                     except Error:
                         item["label_status"] = "unknown"
-                missing = permission_gaps(roles, permissions)
                 if missing:
                     item["warning"] = "Check permissions for " + ", ".join(missing)
                 checked.append(item)

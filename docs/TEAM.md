@@ -7,9 +7,9 @@ You give Galère work through GitHub issues. Two kinds of agent take it from the
 | To do this | Use this account | How to check it |
 | --- | --- | --- |
 | Give instructions and approve work | Your personal GitHub account, the **operator** | Compare your GitHub username with **Settings → Project → Operator account**. |
-| Publish issues, commits, reviews and pull requests as a bot | A **GitHub App** you install on selected repositories | Choose **Verify access** and check the returned bot name. |
+| Publish issues, commits, reviews and pull requests as a bot | A **GitHub App** you install on selected repositories | Choose **Check App** during setup and **Verify access** for the selected repository. Check the returned bot name. |
 | Run Staff | Model access for the managed Hermes profiles | Check chat in the default Hermes profile, then [test the Staff profiles](SETUP.md#give-staff-access-to-models). |
-| Run Workers | Codex CLI sign-in for the operating system user running Hermes | Run `codex login status` as that user. In **Settings → Installation**, choose [Check Codex](SETUP.md#configure-codex-for-unattended-work). |
+| Run Workers | Codex CLI sign-in for the operating system user running Hermes | Run `codex login status` as that user. In **Settings → Installation → [Prerequisites](SETUP.md#prerequisites)** choose **Check again**. |
 
 You can use the same model provider in Hermes and Codex. Each program needs working access. Connecting one does not prove that the other can run.
 

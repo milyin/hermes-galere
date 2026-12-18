@@ -1,6 +1,6 @@
 # Find your way around the WebApp
 
-Open **Galère** in the Hermes sidebar. Start in **Overview** to see what needs your attention. If you see **Connect a project** and **Restore backup**, you can [add a repository](SETUP.md#choose-a-repository) or [recover a configuration](SETUP.md#7-back-up-or-restore-configuration). The other project pages appear after you connect.
+Open **Galère** in the Hermes sidebar. On your first visit, complete [Prerequisites](SETUP.md#prerequisites). Use **Set up GitHub App** in the table to give Galère a bot identity. Once the checks pass, choose **Connect a project** to [add a repository](SETUP.md#enter-repository-details) or **Restore backup** to [recover a configuration](SETUP.md#7-back-up-or-restore-configuration). The other project pages appear after you connect.
 
 ## Is this the right project?
 
@@ -52,7 +52,7 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 | Change the operator, branch, label or Worker slots | **Settings → Project** for the [project configuration](CONFIGURATION.md) |
 | Verify repository access or replace a key | **Settings → GitHub access** for [App identities](SETUP.md#several-repositories-or-apps) and [key rotation](SETUP.md#storage-and-rotation) |
 | Keep a remote copy of settings and Worker notes | **Settings → Backup** for [Git sync](SETUP.md#7-back-up-or-restore-configuration) |
-| Check Codex or change shared limits | **Settings → Installation** for [gateway tools](SETUP.md#check-gateway-tools) and [machine limits](SCHEDULES.md#machine-limits) |
+| Check tools and GitHub Apps or change shared limits | **Settings → Installation** for [Prerequisites](SETUP.md#prerequisites) and [machine limits](SCHEDULES.md#machine-limits) |
 | Copy a message into a support request | **Settings → Developer settings** for [Allow text selection](CONFIGURATION.md#developer-settings) |
 
 The **Docs** link and linked terms open the public documentation separately. You can leave a setup form open while you read. Help links carry no project or form values. Remove private details from anything you share.
