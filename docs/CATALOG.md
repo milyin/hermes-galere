@@ -17,7 +17,7 @@ python scripts/catalog_entry.py HEAD > dist/galere.yaml
 git rev-parse HEAD
 ```
 
-5. Inspect the generated entry. Confirm that an unauthenticated clone of `https://github.com/milyin/hermes-galere` contains the full pinned SHA and all referenced documentation and images. A local validation with a Git mirror cannot establish public reachability.
+5. Inspect the generated entry. Check that `docs_url` opens the [published documentation](https://milyin.github.io/hermes-galere/docs/). Confirm that an unauthenticated clone of `https://github.com/milyin/hermes-galere` contains the full pinned SHA and all referenced documentation and images. A local validation with a Git mirror cannot establish public reachability.
 6. The owner or a major contributor can submit a pull request to `NousResearch/hermes-agent` adding only `plugin-catalog/galere.yaml`. Include the functionality, why it is useful, the following disclosures, tests and remaining limitations. The entry uses the community tier and automation category. Review or merge is up to the maintainers. New pins require new reviews.
 
 ## What to disclose in the submission

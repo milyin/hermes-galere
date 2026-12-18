@@ -19,6 +19,7 @@ def entry(ref="HEAD"):
 
     rev = git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}")
     manifest = yaml.safe_load(git("show", rev + ":plugin.yaml"))
+    homepage = manifest.get("homepage", "").rstrip("/")
     fields = ("provides_tools", "provides_hooks", "provides_middleware", "requires_env")
     capabilities = {name: manifest.get(name, []) for name in fields}
     data = {
@@ -31,7 +32,7 @@ def entry(ref="HEAD"):
         "tier": "community",
         "category": "automation",
         "requires_hermes": manifest["requires_hermes"],
-        "docs_url": f"{repo}/blob/{rev}/docs/SETUP.md",
+        "docs_url": f"{homepage}/docs/" if homepage else f"{repo}/blob/{rev}/docs/SETUP.md",
         "platforms": ["linux", "macos"],
         "known_issues": [
             "The background scheduler requires the default in_process plugin mode in Hermes 1.0.5.",

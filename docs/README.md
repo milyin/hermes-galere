@@ -12,6 +12,7 @@ Galère is a plugin for [Hermes Agent](https://github.com/NousResearch/hermes-ag
 
 ## Run a project
 
+- [Find your way around the WebApp](WEBAPP.md) — Find a task, act on a notice and see which project a control affects.
 - [Manage cards](CARDS.md) — Read statuses, coordinate dependencies, talk to a Worker or restart a task.
 - [Review a delivery](SETUP.md#5-follow-the-first-delivery) — Approve code or a report and confirm closure.
 - [Configure pipelines](PIPELINES.md) — Add a Worker, choose models and route work by label.

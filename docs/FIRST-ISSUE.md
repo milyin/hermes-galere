@@ -26,7 +26,7 @@ Choose **Overview → Start automation**. Check the repository, branch, operator
 
 The [GitHub Manager](TEAM.md#github-manager) checks for work every ten minutes by default. To request a check now, open **Schedules**, find `intake` and choose **Run now**. If a check is running, let it finish.
 
-Open **Cards**. Look for one card with a link to your issue. If there is no card, look at **Activity** for the last Manager run and [check intake](SETUP.md#9-troubleshooting).
+Open **Cards**. Look for one card with a link to your issue. If you [can’t find the card](WEBAPP.md#where-is-my-task), look at **Activity** for the last Manager run and [check intake](SETUP.md#9-troubleshooting).
 
 ## 3. Check the work
 

@@ -126,7 +126,7 @@ export function article(options, pages, page) {
 }
 
 export function homepage(options) {
-  const { base, version } = options
+  const { base, version, screenshots } = options
   const docs = base + 'docs/'
   const roles = [
     [
@@ -163,8 +163,8 @@ export function homepage(options) {
       'overview',
       'Overview',
       'See what needs your decision and which agents are running.',
-      'first-issue/',
-      'Follow a first issue',
+      'webapp/',
+      'Take the WebApp tour',
     ],
     [
       'cards',
@@ -226,13 +226,15 @@ export function homepage(options) {
                 ${screens.map(([slug, name], i) => `<button aria-pressed="${!i}" aria-controls="screen-${slug}" type="button">${name}</button>`).join('')}
               </div>
               ${screens
-                .map(
-                  ([slug, name, description, link, more], i) => `
+                .map(([slug, name, description, link, more], i) => {
+                  const path = 'docs/images/' + slug + '.png'
+                  const { width, height } = screenshots.get(path)
+                  return `
               <figure id="screen-${slug}" ${i ? 'hidden' : ''}>
                 <figcaption>${description} <a class="more" href="${docs + link}">${more} ${icon('arrow', 16)}</a></figcaption>
-                <a class="shot" href="${base}docs/images/${slug}.png"><img loading="lazy" src="${base}docs/images/${slug}.png" alt="Enlarge the Galère ${name} screen with a simulated project"></a>
-              </figure>`,
-                )
+                <a class="shot" href="${base + path}"><img width="${width}" height="${height}" loading="lazy" src="${base + path}" alt="Enlarge the Galère ${name} screen with a simulated project"></a>
+              </figure>`
+                })
                 .join('')}
               <p class="caption">Example project · Galère ${version}</p>
             </div>

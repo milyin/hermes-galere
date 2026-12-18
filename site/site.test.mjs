@@ -44,7 +44,10 @@ for (const variant of [{}, { pr: '42', revision: 'a'.repeat(40) }, { base: '/' }
             assert(!ids.has(attrs.id), 'Duplicate ID in ' + path + ': ' + attrs.id)
             ids.add(attrs.id)
           }
-          if (tag === 'img') assert('alt' in attrs, path)
+          if (tag === 'img') {
+            assert('alt' in attrs, path)
+            assert(attrs.width > 0 && attrs.height > 0, 'Missing image dimensions on ' + path)
+          }
           for (const target of [attrs.href, attrs.src]) {
             if (!target || /^https?:/.test(target)) continue
             if (preview && target === production && tag === 'a') continue
@@ -61,7 +64,9 @@ for (const variant of [{}, { pr: '42', revision: 'a'.repeat(40) }, { base: '/' }
       }
       // Older installations still open the public docs after a new plugin is shipped.
       for (const list of readdirSync(join(root, 'site')).filter((f) => /^help-[\d.]+\.txt$/.test(f))) {
-        for (const link of read(join(root, 'site', list)).trim().split(/\r?\n/)) {
+        for (const link of read(join(root, 'site', list))
+          .trim()
+          .split(/\r?\n/)) {
           targets.push([list, new URL(base + link, origin)])
         }
       }
@@ -79,11 +84,23 @@ for (const variant of [{}, { pr: '42', revision: 'a'.repeat(40) }, { base: '/' }
         assert(existsSync(join(dir, 'assets', font + '.woff2')))
         assert(existsSync(join(dir, 'assets', font + '-LICENSE.txt')))
       }
-      assert(existsSync(join(dir, '.nojekyll')))
+      assert.equal(existsSync(join(dir, '.nojekyll')), !preview)
       assert.equal(new Set(index.map((result) => result.href.split('#')[0])).size, pages.length)
     },
   )
 }
+
+test('The project, installer and CLI point to the published guides', () => {
+  const homepage = origin + production
+  for (const file of ['README.md', 'README.fr.md', 'README.ru.md']) {
+    const body = read(join(root, file))
+    for (const url of [homepage, documentation]) assert(body.includes('](' + url + ')'), file + ' → ' + url)
+  }
+  const manifest = read(join(root, 'plugin.yaml'))
+  assert(manifest.includes('homepage: ' + homepage + '\n'))
+  assert(manifest.includes(documentation + 'github-app/'))
+  assert(read(join(root, 'galere/keys.py')).includes(documentation + 'keys/'))
+})
 
 test('All WebApp documentation topics are static, used and public', () => {
   assert.equal(documentation, origin + production + 'docs/')

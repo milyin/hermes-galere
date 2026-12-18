@@ -6,7 +6,7 @@ Tested on 17–18 December 2026 in disposable Linux homes. See [Setup](SETUP.md)
 
 | Check | Result |
 |---|---|
-| `python -m pytest -q` | 155 passed on Python 3.11.17 and 155 passed on Python 3.14.9. Both runs included the Codex, Git and GitHub CLI process tests. |
+| `python -m pytest -q` | 156 passed on Python 3.11.17 and 156 passed on Python 3.14.9. Both runs included the Codex, Git and GitHub CLI process tests. |
 | `python -m tests.replay` | All five fixture documents, eight cases, two equal traces per case in fresh stores on each interpreter. A separate negative test deliberately changes the expected dispatch count and verifies failure. |
 | `GALERE_TEST_SYSTEMD=1 python -m pytest -q tests/test_recovery.py` | Seven passed, including live cancellation, offline completion, ownership checks and the SQLite upgrade. |
 | `ruff check .` and `ruff format --check .` | Passed. |
@@ -23,6 +23,12 @@ Tested on 17–18 December 2026 in disposable Linux homes. See [Setup](SETUP.md)
 - [Hermes v1.0.5](https://github.com/NousResearch/hermes-agent/tree/e84079c39520fd83a678a41cbeaab2c01dc4c114), the minimum verified release. The CLI, gateway and browser renderer came from this revision. [Hermes integration notes](HERMES.md) also record the separate upstream contract tests.
 - Codex CLI 0.178.0, GitHub CLI 2.4.0, Chrome for Testing 158.0.8127.88, Playwright Firefox 162.0, Node 26.12.1, npm 11.20.0 and esbuild 0.28.2.
 - pytest 9.2.0 on both interpreters and Ruff 0.17.8. The standalone browser checks use React 19.3.1 and axe-core 4.14.1.
+
+### Public installation and help
+
+The [source install](SETUP.md) at `2165c92` ran in a disposable Hermes 1.0.7 home from the public GitHub repository. The WebApp bundle matched the source build, Plugin Doctor passed and `hermes galere-import-key --help` pointed to the published key guide. A separate installed run in each of Chromium and Firefox opened help in a new tab and kept the project draft. The URLs contained no form values.
+
+The [site checks](SITE.md) covered the production path, a nested PR preview, local hosting, internal links, search results and the help targets for installed plugins. In a local Git fixture, the deployment actions published two simultaneous previews, updated one, published the main site again and removed the previews separately. These checks used no live pull request.
 
 ### GitHub App key setup
 
@@ -54,7 +60,7 @@ The source installation and the delivery test exercise different boundaries. The
 
 ## Limits and checks for a real deployment
 
-- **Live accounts.** No production repository was changed and no paid model was used. The tests verify routing for supplied agent decisions. Model judgment, real account access, token policies, GitHub protections, CI and project commands need a first small delivery under the operator's own settings. Follow [the first delivery procedure](SETUP.md#5-follow-the-first-delivery).
+- **Live accounts.** The delivery tests used no production repository or paid model. They verify routing for supplied agent decisions. Model judgment, real account access, token policies, GitHub protections, CI and project commands need a first small delivery under the operator's own settings. Follow [the first delivery procedure](FIRST-ISSUE.md).
 - **Host behavior.** Use the default in-process plugin mode. Hermes 1.0.5 omits the plugin CLI hook in optional host isolation. A direct browser reload can show chat until the contributed page loads. Open **Settings**, then **Galère** in the Hermes sidebar to return. See [host reproducers](HERMES.md#host-limits-and-reproducers).
 - **Process lifetime.** The Linux tests cover gateway restarts. A machine reboot can lose a live process. Recovery then uses durable results or bounded retries with retained harness history when available. macOS and the stock launchd gateway still require a native run. Windows is outside this release.
 - **Access and costs.** Workers run with the gateway user's Codex policy. A turn that requests interactive approval stops. Galère does not approve it automatically. Stats record the usage reported by the harness. Monetary totals remain unavailable when an adapter provides no price.

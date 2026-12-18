@@ -1,0 +1,58 @@
+# Find your way around the WebApp
+
+Open **Galère** in the Hermes sidebar. Start in **Overview** to see what needs your attention. If you see **Connect a project** and **Restore backup**, you can [add a repository](SETUP.md#choose-a-repository) or [recover a configuration](SETUP.md#7-back-up-or-restore-configuration). The other project pages appear after you connect.
+
+## Is this the right project?
+
+Choose the project at the top. Check the repository names and target branches under its name. One project can cover several repositories. Projects with identical names show a short ID in the selector.
+
+The status beside **Docs** belongs to the whole installation. Select it to open **Settings → Installation**. The status beside the project name applies just to that project.
+
+| What you see | What it means |
+| --- | --- |
+| Scheduler active and Paused | The gateway is checking in. This project will start no new work until you choose [Start automation](SETUP.md#start-automation). |
+| Scheduler active and Active | Galère can start eligible work. Use **Pause project** to stop new starts and let current runs finish. |
+| Scheduling off | Scheduling is disabled for every project. Check which projects are unpaused before enabling it. |
+| Waiting for gateway | Scheduling is enabled, but the latest check-in is missing or overdue. [Check the gateway](SETUP.md#9-troubleshooting). |
+| Hermes paused | Hermes has paused the installation. Check the host before changing individual projects. |
+
+## What needs my attention?
+
+**Needs your decision** collects requests from **all projects**. Check the project name above the request. **View card** can switch the selected project.
+
+- Choose **Review delivery** to inspect a proposed change. [Approve or request changes](CARDS.md#approval-and-delivery) on GitHub with your operator account.
+- Choose **Open question** and reply where it was asked. The GitHub Manager checks for your answer on its next scan.
+- Choose **Repair notes** to review a [local patch proposal](SETUP.md#review-a-local-repair).
+- **Mark as handled** clears a reminder. You still need to answer the question or act on a repair separately.
+
+[![Overview of a simulated project showing pending decisions and two busy Worker slots](images/overview.png)](images/overview.png)
+
+## Where is my task?
+
+1. In **Overview**, select **Open cards** for current work, **Awaiting approval** for deliveries or **Blocked or waiting** for tasks with an obstacle. **Worker slots** opens **Stats**.
+2. On **Cards**, search for a title, card ID or issue URL. If the task is missing, choose **All cards** under **Card status** to include closed and parked work. **Reset filters** returns to open cards.
+3. Open a card. Check its [status](CARDS.md#understand-a-cards-status), links and prerequisites. Under **Sessions and runs**, choose **View session** to read an agent’s work. [Take control](CARDS.md#talk-to-a-worker) only if you intend to hold the card and send a message.
+4. If there is no card, check the [issue’s label and author](CARDS.md#intake-label). Open **Schedules** and look at the last `intake` check. A new check can take several minutes.
+
+[![Cards in a simulated project, including a task waiting on a prerequisite](images/cards.png)](images/cards.png)
+
+## Why did work stop?
+
+- **Activity** shows recent decisions for the selected project and shared installation. **Filter activity** searches the loaded events. Try the card name or agent. Choose **Show earlier events** when available. Open a card title for its history, or use the arrow on a run for its session.
+- **Schedules** shows when a job was due and whether it [ran or was skipped](SCHEDULES.md#scheduler-and-schedules). A manual run can use model credits and publish to GitHub.
+- **Stats** shows the [timeline, events and usage](SCHEDULES.md#activity-and-stats). Select **All projects** to compare busy periods. Machine readings apply to the whole gateway.
+
+## Where do I change a setting?
+
+| I want to… | Open |
+| --- | --- |
+| Ask the Project Manager for help or edit a model | **Team** for [profiles, Workers and prompts](PIPELINES.md#choose-a-model-and-instructions) |
+| Change who works on certain issues | **Pipelines** for [steps and label rules](PIPELINES.md#route-issues-by-label) |
+| Change how often GitHub is checked | **Schedules** for the [`intake` schedule](SCHEDULES.md#set-a-schedule) |
+| Change the operator, branch, label or Worker slots | **Settings → Project** for the [project configuration](CONFIGURATION.md) |
+| Verify repository access or replace a key | **Settings → GitHub access** for [App identities](SETUP.md#several-repositories-or-apps) and [key rotation](SETUP.md#storage-and-rotation) |
+| Keep a remote copy of settings and Worker notes | **Settings → Backup** for [Git sync](SETUP.md#7-back-up-or-restore-configuration) |
+| Check Codex or change shared limits | **Settings → Installation** for [gateway tools](SETUP.md#check-gateway-tools) and [machine limits](SCHEDULES.md#machine-limits) |
+| Copy a message into a support request | **Settings → Developer settings** for [Allow text selection](CONFIGURATION.md#developer-settings) |
+
+The **Docs** link and linked terms open the public documentation separately. You can leave a setup form open while you read. Help links carry no project or form values. Remove private details from anything you share.

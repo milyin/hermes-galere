@@ -45,7 +45,7 @@ Use **Activity** to trace what happened to a card or a job. Check timestamps, th
 - **Events** gives a list for the same interval. Use it when blocks overlap or when you prefer text.
 - **Usage** counts working time inside the interval. Waiting time covers the rest of a card’s life in that window. Token and cost totals use available reports for entire overlapping runs. A dash means cost data is missing. Adjacent windows can count the same run’s reported cost twice.
 
-![Stats timeline for a simulated Galère project, with Worker runs and machine readings](images/stats.png)
+[![Stats timeline for a simulated Galère project, with Worker runs and machine readings](images/stats.png)](images/stats.png)
 
 ## History and retention
 

@@ -18,6 +18,7 @@ const navigation = {
     ['first-issue', 'Your first issue', 'FIRST-ISSUE'],
   ],
   'Run a project': [
+    ['webapp', 'WebApp tour', 'WEBAPP'],
     ['cards', 'Cards and approvals', 'CARDS'],
     ['delivery', 'Follow a delivery', 5],
     ['pipelines', 'Team and pipelines', 'PIPELINES'],
@@ -99,7 +100,7 @@ function headings(md, page) {
   page.description = page.sections[0].lines[0] || page.sections[1]?.lines[0] || page.title
 }
 
-function rewrite(root, pages, base, repo) {
+function rewrite(root, pages, { base, source, screenshots }) {
   const paths = new Map()
   for (const page of pages) {
     if (!paths.has(page.source)) paths.set(page.source, page.path)
@@ -122,18 +123,24 @@ function rewrite(root, pages, base, repo) {
         if (dest) child.attrSet(attr, base + dest + url.hash)
         else if (paths.has(file) || !existsSync(join(root, file))) {
           throw Error(`${page.source} has a broken link to ${link}`)
-        } else if (file.startsWith('docs/images/')) {
+        } else if (screenshots.has(file)) {
           child.attrSet(attr, base + file)
-          if (attr === 'src') child.attrSet('loading', 'lazy')
+          if (attr === 'src') {
+            const { width, height } = screenshots.get(file)
+            child.attrSet('width', String(width))
+            child.attrSet('height', String(height))
+            child.attrSet('loading', 'lazy')
+          }
         } else {
-          child.attrSet(attr, repo + file + url.hash)
+          child.attrSet(attr, source + file + url.hash)
         }
       }
     }
   }
 }
 
-export function documents(root, base, repo) {
+export function documents(root, options) {
+  const { base } = options
   const md = new MarkdownIt({ html: true })
   const { escapeHtml } = md.utils
   md.renderer.rules.table_open = () =>
@@ -148,7 +155,7 @@ export function documents(root, base, repo) {
   }
   const pages = pagesFromSources(root)
   for (const page of pages) headings(md, page)
-  rewrite(root, pages, base, repo)
+  rewrite(root, pages, options)
   const index = []
   for (const page of pages) {
     page.html = md.renderer.render(page.tokens, md.options, {})
