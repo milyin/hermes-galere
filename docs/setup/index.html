@@ -92,10 +92,9 @@
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Get started</div>
         <article class=""><h1 id="set-up-galère">Set up Galère</h1>
 <p>Start with a repository you trust and one small GitHub issue. You’ll decide which issues the bot may take, review a proposed change and approve it from your own account. Connecting a repository leaves the project paused.</p>
-<p><strong>Who runs the work?</strong> <a href="/hermes-galere/docs/team/#staff">Staff</a> are Hermes profiles that manage cards and schedules. <a href="/hermes-galere/docs/team/#workers">Workers</a> are Codex agents that work in your repositories. They publish using a <a href="/hermes-galere/docs/team/#github-app">GitHub App</a>. You approve as the <a href="/hermes-galere/docs/team/#operator">operator</a> from your own GitHub account. <a href="/hermes-galere/docs/team/#accounts-at-a-glance">Compare the four accounts</a>.</p>
 <p>Use trusted projects only. Agents can run repository code with the gateway user’s permissions, publish changes and incur model charges. Review <a href="/hermes-galere/docs/team/#what-runs-with-your-permissions">what you authorize</a> before starting.</p>
 <p><strong>At the installer prompt?</strong> Press Enter at <strong>Edit these now?</strong> to skip. If you already opened <strong>GitHub keys</strong>, leave it unchanged and choose <strong>Done</strong>. <a href="/hermes-galere/docs/keys/#3-import-the-private-key">Import a downloaded key</a> from the WebApp or terminal later.</p>
-<p><a href="/hermes-galere/docs/setup/#choose-a-repository">Choose a repository</a> · <a href="/hermes-galere/docs/github-app/#register-the-bot">Register an App</a> · <a href="/hermes-galere/docs/github-app/#use-an-existing-app">Use an existing App</a> · <a href="/hermes-galere/docs/keys/#storage-and-rotation">Rotate a key</a> · <a href="/hermes-galere/docs/connect/#start-automation">Start</a> · <a href="/hermes-galere/docs/backup/#7-back-up-or-restore-configuration">Restore</a> · <a href="/hermes-galere/docs/troubleshooting/#9-troubleshooting">Troubleshooting</a></p>
+<p><a href="/hermes-galere/docs/setup/#prerequisites">Check prerequisites</a> · <a href="/hermes-galere/docs/github-app/#register-the-bot">Register an App</a> · <a href="/hermes-galere/docs/github-app/#use-an-existing-app">Use an existing App</a> · <a href="/hermes-galere/docs/keys/#storage-and-rotation">Rotate a key</a> · <a href="/hermes-galere/docs/connect/#start-automation">Start</a> · <a href="/hermes-galere/docs/backup/#7-back-up-or-restore-configuration">Restore</a> · <a href="/hermes-galere/docs/troubleshooting/#9-troubleshooting">Troubleshooting</a></p>
 <h2 id="1-install-galère-and-open-the-webapp">1. Install Galère and open the WebApp<a class="permalink" href="#1-install-galère-and-open-the-webapp" aria-label="Link to 1. Install Galère and open the WebApp">#</a></h2>
 <p>Run the following in the default Hermes profile on the <a href="/hermes-galere/docs/team/#gateway">gateway machine</a>, the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.1.0 uses GitHub.com and Codex CLI. It targets Linux and macOS. See <a href="/hermes-galere/docs/verification/">verified environments and limits</a>.</p>
 <p>Use <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> 1.0.5 or later. Check that you can chat in the default profile. Review the source and permissions when Hermes asks. If Galère is already installed, run just the second command.</p>
@@ -112,18 +111,57 @@ hermes webapp
 <summary>Open a remote or headless gateway</summary>
 <p>For a headless gateway, <code>hermes webapp --no-open</code> prints a one-use sign-in link. Keep it private. If you already start your gateway with an explicit listener, save <code>hermes config set webapp.enabled true</code> and restart the gateway before opening the WebApp. Use Hermes' own authentication and connection instructions for a remote machine. Avoid exposing a new unauthenticated listener.</p>
 </details>
+<h3 id="prerequisites">Prerequisites<a class="permalink" href="#prerequisites" aria-label="Link to Prerequisites">#</a></h3>
+<p>Open <strong>Galère</strong> in the sidebar. On your first visit, the <a href="/hermes-galere/docs/images/prerequisites.png">Prerequisites table</a> checks the computer running Hermes. For later visits use <strong>Settings → Installation → Prerequisites</strong>. The browser can be on a different device.</p>
+<p><strong>Availability</strong> shows what Galère found. <strong>Configuration</strong> shows what works and what to fix. Complete every <strong>Required</strong> row and set up <strong>at least one</strong> GitHub App. <strong>Optional</strong> items never block connection. After a change outside Galère, choose <strong>Check again</strong>.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>What Galère checks</th>
+<th>What to do if it needs attention</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Git</td>
+<td>Creates a temporary repository in Galère’s data directory, saves an empty commit and removes the test directory.</td>
+<td><a href="https://git-scm.com/downloads">Install Git</a> and check disk space and write access. Galère supplies its own commit identity.</td>
+</tr>
+<tr>
+<td>GitHub CLI (<code>gh</code>)</td>
+<td>Checks whether the Git credential helper accepts a local test token.</td>
+<td><a href="https://cli.github.com/">Install or update GitHub CLI</a>. Galère supplies <a href="https://cli.github.com/manual/gh_help_environment">App credentials</a> at runtime. You can skip personal <code>gh auth login</code>.</td>
+</tr>
+<tr>
+<td>Codex CLI</td>
+<td>Starts a temporary session and checks the account and reported permissions for workspace writes and network access.</td>
+<td><a href="https://developers.openai.com/codex/cli/">Install Codex</a>. Sign in as the user running Hermes and <a href="/hermes-galere/docs/setup/#configure-codex-for-unattended-work">check Codex settings</a>.</td>
+</tr>
+<tr>
+<td>GitHub App</td>
+<td>Checks a saved key with GitHub and looks for an active <a href="https://docs.github.com/en/rest/apps/apps#list-installations-for-the-authenticated-app">installation</a> with the required permissions.</td>
+<td>Choose <strong>Set up GitHub App</strong>. <a href="/hermes-galere/docs/github-app/#register-the-bot">Register a bot</a> or <a href="/hermes-galere/docs/github-app/#use-an-existing-app">use an existing App</a>, install it and <a href="/hermes-galere/docs/keys/#3-import-the-private-key">import the private key</a>.</td>
+</tr>
+<tr>
+<td>Codex approvals</td>
+<td>Checks whether Codex may ask for interactive approval.</td>
+<td>Optional. A prompt stops the run. Review the <a href="/hermes-galere/docs/setup/#configure-codex-for-unattended-work">approval policy</a> before starting automation.</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Connect a project</strong> becomes available when the tools and one App are ready. If several keys are saved, the check stops after the first suitable App. Choose <strong>Add or check App</strong> to test a specific ID. Each repository still needs <a href="/hermes-galere/docs/connect/#review-the-connection">its own access check</a>. An App with only Contents read and write access can unlock <a href="/hermes-galere/docs/backup/#7-back-up-or-restore-configuration">Restore backup</a>.</p>
 <h3 id="check-gateway-tools">Check gateway tools<a class="permalink" href="#check-gateway-tools" aria-label="Link to Check gateway tools">#</a></h3>
-<p>Open <strong>Galère → Settings → Installation → Gateway tools</strong>. Before your first project, the welcome screen also shows these checks. You can connect a project first. Before starting it, install <a href="https://git-scm.com/downloads">Git</a>, <a href="https://cli.github.com/">GitHub CLI</a> and <a href="https://developers.openai.com/codex/cli/">Codex CLI</a> on the gateway. Run these checks as the operating system account that runs Hermes.</p>
-<pre><code class="language-sh">hermes --version
-git --version
+<p>If a command works in your terminal but the table reports a problem, run these checks as the operating system account that runs Hermes.</p>
+<pre><code class="language-sh">git --version
 gh --version
 codex --version
 codex login status
 </code></pre>
-<p>Sign in with <code>codex login</code> if needed. <a href="/hermes-galere/docs/team/#staff">Staff</a> use the providers selected in Hermes. <a href="/hermes-galere/docs/team/#workers">Workers</a> start a separate local <code>codex app-server</code> process and use Codex's own configuration and sign-in. A subscription connected only inside Hermes may still require the CLI sign-in. Personal <code>gh auth login</code> is unnecessary for Galère. Workers use a temporary GitHub App token.</p>
-<p>A system service can have a different <code>PATH</code>, <code>HOME</code> or <code>CODEX_HOME</code> from your terminal. Ensure the service can find all four executables and the intended Codex installation. Restart the gateway after changing its environment. Keep the default <code>plugins.isolation</code> value of <code>in_process</code> for this plugin. The optional <code>host</code> mode in Hermes 1.0.5 omits plugin CLI commands and cannot run Galère's scheduler. Galère detects this and leaves automation off.</p>
+<p>Run <code>codex login</code> if needed. Codex uses its own sign-in and configuration, even if you can already chat in Hermes. A system service can have a different <code>PATH</code>, <code>HOME</code> or <code>CODEX_HOME</code> from your terminal. Restart the gateway after changing its environment. Then choose <strong>Check again</strong> in <a href="/hermes-galere/docs/setup/#prerequisites">Prerequisites</a>.</p>
+<p>Keep the default <code>plugins.isolation</code> value of <code>in_process</code> for this plugin. The optional <code>host</code> mode in Hermes 1.0.5 omits plugin CLI commands and cannot run Galère's scheduler. Galère detects this and leaves automation off.</p>
 <h3 id="configure-codex-for-unattended-work">Configure Codex for unattended work<a class="permalink" href="#configure-codex-for-unattended-work" aria-label="Link to Configure Codex for unattended work">#</a></h3>
-<p>The Worker must be able to edit its checkouts, run the project's toolchain, and reach GitHub from inside a shell command. Galère leaves that policy to Codex and refuses to answer interactive approvals on your behalf. Review your policies before enabling unattended work. Use a gateway account and repositories you trust. Issue text, repository files, tests and model output can all influence what runs with that account's permissions.</p>
+<p>Codex needs to edit its checkouts, run the project's toolchain, and reach GitHub from inside a shell command. Galère leaves that policy to Codex and refuses to answer interactive approvals on your behalf. Review your policies before enabling unattended work. Use a gateway account and repositories you trust. Issue text, repository files, tests and model output can all influence what runs with that account's permissions.</p>
 <p>Check the gateway user’s Codex <code>config.toml</code>, normally under <code>~/.codex</code>. These settings affect other Codex sessions using that configuration. For unattended work, consider a dedicated account. The following example permits writes in the workspace and enables network access. The <a href="https://developers.openai.com/codex/config-reference/">Codex approval policy</a> <code>never</code> allows permitted commands to run without asking you and prevents interactive escalation. Blocked commands can still fail.</p>
 <pre><code class="language-toml">approval_policy = &quot;never&quot;
 sandbox_mode = &quot;workspace-write&quot;
@@ -132,56 +170,16 @@ sandbox_mode = &quot;workspace-write&quot;
 network_access = true
 </code></pre>
 <p>If you use Codex permission profiles, choose equivalent access in your existing profile. Do not mix <code>default_permissions</code> with these legacy settings. See the <a href="https://developers.openai.com/codex/config-reference/">Codex configuration reference</a>. A custom shell environment policy must pass through <code>GH_TOKEN</code>, additional <code>GH_TOKEN_*</code> variables, <code>GH_CONFIG_DIR</code> and Git's <code>GIT_CONFIG_*</code> variables. Keep tokens out of prompts and logs. A tool request that needs a person stops the turn and appears in its session log.</p>
-<p>Choose <strong>Check Codex</strong>. Galère checks sign-in and the reported workspace and network settings without running a model turn. It does not execute your tests or contact GitHub through Codex. If the policy can prompt, a request for interactive approval interrupts the run. Review the policy, then try a <a href="/hermes-galere/docs/first-issue/">small first issue</a> before assigning more work.</p>
+<p>Choose <strong>Check again</strong> in <a href="/hermes-galere/docs/setup/#prerequisites">Prerequisites</a>. Galère checks the account and reported permissions without sending a model request. The check cannot establish whether a particular build command, network request, model or subscription will work. Try a <a href="/hermes-galere/docs/first-issue/">small first issue</a> before assigning more work.</p>
 <h3 id="choose-a-repository">Choose a repository<a class="permalink" href="#choose-a-repository" aria-label="Link to Choose a repository">#</a></h3>
-<p>Open <strong>Galère → Connect a project</strong>. For additional projects use <strong>Add project</strong> in the header or <strong>Settings → Connect a project</strong>. To recover a previous configuration, choose <a href="/hermes-galere/docs/backup/#7-back-up-or-restore-configuration">Restore backup</a> instead.</p>
-<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
-<thead>
-<tr>
-<th>Field</th>
-<th>Example</th>
-<th>How Galère uses it</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Repository</td>
-<td><code>https://github.com/acme/widget</code></td>
-<td>Paste a repository URL or enter <code>acme/widget</code>. You can add more repositories later.</td>
-</tr>
-<tr>
-<td>Operator account</td>
-<td><code>alex</code></td>
-<td>Your personal GitHub login. Galère checks instructions and approvals against this account.</td>
-</tr>
-<tr>
-<td>Target branch</td>
-<td><code>main</code></td>
-<td>Existing branch for approved changes. Look in the repository’s branch selector.</td>
-</tr>
-<tr>
-<td>Intake label</td>
-<td><code>galere</code></td>
-<td>The default <a href="/hermes-galere/docs/cards/#intake-label">label for new cards</a>. Use a distinct label per installation.</td>
-</tr>
-<tr>
-<td>Project name</td>
-<td><code>Widget</code></td>
-<td>Optional display name. The default is the repository name.</td>
-</tr>
-</tbody>
-</table></div>
-<p>Use <strong>Find or create a label</strong> beside <strong>Intake label</strong> to open the repository’s labels. Review issues already carrying that label before starting. You can also create the label with your own GitHub CLI account.</p>
-<pre><code class="language-sh">gh label create galere --repo acme/widget --color 467A71 --description &quot;Ready for Galère on main&quot;
-</code></pre>
-<p>Choose <strong>Continue to GitHub App</strong>. Keep Galère open while you work on GitHub. <strong>Back</strong> preserves answers in the current dialog. Closing the dialog discards the project draft after confirmation.</p>
+<p>Decide which trusted repositories the bot may use. You’ll select them during GitHub App installation. If the table already shows a suitable bot, <a href="/hermes-galere/docs/connect/#enter-repository-details">enter the repository details</a>. Otherwise choose <strong>Set up GitHub App</strong> in the table.</p>
 </article>
         <a class="source" href="https://github.com/milyin/hermes-galere/blob/main/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/docs/team/"><span>Previous</span>People and accounts</a><a href="/hermes-galere/docs/github-app/"><span>Next</span>Create a GitHub App</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#1-install-galère-and-open-the-webapp">1. Install Galère and open the WebApp</a><a class="h3" href="#check-gateway-tools">Check gateway tools</a><a class="h3" href="#configure-codex-for-unattended-work">Configure Codex for unattended work</a><a class="h3" href="#choose-a-repository">Choose a repository</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#1-install-galère-and-open-the-webapp">1. Install Galère and open the WebApp</a><a class="h3" href="#prerequisites">Prerequisites</a><a class="h3" href="#check-gateway-tools">Check gateway tools</a><a class="h3" href="#configure-codex-for-unattended-work">Configure Codex for unattended work</a><a class="h3" href="#choose-a-repository">Choose a repository</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">

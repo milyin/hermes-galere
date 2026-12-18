@@ -96,7 +96,7 @@
 <p>You choose which repositories the App can access and what it can do there. Galère uses the private key on the Hermes gateway to sign a request for a <a href="https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app">short-lived installation token</a>. Git and <code>gh</code> receive a token scoped to the requested repositories. The token expires after one hour. The default 50-minute turn limit leaves a margin.</p>
 <h2 id="register-the-bot">Register the bot<a class="permalink" href="#register-the-bot" aria-label="Link to Register the bot">#</a></h2>
 <ol>
-<li>Choose <strong>Register a new App</strong>. Set <strong>App owner</strong> to your personal account if it owns the repository, or select the organization that owns it. A private App can only be installed on its owner’s repositories. Ask an organization owner for help if necessary.</li>
+<li>In <strong>Galère → Prerequisites</strong>, choose <strong>Set up GitHub App → Register a new App</strong>. If a bot is already connected, choose <strong>Add or check App</strong>. Set <strong>App owner</strong> to your personal account or the organization that owns the repository. Enter the GitHub username or organization name to prepare the form. A private App can only be installed on its owner’s repositories. Ask an organization owner for help if necessary.</li>
 <li>Select <strong>Open prefilled GitHub form</strong>. Galère uses <a href="https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-using-url-parameters">GitHub’s registration parameters</a>. Your browser opens GitHub with suggested settings. Review the values below even if GitHub already filled them in.</li>
 <li>Choose <strong>Create GitHub App</strong>. Return to Galère, enter the numeric <strong>App ID</strong> from <strong>General</strong>, then choose <strong>Continue to access</strong>. The client ID, client secret, personal tokens and SSH keys are unnecessary.</li>
 </ol>
@@ -143,7 +143,7 @@
 </table></div>
 <p>If the form fails to open, go to <a href="https://github.com/settings/apps">personal GitHub Apps</a> or the organization’s <strong>Settings → Developer settings → GitHub Apps</strong>. Choose <strong>New GitHub App</strong> and use the same table. See the <a href="/hermes-galere/docs/images/setup.png">registration screenshot</a> and <a href="https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app">GitHub’s registration guide</a>.</p>
 <h2 id="use-an-existing-app">Use an existing App<a class="permalink" href="#use-an-existing-app" aria-label="Link to Use an existing App">#</a></h2>
-<p>Select <strong>Use existing App</strong>. Open <strong>GitHub Apps → Edit</strong> beside your App. Check its permissions and copy the number next to <strong>App ID</strong> on <strong>General</strong>. When connecting another project you can also select an App from the current project. Check that the installation includes the new repository.</p>
+<p>In <a href="/hermes-galere/docs/setup/#prerequisites">Prerequisites</a>, choose <strong>Set up GitHub App</strong> or <strong>Add or check App</strong>, then <strong>Use existing App</strong>. Open <strong>GitHub Apps → Edit</strong> beside your App. Check its permissions and copy the number next to <strong>App ID</strong> on <strong>General</strong>. Enter the ID in Galère or pick a saved key. Choose <strong>Continue to access</strong>. If the key is already in Hermes, choose <strong>Check App</strong>. Check that the installation includes the new repository.</p>
 <details>
 <summary>Understand permissions and branch protection</summary>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
@@ -193,7 +193,7 @@
 </tbody>
 </table></div>
 <p>Keep branch protections in place. A shared bot can post an independent assessment as a signed PR comment. A comment does not satisfy a GitHub rule requiring a formal review from a different account. Arrange the required reviews and status checks. Galère never grants a branch-protection bypass.</p>
-<p>A separate App used only for configuration backup needs <strong>Contents</strong> read and write on the configuration repository. The restore wizard requests only that permission when registering a new backup App.</p>
+<p>A separate App used only for configuration backup needs <strong>Contents</strong> read and write on the configuration repository. In the App setup dialog, expand <strong>Restoring a configuration backup?</strong> and select <strong>Request only Contents access for backups</strong>. The prefilled form will request only this permission.</p>
 </details>
 <h2 id="grant-access-to-your-repositories">Grant access to your repositories<a class="permalink" href="#grant-access-to-your-repositories" aria-label="Link to Grant access to your repositories">#</a></h2>
 <ol>

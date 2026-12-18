@@ -103,7 +103,7 @@
 <tbody>
 <tr>
 <td><code>python -m pytest -q</code></td>
-<td>156 passed on Python 3.11.17 and 156 passed on Python 3.14.9. Both runs included the Codex, Git and GitHub CLI process tests.</td>
+<td>194 passed on Python 3.11.17 and 194 passed on Python 3.14.9. Both runs included the Codex, Git and GitHub CLI process tests.</td>
 </tr>
 <tr>
 <td><code>python -m tests.replay</code></td>
@@ -131,7 +131,7 @@
 </tr>
 <tr>
 <td><a href="https://github.com/milyin/hermes-galere/blob/main/docs/USABILITY.md#results-on-18-december-2026">Operator tasks and usability</a></td>
-<td>Chromium and Firefox each passed 86 task checkpoints and 30 layout checks. All four gallery views passed in Chromium. See <a href="/hermes-galere/docs/testing/#operator-tasks-and-accessibility">the reproduction steps</a> for the automated checks and their limits.</td>
+<td>Chromium and Firefox each passed 95 task checkpoints and 36 layout checks. All five gallery views passed in Chromium. See <a href="/hermes-galere/docs/testing/#operator-tasks-and-accessibility">the reproduction steps</a> for the automated checks and their limits.</td>
 </tr>
 <tr>
 <td>Installed Hermes and browser</td>
@@ -146,7 +146,7 @@
 <h3 id="environment">Environment<a class="permalink" href="#environment" aria-label="Link to Environment">#</a></h3>
 <ul>
 <li>Linux x86-64 on WSL2, kernel <code>6.18.58.1-microsoft-standard-WSL2</code>, systemd 249, Git 2.34.1.</li>
-<li><a href="https://github.com/NousResearch/hermes-agent/tree/e84079c39520fd83a678a41cbeaab2c01dc4c114">Hermes v1.0.5</a>, the minimum verified release. The CLI, gateway and browser renderer came from this revision. <a href="https://github.com/milyin/hermes-galere/blob/main/docs/HERMES.md">Hermes integration notes</a> also record the separate upstream contract tests.</li>
+<li><a href="https://github.com/NousResearch/hermes-agent/tree/e84079c39520fd83a678a41cbeaab2c01dc4c114">Hermes v1.0.5</a> is the minimum release verified in the original installation tests. The Prerequisites tests used the CLI, gateway and WebApp from <a href="https://github.com/NousResearch/hermes-agent/tree/v1.0.7">Hermes v1.0.7</a> and Node 26.15.1. <a href="https://github.com/milyin/hermes-galere/blob/main/docs/HERMES.md">Hermes integration notes</a> also record the separate upstream contract tests.</li>
 <li>Codex CLI 0.178.0, GitHub CLI 2.4.0, Chrome for Testing 158.0.8127.88, Playwright Firefox 162.0, Node 26.12.1, npm 11.20.0 and esbuild 0.28.2.</li>
 <li>pytest 9.2.0 on both interpreters and Ruff 0.17.8. The standalone browser checks use React 19.3.1 and axe-core 4.14.1.</li>
 </ul>
@@ -157,7 +157,9 @@
 <p>The interactive <code>hermes galere-import-key</code> command accepted a hidden <code>~/Downloads/</code> path containing spaces. The test deleted the synthetic download and verified a signature with the corresponding public key. Hermes held only the App ID and encoded PEM. Two concurrent imports preserved the existing key. A subsequent rotation changed one App's key and both signatures verified independently. A Hermes scope without credential administration rights could not write a replacement. A managed Technician profile also could not import a key.</p>
 <p>A source update from <code>1566af3</code> using <code>hermes plugins update galere</code> preserved the paused project, Git configuration revision, linked card, Worker note and saved App key. The scheduler stayed off. The installed WebApp bundle matched the new build and <code>hermes plugins doctor galere --ci</code> passed.</p>
 <p>An earlier upgrade from <code>841ce03</code> preserved a paused project and its single base64 key. Importing a second App after the upgrade retained the project's original App ID and key. Both Apps signed valid assertions.</p>
-<p>In Chromium, the connection wizard rejected an invalid file and let the operator cancel a replacement. A second upload replaced the key after confirmation. The local HTTPS fixture then accepted the new signature. The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_keys.py">key tests</a> cover file handling, the authenticated route's input checks, older base64 settings and refusal to interpret stored values as paths.</p>
+<p>Two installations upgraded from <code>605920f</code> using <code>hermes plugins update galere</code>. With an existing project, the new checks recognized its App and kept the project paused. With only a single base64 key, Galère refused to replace it with an unrelated key until GitHub confirmed the original App ID. Both installations then accepted a second App and retained the first key.</p>
+<p>On a clean Hermes 1.0.7 installation in Chromium, <strong>Connect a project</strong> stayed disabled with no saved keys. The operator imported the first key through <a href="/hermes-galere/docs/setup/#prerequisites">Prerequisites</a>. The initial checks issued no repository token. Verification and creation each obtained a separate scoped token. The project started paused and Codex received no model request.</p>
+<p>In Chromium and Firefox, GitHub App setup rejected an invalid file and let the operator cancel a replacement. A second upload replaced the key after confirmation. The local HTTPS fixture then accepted the new signature. The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_keys.py">key tests</a> and <a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_prerequisites.py">prerequisite checks</a> cover file handling, the authenticated route's input checks, older base64 settings and refusal to interpret stored values as paths.</p>
 <h2 id="installed-process-checks">Installed process checks<a class="permalink" href="#installed-process-checks" aria-label="Link to Installed process checks">#</a></h2>
 <p>The source installation and the delivery test exercise different boundaries. The native installer, validator and Doctor ran on the ordinary plugin. The end-to-end delivery test uses a disposable clone that <a href="https://github.com/milyin/hermes-galere/blob/main/tests/native_external.py">routes Git and GitHub requests to local servers</a>. All GitHub App keys, operator decisions and repository data in that test are synthetic. Hermes and Codex talk to local scripted model endpoints.</p>
 <ol>
@@ -166,7 +168,7 @@
 <li>Stop the gateway during a Codex turn. Restart and check the same process, thread, one occupied slot and exactly one Developer request. Stop again, let the turn finish offline, restart and collect the saved result once. The service test also checked the Worker's independent systemd scope.</li>
 <li>Push a commit to a temporary bare Git repository. The real <code>gh</code> executable published a PR against the local HTTPS fixture. A Reviewer checked the exact revision in its own checkout. The Merger remained idle until the fixture operator approved the head. The test verified one merge, the target commit, source closure, card closure and workspace cleanup.</li>
 <li>Run the Architect schedule twice and QA once. Check three different harness threads and the absence of leftover scheduled workspaces. Only the second Architect run received the first run's project note.</li>
-<li>In the Hermes browser renderer, take control of a blocked card, send a message through the same Codex thread, inspect its reply and release it explicitly. Exercise the eight pages, configuration, statistics, card controls, project wizard, limited App permissions, activation, pause, removal and narrow layouts. The installed wizard opened a prefilled registration in a separate tab and preserved input. The test intercepted the GitHub page before it reached GitHub. Separate profile-switch checks exercised the shared board from managed profiles.</li>
+<li>In the Hermes browser renderer, take control of a blocked card, send a message through the same Codex thread, inspect its reply and release it explicitly. Exercise the eight pages, configuration, statistics, card controls, project wizard, limited App permissions, activation, pause, removal and narrow layouts. The installed Prerequisites table checked the tools and GitHub App. App setup opened a prefilled registration in a separate tab and preserved input. The test intercepted the GitHub page before it reached GitHub. Separate profile-switch checks exercised the shared board from managed profiles.</li>
 <li>Disable cron, remove a project and verify removal of its profiles. Remove the plugin and reinstall it through Hermes. The shared profiles and installation database survived. An additional update exercise preserved an existing paused project and upgraded the run records from schema 1 to 2.</li>
 </ol>
 <h3 id="additional-failure-and-maintenance-checks">Additional failure and maintenance checks<a class="permalink" href="#additional-failure-and-maintenance-checks" aria-label="Link to Additional failure and maintenance checks">#</a></h3>

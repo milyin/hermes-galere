@@ -159,7 +159,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <tbody>
 <tr>
 <td><code>overview</code></td>
-<td>Optional <code>project</code>. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, notices, resource sample and installation state. Without a selection the first available project opens.</td>
+<td>Optional <code>project</code>. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, notices, resource sample and installation state. Without a selection the first available project opens. The <code>prerequisites</code> flags cover executable discovery only. Use <code>check_prerequisites</code> to test configuration.</td>
 </tr>
 <tr>
 <td><code>template</code></td>
@@ -208,6 +208,9 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <h2 id="operator-actions">Operator actions<a class="permalink" href="#operator-actions" aria-label="Link to Operator actions">#</a></h2>
 <p>Use <code>POST /action</code>. Review the selected project and side effects before sending a write. Unlike a WebApp dialog, these operations have no second confirmation. Card commands, <code>say</code>, <code>resume</code> and <code>remove</code> can also trigger reconciliation and dispatch when scheduling is enabled.</p>
 <h3 id="connections-and-configuration">Connections and configuration<a class="permalink" href="#connections-and-configuration" aria-label="Link to Connections and configuration">#</a></h3>
+<p>Run <code>check_prerequisites</code> once on opening <a href="/hermes-galere/docs/setup/#prerequisites">Prerequisites</a> and again after setup changes. Keep this action out of the overview polling loop. It runs local probes and contacts GitHub when a key and App ID are available. It starts no model turn. A managed profile uses the default profile’s checks through the installation owner.</p>
+<p>The result contains <code>ready</code> for new projects, <code>can_restore</code> for backups, <code>checks</code> and <code>apps</code>. Each check reports <code>available</code>, <code>configured</code>, a <code>requirement</code> (<code>required</code>, <code>optional</code> or <code>at_least_one</code>) and an optional <code>error</code>. Git, GitHub CLI and Codex must pass. The Codex approval policy is advisory. For a standard project, one installation must grant Contents, Issues and Pull requests read and write access. Backups require Contents read and write access.</p>
+<p>The <code>apps</code> list contains numeric IDs. An inspected entry can include a verified <code>slug</code>, a <code>backup</code> flag and an <code>error</code>. When restoring a backup, prefer <code>backup_error</code> if present. It describes only the permissions needed for backups. An ID alone means Galère stopped after finding a usable App or reaching the time limit. Pass <code>app_id</code> to check that entry first. For an <a href="/hermes-galere/docs/keys/#storage-and-rotation">older key without an ID</a>, Galère associates the verified App ID with a fingerprint of its public key after authentication. Check the chosen App’s own result even when a different App makes <code>ready</code> true.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -216,6 +219,10 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>check_prerequisites</code></td>
+<td>Optional numeric <code>app_id</code> to check first. Returns the readiness report above. No private keys, installation lists or tokens are returned.</td>
+</tr>
 <tr>
 <td><code>discover_app</code></td>
 <td><code>app_id</code> (number) and <code>repository</code> (<code>owner/name</code>). Uses the saved key to read the App and that repository’s installation. Returns only <code>id</code>, <code>slug</code> and <code>installation</code>.</td>
@@ -230,11 +237,11 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>create</code></td>
-<td><code>config</code>. Creates local configuration Git and a paused project. Returns its ID.</td>
+<td><code>config</code>. Rechecks tools, selected grants, role permissions, branches and operator before writing any project. Creates local configuration Git and a paused project. Returns its ID.</td>
 </tr>
 <tr>
 <td><code>restore</code></td>
-<td><code>config</code> with <code>apps</code> and <code>backup</code>. Supply a backup repository <code>name</code>, <code>backup</code> branch and <code>app</code> alias (default <code>default</code>). Fetches settings and Worker notes, returns a new paused project ID. The saved document supplies the base branch.</td>
+<td><code>config</code> with <code>apps</code> and <code>backup</code>. Supply a backup repository <code>name</code>, <code>backup</code> branch and <code>app</code> alias (default <code>default</code>). Checks tools and backup access, fetches settings and Worker notes, returns a new paused project ID. The saved document supplies the base branch.</td>
 </tr>
 <tr>
 <td><code>configure</code></td>

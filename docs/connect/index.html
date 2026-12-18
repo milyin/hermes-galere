@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Connect an existing repository · Galère</title>
-  <meta name="description" content="After you install the App and import its key, finish the connection in Galère → Connect a project. You can inspect the resulting project before any agents start.">
+  <meta name="description" content="Complete Prerequisites first. Connecting creates a paused project. You can inspect the configuration before any agents start.">
   <meta name="theme-color" content="#105d55">
   
   <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/connect/">
   <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/connect/">
   <meta property="og:title" content="Connect an existing repository">
-  <meta property="og:description" content="After you install the App and import its key, finish the connection in Galère → Connect a project. You can inspect the resulting project before any agents start.">
+  <meta property="og:description" content="Complete Prerequisites first. Connecting creates a paused project. You can inspect the configuration before any agents start.">
   <meta property="og:site_name" content="Galère">
   <meta property="og:type" content="article">
   <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
@@ -91,15 +91,62 @@
       <main id="content" tabindex="-1">
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Get started</div>
         <article class=""><h1 id="4-connect-an-existing-repository">Connect an existing repository</h1>
-<p>After you <a href="/hermes-galere/docs/github-app/#grant-access-to-your-repositories">install the App</a> and <a href="/hermes-galere/docs/keys/#3-import-the-private-key">import its key</a>, finish the connection in <strong>Galère → Connect a project</strong>. You can inspect the resulting project before any agents start.</p>
+<p>Complete <a href="/hermes-galere/docs/setup/#prerequisites">Prerequisites</a> first. Connecting creates a paused project. You can inspect the configuration before any agents start.</p>
+<h2 id="enter-repository-details">Enter repository details<a class="permalink" href="#enter-repository-details" aria-label="Link to Enter repository details">#</a></h2>
+<p>Open <strong>Galère → Connect a project</strong>. For additional projects use <strong>Add project</strong> in the header or <strong>Settings → Installation → Connect a project</strong>. To recover a previous configuration, choose <a href="/hermes-galere/docs/backup/#7-back-up-or-restore-configuration">Restore backup</a> instead.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Example</th>
+<th>How Galère uses it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Repository</td>
+<td><code>https://github.com/acme/widget</code></td>
+<td>Paste a repository URL or enter <code>acme/widget</code>. You can add more repositories later.</td>
+</tr>
+<tr>
+<td>Operator account</td>
+<td><code>alex</code></td>
+<td>Your personal GitHub login. Galère checks instructions and approvals against this account.</td>
+</tr>
+<tr>
+<td>Target branch</td>
+<td><code>main</code></td>
+<td>Existing branch for approved changes. Look in the repository’s branch selector.</td>
+</tr>
+<tr>
+<td>Intake label</td>
+<td><code>galere</code></td>
+<td>The default <a href="/hermes-galere/docs/cards/#intake-label">label for new cards</a>. Use a distinct label per installation.</td>
+</tr>
+<tr>
+<td>Project name</td>
+<td><code>Widget</code></td>
+<td>Optional display name. The default is the repository name.</td>
+</tr>
+<tr>
+<td>GitHub App</td>
+<td><code>galere-acme[bot]</code></td>
+<td>Select the App installed on this repository. If the key is missing, choose <strong>Set up another App</strong>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Use <strong>Find or create a label</strong> beside <strong>Intake label</strong> to open the repository’s labels. Review issues already carrying that label before starting. You can also create the label with your own GitHub CLI account.</p>
+<pre><code class="language-sh">gh label create galere --repo acme/widget --color 467A71 --description &quot;Ready for Galère on main&quot;
+</code></pre>
+<p>Choose <strong>Verify access</strong>. <strong>Back</strong> preserves answers in the current dialog. Closing the dialog discards the project draft after confirmation. Imported keys remain in Hermes.</p>
 <h2 id="review-the-connection">Review the connection<a class="permalink" href="#review-the-connection" aria-label="Link to Review the connection">#</a></h2>
 <p><strong>Verify access</strong> looks up the <a href="https://docs.github.com/en/rest/apps/apps?apiVersion=2022-11-28#get-a-repository-installation-for-the-authenticated-app">App and its installation on the repository</a>, requests a scoped token and checks the branch, operator, intake label and <a href="https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app">reported permissions</a>. It leaves the repository unchanged. Check the returned bot name, branch and account. A missing label may simply need creating. Branch rules, model and CI access still need a small real test.</p>
 <details>
-<summary>Enter App details manually or finish later</summary>
-<p>Choose <strong>Enter App details manually</strong> on <strong>Access</strong>. Paste the public App URL (<code>https://github.com/apps/galere-acme</code>) or its slug (<code>galere-acme</code>). For <strong>Installation ID</strong>, paste the installation’s <strong>Configure</strong> URL or its final number, for example <code>987654</code> in <code>https://github.com/settings/installations/987654</code>. <strong>App ID</strong> identifies the bot. <strong>Installation ID</strong> identifies its grant on one account. <strong>Review without checking access</strong> lets you save a paused draft as a project. Startup still verifies access.</p>
+<summary>Enter App details manually</summary>
+<p>Choose <strong>Enter App details manually</strong> under the GitHub App selector. Paste the public App URL (<code>https://github.com/apps/galere-acme</code>) or its slug (<code>galere-acme</code>). For <strong>Installation ID</strong>, paste the installation’s <strong>Configure</strong> URL or its final number, for example <code>987654</code> in <code>https://github.com/settings/installations/987654</code>. <strong>App ID</strong> identifies the bot. <strong>Installation ID</strong> identifies its grant on one account. Manual entry still requires <strong>Verify access</strong>. If the installation lacks the required permissions, update them on GitHub and have the owner approve the change.</p>
 </details>
 <ol>
-<li>Choose <strong>Create project → Keep paused</strong> to customize it first. You can run <strong>Settings → Installation → Check Codex</strong> without sending a model request.</li>
+<li>Choose <strong>Create project → Keep paused</strong> to customize it first. Galère rechecks the tools and the selected repository access before saving. If a check fails, keep the dialog open, fix the problem and retry with your existing answers.</li>
 <li>In <strong>Team</strong>, review the Workers' models and reasoning settings. A blank model uses the Codex or Hermes profile default. Add build and test commands, repository conventions and project boundaries under <strong>Settings → Project → Project instructions</strong>. Role-specific prompt overrides belong in <strong>Team → Edit</strong>. Put the task itself in the issue.</li>
 <li>Check <strong>Schedules</strong>. The GitHub Manager's <code>intake</code> pass runs every ten minutes in UTC. The Architect, QA and periodic Technician jobs start disabled. Their roles remain available. The Project Manager is interactive. One Worker slot is allocated to the project by default.</li>
 </ol>
@@ -121,7 +168,7 @@
           <a href="/hermes-galere/docs/keys/"><span>Previous</span>Import a private key</a><a href="/hermes-galere/docs/first-issue/"><span>Next</span>Your first issue</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#review-the-connection">Review the connection</a><a class="h2" href="#give-staff-access-to-models">Give Staff access to models</a><a class="h2" href="#start-automation">Start automation</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#enter-repository-details">Enter repository details</a><a class="h2" href="#review-the-connection">Review the connection</a><a class="h2" href="#give-staff-access-to-models">Give Staff access to models</a><a class="h2" href="#start-automation">Start automation</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
