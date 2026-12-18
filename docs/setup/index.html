@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Set up Galère · Galère</title>
+  <meta name="description" content="Start with a repository you trust and one small GitHub issue. You’ll decide which issues the bot may take, review a proposed change and approve it from your own account. Connecting a repository leaves the project paused.">
+  <meta name="theme-color" content="#105d55">
+  
+  <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/setup/">
+  <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/setup/">
+  <meta property="og:title" content="Set up Galère">
+  <meta property="og:description" content="Start with a repository you trust and one small GitHub issue. You’ll decide which issues the bot may take, review a proposed change and approve it from your own account. Connecting a repository leaves the project paused.">
+  <meta property="og:site_name" content="Galère">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
+  <meta property="og:image:alt" content="Galère project overview in Hermes with simulated work">
+  <link rel="icon" type="image/svg+xml" href="/hermes-galere/assets/galere.svg">
+  <link rel="preload" href="/hermes-galere/assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/hermes-galere/assets/site.css">
+  <script defer src="/hermes-galere/assets/site.js"></script>
+</head>
+<body class="guide" data-base="/hermes-galere/">
+  <a class="skip" href="#content">Skip to content</a>
+  
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
+      <nav aria-label="Main">
+        <a class="tour" href="/hermes-galere/#how-it-works">How it works</a>
+        <a href="/hermes-galere/docs/" aria-current="true">Docs</a>
+        <a href="https://github.com/milyin/hermes-galere">GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+      </nav>
+      <button class="open-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" hidden>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg><span>Search documentation</span><kbd>⌘ K</kbd>
+      </button>
+    </div>
+  </header>
+  
+    <div class="docs-layout">
+      <div class="sidebar">
+        <button type="button" class="topics" aria-controls="topics" aria-expanded="false" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg> Browse docs <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <nav id="topics" aria-label="Documentation">
+    <p>Get started</p>
+    <a href="/hermes-galere/docs/" >Documentation</a>
+    
+    <a href="/hermes-galere/docs/team/" >People and accounts</a>
+    
+    <a href="/hermes-galere/docs/setup/" aria-current="page">Install Galère</a>
+    
+    <a href="/hermes-galere/docs/github-app/" >Create a GitHub App</a>
+    
+    <a href="/hermes-galere/docs/keys/" >Import a private key</a>
+    
+    <a href="/hermes-galere/docs/connect/" >Connect a project</a>
+    
+    <a href="/hermes-galere/docs/first-issue/" >Your first issue</a>
+    <p>Run a project</p>
+    <a href="/hermes-galere/docs/cards/" >Cards and approvals</a>
+    
+    <a href="/hermes-galere/docs/delivery/" >Follow a delivery</a>
+    
+    <a href="/hermes-galere/docs/pipelines/" >Team and pipelines</a>
+    
+    <a href="/hermes-galere/docs/schedules/" >Schedules and Stats</a>
+    
+    <a href="/hermes-galere/docs/projects/" >Multiple repositories</a>
+    <p>Maintain Galère</p>
+    <a href="/hermes-galere/docs/backup/" >Backup and restore</a>
+    
+    <a href="/hermes-galere/docs/maintenance/" >Updates and repairs</a>
+    
+    <a href="/hermes-galere/docs/troubleshooting/" >Troubleshooting</a>
+    <p>Reference</p>
+    <a href="/hermes-galere/docs/configuration/" >Configuration</a>
+    
+    <a href="/hermes-galere/docs/api/" >WebApp, CLI and Staff API</a>
+    
+    <a href="/hermes-galere/docs/contracts/" >Runtime contracts</a>
+    
+    <a href="/hermes-galere/docs/verification/" >Verification and limits</a>
+    <p>Contribute</p>
+    <a href="/hermes-galere/docs/testing/" >Testing Galère</a>
+    
+    <a href="/hermes-galere/docs/scenarios/" >Write a scenario</a>
+    
+    <a href="/hermes-galere/docs/site/" >Work on this site</a></nav>
+      </div>
+      <main id="content" tabindex="-1">
+        <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Get started</div>
+        <article class=""><h1 id="set-up-galère">Set up Galère</h1>
+<p>Start with a repository you trust and one small GitHub issue. You’ll decide which issues the bot may take, review a proposed change and approve it from your own account. Connecting a repository leaves the project paused.</p>
+<p><strong>Who runs the work?</strong> <a href="/hermes-galere/docs/team/#staff">Staff</a> are Hermes profiles that manage cards and schedules. <a href="/hermes-galere/docs/team/#workers">Workers</a> are Codex agents that work in your repositories. They publish using a <a href="/hermes-galere/docs/team/#github-app">GitHub App</a>. You approve as the <a href="/hermes-galere/docs/team/#operator">operator</a> from your own GitHub account. <a href="/hermes-galere/docs/team/#accounts-at-a-glance">Compare the four accounts</a>.</p>
+<p>Use trusted projects only. Agents can run repository code with the gateway user’s permissions, publish changes and incur model charges. Review <a href="/hermes-galere/docs/team/#what-runs-with-your-permissions">what you authorize</a> before starting.</p>
+<p><strong>At the installer prompt?</strong> Press Enter at <strong>Edit these now?</strong> to skip. If you already opened <strong>GitHub keys</strong>, leave it unchanged and choose <strong>Done</strong>. <a href="/hermes-galere/docs/keys/#3-import-the-private-key">Import a downloaded key</a> from the WebApp or terminal later.</p>
+<p><a href="/hermes-galere/docs/setup/#choose-a-repository">Choose a repository</a> · <a href="/hermes-galere/docs/github-app/#register-the-bot">Register an App</a> · <a href="/hermes-galere/docs/github-app/#use-an-existing-app">Use an existing App</a> · <a href="/hermes-galere/docs/keys/#storage-and-rotation">Rotate a key</a> · <a href="/hermes-galere/docs/connect/#start-automation">Start</a> · <a href="/hermes-galere/docs/backup/#7-back-up-or-restore-configuration">Restore</a> · <a href="/hermes-galere/docs/troubleshooting/#9-troubleshooting">Troubleshooting</a></p>
+<h2 id="1-install-galère-and-open-the-webapp">1. Install Galère and open the WebApp<a class="permalink" href="#1-install-galère-and-open-the-webapp" aria-label="Link to 1. Install Galère and open the WebApp">#</a></h2>
+<p>Run the following in the default Hermes profile on the <a href="/hermes-galere/docs/team/#gateway">gateway machine</a>, the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.1.0 uses GitHub.com and Codex CLI. It targets Linux and macOS. See <a href="/hermes-galere/docs/verification/">verified environments and limits</a>.</p>
+<p>Use <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> 1.0.5 or later. Check that you can chat in the default profile. Review the source and permissions when Hermes asks. If Galère is already installed, run just the second command.</p>
+<pre><code class="language-sh">hermes plugins install milyin/hermes-galere --enable
+hermes webapp
+</code></pre>
+<details>
+<summary>Install from a local checkout or Git bundle</summary>
+<p>If you received a Git bundle, first run <code>git clone /path/to/hermes-galere-0.1.0.bundle hermes-galere</code> and <code>cd hermes-galere</code>. From the checkout root, run <code>hermes plugins install &quot;file://$PWD&quot; --enable</code>. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.</p>
+<p>Hermes asks you to review a source installation. The public catalog uses separate, maintainer-reviewed pins. See <a href="https://github.com/milyin/hermes-galere/blob/main/docs/CATALOG.md">catalog preparation</a>.</p>
+</details>
+<p>In <strong>Hermes Market</strong>, open Galère. Check that the Agent component is enabled, then turn on the <strong>Desktop</strong> component if needed. In a browser the component is still called Desktop. The Galère sidebar entry opens the WebApp without requiring Electron.</p>
+<details>
+<summary>Open a remote or headless gateway</summary>
+<p>For a headless gateway, <code>hermes webapp --no-open</code> prints a one-use sign-in link. Keep it private. If you already start your gateway with an explicit listener, save <code>hermes config set webapp.enabled true</code> and restart the gateway before opening the WebApp. Use Hermes' own authentication and connection instructions for a remote machine. Avoid exposing a new unauthenticated listener.</p>
+</details>
+<h3 id="check-gateway-tools">Check gateway tools<a class="permalink" href="#check-gateway-tools" aria-label="Link to Check gateway tools">#</a></h3>
+<p>Open <strong>Galère → Settings → Installation → Gateway tools</strong>. Before your first project, the welcome screen also shows these checks. You can connect a project first. Before starting it, install <a href="https://git-scm.com/downloads">Git</a>, <a href="https://cli.github.com/">GitHub CLI</a> and <a href="https://developers.openai.com/codex/cli/">Codex CLI</a> on the gateway. Run these checks as the operating system account that runs Hermes.</p>
+<pre><code class="language-sh">hermes --version
+git --version
+gh --version
+codex --version
+codex login status
+</code></pre>
+<p>Sign in with <code>codex login</code> if needed. <a href="/hermes-galere/docs/team/#staff">Staff</a> use the providers selected in Hermes. <a href="/hermes-galere/docs/team/#workers">Workers</a> start a separate local <code>codex app-server</code> process and use Codex's own configuration and sign-in. A subscription connected only inside Hermes may still require the CLI sign-in. Personal <code>gh auth login</code> is unnecessary for Galère. Workers use a temporary GitHub App token.</p>
+<p>A system service can have a different <code>PATH</code>, <code>HOME</code> or <code>CODEX_HOME</code> from your terminal. Ensure the service can find all four executables and the intended Codex installation. Restart the gateway after changing its environment. Keep the default <code>plugins.isolation</code> value of <code>in_process</code> for this plugin. The optional <code>host</code> mode in Hermes 1.0.5 omits plugin CLI commands and cannot run Galère's scheduler. Galère detects this and leaves automation off.</p>
+<h3 id="configure-codex-for-unattended-work">Configure Codex for unattended work<a class="permalink" href="#configure-codex-for-unattended-work" aria-label="Link to Configure Codex for unattended work">#</a></h3>
+<p>The Worker must be able to edit its checkouts, run the project's toolchain, and reach GitHub from inside a shell command. Galère leaves that policy to Codex and refuses to answer interactive approvals on your behalf. Review your policies before enabling unattended work. Use a gateway account and repositories you trust. Issue text, repository files, tests and model output can all influence what runs with that account's permissions.</p>
+<p>Check the gateway user’s Codex <code>config.toml</code>, normally under <code>~/.codex</code>. These settings affect other Codex sessions using that configuration. For unattended work, consider a dedicated account. The following example permits writes in the workspace and enables network access. The <a href="https://developers.openai.com/codex/config-reference/">Codex approval policy</a> <code>never</code> allows permitted commands to run without asking you and prevents interactive escalation. Blocked commands can still fail.</p>
+<pre><code class="language-toml">approval_policy = &quot;never&quot;
+sandbox_mode = &quot;workspace-write&quot;
+
+[sandbox_workspace_write]
+network_access = true
+</code></pre>
+<p>If you use Codex permission profiles, choose equivalent access in your existing profile. Do not mix <code>default_permissions</code> with these legacy settings. See the <a href="https://developers.openai.com/codex/config-reference/">Codex configuration reference</a>. A custom shell environment policy must pass through <code>GH_TOKEN</code>, additional <code>GH_TOKEN_*</code> variables, <code>GH_CONFIG_DIR</code> and Git's <code>GIT_CONFIG_*</code> variables. Keep tokens out of prompts and logs. A tool request that needs a person stops the turn and appears in its session log.</p>
+<p>Choose <strong>Check Codex</strong>. Galère checks sign-in and the reported workspace and network settings without running a model turn. It does not execute your tests or contact GitHub through Codex. If the policy can prompt, a request for interactive approval interrupts the run. Review the policy, then try a <a href="/hermes-galere/docs/first-issue/">small first issue</a> before assigning more work.</p>
+<h3 id="choose-a-repository">Choose a repository<a class="permalink" href="#choose-a-repository" aria-label="Link to Choose a repository">#</a></h3>
+<p>Open <strong>Galère → Connect a project</strong>. For additional projects use <strong>Add project</strong> in the header or <strong>Settings → Connect a project</strong>. To recover a previous configuration, choose <a href="/hermes-galere/docs/backup/#7-back-up-or-restore-configuration">Restore backup</a> instead.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Example</th>
+<th>How Galère uses it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Repository</td>
+<td><code>https://github.com/acme/widget</code></td>
+<td>Paste a repository URL or enter <code>acme/widget</code>. You can add more repositories later.</td>
+</tr>
+<tr>
+<td>Operator account</td>
+<td><code>alex</code></td>
+<td>Your personal GitHub login. Galère checks instructions and approvals against this account.</td>
+</tr>
+<tr>
+<td>Target branch</td>
+<td><code>main</code></td>
+<td>Existing branch for approved changes. Look in the repository’s branch selector.</td>
+</tr>
+<tr>
+<td>Intake label</td>
+<td><code>galere</code></td>
+<td>The default <a href="/hermes-galere/docs/cards/#intake-label">label for new cards</a>. Use a distinct label per installation.</td>
+</tr>
+<tr>
+<td>Project name</td>
+<td><code>Widget</code></td>
+<td>Optional display name. The default is the repository name.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Use <strong>Find or create a label</strong> beside <strong>Intake label</strong> to open the repository’s labels. Review issues already carrying that label before starting. You can also create the label with your own GitHub CLI account.</p>
+<pre><code class="language-sh">gh label create galere --repo acme/widget --color 467A71 --description &quot;Ready for Galère on main&quot;
+</code></pre>
+<p>Choose <strong>Continue to GitHub App</strong>. Keep Galère open while you work on GitHub. <strong>Back</strong> preserves answers in the current dialog. Closing the dialog discards the project draft after confirmation.</p>
+</article>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/main/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <nav class="neighbors" aria-label="Adjacent pages">
+          <a href="/hermes-galere/docs/team/"><span>Previous</span>People and accounts</a><a href="/hermes-galere/docs/github-app/"><span>Next</span>Create a GitHub App</a>
+        </nav>
+      </main>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#1-install-galère-and-open-the-webapp">1. Install Galère and open the WebApp</a><a class="h3" href="#check-gateway-tools">Check gateway tools</a><a class="h3" href="#configure-codex-for-unattended-work">Configure Codex for unattended work</a><a class="h3" href="#choose-a-repository">Choose a repository</a></nav></aside>
+    </div>
+  <footer>
+    <div class="wrap">
+      <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
+      <span>v0.1.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <nav aria-label="More resources">
+        <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
+        <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.fr.md" lang="fr">Français</a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.ru.md" lang="ru">Русский</a>
+      </nav>
+    </div>
+  </footer>
+  <dialog aria-label="Search documentation" id="search">
+    <div class="search-bar">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg>
+      <input type="search" aria-label="Search documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false">
+      <button type="button" aria-label="Close search"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
+    </div>
+    <p role="status"></p>
+    <ul></ul>
+    <div class="hints"><span>↑ ↓ Navigate</span><span>Enter Open</span><span>Esc Close</span></div>
+  </dialog>
+</body>
+</html>

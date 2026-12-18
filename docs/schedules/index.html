@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Schedule work and read Stats · Galère</title>
+  <meta name="description" content="Use Schedules to control when agents check a project. Use Activity to follow decisions and Stats to investigate delays, machine use and reported costs.">
+  <meta name="theme-color" content="#105d55">
+  
+  <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/schedules/">
+  <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/schedules/">
+  <meta property="og:title" content="Schedule work and read Stats">
+  <meta property="og:description" content="Use Schedules to control when agents check a project. Use Activity to follow decisions and Stats to investigate delays, machine use and reported costs.">
+  <meta property="og:site_name" content="Galère">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
+  <meta property="og:image:alt" content="Galère project overview in Hermes with simulated work">
+  <link rel="icon" type="image/svg+xml" href="/hermes-galere/assets/galere.svg">
+  <link rel="preload" href="/hermes-galere/assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/hermes-galere/assets/site.css">
+  <script defer src="/hermes-galere/assets/site.js"></script>
+</head>
+<body class="guide" data-base="/hermes-galere/">
+  <a class="skip" href="#content">Skip to content</a>
+  
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
+      <nav aria-label="Main">
+        <a class="tour" href="/hermes-galere/#how-it-works">How it works</a>
+        <a href="/hermes-galere/docs/" aria-current="true">Docs</a>
+        <a href="https://github.com/milyin/hermes-galere">GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+      </nav>
+      <button class="open-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" hidden>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg><span>Search documentation</span><kbd>⌘ K</kbd>
+      </button>
+    </div>
+  </header>
+  
+    <div class="docs-layout">
+      <div class="sidebar">
+        <button type="button" class="topics" aria-controls="topics" aria-expanded="false" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg> Browse docs <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <nav id="topics" aria-label="Documentation">
+    <p>Get started</p>
+    <a href="/hermes-galere/docs/" >Documentation</a>
+    
+    <a href="/hermes-galere/docs/team/" >People and accounts</a>
+    
+    <a href="/hermes-galere/docs/setup/" >Install Galère</a>
+    
+    <a href="/hermes-galere/docs/github-app/" >Create a GitHub App</a>
+    
+    <a href="/hermes-galere/docs/keys/" >Import a private key</a>
+    
+    <a href="/hermes-galere/docs/connect/" >Connect a project</a>
+    
+    <a href="/hermes-galere/docs/first-issue/" >Your first issue</a>
+    <p>Run a project</p>
+    <a href="/hermes-galere/docs/cards/" >Cards and approvals</a>
+    
+    <a href="/hermes-galere/docs/delivery/" >Follow a delivery</a>
+    
+    <a href="/hermes-galere/docs/pipelines/" >Team and pipelines</a>
+    
+    <a href="/hermes-galere/docs/schedules/" aria-current="page">Schedules and Stats</a>
+    
+    <a href="/hermes-galere/docs/projects/" >Multiple repositories</a>
+    <p>Maintain Galère</p>
+    <a href="/hermes-galere/docs/backup/" >Backup and restore</a>
+    
+    <a href="/hermes-galere/docs/maintenance/" >Updates and repairs</a>
+    
+    <a href="/hermes-galere/docs/troubleshooting/" >Troubleshooting</a>
+    <p>Reference</p>
+    <a href="/hermes-galere/docs/configuration/" >Configuration</a>
+    
+    <a href="/hermes-galere/docs/api/" >WebApp, CLI and Staff API</a>
+    
+    <a href="/hermes-galere/docs/contracts/" >Runtime contracts</a>
+    
+    <a href="/hermes-galere/docs/verification/" >Verification and limits</a>
+    <p>Contribute</p>
+    <a href="/hermes-galere/docs/testing/" >Testing Galère</a>
+    
+    <a href="/hermes-galere/docs/scenarios/" >Write a scenario</a>
+    
+    <a href="/hermes-galere/docs/site/" >Work on this site</a></nav>
+      </div>
+      <main id="content" tabindex="-1">
+        <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Run a project</div>
+        <article class=""><h1 id="schedule-work-and-read-stats">Schedule work and read Stats</h1>
+<p>Use <strong>Schedules</strong> to control when agents check a project. Use <strong>Activity</strong> to follow decisions and <strong>Stats</strong> to investigate delays, machine use and reported costs.</p>
+<h2 id="scheduler-and-schedules">Scheduler and schedules<a class="permalink" href="#scheduler-and-schedules" aria-label="Link to Scheduler and schedules">#</a></h2>
+<p>The <strong>scheduler</strong> is a shared Hermes cron job called <code>galere-pulse</code>. A <strong>pulse</strong> is one check by the gateway, normally every minute. It collects finished runs, starts eligible work, checks health and handles cleanup and backup. A <strong>schedule</strong> tells Galère when to request a particular agent. It can run much less often than the scheduler.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Schedule</th>
+<th>Agent</th>
+<th>Default in UTC</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>intake</code></td>
+<td>GitHub Manager</td>
+<td>Every 10 minutes, enabled</td>
+</tr>
+<tr>
+<td><code>plan</code></td>
+<td>Architect</td>
+<td>Weekdays at 08:00, disabled</td>
+</tr>
+<tr>
+<td><code>qa</code></td>
+<td>QA Engineer</td>
+<td>Daily at 22:00, disabled</td>
+</tr>
+<tr>
+<td>Installation check</td>
+<td>Technician</td>
+<td>Every 15 minutes, disabled</td>
+</tr>
+</tbody>
+</table></div>
+<p>Turning off <code>intake</code> pauses automatic GitHub checks including approvals. It leaves existing card work eligible. <strong>Overview → Pause project</strong> stops new project work and lets active turns finish. Backups can still sync. <strong>Settings → Installation → Disable scheduler</strong> affects every project, including collecting results. See <a href="/hermes-galere/docs/maintenance/#8-maintenance-and-repair">maintenance and repair</a> before disabling it.</p>
+<h2 id="set-a-schedule">Set a schedule<a class="permalink" href="#set-a-schedule" aria-label="Link to Set a schedule">#</a></h2>
+<ol>
+<li>Choose <strong>Schedules → New schedule</strong> or <strong>Edit</strong> beside a job. Pick the GitHub Manager or a project Worker. The Merger needs an approved card. Configure the shared Technician separately in <strong>Settings → Installation</strong>.</li>
+<li>Choose a preset or enter <strong>Cron in UTC</strong>. A cron expression has five fields, in order, for minute, hour, day of month, month and day of week. For example, <code>0 8 * * 1-5</code> means 08:00 UTC every weekday. <code>*/10 * * * *</code> means every ten minutes.</li>
+<li>Check the next three times in your local time zone. Fixed UTC times can shift by an hour locally when daylight saving time changes.</li>
+<li>Add a <strong>Scheduled prompt</strong> with the purpose of this run and the evidence to publish. A scheduled Worker starts a fresh session with its <a href="/hermes-galere/docs/pipelines/#worker-memory">project memory</a>. Clear <strong>Run automatically on this schedule</strong> to test a job manually first. Choose <strong>Save changes</strong>.</li>
+<li>On an active project, <strong>Run now</strong> requests a real turn, even for an off schedule. Check for model charges and possible GitHub writes first. Check <strong>Recent runs and skips</strong> and <strong>Activity</strong> for the outcome.</li>
+</ol>
+<h2 id="worker-slots">Worker slots<a class="permalink" href="#worker-slots" aria-label="Link to Worker slots">#</a></h2>
+<p>A <strong>slot</strong> is capacity for one Worker invocation in a project. <strong>Settings → Project → Worker slots</strong> defaults to one. Card turns, scheduled Workers and conversations use slots. Staff run separately. Projects have independent limits. Extra slots can increase machine use and cost.</p>
+<p>If all slots are busy, a ready card waits. A scheduled occurrence that cannot start is skipped. When the previous instance of a job is still running, Galère also skips the next occurrence. Skips create no backlog. Check the reason before choosing <strong>Run now</strong>.</p>
+<h2 id="machine-limits">Machine limits<a class="permalink" href="#machine-limits" aria-label="Link to Machine limits">#</a></h2>
+<p><strong>Settings → Installation</strong> applies to all projects. The default limits prevent new Staff and Worker starts when available memory is below 1,024 MiB, free disk space is below 2,048 MiB or CPU use reaches 95%. Active turns can finish. Check machine use before increasing the slot count.</p>
+<p>A missing or invalid Worker reply triggers up to two resends by default. If they fail, the card stalls. The default turn timeout is 50 minutes. Increasing it can outlast the one-hour GitHub installation token.</p>
+<p>Galère counts scheduled failures and skips across services, excluding skips due to pause. By default six misses in 60 minutes trigger a <a href="/hermes-galere/docs/team/#repair-service">Repair Service</a> incident. Investigate overlapping schedules, missing tools and resource constraints before changing the threshold.</p>
+<h2 id="activity-and-stats">Activity and Stats<a class="permalink" href="#activity-and-stats" aria-label="Link to Activity and Stats">#</a></h2>
+<p>Use <strong>Activity</strong> to trace what happened to a card or a job. Check timestamps, the named agent and the last result before retrying. In <strong>Stats</strong>, choose the project or <strong>All projects</strong>, an interval and an earlier time window. Use <strong>Now</strong> to return to the current interval.</p>
+<ul>
+<li><strong>Timeline</strong> places time across the screen. Each card or job has a lane. Inspect a block to see which agent ran. Compare gaps with skipped starts, available slots and machine readings.</li>
+<li><strong>Events</strong> gives a list for the same interval. Use it when blocks overlap or when you prefer text.</li>
+<li><strong>Usage</strong> counts working time inside the interval. Waiting time covers the rest of a card’s life in that window. Token and cost totals use available reports for entire overlapping runs. A dash means cost data is missing. Adjacent windows can count the same run’s reported cost twice.</li>
+</ul>
+<p><img src="/hermes-galere/docs/images/stats.png" alt="Stats timeline for a simulated Galère project, with Worker runs and machine readings" loading="lazy"></p>
+<h2 id="history-and-retention">History and retention<a class="permalink" href="#history-and-retention" aria-label="Link to History and retention">#</a></h2>
+<p>The installation keeps local session output and resource samples for up to 30 days within a shared 512 MiB budget by default. Active logs are protected. Older details can expire before their administrative events and run summaries. Codex maintains its own history. Treat all logs as sensitive and remove private information before sharing them.</p>
+<p>If the gateway restarts, allow it to reconcile active processes before retrying work. A Worker can survive the restart. Check <strong>Settings → Installation</strong>, then <strong>Activity</strong>. If the gateway has stopped checking in, <a href="/hermes-galere/docs/troubleshooting/#9-troubleshooting">troubleshoot the scheduler</a>.</p>
+</article>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/main/docs/SCHEDULES.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <nav class="neighbors" aria-label="Adjacent pages">
+          <a href="/hermes-galere/docs/pipelines/"><span>Previous</span>Team and pipelines</a><a href="/hermes-galere/docs/projects/"><span>Next</span>Multiple repositories</a>
+        </nav>
+      </main>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#scheduler-and-schedules">Scheduler and schedules</a><a class="h2" href="#set-a-schedule">Set a schedule</a><a class="h2" href="#worker-slots">Worker slots</a><a class="h2" href="#machine-limits">Machine limits</a><a class="h2" href="#activity-and-stats">Activity and Stats</a><a class="h2" href="#history-and-retention">History and retention</a></nav></aside>
+    </div>
+  <footer>
+    <div class="wrap">
+      <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
+      <span>v0.1.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <nav aria-label="More resources">
+        <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
+        <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.fr.md" lang="fr">Français</a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.ru.md" lang="ru">Русский</a>
+      </nav>
+    </div>
+  </footer>
+  <dialog aria-label="Search documentation" id="search">
+    <div class="search-bar">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg>
+      <input type="search" aria-label="Search documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false">
+      <button type="button" aria-label="Close search"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
+    </div>
+    <p role="status"></p>
+    <ul></ul>
+    <div class="hints"><span>↑ ↓ Navigate</span><span>Enter Open</span><span>Esc Close</span></div>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Testing Galère with deterministic scenarios · Galère</title>
+  <meta name="description" content="The harness tests Galère itself. Its input is a sequence of things Galère can observe or receive. Its output is a trace of what Galère actually did. The runner executes all five documents twice and compares the traces and final observations.">
+  <meta name="theme-color" content="#105d55">
+  
+  <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/testing/">
+  <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/testing/">
+  <meta property="og:title" content="Testing Galère with deterministic scenarios">
+  <meta property="og:description" content="The harness tests Galère itself. Its input is a sequence of things Galère can observe or receive. Its output is a trace of what Galère actually did. The runner executes all five documents twice and compares the traces and final observations.">
+  <meta property="og:site_name" content="Galère">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
+  <meta property="og:image:alt" content="Galère project overview in Hermes with simulated work">
+  <link rel="icon" type="image/svg+xml" href="/hermes-galere/assets/galere.svg">
+  <link rel="preload" href="/hermes-galere/assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/hermes-galere/assets/site.css">
+  <script defer src="/hermes-galere/assets/site.js"></script>
+</head>
+<body class="guide" data-base="/hermes-galere/">
+  <a class="skip" href="#content">Skip to content</a>
+  
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
+      <nav aria-label="Main">
+        <a class="tour" href="/hermes-galere/#how-it-works">How it works</a>
+        <a href="/hermes-galere/docs/" aria-current="true">Docs</a>
+        <a href="https://github.com/milyin/hermes-galere">GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+      </nav>
+      <button class="open-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" hidden>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg><span>Search documentation</span><kbd>⌘ K</kbd>
+      </button>
+    </div>
+  </header>
+  
+    <div class="docs-layout">
+      <div class="sidebar">
+        <button type="button" class="topics" aria-controls="topics" aria-expanded="false" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg> Browse docs <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <nav id="topics" aria-label="Documentation">
+    <p>Get started</p>
+    <a href="/hermes-galere/docs/" >Documentation</a>
+    
+    <a href="/hermes-galere/docs/team/" >People and accounts</a>
+    
+    <a href="/hermes-galere/docs/setup/" >Install Galère</a>
+    
+    <a href="/hermes-galere/docs/github-app/" >Create a GitHub App</a>
+    
+    <a href="/hermes-galere/docs/keys/" >Import a private key</a>
+    
+    <a href="/hermes-galere/docs/connect/" >Connect a project</a>
+    
+    <a href="/hermes-galere/docs/first-issue/" >Your first issue</a>
+    <p>Run a project</p>
+    <a href="/hermes-galere/docs/cards/" >Cards and approvals</a>
+    
+    <a href="/hermes-galere/docs/delivery/" >Follow a delivery</a>
+    
+    <a href="/hermes-galere/docs/pipelines/" >Team and pipelines</a>
+    
+    <a href="/hermes-galere/docs/schedules/" >Schedules and Stats</a>
+    
+    <a href="/hermes-galere/docs/projects/" >Multiple repositories</a>
+    <p>Maintain Galère</p>
+    <a href="/hermes-galere/docs/backup/" >Backup and restore</a>
+    
+    <a href="/hermes-galere/docs/maintenance/" >Updates and repairs</a>
+    
+    <a href="/hermes-galere/docs/troubleshooting/" >Troubleshooting</a>
+    <p>Reference</p>
+    <a href="/hermes-galere/docs/configuration/" >Configuration</a>
+    
+    <a href="/hermes-galere/docs/api/" >WebApp, CLI and Staff API</a>
+    
+    <a href="/hermes-galere/docs/contracts/" >Runtime contracts</a>
+    
+    <a href="/hermes-galere/docs/verification/" >Verification and limits</a>
+    <p>Contribute</p>
+    <a href="/hermes-galere/docs/testing/" aria-current="page">Testing Galère</a>
+    
+    <a href="/hermes-galere/docs/scenarios/" >Write a scenario</a>
+    
+    <a href="/hermes-galere/docs/site/" >Work on this site</a></nav>
+      </div>
+      <main id="content" tabindex="-1">
+        <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Contribute</div>
+        <article class=""><h1 id="testing-galère-with-deterministic-scenarios">Testing Galère with deterministic scenarios</h1>
+<p>The harness tests Galère itself. Its input is a sequence of things Galère can observe or receive. Its output is a trace of what Galère actually did. The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/replay.py">runner</a> executes all five documents twice and compares the traces and final observations.</p>
+<p>Consider a Developer who publishes a PR while the Hermes gateway is offline. When Hermes returns, did Galère collect the result, ask for a second implementation, or send two Reviewers? All three paths could leave the card looking correct. The test must count the requests, publications and transitions as well as inspect the final card.</p>
+<h2 id="run-the-tests">Run the tests<a class="permalink" href="#run-the-tests" aria-label="Link to Run the tests">#</a></h2>
+<p>Use a development checkout in its own directory, for example <code>hermes-galere</code>. Keep tests out of your running Hermes installation. The root and the implementation both have Python initializers, so a checkout named exactly <code>galere</code> can shadow the inner package during pytest discovery.</p>
+<pre><code class="language-sh">python3.11 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+python -m tests.replay
+python -m tests.replay docs/scenarios/gateway-restart.yaml
+python -m pytest -q
+ruff check .
+ruff format --check .
+(cd ui &amp;&amp; npm ci --ignore-scripts &amp;&amp; npm audit &amp;&amp; npm run build)
+node --check desktop/plugin.js
+git diff --exit-code -- desktop/plugin.js
+</code></pre>
+<p>Git is needed even for the deterministic tests. Put <code>codex</code> and <code>gh</code> on PATH to exercise the real process adapters. Pytest reports skips when those executables are unavailable. The tests use temporary homes and scripted responses. The optional Linux scope check needs a functioning systemd user manager.</p>
+<pre><code class="language-sh">GALERE_TEST_SYSTEMD=1 python -m pytest -q tests/test_recovery.py
+</code></pre>
+<h3 id="operator-tasks-and-accessibility">Operator tasks and accessibility<a class="permalink" href="#operator-tasks-and-accessibility" aria-label="Link to Operator tasks and accessibility">#</a></h3>
+<p>The <a href="https://github.com/milyin/hermes-galere/blob/main/docs/USABILITY.md">usability plan</a> records the first-run problems, review criteria and expected outcomes. Run the browser tasks after building <code>ui</code>. These checks use a local browser. They never install a browser or access a real account. Use the following commands with an installed Chromium binary.</p>
+<pre><code class="language-sh">python -m tests.usability --chrome /absolute/path/to/chrome
+python -m tests.layout --chrome /absolute/path/to/chrome
+python -m tests.gallery --chrome /absolute/path/to/chrome --output test-results/gallery
+</code></pre>
+<p>Run the same tasks in Firefox to catch differences in font metrics, form controls and keyboard focus. Use the Firefox build for the installed version of Playwright. The first command downloads that build if needed.</p>
+<pre><code class="language-sh">python -m playwright install firefox
+python -m tests.usability --firefox
+python -m tests.layout --firefox
+</code></pre>
+<ul>
+<li><a href="https://github.com/milyin/hermes-galere/blob/main/tests/usability.py">Browser tasks</a> drive the committed desktop bundle with Playwright, React, the <a href="https://github.com/milyin/hermes-galere/blob/main/ui/test-host.mjs">test host</a> and the real FastAPI router. SQLite and project Git run in a temporary directory. HTTP requests to GitHub use a strict local transport. Backups use the <a href="https://github.com/milyin/hermes-galere/blob/main/tests/local_git.py">loopback Git origin</a>. The model, credentials, clock, profile provisioning and scheduler switch are fixtures. The browser aborts outside requests. A delayed response checks that the page waits for a slow gateway and accepts its reply before polling again. Add <code>--screenshots test-results/walk</code> to keep a PNG of each checkpoint.</li>
+<li>At each checkpoint inspect WCAG A/AA rule violations reported by <a href="https://github.com/dequelabs/axe-core">axe-core</a>, unexpected page or dialog overflow, JavaScript exceptions and console warnings. The walk checks keyboard focus and actual actions as well as layout. Inspect the screenshots visually. An automated pass cannot demonstrate that a human understands the instructions.</li>
+<li><a href="https://github.com/milyin/hermes-galere/blob/main/tests/layout.py">Layout</a> tries long names and URLs on all eight pages at widths of 320, 640 and 840 CSS pixels. It also checks the navigation bar at 92 widths from 320 to 1,200 pixels, including either side of the layout changes. It tabs through the controls, checks that the focused element is visible and exercises the connection dialog in a 320 × 320 window.</li>
+<li><a href="https://github.com/milyin/hermes-galere/blob/main/tests/gallery.py">Gallery</a> runs a separate busy-project scenario. Long enough runs to display labels, a scheduled Architect, two active slots, a question, approvals and a waiting dependency expose issues invisible on an empty board. Review all four captures before replacing <code>docs/images</code>.</li>
+<li><a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_guidance.py">API guidance tests</a> exercise the documented read examples, scoped Staff help, recoverable validation, GitHub discovery and failed checks as part of the Python suite.</li>
+<li><a href="/hermes-galere/docs/site/">Site checks</a> build the production and PR paths, validate help links, exercise search and check the documentation at multiple widths. The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/site.py">browser walk</a> serves the built files from a temporary directory with external requests blocked.</li>
+</ul>
+<h3 id="terminal-and-installation-prompts">Terminal and installation prompts<a class="permalink" href="#terminal-and-installation-prompts" aria-label="Link to Terminal and installation prompts">#</a></h3>
+<p>Use an installed Hermes CLI with this plugin’s runtime dependencies available. This opt-in test installs the <strong>committed</strong> revision using a file URL in a temporary home. If you have uncommitted changes, run from a separate committed test checkout.</p>
+<pre><code class="language-sh">python -m tests.terminal --hermes &quot;$(command -v hermes)&quot;
+</code></pre>
+<p>The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/terminal.py">terminal walk</a> checks the real optional settings prompt at 80 columns, both help commands, recovery from a mistyped App ID and path, hidden file entry, successful import, cancellation, declined replacement and masked settings. Use a disposable test account. The test generates its own RSA files.</p>
+<h3 id="installed-hermes-and-browser">Installed Hermes and browser<a class="permalink" href="#installed-hermes-and-browser" aria-label="Link to Installed Hermes and browser">#</a></h3>
+<p>This is a longer, opt-in test. Use a disposable environment containing a Hermes source checkout with its runtime dependencies, the packages above and matching <code>hermes</code>, <code>codex</code>, <code>gh</code> and <code>git</code> executables on PATH. The Python interpreter running the test needs to be able to import the Hermes modules. Commit changes first. This test clones <strong>HEAD</strong> into a temporary directory. If running Hermes directly from source, ensure its launcher can still find the checkout with a clean environment and an unrelated current directory.</p>
+<p>From the Hermes source tree, install its supported Node toolchain and desktop dependencies. Run <code>node apps/desktop/scripts/build-webapp.mjs</code> to produce the browser renderer. Back in the Galère checkout use absolute paths for an installed Chromium executable and the renderer.</p>
+<pre><code class="language-sh">python -m tests.native --hermes &quot;$(command -v hermes)&quot; \
+  --chrome /absolute/path/to/chrome \
+  --webapp-dist /absolute/path/to/hermes-agent/apps/desktop/dist-webapp
+</code></pre>
+<p>Replace <code>--chrome /absolute/path/to/chrome</code> with <code>--firefox</code> to try the same path in Playwright’s Firefox. Omit both the browser and <code>--webapp-dist</code> to exercise installation, profiles, restart, delivery, removal and reinstall without a browser. Add <code>--systemd</code> on Linux to launch the gateway in a temporary user service with <code>KillMode=mixed</code> and check the independent Worker scope. Use <code>--keep</code> only when diagnosing failures. The temporary root then retains logs, test-only keys, temporary browser sign-in data and the synthetic project. Keep it private and delete it when finished.</p>
+<p>The runner clears inherited account settings, starts local model endpoints, installs a disposable Git clone via Hermes, provisions four profiles and drives the real cron script. It imports a synthetic GitHub App PEM with <code>hermes galere-import-key</code>, deletes the download and checks the stored App ID and key through Hermes. It checks masking in the CLI and refusal of a Staff import. The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_keys.py">import tests</a> also cover interactive file selection, cancellation, invalid files, legacy values and multiple App IDs.</p>
+<p>In that private clone only, <a href="https://github.com/milyin/hermes-galere/blob/main/tests/native_external.py">the fixture</a> redirects the GitHub HTTP client and Git clone URL to loopback servers. The checked-in plugin has no switch for substituting an origin. The interactive Project Manager changes the active configuration in Git through the registered tool. The Technician reads health data. The test stops and starts the actual gateway while a Codex request is open and again after the response is ready. It checks the original PID, thread, slot count, offline result, review gate, operator approval, one merge and closure.</p>
+<p>The Technician also escalates a synthetic incident and the Repair Service prepares a local checkout. After delivery, two manual runs of the Architect schedule and one of the QA schedule check fresh threads, checkout cleanup and role-specific memory. Browser mode verifies the same-thread operator conversation, explicit release, card controls, navigation, statistics and a narrow viewport. The wizard opens the GitHub registration link in a separate tab. Playwright intercepts it before any external request and verifies the owner, privacy and permissions. Back in the wizard, the test rejects an invalid file, cancels a key replacement, confirms a second attempt and verifies access with the new key. The second project exercises a deliberately limited grant, a schedule edit, activation, pause and removal. The entire exercise uses temporary credentials. The local GitHub fixture reports permission metadata and implements only the operations needed by these tests.</p>
+<h3 id="how-github-is-simulated">How GitHub is simulated<a class="permalink" href="#how-github-is-simulated" aria-label="Link to How GitHub is simulated">#</a></h3>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Level</th>
+<th>Real code</th>
+<th>Substitute</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Deterministic scenarios</td>
+<td>Staff tool registration, Manager logic, transitions, persistence, scheduler and views</td>
+<td><a href="https://github.com/milyin/hermes-galere/blob/main/tests/fake.py">Stateful repository fixture</a> with named users, issues, labels, comments, commits, reviews, published artifacts and explicit time</td>
+</tr>
+<tr>
+<td>API contracts</td>
+<td>App JWT signing, repository scope, access checks, pagination and acknowledgement recovery</td>
+<td>Generated RSA keys and scripted HTTP responses in <a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_github.py">test_github.py</a></td>
+</tr>
+<tr>
+<td>Delivery and installed plugin</td>
+<td>Codex app-server, shell commands, Git, <code>gh</code>, staff tools and GitHub REST clients</td>
+<td><a href="https://github.com/milyin/hermes-galere/blob/main/tests/local_github.py">HTTPS server</a> bound to loopback with an ephemeral certificate, installation token endpoint, REST and selected GraphQL queries. A <a href="https://github.com/milyin/hermes-galere/blob/main/tests/local_git.py">Git HTTP server</a> backs branches with a real bare repository.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The local server validates the App signature, short lifetime and scoped repository request in the native run. Test Workers push real commits, publish a PR, inspect its exact revision, sign a review and merge only after the fixture operator approves. The test compares the final Git tree and commit, all write operations and Manager closure. A lost-acknowledgement case checks that a successful write is discovered before a retry. Unsupported routes fail the fixture. The simulation makes no claim to reproduce all of GitHub's permissions, merge methods, CI or branch protection behavior.</p>
+<h2 id="starter-scenarios">Starter scenarios<a class="permalink" href="#starter-scenarios" aria-label="Link to Starter scenarios">#</a></h2>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Scenario</th>
+<th>What it should catch</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/issue-to-delivery.yaml">Issue to delivery</a></td>
+<td>A duplicate intake, a review treated as operator approval, a premature merge or a second delivery.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/gateway-restart.yaml">Gateway restart</a></td>
+<td>A duplicate turn on reconnect, a lost offline result, a double transition or an incorrect slot count.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/memory-pressure.yaml">Memory pressure</a></td>
+<td>A refused launch counted as work, a leaked slot or a later reading that erases the original reason. Based on <a href="https://github.com/milyin/hermes-kanban-workflow/issues/217#issuecomment-7779883438">four observed refusals</a>.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/malformed-review.yaml">Malformed review</a></td>
+<td>A broken reply treated as a verdict or a second full review in place of a correction. Based on <a href="https://github.com/milyin/hermes-kanban-workflow/issues/119">a Reviewer returning invalid JSON</a>.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/overlapping-schedule.yaml">Overlapping schedule</a></td>
+<td>A skip counted as a failure, an unwanted catch-up run or reuse of the previous scheduled session. Based on <a href="https://github.com/milyin/hermes-kanban-workflow/issues/54">item 9 of a deployment report</a>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The first two are constructed examples. The other three preserve selected observations from the earlier workflow. They document what was reconstructed. No Galère deployment has supplied a complete recording yet.</p>
+<p><a href="/hermes-galere/docs/scenarios/">Writing a scenario</a> defines the time model, fixtures, actions and assertions. The <a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/scenario.schema.json">versioned schema</a> checks document structure. The runner must also validate the order, actors, bindings and allowed operations before replay.</p>
+<h2 id="from-a-real-failure-to-a-regression-test">From a real failure to a regression test<a class="permalink" href="#from-a-real-failure-to-a-regression-test" aria-label="Link to From a real failure to a regression test">#</a></h2>
+<p>Start from an Activity entry, a Stats interval or a case the Repair Service is investigating. Keep a bounded, local record of structured facts with the ordinary run history. Use the existing records and a synthetic reconstruction. Galère does not record every provider exchange or automatically send incidents upstream. Run the tests in a disposable checkout of the candidate repair, leaving the installed copy and live project untouched.</p>
+<h3 id="what-to-keep">What to keep<a class="permalink" href="#what-to-keep" aria-label="Link to What to keep">#</a></h3>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Part of the local record</th>
+<th>Contents</th>
+<th>Use in a test</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Starting conditions</td>
+<td>Build and fixture versions, relevant configuration revisions, pipeline snapshot, active sessions, dependencies, occupied slots and due times</td>
+<td>Recreate the smallest equivalent setup through normal commands.</td>
+</tr>
+<tr>
+<td>Inputs from outside Galère</td>
+<td>Operator actions, actor identities, schedule occurrences, probe values, external reads, agent replies and process exits</td>
+<td>Supply these as inputs at the corresponding time or request.</td>
+</tr>
+<tr>
+<td>Requests and effects</td>
+<td>Worker prompts by purpose and link set, Staff tool requests, outbound writes, acknowledgements, state transitions and visible outcomes</td>
+<td>Compare with actual behavior. Never feed an observed transition back as a command to force the same outcome.</td>
+</tr>
+<tr>
+<td>Ordering</td>
+<td>Relative time, sequence within each source, actor, card, session, invocation, request and the event each reply answers</td>
+<td>Reconstruct the order that mattered, including overlapping work.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Store references, status codes and selected structured fields. Exclude credentials, environment dumps, raw prompts, transcripts, repository contents and personal data. Replace identities, URLs, paths and revisions with consistent local aliases. Preserve equality, distinct actors and permission relationships. When the bug depends on text or malformed bytes, create a small synthetic equivalent and verify it reproduces the failure.</p>
+<h3 id="how-to-build-the-case">How to build the case<a class="permalink" href="#how-to-build-the-case" aria-label="Link to How to build the case">#</a></h3>
+<ol>
+<li><strong>Find the first wrong effect.</strong> Follow its request back to the last known good state. Include relevant earlier events, such as a different project consuming a resource. A screenshot or a final card alone can suggest a case but cannot establish event order.</li>
+<li><strong>Reconstruct the inputs.</strong> Match a recorded reply to the observed request by role, task, session, attempt and relevant arguments. Do not assign responses by global call number. If a changed request makes the recording inapplicable, show the difference. Never substitute the next convenient reply.</li>
+<li><strong>Write an independent expectation.</strong> Keep the observed failure in the incident note. Derive the assertion from the agreed rule. A recording in which two Reviewers started should yield an assertion requiring one. If the correct behavior is unsettled, keep the case as a reproducer until the operator settles it.</li>
+<li><strong>Reduce and vary.</strong> Remove unrelated events one at a time, keeping each request with its reply and preserving the same first failing assertion. Move one relevant event across a boundary or change one data value to create a control. Preserve the original reproducer.</li>
+<li><strong>Verify and retain.</strong> Where an affected build is available, demonstrate the intended failure there, then repeat against the proposed fix in clean environments. A scenario that fails to load on the old build has not reproduced the incident. Keep the case and the tested versions with the local repair. Rerun it when assessing a newer upstream release.</li>
+</ol>
+<p>Use <code>recorded</code> only when the relevant inputs and order are known. With missing data, explicitly reconstruct the gaps, label the case <code>adapted</code> and describe the assumptions. Use <code>constructed</code> for a new hypothesis. If a portable case needs another external behavior, add a small fixture operation and a contract check, leaving existing cases intact. A contract change that alters the meaning of older data needs a new fixture version or an explicit migration.</p>
+<p>Before sharing, run the sanitized case without the original capture. Inspect the scenario and its failure report for identifying content and secrets. Keep private recordings outside Git. Only a reviewed, self-contained example belongs in the shared scenario library. The Repair Service can do this as part of the same repair, without starting a second development pipeline.</p>
+<h3 id="worked-example-from-the-previous-workflow">Worked example from the previous workflow<a class="permalink" href="#worked-example-from-the-previous-workflow" aria-label="Link to Worked example from the previous workflow">#</a></h3>
+<p>In <a href="https://github.com/milyin/hermes-kanban-workflow/issues/217#issuecomment-7779883438">the memory incident</a>, four attempted starts had less than 1,024 MiB available. A later periodic sample showed 1,291 MiB. The report establishes the readings but leaves the precise scheduling history incomplete.</p>
+<p>The <a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/memory-pressure.yaml">adapted case</a> preserves each reading in its own row. It supplies available memory to the probe. Galère must decide to refuse the start, release the slot and preserve the original measurement on the timeline. A later sample must leave that marker intact. The final scheduling opportunity and successful launch are a synthetic control. A fresh incident with the same shape needs only one additional parameter row.</p>
+<h2 id="what-executes">What executes<a class="permalink" href="#what-executes" aria-label="Link to What executes">#</a></h2>
+<p>Use the production entry points and a fresh instance of the production store in a temporary directory. Inject dependencies only where the process interacts with the outside world. The runner and fixtures ship as source for reproduction. The plugin never imports or runs them.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Exercise Galère's real code</th>
+<th>Supply from the test</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Card commands, pipeline snapshots, validation, eligibility, priority, slot accounting and retries</td>
+<td>WebApp operator actions, clock, timer delivery, resource readings and controlled ID generation</td>
+</tr>
+<tr>
+<td>Staff tool registration, identity checks and handling of card commands</td>
+<td>Scripted Hermes model responses, including tool calls from the assigned profile</td>
+</tr>
+<tr>
+<td>Prompt assembly, Worker dispatch, result decoding and session recovery</td>
+<td>A harness double that accepts requests, reports progress, holds a session open, returns bytes or exits</td>
+</tr>
+<tr>
+<td>Project integration, credentials selection and external effect checks</td>
+<td>Synthetic App identities and a local simulation of the GitHub operations used by the scenario</td>
+</tr>
+<tr>
+<td>Durable run records, restart reconciliation, workspace cleanup and configuration updates</td>
+<td>Disposable directories, local Git repositories, disconnects and process failures</td>
+</tr>
+<tr>
+<td>Activity, health, Stats and WebApp data</td>
+<td>A reader of the real views plus a separate test log at the boundaries</td>
+</tr>
+</tbody>
+</table></div>
+<p>Keep the role boundaries intact. A scripted Worker sees the instructions and links Galère sends. It cannot change a card. A scripted Staff member proposes a tool call through the same interface as a real profile. The test must observe the tool's actual response. A rejected call cannot make the requested change. The fake GitHub service knows about users, issues, reviews, commits and PRs. The card engine sees only its usual links and administrative data.</p>
+<p>The simulation proves what happens <strong>given</strong> a particular judgment. For example, it can check what happens when the Manager reports an operator's approval. Checking whether the Manager understood an ambiguous comment requires a separate evaluation of its prompt and model. Keep those results distinct from repeatable regression tests.</p>
+<h2 id="one-run">One run<a class="permalink" href="#one-run" aria-label="Link to One run">#</a></h2>
+<ol>
+<li>Validate the scenario and resolve its fixture version. Create a fresh home, project, store and local workspaces. Start from known configuration, memory and synthetic identities. Deny external connections and inherited credentials. Local integration tests can open only their own loopback endpoints and sockets.</li>
+<li>Set virtual time. Advance directly to the next input or due timer. Drive the real scheduler through its usual wake-up path. Give the harness control over wall time, elapsed time, random values, generated identifiers and completion order. There are no sleeps in a scenario.</li>
+<li>Deliver one input. Run all immediately runnable work until every remaining operation is waiting for time, a reply or an explicit release. A Worker can remain active at this point. Check assertions at that instant, before delivering the next input.</li>
+<li>On a simulated gateway failure, discard gateway memory and pending callbacks. Preserve only actual durable state, independent Worker processes represented by the double, and external state. Boot a fresh gateway component against that store. Let Galère discover survivors itself.</li>
+<li>Compare the observed actions and views with the assertions. Run once more from an empty home with identical inputs. Compare normalized traces and final views. A repeatable wrong outcome still fails the assertions.</li>
+</ol>
+<p>At equal timestamps, deliver already due timers in stable registration order and then scenario steps in file order. Run newly due work after each input. To test the reverse order, hold an observable event at its boundary and release it after the competing action. For example, deliver the old Worker's reply just before and just after <strong>Restart Card</strong>. Save the chosen order with the case. A random seed alone cannot reproduce a race.</p>
+<p>Unexpected external calls fail the case. No double falls back to a live provider. An unmatched reply, an ambiguous request, missing input, exhausted step budget or unsupported fixture version is a test error. Report it separately from a product assertion failure. Cap simulated time and event count so an immediate retry loop produces a useful failure.</p>
+<h2 id="what-to-compare">What to compare<a class="permalink" href="#what-to-compare" aria-label="Link to What to compare">#</a></h2>
+<p>Record each external request at the point it leaves Galère, even if the caller times out. Record committed state changes separately. Count attempts and effects independently. A lost acknowledgement can produce two attempts and one actual write. Check the external state to establish which happened.</p>
+<p>Use stable names for generated IDs and paths while preserving identity, actor, ordering and multiplicity. A second session must receive a second name. Keep the measured values, revision identities, elapsed times, outcome codes and links that affect the test. Compare structured fields and relevant prompt inputs. Exact prose comparisons belong only in cases about wording.</p>
+<p>Check these properties after every settled step and examine the entire trace for prohibited actions.</p>
+<ul>
+<li>A card step has at most one active owner. A stale reply cannot progress a restarted, parked, deleted or operator-controlled card.</li>
+<li>Worker slots equal the active card and scheduled Workers per project. Staff, refusals and skipped occurrences contribute zero. A gateway outage preserves the occupancy of surviving Workers.</li>
+<li>No dependency cycle is committed. A dependency can stop a transition after a successful Worker reply.</li>
+<li>A missed cron occurrence leaves no pending run. A refused card stays eligible for a later attempt. Neither event creates a runtime block.</li>
+<li>In GitHub cases, require evidence of the operator's agreement before closure and verify delivery where a merge is required. Inspect the simulated external records as well as the card.</li>
+</ul>
+<p>On failure, show the first divergent step, virtual time, triggering input, expected and actual observation, relevant card and run IDs, active sessions, occupied slots and pending timers. Include a short surrounding trace and the exact scenario revision, parameters and event order needed to repeat it.</p>
+<h2 id="where-to-run-the-scenarios">Where to run the scenarios<a class="permalink" href="#where-to-run-the-scenarios" aria-label="Link to Where to run the scenarios">#</a></h2>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Environment</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Every change</td>
+<td>All deterministic cases, twice in fresh stores, without a network or model account</td>
+<td>Same normalized traces and passing expectations. An intentional duplicate dispatch, ignored threshold or stale reply must break the corresponding check.</td>
+</tr>
+<tr>
+<td>Integration changes</td>
+<td>Disposable Hermes home, scripted local provider, real plugin entry points, Codex app server with local responses, temporary Git repositories and a browser</td>
+<td>Replay the relevant interactions through the real adapters. Compare observations with the simulation. Exercise profile switches, the card controls and Stats through the WebApp.</td>
+</tr>
+<tr>
+<td>Release candidate</td>
+<td>Installed plugin on Linux and macOS, with a gateway and Workers isolated from the operator's installation</td>
+<td>Check install, update and recovery with <a href="https://github.com/milyin/hermes-galere/blob/main/docs/HERMES.md#reconciliation-rules-to-test">real process lifetimes</a>. Verify cleanup of test processes, sockets and workspaces, including after failure.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The earlier workflow's <a href="https://github.com/milyin/hermes-kanban-workflow/blob/e066441c5c4e180e69d7925824598fc90a59624b/doc/HERMES_FIXTURE.md">Hermes fixture</a> is a useful precedent for a local model and disposable home. Real processes use readiness signals and bounded waits. Compare causal ordering and counts across platforms. Exact wall-clock duration belongs only to the virtual clock tests.</p>
+<h2 id="additional-regression-cases">Additional regression cases<a class="permalink" href="#additional-regression-cases" aria-label="Link to Additional regression cases">#</a></h2>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Variation</th>
+<th>Decisive observation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Reply arrives after takeover, parking, deletion or <strong>Restart Card</strong></td>
+<td>Old work cannot advance the card. Only Restart Card loads the latest pipeline for the same card and clears all of its sessions.</td>
+</tr>
+<tr>
+<td>Review is retried after a valid delivery, as in <a href="https://github.com/milyin/hermes-kanban-workflow/issues/123">issue 123</a></td>
+<td>A routing retry preserves the delivery links. A new delivery supersedes them.</td>
+</tr>
+<tr>
+<td>A dependency appears as a Worker finishes</td>
+<td>The engine can wait despite a successful result. A cycle is rejected. A later Manager correction unblocks the right step.</td>
+</tr>
+<tr>
+<td>Two projects share a busy machine and one scheduled Worker outlives its next occurrence</td>
+<td>Each project respects its slots. No catch-up job appears. Repeated skips across services trigger repair.</td>
+</tr>
+<tr>
+<td>Two installations share an issue, or a stack receives approval out of order</td>
+<td>No early closure or merge. Removing an intake label leaves an existing card intact.</td>
+</tr>
+<tr>
+<td>An external write succeeds but its acknowledgement is lost</td>
+<td>The next attempt discovers the existing delivery. Exactly one external artifact exists.</td>
+</tr>
+<tr>
+<td>The Worker never returns a usable result</td>
+<td>Retries stop at the configured bound. The Technician receives the case and can call the Repair Service.</td>
+</tr>
+</tbody>
+</table></div>
+</article>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/main/docs/TESTING.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <nav class="neighbors" aria-label="Adjacent pages">
+          <a href="/hermes-galere/docs/verification/"><span>Previous</span>Verification and limits</a><a href="/hermes-galere/docs/scenarios/"><span>Next</span>Write a scenario</a>
+        </nav>
+      </main>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#run-the-tests">Run the tests</a><a class="h3" href="#operator-tasks-and-accessibility">Operator tasks and accessibility</a><a class="h3" href="#terminal-and-installation-prompts">Terminal and installation prompts</a><a class="h3" href="#installed-hermes-and-browser">Installed Hermes and browser</a><a class="h3" href="#how-github-is-simulated">How GitHub is simulated</a><a class="h2" href="#starter-scenarios">Starter scenarios</a><a class="h2" href="#from-a-real-failure-to-a-regression-test">From a real failure to a regression test</a><a class="h3" href="#what-to-keep">What to keep</a><a class="h3" href="#how-to-build-the-case">How to build the case</a><a class="h3" href="#worked-example-from-the-previous-workflow">Worked example from the previous workflow</a><a class="h2" href="#what-executes">What executes</a><a class="h2" href="#one-run">One run</a><a class="h2" href="#what-to-compare">What to compare</a><a class="h2" href="#where-to-run-the-scenarios">Where to run the scenarios</a><a class="h2" href="#additional-regression-cases">Additional regression cases</a></nav></aside>
+    </div>
+  <footer>
+    <div class="wrap">
+      <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
+      <span>v0.1.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <nav aria-label="More resources">
+        <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
+        <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.fr.md" lang="fr">Français</a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.ru.md" lang="ru">Русский</a>
+      </nav>
+    </div>
+  </footer>
+  <dialog aria-label="Search documentation" id="search">
+    <div class="search-bar">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg>
+      <input type="search" aria-label="Search documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false">
+      <button type="button" aria-label="Close search"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
+    </div>
+    <p role="status"></p>
+    <ul></ul>
+    <div class="hints"><span>↑ ↓ Navigate</span><span>Enter Open</span><span>Esc Close</span></div>
+  </dialog>
+</body>
+</html>

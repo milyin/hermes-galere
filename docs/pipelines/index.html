@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Configure the team and pipelines · Galère</title>
+  <meta name="description" content="A pipeline is the ordered list of Workers assigned to a card, plus the Merger for approved code. Start with standard, which runs Developer → Reviewer and waits for your approval. To add an extra test only for some issues, create a second pipeline and select it with a label.">
+  <meta name="theme-color" content="#105d55">
+  
+  <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/pipelines/">
+  <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/pipelines/">
+  <meta property="og:title" content="Configure the team and pipelines">
+  <meta property="og:description" content="A pipeline is the ordered list of Workers assigned to a card, plus the Merger for approved code. Start with standard, which runs Developer → Reviewer and waits for your approval. To add an extra test only for some issues, create a second pipeline and select it with a label.">
+  <meta property="og:site_name" content="Galère">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
+  <meta property="og:image:alt" content="Galère project overview in Hermes with simulated work">
+  <link rel="icon" type="image/svg+xml" href="/hermes-galere/assets/galere.svg">
+  <link rel="preload" href="/hermes-galere/assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/hermes-galere/assets/site.css">
+  <script defer src="/hermes-galere/assets/site.js"></script>
+</head>
+<body class="guide" data-base="/hermes-galere/">
+  <a class="skip" href="#content">Skip to content</a>
+  
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
+      <nav aria-label="Main">
+        <a class="tour" href="/hermes-galere/#how-it-works">How it works</a>
+        <a href="/hermes-galere/docs/" aria-current="true">Docs</a>
+        <a href="https://github.com/milyin/hermes-galere">GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+      </nav>
+      <button class="open-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" hidden>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg><span>Search documentation</span><kbd>⌘ K</kbd>
+      </button>
+    </div>
+  </header>
+  
+    <div class="docs-layout">
+      <div class="sidebar">
+        <button type="button" class="topics" aria-controls="topics" aria-expanded="false" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg> Browse docs <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <nav id="topics" aria-label="Documentation">
+    <p>Get started</p>
+    <a href="/hermes-galere/docs/" >Documentation</a>
+    
+    <a href="/hermes-galere/docs/team/" >People and accounts</a>
+    
+    <a href="/hermes-galere/docs/setup/" >Install Galère</a>
+    
+    <a href="/hermes-galere/docs/github-app/" >Create a GitHub App</a>
+    
+    <a href="/hermes-galere/docs/keys/" >Import a private key</a>
+    
+    <a href="/hermes-galere/docs/connect/" >Connect a project</a>
+    
+    <a href="/hermes-galere/docs/first-issue/" >Your first issue</a>
+    <p>Run a project</p>
+    <a href="/hermes-galere/docs/cards/" >Cards and approvals</a>
+    
+    <a href="/hermes-galere/docs/delivery/" >Follow a delivery</a>
+    
+    <a href="/hermes-galere/docs/pipelines/" aria-current="page">Team and pipelines</a>
+    
+    <a href="/hermes-galere/docs/schedules/" >Schedules and Stats</a>
+    
+    <a href="/hermes-galere/docs/projects/" >Multiple repositories</a>
+    <p>Maintain Galère</p>
+    <a href="/hermes-galere/docs/backup/" >Backup and restore</a>
+    
+    <a href="/hermes-galere/docs/maintenance/" >Updates and repairs</a>
+    
+    <a href="/hermes-galere/docs/troubleshooting/" >Troubleshooting</a>
+    <p>Reference</p>
+    <a href="/hermes-galere/docs/configuration/" >Configuration</a>
+    
+    <a href="/hermes-galere/docs/api/" >WebApp, CLI and Staff API</a>
+    
+    <a href="/hermes-galere/docs/contracts/" >Runtime contracts</a>
+    
+    <a href="/hermes-galere/docs/verification/" >Verification and limits</a>
+    <p>Contribute</p>
+    <a href="/hermes-galere/docs/testing/" >Testing Galère</a>
+    
+    <a href="/hermes-galere/docs/scenarios/" >Write a scenario</a>
+    
+    <a href="/hermes-galere/docs/site/" >Work on this site</a></nav>
+      </div>
+      <main id="content" tabindex="-1">
+        <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Run a project</div>
+        <article class=""><h1 id="configure-the-team-and-pipelines">Configure the team and pipelines</h1>
+<p>A <strong>pipeline</strong> is the ordered list of Workers assigned to a card, plus the Merger for approved code. Start with <code>standard</code>, which runs Developer → Reviewer and waits for your approval. To add an extra test only for some issues, create a second pipeline and select it with a label.</p>
+<h2 id="choose-a-model-and-instructions">Choose a model and instructions<a class="permalink" href="#choose-a-model-and-instructions" aria-label="Link to Choose a model and instructions">#</a></h2>
+<p>Open <strong>Team → Edit</strong> beside the agent you want to configure. Changes apply on the next turn. Project settings go into the project’s local Git history. Changes to <strong>Installation Staff</strong> apply across all projects.</p>
+<ul>
+<li><strong>Role</strong> selects a Worker’s base instructions and how Galère interprets its result. The name identifies that particular Worker in pipelines, schedules and memory.</li>
+<li><strong>Harness</strong> runs a Worker. Use Codex CLI. For a Staff profile, set its <strong>Hermes provider</strong> if you need to override the profile default.</li>
+<li><strong>Model</strong> accepts a model ID available to that account. Leave it empty to use the Codex or Hermes profile default. Choose a supported <strong>Reasoning</strong> effort. Higher effort may increase cost and run time.</li>
+<li><strong>Prompt override</strong> adds instructions to this agent’s base prompt. Keep tasks in issues. Leave the Worker’s <a href="/hermes-galere/docs/contracts/#worker-protocol">result format</a> intact.</li>
+<li>A Worker can use its own <a href="/hermes-galere/docs/projects/#several-repositories-or-apps">GitHub App</a>. A repository’s assignment for that agent takes precedence.</li>
+</ul>
+<p>Use <strong>Settings → Project → Project instructions</strong> for guidance shared by Workers, such as a test command or a coding convention. Use <strong>Scheduled prompt</strong> for one recurring job. Keep credentials and private keys out of all prompts.</p>
+<p>For help choosing settings, open <strong>Team → Project Manager → Chat</strong>. Ask for a proposal, for example “Review recent retries and suggest changes to the Reviewer instructions. Leave settings unchanged.” Check the resulting configuration after requesting an edit.</p>
+<h2 id="add-a-testing-step">Add a testing step<a class="permalink" href="#add-a-testing-step" aria-label="Link to Add a testing step">#</a></h2>
+<p>Suppose a few issues need performance measurements before review. Confirm that your repository has a repeatable, safe benchmark and enough machine capacity. A test Worker can run alongside other work.</p>
+<ol>
+<li>Choose <strong>Team → Add Worker</strong>. Name it <code>Tester</code>. Choose <strong>Custom</strong>, leave the model blank to use the Codex default and choose an effort supported by that model.</li>
+<li>In <strong>Prompt override</strong>, specify the test and where to publish evidence. For example, “Run the benchmark described in CONTRIBUTING.md on the proposed change. Post the comparison on the PR. Keep all existing links. Request changes if the documented limit is exceeded.” Choose <strong>Save changes</strong>.</li>
+<li>Choose <strong>Pipelines → New pipeline</strong> and name it <code>measured</code>. The editor copies the default sequence. Choose <strong>Add step</strong>, select <code>Tester</code> and use <strong>Move up</strong> to put it between Developer and Reviewer.</li>
+<li>Keep <strong>Merger after approval</strong> set to <code>Merger</code>. Choose <strong>Save changes</strong> and verify the order. The Tester receives links and its own checkout. It needs to fetch the proposed revision from the linked PR.</li>
+</ol>
+<p>A Reviewer explicitly approves its step. A request for changes sends the card back to the first Developer step, or the first step if there is no Developer. For independent review, keep a Reviewer in every pipeline that needs one.</p>
+<h2 id="route-issues-by-label">Route issues by label<a class="permalink" href="#route-issues-by-label" aria-label="Link to Route issues by label">#</a></h2>
+<p>In <strong>Pipelines → Issue routing</strong>, choose <strong>Add rule</strong>. Enter <code>performance</code> and select <code>measured</code>. Keep <code>standard</code> as <strong>Default pipeline</strong>. Choose <strong>Save routing</strong>.</p>
+<p>Apply both the <a href="/hermes-galere/docs/cards/#intake-label">intake label</a> and <code>performance</code> to a new issue before the Manager scans it. The intake label selects the project. The first matching routing rule selects the pipeline. Without a match, Galère uses the default. Check the pipeline on the resulting card.</p>
+<p>To reverse this change, remove the routing rule and save. This changes future selections. Existing cards keep their assigned pipeline.</p>
+<h2 id="change-a-running-pipeline">Change a running pipeline<a class="permalink" href="#change-a-running-pipeline" aria-label="Link to Change a running pipeline">#</a></h2>
+<p>A card captures the ordered Worker names and the Merger when it first starts. This copy is its <strong>snapshot</strong>. Changing the pipeline definition leaves that sequence in place. Each invocation still picks up the named Worker’s current settings.</p>
+<ul>
+<li>To use a different sequence for a card that has already started, edit the card’s pipeline, preserve unpublished work, then choose <a href="/hermes-galere/docs/cards/#retry-park-restart-or-delete">Restart card</a>. This resets sessions and approval.</li>
+<li>Before deleting a Worker, check its schedules, repository identities, pipelines and cards already in progress. A missing Worker can leave a captured sequence invalid. Restore the Worker or let the Technician repair the card.</li>
+</ul>
+<h2 id="worker-memory">Worker memory<a class="permalink" href="#worker-memory" aria-label="Link to Worker memory">#</a></h2>
+<p>Open <strong>Team → Memory</strong> for a Worker. Review its notes, correct outdated advice and choose <strong>Save to Git</strong>. For example, keep a reusable note about an integration test that needs a local service. Put requirements specific to one issue in that issue.</p>
+<p>Each named Worker in each project has a separate <code>memory/&lt;Worker&gt;.md</code> file. A Worker can add notes with its result. Only the last 12,000 characters enter work prompts. The file can hold up to 256 KB. Shorten it to keep important facts in view. Notes enter the project’s Git history and <a href="/hermes-galere/docs/backup/#7-back-up-or-restore-configuration">optional backup</a>. Editing the current file does not erase older commits.</p>
+<p><a href="/hermes-galere/docs/team/#staff">Staff</a> use Hermes profile memory. A Worker’s notes are separate from its <a href="/hermes-galere/docs/cards/#sessions-and-workspaces">per-card Codex session</a>.</p>
+</article>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/main/docs/PIPELINES.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <nav class="neighbors" aria-label="Adjacent pages">
+          <a href="/hermes-galere/docs/delivery/"><span>Previous</span>Follow a delivery</a><a href="/hermes-galere/docs/schedules/"><span>Next</span>Schedules and Stats</a>
+        </nav>
+      </main>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#choose-a-model-and-instructions">Choose a model and instructions</a><a class="h2" href="#add-a-testing-step">Add a testing step</a><a class="h2" href="#route-issues-by-label">Route issues by label</a><a class="h2" href="#change-a-running-pipeline">Change a running pipeline</a><a class="h2" href="#worker-memory">Worker memory</a></nav></aside>
+    </div>
+  <footer>
+    <div class="wrap">
+      <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
+      <span>v0.1.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <nav aria-label="More resources">
+        <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
+        <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.fr.md" lang="fr">Français</a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.ru.md" lang="ru">Русский</a>
+      </nav>
+    </div>
+  </footer>
+  <dialog aria-label="Search documentation" id="search">
+    <div class="search-bar">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg>
+      <input type="search" aria-label="Search documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false">
+      <button type="button" aria-label="Close search"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
+    </div>
+    <p role="status"></p>
+    <ul></ul>
+    <div class="hints"><span>↑ ↓ Navigate</span><span>Enter Open</span><span>Esc Close</span></div>
+  </dialog>
+</body>
+</html>

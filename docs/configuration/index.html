@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Configuration reference · Galère</title>
+  <meta name="description" content="Galère 0.1.0 stores each project in its own local Git repository. The versioned document is project.json. Use Settings → Project → Edit JSON to inspect it. Back to form validates your edits and updates the draft. Save to Git commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.">
+  <meta name="theme-color" content="#105d55">
+  
+  <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/configuration/">
+  <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/configuration/">
+  <meta property="og:title" content="Configuration reference">
+  <meta property="og:description" content="Galère 0.1.0 stores each project in its own local Git repository. The versioned document is project.json. Use Settings → Project → Edit JSON to inspect it. Back to form validates your edits and updates the draft. Save to Git commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.">
+  <meta property="og:site_name" content="Galère">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
+  <meta property="og:image:alt" content="Galère project overview in Hermes with simulated work">
+  <link rel="icon" type="image/svg+xml" href="/hermes-galere/assets/galere.svg">
+  <link rel="preload" href="/hermes-galere/assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/hermes-galere/assets/site.css">
+  <script defer src="/hermes-galere/assets/site.js"></script>
+</head>
+<body class="guide" data-base="/hermes-galere/">
+  <a class="skip" href="#content">Skip to content</a>
+  
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
+      <nav aria-label="Main">
+        <a class="tour" href="/hermes-galere/#how-it-works">How it works</a>
+        <a href="/hermes-galere/docs/" aria-current="true">Docs</a>
+        <a href="https://github.com/milyin/hermes-galere">GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+      </nav>
+      <button class="open-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" hidden>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg><span>Search documentation</span><kbd>⌘ K</kbd>
+      </button>
+    </div>
+  </header>
+  
+    <div class="docs-layout">
+      <div class="sidebar">
+        <button type="button" class="topics" aria-controls="topics" aria-expanded="false" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg> Browse docs <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <nav id="topics" aria-label="Documentation">
+    <p>Get started</p>
+    <a href="/hermes-galere/docs/" >Documentation</a>
+    
+    <a href="/hermes-galere/docs/team/" >People and accounts</a>
+    
+    <a href="/hermes-galere/docs/setup/" >Install Galère</a>
+    
+    <a href="/hermes-galere/docs/github-app/" >Create a GitHub App</a>
+    
+    <a href="/hermes-galere/docs/keys/" >Import a private key</a>
+    
+    <a href="/hermes-galere/docs/connect/" >Connect a project</a>
+    
+    <a href="/hermes-galere/docs/first-issue/" >Your first issue</a>
+    <p>Run a project</p>
+    <a href="/hermes-galere/docs/cards/" >Cards and approvals</a>
+    
+    <a href="/hermes-galere/docs/delivery/" >Follow a delivery</a>
+    
+    <a href="/hermes-galere/docs/pipelines/" >Team and pipelines</a>
+    
+    <a href="/hermes-galere/docs/schedules/" >Schedules and Stats</a>
+    
+    <a href="/hermes-galere/docs/projects/" >Multiple repositories</a>
+    <p>Maintain Galère</p>
+    <a href="/hermes-galere/docs/backup/" >Backup and restore</a>
+    
+    <a href="/hermes-galere/docs/maintenance/" >Updates and repairs</a>
+    
+    <a href="/hermes-galere/docs/troubleshooting/" >Troubleshooting</a>
+    <p>Reference</p>
+    <a href="/hermes-galere/docs/configuration/" aria-current="page">Configuration</a>
+    
+    <a href="/hermes-galere/docs/api/" >WebApp, CLI and Staff API</a>
+    
+    <a href="/hermes-galere/docs/contracts/" >Runtime contracts</a>
+    
+    <a href="/hermes-galere/docs/verification/" >Verification and limits</a>
+    <p>Contribute</p>
+    <a href="/hermes-galere/docs/testing/" >Testing Galère</a>
+    
+    <a href="/hermes-galere/docs/scenarios/" >Write a scenario</a>
+    
+    <a href="/hermes-galere/docs/site/" >Work on this site</a></nav>
+      </div>
+      <main id="content" tabindex="-1">
+        <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Reference</div>
+        <article class=""><h1 id="configuration-reference">Configuration reference</h1>
+<p>Galère 0.1.0 stores each project in its own local Git repository. The versioned document is <code>project.json</code>. Use <strong>Settings → Project → Edit JSON</strong> to inspect it. <strong>Back to form</strong> validates your edits and updates the draft. <strong>Save to Git</strong> commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.</p>
+<h2 id="minimal-project">Minimal project<a class="permalink" href="#minimal-project" aria-label="Link to Minimal project">#</a></h2>
+<p>This example uses fictitious public identifiers. Replace them with <a href="/hermes-galere/docs/connect/#review-the-connection">verified App details</a>. When editing an existing project, preserve its full document. Omitting optional fields can reset them to defaults.</p>
+<pre><code class="language-json">{
+  &quot;name&quot;: &quot;Widget&quot;,
+  &quot;operator&quot;: &quot;alex&quot;,
+  &quot;apps&quot;: {
+    &quot;default&quot;: { &quot;id&quot;: 123456, &quot;installation&quot;: 987654, &quot;slug&quot;: &quot;acme-galere&quot; }
+  },
+  &quot;repositories&quot;: [
+    { &quot;name&quot;: &quot;acme/widget&quot;, &quot;branch&quot;: &quot;main&quot;, &quot;app&quot;: &quot;default&quot; }
+  ]
+}
+</code></pre>
+<p>Never include secrets. Use the <a href="/hermes-galere/docs/keys/#3-import-the-private-key">key importer</a> for GitHub and the provider’s own sign-in for models. The <code>template</code> <a href="/hermes-galere/docs/api/#read-actions">read action</a> returns the expanded, validated project without contacting GitHub.</p>
+<h2 id="project-fields">Project fields<a class="permalink" href="#project-fields" aria-label="Link to Project fields">#</a></h2>
+<p>Keys are case sensitive. Unknown fields are rejected. Keep the serialized project within 2 MB. A <strong>name</strong> used as a map key for an agent, App, pipeline or schedule starts with an ASCII letter and contains up to 48 ASCII letters, digits, underscores or hyphens. A <strong>label</strong> has 1–50 characters and excludes commas and line breaks. Prompts have a 32,000 character limit.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type and default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>version</code></td>
+<td>Integer <code>1</code></td>
+<td>Project document format.</td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>Required string</td>
+<td>Display name, 1–100 characters.</td>
+</tr>
+<tr>
+<td><code>operator</code></td>
+<td>Required string</td>
+<td>Personal GitHub username without <code>@</code>.</td>
+</tr>
+<tr>
+<td><code>label</code></td>
+<td>Label, <code>galere</code></td>
+<td><a href="/hermes-galere/docs/cards/#intake-label">Intake label</a> on open issues.</td>
+</tr>
+<tr>
+<td><code>slots</code></td>
+<td>Integer, <code>1</code></td>
+<td>1–128 simultaneous Worker invocations in this project.</td>
+</tr>
+<tr>
+<td><code>external_issues</code></td>
+<td><code>authorize</code> or <code>allow</code></td>
+<td>Defaults to requiring operator authorization for outside issues.</td>
+</tr>
+<tr>
+<td><code>instructions</code></td>
+<td>Prompt, empty</td>
+<td>Guidance shared by Workers.</td>
+</tr>
+<tr>
+<td><code>apps</code></td>
+<td>Required map</td>
+<td>1–100 named App registrations and installations.</td>
+</tr>
+<tr>
+<td><code>repositories</code></td>
+<td>Required list</td>
+<td>1–50 distinct work repositories.</td>
+</tr>
+<tr>
+<td><code>workers</code></td>
+<td>Map of 1–100 Workers</td>
+<td>Defaults to Developer, Reviewer, Merger, Architect and QA.</td>
+</tr>
+<tr>
+<td><code>staff</code></td>
+<td>Map of two profiles</td>
+<td><code>GitHubManager</code> and <code>ProjectManager</code>.</td>
+</tr>
+<tr>
+<td><code>pipelines</code></td>
+<td>Nonempty map</td>
+<td>Defaults to one pipeline, <code>standard</code>.</td>
+</tr>
+<tr>
+<td><code>default_pipeline</code></td>
+<td>Name, <code>standard</code></td>
+<td>Used if no route matches.</td>
+</tr>
+<tr>
+<td><code>routes</code></td>
+<td>Label to pipeline map, empty</td>
+<td>First matching label wins. Keep rule order when editing.</td>
+</tr>
+<tr>
+<td><code>schedules</code></td>
+<td>Name to job map</td>
+<td>Defaults to <code>intake</code> on, <code>plan</code> and <code>qa</code> off.</td>
+</tr>
+<tr>
+<td><code>peers</code></td>
+<td>Label to target branch map, empty</td>
+<td><a href="/hermes-galere/docs/projects/#two-installations-on-the-same-repository">Other installations</a> participating in closure. Use different labels.</td>
+</tr>
+<tr>
+<td><code>backup</code></td>
+<td>Object or <code>null</code></td>
+<td>Optional <a href="/hermes-galere/docs/backup/#7-back-up-or-restore-configuration">GitHub configuration backup</a>.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="repositories-and-identities">Repositories and identities<a class="permalink" href="#repositories-and-identities" aria-label="Link to Repositories and identities">#</a></h2>
+<p>An App entry requires positive integer <code>id</code> and <code>installation</code> values and a <code>slug</code> string, the part after <code>github.com/apps/</code>. The App alias is local to the project. Separate installations under different owners can use the same App key.</p>
+<p>A repository requires <code>name</code> in <code>owner/repository</code> form. Its <code>branch</code> defaults to <code>main</code> and its <code>app</code> alias defaults to <code>default</code>. Optional <code>identities</code> maps agent names to App aliases. A repository’s mapping overrides the Worker’s <code>app</code>, which overrides the repository default. Each referenced alias must exist.</p>
+<p>A backup uses the same fields. Its <code>branch</code> is the base to merge from. Its additional <code>backup</code> field names the branch to push to and defaults to <code>galere/active</code>. The two branches must differ. Use a private, dedicated repository.</p>
+<h2 id="agents-and-jobs">Agents and jobs<a class="permalink" href="#agents-and-jobs" aria-label="Link to Agents and jobs">#</a></h2>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Object</th>
+<th>Fields</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>All agents</td>
+<td><code>model</code> defaults to the harness or profile default. <code>prompt</code> defaults to empty. <code>effort</code> accepts <code>none</code>, <code>minimal</code>, <code>low</code>, <code>medium</code>, <code>high</code> or <code>xhigh</code> and defaults to <code>high</code>. Check actual model support.</td>
+</tr>
+<tr>
+<td>Staff</td>
+<td><code>provider</code> defaults to the Hermes profile’s provider. Staff names are reserved.</td>
+</tr>
+<tr>
+<td>Worker</td>
+<td><code>harness</code> is <code>codex</code>. <code>role</code> is <code>Developer</code>, <code>Reviewer</code>, <code>Merger</code>, <code>Architect</code>, <code>QA</code> or <code>Custom</code>. New definitions default to <code>Custom</code>. <code>app</code> is an alias or <code>null</code>.</td>
+</tr>
+<tr>
+<td>Pipeline</td>
+<td><code>steps</code> holds 1–32 Worker names, initially <code>[&quot;Developer&quot;, &quot;Reviewer&quot;]</code>. <code>delivery</code> names a Worker with the Merger role, initially <code>Merger</code>. Only delivery can use a Merger.</td>
+</tr>
+<tr>
+<td>Project job</td>
+<td>Required <code>agent</code> identifies a Worker other than a Merger, or <code>GitHubManager</code>. Required <code>cron</code> uses <a href="/hermes-galere/docs/schedules/#set-a-schedule">five numeric UTC fields</a>. <code>prompt</code> defaults to empty. <code>enabled</code> defaults to <code>true</code> for a new job definition.</td>
+</tr>
+</tbody>
+</table></div>
+<p><a href="/hermes-galere/docs/pipelines/">Build a pipeline and route issues</a> or <a href="/hermes-galere/docs/projects/#several-repositories-or-apps">connect several repositories</a>.</p>
+<h2 id="installation-settings">Installation settings<a class="permalink" href="#installation-settings" aria-label="Link to Installation settings">#</a></h2>
+<p>These settings apply across projects and stay on this installation. Edit them in <strong>Settings → Installation</strong> or use the <a href="/hermes-galere/docs/api/#connections-and-configuration">settings action</a>. Limits use integers. MiB means 1,048,576 bytes.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>memory_mib</code></td>
+<td>1024</td>
+<td>Minimum available memory in MiB, 0 or greater.</td>
+</tr>
+<tr>
+<td><code>disk_mib</code></td>
+<td>2048</td>
+<td>Minimum free disk space in MiB, 0 or greater.</td>
+</tr>
+<tr>
+<td><code>cpu_percent</code></td>
+<td>95</td>
+<td>Wait at or above this percentage, 1–100. Zero disables the CPU check.</td>
+</tr>
+<tr>
+<td><code>retries</code></td>
+<td>2</td>
+<td>Resends for a missing or invalid reply, 0–10.</td>
+</tr>
+<tr>
+<td><code>run_minutes</code></td>
+<td>50</td>
+<td>Turn timeout, 1–1440 minutes.</td>
+</tr>
+<tr>
+<td><code>miss_limit</code></td>
+<td>6</td>
+<td>Misses that trigger repair, at least 2.</td>
+</tr>
+<tr>
+<td><code>miss_minutes</code></td>
+<td>60</td>
+<td>Window for counting misses, at least 1 minute.</td>
+</tr>
+<tr>
+<td><code>detail_days</code></td>
+<td>30</td>
+<td>Maximum age for log and resource details, 1–3650 days.</td>
+</tr>
+<tr>
+<td><code>detail_mib</code></td>
+<td>512</td>
+<td>Shared space budget for details, at least 1 MiB.</td>
+</tr>
+<tr>
+<td><code>staff</code></td>
+<td>Shared profiles</td>
+<td><code>Technician</code> and <code>RepairService</code>. The latter starts at <code>xhigh</code> effort.</td>
+</tr>
+<tr>
+<td><code>technician</code></td>
+<td>Disabled</td>
+<td>Technician job with <code>cron</code> set to <code>*/15 * * * *</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="developer-settings">Developer settings<a class="permalink" href="#developer-settings" aria-label="Link to Developer settings">#</a></h2>
+<p><strong>Allow text selection</strong> lets you select and copy text on Galère pages. Open <strong>Galère → Settings → Developer settings</strong> or <strong>Hermes Settings → Plugins → Galère</strong>. To keep an open form, press <strong>Ctrl+K</strong> or <strong>⌘K</strong> in Hermes and choose <strong>Toggle Galère text selection</strong>. The choice applies to Galère projects in this browser. Check selected text for sensitive information before sharing it.</p>
+</article>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/main/docs/CONFIGURATION.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <nav class="neighbors" aria-label="Adjacent pages">
+          <a href="/hermes-galere/docs/troubleshooting/"><span>Previous</span>Troubleshooting</a><a href="/hermes-galere/docs/api/"><span>Next</span>WebApp, CLI and Staff API</a>
+        </nav>
+      </main>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#minimal-project">Minimal project</a><a class="h2" href="#project-fields">Project fields</a><a class="h2" href="#repositories-and-identities">Repositories and identities</a><a class="h2" href="#agents-and-jobs">Agents and jobs</a><a class="h2" href="#installation-settings">Installation settings</a><a class="h2" href="#developer-settings">Developer settings</a></nav></aside>
+    </div>
+  <footer>
+    <div class="wrap">
+      <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
+      <span>v0.1.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <nav aria-label="More resources">
+        <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
+        <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.fr.md" lang="fr">Français</a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.ru.md" lang="ru">Русский</a>
+      </nav>
+    </div>
+  </footer>
+  <dialog aria-label="Search documentation" id="search">
+    <div class="search-bar">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg>
+      <input type="search" aria-label="Search documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false">
+      <button type="button" aria-label="Close search"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
+    </div>
+    <p role="status"></p>
+    <ul></ul>
+    <div class="hints"><span>↑ ↓ Navigate</span><span>Enter Open</span><span>Esc Close</span></div>
+  </dialog>
+</body>
+</html>

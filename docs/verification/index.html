@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Galère 0.1.0 verification · Galère</title>
+  <meta name="description" content="Tested on 17–18 December 2026 in disposable Linux homes. See Setup for the first repository, Testing for reproduction and Catalog preparation for publication.">
+  <meta name="theme-color" content="#105d55">
+  
+  <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/verification/">
+  <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/verification/">
+  <meta property="og:title" content="Galère 0.1.0 verification">
+  <meta property="og:description" content="Tested on 17–18 December 2026 in disposable Linux homes. See Setup for the first repository, Testing for reproduction and Catalog preparation for publication.">
+  <meta property="og:site_name" content="Galère">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
+  <meta property="og:image:alt" content="Galère project overview in Hermes with simulated work">
+  <link rel="icon" type="image/svg+xml" href="/hermes-galere/assets/galere.svg">
+  <link rel="preload" href="/hermes-galere/assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/hermes-galere/assets/site.css">
+  <script defer src="/hermes-galere/assets/site.js"></script>
+</head>
+<body class="guide" data-base="/hermes-galere/">
+  <a class="skip" href="#content">Skip to content</a>
+  
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
+      <nav aria-label="Main">
+        <a class="tour" href="/hermes-galere/#how-it-works">How it works</a>
+        <a href="/hermes-galere/docs/" aria-current="true">Docs</a>
+        <a href="https://github.com/milyin/hermes-galere">GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+      </nav>
+      <button class="open-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" hidden>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg><span>Search documentation</span><kbd>⌘ K</kbd>
+      </button>
+    </div>
+  </header>
+  
+    <div class="docs-layout">
+      <div class="sidebar">
+        <button type="button" class="topics" aria-controls="topics" aria-expanded="false" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg> Browse docs <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <nav id="topics" aria-label="Documentation">
+    <p>Get started</p>
+    <a href="/hermes-galere/docs/" >Documentation</a>
+    
+    <a href="/hermes-galere/docs/team/" >People and accounts</a>
+    
+    <a href="/hermes-galere/docs/setup/" >Install Galère</a>
+    
+    <a href="/hermes-galere/docs/github-app/" >Create a GitHub App</a>
+    
+    <a href="/hermes-galere/docs/keys/" >Import a private key</a>
+    
+    <a href="/hermes-galere/docs/connect/" >Connect a project</a>
+    
+    <a href="/hermes-galere/docs/first-issue/" >Your first issue</a>
+    <p>Run a project</p>
+    <a href="/hermes-galere/docs/cards/" >Cards and approvals</a>
+    
+    <a href="/hermes-galere/docs/delivery/" >Follow a delivery</a>
+    
+    <a href="/hermes-galere/docs/pipelines/" >Team and pipelines</a>
+    
+    <a href="/hermes-galere/docs/schedules/" >Schedules and Stats</a>
+    
+    <a href="/hermes-galere/docs/projects/" >Multiple repositories</a>
+    <p>Maintain Galère</p>
+    <a href="/hermes-galere/docs/backup/" >Backup and restore</a>
+    
+    <a href="/hermes-galere/docs/maintenance/" >Updates and repairs</a>
+    
+    <a href="/hermes-galere/docs/troubleshooting/" >Troubleshooting</a>
+    <p>Reference</p>
+    <a href="/hermes-galere/docs/configuration/" >Configuration</a>
+    
+    <a href="/hermes-galere/docs/api/" >WebApp, CLI and Staff API</a>
+    
+    <a href="/hermes-galere/docs/contracts/" >Runtime contracts</a>
+    
+    <a href="/hermes-galere/docs/verification/" aria-current="page">Verification and limits</a>
+    <p>Contribute</p>
+    <a href="/hermes-galere/docs/testing/" >Testing Galère</a>
+    
+    <a href="/hermes-galere/docs/scenarios/" >Write a scenario</a>
+    
+    <a href="/hermes-galere/docs/site/" >Work on this site</a></nav>
+      </div>
+      <main id="content" tabindex="-1">
+        <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Reference</div>
+        <article class=""><h1 id="galère-010-verification">Galère 0.1.0 verification</h1>
+<p>Tested on 17–18 December 2026 in disposable Linux homes. See <a href="/hermes-galere/docs/setup/">Setup</a> for the first repository, <a href="/hermes-galere/docs/testing/">Testing</a> for reproduction and <a href="https://github.com/milyin/hermes-galere/blob/main/docs/CATALOG.md">Catalog preparation</a> for publication.</p>
+<h2 id="what-ran">What ran<a class="permalink" href="#what-ran" aria-label="Link to What ran">#</a></h2>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>python -m pytest -q</code></td>
+<td>155 passed on Python 3.11.17 and 155 passed on Python 3.14.9. Both runs included the Codex, Git and GitHub CLI process tests.</td>
+</tr>
+<tr>
+<td><code>python -m tests.replay</code></td>
+<td>All five fixture documents, eight cases, two equal traces per case in fresh stores on each interpreter. A separate negative test deliberately changes the expected dispatch count and verifies failure.</td>
+</tr>
+<tr>
+<td><code>GALERE_TEST_SYSTEMD=1 python -m pytest -q tests/test_recovery.py</code></td>
+<td>Seven passed, including live cancellation, offline completion, ownership checks and the SQLite upgrade.</td>
+</tr>
+<tr>
+<td><code>ruff check .</code> and <code>ruff format --check .</code></td>
+<td>Passed.</td>
+</tr>
+<tr>
+<td><code>cd ui &amp;&amp; npm ci --ignore-scripts &amp;&amp; npm audit &amp;&amp; npm run build</code></td>
+<td>Audit reported zero vulnerabilities. The build reproduced the tracked <code>desktop/plugin.js</code> byte for byte. <code>node --check desktop/plugin.js</code> passed from the repository root.</td>
+</tr>
+<tr>
+<td><code>hermes plugins validate &quot;$PWD&quot; --install-deps</code> and <code>hermes plugins doctor &quot;$PWD&quot; --ci</code></td>
+<td>Passed with the Hermes package manager runtime installed. Manifest, SDK surface, capability registration and security checks passed. The validator describes the CLI limitation in optional host isolation mode.</td>
+</tr>
+<tr>
+<td><code>python -m tests.terminal</code></td>
+<td>Fresh installation in an 80-column terminal. Passed optional settings, help, hidden key path, input correction, cancellation, rotation and masking checks.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/milyin/hermes-galere/blob/main/docs/USABILITY.md#results-on-18-december-2026">Operator tasks and usability</a></td>
+<td>Chromium and Firefox each passed 86 task checkpoints and 30 layout checks. All four gallery views passed in Chromium. See <a href="/hermes-galere/docs/testing/#operator-tasks-and-accessibility">the reproduction steps</a> for the automated checks and their limits.</td>
+</tr>
+<tr>
+<td>Installed Hermes and browser</td>
+<td>Passed with a foreground gateway and a transient systemd user service using <code>KillMode=mixed</code>. The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/native.py">native runner</a> and <a href="https://github.com/milyin/hermes-galere/blob/main/tests/native_browser.py">browser checks</a> cover the paths below.</td>
+</tr>
+<tr>
+<td>Catalog validator</td>
+<td>The Hermes <a href="https://github.com/NousResearch/hermes-agent/blob/e84079c39520fd83a678a41cbeaab2c01dc4c114/scripts/ci/catalog_validate_pinned_entries.py">pinned-entry validator</a> accepted the generated entry using a local Git mirror. Public clone access and maintainer acceptance remain separate checks.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="environment">Environment<a class="permalink" href="#environment" aria-label="Link to Environment">#</a></h3>
+<ul>
+<li>Linux x86-64 on WSL2, kernel <code>6.18.58.1-microsoft-standard-WSL2</code>, systemd 249, Git 2.34.1.</li>
+<li><a href="https://github.com/NousResearch/hermes-agent/tree/e84079c39520fd83a678a41cbeaab2c01dc4c114">Hermes v1.0.5</a>, the minimum verified release. The CLI, gateway and browser renderer came from this revision. <a href="https://github.com/milyin/hermes-galere/blob/main/docs/HERMES.md">Hermes integration notes</a> also record the separate upstream contract tests.</li>
+<li>Codex CLI 0.178.0, GitHub CLI 2.4.0, Chrome for Testing 158.0.8127.88, Playwright Firefox 162.0, Node 26.12.1, npm 11.20.0 and esbuild 0.28.2.</li>
+<li>pytest 9.2.0 on both interpreters and Ruff 0.17.8. The standalone browser checks use React 19.3.1 and axe-core 4.14.1.</li>
+</ul>
+<h3 id="github-app-key-setup">GitHub App key setup<a class="permalink" href="#github-app-key-setup" aria-label="Link to GitHub App key setup">#</a></h3>
+<p>The interactive <code>hermes galere-import-key</code> command accepted a hidden <code>~/Downloads/</code> path containing spaces. The test deleted the synthetic download and verified a signature with the corresponding public key. Hermes held only the App ID and encoded PEM. Two concurrent imports preserved the existing key. A subsequent rotation changed one App's key and both signatures verified independently. A Hermes scope without credential administration rights could not write a replacement. A managed Technician profile also could not import a key.</p>
+<p>A source update from <code>1566af3</code> using <code>hermes plugins update galere</code> preserved the paused project, Git configuration revision, linked card, Worker note and saved App key. The scheduler stayed off. The installed WebApp bundle matched the new build and <code>hermes plugins doctor galere --ci</code> passed.</p>
+<p>An earlier upgrade from <code>841ce03</code> preserved a paused project and its single base64 key. Importing a second App after the upgrade retained the project's original App ID and key. Both Apps signed valid assertions.</p>
+<p>In Chromium, the connection wizard rejected an invalid file and let the operator cancel a replacement. A second upload replaced the key after confirmation. The local HTTPS fixture then accepted the new signature. The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_keys.py">key tests</a> cover file handling, the authenticated route's input checks, older base64 settings and refusal to interpret stored values as paths.</p>
+<h2 id="installed-process-checks">Installed process checks<a class="permalink" href="#installed-process-checks" aria-label="Link to Installed process checks">#</a></h2>
+<p>The source installation and the delivery test exercise different boundaries. The native installer, validator and Doctor ran on the ordinary plugin. The end-to-end delivery test uses a disposable clone that <a href="https://github.com/milyin/hermes-galere/blob/main/tests/native_external.py">routes Git and GitHub requests to local servers</a>. All GitHub App keys, operator decisions and repository data in that test are synthetic. Hermes and Codex talk to local scripted model endpoints.</p>
+<ol>
+<li>Install through <code>hermes plugins install</code>, enable the plugin, provision four managed profiles and create, edit and remove the native no-agent cron job. The interactive Project Manager used its Hermes role context and changed shared settings in Git. The Technician inspected health and escalated to the Repair Service, which prepared a separate local candidate.</li>
+<li>Run the GitHub Manager's registered tool. The gateway's own cron dispatched the Developer with no browser open. The supervisor signed a short-lived GitHub App assertion and requested selected repository access. The fixture verified the assertion and scope.</li>
+<li>Stop the gateway during a Codex turn. Restart and check the same process, thread, one occupied slot and exactly one Developer request. Stop again, let the turn finish offline, restart and collect the saved result once. The service test also checked the Worker's independent systemd scope.</li>
+<li>Push a commit to a temporary bare Git repository. The real <code>gh</code> executable published a PR against the local HTTPS fixture. A Reviewer checked the exact revision in its own checkout. The Merger remained idle until the fixture operator approved the head. The test verified one merge, the target commit, source closure, card closure and workspace cleanup.</li>
+<li>Run the Architect schedule twice and QA once. Check three different harness threads and the absence of leftover scheduled workspaces. Only the second Architect run received the first run's project note.</li>
+<li>In the Hermes browser renderer, take control of a blocked card, send a message through the same Codex thread, inspect its reply and release it explicitly. Exercise the eight pages, configuration, statistics, card controls, project wizard, limited App permissions, activation, pause, removal and narrow layouts. The installed wizard opened a prefilled registration in a separate tab and preserved input. The test intercepted the GitHub page before it reached GitHub. Separate profile-switch checks exercised the shared board from managed profiles.</li>
+<li>Disable cron, remove a project and verify removal of its profiles. Remove the plugin and reinstall it through Hermes. The shared profiles and installation database survived. An additional update exercise preserved an existing paused project and upgraded the run records from schema 1 to 2.</li>
+</ol>
+<h3 id="additional-failure-and-maintenance-checks">Additional failure and maintenance checks<a class="permalink" href="#additional-failure-and-maintenance-checks" aria-label="Link to Additional failure and maintenance checks">#</a></h3>
+<ul>
+<li>The deterministic and adapter suites exercise operator holds, priority inheritance, cycles, stacks, coordinated repositories, signed mechanical adjustments, current approvals, stale replies, reopened issues, report revisions, separate bot identities and lost acknowledgements. They also cover repeated misses, cleanup failures, age and disk pruning, conflict handling and restoring project Git.</li>
+<li>Separate real-process checks parked and restarted a card while Codex was running. They checked process termination, slot release, directory cleanup, preservation of a parked thread and removal of restarted session associations.</li>
+<li>A local repair exercise added a failing synthetic test in a candidate checkout, applied a prompt fix, reran the test, recorded a proposal and installed the candidate through Hermes. Reinstalling the original source restored the original prompt while preserving the project, profile links and repair notebook. The operator chooses which version to install.</li>
+</ul>
+<h2 id="limits-and-checks-for-a-real-deployment">Limits and checks for a real deployment<a class="permalink" href="#limits-and-checks-for-a-real-deployment" aria-label="Link to Limits and checks for a real deployment">#</a></h2>
+<ul>
+<li><strong>Live accounts.</strong> No production repository was changed and no paid model was used. The tests verify routing for supplied agent decisions. Model judgment, real account access, token policies, GitHub protections, CI and project commands need a first small delivery under the operator's own settings. Follow <a href="/hermes-galere/docs/delivery/#5-follow-the-first-delivery">the first delivery procedure</a>.</li>
+<li><strong>Host behavior.</strong> Use the default in-process plugin mode. Hermes 1.0.5 omits the plugin CLI hook in optional host isolation. A direct browser reload can show chat until the contributed page loads. Open <strong>Settings</strong>, then <strong>Galère</strong> in the Hermes sidebar to return. See <a href="https://github.com/milyin/hermes-galere/blob/main/docs/HERMES.md#host-limits-and-reproducers">host reproducers</a>.</li>
+<li><strong>Process lifetime.</strong> The Linux tests cover gateway restarts. A machine reboot can lose a live process. Recovery then uses durable results or bounded retries with retained harness history when available. macOS and the stock launchd gateway still require a native run. Windows is outside this release.</li>
+<li><strong>Access and costs.</strong> Workers run with the gateway user's Codex policy. A turn that requests interactive approval stops. Galère does not approve it automatically. Stats record the usage reported by the harness. Monetary totals remain unavailable when an adapter provides no price.</li>
+<li><strong>Distribution.</strong> The catalog file is a submission draft. Publish the exact reviewed commit and documentation, choose distribution terms and complete the <a href="https://github.com/milyin/hermes-galere/blob/main/docs/CATALOG.md">catalog review process</a> before advertising a public catalog install.</li>
+</ul>
+</article>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/main/docs/VERIFICATION.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <nav class="neighbors" aria-label="Adjacent pages">
+          <a href="/hermes-galere/docs/contracts/"><span>Previous</span>Runtime contracts</a><a href="/hermes-galere/docs/testing/"><span>Next</span>Testing Galère</a>
+        </nav>
+      </main>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#what-ran">What ran</a><a class="h3" href="#environment">Environment</a><a class="h3" href="#github-app-key-setup">GitHub App key setup</a><a class="h2" href="#installed-process-checks">Installed process checks</a><a class="h3" href="#additional-failure-and-maintenance-checks">Additional failure and maintenance checks</a><a class="h2" href="#limits-and-checks-for-a-real-deployment">Limits and checks for a real deployment</a></nav></aside>
+    </div>
+  <footer>
+    <div class="wrap">
+      <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
+      <span>v0.1.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <nav aria-label="More resources">
+        <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
+        <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.fr.md" lang="fr">Français</a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.ru.md" lang="ru">Русский</a>
+      </nav>
+    </div>
+  </footer>
+  <dialog aria-label="Search documentation" id="search">
+    <div class="search-bar">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg>
+      <input type="search" aria-label="Search documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false">
+      <button type="button" aria-label="Close search"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
+    </div>
+    <p role="status"></p>
+    <ul></ul>
+    <div class="hints"><span>↑ ↓ Navigate</span><span>Enter Open</span><span>Esc Close</span></div>
+  </dialog>
+</body>
+</html>

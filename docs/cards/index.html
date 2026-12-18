@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manage cards and approvals · Galère</title>
+  <meta name="description" content="Open Cards to find a task, check its next step or intervene. A card is Galère’s record of a task. It holds a title, links, priority, prerequisites and a pipeline. Keep requirements, decisions and deliverables in the linked sources so every Worker can find them.">
+  <meta name="theme-color" content="#105d55">
+  
+  <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/cards/">
+  <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/cards/">
+  <meta property="og:title" content="Manage cards and approvals">
+  <meta property="og:description" content="Open Cards to find a task, check its next step or intervene. A card is Galère’s record of a task. It holds a title, links, priority, prerequisites and a pipeline. Keep requirements, decisions and deliverables in the linked sources so every Worker can find them.">
+  <meta property="og:site_name" content="Galère">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
+  <meta property="og:image:alt" content="Galère project overview in Hermes with simulated work">
+  <link rel="icon" type="image/svg+xml" href="/hermes-galere/assets/galere.svg">
+  <link rel="preload" href="/hermes-galere/assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/hermes-galere/assets/site.css">
+  <script defer src="/hermes-galere/assets/site.js"></script>
+</head>
+<body class="guide" data-base="/hermes-galere/">
+  <a class="skip" href="#content">Skip to content</a>
+  
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
+      <nav aria-label="Main">
+        <a class="tour" href="/hermes-galere/#how-it-works">How it works</a>
+        <a href="/hermes-galere/docs/" aria-current="true">Docs</a>
+        <a href="https://github.com/milyin/hermes-galere">GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+      </nav>
+      <button class="open-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" hidden>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg><span>Search documentation</span><kbd>⌘ K</kbd>
+      </button>
+    </div>
+  </header>
+  
+    <div class="docs-layout">
+      <div class="sidebar">
+        <button type="button" class="topics" aria-controls="topics" aria-expanded="false" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg> Browse docs <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <nav id="topics" aria-label="Documentation">
+    <p>Get started</p>
+    <a href="/hermes-galere/docs/" >Documentation</a>
+    
+    <a href="/hermes-galere/docs/team/" >People and accounts</a>
+    
+    <a href="/hermes-galere/docs/setup/" >Install Galère</a>
+    
+    <a href="/hermes-galere/docs/github-app/" >Create a GitHub App</a>
+    
+    <a href="/hermes-galere/docs/keys/" >Import a private key</a>
+    
+    <a href="/hermes-galere/docs/connect/" >Connect a project</a>
+    
+    <a href="/hermes-galere/docs/first-issue/" >Your first issue</a>
+    <p>Run a project</p>
+    <a href="/hermes-galere/docs/cards/" aria-current="page">Cards and approvals</a>
+    
+    <a href="/hermes-galere/docs/delivery/" >Follow a delivery</a>
+    
+    <a href="/hermes-galere/docs/pipelines/" >Team and pipelines</a>
+    
+    <a href="/hermes-galere/docs/schedules/" >Schedules and Stats</a>
+    
+    <a href="/hermes-galere/docs/projects/" >Multiple repositories</a>
+    <p>Maintain Galère</p>
+    <a href="/hermes-galere/docs/backup/" >Backup and restore</a>
+    
+    <a href="/hermes-galere/docs/maintenance/" >Updates and repairs</a>
+    
+    <a href="/hermes-galere/docs/troubleshooting/" >Troubleshooting</a>
+    <p>Reference</p>
+    <a href="/hermes-galere/docs/configuration/" >Configuration</a>
+    
+    <a href="/hermes-galere/docs/api/" >WebApp, CLI and Staff API</a>
+    
+    <a href="/hermes-galere/docs/contracts/" >Runtime contracts</a>
+    
+    <a href="/hermes-galere/docs/verification/" >Verification and limits</a>
+    <p>Contribute</p>
+    <a href="/hermes-galere/docs/testing/" >Testing Galère</a>
+    
+    <a href="/hermes-galere/docs/scenarios/" >Write a scenario</a>
+    
+    <a href="/hermes-galere/docs/site/" >Work on this site</a></nav>
+      </div>
+      <main id="content" tabindex="-1">
+        <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Run a project</div>
+        <article class=""><h1 id="manage-cards-and-approvals">Manage cards and approvals</h1>
+<p>Open <strong>Cards</strong> to find a task, check its next step or intervene. A <strong>card</strong> is Galère’s record of a task. It holds a title, links, priority, prerequisites and a <a href="/hermes-galere/docs/pipelines/">pipeline</a>. Keep requirements, decisions and deliverables in the linked sources so every Worker can find them.</p>
+<h2 id="intake-label">Intake label<a class="permalink" href="#intake-label" aria-label="Link to Intake label">#</a></h2>
+<p>The <strong>intake label</strong> is the GitHub label that selects open issues for this installation. The default is <code>galere</code>. The <a href="/hermes-galere/docs/team/#github-manager">GitHub Manager</a> checks all repositories configured for the project. Each eligible issue gets one card in that project.</p>
+<ul>
+<li>For your own issues or issues from the configured bots, apply the label when you are ready. Check issues already carrying it before you start the project.</li>
+<li>For an outside issue, review it and add a comment from your operator account explicitly authorizing work. For example, “I authorize Galère to work on this issue.” The label is still required. <strong>Settings → Project → Outside contributions</strong> can relax the comment requirement. Only allow this for trusted contributors.</li>
+<li>Removing the label after intake leaves the card active. <strong>Park</strong> it to stop work and reserve the issue. Closed issues cannot enter. If you reopen a closed issue with the label, the Manager can restart its closed card with fresh sessions.</li>
+<li>To select a different sequence, add a separate <a href="/hermes-galere/docs/pipelines/#route-issues-by-label">routing label</a>. If several installations share a repository, check the <a href="/hermes-galere/docs/projects/#two-installations-on-the-same-repository">peer label rules</a> before removing labels.</li>
+</ul>
+<h2 id="create-or-edit-a-card">Create or edit a card<a class="permalink" href="#create-or-edit-a-card" aria-label="Link to Create or edit a card">#</a></h2>
+<ol>
+<li>Choose <strong>New card</strong>, or open a card and choose <strong>Edit</strong>. A new card can start as soon as the project is active and capacity is available.</li>
+<li>Enter a recognizable title. Set the pipeline and priority. Use <code>task</code> for the main source and distinct names such as <code>design</code> for other links. A configured GitHub issue used as the task binds the card to that issue. Keep its original task URL.</li>
+<li>Select any prerequisites and save. Check the links and next step on the card. Links are locked during a turn and after acceptance.</li>
+</ol>
+<p>Manual changes to GitHub cards can be reconciled on the next Manager check. Keep lasting changes in the issue discussion as well. A manual card without a GitHub issue uses local approval controls. It still gives Workers access to the project.</p>
+<h2 id="priority-and-dependencies">Priority and dependencies<a class="permalink" href="#priority-and-dependencies" aria-label="Link to Priority and dependencies">#</a></h2>
+<p>The <strong>priority</strong> is an integer from −9999 to 9999. Zero is normal. Higher values run first within a project. A prerequisite inherits the highest priority of its open, unheld dependents, even through several dependencies. This is its <strong>effective priority</strong>. Ties use creation order, then card ID. Projects have separate <a href="/hermes-galere/docs/schedules/#worker-slots">Worker slots</a>.</p>
+<p>For example, issue 42 adds a feature that needs the API from issue 37. Make sure both issues are eligible. On issue 42, write a comment like this, using the real URL.</p>
+<blockquote>
+<p>Blocked by https://github.com/acme/widget/issues/37</p>
+</blockquote>
+<p>The Manager can also interpret ordinary language. Check <strong>Prerequisites</strong> on card 42. A card cannot depend on itself, a card in another project or a chain leading back to itself.</p>
+<p>Work on 42 can start when 37 reaches approval. This lets the team build a stack of related changes while you review them. A held prerequisite stops progression. The Merger must wait for 37 to close, even if you approved 42 first. Adding a dependency leaves a running Worker alone. Galère checks it at the next transition.</p>
+<h2 id="understand-a-cards-status">Understand a card’s status<a class="permalink" href="#understand-a-cards-status" aria-label="Link to Understand a card’s status">#</a></h2>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Status</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ready</td>
+<td>Allow time for the scheduler. Check project pause, available slots and <a href="/hermes-galere/docs/schedules/#machine-limits">machine limits</a> if the wait persists.</td>
+</tr>
+<tr>
+<td>Running</td>
+<td>Open <strong>View session</strong> to follow the work.</td>
+</tr>
+<tr>
+<td>Waiting on a card</td>
+<td>Check the listed prerequisites and any holds.</td>
+</tr>
+<tr>
+<td>Blocked</td>
+<td>Read the reason and answer any linked question at its source. Correct the cause before retrying.</td>
+</tr>
+<tr>
+<td>Stalled or Invalid pipeline</td>
+<td>Inspect <strong>History</strong>. Restore missing Workers or let the <a href="/hermes-galere/docs/team/#technician">Technician</a> investigate.</td>
+</tr>
+<tr>
+<td>Operator control</td>
+<td>Finish the conversation and choose <strong>Return to workflow</strong>.</td>
+</tr>
+<tr>
+<td>Needs approval</td>
+<td>Check the latest work on GitHub and explicitly approve or request changes.</td>
+</tr>
+<tr>
+<td>Merge queued</td>
+<td>Check prerequisites, available slots and the Merger’s run.</td>
+</tr>
+<tr>
+<td>Verifying</td>
+<td>The Manager checks delivery, participating installations and closure.</td>
+</tr>
+<tr>
+<td>Parked</td>
+<td>Choose <strong>Unpark</strong> to allow work again.</td>
+</tr>
+<tr>
+<td>Closed</td>
+<td>Check the final result at its source. The card keeps its history.</td>
+</tr>
+</tbody>
+</table></div>
+<p>A notice in <strong>Overview</strong> calls for attention. Clearing a notice only dismisses that reminder. Record decisions at their source.</p>
+<h2 id="approval-and-delivery">Approval and delivery<a class="permalink" href="#approval-and-delivery" aria-label="Link to Approval and delivery">#</a></h2>
+<p>For a GitHub card, follow the links in <strong>Task and results</strong>. Check the target branches, actual changes, tests and review. A PR’s <strong>head</strong> is the latest commit on its source branch. Check that the signed Reviewer assessment covers that commit.</p>
+<ul>
+<li><strong>Accept code.</strong> Approve every current PR head from the configured operator account, or write a clear issue comment accepting the specific work for closure. For coordinated PRs, name the whole set. Each PR body must include the same full issue URL. Avoid closing keywords such as <code>Fixes #42</code> that could close the issue early.</li>
+<li><strong>Request changes.</strong> Leave a clear comment on GitHub. Name the intended Worker if needed. The Manager can route new operator feedback back to a step. Review the new revision before accepting it.</li>
+<li><strong>Accept a report.</strong> Read the report and its separate review on the issue. Explicitly accept the report for closure in an issue comment. The card goes to verification without a merge.</li>
+</ul>
+<p><strong>Which revision does your approval cover?</strong> A GitHub PR approval identifies a specific commit. For an issue comment, the Manager interprets your intent and records the reviewed heads it finds when it checks the comment. A commit mentioned in text is not an enforced restriction. Use PR approvals when you need to bind your decision to particular commits.</p>
+<p>The Manager checks evidence on subsequent passes. The Merger prepares related changes locally, follows dependency order and can make mechanical integration changes with a recorded explanation. Substantive changes go back for development. Branch rules still apply. The Manager checks what landed before closing. A partial failure across repositories can require follow-up work.</p>
+<p>For a <strong>manual card without a GitHub issue</strong>, choose <strong>Authorize delivery</strong> for code or <strong>Accept report</strong> for a report. Check the delivered result and use <strong>Close card</strong> after the prerequisites close.</p>
+<h2 id="sessions-and-workspaces">Sessions and workspaces<a class="permalink" href="#sessions-and-workspaces" aria-label="Link to Sessions and workspaces">#</a></h2>
+<p>A <strong>session</strong> is a Worker’s Codex conversation. A <strong>turn</strong> is one request and response. The <strong>workspace</strong> contains that Worker’s local checkouts for this card. A Developer and a Reviewer have separate sessions and workspaces. Repeated turns normally reuse each Worker’s own session. Closing the WebApp leaves active runs alone.</p>
+<p>A scheduled run starts a fresh session. Previous sessions and scheduled runs can be read from available logs. <a href="/hermes-galere/docs/schedules/#history-and-retention">Retention limits</a> apply.</p>
+<h2 id="talk-to-a-worker">Talk to a Worker<a class="permalink" href="#talk-to-a-worker" aria-label="Link to Talk to a Worker">#</a></h2>
+<ol>
+<li>Open a card and choose <strong>View session</strong> for the relevant Worker. Reading leaves the workflow running.</li>
+<li>Choose <strong>Take control</strong> to hold automatic progression. An active turn can finish. Ask your question and select <strong>Queue message</strong>. For example, “Which test covers the empty input case? Explain without changing files.”</li>
+<li>Keep the project and scheduler active. The message needs a free slot after the current turn. Wait for the answer or choose <strong>Discard message</strong> for a pending question.</li>
+<li>Choose <strong>Return to workflow</strong>. Closing the session alone keeps the hold. A private conversation does not authorize delivery. Put durable instructions in the issue.</li>
+</ol>
+<h2 id="retry-park-restart-or-delete">Retry, park, restart or delete<a class="permalink" href="#retry-park-restart-or-delete" aria-label="Link to Retry, park, restart or delete">#</a></h2>
+<p><strong>Before parking, restarting or deleting</strong>, preserve unpublished work you need. These actions can stop an active run and remove checkouts. None of them undoes GitHub changes.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Your goal</th>
+<th>Action</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Repeat an interrupted step</td>
+<td><strong>Retry step</strong></td>
+<td>Clears the failure count and tries that step again. Fix the cause first.</td>
+</tr>
+<tr>
+<td>Ask for another pass</td>
+<td><strong>Return to step</strong></td>
+<td>Goes back to that Worker’s first occurrence in this sequence and clears approval.</td>
+</tr>
+<tr>
+<td>Free disk space and keep the issue reserved</td>
+<td><strong>Park</strong></td>
+<td>Stops work, drops queued messages and removes checkouts. <strong>Unpark</strong> rebuilds clean checkouts on demand and can reuse retained Codex history.</td>
+</tr>
+<tr>
+<td>Start the card from step one</td>
+<td><strong>Restart card</strong></td>
+<td>Captures the current version of the selected pipeline. Clears approval, holds, messages, session associations and checkouts. Keeps links, prerequisites and history.</td>
+</tr>
+<tr>
+<td>Release the issue entirely</td>
+<td><strong>Delete</strong></td>
+<td>Removes the card from use, clears dependency links and releases its issue. An open eligible issue may immediately get a new card. Historical statistics retain a deletion marker.</td>
+</tr>
+</tbody>
+</table></div>
+<p>For a project-wide break, <a href="/hermes-galere/docs/maintenance/#8-maintenance-and-repair">pause the project</a>. This lets active work finish.</p>
+</article>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/main/docs/CARDS.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <nav class="neighbors" aria-label="Adjacent pages">
+          <a href="/hermes-galere/docs/first-issue/"><span>Previous</span>Your first issue</a><a href="/hermes-galere/docs/delivery/"><span>Next</span>Follow a delivery</a>
+        </nav>
+      </main>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#intake-label">Intake label</a><a class="h2" href="#create-or-edit-a-card">Create or edit a card</a><a class="h2" href="#priority-and-dependencies">Priority and dependencies</a><a class="h2" href="#understand-a-cards-status">Understand a card’s status</a><a class="h2" href="#approval-and-delivery">Approval and delivery</a><a class="h2" href="#sessions-and-workspaces">Sessions and workspaces</a><a class="h2" href="#talk-to-a-worker">Talk to a Worker</a><a class="h2" href="#retry-park-restart-or-delete">Retry, park, restart or delete</a></nav></aside>
+    </div>
+  <footer>
+    <div class="wrap">
+      <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
+      <span>v0.1.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <nav aria-label="More resources">
+        <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
+        <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.fr.md" lang="fr">Français</a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.ru.md" lang="ru">Русский</a>
+      </nav>
+    </div>
+  </footer>
+  <dialog aria-label="Search documentation" id="search">
+    <div class="search-bar">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg>
+      <input type="search" aria-label="Search documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false">
+      <button type="button" aria-label="Close search"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
+    </div>
+    <p role="status"></p>
+    <ul></ul>
+    <div class="hints"><span>↑ ↓ Navigate</span><span>Enter Open</span><span>Esc Close</span></div>
+  </dialog>
+</body>
+</html>
