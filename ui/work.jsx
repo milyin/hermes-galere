@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import {
   Button,
   Check,
+  Doc,
   Empty,
   Heading,
   Help,
@@ -131,9 +132,10 @@ export function Activity() {
       <Heading
         name="Activity"
         note={
-          'Recent events for ' +
-          project.config.name +
-          ' and this installation, newest first. Times are local.'
+          <>
+            Recent <Doc topic="stats">events</Doc> for {project.config.name} and this installation, newest
+            first. Times are local.
+          </>
         }
       >
         <Button onClick={() => go('Schedules')}>Check schedules</Button>
@@ -220,7 +222,8 @@ function Intake() {
       <h3>{state.cards.length ? 'GitHub intake' : 'Bring in your first issue'}</h3>
       <p>
         On GitHub, open an issue as <b>@{p.operator}</b> and add the <b>{p.label}</b> label. The GitHub
-        Manager creates a card on its next scan. Removing the label later leaves the card in place.
+        Manager creates a <Doc topic="cards">card</Doc> on its next scan. Removing the label later leaves the
+        card in place. <Doc topic="first">Follow your first issue</Doc>
       </p>
       <div className="gl-row">
         {p.repositories.map((r) => (
@@ -488,7 +491,12 @@ export function Cards() {
     <>
       <Heading
         name="Cards"
-        note="Open a card to follow its work or talk to a Worker. Higher priorities run first."
+        note={
+          <>
+            Open a card to check its <Doc topic="status">status</Doc> or{' '}
+            <Doc topic="conversation">talk to a Worker</Doc>. Higher priorities run first.
+          </>
+        }
       >
         <Button tone="primary" icon="plus" onClick={() => open('edit')}>
           New card
@@ -611,9 +619,9 @@ export function Cards() {
       {!!state.cards.length && (
         <Help title="How do priority and dependencies work?">
           <p>
-            Open cards exclude parked and closed work. A prerequisite inherits the highest priority of cards
-            that need it. A dependent card can start when its prerequisite reaches approval. Delivery waits
-            until all prerequisites close.
+            Open cards exclude parked and closed work. A <Doc topic="priority">prerequisite</Doc> inherits the
+            highest priority of cards that need it. A dependent card can start when its prerequisite reaches
+            approval. Delivery waits until all prerequisites close.
           </p>
           <Intake />
         </Help>
@@ -749,12 +757,26 @@ export function CardEditor({ row }) {
           type="number"
           min={-9999}
           max={9999}
-          note="Higher runs first. Zero is normal."
+          note={
+            <>
+              Higher runs first. Zero is normal. <Doc topic="priority">Effective priority</Doc>
+            </>
+          }
           {...bind('priority')}
         />
         <Input
           label="Pipeline"
-          note={row?.snapshot ? 'Changes apply on restart.' : 'Steps are fixed when work begins.'}
+          note={
+            row?.snapshot ? (
+              <>
+                Changes apply on <Doc topic="snapshot">restart</Doc>.
+              </>
+            ) : (
+              <>
+                The <Doc topic="pipeline">Worker sequence</Doc> is fixed when work begins.
+              </>
+            )
+          }
           options={
             pipelines.includes(data.pipeline)
               ? pipelines
@@ -766,8 +788,9 @@ export function CardEditor({ row }) {
       <div className="gl-stack">
         <h3>Task and reference links</h3>
         <p>
-          Use <b>task</b> for the primary source. A GitHub issue here binds this card to that issue and moves
-          approval to GitHub. Give additional links distinct names like <b>design</b> or <b>notes</b>.
+          Use <Doc topic="links">task</Doc> for the primary source. A GitHub issue here binds this card to
+          that issue and moves approval to GitHub. Give additional links distinct names like <b>design</b> or{' '}
+          <b>notes</b>.
         </p>
         {row?.source && (
           <p>
@@ -902,7 +925,16 @@ function NextAction({ row, queued }) {
   return (
     <div className="gl-stack gl-advice">
       <h4>What happens next</h4>
-      <div>{description}</div>
+      <div>
+        {description}{' '}
+        {['approval', 'delivery', 'verify'].includes(row.state) && (
+          <Doc topic="approval">Approval and delivery rules</Doc>
+        )}
+        {['stalled', 'invalid', 'parked', 'blocked', 'closed'].includes(row.state) && (
+          <Doc topic="restart">When to retry, park or restart</Doc>
+        )}
+        {row.state === 'waiting' && <Doc topic="priority">How dependencies work</Doc>}
+      </div>
       {row.waiting.length > 0 && row.state !== 'waiting' && !row.closed && (
         <p>Some prerequisites are still unresolved. Check them below before delivery or closure.</p>
       )}
@@ -991,7 +1023,7 @@ export function CardSheet({ card }) {
       <div className="gl-row">
         <Tag value={row.state} />
         <span>
-          Priority {row.priority} · effective {row.effective}
+          Priority {row.priority} · <Doc topic="priority">effective priority</Doc> {row.effective}
         </span>
       </div>
       <h2>{row.title}</h2>
@@ -1094,11 +1126,16 @@ export function CardSheet({ card }) {
       <Panel
         name="Sessions and runs"
         sub={
-          row.closed || row.hold === 'parked'
-            ? 'Available history is read-only.'
-            : live
-              ? 'Open a session to send a message. The card stays frozen until you return it.'
-              : 'View a run without pausing. Take control to freeze this card after the current turn.'
+          row.closed || row.hold === 'parked' ? (
+            'Available history is read-only.'
+          ) : live ? (
+            <>
+              Reading a <Doc topic="workspace">session</Doc> leaves work running.{' '}
+              <Doc topic="conversation">Take control</Doc> to hold the card and send a message.
+            </>
+          ) : (
+            'View a run without pausing. Take control to freeze this card after the current turn.'
+          )
         }
       >
         {data.runs.length ? <Runs runs={data.runs} /> : <Empty>No Worker has started.</Empty>}
@@ -1239,7 +1276,12 @@ export function Session({ run, card, info }) {
       {disconnected && (
         <p role="status">Connection lost. Retrying in four seconds. Check Hermes if this continues.</p>
       )}
-      {!card && <p>Scheduled runs start a new session each time. This view is read-only.</p>}
+      {!card && (
+        <p>
+          Scheduled runs start a new session each time. This view is read-only.{' '}
+          <Doc topic="retention">How long logs are kept</Doc>
+        </p>
+      )}
       {row && (!session || row.closed || row.hold === 'parked') && (
         <p>
           {row.hold === 'parked'
@@ -1253,7 +1295,7 @@ export function Session({ run, card, info }) {
         (held ? (
           <>
             <p>
-              Automatic progression is frozen.{' '}
+              <Doc topic="conversation">Operator control</Doc> freezes automatic progression.{' '}
               {!live
                 ? 'Check Settings → Installation. An active scheduler delivers queued messages.'
                 : state.projects.find((p) => p.id === row.project)?.paused

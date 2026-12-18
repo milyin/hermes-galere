@@ -199,6 +199,17 @@
 .gl-root .gl-btn svg {
   flex-shrink: 0;
 }
+.gl-root .gl-link.gl-doc {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: baseline;
+}
+.gl-root .gl-head > .gl-link {
+  justify-self: end;
+  margin-inline: 5px;
+  font-size: 13px;
+  min-height: 32px;
+}
 /* Firefox can't start a selection on bare text inside a flex or scrollable button. */
 .gl-root[data-selectable-text='true'] .gl-text-btn {
   display: inline-block;
@@ -1104,6 +1115,10 @@
     justify-self: end;
     min-height: 32px;
   }
+  .gl-head > .gl-link {
+    grid-row: 2;
+    grid-column: 2;
+  }
   .gl-head .gl-btn[aria-label='Refresh'] {
     grid-row: 1;
     grid-column: 3;
@@ -1127,7 +1142,7 @@
   }
   .gl-root select.gl-project {
     grid-row: 2;
-    grid-column: 1/3;
+    grid-column: 1;
     max-width: 100%;
     padding: 7px;
     font-size: 14px;

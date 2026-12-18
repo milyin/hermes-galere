@@ -3,6 +3,7 @@ import { host } from '@hermes/plugin-sdk'
 import {
   Button,
   Check,
+  Doc,
   Empty,
   Heading,
   Help,
@@ -235,14 +236,22 @@ function AgentForm({ model }) {
         ) : (
           <Input
             label="Harness"
-            note="Runs the Worker on this machine."
+            note={
+              <>
+                The <Doc topic="workers">program that runs this Worker</Doc> on the gateway.
+              </>
+            }
             options={['codex']}
             {...bind('harness')}
           />
         )}
         <Input
           label="Model"
-          note="Use a model ID or leave blank for the default."
+          note={
+            <>
+              Use a <Doc topic="model">model ID</Doc> or leave blank for the default.
+            </>
+          }
           placeholder={isStaff ? 'Profile default' : 'Codex default'}
           {...bind('model')}
         />
@@ -312,8 +321,8 @@ function MemoryEdit({ text, name, close }) {
       }
     >
       <p>
-        These notes follow {name} across tasks in this project. Saving replaces its current notes in project
-        Git and any synced backup. Keep secrets out of memory.
+        <Doc topic="memory">Worker memory</Doc> follows {name} across tasks in this project. Saving replaces
+        its current notes in project Git and any synced backup. Keep secrets out of memory.
       </p>
       <Input
         label="Project notes"
@@ -406,20 +415,38 @@ export function Team() {
     })
   return (
     <>
-      <Heading name="Team" note="Workers deliver project work. Staff manage the workflow.">
+      <Heading
+        name="Team"
+        note={
+          <>
+            <Doc topic="workers">Workers</Doc> use Codex to do project work. <Doc topic="staff">Staff</Doc>{' '}
+            are Hermes profiles that manage the workflow.
+          </>
+        }
+      >
         <Button tone="primary" icon="plus" onClick={() => edit('workers', '', fresh)}>
           Add Worker
         </Button>
       </Heading>
       <Panel
         name="Workers"
-        sub="A Worker keeps one workspace per card. Memory carries project notes across runs. Changes take effect next turn."
+        sub={
+          <>
+            A Worker keeps one <Doc topic="workspace">workspace</Doc> per card.{' '}
+            <Doc topic="memory">Memory</Doc> carries project notes across runs. Changes take effect next turn.
+          </>
+        }
       >
         {agents(cfg.workers, false)}
       </Panel>
       <Panel
         name="Project Staff"
-        sub="Starting automation creates these Hermes profiles. Create one now to chat before starting. Check each profile’s model access in Hermes."
+        sub={
+          <>
+            Starting automation creates these Hermes profiles. Create one now to chat before starting. Check
+            each profile’s <Doc topic="profiles">model access</Doc> in Hermes.
+          </>
+        }
       >
         {agents(cfg.staff, true)}
       </Panel>
@@ -455,8 +482,8 @@ function PipelineEdit({ model }) {
       <References draft={d} />
       <h3>Worker sequence</h3>
       <p>
-        Work goes from top to bottom. Add Workers in Team. A Merger is reserved for delivery after your
-        approval.
+        Work goes from top to bottom. Add Workers in Team. The Merger handles{' '}
+        <Doc topic="approval">approved deliveries</Doc>.
       </p>
       {steps.map((s, i) => (
         <div className="gl-row" key={i}>
@@ -554,9 +581,10 @@ function Routes({ model }) {
     <Panel
       name="Issue routing"
       sub={
-        'The ' +
-        cfg.label +
-        ' label brings issues into this project. The first matching rule below chooses the pipeline.'
+        <>
+          The <Doc topic="intake">intake label</Doc> <b>{cfg.label}</b> brings issues into this project. The
+          first matching <Doc topic="routing">routing rule</Doc> below chooses the pipeline.
+        </>
       }
     >
       <div className="gl-pad">
@@ -630,7 +658,12 @@ export function Pipelines() {
     <>
       <Heading
         name="Pipelines"
-        note="When a card starts, its sequence is fixed. Restart a card to use a revised pipeline. Workers use their latest settings each turn."
+        note={
+          <>
+            A <Doc topic="pipeline">pipeline</Doc> sets the order of Workers. A card keeps that sequence once
+            it starts. <Doc topic="snapshot">Restart the card</Doc> to use a revised sequence.
+          </>
+        }
       >
         <Button
           tone="primary"
@@ -698,7 +731,12 @@ export function Cron({ value, onChange, error }) {
         value={value}
         onChange={onChange}
         error={error || result?.error}
-        note="Five fields in order — minute, hour, day of month, month, day of week. Use * for every value. The schedule stays in UTC when local clocks change."
+        note={
+          <>
+            <Doc topic="cron">Cron expressions</Doc> use five fields in order — minute, hour, day of month,
+            month, day of week. Use * for every value. The schedule stays in UTC when local clocks change.
+          </>
+        }
       />
       <div className="gl-row">
         {[
@@ -777,7 +815,12 @@ export function Schedules() {
     <>
       <Heading
         name="Schedules"
-        note="Times are shown in your local timezone. Missed or overlapping runs are skipped without a backlog."
+        note={
+          <>
+            Times are shown in your local time zone. The <Doc topic="scheduler">scheduler</Doc> skips missed
+            or overlapping runs without creating a backlog.
+          </>
+        }
       >
         <Button
           tone="primary"

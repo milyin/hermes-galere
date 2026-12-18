@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
-import { Brand, Button, Context, Icon, Message, Problem, Sheet, kinds, useInvalidFocus } from './common'
+import { Brand, Button, Context, Doc, Icon, Message, Problem, Sheet, kinds, useInvalidFocus } from './common'
 import { Activation, Welcome, Wizard } from './setup'
 import { Activity, CardEditor, CardSheet, Cards, Overview, Session } from './work'
 import { Pipelines, Schedules, Team } from './configuration'
@@ -282,6 +282,9 @@ function App({ ctx, selection }) {
                 {unreachable}
               </span>
               <Button onClick={() => reload((v) => v + 1)}>Try again</Button>
+              <Doc topic="troubleshooting" standalone>
+                Troubleshooting
+              </Doc>
               {project && <Button onClick={() => guard(() => select(''))}>Open first project</Button>}
             </div>
           </Problem>
@@ -321,6 +324,9 @@ function App({ ctx, selection }) {
                 </>
               )}
               <span className="gl-spacer" />
+              <Doc topic="home" standalone>
+                Docs
+              </Doc>
               <button
                 className="gl-signal"
                 title="View scheduling for this installation"

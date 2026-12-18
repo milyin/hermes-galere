@@ -4,7 +4,7 @@
 
 **An autonomous development team for [Hermes Agent](https://github.com/NousResearch/hermes-agent).** Give Galère an existing repository, a target branch and a label. You set the goals in GitHub issues. Galère keeps work moving through development and independent review, then waits for your approval before integrating it.
 
-[Set up your first repository](docs/SETUP.md) · [How it works](DESIGN.md) · [Testing](docs/TESTING.md) · [Verification and limits](docs/VERIFICATION.md)
+[Home page](https://milyin.github.io/hermes-galere/) · [Documentation](https://milyin.github.io/hermes-galere/docs/) · [Set up a repository](docs/SETUP.md) · [Your first issue](docs/FIRST-ISSUE.md) · [Verification and limits](docs/VERIFICATION.md)
 
 ## Install
 
@@ -18,6 +18,8 @@ hermes webapp
 ```
 
 If Hermes offers to edit settings, press Enter to skip. Leave **GitHub keys** unchanged. In the WebApp, open **Galère → Connect a project**. If the sidebar entry is missing, enable Galère’s **Desktop** component in Hermes Market.
+
+[Staff](docs/TEAM.md#staff) are Hermes profiles that manage the workflow. [Workers](docs/TEAM.md#workers) are Codex agents that write and review code. Check that you can chat in Hermes and that `codex login status` works as the user running Hermes. [Check which account does what](docs/TEAM.md#accounts-at-a-glance).
 
 1. Paste the GitHub repository URL. Enter your personal login for approvals, the target branch and a label for issues to pick up.
 2. Choose **Register a new App** or **Use existing App**. The App lets agents publish as a bot while you approve from your own account. The [prefilled GitHub form](docs/SETUP.md#register-the-bot) and checklist show what to grant. Return with the numeric **App ID**.
@@ -47,7 +49,7 @@ Use **Cards** to follow a session, take control and talk to the Worker. Return i
 - Hermes stores the imported key in the default profile's secrets. Galère never saves the file path. It uses the key to request short-lived GitHub tokens scoped to the selected repositories. It calls GitHub, launches Hermes and Codex, and uses the model providers you configure. It reads profile settings through Hermes, checks its pause state, provisions profiles and a cron script, reads machine and process statistics, and copies plugin source into isolated local repair candidates. It never installs a proposed patch automatically.
 - Local plugin data includes workspaces, administrative history and bounded session logs. Project configuration and Worker memory are committed to a separate Git history. Optional remote sync publishes that history and merges changes from a configured base branch. Use a private, trusted configuration repository. Galère sends no telemetry.
 
-See [Setup](docs/SETUP.md), [WebApp and Staff API](docs/API.md), [Contracts](docs/CONTRACTS.md), [Usability testing](docs/USABILITY.md) and [Catalog preparation](docs/CATALOG.md).
+See [Design](DESIGN.md), [WebApp and Staff API](docs/API.md), [Contracts](docs/CONTRACTS.md), [Testing](docs/TESTING.md), [Usability](docs/USABILITY.md), [Catalog preparation](docs/CATALOG.md) and [Building the site](docs/SITE.md).
 
 ## Why Galère?
 

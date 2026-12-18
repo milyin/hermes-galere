@@ -82,7 +82,7 @@ Use `POST /action`. Review the selected project and side effects before sending 
 |---|---|
 | `discover_app` | `app_id` (number) and `repository` (`owner/name`). Uses the saved key to read the App and that repository’s installation. Returns only `id`, `slug` and `installation`. |
 | `verify` | Either a `config` draft or stored `project`. Requests scoped tokens, checks each assigned bot, target branch, human login and reported permissions. Optional `check_label: true` adds `label_status` (`present`, `missing` or `unknown`) for the GitHub Manager. Review each `warning`. Backup access is separate. |
-| `check_tools` | No fields. Checks executables, Codex sign-in and policy without sending a model task. |
+| `check_tools` | No fields. Checks executables, Codex sign-in and policy without sending a model task. A successful check can still report an [interactive approval policy](SETUP.md#configure-codex-for-unattended-work). |
 | `create` | `config`. Creates local configuration Git and a paused project. Returns its ID. |
 | `restore` | `config` with `apps` and `backup`. Supply a backup repository `name`, `backup` branch and `app` alias (default `default`). Fetches settings and Worker notes, returns a new paused project ID. The saved document supplies the base branch. |
 | `configure` | `project`, current `revision` and complete `config`. Commits and returns the revision. Refresh and reconcile a stale draft before resubmitting. Preserve route order and unrelated fields. |

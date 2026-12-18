@@ -68,7 +68,11 @@ class BrowserHome:
             (host, "unregister", self.reject),
             (api, "_wake", lambda app: None),
             ("galere.service", "Service", lambda store: self.service),
-            ("galere.codex", "check_access", lambda store: {"model": "fixture-model"}),
+            (
+                "galere.codex",
+                "check_access",
+                lambda store: {"model": "fixture-model", "approval": "on-request"},
+            ),
         ]:
             target = (
                 patch(module + "." + name, fn) if isinstance(module, str) else patch.object(module, name, fn)
@@ -303,8 +307,21 @@ def text_selection(w):
 
 def connect(w):
     w.audit("start")
+    docs = "https://milyin.github.io/hermes-galere/docs/"
+    for label, target in [
+        ("Docs", ""),
+        ("Setup guide", "setup/"),
+        ("Staff", "team/#staff"),
+        ("Workers", "team/#workers"),
+        ("intake label", "cards/#intake-label"),
+    ]:
+        assert w.link(label).geturl() == docs + target
+    w.contains("are Hermes profiles that manage tasks")
+    w.contains("are Codex agents that write and review code")
     w.click("Check Codex")
-    w.has("Codex is ready · fixture-model")
+    w.has("Codex access checked · fixture-model")
+    w.contains("Codex may ask for approval.")
+    assert w.link("unattended access").geturl() == docs + "setup/#configure-codex-for-unattended-work"
     w.click("Connect a project")
     w.audit("repository")
     w.page.keyboard.press("Shift+Tab")
@@ -319,6 +336,11 @@ def connect(w):
     w.field("Target branch").fill("draft")
     w.click("Continue to GitHub App")
     w.audit("register")
+    guide = w.root.get_by_role("link", name="GitHub form field guide", exact=True)
+    expect(guide).to_have_attribute("href", docs + "github-app/#register-the-bot")
+    expect(guide).to_have_attribute("target", "_blank")
+    expect(guide).to_have_attribute("rel", "noopener noreferrer")
+    assert w.link("App ID").geturl() == docs + "team/#github-app"
     link = w.link("Open prefilled GitHub form")
     assert link.hostname == "github.com" and link.path == "/organizations/demo/settings/apps/new"
     fields = parse_qs(link.query)

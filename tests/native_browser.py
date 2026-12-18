@@ -41,6 +41,13 @@ def check(native, engine, check_answer=None, rotate_key=None):
             ),
         )
         # Exercise Hermes' external-link bridge without reaching a real registration.
+        docs = "https://milyin.github.io/hermes-galere/docs/"
+        context.route(
+            docs + "**",
+            lambda route: route.fulfill(
+                status=200, content_type="text/html", body="<title>Documentation fixture</title>"
+            ),
+        )
         context.route(
             "https://github.com/organizations/demo/settings/apps/new?*",
             lambda route: route.fulfill(
@@ -135,7 +142,7 @@ def check(native, engine, check_answer=None, rotate_key=None):
             nav("Settings")
             button("Installation")
             button("Check Codex")
-            app.get_by_text("Codex is ready", exact=False).first.wait_for()
+            app.get_by_text("Codex access checked", exact=False).first.wait_for()
             nav("Overview")
             button("New card")
             sheet = app.get_by_role("dialog")
@@ -173,6 +180,17 @@ def check(native, engine, check_answer=None, rotate_key=None):
             }.items():
                 app.get_by_role("dialog").get_by_label(name, exact=True).fill(value)
             check_text_selection(page, app.get_by_role("dialog"))
+            with context.expect_page(timeout=8000) as popup:
+                app.get_by_role("dialog").get_by_role("link", name="Intake rules").click()
+            guide = popup.value
+            guide.wait_for_load_state("domcontentloaded")
+            assert guide.title() == "Documentation fixture"
+            assert guide.url == docs + "cards/#intake-label"
+            assert not guide.evaluate("Boolean(window.opener || document.referrer)")
+            guide.close()
+            page.bring_to_front()
+            assert app.get_by_role("dialog").get_by_label("Intake label").input_value() == "activation-check"
+            print("PASS Hermes opened contextual help without exposing or losing the project draft")
             button("Continue to GitHub App")
             button("Register a new App")
             has("Open prefilled GitHub form")

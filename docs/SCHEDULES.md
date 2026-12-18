@@ -1,0 +1,54 @@
+# Schedule work and read Stats
+
+Use **Schedules** to control when agents check a project. Use **Activity** to follow decisions and **Stats** to investigate delays, machine use and reported costs.
+
+## Scheduler and schedules
+
+The **scheduler** is a shared Hermes cron job called `galere-pulse`. A **pulse** is one check by the gateway, normally every minute. It collects finished runs, starts eligible work, checks health and handles cleanup and backup. A **schedule** tells Galère when to request a particular agent. It can run much less often than the scheduler.
+
+| Schedule | Agent | Default in UTC |
+| --- | --- | --- |
+| `intake` | GitHub Manager | Every 10 minutes, enabled |
+| `plan` | Architect | Weekdays at 08:00, disabled |
+| `qa` | QA Engineer | Daily at 22:00, disabled |
+| Installation check | Technician | Every 15 minutes, disabled |
+
+Turning off `intake` pauses automatic GitHub checks including approvals. It leaves existing card work eligible. **Overview → Pause project** stops new project work and lets active turns finish. Backups can still sync. **Settings → Installation → Disable scheduler** affects every project, including collecting results. See [maintenance and repair](SETUP.md#8-maintenance-and-repair) before disabling it.
+
+## Set a schedule
+
+1. Choose **Schedules → New schedule** or **Edit** beside a job. Pick the GitHub Manager or a project Worker. The Merger needs an approved card. Configure the shared Technician separately in **Settings → Installation**.
+2. Choose a preset or enter **Cron in UTC**. A cron expression has five fields, in order, for minute, hour, day of month, month and day of week. For example, `0 8 * * 1-5` means 08:00 UTC every weekday. `*/10 * * * *` means every ten minutes.
+3. Check the next three times in your local time zone. Fixed UTC times can shift by an hour locally when daylight saving time changes.
+4. Add a **Scheduled prompt** with the purpose of this run and the evidence to publish. A scheduled Worker starts a fresh session with its [project memory](PIPELINES.md#worker-memory). Clear **Run automatically on this schedule** to test a job manually first. Choose **Save changes**.
+5. On an active project, **Run now** requests a real turn, even for an off schedule. Check for model charges and possible GitHub writes first. Check **Recent runs and skips** and **Activity** for the outcome.
+
+## Worker slots
+
+A **slot** is capacity for one Worker invocation in a project. **Settings → Project → Worker slots** defaults to one. Card turns, scheduled Workers and conversations use slots. Staff run separately. Projects have independent limits. Extra slots can increase machine use and cost.
+
+If all slots are busy, a ready card waits. A scheduled occurrence that cannot start is skipped. When the previous instance of a job is still running, Galère also skips the next occurrence. Skips create no backlog. Check the reason before choosing **Run now**.
+
+## Machine limits
+
+**Settings → Installation** applies to all projects. The default limits prevent new Staff and Worker starts when available memory is below 1,024 MiB, free disk space is below 2,048 MiB or CPU use reaches 95%. Active turns can finish. Check machine use before increasing the slot count.
+
+A missing or invalid Worker reply triggers up to two resends by default. If they fail, the card stalls. The default turn timeout is 50 minutes. Increasing it can outlast the one-hour GitHub installation token.
+
+Galère counts scheduled failures and skips across services, excluding skips due to pause. By default six misses in 60 minutes trigger a [Repair Service](TEAM.md#repair-service) incident. Investigate overlapping schedules, missing tools and resource constraints before changing the threshold.
+
+## Activity and Stats
+
+Use **Activity** to trace what happened to a card or a job. Check timestamps, the named agent and the last result before retrying. In **Stats**, choose the project or **All projects**, an interval and an earlier time window. Use **Now** to return to the current interval.
+
+- **Timeline** places time across the screen. Each card or job has a lane. Inspect a block to see which agent ran. Compare gaps with skipped starts, available slots and machine readings.
+- **Events** gives a list for the same interval. Use it when blocks overlap or when you prefer text.
+- **Usage** counts working time inside the interval. Waiting time covers the rest of a card’s life in that window. Token and cost totals use available reports for entire overlapping runs. A dash means cost data is missing. Adjacent windows can count the same run’s reported cost twice.
+
+![Stats timeline for a simulated Galère project, with Worker runs and machine readings](images/stats.png)
+
+## History and retention
+
+The installation keeps local session output and resource samples for up to 30 days within a shared 512 MiB budget by default. Active logs are protected. Older details can expire before their administrative events and run summaries. Codex maintains its own history. Treat all logs as sensitive and remove private information before sharing them.
+
+If the gateway restarts, allow it to reconcile active processes before retrying work. A Worker can survive the restart. Check **Settings → Installation**, then **Activity**. If the gateway has stopped checking in, [troubleshoot the scheduler](SETUP.md#9-troubleshooting).

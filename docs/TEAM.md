@@ -1,0 +1,74 @@
+# Who does what in Galère?
+
+You give Galère work through GitHub issues. Two kinds of agent take it from there. **Staff** run the workflow in Hermes. **Workers** use Codex to do the work in your repositories. You decide whether to accept the result.
+
+## Accounts at a glance
+
+| To do this | Use this account | How to check it |
+| --- | --- | --- |
+| Give instructions and approve work | Your personal GitHub account, the **operator** | Compare your GitHub username with **Settings → Project → Operator account**. |
+| Publish issues, commits, reviews and pull requests as a bot | A **GitHub App** you install on selected repositories | Choose **Verify access** and check the returned bot name. |
+| Run Staff | Model access for the managed Hermes profiles | Check chat in the default Hermes profile, then [test the Staff profiles](SETUP.md#give-staff-access-to-models). |
+| Run Workers | Codex CLI sign-in for the operating system user running Hermes | Run `codex login status` as that user. In **Settings → Installation**, choose [Check Codex](SETUP.md#configure-codex-for-unattended-work). |
+
+You can use the same model provider in Hermes and Codex. Each program needs working access. Connecting one does not prove that the other can run.
+
+## Gateway
+
+The **gateway** is the Hermes process that runs Galère in the background. The computer running that process is the gateway machine. Its **gateway user** is the operating system account running the process. Install Git, GitHub CLI (`gh`) and Codex CLI and sign in to Codex **there**, even if you open the WebApp on a different device.
+
+The default Hermes profile owns the installation, scheduler, keys and local card data. A profile is a separate Hermes agent with its own settings and memory. Use the default profile to [set up the gateway](SETUP.md#check-gateway-tools) and import keys.
+
+## Operator
+
+The operator is the person whose GitHub username you enter for a project. Use that account to assign issues, authorize outside contributions, request changes and approve a delivery on GitHub. Anyone with access to the authenticated Hermes WebApp can operate the local controls. Protect that access separately.
+
+The operator sets the project goals. A review posted by a bot is evidence about the change. Only your agreement authorizes delivery in the [standard workflow](SETUP.md#5-follow-the-first-delivery).
+
+## GitHub App
+
+A GitHub App gives the team a bot identity, such as `acme-galere[bot]`. It keeps automated publications distinct from your instructions. One App can serve all roles. Galère supplies short-lived tokens to Git and `gh` for the relevant repositories. You do not need to run `gh auth login` for Galère.
+
+The **App ID** identifies the bot registration. An **installation** grants it permissions on repositories belonging to one owner. The downloaded **private key** (`.pem`) lets the gateway request tokens for that App. [Register and install the App](SETUP.md#register-the-bot) or [connect an existing App](SETUP.md#use-an-existing-app).
+
+## Staff
+
+Staff are Hermes profiles with access to Galère’s administrative tools. Galère creates them when you start automation, or you can create them from **Team**. Use **Chat** there to talk to a profile.
+
+### GitHub Manager
+
+One per project. Checks the project’s repositories, turns eligible issues into cards, reconciles dependencies, routes your replies, verifies your approval and checks the result before closing the issue. This profile handles administration. Workers decide how to implement, review and integrate changes.
+
+### Project Manager
+
+One per project. Helps you adjust the team, prompts, schedules and pipelines in chat. Ask for a proposal or explicitly request a change. It has no scheduled job. Asking it to apply an intake label can start work.
+
+### Technician
+
+Shared by all projects. Investigates stalled work and broken pipelines. It can stop an unresponsive run, correct a broken sequence and request a repair. You can also enable periodic checks in **Settings → Installation**.
+
+### Repair Service
+
+Shared by all projects. Investigates faults in Galère and can prepare a patch in a separate local checkout. You decide whether to install it. [Inspect a repair and plan a rollback](SETUP.md#review-a-local-repair).
+
+## Workers
+
+Workers are named coding agents. Galère starts Codex, the program that runs each Worker, and passes links to the issue and relevant material. A Worker reads the sources, works in its own local checkout and uses regular project tools such as Git, `gh` and your test commands. It returns a result and links. Galère updates the card.
+
+| Worker | What it does | When it runs by default |
+| --- | --- | --- |
+| Developer | Implements and tests the requested change. Opens a pull request (PR) or publishes a report. | First step of a card |
+| Reviewer | Checks the result independently in a separate workspace and can request changes. | After the Developer |
+| Merger | Checks prerequisites, prepares integration locally and merges approved PRs. | After your approval, for code changes |
+| Architect | Inspects the project against the priorities you set and can create issues. | The `plan` schedule starts off |
+| QA Engineer | Checks the project for problems and can file issues. | The `qa` schedule starts off |
+
+A **harness** is the program Galère uses to start and resume a Worker. Galère 0.1.0 supports Codex CLI. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.
+
+A Worker keeps a [session and workspace](CARDS.md#sessions-and-workspaces) for each active card. A scheduled Worker starts a new session each time. [Worker memory](PIPELINES.md#worker-memory) carries notes between tasks in the same project.
+
+## What runs with your permissions
+
+Use trusted repositories and protect the gateway account. Workers can run repository code, read files available to their tools and publish through the App. Galère adds no sandbox and cannot answer interactive approval prompts. Keep branch protections in place, limit the App’s permissions and check your Codex policy. Both Hermes and Codex can incur charges while the WebApp is closed.
+
+[Prepare the accounts](SETUP.md#check-gateway-tools) or [follow one issue through the team](FIRST-ISSUE.md).

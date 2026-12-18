@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI
 
 from galere import api, host, keys, owner, staff
-from galere.config import Backup, BackupSource, InvalidFields, Project, schedule_preview
+from galere.config import Backup, BackupSource, InvalidFields, Project, Settings, schedule_preview
 from galere.github import Apps
 from galere.store import Error
 
@@ -312,3 +312,19 @@ def test_restore_needs_only_a_backup_branch():
         Backup.parse(src)
     with pytest.raises(InvalidFields, match="branch"):
         BackupSource.parse({**src, "backup": "broken branch"})
+
+
+def test_documented_configuration_matches_the_project_template():
+    docs = Path(__file__).resolve().parents[1] / "docs"
+    reference = (docs / "CONFIGURATION.md").read_text()
+    setup = (docs / "SETUP.md").read_text()
+    project_example = json.loads(re.search(r"```json\n(.*?)\n```", reference, re.S)[1])
+    two_apps = json.loads(re.search(r"```json\n(.*?)\n```", setup, re.S)[1])
+    parsed = Project.parse(project_example)
+    assert parsed["label"] == "galere"
+    assert parsed["pipelines"]["standard"] == {"steps": ["Developer", "Reviewer"], "delivery": "Merger"}
+    assert parsed["schedules"]["intake"]["cron"] == "*/10 * * * *"
+    assert Project.parse(project_example | two_apps)["repositories"][0]["identities"]["Reviewer"] == "review"
+    for section, model in (("Project fields", Project), ("Installation settings", Settings)):
+        text = reference.split("## " + section + "\n")[1].split("\n## ")[0]
+        assert set(re.findall(r"^\| `(\w+)` \|", text, re.M)) == set(model.model_fields)

@@ -17,5 +17,6 @@ config_schema:
       Galère → Connect a project. It guides you through creating a GitHub App
       so the team can publish as a bot and you can approve from your account.
       For a downloaded key choose Import .pem or run hermes galere-import-key.
+      App setup guide https://milyin.github.io/hermes-galere/docs/github-app/
       This field replaces ALL keys with one base64 PEM or an App ID to base64
       JSON map. Never enter a path, raw PEM or personal access token here.

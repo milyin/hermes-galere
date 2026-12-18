@@ -51,6 +51,7 @@ python -m tests.layout --firefox
 - [Layout](../tests/layout.py) tries long names and URLs on all eight pages at widths of 320, 640 and 840 CSS pixels. It also checks the navigation bar at 92 widths from 320 to 1,200 pixels, including either side of the layout changes. It tabs through the controls, checks that the focused element is visible and exercises the connection dialog in a 320 × 320 window.
 - [Gallery](../tests/gallery.py) runs a separate busy-project scenario. Long enough runs to display labels, a scheduled Architect, two active slots, a question, approvals and a waiting dependency expose issues invisible on an empty board. Review all four captures before replacing `docs/images`.
 - [API guidance tests](../tests/test_guidance.py) exercise the documented read examples, scoped Staff help, recoverable validation, GitHub discovery and failed checks as part of the Python suite.
+- [Site checks](SITE.md) build the production and PR paths, validate help links, exercise search and check the documentation at multiple widths. The [browser walk](../tests/site.py) serves the built files from a temporary directory with external requests blocked.
 
 ### Terminal and installation prompts
 

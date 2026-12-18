@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import {
   Button,
+  Doc,
   Empty,
   Heading,
   Input,
@@ -631,7 +632,15 @@ export function Stats() {
     : state.projects.filter((x) => x.id === project.id)
   return (
     <>
-      <Heading name="Stats" note="Explore work over time, investigate missed starts and compare agent usage.">
+      <Heading
+        name="Stats"
+        note={
+          <>
+            Read the <Doc topic="stats">timeline and usage totals</Doc>, investigate missed starts and check{' '}
+            <Doc topic="limits">machine limits</Doc>.
+          </>
+        }
+      >
         <div className="gl-row gl-time-window">
           <select
             aria-label="Scope"

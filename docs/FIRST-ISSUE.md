@@ -1,0 +1,55 @@
+# Follow your first issue
+
+Take a one-line documentation change from GitHub to a reviewed pull request (PR). You’ll see who did the work, where to ask for changes and when your approval takes effect.
+
+## Before you start
+
+Use a **trusted test repository** with a README and a branch called `main`. These steps publish a real issue, branch, PR and comments. Approval can merge the change. Model calls can cost money.
+
+1. [Install Galère](SETUP.md) and [connect the repository](SETUP.md#choose-a-repository). Choose **Keep paused**. Use your own GitHub login as the [operator](TEAM.md#operator), the default `galere` label and the standard Developer → Reviewer pipeline.
+2. Create the `galere` label in GitHub if needed. Check that no other open issues carry it. Use a project with no other automation that automatically merges PRs or closes issues.
+3. Open **Galère → Team**. Beside **GitHub Manager**, choose **Create profile** if needed, then **Chat**. Ask for a short reply without taking any actions. If the profile cannot reply, [configure its model access](SETUP.md#give-staff-access-to-models) before continuing.
+4. Choose **Settings → Installation → Check Codex**. Review [unattended access](SETUP.md#configure-codex-for-unattended-work) if the policy can prompt. A request for interactive approval stops a Worker.
+5. In **Schedules**, check that `intake` is on. Keep the optional jobs off for this exercise.
+
+## 1. Give the team one task
+
+On GitHub, create an issue from your operator account. Use **Add a link to the issue tracker** as its title. For the issue body, use this example.
+
+> Add a “Report a problem” link to the end of README.md. Point it to this repository’s GitHub Issues page. Change only README.md. Check the destination and show the result in a pull request. Include this issue’s full URL in the PR body without a closing keyword.
+
+Apply the `galere` label. Back in **Overview**, open the list of labeled issues and check that only your example appears. The project is still paused.
+
+## 2. Start the project
+
+Choose **Overview → Start automation**. Check the repository, branch, operator and any other projects affected. Choose **Enable scheduler and start** or **Start project** if the scheduler is already on. Wait for the gateway to check in.
+
+The [GitHub Manager](TEAM.md#github-manager) checks for work every ten minutes by default. To request a check now, open **Schedules**, find `intake` and choose **Run now**. If a check is running, let it finish.
+
+Open **Cards**. Look for one card with a link to your issue. If there is no card, look at **Activity** for the last Manager run and [check intake](SETUP.md#9-troubleshooting).
+
+## 3. Check the work
+
+Open the card. The [Developer and Reviewer](TEAM.md#workers) work in separate checkouts. **View session** lets you read a Worker’s output while the card continues. A review that requests changes sends work back to development.
+
+When the card says **Needs approval**, open the PR from the card. Check the following on GitHub.
+
+- Only `README.md` changed. The new link opens the correct repository’s Issues page.
+- The base is `main`. The PR body links to your issue and the required checks pass.
+- The Reviewer checked the current revision. With one shared bot, look for a signed review comment. Satisfy any additional GitHub branch rules before merging.
+
+If the change is wrong, explain what to change in an issue comment from your operator account. Wait for the next Manager check and review the revised work.
+
+## 4. Approve the reviewed change
+
+When you are ready for a **real merge**, approve the current PR on GitHub from your operator account. This ties your approval to the commit you reviewed. If the commit changes before integration, check the change and approve the new revision.
+
+The Manager checks your agreement, the Merger integrates the PR, and a later Manager check verifies the delivery. Allow time for more than one check. [See how approvals and dependencies interact](CARDS.md#approval-and-delivery).
+
+## 5. Verify the result and pause
+
+Check the link on `main`, the merged PR, the closed issue and the closed card. In **Stats**, inspect the Developer, Reviewer and Merger runs on the card’s timeline.
+
+Choose **Overview → Pause project** to stop new work. Let any active runs finish. Closing the browser alone leaves the project active. If you want to undo the example, use the repository’s normal revert process. Restarting a card cannot undo a merge.
+
+Next, [ask a Worker about its work](CARDS.md#talk-to-a-worker) or [choose a different sequence for some issues](PIPELINES.md#route-issues-by-label).

@@ -156,7 +156,8 @@ def import_parser(parser):
         "Interactive import\n  hermes galere-import-key\n"
         "  Enter the App ID, then a path such as ~/Downloads/my-app.pem at the hidden prompt.\n\n"
         "Read PEM contents from standard input\n  hermes galere-import-key --app-id 123456 < app.pem\n\n"
-        "Finish in hermes webapp → Galère → Connect a project → Verify access."
+        "Finish in hermes webapp → Galère → Connect a project → Verify access.\n"
+        "Key import and rotation https://milyin.github.io/hermes-galere/docs/keys/"
     )
     parser.add_argument(
         "--app-id", metavar="ID", help="Numeric App ID from registration. Required for piped input."

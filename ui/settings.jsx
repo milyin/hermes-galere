@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { ToggleRow } from '@hermes/plugin-sdk'
 import {
   Button,
+  Doc,
   Check,
   Empty,
   Heading,
@@ -133,7 +134,9 @@ export function DeveloperSettings({ selection, native = false }) {
         <Check checked={enabled} onChange={selection.set}>
           {label}
         </Check>
-        <p>{hint}</p>
+        <p>
+          {hint} <Doc topic="developer">Text selection settings</Doc>
+        </p>
         <p>
           With a form open, press Ctrl+K or ⌘K and search for “text selection” to switch without losing your
           draft.
@@ -278,7 +281,12 @@ function ProjectSettings({ section, show, raw, editJSON }) {
       {advanced ? (
         <Panel
           name="Advanced project settings"
-          sub="JSON covers the complete project. Back to form validates and applies edits to the draft."
+          sub={
+            <>
+              JSON covers the <Doc topic="config">complete project configuration</Doc>. Back to form validates
+              and applies edits to the draft.
+            </>
+          }
         >
           <div className="gl-pad">
             <Input
@@ -370,19 +378,32 @@ function Project({ cfg, patch, errors }) {
             <Input label="Project name" note="Shown in the project selector." {...bind('name')} />
             <Input
               label="Operator account"
-              note="GitHub login that can approve work."
+              note={
+                <>
+                  The <Doc topic="operator">GitHub account</Doc> that can approve work.
+                </>
+              }
               {...bind('operator')}
             />
             <Input
               label="Intake label"
-              note="Selects new open issues for this installation."
+              note={
+                <>
+                  Selects <Doc topic="intake">eligible open issues</Doc> for this installation.
+                </>
+              }
               {...bind('label')}
             />
           </div>
           <div className="gl-form">
             <Input
               label="Worker slots"
-              note="Maximum simultaneous Workers in this project, from 1 to 128. Staff run separately."
+              note={
+                <>
+                  Each <Doc topic="slots">slot</Doc> lets one Worker run at a time in this project. Choose
+                  1–128. Staff run separately.
+                </>
+              }
               {...bind('slots')}
               type="number"
               min={1}
@@ -409,13 +430,23 @@ function Project({ cfg, patch, errors }) {
             rows={4}
             maxLength={32000}
             {...bind('instructions')}
-            note="Add shared guidance to Worker prompts, such as a test command. Keep task details in the linked source and credentials out of Git."
+            note={
+              <>
+                Add shared guidance to <Doc topic="model">Worker prompts</Doc>, such as a test command. Keep
+                task details in the linked source and credentials out of Git.
+              </>
+            }
           />
         </div>
       </Panel>
       <Panel
         name="Repositories"
-        sub="The GitHub Manager checks all repositories here. Choose a target branch and a default bot for each."
+        sub={
+          <>
+            The <Doc topic="manager">GitHub Manager</Doc> checks all repositories here. Choose a target branch
+            and a <Doc topic="repositories">default bot</Doc> for each.
+          </>
+        }
       >
         {cfg.repositories.map((repo, i) => {
           const change = (key, value) =>
@@ -513,8 +544,8 @@ function Project({ cfg, patch, errors }) {
       <Help title="Sharing a repository with another installation?">
         <p>
           Give each installation a distinct intake label. Removing one leaves existing cards intact but can
-          change the checks before closing an issue. Set up <code>peers</code> in Edit JSON to coordinate
-          delivery across branches.
+          change the checks before closing an issue. Set up <Doc topic="peers">peer labels</Doc> (
+          <code>peers</code>) in Edit JSON to coordinate delivery across branches.
         </p>
       </Help>
     </>
@@ -757,7 +788,12 @@ function GitHub(model) {
     <>
       <Panel
         name="GitHub Apps"
-        sub="One App can serve the entire project. Import a key once per App. Imports take effect immediately across projects, even if you discard the draft."
+        sub={
+          <>
+            One <Doc topic="app">GitHub App</Doc> can serve the entire project. Import a key once per App.
+            Imports take effect immediately across projects, even if you discard the draft.
+          </>
+        }
         action={
           <Button icon="plus" onClick={() => add(true)} disabled={Object.keys(cfg.apps).length >= 100}>
             Add App
@@ -774,8 +810,8 @@ function GitHub(model) {
             <AccessGuide />
             <KeyGuide />
             <p>
-              For rotation, import the new file under the same ID. Verify all affected projects before
-              deleting the old key on GitHub.
+              To <Doc topic="rotation">rotate the key</Doc>, import the new file under the same ID. Verify all
+              affected projects before deleting the old key on GitHub.
             </p>
           </Help>
           <KeyNote />
@@ -834,7 +870,12 @@ function Backup({ cfg, patch, errors, dirty }) {
     <>
       <Panel
         name="Configuration backup"
-        sub="Galère already keeps local Git history. Remote backup is optional."
+        sub={
+          <>
+            Galère already keeps local Git history. A <Doc topic="backup">remote backup</Doc> of the project
+            settings and Worker notes is optional.
+          </>
+        }
       >
         <div className="gl-pad">
           <Check
@@ -975,7 +1016,12 @@ function Scheduler() {
   return (
     <Panel
       name="Hermes scheduler"
-      sub="The gateway checks for work, collects results and syncs backups even after you close the WebApp."
+      sub={
+        <>
+          The <Doc topic="scheduler">scheduler</Doc> checks for work, collects results and syncs backups even
+          after you close the WebApp. <Doc topic="maintenance">Pause or update Galère</Doc>
+        </>
+      }
     >
       <div className="gl-line">
         <div className="gl-grow gl-stack">
@@ -1123,7 +1169,12 @@ function Limits() {
   return (
     <Panel
       name="Machine limits and recovery"
-      sub="Applies to all projects. Active work can finish when the machine is busy."
+      sub={
+        <>
+          <Doc topic="limits">Machine limits</Doc> and <Doc topic="retention">log retention</Doc> apply to all
+          projects. Active work can finish when the machine is busy.
+        </>
+      }
     >
       <div className="gl-pad">
         {stale && <Problem>Installation settings changed. Reload them before saving a new value.</Problem>}
@@ -1177,13 +1228,14 @@ function Repairs() {
     >
       <div className="gl-pad">
         <p>
-          The Technician can stop stalled work and call the Repair Service. Review the diagnosis and patch,
-          repeat the reported test and check the rollback instructions before installing any change.
+          The <Doc topic="technician">Technician</Doc> can stop stalled work and call the Repair Service.
+          Review the diagnosis and patch, repeat the reported test and check the rollback instructions before
+          installing any change.
         </p>
         <div>
-          <Link url="https://github.com/milyin/hermes-galere/blob/main/docs/SETUP.md#review-a-local-repair">
+          <Doc topic="repair" standalone>
             Review, install or roll back a repair
-          </Link>
+          </Doc>
         </div>
       </div>
       {!state.repairs.length && <Empty>No local repairs recorded.</Empty>}

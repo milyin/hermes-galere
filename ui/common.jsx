@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { documentation, topics } from './docs.mjs'
 
 export const Context = createContext(null)
 export const useApp = () => useContext(Context)
@@ -151,12 +152,19 @@ export function Button({ children, icon, tone = '', ...props }) {
     </button>
   )
 }
-export function Link({ url, children, button = false }) {
+export function Doc({ topic, children, standalone = false }) {
+  return (
+    <Link url={documentation + topics[topic]} inline={!standalone}>
+      {children}
+    </Link>
+  )
+}
+export function Link({ url, children, button = false, inline = false }) {
   const { ctx, selectable } = useApp()
   if (!/^https?:\/\//i.test(url || '')) return <span className="gl-mono">{children || url}</span>
   return (
     <a
-      className={button ? 'gl-btn gl-link' : 'gl-link'}
+      className={button ? 'gl-btn gl-link' : inline ? 'gl-link gl-doc' : 'gl-link'}
       title="Opens outside Galère"
       href={url}
       draggable={selectable ? false : undefined}
@@ -170,7 +178,7 @@ export function Link({ url, children, button = false }) {
       }}
     >
       <span>{children || url}</span>
-      <Icon size={13} name="link" />
+      {!inline && <Icon size={13} name="link" />}
     </a>
   )
 }

@@ -2,6 +2,7 @@ import React, { useId, useLayoutEffect, useRef, useState } from 'react'
 import {
   Button,
   Check,
+  Doc,
   Help,
   Icon,
   ImportKey,
@@ -22,7 +23,6 @@ import {
   validId,
 } from './common'
 
-const instructions = 'https://github.com/milyin/hermes-galere/blob/main/docs/SETUP.md'
 const github = 'https://github.com/'
 export const repoName = (text) =>
   text
@@ -73,7 +73,12 @@ export function Tools() {
   return (
     <Panel
       name="Gateway tools"
-      sub="These checks run as the account that runs Hermes. You can connect a repository before finishing them."
+      sub={
+        <>
+          The <Doc topic="gateway">gateway</Doc> is where Hermes runs. These checks use its system account.
+          You can connect a repository before finishing them.
+        </>
+      }
     >
       <div className="gl-line">
         <div className="gl-stack">
@@ -95,9 +100,33 @@ export function Tools() {
               on the gateway, check its PATH and refresh this page.
             </p>
           ) : (
-            <p>Check Codex sign-in and workspace access without running a model turn.</p>
+            <p>
+              Check Codex sign-in and <Doc topic="codex">permissions for unattended work</Doc> without calling
+              a model.
+            </p>
           )}
-          {result && <p role="status">{result}</p>}
+          {result && (
+            <div className="gl-stack" role="status">
+              {result.error ? (
+                <p>
+                  {result.error} <Doc topic="codex">Check Codex settings</Doc>
+                </p>
+              ) : (
+                <>
+                  <p>Codex access checked{result.model ? ' · ' + result.model : ''}</p>
+                  {result.approval !== 'never' && (
+                    <p className="gl-advice">
+                      {result.approval
+                        ? 'Codex may ask for approval.'
+                        : 'Codex did not report an approval policy.'}{' '}
+                      An interactive request stops the Worker. Review{' '}
+                      <Doc topic="codex">unattended access</Doc> before starting.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
         <Button
           icon="check"
@@ -107,10 +136,9 @@ export function Tools() {
               check(true)
               set()
               try {
-                const info = await write('check_tools')
-                set('Codex is ready' + (info.model ? ' · ' + info.model : ''))
+                set(await write('check_tools'))
               } catch (e) {
-                set(e.message)
+                set({ error: e.message })
               } finally {
                 check(false)
               }
@@ -121,17 +149,31 @@ export function Tools() {
         </Button>
       </div>
       <div className="gl-line">
-        <Help title="Which accounts and permissions do I need?">
+        <div className="gl-stack">
           <p>
-            Use your working Hermes chat account for Staff. Sign in with <code>codex login</code> as the
-            gateway user for Workers. Codex needs to write to its checkouts, run tests and reach GitHub
-            without interactive approval.
+            <Doc topic="staff">Staff</Doc> are Hermes profiles that manage tasks and schedules. Check that you
+            can chat in Hermes.
           </p>
           <p>
-            Galère supplies GitHub App access to <code>gh</code> for each run. Keep your personal GitHub login
-            for approvals. <Link url={instructions}>Gateway setup and troubleshooting</Link>
+            <Doc topic="workers">Workers</Doc> are Codex agents that write and review code. Run{' '}
+            <code>codex login</code> as the system user that runs Hermes.
           </p>
-        </Help>
+          <Help title="Which accounts and permissions do I need?">
+            <p>
+              Codex needs to edit its local copies of the code, run tests and reach GitHub without interactive
+              approval. Check <Doc topic="tools">gateway tools and permissions</Doc> before starting.
+            </p>
+            <p>
+              A <Doc topic="app">GitHub App</Doc> lets agents publish as a bot. Galère supplies access to{' '}
+              <code>gh</code> for each run. You can skip <code>gh auth login</code>. Use your own GitHub
+              account to approve changes.
+            </p>
+            <p>
+              <Doc topic="accounts">Compare accounts</Doc> ·{' '}
+              <Doc topic="troubleshooting">Troubleshoot setup</Doc>
+            </p>
+          </Help>
+        </div>
       </div>
     </Panel>
   )
@@ -153,6 +195,9 @@ export function Welcome() {
             Connect a project
           </Button>
           <Button onClick={() => open('wizard', { restore: true })}>Restore backup</Button>
+          <Doc topic="setup" standalone>
+            Setup guide
+          </Doc>
         </div>
       </div>
       {state.staff && (
@@ -165,15 +210,24 @@ export function Welcome() {
         {[
           [
             'Choose a repository',
-            'Use a trusted project. Pick the branch and the label that will send issues to Galère.',
+            <>
+              Use a trusted project. Pick the branch and the <Doc topic="intake">intake label</Doc> that sends
+              issues to Galère.
+            </>,
           ],
           [
             'Give agents a bot identity',
-            'Use an existing GitHub App or register a new one with a prefilled form. You’ll need access to its settings.',
+            <>
+              Use an existing <Doc topic="app">GitHub App</Doc> or register one with a prefilled form. You’ll
+              need access to its settings.
+            </>,
           ],
           [
             'Decide when to start',
-            'Projects start paused. Review the team and schedule before enabling work that can use model credits.',
+            <>
+              Projects start paused. Review the team and schedule before{' '}
+              <Doc topic="start">starting automation</Doc> that can use model credits.
+            </>,
           ],
         ].map(([name, note], i) => (
           <div className="gl-stack" key={name}>
@@ -237,7 +291,8 @@ export function KeyGuide({ settings }) {
     <p>
       In <Link url={settings || appSettings()}>GitHub Apps</Link> choose <b>Edit</b> next to the App, then{' '}
       <b>Credentials → Key pairs → New key</b>. If you see <b>Private keys</b>, choose{' '}
-      <b>Generate a private key</b>. GitHub downloads a <code>.pem</code> file.
+      <b>Generate a private key</b>. GitHub downloads a <Doc topic="download">private key file</Doc> (
+      <code>.pem</code>).
     </p>
   )
 }
@@ -245,13 +300,13 @@ export function KeyNote() {
   return (
     <Help title="Where is the key stored?">
       <p>
-        Use localhost or HTTPS. Hermes saves the key contents in the default profile’s secret settings,
-        separate from project Git. The file path stays on your device. Keep the key out of chats and project
-        files.
+        Use localhost or HTTPS. Hermes saves the key contents in the{' '}
+        <Doc topic="rotation">default profile’s secret settings</Doc>, separate from project Git. The file
+        path stays on your device. Keep the key out of chats and project files.
       </p>
       <p>
-        To import on the gateway instead, run <code>hermes galere-import-key</code> in the default profile,
-        then verify access here.
+        To <Doc topic="terminal">import from a terminal</Doc> on the gateway, run{' '}
+        <code>hermes galere-import-key</code> in the default profile, then verify access here.
       </p>
     </Help>
   )
@@ -261,7 +316,8 @@ export function Registration({ owner, org, change, existing, choose, restore, ch
   return (
     <>
       <p>
-        A GitHub App separates the agents’ bot identity from your personal approvals.{' '}
+        A <Doc topic="app">GitHub App</Doc> lets the agents publish as a bot. You approve changes from your
+        own account.{' '}
         {restore ? 'This App needs access to the backup repository.' : 'One App can serve the entire team.'}
       </p>
       <div className="gl-switch" role="group" aria-label="App registration">
@@ -293,7 +349,7 @@ export function Registration({ owner, org, change, existing, choose, restore, ch
             <h3>Find your App on GitHub</h3>
             <p>
               Open <Link url={settings}>GitHub Apps</Link> and choose <b>Edit</b> beside the App. Ask the
-              owner for access if you can’t see it.
+              owner for access if you can’t see it. <Doc topic="existing">Check an existing App</Doc>
             </p>
             <Help title="Which permissions does the App need?">
               <AccessGuide backup={restore} />
@@ -324,6 +380,9 @@ export function Registration({ owner, org, change, existing, choose, restore, ch
             <Link button url={registration(owner, org, restore)}>
               Open prefilled GitHub form
             </Link>
+            <Doc topic="register" standalone>
+              GitHub form field guide
+            </Doc>
             <p className="gl-grow">
               Choose <b>Create GitHub App</b>, then return here.
             </p>
@@ -559,8 +618,9 @@ export function Wizard({ restore = false }) {
             <>
               {restore && (
                 <p>
-                  Restore the saved team, schedules, settings and Worker memory from Git. Cards, session
-                  history, Staff memory and secrets stay on the original machine.
+                  <Doc topic="backup">Restore a backup</Doc> to recover the team, schedules, settings and
+                  Worker memory from Git. Cards, session history, Staff memory and secrets stay on the
+                  original machine.
                 </p>
               )}
               {input(
@@ -586,7 +646,10 @@ export function Wizard({ restore = false }) {
                   {input(
                     'operator',
                     'Operator account',
-                    'Your personal GitHub login. Galère looks for approvals from this account.',
+                    <>
+                      Your personal GitHub login. As the <Doc topic="operator">operator</Doc>, you approve
+                      work from this account.
+                    </>,
                     'octocat',
                   )}
                   {input(
@@ -599,7 +662,8 @@ export function Wizard({ restore = false }) {
                     'label',
                     'Intake label',
                     <>
-                      Galère picks up open issues with this label. Use a distinct label for each installation.{' '}
+                      Galère checks all open issues with this label. Outside issues also need your
+                      authorization in a comment by default. <Doc topic="intake">Intake rules</Doc>{' '}
                       {validRepo(name) && <Link url={github + name + '/labels'}>Find or create a label</Link>}
                     </>,
                     'galere',
@@ -613,8 +677,8 @@ export function Wizard({ restore = false }) {
                 </>
               )}
               <div className="gl-callout">
-                The project stays paused until you start it. Use a trusted repository whose code your Workers
-                can run on this machine.
+                The project stays paused until you start it. Use a trusted repository.{' '}
+                <Doc topic="workers">Workers</Doc> use Codex to run its code on the gateway.
               </div>
             </>
           )}
@@ -644,7 +708,10 @@ export function Wizard({ restore = false }) {
               {input(
                 'app',
                 'App ID',
-                'Copy App ID from General. It’s a number, separate from Client ID and Installation ID.',
+                <>
+                  Copy the numeric <Doc topic="app">App ID</Doc> from General. Client ID and Installation ID
+                  are different.
+                </>,
                 '123456',
                 { inputMode: 'numeric' },
               )}
@@ -658,7 +725,7 @@ export function Wizard({ restore = false }) {
                   In <Link url={settings}>GitHub Apps</Link> choose <b>Edit → Install App</b>, then{' '}
                   <b>Install</b> beside <b>{owner}</b>. Choose <b>Only select repositories</b>, add{' '}
                   <b>{name}</b> and confirm. For an existing installation, use <b>Configure</b> to check
-                  access.
+                  access. <Doc topic="grant">Repository access guide</Doc>
                 </p>
               </div>
               <div className="gl-stack">
@@ -684,9 +751,14 @@ export function Wizard({ restore = false }) {
               <div className="gl-stack">
                 <h4>3. {restore ? 'Find the installation' : 'Verify the connection'}</h4>
                 <p>
-                  {restore
-                    ? 'Galère will look up the App and its installation. It will download the backup only after you confirm.'
-                    : 'Galère reads the App and installation details, checks the branch, operator and permissions, and looks for the label. This won’t change GitHub or start any jobs.'}
+                  {restore ? (
+                    'Galère will look up the App and its installation. It will download the backup only after you confirm.'
+                  ) : (
+                    <>
+                      Galère <Doc topic="verify">checks access</Doc> to the repository, branch, operator and
+                      label. This won’t change GitHub or start any jobs.
+                    </>
+                  )}
                 </p>
                 <Check
                   checked={manual}
@@ -772,8 +844,10 @@ export function Wizard({ restore = false }) {
                     <p>Access hasn’t been checked. Galère will check again before starting.</p>
                   )}
                   <p>
-                    By default the GitHub Manager checks every 10 minutes. A Developer and a Reviewer handle
-                    each card. The Merger waits for your approval on GitHub.
+                    The <Doc topic="manager">GitHub Manager</Doc> checks for issues every 10 minutes by
+                    default. It creates a <Doc topic="cards">card</Doc> to track each task. A Developer and a
+                    Reviewer handle the work. The Merger waits for{' '}
+                    <Doc topic="approval">your approval on GitHub</Doc>.
                   </p>
                 </>
               )}
@@ -895,6 +969,11 @@ export function Activation({ project, created = false, restore = false }) {
           {failure && (
             <Problem>
               {failure}
+              {destination === 'Installation' && (
+                <p>
+                  <Doc topic="troubleshooting">Troubleshoot startup</Doc>
+                </p>
+              )}
               {destination && (
                 <div>
                   <Button onClick={() => go(destination === 'Team' ? 'Team' : 'Settings', destination)}>
@@ -918,8 +997,9 @@ export function Activation({ project, created = false, restore = false }) {
           <div className="gl-stack">
             <h4>Check which issues are eligible</h4>
             <p>
-              Open issues labeled <b>{config.label}</b> can enter the queue. Workers run code on this machine,
-              post comments and open pull requests. The Merger waits for <b>@{config.operator}</b> to approve.
+              Open issues labeled <b>{config.label}</b> can enter the queue.{' '}
+              <Doc topic="workers">Workers</Doc> run code on this machine, post comments and open pull
+              requests. The Merger waits for <b>@{config.operator}</b> to approve.
             </p>
             {!hasIntake(config) && (
               <div className="gl-advice">
@@ -940,19 +1020,27 @@ export function Activation({ project, created = false, restore = false }) {
                 : 'No project schedules are enabled.'}{' '}
               Staff and Worker runs can incur charges, including after you close this page.
             </p>
+            <p>
+              Check <Doc topic="codex">Codex permissions</Doc> for unattended work. A request for interactive
+              approval stops the Worker.
+            </p>
             {scheduler ? (
-              <p>Galère will use the existing shared scheduler. Other projects keep their current state.</p>
+              <p>
+                Galère will use the existing <Doc topic="scheduler">shared scheduler</Doc>. Other projects
+                keep their current state.
+              </p>
             ) : (
               <p>
-                Galère will enable one shared Hermes cron job every minute.{' '}
+                Galère will enable one <Doc topic="scheduler">shared Hermes cron job</Doc> every minute.{' '}
                 {affected.length
                   ? 'Scheduling will also restart for ' + affected.map((x) => x.name).join(', ') + '.'
                   : 'Other paused projects stay paused.'}
               </p>
             )}
             <p>
-              Galère checks Codex and GitHub, then prepares two project Staff profiles and the shared
-              Technician and Repair Service. If your model needs a key per profile, check access in Team.
+              Galère checks Codex and GitHub, then prepares the <Doc topic="staff">Staff profiles</Doc> that
+              manage this workflow. If your provider needs a key per profile,{' '}
+              <Doc topic="profiles">check model access in Team</Doc>.
             </p>
           </div>
           <p>Keep this project paused to edit its team and schedules. Start it later from Overview.</p>

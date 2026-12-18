@@ -6,7 +6,9 @@
 
 Vous fixez les objectifs du projet. Galère planifie le travail, répartit les tâches et veille à ce que chaque modification fasse l’objet d’une revue indépendante. Vous décidez quelles modifications intégrer.
 
-[Guide d’installation](docs/SETUP.md) · [Conception](DESIGN.md) · [Tests](docs/TESTING.md) · [Vérifications et limites](docs/VERIFICATION.md) (en anglais)
+[Site du projet](https://milyin.github.io/hermes-galere/) · [Documentation](https://milyin.github.io/hermes-galere/docs/) · [Guide d’installation](docs/SETUP.md) · [Première tâche](docs/FIRST-ISSUE.md) · [Vérifications et limites](docs/VERIFICATION.md) (en anglais)
+
+Les profils Hermes appelés [Staff](docs/TEAM.md#staff) organisent le travail. Les agents Codex appelés [Workers](docs/TEAM.md#workers) modifient le code et vérifient les changements. Vous donnez votre accord avec votre compte GitHub personnel.
 
 ## Installation
 
@@ -51,6 +53,8 @@ Dans **Cards**, vous pouvez suivre une session, dialoguer avec l’agent et rend
 - Les agents exécutent du code avec les droits que vous avez accordés à Codex sur la machine de la passerelle. Galère n’ajoute pas de bac à sable et ne valide pas les demandes d’autorisation à votre place. Limitez l’accès aux dépôts de confiance. Les agents peuvent publier des tickets, des commentaires, des revues, des commits et des pull requests, puis intégrer et clore les travaux approuvés.
 - Hermes conserve la clé importée dans les secrets du profil par défaut. Galère n’enregistre jamais le chemin du fichier. Galère utilise des jetons temporaires limités aux dépôts concernés. Hermes et Codex contactent les fournisseurs de modèles configurés.
 - Galère lit la configuration des profils via Hermes, vérifie les ressources et les processus et garde localement l’historique, les espaces de travail et les journaux. Les correctifs proposés restent dans des copies locales distinctes. La configuration du projet et la mémoire des agents de développement sont versionnées dans Git. La synchronisation facultative envoie ces données au dépôt choisi et intègre les modifications de sa branche de référence. Utilisez un dépôt privé de confiance. Galère ne transmet aucune télémétrie.
+
+[Conception](DESIGN.md) · [Tests](docs/TESTING.md) · [Référence de configuration](docs/CONFIGURATION.md) (en anglais)
 
 ## Pourquoi « Galère » ?
 
