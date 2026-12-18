@@ -5,7 +5,7 @@ from __future__ import annotations
 import shutil
 
 from . import cards, channel, host, staff, views
-from .config import Project, Settings
+from .config import STAFF, InvalidFields, Project, Settings, schedule_preview, settings
 from .github import LINK, Apps, canonical
 from .manager import Manager
 from .projects import History, Projects
@@ -79,7 +79,12 @@ class Service:
     def read(self, action, data, profile=None):
         with self.store.transaction(read=True) as tx:
             if action == "overview":
-                return views.summary(tx, data.get("project", ""), profile)
+                return {
+                    **views.summary(tx, data.get("project", ""), profile),
+                    "hermes_paused": host.paused(self.store),
+                }
+            if action == "schedule_preview":
+                return schedule_preview(data.get("cron"), tx.at)
             if action == "stats":
                 if "span" in data:
                     span = int(data["span"])
@@ -104,7 +109,9 @@ class Service:
                 return History(self.store, data["project"]).memory(data["worker"])
             if action == "template":
                 return Project.parse(data["config"])
-        raise Error("Unknown view")
+        raise Error(
+            "Unknown view. Try overview, detail, session, activity, stats, memory, template or schedule_preview."
+        )
 
     def operator(self, action, data):
         p = data.get("project", "")
@@ -115,14 +122,21 @@ class Service:
         if action == "configure":
             return self.configure(p, data)
         if action == "memory":
-            self.projects.remember(p, data["worker"], data["text"], replace=True)
+            self.projects.remember(
+                p, data["worker"], data["text"], replace=True, expected=data.get("expected")
+            )
             return True
+        if action == "discover_app":
+            return self.apps.discover(data["app_id"], data["repository"])
         if action == "verify":
             cfg = data.get("config")
             if cfg is None:
                 with self.store.transaction(read=True) as tx:
                     cfg = tx.project(p)["config"]
-            return self.apps.verify(Project.parse(cfg))
+            parsed = Project.parse(cfg)
+            if data.get("check_label") is True:
+                return self.apps.verify(parsed, check_label=True)
+            return self.apps.verify(parsed)
         if action == "check_tools":
             from .codex import check_access
 
@@ -134,6 +148,10 @@ class Service:
             return self.sync(p)
         if action == "profile":
             role = data["role"]
+            if role not in STAFF:
+                raise InvalidFields(
+                    {"role": "Choose GitHubManager, ProjectManager, Technician or RepairService."}
+                )
             if role in ("GitHubManager", "ProjectManager"):
                 with self.store.transaction(read=True) as tx:
                     tx.project(p)
@@ -145,6 +163,10 @@ class Service:
         if action == "settings":
             cfg = Settings.parse(data["settings"])
             with self.store.transaction("operator") as tx:
+                if "expected" in data and settings(tx) != data["expected"]:
+                    raise Error(
+                        "Installation settings changed while you were editing. Review your draft and reload current settings before saving."
+                    )
                 tx.set_option("settings", cfg)
                 set_jobs(tx, "", {"technician": cfg["technician"]})
                 tx.event("settings.updated")
@@ -224,7 +246,7 @@ class Service:
                 if name == "accept":
                     data = {**data, "evidence": {"operator": "WebApp", "at": tx.at}}
                 return cards.command(tx, p, row["id"], name, data)
-        raise Error("Unknown operator command")
+        raise Error("Unknown operator command. Use /view for reads. See docs/API.md for supported actions.")
 
     def remove(self, project):
         self.projects.pause(project, True)

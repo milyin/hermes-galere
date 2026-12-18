@@ -10,5 +10,7 @@ pytest>=8.2,<10
 jsonschema>=4.21,<5
 PyYAML>=6,<7
 ruff>=0.11,<1
-# Only needed for the opt-in browser check in tests.native.
+# Only needed for the opt-in browser walkthroughs and gallery.
 playwright>=1.51,<2
+# Only needed for the opt-in terminal walkthrough.
+pexpect>=4.9,<5

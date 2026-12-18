@@ -28,6 +28,40 @@ Git is needed even for the deterministic tests. Put `codex` and `gh` on PATH to 
 GALERE_TEST_SYSTEMD=1 python -m pytest -q tests/test_recovery.py
 ```
 
+### Operator tasks and accessibility
+
+The [usability plan](USABILITY.md) records the first-run problems, review criteria and expected outcomes. Run the browser tasks after building `ui`. These checks use a local browser. They never install a browser or access a real account. Use the following commands with an installed Chromium binary.
+
+```sh
+python -m tests.usability --chrome /absolute/path/to/chrome
+python -m tests.layout --chrome /absolute/path/to/chrome
+python -m tests.gallery --chrome /absolute/path/to/chrome --output test-results/gallery
+```
+
+Run the same tasks in Firefox to catch differences in font metrics, form controls and keyboard focus. Use the Firefox build for the installed version of Playwright. The first command downloads that build if needed.
+
+```sh
+python -m playwright install firefox
+python -m tests.usability --firefox
+python -m tests.layout --firefox
+```
+
+- [Browser tasks](../tests/usability.py) drive the committed desktop bundle with Playwright, React, the [test host](../ui/test-host.mjs) and the real FastAPI router. SQLite and project Git run in a temporary directory. HTTP requests to GitHub use a strict local transport. Backups use the [loopback Git origin](../tests/local_git.py). The model, credentials, clock, profile provisioning and scheduler switch are fixtures. The browser aborts outside requests. A delayed response checks that the page waits for a slow gateway and accepts its reply before polling again. Add `--screenshots test-results/walk` to keep a PNG of each checkpoint.
+- At each checkpoint inspect WCAG A/AA rule violations reported by [axe-core](https://github.com/dequelabs/axe-core), unexpected page or dialog overflow, JavaScript exceptions and console warnings. The walk checks keyboard focus and actual actions as well as layout. Inspect the screenshots visually. An automated pass cannot demonstrate that a human understands the instructions.
+- [Layout](../tests/layout.py) tries long names and URLs on all eight pages at widths of 320, 640 and 840 CSS pixels. It also checks the navigation bar at 92 widths from 320 to 1,200 pixels, including either side of the layout changes. It tabs through the controls, checks that the focused element is visible and exercises the connection dialog in a 320 × 320 window.
+- [Gallery](../tests/gallery.py) runs a separate busy-project scenario. Long enough runs to display labels, a scheduled Architect, two active slots, a question, approvals and a waiting dependency expose issues invisible on an empty board. Review all four captures before replacing `docs/images`.
+- [API guidance tests](../tests/test_guidance.py) exercise the documented read examples, scoped Staff help, recoverable validation, GitHub discovery and failed checks as part of the Python suite.
+
+### Terminal and installation prompts
+
+Use an installed Hermes CLI with this plugin’s runtime dependencies available. This opt-in test installs the **committed** revision using a file URL in a temporary home. If you have uncommitted changes, run from a separate committed test checkout.
+
+```sh
+python -m tests.terminal --hermes "$(command -v hermes)"
+```
+
+The [terminal walk](../tests/terminal.py) checks the real optional settings prompt at 80 columns, both help commands, recovery from a mistyped App ID and path, hidden file entry, successful import, cancellation, declined replacement and masked settings. Use a disposable test account. The test generates its own RSA files.
+
 ### Installed Hermes and browser
 
 This is a longer, opt-in test. Use a disposable environment containing a Hermes source checkout with its runtime dependencies, the packages above and matching `hermes`, `codex`, `gh` and `git` executables on PATH. The Python interpreter running the test needs to be able to import the Hermes modules. Commit changes first. This test clones **HEAD** into a temporary directory. If running Hermes directly from source, ensure its launcher can still find the checkout with a clean environment and an unrelated current directory.
@@ -40,13 +74,13 @@ python -m tests.native --hermes "$(command -v hermes)" \
   --webapp-dist /absolute/path/to/hermes-agent/apps/desktop/dist-webapp
 ```
 
-Omit the last two arguments to exercise installation, profiles, restart, delivery, removal and reinstall without Chromium. Add `--systemd` on Linux to launch the gateway in a temporary user service with `KillMode=mixed` and check the independent Worker scope. Use `--keep` only when diagnosing failures. The temporary root then retains logs, test-only keys, temporary browser sign-in data and the synthetic project. Keep it private and delete it when finished.
+Replace `--chrome /absolute/path/to/chrome` with `--firefox` to try the same path in Playwright’s Firefox. Omit both the browser and `--webapp-dist` to exercise installation, profiles, restart, delivery, removal and reinstall without a browser. Add `--systemd` on Linux to launch the gateway in a temporary user service with `KillMode=mixed` and check the independent Worker scope. Use `--keep` only when diagnosing failures. The temporary root then retains logs, test-only keys, temporary browser sign-in data and the synthetic project. Keep it private and delete it when finished.
 
 The runner clears inherited account settings, starts local model endpoints, installs a disposable Git clone via Hermes, provisions four profiles and drives the real cron script. It imports a synthetic GitHub App PEM with `hermes galere-import-key`, deletes the download and checks the stored App ID and key through Hermes. It checks masking in the CLI and refusal of a Staff import. The [import tests](../tests/test_keys.py) also cover interactive file selection, cancellation, invalid files, legacy values and multiple App IDs.
 
 In that private clone only, [the fixture](../tests/native_external.py) redirects the GitHub HTTP client and Git clone URL to loopback servers. The checked-in plugin has no switch for substituting an origin. The interactive Project Manager changes the active configuration in Git through the registered tool. The Technician reads health data. The test stops and starts the actual gateway while a Codex request is open and again after the response is ready. It checks the original PID, thread, slot count, offline result, review gate, operator approval, one merge and closure.
 
-The Technician also escalates a synthetic incident and the Repair Service prepares a local checkout. After delivery, two manual runs of the Architect schedule and one of the QA schedule check fresh threads, checkout cleanup and role-specific memory. Browser mode verifies the same-thread operator conversation, explicit release, card controls, navigation, statistics and a narrow viewport. In the connection wizard, the test rejects an invalid file, cancels a key replacement, confirms a second attempt and verifies access with the new key. The second project exercises a deliberately limited grant, a schedule edit, activation, pause and removal. The entire exercise uses temporary credentials. The local GitHub fixture reports permission metadata and implements only the operations needed by these tests.
+The Technician also escalates a synthetic incident and the Repair Service prepares a local checkout. After delivery, two manual runs of the Architect schedule and one of the QA schedule check fresh threads, checkout cleanup and role-specific memory. Browser mode verifies the same-thread operator conversation, explicit release, card controls, navigation, statistics and a narrow viewport. The wizard opens the GitHub registration link in a separate tab. Playwright intercepts it before any external request and verifies the owner, privacy and permissions. Back in the wizard, the test rejects an invalid file, cancels a key replacement, confirms a second attempt and verifies access with the new key. The second project exercises a deliberately limited grant, a schedule edit, activation, pause and removal. The entire exercise uses temporary credentials. The local GitHub fixture reports permission metadata and implements only the operations needed by these tests.
 
 ### How GitHub is simulated
 

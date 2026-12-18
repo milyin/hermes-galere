@@ -29,6 +29,60 @@ Effort = Literal["none", "minimal", "low", "medium", "high", "xhigh"]
 STAFF = {"GitHubManager", "ProjectManager", "Technician", "RepairService"}
 
 
+class InvalidFields(Error):
+    """Keep the useful location, without sending supplied values or regular expressions."""
+
+    def __init__(self, fields):
+        self.fields = fields
+        super().__init__(" · ".join(dict.fromkeys(fields.values())))
+
+
+def _explain(item):
+    loc = item["loc"]
+    field = loc[-1] if loc else ""
+    kind = item["type"]
+    group = loc[0] if loc else ""
+    if kind == "value_error":
+        return item["msg"].removeprefix("Value error, ")
+    if kind == "extra_forbidden":
+        return "Remove the unrecognized field. Check the project document format."
+    if field == "name" and (group in ("repositories", "backup") or kind == "string_pattern_mismatch"):
+        return "Use owner/repository, for example octocat/widgets. Omit the URL and .git suffix."
+    specific = {
+        "name": "Enter a project name of up to 100 characters.",
+        "operator": "Use the human operator’s GitHub login, for example octocat.",
+        "label": "Enter a GitHub intake label of 1–50 characters without a comma or line break.",
+        "id": "Enter the numeric App ID from the GitHub App registration.",
+        "installation": "Use the positive number at the end of the installation’s Configure URL.",
+        "slug": "Enter the App slug after github.com/apps/ without [bot].",
+        "model": "Use the model identifier without spaces or leave it empty for the default.",
+        "provider": "Use the Hermes provider identifier without spaces or leave it empty for the default.",
+        "slots": "Choose 1–128 simultaneous Workers.",
+        "steps": "Choose between 1 and 32 pipeline steps.",
+        "cron": "Use five numeric UTC cron fields, for example 0 8 * * 1-5.",
+        "instructions": "Limit project instructions to 32,000 characters.",
+        "prompt": "Limit the prompt to 32,000 characters.",
+    }
+    if field in specific:
+        return specific[field]
+    if field == "[key]" or kind == "string_pattern_mismatch":
+        if group in {"routes", "peers"}:
+            return "Use a label of 1–50 characters without a comma or line break."
+        return "Start the name with a letter. Use up to 48 letters, digits, underscores or hyphens."
+    name = str(field or "Configuration").replace("_", " ").capitalize()
+    return f"{name} · {item['msg']}"
+
+
+def _location(item):
+    loc = item["loc"]
+    # Extra names and invalid dictionary keys are user input too.
+    if item["type"] == "extra_forbidden":
+        loc = loc[:-1]
+    elif loc and loc[-1] == "[key]":
+        loc = (*loc[:-2], "[key]")
+    return ".".join(map(str, loc)) or "config"
+
+
 class Document(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, validate_default=True)
 
@@ -37,8 +91,11 @@ class Document(BaseModel):
         try:
             return cls.model_validate(raw).model_dump()
         except ValidationError as exc:
-            fields = [".".join(map(str, item["loc"])) + " " + item["msg"] for item in exc.errors()[:5]]
-            raise Error(" · ".join(fields)) from None
+            fields = {
+                _location(item): _explain(item)
+                for item in exc.errors(include_input=False, include_url=False)[:8]
+            }
+            raise InvalidFields(fields) from None
 
 
 class App(Document):
@@ -75,12 +132,20 @@ class Repository(Document):
         return value
 
 
-class Backup(Repository):
+class BackupSource(Repository):
+    """Restoring reads just one branch. The backup supplies its own base branch."""
+
     backup: str = "galere/active"
 
+    @field_validator("backup")
+    @classmethod
+    def valid_backup(cls, value):
+        return cls.valid_branch(value)
+
+
+class Backup(BackupSource):
     @model_validator(mode="after")
     def branches(self):
-        self.valid_branch(self.backup)
         if self.branch == self.backup:
             raise ValueError("The live backup and base branches must differ")
         return self
@@ -130,6 +195,12 @@ class Job(Document):
         except (OverflowError, ValueError):
             raise ValueError("Choose a schedule with a reachable date") from None
         return value
+
+
+def schedule_preview(expression, now):
+    job = Job.parse({"agent": "Preview", "cron": expression})
+    timer = croniter(job["cron"], datetime.fromtimestamp(now, timezone.utc))
+    return [timer.get_next(float) for _ in range(3)]
 
 
 def default_workers():

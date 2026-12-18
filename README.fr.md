@@ -19,11 +19,12 @@ hermes plugins install milyin/hermes-galere --enable
 hermes webapp
 ```
 
-Galère publie au nom d’une GitHub App. Vous approuvez son travail avec votre propre compte. [Créez l’application, autorisez l’accès au dépôt et téléchargez sa clé privée](docs/SETUP.md#2-create-and-install-a-github-app). Si Hermes vous demande de renseigner **GitHub keys**, appuyez sur Entrée pour laisser ce réglage avancé inchangé.
+Si Hermes propose de modifier les réglages, appuyez sur Entrée pour passer cette étape. Laissez **GitHub keys** tel quel. Dans l’interface web, ouvrez **Galère → Connect a project**. Si Galère n’apparaît pas dans la barre latérale, activez son composant **Desktop** dans Hermes Market.
 
-Ouvrez **Galère → Connect a project**. Si Galère n’apparaît pas dans la barre latérale, activez son volet **Desktop** dans Hermes Market. Saisissez l’**App ID** numérique, cliquez sur **Import .pem** et sélectionnez le fichier dans Téléchargements. Vous pouvez aussi lancer `hermes galere-import-key` sur la passerelle. Une fois la clé importée dans Hermes, vous pouvez supprimer le fichier téléchargé.
-
-Complétez le formulaire et cliquez sur **Verify access**. Le projet reste en pause jusqu’à ce que vous décidiez de démarrer. Vérifiez l’accès aux modèles, la branche cible, le compte de l’opérateur et l’étiquette de prise en charge.
+1. Collez l’URL du dépôt GitHub. Indiquez votre identifiant personnel pour les approbations, la branche cible et l’étiquette des tickets à traiter.
+2. Choisissez **Register a new App** ou **Use existing App**. Les agents publient au nom du robot et vous approuvez avec votre compte personnel. Le [formulaire GitHub prérempli](docs/SETUP.md#register-the-bot) et la liste de vérification précisent les droits à accorder. Revenez dans Galère avec le numéro **App ID**.
+3. Installez l’application sur le dépôt choisi. Cliquez sur **Import .pem** et sélectionnez la clé privée téléchargée. Vous pouvez aussi lancer `hermes galere-import-key` sur la passerelle. Une fois la clé importée dans Hermes, vous pouvez supprimer le fichier téléchargé.
+4. Choisissez **Verify access → Create project → Keep paused**. Vérifiez l’équipe, les tâches planifiées et les tickets portant l’étiquette. Pour démarrer, ouvrez **Overview → Start automation** et [suivez une première modification simple](docs/SETUP.md#5-follow-the-first-delivery).
 
 ## Du ticket à la pull request
 

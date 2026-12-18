@@ -7,12 +7,12 @@ scope, even when the WebApp is focused on one of the managed profiles.
 from __future__ import annotations
 
 from . import host
-from .config import selected_app
+from .config import InvalidFields, selected_app
 from .github import Apps, GitHub, canonical, reference
 from .projects import public
 from .store import Error, encode
 
-OPERATOR = {"verify", "sync", "restore"}
+OPERATOR = {"verify", "discover_app", "sync", "restore"}
 
 
 def label(store, data, github=None):
@@ -46,6 +46,8 @@ def request(store, action, data):
         host.hermes(store, host.PULSE, "--owner", key, timeout=110)
         with store.transaction(read=True) as tx:
             reply = tx.option(option, {})
+            if reply.get("fields"):
+                raise InvalidFields(reply["fields"])
             if "result" not in reply:
                 raise Error(reply.get("error", "Check the external state before repeating this request."))
             return reply["result"]
@@ -72,6 +74,8 @@ def apply(store, key):
         else:
             raise Error("Unsupported owner action")
         response = {"result": value}
+    except InvalidFields as exc:
+        response = {"error": str(exc)[:500], "fields": exc.fields}
     except Error as exc:
         response = {"error": str(exc)[:500]}
     with store.transaction("operator") as tx:

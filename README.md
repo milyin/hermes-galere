@@ -17,11 +17,12 @@ hermes plugins install milyin/hermes-galere --enable
 hermes webapp
 ```
 
-Galère publishes as a GitHub App so your own account can approve its work. [Create the App, grant repository access and download its private key](docs/SETUP.md#2-create-and-install-a-github-app). If Hermes asks for **GitHub keys**, press Enter to leave the advanced field unchanged.
+If Hermes offers to edit settings, press Enter to skip. Leave **GitHub keys** unchanged. In the WebApp, open **Galère → Connect a project**. If the sidebar entry is missing, enable Galère’s **Desktop** component in Hermes Market.
 
-Open **Galère → Connect a project**. If the sidebar entry is missing, enable **Desktop** for Galère in Hermes Market. Enter the numeric **App ID**, choose **Import .pem** and select the file from Downloads. You can also run `hermes galere-import-key` on the gateway. Hermes saves the key once. You can delete the download after import.
-
-Complete the form and select **Verify access**. New projects start paused. Check model access, the target branch, operator account and label before enabling automation.
+1. Paste the GitHub repository URL. Enter your personal login for approvals, the target branch and a label for issues to pick up.
+2. Choose **Register a new App** or **Use existing App**. The App lets agents publish as a bot while you approve from your own account. The [prefilled GitHub form](docs/SETUP.md#register-the-bot) and checklist show what to grant. Return with the numeric **App ID**.
+3. Install the App on the selected repository. Choose **Import .pem** and select the downloaded private key. Alternatively run `hermes galere-import-key` on the gateway. Hermes saves the key once. You can delete the download after import.
+4. Choose **Verify access → Create project → Keep paused**. Review the team, schedules and labeled issues. When ready, choose **Overview → Start automation** and [follow a small first delivery](docs/SETUP.md#5-follow-the-first-delivery).
 
 ## What happens to an issue
 
@@ -36,7 +37,7 @@ Use **Cards** to follow a session, take control and talk to the Worker. Return i
 
 ![Galère Overview in Hermes with a simulated project](docs/images/overview.png)
 
-[Cards and timeline screenshots](docs/CATALOG.md#webapp-gallery) use a synthetic project.
+[Setup, cards and timeline screenshots](docs/CATALOG.md#webapp-gallery) use a synthetic project.
 
 ## What you authorize
 
@@ -46,7 +47,7 @@ Use **Cards** to follow a session, take control and talk to the Worker. Return i
 - Hermes stores the imported key in the default profile's secrets. Galère never saves the file path. It uses the key to request short-lived GitHub tokens scoped to the selected repositories. It calls GitHub, launches Hermes and Codex, and uses the model providers you configure. It reads profile settings through Hermes, checks its pause state, provisions profiles and a cron script, reads machine and process statistics, and copies plugin source into isolated local repair candidates. It never installs a proposed patch automatically.
 - Local plugin data includes workspaces, administrative history and bounded session logs. Project configuration and Worker memory are committed to a separate Git history. Optional remote sync publishes that history and merges changes from a configured base branch. Use a private, trusted configuration repository. Galère sends no telemetry.
 
-For the operational details see [Setup](docs/SETUP.md), [Contracts](docs/CONTRACTS.md) and [Catalog preparation](docs/CATALOG.md).
+See [Setup](docs/SETUP.md), [WebApp and Staff API](docs/API.md), [Contracts](docs/CONTRACTS.md), [Usability testing](docs/USABILITY.md) and [Catalog preparation](docs/CATALOG.md).
 
 ## Why Galère?
 

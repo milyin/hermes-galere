@@ -5,10 +5,22 @@ from .store import Error, encode
 
 SCHEMA = {
     "name": "galere_staff",
-    "description": "Operate Galère as the active Staff profile. Call help for role commands and fields.",
+    "description": (
+        'Administer Galère as the current managed Hermes profile. Start with {"action":"help"} '
+        "to see the role, project scope and allowed fields. Keep credentials out of calls."
+    ),
     "parameters": {
         "type": "object",
-        "properties": {"action": {"type": "string"}, "data": {"type": "object"}},
+        "properties": {
+            "action": {
+                "type": "string",
+                "description": "One role action returned by help, for example history.",
+            },
+            "data": {
+                "type": "object",
+                "description": "Named arguments for the action. Omit for help. Use full card and run IDs.",
+            },
+        },
         "required": ["action"],
     },
 }
@@ -69,16 +81,29 @@ def handle(args, resolver):
         service, staff = resolver()
         if not staff:
             raise Error("Use a managed Staff profile")
-        return encode({"ok": True, "result": service.staff(staff, args["action"], args.get("data") or {})})
-    except (Error, KeyError, TypeError) as exc:
+        if (
+            not isinstance(args, dict)
+            or not isinstance(args.get("action"), str)
+            or not args["action"].strip()
+        ):
+            raise Error('Supply an action. Start with {"action":"help"}.')
+        data = args.get("data", {})
+        if not isinstance(data, dict):
+            raise Error("Pass data as an object of named fields or omit it. Use help to check the fields.")
+        return encode({"ok": True, "result": service.staff(staff, args["action"], data)})
+    except Error as exc:
         return encode({"ok": False, "error": str(exc)[:500]})
+    except (KeyError, TypeError, AttributeError, ValueError):
+        return encode(
+            {"ok": False, "error": "Check the required fields in help. Use full IDs from cards or history."}
+        )
 
 
 COMMON = {
-    "help": "No data. List actions. Each call has {action, data}.",
-    "cards": "List cards. Installation profiles supply project.",
+    "help": "No data. Lists the current role and actions. Each call has {action, data}.",
+    "cards": "List cards and their status. Use full card IDs in later calls. Installation Staff supply project.",
     "history": "Recent Activity. Optional card and project.",
-    "configuration": "Current project settings and revision. Installation profiles supply project.",
+    "configuration": "Read the current project settings and revision. Installation Staff supply project.",
 }
 COMMANDS = {
     "GitHubManager": {
@@ -124,11 +149,18 @@ def execute(service, staff, action, data):
     project = staff["project"] or data.get("project", "")
     allowed = {**COMMON, **COMMANDS[role]}
     if action not in allowed:
-        raise Error("This action is outside " + role + "'s role")
+        raise Error("This action is outside " + role + "’s role. Call help for available actions.")
     if staff["project"] and data.get("project", project) != project:
         raise Error("This profile is assigned to another project")
     if action == "help":
-        return {"role": role, "project": project, "actions": allowed}
+        return {
+            "role": role,
+            "project": project,
+            "actions": allowed,
+            "first_read": {
+                "action": {"GitHubManager": "scan", "ProjectManager": "configuration"}.get(role, "health")
+            },
+        }
     with service.store.transaction(role, read=True) as tx:
         if action == "health":
             return views.health(tx)

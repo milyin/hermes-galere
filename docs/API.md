@@ -1,0 +1,132 @@
+# Galère interfaces
+
+Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.0.
+
+| Goal | Start here |
+|---|---|
+| Import or rotate a private key | [WebApp or terminal import](SETUP.md#3-import-the-private-key) in the default Hermes profile |
+| Inspect the current project without changing it | [Read the overview](#first-read) |
+| Check a schedule or project draft locally | [Read actions](#read-actions) |
+| Check GitHub access or update a project | [Operator actions](#operator-actions) |
+| Look up a Staff member’s commands | [Staff tool](#staff-tool) |
+| Understand what a state transition does | [Card protocol](CONTRACTS.md) |
+
+## First read
+
+Use the [Hermes plugin SDK](https://hermesagent.com/docs/developer-guide/desktop-plugin-sdk) from the Galère component. Hermes supplies authentication and profile selection for `ctx.rest` under `/api/plugins/galere`. Keep the work inside this boundary. There is no separate Galère listener or API key. An operator using the WebApp with a managed profile selected still has operator controls. A Staff tool call is role-scoped.
+
+```js
+const reply = await ctx.rest('/view', {
+  method: 'POST',
+  body: { action: 'overview' }
+})
+if (!reply.ok) throw new Error(reply.error)
+const { projects, project, cards, cron, hermes_paused } = reply.value
+```
+
+An empty installation returns an empty project list and `project: null`. Use the full `project.id` in subsequent calls. The display name and shortened IDs are for people. The project’s `paused` flag, installation’s `cron.enabled` and Hermes’ `hermes_paused` are independent. Compare the last `pulse` with `now` to check for recent activity. `GET /status` returns a small unwrapped object with `version`, `staff`, `cron` and project IDs and pause flags.
+
+### Requests and errors
+
+Send JSON to `POST /view` or `POST /action`. The top-level object must contain a string `action` and may include a `data` object. Here is a read-only request to preview three weekday occurrences.
+
+```json
+{"action":"schedule_preview","data":{"cron":"0 8 * * 1-5"}}
+```
+
+- A successful call returns `{"ok":true,"value":...}`. Check the value too. For example, `run` can skip an occurrence and `sync` can report a conflict.
+- A refused operation returns `ok: false` and an actionable `error`. Optional `fields` maps dotted paths such as `repositories.0.branch` to corrections. Array indices start at zero. Retain the draft, display the hint beside its field and focus the first invalid control.
+- An invalid request envelope returns HTTP 422 with `detail`. Use JSON numbers for IDs supplied by GitHub and real booleans for switches. Internal Galère IDs are strings.
+- If the connection fails during a change, reread the state before repeating the request. Creating a project, queueing a message and running a schedule can have effects even if the reply is lost.
+- Responses can include private links, code, transcripts and prompts. Keep them out of public logs. Never include a key in an action, project document, chat or Staff call.
+
+## Read actions
+
+Times are Unix seconds. Cron expressions use five numeric fields in UTC. Convert preview and run times to the reader’s time zone when displaying them.
+
+| `/view` action | `data` and result |
+|---|---|
+| `overview` | Optional `project`. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, notices, resource sample and installation state. Without a selection the first available project opens. |
+| `template` | `config`. Validate and expand project defaults in memory. Use the complete result as an editable draft. |
+| `schedule_preview` | `cron`. Next three timestamps. No job is scheduled. |
+| `detail` | `card`. Card status, dependencies, events, sessions, runs and queued message IDs. |
+| `session` | `run` and optional byte `offset`, initially 0. Append `items`, then pass the returned `offset` on the next read. Drain remaining items after `done`. An expired log may be empty. Reading never takes control. |
+| `activity` | Optional `project`, `card`, `limit` (default 120, maximum 500) and `before` (exclusive event sequence). Newest first. |
+| `stats` | Optional `project`, otherwise all. Use `start` and `end` or `span` in seconds and `step` windows back (0 for current). Returns timeline and usage data. Machine readings are shared. |
+| `memory` | `project` and `worker` name. Returns that Worker’s local project notes. |
+
+Try this minimal `template` request without credentials. It validates the document without contacting GitHub. All values are illustrative.
+
+```json
+{
+  "action": "template",
+  "data": {
+    "config": {
+      "name": "Widget",
+      "operator": "alex",
+      "label": "galere-main",
+      "repositories": [{"name": "acme/widget", "branch": "main"}],
+      "apps": {"default": {"id": 123456, "slug": "galere-acme", "installation": 987654}}
+    }
+  }
+}
+```
+
+## Operator actions
+
+Use `POST /action`. Review the selected project and side effects before sending a write. Unlike a WebApp dialog, these operations have no second confirmation. Card commands, `say`, `resume` and `remove` can also trigger reconciliation and dispatch when scheduling is enabled.
+
+### Connections and configuration
+
+| Action | Required input and effect |
+|---|---|
+| `discover_app` | `app_id` (number) and `repository` (`owner/name`). Uses the saved key to read the App and that repository’s installation. Returns only `id`, `slug` and `installation`. |
+| `verify` | Either a `config` draft or stored `project`. Requests scoped tokens, checks each assigned bot, target branch, human login and reported permissions. Optional `check_label: true` adds `label_status` (`present`, `missing` or `unknown`) for the GitHub Manager. Review each `warning`. Backup access is separate. |
+| `check_tools` | No fields. Checks executables, Codex sign-in and policy without sending a model task. |
+| `create` | `config`. Creates local configuration Git and a paused project. Returns its ID. |
+| `restore` | `config` with `apps` and `backup`. Supply a backup repository `name`, `backup` branch and `app` alias (default `default`). Fetches settings and Worker notes, returns a new paused project ID. The saved document supplies the base branch. |
+| `configure` | `project`, current `revision` and complete `config`. Commits and returns the revision. Refresh and reconcile a stale draft before resubmitting. Preserve route order and unrelated fields. |
+| `memory` | `project`, `worker` and replacement `text`. Include `expected` with the previous note, even if empty, to detect intervening edits. Commits to project Git. |
+| `sync` | `project`. Pushes backup and merges from the configured base. Empty string means success. On a nonempty message review the warning and backup state. |
+| `settings` | Complete installation `settings`. Supply `expected` with the previous settings to prevent overwrites. Changes affect all projects. |
+| `profile` | `role`, plus `project` for `GitHubManager` and `ProjectManager`. `Technician` and `RepairService` are shared. Provisions a managed Hermes profile. |
+| `scheduler` | `enabled` and optional `minutes` (1, 2, 5, 10, 15 or 30). Controls the shared Hermes cron job, including backups and maintenance. Preserves project pause flags. |
+| `pause`, `resume` | `project`. Stop new turns or resume dispatch. Existing turns can finish. Use the WebApp for startup checks and provisioning. |
+| `run` | `project` and `job` schedule name. Requests one turn, even on a disabled schedule. Returns the run ID or null on a skip. Check occurrences for the reason. |
+| `resolve` | `id` of a question or repair notice. Marks the notice handled. Verify the decision at its source first. |
+| `remove` | `project`. Stops its work and removes local checkouts, configuration and managed project profiles. Verify backup first. If still stopping, wait for the runs to exit before retrying. |
+
+### Cards and conversations
+
+Supply `project` and, except when creating, `card`. Use IDs from `overview` and `detail`. Changes to external work stay in the linked source. Read the updated card after any transition.
+
+| Action | Additional fields and effect |
+|---|---|
+| `card.create` | `title` and `links` mapping names to context strings. Optional `priority` (integer −9999 to 9999), `pipeline` and `dependencies` (card IDs). Returns the ID. A GitHub issue URL under `task` can return its existing card. |
+| `card.edit`, `card.dependencies` | Edit supplied fields or replace `dependencies` with the complete list. An empty array clears prerequisites. Cycles are refused. Keep the original issue link. An active snapshot stays fixed. |
+| `card.take`, `card.release` | Hold for operator conversation, then explicitly return to automation after work and queued messages finish. |
+| `say`, `discard` | For a controlled card, queue `text` for a `session` ID or discard a queued `message` ID. `session` is different from the individual `run` ID used for log reads. |
+| `card.park`, `card.unpark` | Release checkouts while reserving the issue, or return to eligibility with clean checkouts and any retained thread history. |
+| `card.terminate`, `card.retry` | Request cancellation of the active turn, or retry a blocked or interrupted step after resolving the cause. |
+| `card.route`, `card.repair` | Return to a `worker` in the saved sequence, or replace an interrupted pipeline with `pipeline` and optional `worker`. This clears earlier acceptance. |
+| `card.question` | `title` and optional `url`. Raise a local operator question. |
+| `card.accept`, `card.close` | Local cards only. After review, choose `delivery: true` for a Merger or `false` for a report. Close after verification. GitHub-linked cards require approval and closure through the external process. |
+| `card.restart`, `card.delete` | Discard local sessions and checkouts. Restart takes the current assigned pipeline from the beginning. Delete releases the issue for fresh intake. Neither undoes a published change. |
+
+## Key import and terminal
+
+Use **Import .pem** or `hermes galere-import-key --help`. Only the interactive terminal accepts a path. For a pipe, give `--app-id` and send the PEM contents on standard input. `--replace` explicitly permits replacing that App’s key across all projects. A failed or cancelled import exits with a nonzero status. Declining a replacement leaves the current key unchanged. `hermes galere-pulse` is an internal scheduler entry point and can launch work.
+
+The WebApp sends `POST /github-key` with exactly `app_id` (decimal ID), `pem` (one unencrypted RSA PEM up to 64 KiB) and `replace` (boolean) as JSON. Use localhost or HTTPS and the default profile. Start with `replace: false`. `ok: true, saved: false` requires operator confirmation before replacement. Only `saved: true` confirms the store read back the imported value. `ok: false` returns an error. Never persist the request, filename or path. [Verify access](SETUP.md#review-the-connection) separately.
+
+## Staff tool
+
+The registered `galere_staff` tool resolves the active Hermes profile. Start with this input.
+
+```json
+{"action":"help"}
+```
+
+On success the decoded tool result contains `ok: true` and `result`. Help includes `role`, `project`, `actions` with field descriptions and `first_read`. The Project Manager starts with `configuration`. The GitHub Manager starts with `scan` during an authorized pass. Shared Staff start with `health`. Use only the returned commands and full IDs. A failure returns `ok: false` and `error`. A GitHub Manager conversation outside an authorized pass cannot initiate a repository scan.
+
+For exact schemas and transition checks see [configuration](../galere/config.py), [operator services](../galere/service.py), [card commands](../galere/cards.py) and [Staff roles](../galere/staff.py).

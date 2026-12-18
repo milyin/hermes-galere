@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import base64
 import getpass
 import json
@@ -43,10 +44,14 @@ def signing_key(app_id, secret):
         ) from None
 
 
+class KeyFileError(Error):
+    """The interactive importer can retry file selection without repeating the App ID."""
+
+
 def _encoded_pem(raw):
     # Reject concatenated keys, pasted paths and unrelated text before writing any secret.
     if not isinstance(raw, bytes) or len(raw) > MAX_PEM:
-        raise Error("Choose a GitHub App .pem file up to 64 KiB.")
+        raise KeyFileError("Choose a GitHub App .pem file up to 64 KiB.")
     try:
         if not re.fullmatch(
             rb"-----BEGIN ((?:RSA )?PRIVATE KEY)-----\s+[a-zA-Z0-9+/=\s]+-----END \1-----", raw.strip()
@@ -54,7 +59,9 @@ def _encoded_pem(raw):
             raise ValueError
         _rsa(raw)
     except (ValueError, TypeError, UnsupportedAlgorithm):
-        raise Error("Choose one unencrypted RSA private key downloaded from your GitHub App.") from None
+        raise KeyFileError(
+            "Choose one unencrypted RSA private key downloaded from your GitHub App."
+        ) from None
     return base64.b64encode(raw).decode("ascii")
 
 
@@ -134,40 +141,84 @@ def _read_file(value):
                 raise ValueError
             return source.read(MAX_PEM + 1)
     except (OSError, RuntimeError, ValueError):
-        raise Error("Cannot read the .pem file. Check its location and permissions.") from None
+        raise KeyFileError("Cannot read the .pem file. Check its location and permissions.") from None
 
 
 def import_parser(parser):
-    parser.add_argument("--app-id", help="Numeric GitHub App ID")
-    parser.add_argument("--replace", action="store_true", help="Replace the key for this App ID")
+    parser.description = (
+        "Import a GitHub App private key into the default Hermes profile.\n"
+        "The bot uses it for GitHub access. Approve work from your own account.\n"
+        "Find the numeric App ID in GitHub → Developer settings → GitHub Apps → Edit.\n"
+        "Download a .pem from Credentials → Key pairs. Hermes reads the file once."
+    )
+    parser.formatter_class = argparse.RawDescriptionHelpFormatter
+    parser.epilog = (
+        "Interactive import\n  hermes galere-import-key\n"
+        "  Enter the App ID, then a path such as ~/Downloads/my-app.pem at the hidden prompt.\n\n"
+        "Read PEM contents from standard input\n  hermes galere-import-key --app-id 123456 < app.pem\n\n"
+        "Finish in hermes webapp → Galère → Connect a project → Verify access."
+    )
+    parser.add_argument(
+        "--app-id", metavar="ID", help="Numeric App ID from registration. Required for piped input."
+    )
+    parser.add_argument(
+        "--replace", action="store_true", help="Replace this App's key for all projects without asking."
+    )
     parser.set_defaults(func=import_command)
 
 
 def import_command(args):
     """A terminal supplies a path. Unattended invocations supply only PEM bytes on stdin."""
     try:
-        if sys.stdin.isatty():
-            app_id = args.app_id or input("GitHub App ID (numeric): ").strip()
-            path = getpass.getpass("Path to downloaded .pem file (hidden): ").strip()
-            if not path:
-                raise Error("No file selected.")
-            raw = _read_file(path)
+        interactive = sys.stdin.isatty()
+        if interactive:
+            print("Use the App ID from GitHub → Developer settings → GitHub Apps → Edit.")
+            app_id = args.app_id
+            while not app_id:
+                value = input("GitHub App ID (numeric): ").strip()
+                if not value:
+                    raise SystemExit("Import cancelled.")
+                if APP_ID.fullmatch(value):
+                    app_id = value
+                else:
+                    print("Use the number next to App ID. Client and installation IDs are separate.")
         else:
             if not args.app_id:
                 raise Error("Supply --app-id and pipe the PEM contents on standard input.")
             app_id = args.app_id
-            raw = sys.stdin.buffer.read(MAX_PEM + 1)
-        if not import_key(app_id, raw, replace=args.replace):
-            if not sys.stdin.isatty():
+        if not APP_ID.fullmatch(app_id):
+            raise Error("Use the numeric App ID from the GitHub App registration.")
+        if interactive:
+            print("Enter the path on this machine. Only the key is saved. Press Ctrl+C to cancel.")
+        while True:
+            try:
+                if interactive:
+                    path = getpass.getpass("Path to downloaded .pem file (hidden): ").strip()
+                    if not path:
+                        raise SystemExit("Import cancelled.")
+                    raw = _read_file(path)
+                else:
+                    raw = sys.stdin.buffer.read(MAX_PEM + 1)
+                saved = import_key(app_id, raw, replace=args.replace)
+                break
+            except KeyFileError as exc:
+                if not interactive:
+                    raise
+                print(f"{exc} Try again or press Ctrl+C to cancel.")
+        if not saved:
+            if not interactive:
                 raise Error("A key is already stored for this App. Use --replace to change it.")
-            if input(f"Replace the existing key for App {app_id}? [y/N] ").strip().lower() not in (
+            if input(f"Replace the key for App {app_id} across all projects? [y/N] ").strip().lower() not in (
                 "y",
                 "yes",
             ):
                 print("Key unchanged.")
                 return
             import_key(app_id, raw, replace=True)
-        print(f"Imported the key for GitHub App {app_id} into Hermes. Use Verify access in Galère.")
+        print(f"Imported the key for GitHub App {app_id} into Hermes. You can delete the download.")
+        print(
+            "Next, open hermes webapp → Galère → Connect a project or Settings → GitHub access. Choose Verify access."
+        )
     except (EOFError, KeyboardInterrupt):
         raise SystemExit("Import cancelled.") from None
     except Error as exc:

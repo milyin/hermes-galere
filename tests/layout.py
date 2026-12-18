@@ -1,0 +1,139 @@
+"""Stress keyboard navigation and reflow in short WebApp windows, offline."""
+
+from playwright.sync_api import expect
+
+from .gallery import example
+from .usability import run_browser_tasks
+
+
+def tab_through(w, *, dialog=False):
+    """Catch focused fields hidden under fixed headers/footers or outside the panel."""
+    start = ".gl-sheet .gl-sheet-top button" if dialog else ".gl-nav button:last-child"
+    w.root.locator(start).first.focus()
+    seen = set()
+    for _ in range(120):
+        w.page.keyboard.press("Tab")
+        focus = w.page.evaluate("""() => {
+            const e = document.activeElement
+            if (!e.closest('.gl-root')) return null
+            const box = e.getBoundingClientRect()
+            const hit = document.elementFromPoint(box.x + box.width/2, box.y + box.height/2)
+            return {
+                id: [...document.querySelectorAll("*")].indexOf(e),
+                name: e.getAttribute("aria-label") || e.id || e.textContent.slice(0,40),
+                dialog: !!e.closest('.gl-sheet'),
+                covered: box.height < innerHeight && !e.contains(hit)
+            }
+        }""")
+        if not focus:
+            assert not dialog, "Tab left the modal"
+            break
+        assert not focus["covered"], focus
+        assert focus["dialog"] == dialog, focus
+        if focus["id"] in seen:
+            assert dialog, focus
+            break
+        seen.add(focus["id"])
+    assert seen
+    if dialog:
+        assert len(seen) < 120, "Missing focus wrap"
+
+
+def setup(w, width, height):
+    w.page.set_viewport_size(dict(width=width, height=height))
+    w.click("Connect a project" if width == 840 else "Add project")
+
+    def check(step):
+        w.audit(f"{width}-{step}")
+        tab_through(w, dialog=True)
+
+    check("repository")
+    w.field("Repository").fill("my-organization/" + "a" * 98)
+    w.field("Operator account").fill("operator")
+    w.click("Continue to GitHub App")
+    w.click("Register a new App")
+    check("register")
+    w.field("App ID").fill("987654")
+    w.click("Continue to access")
+    if width == 320:
+        check("access")
+        return
+    w.field("Enter App details manually").check()
+    check("access")
+    w.click("Verify access")
+    w.field("App slug").fill("abc")
+    w.field("Installation ID").fill("9876")
+    w.click("Verify access")
+    w.contains("Import your GitHub App")
+    # Editing one character after a validation failure used to steal focus.
+    w.field("App slug").focus()
+    w.page.keyboard.press("End")
+    w.page.keyboard.type("more")
+    expect(w.field("App slug")).to_have_value("abcmore")
+    w.close()
+    w.click("Discard changes")
+
+
+def navigation_widths(w):
+    """Hermes' sidebar, split views and browser zoom can leave any width."""
+    clipped = w.root.evaluate("""root => {
+        const nav = root.querySelector('.gl-nav')
+        const original = root.style.width
+        const errors = []
+        const widths = new Set([520, 521, 730, 731, 930, 931])
+        for (let n = 320; n <= 1200; n += 10) widths.add(n)
+        try {
+            for (const n of widths) {
+                root.style.width = n + 'px'
+                if (nav.scrollWidth > nav.clientWidth + 1) errors.push([n, nav.scrollWidth - nav.clientWidth])
+            }
+        } finally {
+            root.style.width = original
+        }
+        return errors
+    }""")
+    assert not clipped, clipped
+
+
+def layout(w):
+    setup(w, 840, 470)
+    example(w.home)
+    project = w.home.overview()["project"]
+    cfg = project["config"]
+    cfg["name"] = "A" * 100
+    cfg["repositories"].append(dict(name="b" * 34 + "/" + "k" * 93, branch="release/" + "l" * 140))
+    cfg["label"] = "xyz" * 15
+    cfg["workers"]["B" * 48] = dict(role="Custom")
+    cfg["schedules"]["T" * 48] = dict(agent="B" * 48, cron="0 8 * * 1-5", enabled=False)
+    w.home.service.projects.save(project["id"], cfg, project["revision"])
+    w.home.service.operator(
+        "card.create",
+        dict(
+            project=project["id"],
+            title="Problem" + "c" * 242,
+            links={"task": "https://example.test/" + "abcdef" * 260},
+        ),
+    )
+    w.click("Refresh")
+    w.contains("A" * 65)
+    navigation_widths(w)
+    for name in ("Overview", "Cards", "Team", "Schedules", "Stats", "Settings", "Activity", "Pipelines"):
+        w.nav(name)
+        if name == "Settings":
+            w.field("Project name").fill("draft")
+        for width, height in ((320, 560), (640, 426), (840, 470)):
+            w.page.set_viewport_size(dict(width=width, height=height))
+            w.audit(f"{name}-{width}")
+            clipped = w.page.evaluate("""() => [...document.querySelectorAll(
+                '.gl-nav,.gl-sheet-body,.gl-overlay,.gl-card-table,.gl-setup-progress,.gl-form'
+            )].filter(e => e.offsetWidth > 0 && e.scrollWidth > e.clientWidth+1).map(e => e.className)""")
+            assert not clipped, (name, width, clipped)
+        tab_through(w)
+        if name == "Settings":
+            w.click("Discard edits")
+            w.click("Discard edits")
+    setup(w, 320, 320)
+
+
+if __name__ == "__main__":
+    run_browser_tasks(layout, __doc__)

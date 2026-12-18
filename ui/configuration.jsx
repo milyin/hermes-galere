@@ -1,30 +1,49 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { host } from '@hermes/plugin-sdk'
 import {
   Button,
   Check,
   Empty,
-  Field,
   Heading,
+  Help,
   Icon,
-  ImportKey,
   Input,
-  Pairs,
+  IntakeOff,
+  hasIntake,
   Panel,
+  Problem,
   Sheet,
   Tag,
-  VerifiedApps,
   copy,
   format,
-  id,
   label,
   paint,
+  roles,
   useApp,
   useQuery,
+  useDirty,
+  useDismiss,
+  skipReason,
 } from './common'
+import { validLabel } from './setup'
+
+const description = {
+  GitHubManager: 'Checks issues, comments and approvals. Creates cards and keeps them aligned with GitHub.',
+  ProjectManager: 'Discuss team settings, prompts and pipelines in chat. Has no scheduled turn.',
+  Technician: 'Checks system health, recovers stalled work and calls the Repair Service when needed.',
+  RepairService: 'Investigates failures and records local fixes for this installation.',
+  Developer: 'Implements the linked task and publishes the change for review.',
+  Reviewer: 'Checks the change and requests corrections or sends it for approval.',
+  Merger: 'Merges approved changes in dependency order.',
+  Architect: 'Studies the repository and proposes issues for the project.',
+  QA: 'Checks integrated work and files issues for problems it finds.',
+  Custom: 'Define the work in this Worker’s prompt and assign it to a pipeline or schedule.',
+}
+export const validName = (name) => /^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/.test(name)
+const nameHelp = 'Start with a letter. Use up to 48 letters, digits, underscores or hyphens.'
 
 function useConfig() {
-  const { project, act } = useApp()
+  const { project, state, act } = useApp()
   const [draft, setDraft] = useState()
   const edit = (key, name, value, installation = false) =>
     setDraft({
@@ -33,62 +52,136 @@ function useConfig() {
       existing: !!name,
       installation,
       value: copy(value),
-      cfg: copy(project.config),
+      initial: value,
+      cfg: project.config,
       revision: project.revision,
+      settings: state.settings,
     })
   const close = () => setDraft()
-  const save = (value, done = close) =>
-    act('configure', { config: value, revision: draft?.revision || project.revision }, done)
-  return { cfg: project.config, draft, edit, save, close, setDraft }
+  const changed =
+    !!draft &&
+    ((!draft.existing && !!draft.name) || JSON.stringify(draft.initial) !== JSON.stringify(draft.value))
+  const dismiss = useDismiss(changed, close)
+  const save = (value, done = close, revision = draft?.revision || project.revision, onError) =>
+    act('configure', { config: value, revision }, done, onError)
+  return { cfg: project.config, draft, edit, save, close, setDraft, dismiss }
 }
-function editMap(model) {
+
+function useEditMap(model) {
+  const { focusInvalid } = useApp()
   const { draft: d, setDraft, save } = model
-  const update = (patch) => setDraft({ ...d, value: { ...d.value, ...patch } })
-  const bind = (key) => ({ value: d.value[key], onChange: (v) => update({ [key]: v }) })
+  const [error, setError] = useState('')
+  const [issues, mark] = useState({})
+  const update = (patch) => {
+    mark({})
+    setDraft({ ...d, value: { ...d.value, ...patch } })
+  }
+  const bind = (key) => ({ value: d.value[key], error: issues[key], onChange: (v) => update({ [key]: v }) })
+  const showFields = (e) => {
+    const prefix = d.key + '.' + d.name.trim() + '.'
+    const fields = Object.entries(e.fields || {}).filter(([k]) => k.startsWith(prefix))
+    if (!fields.length) return false
+    mark(Object.fromEntries(fields.map(([k, v]) => [k.slice(prefix.length), v])))
+    focusInvalid()
+    return true
+  }
   const keyField = (
-    <Input label="Name" value={d.name} disabled={d.existing} onChange={(v) => setDraft({ ...d, name: v })} />
+    <Input
+      label="Name"
+      note={d.existing ? 'Names are fixed because other settings refer to them.' : nameHelp}
+      value={d.name}
+      disabled={d.existing}
+      onChange={(v) => {
+        setError('')
+        setDraft({ ...d, name: v })
+      }}
+      error={error}
+    />
   )
   const commit = (remove = false) => {
-    if (!d.name || (!d.existing && Object.hasOwn(d.cfg[d.key], d.name)))
-      throw new Error('Choose a unique name')
+    const name = d.name.trim()
+    if (!d.existing) {
+      const error = !validName(name)
+        ? nameHelp
+        : Object.hasOwn(d.cfg[d.key], name)
+          ? 'This name is in use. Choose a different name.'
+          : d.key === 'workers' && Object.hasOwn(roles, name) && name !== 'QA'
+            ? 'This name belongs to Staff. Choose a different Worker name.'
+            : ''
+      if (error) {
+        setError(error)
+        focusInvalid()
+        return
+      }
+    }
     const cfg = copy(d.cfg)
-    if (remove) delete cfg[d.key][d.name]
-    else cfg[d.key] = { ...cfg[d.key], [d.name]: d.value }
-    save(cfg)
+    if (remove) delete cfg[d.key][name]
+    else cfg[d.key] = { ...cfg[d.key], [name]: d.value }
+    save(cfg, model.close, d.revision, showFields)
   }
-  return { d, update, bind, keyField, commit }
+  return { d, update, bind, keyField, commit, showFields }
+}
+
+function assignments(cfg, name) {
+  return [
+    ...Object.entries(cfg.pipelines)
+      .filter(([, p]) => p.steps.includes(name) || p.delivery === name)
+      .map(([k]) => 'Pipeline ' + k),
+    ...Object.entries(cfg.schedules)
+      .filter(([, j]) => j.agent === name)
+      .map(([k, j]) => 'Schedule ' + k + (j.enabled ? '' : ' (off)')),
+    ...cfg.repositories.filter((r) => Object.hasOwn(r.identities, name)).map((r) => 'Identity on ' + r.name),
+  ]
+}
+function usedBy(d) {
+  if (!d.existing) return []
+  if (d.key === 'workers') return assignments(d.cfg, d.name)
+  if (d.key === 'pipelines')
+    return [
+      ...(d.cfg.default_pipeline === d.name ? ['Default pipeline'] : []),
+      ...Object.entries(d.cfg.routes)
+        .filter(([, p]) => p === d.name)
+        .map(([k]) => 'Label ' + k),
+    ]
+  return []
+}
+function References({ draft }) {
+  const uses = usedBy(draft)
+  return uses.length ? (
+    <div className="gl-advice">
+      <b>In use · {uses.join(' · ')}</b>
+      <p>
+        {draft.key === 'workers'
+          ? 'Before deleting this Worker, change its assignments in Pipelines, Schedules or Settings → Project.'
+          : 'Before deleting this pipeline, change the default or the matching label rules below the pipeline list.'}
+      </p>
+    </div>
+  ) : null
 }
 function EditActions({ model, commit, allowDelete = true }) {
-  const { ask, fail } = useApp()
-  const { draft: d, close } = model
+  const { ask } = useApp()
+  const { draft: d, dismiss } = model
+  const warning = {
+    workers:
+      'First remove this Worker from pipelines, schedules and repository identities. In-progress cards still reference the Worker and may need a restart. Its saved memory remains in project Git.',
+    pipelines:
+      'Change the default and label rules first. Started cards keep their captured steps. Select another pipeline before restarting affected cards.',
+    schedules: 'Stop future scheduled turns. This leaves any current run and its history in place.',
+  }[d.key]
   return (
     <>
       {d.existing && allowDelete && (
         <Button
           tone="dangerText"
-          onClick={() =>
-            ask(
-              'Delete ' + d.name,
-              'Update any references before deleting. Existing pipeline snapshots stay on their cards.',
-              () => commit(true),
-            )
-          }
+          disabled={!!usedBy(d).length}
+          onClick={() => ask('Delete ' + d.name, warning, () => commit(true))}
         >
           Delete
         </Button>
       )}
       <span className="gl-spacer" />
-      <Button onClick={close}>Cancel</Button>
-      <Button
-        tone="primary"
-        onClick={() => {
-          try {
-            commit(false)
-          } catch (e) {
-            fail(e)
-          }
-        }}
-      >
+      <Button onClick={dismiss}>Cancel</Button>
+      <Button tone="primary" onClick={() => commit(false)}>
         Save changes
       </Button>
     </>
@@ -96,46 +189,73 @@ function EditActions({ model, commit, allowDelete = true }) {
 }
 
 function AgentForm({ model }) {
-  const { act, state } = useApp()
-  const { d, bind, commit, keyField, update } = editMap(model)
+  const { act } = useApp()
+  const { d, bind, commit, keyField, update, showFields } = useEditMap(model)
   const isStaff = d.key === 'staff'
   const save = d.installation
     ? () =>
         act(
           'settings',
-          { settings: { ...state.settings, staff: { ...state.settings.staff, [d.name]: d.value } } },
+          {
+            settings: { ...d.settings, staff: { ...d.settings.staff, [d.name]: d.value } },
+            expected: d.settings,
+          },
           model.close,
+          showFields,
         )
     : commit
   return (
     <Sheet
       name={d.existing ? label(d.name) : 'Add Worker'}
-      close={model.close}
+      close={model.dismiss}
       footer={<EditActions model={model} commit={save} allowDelete={!isStaff} />}
     >
+      <div className={d.installation ? 'gl-callout' : 'gl-stack'}>
+        {d.installation ? 'Shared across every project. ' : ''}
+        {description[isStaff ? d.name : d.value.role]}
+      </div>
+      <References draft={d} />
       <div className="gl-form">
         {!isStaff && keyField}
         {!isStaff && (
           <Input
             label="Role"
+            note="Sets the base prompt and what the Worker can report."
             {...bind('role')}
             options={['Developer', 'Reviewer', 'Merger', 'Architect', 'QA', 'Custom']}
           />
         )}
         {isStaff ? (
-          <Input label="Hermes provider" {...bind('provider')} placeholder="Profile default" />
+          <Input
+            label="Hermes provider"
+            note="Use a provider configured for this profile."
+            {...bind('provider')}
+            placeholder="Profile default"
+          />
         ) : (
-          <Input label="Harness" options={['codex']} {...bind('harness')} />
+          <Input
+            label="Harness"
+            note="Runs the Worker on this machine."
+            options={['codex']}
+            {...bind('harness')}
+          />
         )}
-        <Input label="Model" placeholder={isStaff ? 'Profile default' : 'Codex default'} {...bind('model')} />
+        <Input
+          label="Model"
+          note="Use a model ID or leave blank for the default."
+          placeholder={isStaff ? 'Profile default' : 'Codex default'}
+          {...bind('model')}
+        />
         <Input
           label="Reasoning"
+          note="Choose an effort level supported by this model. More effort can cost more."
           options={['none', 'minimal', 'low', 'medium', 'high', 'xhigh']}
           {...bind('effort')}
         />
         {!isStaff && (
           <Input
             label="App identity"
+            note="Use a specific bot across repositories. A repository’s per-agent assignment takes precedence."
             options={[['', 'Repository default'], ...Object.keys(d.cfg.apps)]}
             value={d.value.app}
             onChange={(v) => update({ app: v || null })}
@@ -146,12 +266,13 @@ function AgentForm({ model }) {
         label="Prompt override"
         rows={10}
         {...bind('prompt')}
-        note="Applied over the base instructions for this role."
+        note="Added to the base instructions for this role. Keep secrets out of prompts."
+        maxLength={32000}
       />
       <p>
         {d.installation
-          ? 'These settings apply across all projects.'
-          : 'The next invocation picks up saved changes. Existing runs retain their settings.'}
+          ? 'Saved in this installation’s settings. Existing turns keep their configuration.'
+          : 'Saved to project Git. The next turn uses these settings. Add new Workers to a pipeline or schedule to assign work.'}
       </p>
     </Sheet>
   )
@@ -159,40 +280,62 @@ function AgentForm({ model }) {
 function Memory({ name, close }) {
   const { project } = useApp()
   const text = useQuery('memory', { project: project.id, worker: name })
-  return text === undefined ? null : <MemoryEdit name={name} close={close} text={text} />
+  return text === undefined ? (
+    <Sheet name={name + ' memory'} close={close}>
+      <p role="status">Loading notes…</p>
+    </Sheet>
+  ) : (
+    <MemoryEdit name={name} close={close} text={text} />
+  )
 }
 function MemoryEdit({ text, name, close }) {
   const { act } = useApp()
+  const [base] = useState(text)
   const [value, set] = useState(text)
+  const dismiss = useDismiss(base !== value, close)
+  const size = new TextEncoder().encode(value).length
   return (
     <Sheet
       name={name + ' memory'}
-      close={close}
+      close={dismiss}
       footer={
-        <Button tone="primary" onClick={() => act('memory', { worker: name, text: value }, close)}>
-          Save to Git
-        </Button>
+        <>
+          <Button onClick={dismiss}>Cancel</Button>
+          <Button
+            tone="primary"
+            disabled={base === value || size > 256000}
+            onClick={() => act('memory', { worker: name, text: value, expected: base }, close)}
+          >
+            Save to Git
+          </Button>
+        </>
       }
     >
+      <p>
+        These notes follow {name} across tasks in this project. Saving replaces its current notes in project
+        Git and any synced backup. Keep secrets out of memory.
+      </p>
       <Input
         label="Project notes"
         rows={18}
         value={value}
         onChange={set}
-        note="The latest 12,000 characters are included in each invocation. Keep secrets out of memory."
+        note="Only the last 12,000 characters go into task and scheduled prompts. The file can hold up to 256 KB."
+        error={size > 256000 ? 'Shorten these notes to 256 KB or less.' : undefined}
       />
     </Sheet>
   )
 }
 
 export function Team() {
-  const { state, project, act } = useApp()
+  const { state, project, act, fail } = useApp()
   const model = useConfig()
   const { cfg, edit, draft } = model
   const [memory, view] = useState()
   const fresh = { harness: 'codex', role: 'Custom', model: '', effort: 'high', prompt: '', app: null }
   const agents = (group, staff, global = false) =>
     Object.entries(group).map(([name, value]) => {
+      const assigned = staff ? [] : assignments(cfg, name)
       const profile =
         staff &&
         state.profiles.find((p) => p.role === name && p.project === (global ? '' : project.id) && p.managed)
@@ -203,30 +346,57 @@ export function Team() {
               <i style={{ background: paint(name) }} />
               {label(name)}
             </div>
+            <p>{description[staff ? name : value.role]}</p>
             <p>
               {staff ? profile?.name || 'Profile not created' : value.role + ' · codex'} ·{' '}
               {value.model || 'Default model'} · {value.effort}
             </p>
-            {!!value.prompt && <small>Custom instructions</small>}
+            {!staff && <small>{assigned.join(' · ') || 'Unassigned · add to a pipeline or schedule'}</small>}
+            {!!value.prompt && (
+              <div>
+                <small>Custom instructions</small>
+              </div>
+            )}
           </div>
           {!staff && (
-            <Button tone="small" onClick={() => view(name)}>
+            <Button tone="small" aria-label={'Memory · ' + label(name)} onClick={() => view(name)}>
               Memory
             </Button>
           )}
           {staff &&
             (profile ? (
-              <Button tone="small" onClick={() => host.newChat(profile.name)}>
+              <Button
+                tone="small"
+                aria-label={'Chat with ' + label(name)}
+                onClick={async () => {
+                  try {
+                    await host.newChat(profile.name)
+                  } catch {
+                    fail(
+                      new Error(
+                        'Could not open chat. Select the Hermes profile ' +
+                          profile.name +
+                          ' in Chats and try again.',
+                      ),
+                    )
+                  }
+                }}
+              >
                 Chat
               </Button>
             ) : (
-              <Button tone="small" onClick={() => act('profile', { role: name })}>
+              <Button
+                tone="small"
+                aria-label={'Create profile · ' + label(name)}
+                onClick={() => act('profile', { role: name })}
+              >
                 Create profile
               </Button>
             ))}
           <Button
             tone="small"
             icon="edit"
+            aria-label={'Edit ' + label(name)}
             onClick={() => edit(staff ? 'staff' : 'workers', name, value, global)}
           >
             Edit
@@ -241,13 +411,22 @@ export function Team() {
           Add Worker
         </Button>
       </Heading>
-      <Panel name="Workers" sub="One workspace for each card and Worker">
+      <Panel
+        name="Workers"
+        sub="A Worker keeps one workspace per card. Memory carries project notes across runs. Changes take effect next turn."
+      >
         {agents(cfg.workers, false)}
       </Panel>
-      <Panel name="Project Staff" sub="Managed Hermes profiles">
+      <Panel
+        name="Project Staff"
+        sub="Starting automation creates these Hermes profiles. Create one now to chat before starting. Check each profile’s model access in Hermes."
+      >
         {agents(cfg.staff, true)}
       </Panel>
-      <Panel name="Installation Staff" sub="Shared by every project">
+      <Panel
+        name="Installation Staff"
+        sub="Updates to these profiles affect every project. Choose when the Technician runs in Settings → Installation."
+      >
         {agents(state.settings.staff, true, true)}
       </Panel>
       {draft && <AgentForm model={model} />}
@@ -257,18 +436,28 @@ export function Team() {
 }
 
 function PipelineEdit({ model }) {
-  const { d, bind, commit, keyField, update } = editMap(model)
+  const { d, bind, commit, keyField, update } = useEditMap(model)
   const workers = Object.keys(d.cfg.workers)
   const normal = workers.filter((x) => d.cfg.workers[x].role !== 'Merger')
   const steps = d.value.steps
   return (
     <Sheet
       name={d.existing ? 'Edit pipeline' : 'New pipeline'}
-      close={model.close}
+      close={model.dismiss}
       footer={<EditActions model={model} commit={commit} />}
     >
+      <p>
+        {d.existing
+          ? 'Changing the steps affects new work and restarts. Cards in progress keep their current sequence.'
+          : 'Start from a copy of the default pipeline. Save it, then add a label rule or choose it when creating a card.'}
+      </p>
       {keyField}
-      <h3>Steps</h3>
+      <References draft={d} />
+      <h3>Worker sequence</h3>
+      <p>
+        Work goes from top to bottom. Add Workers in Team. A Merger is reserved for delivery after your
+        approval.
+      </p>
       {steps.map((s, i) => (
         <div className="gl-row" key={i}>
           <span>{i + 1}</span>
@@ -283,6 +472,7 @@ function PipelineEdit({ model }) {
             ))}
           </select>
           <Button
+            aria-label={'Move up · step ' + (i + 1)}
             disabled={i === 0}
             onClick={() => {
               const a = [...steps]
@@ -294,19 +484,24 @@ function PipelineEdit({ model }) {
           </Button>
           <Button
             icon="close"
-            aria-label="Remove step"
+            aria-label={'Remove step ' + (i + 1)}
+            title="Remove this step"
             disabled={steps.length === 1}
             onClick={() => update({ steps: steps.filter((x, j) => j !== i) })}
           />
         </div>
       ))}
       <div>
-        <Button icon="plus" onClick={() => update({ steps: [...steps, normal[0]] })}>
-          Step
+        <Button
+          disabled={steps.length >= 32}
+          icon="plus"
+          onClick={() => update({ steps: [...steps, normal[0]] })}
+        >
+          Add step
         </Button>
       </div>
       <Input
-        label="After operator approval"
+        label="Merger after approval"
         note="Runs only for code deliveries, once all dependencies are closed."
         {...bind('delivery')}
         options={workers.filter((x) => !normal.includes(x))}
@@ -316,62 +511,111 @@ function PipelineEdit({ model }) {
 }
 function Routes({ model }) {
   const { cfg, save } = model
-  const [routes, set] = useState(Object.entries(cfg.routes))
-  const [defaultName, choose] = useState(cfg.default_pipeline)
+  const { project, focusInvalid } = useApp()
+  const [draft, set] = useState()
+  const [errors, mark] = useState({})
+  const savedRules = Object.entries(cfg.routes)
+  const { routes, fallback } = draft || { routes: savedRules, fallback: cfg.default_pipeline }
+  const dirty = JSON.stringify(routes) !== JSON.stringify(savedRules) || fallback !== cfg.default_pipeline
+  const stale = draft && draft.revision !== project.revision
+  useDirty(dirty)
+  const update = (next, choice = fallback) => {
+    mark({})
+    set({ routes: next, fallback: choice, revision: draft?.revision || project.revision })
+  }
+  const edit = (index, column, value) => {
+    const entries = copy(routes)
+    entries[index][column] = value
+    update(entries)
+  }
+  const reset = () => {
+    set()
+    mark({})
+  }
+  const submit = () => {
+    const seen = new Set()
+    const issues = {}
+    const entries = routes.map(([tag, v], i) => {
+      const clean = tag.trim()
+      if (!validLabel(clean)) issues[i] = 'Use a label of 1–50 characters without a comma.'
+      else if (seen.has(clean.toLowerCase()))
+        issues[i] = 'This label already has a rule. Remove one or choose a different label.'
+      seen.add(clean.toLowerCase())
+      return [clean, v]
+    })
+    if (Object.keys(issues).length) {
+      mark(issues)
+      focusInvalid()
+      return
+    }
+    save({ ...cfg, routes: Object.fromEntries(entries), default_pipeline: fallback }, reset, draft.revision)
+  }
   return (
     <Panel
       name="Issue routing"
-      sub="The first matching label selects the pipeline. The default covers the rest."
+      sub={
+        'The ' +
+        cfg.label +
+        ' label brings issues into this project. The first matching rule below chooses the pipeline.'
+      }
     >
       <div className="gl-pad">
-        <Input
-          label="Default pipeline"
-          options={Object.keys(cfg.pipelines)}
-          value={defaultName}
-          onChange={choose}
-        />
+        {stale && (
+          <Problem>
+            Project settings changed while you were editing. Keep a copy of your rules, then reload them to
+            see the latest pipelines.
+          </Problem>
+        )}
         {routes.map(([tag, v], i) => (
-          <div key={i} className="gl-row">
-            <input
-              aria-label="Issue label"
-              placeholder="Issue label"
+          <div key={i} className="gl-row gl-filters">
+            <Input
+              label={'Issue label ' + (i + 1)}
               value={tag}
-              onChange={(e) => {
-                const a = copy(routes)
-                a[i][0] = e.target.value
-                set(a)
-              }}
+              placeholder="performance"
+              error={errors[i]}
+              onChange={(v) => edit(i, 0, v)}
             />
-            <Icon name="arrow" />
-            <select
-              aria-label="Pipeline"
+            <Input
+              label={'Pipeline ' + (i + 1)}
+              options={Object.keys(cfg.pipelines)}
               value={v}
-              onChange={(e) => {
-                const a = copy(routes)
-                a[i][1] = e.target.value
-                set(a)
-              }}
-            >
-              {Object.keys(cfg.pipelines).map((k) => (
-                <option key={k}>{k}</option>
-              ))}
-            </select>
-            <Button
-              icon="close"
-              aria-label="Remove rule"
-              onClick={() => set(routes.filter((_, k) => k !== i))}
+              onChange={(x) => edit(i, 1, x)}
             />
+            {routes.length > 1 && (
+              <Button
+                aria-label={'Move up · rule ' + (i + 1)}
+                disabled={!i}
+                onClick={() => {
+                  const next = [...routes]
+                  next.splice(i - 1, 0, ...next.splice(i, 1))
+                  update(next)
+                }}
+              >
+                Move up
+              </Button>
+            )}
+            <Button
+              aria-label={'Remove rule ' + (i + 1)}
+              tone="ghost"
+              onClick={() => update(routes.filter((_, k) => k !== i))}
+            >
+              Remove
+            </Button>
           </div>
         ))}
+        <Input
+          label="Default pipeline"
+          note="Used when no rule matches. It’s also the initial choice for manually created cards."
+          options={Object.keys(cfg.pipelines)}
+          value={fallback}
+          onChange={(x) => update(routes, x)}
+        />
         <div className="gl-row">
-          <Button icon="plus" onClick={() => set([...routes, ['', defaultName]])}>
-            Rule
+          <Button icon="plus" onClick={() => update([...routes, ['', fallback]])}>
+            Add rule
           </Button>
-          <Button
-            onClick={() =>
-              save({ ...cfg, routes: Object.fromEntries(routes), default_pipeline: defaultName })
-            }
-          >
+          {(dirty || stale) && <Button onClick={reset}>{stale ? 'Reload rules' : 'Discard edits'}</Button>}
+          <Button tone="primary" disabled={!dirty || stale} onClick={submit}>
             Save routing
           </Button>
         </div>
@@ -381,11 +625,13 @@ function Routes({ model }) {
 }
 export function Pipelines() {
   const model = useConfig()
-  const { project } = useApp()
   const { cfg, draft, edit } = model
   return (
     <>
-      <Heading name="Pipelines" note="Cards capture the sequence on first start and on restart.">
+      <Heading
+        name="Pipelines"
+        note="When a card starts, its sequence is fixed. Restart a card to use a revised pipeline. Workers use their latest settings each turn."
+      >
         <Button
           tone="primary"
           icon="plus"
@@ -398,14 +644,20 @@ export function Pipelines() {
         <Panel
           key={name}
           name={name}
+          sub={cfg.default_pipeline === name ? 'Default pipeline' : undefined}
           action={
-            <Button tone="small" icon="edit" onClick={() => edit('pipelines', name, p)}>
+            <Button
+              tone="small"
+              icon="edit"
+              aria-label={'Edit pipeline ' + name}
+              onClick={() => edit('pipelines', name, p)}
+            >
               Edit
             </Button>
           }
         >
           <div className="gl-flow">
-            {[...p.steps, 'Operator', p.delivery].map((x, i) => (
+            {[...p.steps, 'Your approval', p.delivery].map((x, i) => (
               <React.Fragment key={i}>
                 {i > 0 && <Icon name="arrow" />}
                 <span style={{ borderBottomColor: paint(x) }}>{x}</span>
@@ -414,438 +666,233 @@ export function Pipelines() {
           </div>
         </Panel>
       ))}
-      <Routes key={project.revision} model={model} />
+      <Routes model={model} />
       {draft && <PipelineEdit model={model} />}
     </>
   )
 }
 
+export function Cron({ value, onChange, error }) {
+  const { read } = useApp()
+  const [preview, set] = useState()
+  useEffect(() => {
+    let active = true
+    const update = setTimeout(async () => {
+      try {
+        const dates = await read('schedule_preview', { cron: value })
+        if (active) set({ value, dates })
+      } catch (e) {
+        if (active) set({ value, error: e.message })
+      }
+    }, 280)
+    return () => {
+      active = false
+      clearTimeout(update)
+    }
+  }, [value])
+  const result = preview?.value === value ? preview : null
+  return (
+    <div className="gl-stack">
+      <Input
+        label="Cron in UTC"
+        value={value}
+        onChange={onChange}
+        error={error || result?.error}
+        note="Five fields in order — minute, hour, day of month, month, day of week. Use * for every value. The schedule stays in UTC when local clocks change."
+      />
+      <div className="gl-row">
+        {[
+          ['Every 10 minutes', '*/10 * * * *'],
+          ['Hourly', '0 * * * *'],
+          ['Weekdays at 08:00 UTC', '0 8 * * 1-5'],
+        ].map(([label, cron]) => (
+          <Button key={cron} tone="small" onClick={() => onChange(cron)}>
+            {label}
+          </Button>
+        ))}
+      </div>
+      <div role="status">
+        {result?.dates ? (
+          <div className="gl-advice gl-stack">
+            <b>Next three times if enabled · {Intl.DateTimeFormat().resolvedOptions().timeZone}</b>
+            {result.dates.map((at) => (
+              <span key={at}>{format(at, true)}</span>
+            ))}
+          </div>
+        ) : result?.error ? null : (
+          'Checking times…'
+        )}
+      </div>
+    </div>
+  )
+}
+
 function JobEdit({ model }) {
-  const { d, bind, commit, keyField, update } = editMap(model)
+  const { d, bind, commit, keyField, update } = useEditMap(model)
   return (
     <Sheet
       name={d.existing ? 'Edit schedule' : 'New schedule'}
-      close={model.close}
+      close={model.dismiss}
       footer={<EditActions model={model} commit={commit} />}
     >
       {keyField}
       <Input
         label="Agent"
+        note={
+          description[d.value.agent === 'GitHubManager' ? d.value.agent : d.cfg.workers[d.value.agent]?.role]
+        }
         {...bind('agent')}
         options={[
-          'GitHubManager',
+          ['GitHubManager', 'GitHub Manager'],
           ...Object.keys(d.cfg.workers).filter((k) => d.cfg.workers[k].role !== 'Merger'),
         ]}
       />
+      <Cron {...bind('cron')} />
       <Input
-        label="Cron in UTC"
-        {...bind('cron')}
-        note="Five fields for minute, hour, day of month, month and day of week."
+        label="Scheduled prompt"
+        note="Extra instructions for this job only. Each run starts a new session. Keep secrets out of prompts."
+        rows={4}
+        maxLength={32000}
+        {...bind('prompt')}
       />
-      <Input label="Scheduled prompt" rows={8} {...bind('prompt')} />
       <Check checked={d.value.enabled} onChange={(v) => update({ enabled: v })}>
-        Enabled
+        Run automatically on this schedule
       </Check>
+      <p>Saving updates project Git. Run now can start a single turn even if automatic runs are off.</p>
     </Sheet>
   )
 }
 export function Schedules() {
-  const { state, project, act, ask } = useApp()
+  const { state, project, act, ask, go, live, open } = useApp()
   const model = useConfig()
   const { cfg, draft, edit } = model
+  const reason = state.hermes_paused
+    ? 'Hermes is paused. Resume it before running jobs.'
+    : project.paused
+      ? 'Start the project in Overview to run jobs.'
+      : !state.cron.enabled
+        ? 'Enable the scheduler in Settings → Installation to run jobs.'
+        : ''
   return (
     <>
-      <Heading name="Schedules" note="UTC cron expressions. Missed and overlapping occurrences are skipped.">
+      <Heading
+        name="Schedules"
+        note="Times are shown in your local timezone. Missed or overlapping runs are skipped without a backlog."
+      >
         <Button
           tone="primary"
           icon="plus"
           onClick={() =>
-            edit('schedules', '', { agent: 'Architect', enabled: true, cron: '0 8 * * 1-5', prompt: '' })
+            edit('schedules', '', {
+              agent:
+                cfg.workers.Architect && cfg.workers.Architect.role !== 'Merger'
+                  ? 'Architect'
+                  : 'GitHubManager',
+              enabled: true,
+              cron: '0 8 * * 1-5',
+              prompt: '',
+            })
           }
         >
           New schedule
         </Button>
       </Heading>
-      <Panel name="Project jobs">
+      {(reason || !live) && (
+        <div className="gl-row gl-advice">
+          {reason || 'The gateway hasn’t checked in recently. Automatic runs may be delayed.'}
+          {project.paused && !state.hermes_paused ? (
+            <Button onClick={() => go('Overview')}>Open Overview</Button>
+          ) : (
+            <Button onClick={() => go('Settings', 'Installation')}>View installation</Button>
+          )}
+        </div>
+      )}
+      {!hasIntake(cfg) && !!Object.keys(cfg.schedules).length && (
+        <div className="gl-advice">
+          <IntakeOff />
+        </div>
+      )}
+      <Panel
+        name="Project jobs"
+        sub="Run now requests one turn. It leaves the schedule unchanged, even for jobs marked Off."
+      >
+        {!Object.keys(cfg.schedules).length && (
+          <Empty>No project jobs. Add a GitHub Manager schedule to scan for issues and approvals.</Empty>
+        )}
         {Object.entries(cfg.schedules).map(([name, value]) => {
           const due = state.schedules.find((x) => x.job === name && x.project === project.id)
+          const status = !value.enabled
+            ? 'Off'
+            : project.paused
+              ? 'Paused'
+              : !live
+                ? 'Waiting for scheduler'
+                : 'Enabled'
           return (
             <div key={name} className="gl-line">
               <div className="gl-grow">
                 <h4>
                   {name} · {label(value.agent)}
                 </h4>
+                <p>{description[cfg.workers[value.agent]?.role || value.agent]}</p>
                 <p>
-                  <code>{value.cron}</code> UTC{due && ' · Next ' + format(due.due, true)}
+                  <code>{value.cron}</code> UTC
+                  {status === 'Enabled' && due && ' · Next ' + format(due.due, true) + ' local time'}
                 </p>
               </div>
-              <Tag tone={value.enabled ? 'good' : 'dim'}>{value.enabled ? 'Enabled' : 'Off'}</Tag>
+              <Tag tone={status === 'Enabled' ? 'good' : 'dim'}>{status}</Tag>
               <Button
                 tone="small"
-                disabled={!!project.paused || !state.cron.enabled}
+                aria-label={'Run now · ' + name}
+                disabled={!!reason}
                 icon="play"
                 onClick={() =>
                   ask(
                     'Run ' + name,
-                    'Start one scheduled turn now. This can consume model credits and publish external changes.',
+                    'Start one turn of ' +
+                      label(value.agent) +
+                      ' on ' +
+                      cfg.name +
+                      ' now. This can consume model credits and publish external changes. If busy, this run is skipped.',
                     () => act('run', { job: name }),
+                    'primary',
                   )
                 }
               >
                 Run now
               </Button>
-              <Button tone="small" icon="edit" onClick={() => edit('schedules', name, value)}>
+              <Button
+                tone="small"
+                icon="edit"
+                aria-label={'Edit schedule ' + name}
+                onClick={() => edit('schedules', name, value)}
+              >
                 Edit
               </Button>
             </div>
           )
         })}
       </Panel>
-      <Panel name="Recent occurrences">
+      <Panel name="Recent runs and skips" sub="This project and installation jobs · latest 50 occurrences">
         {state.occurrences.map((x) => (
           <div key={x.project + x.job + x.at} className="gl-line">
             <time>{format(x.at, true)}</time>
-            <b className="gl-grow">{x.job}</b>
+            <b className="gl-grow">
+              {x.job}
+              {!x.project && ' · Installation'}
+            </b>
             <Tag value={x.outcome} />
-            <small>{x.reason}</small>
+            <small>{skipReason(x.reason)}</small>
+            {x.run && (
+              <Button tone="small" onClick={() => open('session', { run: x.run })}>
+                View session
+              </Button>
+            )}
           </div>
         ))}
-        {!state.occurrences.length && <Empty>No occurrences yet.</Empty>}
+        {!state.occurrences.length && <Empty>No runs yet. Scheduled and manual runs will appear here.</Empty>}
       </Panel>
       {draft && <JobEdit model={model} />}
-    </>
-  )
-}
-
-function ProjectSettings() {
-  const { project, act, perform, write, ask, select, announce, fail } = useApp()
-  const [cfg, setConfig] = useState(copy(project.config))
-  const patch = (value) => {
-    check(null)
-    setConfig(value)
-  }
-  const [raw, setRaw] = useState('')
-  const [advanced, toggle] = useState(false)
-  const bind = (key) => ({ value: cfg[key], onChange: (v) => patch({ ...cfg, [key]: v }) })
-  const [verified, check] = useState(null)
-  const setRepo = (i, key, v) => {
-    const a = copy(cfg.repositories)
-    a[i][key] = v
-    patch({ ...cfg, repositories: a })
-  }
-  const backup = cfg.backup
-  const setBackup = (key, v) => patch({ ...cfg, backup: { ...backup, [key]: v } })
-  const save = () => {
-    try {
-      const data = advanced ? JSON.parse(raw) : cfg
-      act('configure', { config: data, revision: project.revision })
-    } catch (e) {
-      fail(e)
-    }
-  }
-  return (
-    <Panel
-      name="Project configuration"
-      sub={'Committed to project Git · ' + id(project.revision)}
-      action={
-        <Button
-          tone="small"
-          onClick={() => {
-            if (!advanced) setRaw(JSON.stringify(cfg, null, 2))
-            toggle(!advanced)
-          }}
-        >
-          {advanced ? 'Back to form' : 'Edit JSON'}
-        </Button>
-      }
-    >
-      <div className="gl-pad">
-        {advanced ? (
-          <Input
-            rows={24}
-            className="gl-mono"
-            label="Full project document"
-            value={raw}
-            onChange={setRaw}
-            note="Use JSON for additional App IDs, per-repository identities and other installations’ label-to-branch mappings in peers. Exclude credentials."
-          />
-        ) : (
-          <>
-            <div className="gl-form">
-              <Input label="Project name" {...bind('name')} />
-              <Input label="Operator account" {...bind('operator')} />
-              <Input label="Intake label" {...bind('label')} />
-              <Input label="Worker slots" type="number" min={1} {...bind('slots')} />
-              <Input
-                label="Outside contributions"
-                {...bind('external_issues')}
-                options={[
-                  ['authorize', 'Require operator authorization'],
-                  ['allow', 'Allow labeled issues'],
-                ]}
-              />
-            </div>
-            <Input label="Project instructions" rows={5} {...bind('instructions')} />
-            <h3>Repositories</h3>
-            {cfg.repositories.map((repo, i) => (
-              <div className="gl-form" key={i}>
-                <Input label="Repository" value={repo.name} onChange={(v) => setRepo(i, 'name', v)} />
-                <Input label="Target branch" value={repo.branch} onChange={(v) => setRepo(i, 'branch', v)} />
-                <Input
-                  label="Default App"
-                  value={repo.app}
-                  options={Object.keys(cfg.apps)}
-                  onChange={(v) => setRepo(i, 'app', v)}
-                />
-                <div className="gl-row">
-                  <Button
-                    tone="small"
-                    disabled={cfg.repositories.length === 1}
-                    onClick={() =>
-                      patch({ ...cfg, repositories: cfg.repositories.filter((_, k) => k !== i) })
-                    }
-                  >
-                    Remove
-                  </Button>
-                </div>
-              </div>
-            ))}
-            <div>
-              <Button
-                icon="plus"
-                tone="small"
-                onClick={() =>
-                  patch({
-                    ...cfg,
-                    repositories: [
-                      ...cfg.repositories,
-                      { name: '', branch: 'main', app: Object.keys(cfg.apps)[0] },
-                    ],
-                  })
-                }
-              >
-                Repository
-              </Button>
-            </div>
-            <h3>GitHub Apps</h3>
-            <p>
-              Imported keys go directly to Hermes and apply to every project using that App ID. Use
-              localhost or HTTPS for the upload. Edit JSON to assign additional Apps.
-            </p>
-            {Object.entries(cfg.apps).map(([name, app]) => (
-              <div className="gl-form" key={name}>
-                {['slug', 'id', 'installation'].map((key) => (
-                  <Input
-                    key={key}
-                    label={name + ' · ' + titleFor(key)}
-                    type={key === 'slug' ? 'text' : 'number'}
-                    value={app[key]}
-                    onChange={(v) => patch({ ...cfg, apps: { ...cfg.apps, [name]: { ...app, [key]: v } } })}
-                  />
-                ))}
-                <ImportKey appId={app.id} onSaved={() => check(null)} />
-              </div>
-            ))}
-            <div className="gl-row">
-              <Button
-                icon="check"
-                onClick={() => perform(async () => check(await write('verify', { config: cfg })))}
-              >
-                Verify access
-              </Button>
-              <VerifiedApps checks={verified} />
-            </div>
-            <h3>Configuration backup</h3>
-            <Check
-              checked={!!backup}
-              onChange={(v) =>
-                patch({
-                  ...cfg,
-                  backup: v
-                    ? { name: '', app: Object.keys(cfg.apps)[0], branch: 'main', backup: 'galere/active' }
-                    : null,
-                })
-              }
-            >
-              Back up configuration and Worker memory in a dedicated GitHub repository
-            </Check>
-            {backup && (
-              <div className="gl-form">
-                <Input
-                  label="Configuration repository"
-                  placeholder="owner/config"
-                  value={backup.name}
-                  onChange={(v) => setBackup('name', v)}
-                />
-                <Input
-                  label="App"
-                  options={Object.keys(cfg.apps)}
-                  value={backup.app}
-                  onChange={(v) => setBackup('app', v)}
-                />
-                <Input label="Merge from" value={backup.branch} onChange={(v) => setBackup('branch', v)} />
-                <Input label="Back up to" value={backup.backup} onChange={(v) => setBackup('backup', v)} />
-              </div>
-            )}
-          </>
-        )}
-        <div className="gl-row">
-          <Button tone="primary" onClick={save}>
-            Save to Git
-          </Button>
-          {project.config.backup && (
-            <Button
-              onClick={() =>
-                perform(async () => {
-                  const error = await write('sync', { project: project.id })
-                  announce({ text: error || 'Synchronized with GitHub', error: !!error })
-                })
-              }
-            >
-              Sync now
-            </Button>
-          )}
-          <span className="gl-spacer" />
-          <Button
-            tone="dangerText"
-            onClick={() =>
-              ask(
-                'Remove project',
-                'Stop work, delete managed project profiles and release local files. Back up your configuration first. Remote repositories stay untouched.',
-                () => act('remove', {}, () => select('')),
-              )
-            }
-          >
-            Remove project
-          </Button>
-        </div>
-        {project.sync_message && <div className="gl-callout">{project.sync_message}</div>}
-      </div>
-    </Panel>
-  )
-}
-function titleFor(key) {
-  return { slug: 'App slug', id: 'App ID', installation: 'Installation ID' }[key]
-}
-
-function Limits() {
-  const { state, act } = useApp()
-  const [value, set] = useState(copy(state.settings))
-  const fields = {
-    memory_mib: 'Available memory floor (MiB)',
-    disk_mib: 'Free disk floor (MiB)',
-    cpu_percent: 'CPU ceiling (%)',
-    retries: 'Resend attempts',
-    run_minutes: 'Run timeout (min)',
-    miss_limit: 'Misses before repair',
-    miss_minutes: 'Miss window (min)',
-    detail_days: 'Detail retention (days)',
-    detail_mib: 'Detail budget (MiB)',
-  }
-  const tech = value.technician
-  const update = (patch) => set({ ...value, technician: { ...tech, ...patch } })
-  return (
-    <Panel
-      name="Machine and retention"
-      sub="Across all projects. A zero resource threshold disables that check."
-    >
-      <div className="gl-pad">
-        <div className="gl-form">
-          {Object.entries(fields).map(([k, name]) => (
-            <Input
-              key={k}
-              label={name}
-              type="number"
-              min={0}
-              value={value[k]}
-              onChange={(v) => set({ ...value, [k]: v })}
-            />
-          ))}
-        </div>
-        {value.run_minutes > 55 && (
-          <p>GitHub App tokens expire after one hour. Long turns may lose repository access.</p>
-        )}
-        <Check checked={tech.enabled} onChange={(enabled) => update({ enabled })}>
-          Run periodic Technician checks in addition to incident recovery
-        </Check>
-        <Input label="Technician cron in UTC" value={tech.cron} onChange={(cron) => update({ cron })} />
-        <Input
-          label="Technician scheduled prompt"
-          rows={3}
-          value={tech.prompt}
-          onChange={(prompt) => update({ prompt })}
-        />
-        <div>
-          <Button
-            tone="primary"
-            onClick={() => act('settings', { settings: { ...value, staff: state.settings.staff } })}
-          >
-            Save installation settings
-          </Button>
-        </div>
-      </div>
-    </Panel>
-  )
-}
-
-export function Settings() {
-  const { state, project, act, open, ask } = useApp()
-  const enabled = state.cron.enabled
-  return (
-    <>
-      <Heading name="Settings" note={'Galère ' + state.version + ' · shared Hermes installation'}>
-        <Button icon="plus" onClick={() => open('wizard')}>
-          Connect a project
-        </Button>
-      </Heading>
-      <Panel name="Hermes scheduler" sub={'Last pulse ' + format(state.pulse, true)}>
-        <div className="gl-line">
-          <div className="gl-grow">
-            <b>{enabled ? 'Checking every minute' : 'Scheduling disabled'}</b>
-            <p>Runs while the Hermes gateway is active. Closing this page has no effect.</p>
-          </div>
-          {enabled ? (
-            <Button
-              onClick={() =>
-                ask(
-                  'Disable scheduler',
-                  'This removes the installation cron job. Running Workers can finish. No new work starts until you re-enable scheduling.',
-                  () => act('scheduler', { enabled: false }),
-                )
-              }
-            >
-              Disable
-            </Button>
-          ) : (
-            project && <Button onClick={() => open('activation', { project: project.id })}>Enable</Button>
-          )}
-        </div>
-        <div className="gl-line">
-          {Object.entries(state.prerequisites).map(([name, ok]) => (
-            <Tag key={name} tone={ok ? 'good' : 'red'}>
-              {name}
-              {ok ? '' : ' missing'}
-            </Tag>
-          ))}
-          <Button onClick={() => act('check_tools')}>Check Codex</Button>
-          <button className="gl-text-btn" onClick={() => open('guide')}>
-            Setup guide
-          </button>
-        </div>
-      </Panel>
-      {project && <ProjectSettings key={project.revision} />}
-      <Limits key={JSON.stringify(state.settings)} />
-      <Panel name="Repair notebook" sub="Local proposals stay separate from the installed plugin.">
-        {!state.repairs.length && <Empty>No repairs recorded.</Empty>}
-        {state.repairs.map((x) => (
-          <details key={x.id} className="gl-pad">
-            <summary>
-              {x.title} · {x.status} · {format(x.created, true)}
-            </summary>
-            <Pairs items={Object.entries(x.details).map(([k, v]) => [k, String(v)])} />
-          </details>
-        ))}
-      </Panel>
     </>
   )
 }

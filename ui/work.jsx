@@ -3,10 +3,15 @@ import {
   Button,
   Check,
   Empty,
-  Field,
   Heading,
+  Help,
+  IssueList,
+  Problem,
+  useDismiss,
   Icon,
   Input,
+  IntakeOff,
+  hasIntake,
   Link,
   Pairs,
   Panel,
@@ -19,11 +24,44 @@ import {
   label,
   paint,
   states,
+  skipReason,
   title,
   useApp,
   useQuery,
 } from './common'
 
+const activityNames = {
+  'card.edit': 'Card edited',
+  'card.dependencies': 'Prerequisites updated',
+  'card.take': 'Operator took control',
+  'card.release': 'Card returned to workflow',
+  'card.park': 'Card parked',
+  'card.unpark': 'Card unparked',
+  'card.restart': 'Card restarted',
+  'card.delete': 'Card deleted',
+  'card.terminate': 'Stop requested',
+  'card.retry': 'Retry requested',
+  'card.route': 'Card returned to a Worker',
+  'card.repair': 'Pipeline repaired',
+  'card.accept': 'Delivery accepted',
+  'card.close': 'Card closed',
+  'card.question': 'Question for the operator',
+  'session.input': 'Message queued',
+  'session.discard': 'Queued message discarded',
+  'admission.refused': 'Launch refused',
+  'schedule.skipped': 'Scheduled run skipped',
+  'sync.completed': 'Backup synchronized',
+  'sync.failed': 'Backup sync failed',
+  'project.label': 'Issue labeled',
+  'run.terminate': 'Stop requested',
+}
+const eventName = (kind) => (Object.hasOwn(activityNames, kind) ? activityNames[kind] : title(kind))
+const eventReason = (event) => {
+  const reason = event.details.reason
+  return reason && ['admission.refused', 'schedule.skipped'].includes(event.kind)
+    ? skipReason(reason)
+    : reason
+}
 function EventList({ events }) {
   const { state, open } = useApp()
   return events.length ? (
@@ -32,14 +70,16 @@ function EventList({ events }) {
         const row = state.cards.find((c) => c.id === x.card)
         return (
           <div key={x.seq} className="gl-event">
-            <time title={format(x.at, true)}>{format(x.at)}</time>
+            <time dateTime={new Date(x.at * 1000).toISOString()}>{format(x.at, true)}</time>
             <span className="gl-dot" style={{ background: paint(x.details.worker || x.actor) }} />
             <div>
-              <b>{title(x.kind)}</b> {x.details.worker && <span> · {label(x.details.worker)}</span>}
+              <b>{eventName(x.kind)}</b> {x.details.worker && <span> · {label(x.details.worker)}</span>}
               <p>
-                {x.actor}
+                {label(x.actor)}
+                {!x.project ? ' · Installation' : ''}
                 {x.details.job ? ' · ' + x.details.job : ''}
-                {x.details.reason ? ' · ' + x.details.reason : ''}
+                {x.card && !row ? ' · Previous card ' + id(x.card) : ''}
+                {x.details.reason ? ' · ' + eventReason(x) : ''}
                 {x.details.result ? ' · ' + x.details.result : ''}
                 {x.details.revision ? ' · ' + id(x.details.revision) : ''}
                 {x.details.message ? ' · ' + x.details.message : ''}
@@ -54,7 +94,7 @@ function EventList({ events }) {
               <Button
                 tone="ghost"
                 title="View session"
-                aria-label="View session"
+                aria-label={'View session for ' + (x.details.worker || row?.title || title(x.kind))}
                 icon="arrow"
                 onClick={() => open('session', { run: x.run, card: row?.id })}
               />
@@ -68,28 +108,74 @@ function EventList({ events }) {
   )
 }
 export function Activity() {
-  const { project } = useApp()
+  const { project, state, go } = useApp()
   const [limit, more] = useState(80)
   const [filter, set] = useState('')
-  const events = useQuery('activity', { project: project.id, limit }, 8000) || []
+  const events = useQuery('activity', { project: project.id, limit }, 8000)
+  const cards = new Map(state.cards.map((c) => [c.id, c.title]))
+  const rows = events?.filter((e) =>
+    [
+      eventName(e.kind),
+      eventReason(e),
+      label(e.actor),
+      label(e.details.worker),
+      cards.get(e.card),
+      JSON.stringify(e),
+    ]
+      .join(' ')
+      .toLowerCase()
+      .includes(filter.trim().toLowerCase()),
+  )
   return (
     <>
-      <Heading name="Activity" note="Card transitions, dispatches and administrative changes">
-        <input
-          placeholder="Filter activity"
-          aria-label="Filter activity"
-          value={filter}
-          onChange={(e) => set(e.target.value)}
-        />
+      <Heading
+        name="Activity"
+        note={
+          'Recent events for ' +
+          project.config.name +
+          ' and this installation, newest first. Times are local.'
+        }
+      >
+        <Button onClick={() => go('Schedules')}>Check schedules</Button>
       </Heading>
-      <Panel>
-        <EventList
-          events={events.filter((e) => JSON.stringify(e).toLowerCase().includes(filter.toLowerCase()))}
+      <div className="gl-row gl-filters gl-activity-filters">
+        <Input
+          type="search"
+          placeholder="Card, agent, event or reason"
+          label="Filter activity"
+          value={filter}
+          onChange={set}
         />
+        {events && (
+          <small role="status">
+            {rows.length} of {events.length} loaded events
+          </small>
+        )}
+        {filter && <Button onClick={() => set('')}>Clear filter</Button>}
+      </div>
+      <Panel>
+        {!events ? (
+          <Empty>
+            <span role="status">Loading activity…</span>
+          </Empty>
+        ) : !rows.length && filter ? (
+          <Empty>
+            Nothing matches this filter.{' '}
+            {events.length >= limit && limit < 500
+              ? 'Clear it or load earlier events.'
+              : 'Clear it or try a different term.'}
+          </Empty>
+        ) : (
+          <EventList events={rows} />
+        )}
       </Panel>
-      {events.length >= limit && limit < 500 && (
-        <Button onClick={() => more(limit + 80)}>Show earlier events</Button>
+      {events?.length >= limit && limit < 500 && (
+        <Button onClick={() => more(Math.min(500, limit + 80))}>Show earlier events</Button>
       )}
+      <p>
+        Open a card by its title. Use the arrow on a run to read its session. A skipped job waits for the next
+        scheduled time. See Schedules for the reason or use Run now when capacity is available.
+      </p>
     </>
   )
 }
@@ -109,52 +195,145 @@ function Runs({ runs }) {
             {format(r.start)} · {age((r.finish || state.now) - r.start)} · {r.result || r.state}
           </p>
         </div>
-        <Button tone="small" onClick={() => open('session', { run: r.id, card: card?.id, info: r })}>
-          View
+        <Button
+          tone="small"
+          aria-label={'View session · ' + label(r.worker) + ' · ' + format(r.start, true)}
+          onClick={() => open('session', { run: r.id, card: card?.id, info: r })}
+        >
+          View session
         </Button>
       </div>
     )
   })
 }
+const currentCard = (r) => !r.closed && r.hold !== 'parked'
+const blockedCard = (r) => currentCard(r) && r.blocked && !r.hold
+function Intake() {
+  const { state, project, go, live } = useApp()
+  const p = project.config
+  const scans = state.schedules.filter(
+    (s) => s.project === project.id && p.schedules[s.job]?.agent === 'GitHubManager',
+  )
+  const scanning = state.active.some((r) => r.project === project.id && r.worker === 'GitHubManager')
+  return (
+    <div className="gl-stack">
+      <h3>{state.cards.length ? 'GitHub intake' : 'Bring in your first issue'}</h3>
+      <p>
+        On GitHub, open an issue as <b>@{p.operator}</b> and add the <b>{p.label}</b> label. The GitHub
+        Manager creates a card on its next scan. Removing the label later leaves the card in place.
+      </p>
+      <div className="gl-row">
+        {p.repositories.map((r) => (
+          <IssueList key={r.name} repository={r.name} intake={p.label} />
+        ))}
+      </div>
+      {!scans.length && <IntakeOff />}
+      <div className="gl-row">
+        <small>
+          {scanning
+            ? 'GitHub Manager is scanning now.'
+            : !scans.length
+              ? null
+              : project.paused
+                ? 'Scans begin after you start this project.'
+                : !live
+                  ? 'Automatic scans require an active scheduler.'
+                  : scans[0].due <= state.now
+                    ? 'Scan due · waiting for the gateway.'
+                    : 'Next scan · ' + format(scans[0].due, true) + ' local time'}
+        </small>
+        <button className="gl-text-btn" onClick={() => go('Schedules')}>
+          View schedules
+        </button>
+      </div>
+    </div>
+  )
+}
+function ProjectStatus() {
+  const { state, project, go, live } = useApp()
+  const gm = state.profiles.find((x) => x.project === project.id && x.role === 'GitHubManager' && x.managed)
+  const scheduled = hasIntake(project.config)
+  const message = state.hermes_paused
+    ? 'Hermes is paused for the entire installation.'
+    : project.paused
+      ? 'No new work starts while this project is paused. Review the team and schedules, then start automation when ready.'
+      : !state.cron.enabled
+        ? 'The shared scheduler is off. Enable it to check GitHub and dispatch work for unpaused projects.'
+        : !live
+          ? 'Waiting for the Hermes gateway. Check that the gateway and the Galère cron job are running.'
+          : !gm
+            ? 'The GitHub Manager profile is missing. Prepare it in Team to scan for issues.'
+            : ''
+  const first = !state.cards.length
+  if (!message && !first && scheduled) return null
+  return (
+    <div className="gl-panel">
+      {message && (
+        <div className="gl-line">
+          <div className="gl-grow">
+            <p>{message}</p>
+          </div>
+          {state.hermes_paused || (!project.paused && !live) ? (
+            <Button onClick={() => go('Settings', 'Installation')}>View installation</Button>
+          ) : (
+            <Button onClick={() => go('Team')}>Review team</Button>
+          )}
+        </div>
+      )}
+      {!first && !scheduled && (
+        <div className="gl-line">
+          <div className="gl-grow">
+            <IntakeOff />
+          </div>
+          <Button onClick={() => go('Schedules')}>View schedules</Button>
+        </div>
+      )}
+      {first && (
+        <div className="gl-line">
+          <Intake />
+        </div>
+      )}
+    </div>
+  )
+}
 export function Overview() {
-  const { state, project, act, open, go, select } = useApp()
+  const { state, project, act, open, go, select, ask, live } = useApp()
   const cards = state.cards
   const p = project.config
-  const needsSetup =
-    !state.cron.enabled ||
-    !state.profiles.some((x) => x.project === project.id && x.role === 'GitHubManager' && x.managed)
   const active = state.active.filter((r) => !r.project || r.project === project.id)
   const metrics = [
-    ['Open cards', cards.filter((c) => !c.closed && c.hold !== 'parked').length, 'Cards'],
+    ['Open cards', cards.filter(currentCard).length, 'Cards', 'Current'],
     ['Worker slots', project.used + ' / ' + p.slots, 'Stats'],
-    ['Awaiting approval', cards.filter((c) => c.state === 'approval').length, 'Cards'],
-    ['Blocked or waiting', cards.filter((c) => c.blocked && !c.hold).length, 'Cards'],
+    ['Awaiting approval', cards.filter((c) => c.state === 'approval').length, 'Cards', 'approval'],
+    ['Blocked or waiting', cards.filter(blockedCard).length, 'Cards', 'Blocked or waiting'],
   ]
   return (
     <>
       <Heading name={p.name} note={p.repositories.map((x) => x.name + ' · ' + x.branch).join('   /   ')}>
-        {(project.paused || !needsSetup) && (
-          <Tag tone={project.paused ? 'amber' : 'good'}>{project.paused ? 'Paused' : 'Active'}</Tag>
-        )}
-        {needsSetup ? (
+        <Tag tone={project.paused || !live ? 'amber' : 'good'}>
+          {project.paused ? 'Paused' : live ? 'Active' : 'Waiting for scheduler'}
+        </Tag>
+        {project.paused ? (
           <Button tone="primary" icon="play" onClick={() => open('activation', { project: project.id })}>
             Start automation
           </Button>
         ) : (
           <Button
-            icon={project.paused ? 'play' : 'pause'}
-            onClick={() => act(project.paused ? 'resume' : 'pause')}
+            icon="pause"
+            onClick={() => act('pause')}
+            title="Stop new work on this project and let active turns finish"
           >
-            {project.paused ? 'Resume' : 'Pause'}
+            Pause project
           </Button>
         )}
         <Button icon="plus" onClick={() => open('edit')}>
           New card
         </Button>
       </Heading>
+      <ProjectStatus />
       <div className="gl-metrics">
-        {metrics.map(([k, v, page]) => (
-          <button key={k} onClick={() => go(page)}>
+        {metrics.map(([k, v, page, filter]) => (
+          <button key={k} onClick={() => go(page, filter)}>
             <span>{k}</span>
             <strong>{v}</strong>
           </button>
@@ -172,7 +351,15 @@ export function Overview() {
                   </span>
                   <h4>{n.title}</h4>
                   <div className="gl-row">
-                    {n.url && <Link url={n.url}>Open source</Link>}
+                    {n.url && (
+                      <Link url={n.url}>
+                        {n.kind === 'approval'
+                          ? 'Review delivery'
+                          : n.kind === 'question'
+                            ? 'Open question'
+                            : 'Open source'}
+                      </Link>
+                    )}
                     {n.card && (
                       <button
                         className="gl-text-btn"
@@ -185,15 +372,25 @@ export function Overview() {
                       </button>
                     )}
                     {n.kind === 'repair' && (
-                      <button className="gl-text-btn" onClick={() => go('Settings')}>
+                      <button className="gl-text-btn" onClick={() => go('Settings', 'Repairs')}>
                         Repair notes
                       </button>
                     )}
                   </div>
                 </div>
                 {['repair', 'question'].includes(n.kind) && (
-                  <Button tone="small" onClick={() => act('resolve', { id: n.id })}>
-                    Resolve
+                  <Button
+                    tone="small"
+                    onClick={() =>
+                      ask(
+                        'Mark as handled',
+                        'This clears the reminder in Galère. Answer any question at its source. Card status, merge approval and installed code stay unchanged.',
+                        () => act('resolve', { id: n.id }),
+                        'primary',
+                      )
+                    }
+                  >
+                    Mark as handled
                   </Button>
                 )}
               </div>
@@ -216,7 +413,7 @@ export function Overview() {
         >
           <Runs runs={active} />
           {!active.length && (
-            <Empty>{project.paused ? 'Start the project when your team is ready.' : 'No active runs.'}</Empty>
+            <Empty>{project.paused ? 'Project paused. No active runs.' : 'No active runs.'}</Empty>
           )}
         </Panel>
       </div>
@@ -239,7 +436,10 @@ function Pipeline({ row }) {
   const snap = row.snapshot || project.config.pipelines[row.pipeline]
   if (!snap) return <Tag value="invalid" />
   return (
-    <div className="gl-progress" title={[...snap.steps, 'Approval', snap.delivery].join(' → ')}>
+    <div
+      className="gl-progress"
+      title={row.pipeline + ' · ' + [...snap.steps, 'Approval', snap.delivery].join(' → ')}
+    >
       {[...snap.steps, 'Approval', snap.delivery].map((step, i) => {
         const progress =
           row.step + (row.acceptance ? 1 : 0) + (['verify', 'closed'].includes(row.phase) ? 1 : 0)
@@ -251,24 +451,34 @@ function Pipeline({ row }) {
         )
       })}
       <small>
-        {row.phase === 'work'
-          ? snap.steps[row.step]
-          : row.phase === 'delivery'
-            ? snap.delivery
-            : row.pipeline}
+        {row.phase === 'closed'
+          ? 'Complete'
+          : row.phase === 'verify'
+            ? 'Verification'
+            : row.phase === 'approval'
+              ? 'Operator'
+              : row.phase === 'invalid'
+                ? row.pipeline
+                : row.acceptance
+                  ? snap.delivery
+                  : snap.steps[row.step] || row.pipeline}
       </small>
     </div>
   )
 }
 
 export function Cards() {
-  const { state, open } = useApp()
+  const { state, open, destination } = useApp()
   const [query, search] = useState('')
-  const [filter, choose] = useState('Current')
+  const [filter, choose] = useState(destination || 'Current')
   const rows = state.cards
     .filter(
       (r) =>
-        (filter === 'Current' ? !r.closed && r.hold !== 'parked' : filter === 'All' || r.state === filter) &&
+        (filter === 'Current'
+          ? currentCard(r)
+          : filter === 'Blocked or waiting'
+            ? blockedCard(r)
+            : filter === 'All' || r.state === filter) &&
         (r.title + ' ' + r.id + ' ' + Object.values(r.links).join(' '))
           .toLowerCase()
           .includes(query.toLowerCase()),
@@ -276,39 +486,65 @@ export function Cards() {
     .sort((a, b) => b.effective - a.effective || a.created - b.created)
   return (
     <>
-      <Heading name="Cards" note="Ordered by effective priority, including inherited urgency">
+      <Heading
+        name="Cards"
+        note="Open a card to follow its work or talk to a Worker. Higher priorities run first."
+      >
         <Button tone="primary" icon="plus" onClick={() => open('edit')}>
           New card
         </Button>
       </Heading>
-      <div className="gl-row">
-        <input
-          className="gl-grow"
+      <div className="gl-row gl-filters">
+        <Input
           type="search"
-          aria-label="Search cards"
-          placeholder="Search title, ID or link"
+          label="Search cards"
+          placeholder="Title, ID or link"
           value={query}
-          onChange={(e) => search(e.target.value)}
+          onChange={search}
         />
-        <select aria-label="Filter state" value={filter} onChange={(e) => choose(e.target.value)}>
-          {[
-            ...new Set(['Current', 'All', ...state.cards.map((x) => x.state), 'parked', 'closed', filter]),
-          ].map((k) => (
-            <option key={k} value={k}>
-              {states[k] || title(k)}
-            </option>
-          ))}
-        </select>
+        <Input
+          label="Card status"
+          value={filter}
+          onChange={choose}
+          options={[
+            ...new Set([
+              'Current',
+              'All',
+              'approval',
+              'Blocked or waiting',
+              ...state.cards.map((x) => x.state),
+              'parked',
+              'closed',
+              filter,
+            ]),
+          ].map((k) => [
+            k,
+            k === 'Current' ? 'Open cards' : k === 'All' ? 'All cards' : states[k] || title(k),
+          ])}
+        />
+        {(query || filter !== 'Current') && (
+          <Button
+            onClick={() => {
+              choose('Current')
+              search('')
+            }}
+          >
+            Reset filters
+          </Button>
+        )}
+        <small role="status">
+          {rows.length} of {state.cards.length} cards
+        </small>
       </div>
       <Panel>
         {rows.length ? (
-          <div className="gl-scroll">
-            <table>
+          <div className="gl-scroll" tabIndex={0} role="region" aria-label="Cards by priority">
+            <table className="gl-card-table" aria-label="Cards">
               <thead>
                 <tr>
                   <th>Card</th>
                   <th>Status</th>
-                  <th>Pipeline</th>
+                  <th>Current step</th>
                   <th>Priority</th>
                   <th>Updated</th>
                 </tr>
@@ -317,7 +553,9 @@ export function Cards() {
                 {rows.map((row) => (
                   <tr key={row.id} onClick={() => open('card', { card: row.id })}>
                     <td>
-                      <button className="gl-name">{row.title}</button>
+                      <button className="gl-name" aria-label={'Open card ' + row.title}>
+                        {row.title}
+                      </button>
                       <p>
                         {id(row.id)}
                         {row.dependencies.length
@@ -334,110 +572,282 @@ export function Cards() {
                       <Pipeline row={row} />
                     </td>
                     <td>
+                      <small className="gl-narrow-only">Priority </small>
                       {row.effective}
                       {row.effective !== row.priority && <small> (base {row.priority})</small>}
                     </td>
                     <td>
-                      <small>{format(row.changed, true)}</small>
+                      <small>
+                        <span className="gl-narrow-only">Updated </span>
+                        {format(row.changed, true)}
+                      </small>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+        ) : !state.cards.length ? (
+          <div className="gl-pad">
+            <Intake />
+            <p>For work outside GitHub, create a card manually with one or more links to the task.</p>
+          </div>
         ) : (
-          <Empty>No cards match this view.</Empty>
+          <Empty>
+            <div className="gl-stack">
+              <b>No cards match this view.</b>
+              <Button
+                onClick={() => {
+                  search('')
+                  choose('All')
+                }}
+              >
+                Show all cards
+              </Button>
+            </div>
+          </Empty>
         )}
       </Panel>
+      {!!state.cards.length && (
+        <Help title="How do priority and dependencies work?">
+          <p>
+            Open cards exclude parked and closed work. A prerequisite inherits the highest priority of cards
+            that need it. A dependent card can start when its prerequisite reaches approval. Delivery waits
+            until all prerequisites close.
+          </p>
+          <Intake />
+        </Help>
+      )}
     </>
   )
 }
 
 export function CardEditor({ row }) {
-  const { project, close, act, state } = useApp()
-  const [data, set] = useState(() =>
-    row
-      ? copy(row)
-      : {
-          title: '',
-          priority: 0,
-          links: { task: '' },
-          pipeline: project.config.default_pipeline,
-          dependencies: [],
-        },
-  )
-  const [refs, edit] = useState(Object.entries(data.links))
-  const bind = (k) => ({ value: data[k], onChange: (v) => set({ ...data, [k]: v }) })
-  const save = () =>
-    act(
-      row ? 'card.edit' : 'card.create',
-      {
-        card: row?.id,
-        title: data.title,
-        priority: data.priority,
-        links: Object.fromEntries(refs),
-        pipeline: data.pipeline,
-        dependencies: data.dependencies,
+  const { project, close, act, state, open, focusInvalid } = useApp()
+  const [base] = useState(
+    () =>
+      row || {
+        title: '',
+        priority: 0,
+        links: { task: '' },
+        pipeline: project.config.default_pipeline,
+        dependencies: [],
       },
-      close,
+  )
+  const [data, set] = useState(base)
+  const [refs, edit] = useState(Object.entries(base.links))
+  const [errors, mark] = useState({})
+  const [query, filter] = useState('')
+  const dirty =
+    JSON.stringify(data) !== JSON.stringify(base) ||
+    JSON.stringify(refs) !== JSON.stringify(Object.entries(base.links))
+  const dismiss = useDismiss(dirty, close)
+  const bind = (key) => ({
+    value: data[key],
+    error: errors[key],
+    onChange: (v) => {
+      mark({ ...errors, [key]: null })
+      set({ ...data, [key]: v })
+    },
+  })
+  const latest = state.cards.find((c) => c.id === row?.id) || row
+  const locked = !!(latest?.run || latest?.acceptance)
+  const reference = refs
+    .find(([key]) => key.trim() === 'task')?.[1]
+    .trim()
+    .split('#')[0]
+    .replace(/\/$/, '')
+  const existing =
+    reference &&
+    state.cards.find(
+      (c) => c.id !== row?.id && c.source && c.source.toLowerCase() === reference.toLowerCase(),
     )
+  const choices = state.cards.filter((c) => c.id !== row?.id)
+  const available = choices.filter((c) => (c.title + ' ' + c.id).toLowerCase().includes(query.toLowerCase()))
+  const blocked = new Set(row ? [row.id] : [])
+  // A dependent, including a transitive one, cannot become a prerequisite.
+  const children = new Map()
+  for (const c of choices)
+    for (const dep of c.dependencies) {
+      if (!children.has(dep)) children.set(dep, [])
+      children.get(dep).push(c.id)
+    }
+  for (const id of blocked) for (const child of children.get(id) || []) blocked.add(child)
+  const update = (i, j, value) => {
+    const entries = copy(refs)
+    entries[i][j] = value
+    edit(entries)
+    mark({ ...errors, ['name' + i]: null, ['value' + i]: null })
+  }
+  const save = () => {
+    const problems = {}
+    if (!data.title.trim() || data.title.trim().length > 250)
+      problems.title = 'Give the card a title of 1–250 characters.'
+    if (!Number.isInteger(data.priority) || Math.abs(data.priority) > 9999)
+      problems.priority = 'Use a whole number from −9999 to 9999.'
+    const links = Object.create(null)
+    refs.forEach(([key, url], i) => {
+      const name = key.trim()
+      if (!/^[\p{L}\p{N}_ .:/-]{1,100}$/u.test(name))
+        problems['name' + i] = 'Use up to 100 letters, digits, spaces or _ . : / -'
+      else if (Object.hasOwn(links, name)) problems['name' + i] = 'Each link needs its own name.'
+      if (!url.trim() || url.trim().length > 2048)
+        problems['value' + i] = 'Enter a link or reference of up to 2,048 characters.'
+      links[name] = url.trim()
+    })
+    if (Object.keys(problems).length) {
+      mark(problems)
+      focusInvalid()
+      return
+    }
+    const fields = {
+      title: data.title.trim(),
+      priority: data.priority,
+      links,
+      pipeline: data.pipeline,
+      dependencies: data.dependencies,
+    }
+    if (row) {
+      for (const field of Object.keys(fields))
+        if (JSON.stringify(fields[field]) === JSON.stringify(base[field])) delete fields[field]
+    }
+    act(row ? 'card.edit' : 'card.create', { card: row?.id, ...fields }, (created) => {
+      close()
+      if (!row) open('card', { card: created })
+    })
+  }
+  const pipelines = Object.keys(project.config.pipelines)
   return (
     <Sheet
       name={row ? 'Edit card' : 'New card'}
-      close={close}
+      close={dismiss}
+      wide
       footer={
         <>
-          <Button onClick={close}>Cancel</Button>
-          <Button tone="primary" onClick={save}>
+          <Button onClick={dismiss}>Cancel</Button>
+          <Button tone="primary" disabled={!!existing || (!!row && !dirty)} onClick={save}>
             Save card
           </Button>
         </>
       }
     >
-      <Input label="Title" {...bind('title')} />
+      {!row && (
+        <p>
+          Give the Worker links to the original instructions. A GitHub issue marked with{' '}
+          <b>{project.config.label}</b> normally gets a card automatically. Manual work can start as soon as
+          the project is running.
+        </p>
+      )}
+      <Input
+        label="Title"
+        note="A short name for the board. Put project instructions in the linked source."
+        {...bind('title')}
+      />
       <div className="gl-form">
-        <Input label="Priority" type="number" {...bind('priority')} />
-        <Input label="Pipeline" options={Object.keys(project.config.pipelines)} {...bind('pipeline')} />
+        <Input
+          label="Priority"
+          type="number"
+          min={-9999}
+          max={9999}
+          note="Higher runs first. Zero is normal."
+          {...bind('priority')}
+        />
+        <Input
+          label="Pipeline"
+          note={row?.snapshot ? 'Changes apply on restart.' : 'Steps are fixed when work begins.'}
+          options={
+            pipelines.includes(data.pipeline)
+              ? pipelines
+              : [[data.pipeline, data.pipeline + ' · removed'], ...pipelines]
+          }
+          {...bind('pipeline')}
+        />
       </div>
-      {row?.snapshot && <p>This execution retains its captured pipeline until Restart Card.</p>}
-      <h3>Named links</h3>
-      {refs.map(([name, url], i) => (
-        <div className="gl-row" key={i}>
-          {[name, url].map((v, j) => (
-            <input
-              key={j}
-              className={j ? 'gl-grow' : 'gl-short'}
-              aria-label={j ? 'Link' : 'Link name'}
-              placeholder={j ? 'https://…' : 'Name'}
-              value={v}
-              disabled={!!row?.source && name === 'task'}
-              onChange={(e) => {
-                const c = copy(refs)
-                c[i][j] = e.target.value
-                edit(c)
-              }}
+      <div className="gl-stack">
+        <h3>Task and reference links</h3>
+        <p>
+          Use <b>task</b> for the primary source. A GitHub issue here binds this card to that issue and moves
+          approval to GitHub. Give additional links distinct names like <b>design</b> or <b>notes</b>.
+        </p>
+        {row?.source && (
+          <p>
+            Keep the original issue link. The GitHub Manager can restore details from the issue on its next
+            scan.
+          </p>
+        )}
+        {locked && <p>Links are locked during a turn and after approval.</p>}
+      </div>
+      {refs.map(([name, url], i) => {
+        const fixed = locked || !!(row?.source && name === 'task' && url === row.source)
+        return (
+          <div className="gl-row gl-filters gl-references" key={i}>
+            <Input
+              label={'Link name ' + (i + 1)}
+              value={name}
+              disabled={fixed}
+              onChange={(v) => update(i, 0, v)}
+              error={errors['name' + i]}
             />
-          ))}
+            <Input
+              label={'Link ' + (i + 1)}
+              value={url}
+              placeholder="https://…"
+              disabled={fixed}
+              onChange={(v) => update(i, 1, v)}
+              error={errors['value' + i]}
+            />
+            {refs.length > 1 && !fixed && (
+              <Button
+                tone="ghost"
+                aria-label={'Remove link ' + (i + 1)}
+                title="Remove link"
+                icon="close"
+                onClick={() => {
+                  edit(refs.filter((_, k) => i !== k))
+                  mark({})
+                }}
+              />
+            )}
+          </div>
+        )
+      })}
+      {existing && (
+        <Problem>
+          This issue already has a card.{' '}
           <Button
-            tone="ghost"
-            icon="close"
-            aria-label="Remove link"
-            disabled={!!row?.source && name === 'task'}
-            onClick={() => edit(refs.filter((_, k) => i !== k))}
-          />
+            onClick={() => {
+              close()
+              open('card', { card: existing.id })
+            }}
+          >
+            Open {existing.title}
+          </Button>
+        </Problem>
+      )}
+      {!locked && refs.length < 64 && (
+        <div>
+          <Button icon="plus" tone="small" onClick={() => edit([...refs, ['', '']])}>
+            Add link
+          </Button>
         </div>
-      ))}
-      <div>
-        <Button icon="plus" tone="small" onClick={() => edit([...refs, ['', '']])}>
-          Link
-        </Button>
-      </div>
-      <h3>Prerequisites</h3>
-      {state.cards
-        .filter((x) => x.id !== row?.id)
-        .map((c) => (
+      )}
+      <div className="gl-stack">
+        <h3>Prerequisites · {data.dependencies.length} selected</h3>
+        {choices.length ? (
+          <p>
+            Choose cards this one needs. Work can build on a prerequisite at approval. Delivery waits until it
+            closes. Cards depending on this card can’t be selected.
+          </p>
+        ) : (
+          <p>You can add prerequisites once another card exists in this project.</p>
+        )}
+        {choices.length > 7 && (
+          <Input type="search" label="Find a prerequisite" value={query} onChange={filter} />
+        )}
+        {available.map((c) => (
           <Check
             key={c.id}
+            disabled={blocked.has(c.id)}
             checked={data.dependencies.includes(c.id)}
             onChange={(v) =>
               bind('dependencies').onChange(
@@ -445,13 +855,72 @@ export function CardEditor({ row }) {
               )
             }
           >
-            {c.title}
+            {c.title} · {blocked.has(c.id) ? 'Would create a cycle' : states[c.state] || title(c.state)}
           </Check>
         ))}
+        {!!choices.length && !available.length && <p>No matching cards. Try another title or ID.</p>}
+      </div>
     </Sheet>
   )
 }
 
+function NextAction({ row, queued }) {
+  const { project, state, live } = useApp()
+  const owner = state.projects.find((p) => p.id === row.project)
+  const step = row.snapshot?.steps[row.step] || row.pipeline
+  let description = {
+    parked:
+      'The card keeps its issue and available harness history. Unpark to rebuild clean workspaces when work resumes.',
+    controlled:
+      row.run || queued
+        ? 'Wait for this turn and any queued messages to finish. Open a session to check the conversation.'
+        : 'Automation is frozen. Open a session to talk to a Worker or return the card to the workflow.',
+    invalid:
+      'The saved steps no longer match the team. Restore the missing Worker, or choose a valid pipeline and restart.',
+    stalled:
+      'Automatic retries stopped. Inspect the last run before retrying this step. The Technician can help recover stalled work.',
+    closed:
+      'Work is complete and local working directories are released. Restart only if you intend to run this card again.',
+    blocked:
+      'Review the reason and any linked question. Resolve it at the source, then retry the step if necessary.',
+    waiting:
+      row.phase === 'delivery'
+        ? 'Delivery waits until every prerequisite is closed.'
+        : 'Check the waiting prerequisites below. Work can build on them once they reach approval.',
+    approval: row.source
+      ? 'On GitHub, approve the current pull request or confirm agreement in the linked discussion as @' +
+        project.config.operator +
+        '. The GitHub Manager checks for that decision.'
+      : 'Review the linked result. Accept a report to skip merging or authorize delivery to send this card to its Merger.',
+    running: 'A turn is in progress. View the session to follow the work without interrupting it.',
+    verify: row.source
+      ? 'The GitHub Manager will check delivery and your approval before closing this card.'
+      : 'Check the linked result and close this card when satisfied.',
+    delivery: 'Approval recorded. The Merger is next.',
+    work: 'Ready for ' + step + '. Eligible work starts automatically as capacity becomes available.',
+  }[row.state]
+  return (
+    <div className="gl-stack gl-advice">
+      <h4>What happens next</h4>
+      <div>{description}</div>
+      {row.waiting.length > 0 && row.state !== 'waiting' && !row.closed && (
+        <p>Some prerequisites are still unresolved. Check them below before delivery or closure.</p>
+      )}
+      {row.eligible && (owner?.paused || !live) && (
+        <p>
+          {owner?.paused
+            ? 'Start this project from Overview to run new work.'
+            : 'Check the shared scheduler in Settings → Installation.'}
+        </p>
+      )}
+      {row.reason && (
+        <div>
+          <b>Last result</b> · {row.reason}
+        </div>
+      )}
+    </div>
+  )
+}
 export function CardSheet({ card }) {
   const { state, open, close, act, ask } = useApp()
   const data = useQuery('detail', { card }, 3500)
@@ -475,7 +944,7 @@ export function CardSheet({ card }) {
             onClick={() =>
               confirm(
                 'Delete card',
-                'Clear the card, workspaces and sessions. Eligible sources may reappear as new cards.',
+                'Stop any work and remove this card, its dependencies, local sessions and workspaces. A labeled open issue may return as a new card. To prevent that, park the card instead.',
                 'delete',
               )
             }
@@ -491,7 +960,7 @@ export function CardSheet({ card }) {
                 onClick={() =>
                   confirm(
                     'Park card',
-                    'Stop this task and remove its working directories. Retain the card and harness history.',
+                    'Stop work, discard queued messages and remove local checkouts. The card still reserves the issue. Unpark to rebuild clean directories and reuse any available harness history.',
                     'park',
                   )
                 }
@@ -503,13 +972,15 @@ export function CardSheet({ card }) {
           <Button
             onClick={() =>
               confirm(
-                'Restart Card',
-                'Stop current work and start the latest pipeline in fresh sessions and directories. External work stays in place.',
+                'Restart card',
+                'Stop work and start again at the first step of ' +
+                  row.pipeline +
+                  ' with its latest configuration. This clears approval, queued messages, operator control, sessions and checkouts. GitHub changes and card links stay in place.',
                 'restart',
               )
             }
           >
-            Restart Card
+            Restart card
           </Button>
           <Button tone="primary" icon="edit" onClick={() => open('edit', { row })}>
             Edit
@@ -530,10 +1001,11 @@ export function CardSheet({ card }) {
           {row.snapshot.steps.join(' → ')} → Operator → {row.snapshot.delivery} · execution {row.generation}
         </p>
       )}
-      {row.reason && <div className="gl-callout">{row.reason}</div>}
+      <NextAction row={row} queued={data.queued.length} />
+      <h3>Task and results</h3>
       <Pairs items={Object.entries(row.links).map(([k, url]) => [k, <Link url={url} />])} />
       {row.dependencies.length > 0 && (
-        <div>
+        <div className="gl-stack">
           <h3>Prerequisites</h3>
           {row.dependencies.map((d) => (
             <button key={d} className="gl-text-btn" onClick={() => open('card', { card: d })}>
@@ -552,17 +1024,51 @@ export function CardSheet({ card }) {
           !row.closed &&
           data.sessions.length > 0 && <Button onClick={() => send('take')}>Take control</Button>
         )}
-        {!held && ['blocked', 'stalled', 'invalid'].includes(row.phase) && (
+        {!held && !row.run && ['blocked', 'stalled', 'invalid'].includes(row.phase) && (
           <Button onClick={() => send('retry')}>Retry step</Button>
         )}
         {!held && !row.source && row.phase === 'approval' && (
           <>
-            <Button onClick={() => send('accept', { delivery: false })}>Accept report</Button>
-            <Button onClick={() => send('accept', { delivery: true })}>Authorize delivery</Button>
+            <Button
+              onClick={() =>
+                ask(
+                  'Accept report',
+                  'Record your approval and skip the Merger. You’ll still need to close the card after checking the result.',
+                  () => send('accept', { delivery: false }),
+                  'primary',
+                )
+              }
+            >
+              Accept report
+            </Button>
+            <Button
+              tone="primary"
+              onClick={() =>
+                ask(
+                  'Authorize delivery',
+                  'This authorizes the Merger to change the repository as soon as the prerequisites are closed and capacity is available.',
+                  () => send('accept', { delivery: true }),
+                  'primary',
+                )
+              }
+            >
+              Authorize delivery
+            </Button>
           </>
         )}
         {!held && !row.source && row.phase === 'verify' && (
-          <Button onClick={() => send('close')}>Close card</Button>
+          <Button
+            disabled={!!row.waiting.length}
+            onClick={() =>
+              ask(
+                'Close card',
+                'Confirm the result and release local working directories. Starting again requires a full restart.',
+                () => send('close'),
+              )
+            }
+          >
+            Close card
+          </Button>
         )}
         {!held && !row.run && !row.closed && row.snapshot && (
           <select
@@ -571,25 +1077,30 @@ export function CardSheet({ card }) {
             onChange={(e) => {
               const worker = e.target.value
               if (worker)
-                ask('Return to ' + worker, 'This clears any previous delivery approval.', () =>
-                  send('route', { worker }),
+                ask(
+                  'Return to ' + worker,
+                  'Send the card back to the first occurrence of this Worker. This clears any previous delivery approval.',
+                  () => send('route', { worker }),
                 )
             }}
           >
             <option value="">Return to step…</option>
-            {row.snapshot.steps.map((x, i) => (
+            {[...new Set(row.snapshot.steps)].map((x, i) => (
               <option key={i}>{x}</option>
             ))}
           </select>
         )}
       </div>
-      {row.source && row.phase === 'approval' && (
-        <p>
-          Approve the current revision or confirm agreement in the linked discussion. The Manager will check
-          your account.
-        </p>
-      )}
-      <Panel name="Sessions and runs">
+      <Panel
+        name="Sessions and runs"
+        sub={
+          row.closed || row.hold === 'parked'
+            ? 'Available history is read-only.'
+            : live
+              ? 'Open a session to send a message. The card stays frozen until you return it.'
+              : 'View a run without pausing. Take control to freeze this card after the current turn.'
+        }
+      >
         {data.runs.length ? <Runs runs={data.runs} /> : <Empty>No Worker has started.</Empty>}
       </Panel>
       <Panel name="History">
@@ -600,12 +1111,18 @@ export function CardSheet({ card }) {
 }
 
 export function Session({ run, card, info }) {
-  const { state, close, act, read } = useApp()
+  const { state, close, act, read, ask, live } = useApp()
   const [lines, show] = useState([])
   const [text, set] = useState('')
   const [meta, update] = useState(info)
   const [active, follow] = useState(run)
   const [disconnected, offline] = useState(false)
+  const [following, auto] = useState(true)
+  const dismiss = useDismiss(
+    !!text.trim(),
+    close,
+    'This message hasn’t been queued. Discard the draft and close this session?',
+  )
   const detail = useQuery(card ? 'detail' : 'overview', card ? { card } : {}, card ? 2400 : 0)
   const row = detail?.card
   const base = detail?.runs?.find((x) => x.id === run) || info
@@ -631,7 +1148,8 @@ export function Session({ run, card, info }) {
         update((old) => ({ ...old, ...data.run }))
         const delta = data.offset - offset
         offset = data.offset
-        if (data.items.length) show((old) => [...old, ...data.items].slice(-1500))
+        if (data.items.length)
+          show((old) => [...old, ...data.items.map((item) => ({ ...item, run: active }))].slice(-1500))
         if (!data.done || delta >= 128000) timer = setTimeout(refresh, delta >= 128000 ? 10 : 1200)
       } catch {
         if (alive) {
@@ -647,8 +1165,8 @@ export function Session({ run, card, info }) {
     }
   }, [active])
   useEffect(() => {
-    if (end.current) end.current.scrollTop = end.current.scrollHeight
-  }, [lines])
+    if (following && end.current) end.current.scrollTop = end.current.scrollHeight
+  }, [lines, following])
   const session = detail?.sessions?.find((s) => s.id === base?.session)
   const message = () =>
     act('say', { card, project: row.project, session: session.id, text }, () => {
@@ -657,7 +1175,8 @@ export function Session({ run, card, info }) {
     })
   const cfg = meta?.config
   return (
-    <Sheet name={label(meta?.worker || 'Session') + ' · ' + id(active)} close={close} wide>
+    <Sheet name={label(meta?.worker || 'Session') + ' · ' + id(active)} close={dismiss} wide>
+      {row && <h3>{row.title}</h3>}
       {meta && (
         <>
           <div className="gl-row">
@@ -681,21 +1200,53 @@ export function Session({ run, card, info }) {
           {meta.message && <div className="gl-callout">{meta.message}</div>}
         </>
       )}
-      <div className="gl-transcript" ref={end} aria-live="polite">
+      <div className="gl-row">
+        <h3>Session output</h3>
+        <span className="gl-spacer" />
+        <Check checked={following} onChange={auto}>
+          Follow latest output
+        </Check>
+      </div>
+      <div
+        className="gl-transcript"
+        ref={end}
+        role="log"
+        tabIndex={0}
+        aria-label="Session output"
+        aria-live={following ? 'polite' : 'off'}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          if (el.scrollHeight - el.scrollTop - el.clientHeight > 32) auto(false)
+        }}
+      >
         {lines.length ? (
           lines.map((x, i) => (
             <div key={i}>
               <span>
-                {format(x.at)} · {x.kind}
+                {format(x.at)} · {x.kind} · {id(x.run)}
               </span>
               <pre>{x.text}</pre>
             </div>
           ))
         ) : (
-          <span>Waiting for output or detail has expired.</span>
+          <span>
+            {meta?.finish
+              ? 'No saved output for this run. Check the result and the card history.'
+              : 'Waiting for the first output…'}
+          </span>
         )}
       </div>
-      {disconnected && <p role="status">Reconnecting to the session…</p>}
+      {disconnected && (
+        <p role="status">Connection lost. Retrying in four seconds. Check Hermes if this continues.</p>
+      )}
+      {!card && <p>Scheduled runs start a new session each time. This view is read-only.</p>}
+      {row && (!session || row.closed || row.hold === 'parked') && (
+        <p>
+          {row.hold === 'parked'
+            ? 'Unpark the card before taking control.'
+            : 'This run belongs to a closed or previous session. Its output is read-only.'}
+        </p>
+      )}
       {session &&
         !row.closed &&
         row.hold !== 'parked' &&
@@ -703,8 +1254,8 @@ export function Session({ run, card, info }) {
           <>
             <p>
               Automatic progression is frozen.{' '}
-              {!state.cron.enabled
-                ? 'Enable the scheduler to deliver messages.'
+              {!live
+                ? 'Check Settings → Installation. An active scheduler delivers queued messages.'
                 : state.projects.find((p) => p.id === row.project)?.paused
                   ? 'Resume the project to deliver messages.'
                   : 'Messages run in this session after the active turn finishes and a slot is available.'}
@@ -717,24 +1268,45 @@ export function Session({ run, card, info }) {
                 </small>
                 <Button
                   tone="small"
-                  onClick={() => act('discard', { project: row.project, card, message: entry.id })}
+                  onClick={() =>
+                    ask(
+                      'Discard message',
+                      'Remove the message queued at ' +
+                        format(entry.at) +
+                        ' before the Worker reads it? The card will stay under your control.',
+                      () => act('discard', { project: row.project, card, message: entry.id }),
+                    )
+                  }
                 >
                   Discard message
                 </Button>
               </div>
             ))}
-            <Input rows={3} label="Message this Worker" value={text} onChange={set} />
+            <Input
+              rows={3}
+              label="Message this Worker"
+              note="The Worker uses the same workspace and can make changes. Keep credentials out of messages."
+              maxLength={32000}
+              value={text}
+              onChange={set}
+            />
             <div className="gl-row">
               <Button tone="primary" onClick={message} disabled={!text.trim()}>
-                Send
+                Queue message
               </Button>
               <Button
-                disabled={!!row.run || !!detail.queued.length}
+                disabled={!!row.run || !!detail.queued.length || !!text.trim()}
                 onClick={() => act('card.release', { project: row.project, card })}
               >
                 Return to workflow
               </Button>
-              <small>{detail.queued.length ? detail.queued.length + ' queued' : ''}</small>
+              <small>
+                {text.trim()
+                  ? 'Send or clear your draft before returning.'
+                  : row.run || detail.queued.length
+                    ? 'Wait for all turns and messages to finish before returning.'
+                    : 'Closing this window leaves the card under your control.'}
+              </small>
             </div>
           </>
         ) : (
@@ -742,7 +1314,10 @@ export function Session({ run, card, info }) {
             <Button onClick={() => act('card.take', { project: row.project, card }, () => setWatch(true))}>
               Take control
             </Button>
-            <small>Viewing does not pause the workflow.</small>
+            <small>
+              Viewing leaves the workflow running. Take control to chat with this Worker and hold the next
+              step until you return the card.
+            </small>
           </div>
         ))}
     </Sheet>

@@ -1,0 +1,314 @@
+"""Regression checks for the information needed to complete operator tasks."""
+
+import asyncio
+import base64
+import json
+import re
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from galere import api, host, keys, owner, staff
+from galere.config import Backup, BackupSource, InvalidFields, Project, schedule_preview
+from galere.github import Apps
+from galere.store import Error
+
+from .fake import Lab, project, webapp_request
+from .test_github import key
+
+
+@pytest.fixture
+def browser(tmp_path, monkeypatch):
+    lab = Lab(tmp_path / "plugin-data" / "galere")
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, None))
+    monkeypatch.setattr(api, "_wake", lambda service: None)
+    application = FastAPI()
+    application.include_router(api.router)
+
+    def client(path, **kwargs):
+        return asyncio.run(webapp_request(application, path, **kwargs))
+
+    return client, lab
+
+
+def test_api_keeps_field_locations_without_raw_input(browser):
+    client, _ = browser
+    invalid = project(operator="bad@email.example", label="missing,something", slots=-2)
+    result = client("/view", json=dict(action="template", data={"config": invalid})).json()
+    assert result["ok"] is False and set(result["fields"]) == {"label", "operator", "slots"}
+    text = json.dumps(result)
+    assert "bad@email" not in text and "pattern" not in text and "missing,something" not in text
+    assert "1–128" in result["fields"]["slots"]
+    result = client(
+        "/action", json=dict(action="create", data={"config": project(repositories=[{"name": "bad url"}])})
+    ).json()
+    assert set(result["fields"]) == {"repositories.0.name"}
+    assert "owner/repository" in result["error"]
+    result = client("/view", json=dict(action="template", data={"config": project()})).json()
+    assert result["value"]["default_pipeline"] == "standard"
+
+
+@pytest.mark.parametrize(
+    "route,body",
+    [
+        ("/view", {}),
+        ("/action", []),
+        ("/view", {"action": "overview", "data": "bad"}),
+        ("/action", {"action": []}),
+    ],
+)
+def test_bad_request_envelope_explains_the_format(browser, route, body):
+    client, _ = browser
+    res = client(route, json=body)
+    assert res.status_code == 422
+    assert "Supply" in res.json()["detail"]
+
+
+def test_missing_values_and_unknown_commands_have_corrections(browser):
+    client, lab = browser
+    bad = client(
+        "/action", json=dict(action="configure", data={"project": lab.project, "config": project()})
+    ).json()
+    assert not bad["ok"] and "revision" in bad["error"]
+    bad = client("/view", json=dict(action="instead")).json()
+    assert not bad["ok"] and "overview" in bad["error"]
+    bad = client("/action", json=dict(action="instead")).json()
+    assert not bad["ok"] and "docs/API.md" in bad["error"]
+
+
+def test_cron_preview_is_utc_and_has_no_side_effects(browser):
+    client, lab = browser
+    before = lab.service.read("overview", {})
+    times = client("/view", json=dict(action="schedule_preview", data={"cron": "0 8 * * 1-5"})).json()
+    assert times["value"] == [lab.epoch + 8 * 3600 + day * 86400 for day in range(3)]
+    for expr in ("", "every hour", "0 0 31 2 *", "60 11 * * *"):
+        with pytest.raises(InvalidFields) as invalid:
+            schedule_preview(expr, lab.epoch)
+        assert "cron" in invalid.value.fields
+    after = lab.service.read("overview", {})
+    assert after["schedules"] == before["schedules"]
+    assert before["project"] == after["project"]
+
+
+def test_project_pause_and_estop_are_independent(browser):
+    client, lab = browser
+
+    def read():
+        return client("/view", json={"action": "overview"}).json()["value"]
+
+    assert not read()["hermes_paused"]
+    (lab.path.parents[1] / "ESTOP").touch()
+    overview = read()
+    assert overview["hermes_paused"] and not overview["project"]["paused"]
+
+
+def test_owner_side_field_errors_survive_a_profile_switch(browser, monkeypatch):
+    client, lab = browser
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, lab.profile))
+    monkeypatch.setattr(host, "hermes", lambda store, _cmd, _flag, nonce, **kw: owner.apply(store, nonce))
+    payload = project(repositories=[dict(name="demo/project", branch="bad branch")])
+    result = client("/action", json=dict(action="verify", data=dict(config=payload))).json()
+    assert not result["ok"] and "repositories.0.branch" in result["fields"]
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.one("SELECT 1 FROM options WHERE name LIKE 'owner-%'")
+
+
+def test_late_memory_and_settings_edits_leave_newer_data_intact(browser):
+    _, lab = browser
+    lab.service.projects.remember(lab.project, "Developer", "New observation")
+    with pytest.raises(Error, match="notes changed"):
+        lab.operator("memory", worker="Developer", text="Stale replacement", expected="")
+    assert "New observation" in lab.service.read("memory", dict(project=lab.project, worker="Developer"))
+    settings = lab.service.read("overview", {})["settings"]
+    lab.operator("settings", settings={**settings, "cpu_percent": 90}, expected=settings)
+    with pytest.raises(Error, match="Installation settings changed"):
+        lab.operator("settings", settings={**settings, "cpu_percent": 34}, expected=settings)
+    assert lab.service.read("overview", {})["settings"]["cpu_percent"] == 90
+
+
+def test_staff_help_is_role_specific_and_actionable(tmp_path):
+    lab = Lab(tmp_path)
+
+    def call(data):
+        return json.loads(staff.handle(data, lambda: (lab.service, lab.profile)))
+
+    help_result = call({"action": "help"})["result"]
+    assert help_result["first_read"] == dict(action="scan")
+    assert "configure" not in help_result["actions"]
+    for bad in [{}, [], dict(action="cards", data=[]), dict(action="terminate")]:
+        result = call(bad)
+        assert not result["ok"] and "help" in result["error"]
+
+
+def test_interactive_key_import_recovers_without_echoing_input(tmp_path, monkeypatch, capsys):
+    path = tmp_path / "local private.pem"
+    path.write_bytes(base64.b64decode(key()[1]))
+    answers = iter(["ID-not-a-number", "7"])
+    files = iter([str(tmp_path / "does-not-exist.pem"), str(path)])
+    calls = []
+    monkeypatch.setattr(keys.sys, "stdin", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    monkeypatch.setattr(keys.getpass, "getpass", lambda _: next(files))
+    monkeypatch.setattr(keys, "import_key", lambda app_id, data, **_: calls.append((app_id, data)) or True)
+    keys.import_command(SimpleNamespace(app_id=None, replace=False))
+    output = capsys.readouterr().out
+    assert "Try again" in output and "Verify access" in output
+    assert path.name not in output and "does-not-exist" not in output
+    assert calls == [("7", path.read_bytes())]
+
+
+@pytest.fixture
+def discovery():
+    pem = key()[1]
+    calls = []
+    responses = {
+        "/app": (200, {"slug": "example", "id": 1}),
+        "/repos/demo/project/installation": (
+            200,
+            {"app_id": 1, "id": 2, "account": {"login": "private"}, "permissions": ["other"]},
+        ),
+    }
+
+    def github(req):
+        calls.append((req.method, req.url.path))
+        assert req.headers["authorization"].startswith("Bearer ey") and req.url.host == "api.github.com"
+        status, data = responses[req.url.path]
+        return httpx.Response(status, json=data)
+
+    with httpx.Client(transport=httpx.MockTransport(github)) as client:
+        yield Apps(lambda: pem, client), calls, responses
+
+
+def test_discovery_only_reads_the_requested_repository(discovery):
+    apps, calls, responses = discovery
+    for app_id in (None, True, 0, "abc", []):
+        with pytest.raises(InvalidFields, match="numeric App ID"):
+            apps.discover(app_id, "demo/project")
+    with pytest.raises(InvalidFields):
+        apps.discover(1, "../garbage")
+    assert calls == []
+    assert apps.discover(1, "demo/project") == dict(id=1, slug="example", installation=2)
+    assert calls == [("GET", path) for path in responses]
+
+
+@pytest.mark.parametrize(
+    "endpoint,status,payload,hint",
+    [
+        ("/app", 401, {}, "gateway clock"),
+        ("/app", 200, {"slug": "wrong", "id": 2}, "same GitHub App"),
+        ("/app", 429, {}, "rate limit"),
+        ("/repos/demo/project/installation", 404, {}, "Install App"),
+        ("/repos/demo/project/installation", 403, {}, "organization approval"),
+        ("/repos/demo/project/installation", 200, {"app_id": 1, "id": 4, "suspended_at": "today"}, "resume"),
+        ("/repos/demo/project/installation", 200, {"app_id": 2, "id": 4}, "match this App"),
+    ],
+)
+def test_discovery_failure_gives_a_next_step(discovery, endpoint, status, payload, hint):
+    apps, calls, responses = discovery
+    responses[endpoint] = (status, {**payload, "message": "arbitrary remote response"})
+    with pytest.raises(Error, match=hint) as exc:
+        apps.discover(1, "demo/project")
+    assert calls[-1] == ("GET", endpoint)
+    assert "arbitrary remote" not in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    "status,expected", [(200, "present"), (404, "missing"), (403, "unknown"), (500, "unknown")]
+)
+def test_verify_distinguishes_label_from_access(status, expected):
+    requests = []
+    branches = [200]
+    users = [200]
+
+    def github(req):
+        path = req.url.path
+        requests.append(path)
+        if path == "/users/operator":
+            return httpx.Response(users[0], json=dict(login="operator", type="User"))
+        if path == "/repos/demo/project/branches/main":
+            return httpx.Response(branches[0])
+        assert path == "/repos/demo/project/labels/ready to build"
+        return httpx.Response(status)
+
+    cfg = Project.parse(project(label="ready to build"))
+    with httpx.Client(transport=httpx.MockTransport(github)) as client:
+        apps = Apps(client=client, clock=lambda: 1)
+        apps.cache[(1, 1, "example", ("demo/project",))] = (
+            300,
+            "fictional",
+            {"contents": "write", "issues": "write", "pull_requests": "write"},
+        )
+        assert apps.verify(cfg) == [{"repository": "demo/project", "identity": "example[bot]"}]
+        assert len(requests) == 2
+        assert apps.verify(cfg, check_label=True)[0]["label_status"] == expected
+        users[0] = 404
+        with pytest.raises(InvalidFields) as missing:
+            apps.verify(cfg, check_label=True)
+        assert set(missing.value.fields) == {"operator"}
+        branches[0] = 404
+        with pytest.raises(InvalidFields) as missing:
+            apps.verify(cfg, check_label=True)
+        assert set(missing.value.fields) == {"repositories.0.branch"}
+
+
+@pytest.mark.parametrize(
+    "route,action,name,value",
+    [
+        ("view", "detail", "card", []),
+        ("view", "session", "run", {}),
+        ("view", "stats", "step", -1),
+        ("view", "stats", "span", False),
+        ("view", "activity", "before", {}),
+        ("action", "profile", "role", "Reviewer"),
+        ("action", "scheduler", "enabled", "no"),
+        ("action", "card.accept", "delivery", "false"),
+        ("action", "say", "session", 123),
+        ("action", "verify", "check_label", "false"),
+        ("action", "memory", "expected", None),
+    ],
+)
+def test_prevent_ambiguous_request_fields(browser, route, action, name, value):
+    client, lab = browser
+    result = client(
+        "/" + route, json={"action": action, "data": {"project": lab.project, name: value}}
+    ).json()
+    assert not result["ok"] and name in result["fields"]
+
+
+def test_invalid_config_keys_do_not_echo_arbitrary_text(browser):
+    client, _ = browser
+    bad = "bad-key@example.com"
+    cfg = project(workers={bad: {}})
+    cfg[bad] = "private"
+    result = client("/view", json=dict(action="template", data=dict(config=cfg))).json()
+    assert bad not in json.dumps(result)
+    assert "workers.[key]" in result["fields"] and "config" in result["fields"]
+
+
+def test_published_read_examples_use_live_handlers(browser):
+    client, lab = browser
+    doc = Path(__file__).resolve().parents[1] / "docs" / "API.md"
+    examples = [json.loads(s) for s in re.findall(r"```json\n(.*?)\n```", doc.read_text(), re.S)]
+    preview, form, help_request = examples
+    status = client("/status").json()
+    assert status["projects"][0]["id"] == lab.project
+    initial = client("/view", json={"action": "overview"}).json()["value"]
+    assert len(client("/view", json=preview).json()["value"]) == 3
+    template = client("/view", json=form).json()["value"]
+    assert template["repositories"] == [dict(name="acme/widget", branch="main", app="default", identities={})]
+    assert json.loads(staff.handle(help_request, lambda: (lab.service, lab.profile)))["result"][
+        "first_read"
+    ] == dict(action="scan")
+    assert client("/view", json={"action": "overview"}).json()["value"]["project"] == initial["project"]
+
+
+def test_restore_needs_only_a_backup_branch():
+    src = {"name": "demo/config", "backup": "main"}
+    assert BackupSource.parse(src)["backup"] == "main"
+    with pytest.raises(InvalidFields, match="differ"):
+        Backup.parse(src)
+    with pytest.raises(InvalidFields, match="branch"):
+        BackupSource.parse({**src, "backup": "broken branch"})

@@ -1,25 +1,33 @@
 """Optional browser-only assertions in the disposable native test."""
 
 import re
+from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import TimeoutError as BrowserTimeout
 from playwright.sync_api import sync_playwright
 
+from .browser_engine import launch
 
-def check(native, chrome, check_answer=None, rotate_key=None):
-    launch = native.command("webapp", "--no-open", "--skip-build")
+
+def check(native, engine, check_answer=None, rotate_key=None):
+    response = native.command("webapp", "--no-open", "--skip-build")
     origin = f"http://127.0.0.1:{native.port}"
-    match = re.search(re.escape(origin) + r"/[^\s]+", launch)
+    match = re.search(re.escape(origin) + r"/[^\s]+", response)
     assert match, "Hermes did not return a local WebApp URL"
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(
-            executable_path=str(chrome), headless=True, args=["--disable-dev-shm-usage"]
-        )
+        browser = launch(pw, engine)
         context = browser.new_context(viewport=dict(width=1480, height=1000))
         context.route(
             "**/*",
             lambda r: (
                 r.continue_() if r.request.url.startswith((origin + "/", "data:", "blob:")) else r.abort()
+            ),
+        )
+        # Exercise Hermes' external-link bridge without reaching a real registration.
+        context.route(
+            "https://github.com/organizations/demo/settings/apps/new?*",
+            lambda route: route.fulfill(
+                status=200, content_type="text/html", body="<title>Registration fixture</title>"
             ),
         )
         page = context.new_page()
@@ -60,7 +68,9 @@ def check(native, chrome, check_answer=None, rotate_key=None):
                 return app.get_by_text(text, exact=True).filter(visible=True).first.wait_for()
 
             def nav(name):
-                app.locator(".gl-nav").get_by_role("button", name=name, exact=True).click()
+                app.locator(".gl-nav").get_by_role(
+                    "button", name=re.compile("^" + re.escape(name) + r"\b")
+                ).click()
 
             def button(name):
                 app.get_by_role("button", name=name, exact=True).last.click()
@@ -68,12 +78,12 @@ def check(native, chrome, check_answer=None, rotate_key=None):
             has("Port test")
             if check_answer:
                 nav("Cards")
-                button("Session check")
-                button("View")
+                button("Open card Session check")
+                app.get_by_role("dialog").get_by_role("button", name="View session ·").first.click()
                 session = app.get_by_role("dialog").filter(has=page.locator(".gl-transcript"))
                 session.get_by_role("button", name="Take control", exact=True).click()
                 app.get_by_label("Message this Worker").fill("Explain your result")
-                button("Send")
+                button("Queue message")
                 check_answer()
                 has("I checked the same workspace and reproduced the problem.")
                 session.get_by_role("button", name="Return to workflow", exact=True).click()
@@ -81,8 +91,8 @@ def check(native, chrome, check_answer=None, rotate_key=None):
                 button("Close")
                 button("Close")
                 nav("Overview")
-            if app.get_by_role("button", name="Pause", exact=True).count():
-                button("Pause")
+            if app.get_by_role("button", name="Pause project", exact=True).count():
+                button("Pause project")
             has("Paused")
             nav("Team")
             has("Developer")
@@ -99,15 +109,16 @@ def check(native, chrome, check_answer=None, rotate_key=None):
             button("Usage")
             has("Time by card")
             nav("Cards")
-            app.get_by_label("Filter state").select_option("All")
-            button("Example")
-            button("View")
+            app.get_by_label("Card status").select_option("All")
+            button("Open card Example")
+            app.get_by_role("dialog").get_by_role("button", name="View session ·").first.click()
             app.get_by_role("dialog").last.wait_for()
             button("Close")
             button("Close")
             nav("Settings")
+            button("Installation")
             button("Check Codex")
-            app.get_by_text("Codex ready", exact=False).first.wait_for()
+            app.get_by_text("Codex is ready", exact=False).first.wait_for()
             nav("Overview")
             button("New card")
             sheet = app.get_by_role("dialog")
@@ -120,41 +131,60 @@ def check(native, chrome, check_answer=None, rotate_key=None):
             page.keyboard.press("Tab")
             assert close.evaluate("el => el === document.activeElement")
             app.get_by_label("Title", exact=True).fill("Browser fixture")
-            app.get_by_label("Link", exact=True).fill("work:demo")
+            app.get_by_label("Link 1", exact=True).fill("work:demo")
             button("Save card")
+            has("What happens next")
+            button("Close")
             app.get_by_role("dialog").wait_for(state="hidden")
             nav("Cards")
-            button("Browser fixture")
+            button("Open card Browser fixture")
             button("Park")
             button("Park card")
             button("Unpark")
-            button("Restart Card")
-            button("Restart Card")
+            button("Restart card")
+            button("Restart card")
             button("Delete")
             button("Delete card")
             app.get_by_role("dialog").first.wait_for(state="hidden")
             nav("Settings")
             button("Connect a project")
             for name, value in {
-                "Project name": "Activation check",
+                "Project name (optional)": "Activation check",
                 "Operator account": "operator",
                 "Repository": "demo/project",
                 "Intake label": "activation-check",
-                "App slug": "example",
-                "App ID": "1",
-                "Installation ID": "1",
             }.items():
                 app.get_by_role("dialog").get_by_label(name, exact=True).fill(value)
-            button("Setup guide")
-            has("Download the App private key")
-            has("Credentials → Key pairs → New key")
-            has("Import the key into Hermes")
-            has("hermes galere-import-key")
+            button("Continue to GitHub App")
+            button("Register a new App")
+            has("Open prefilled GitHub form")
+            with context.expect_page(timeout=8000) as popup:
+                app.get_by_role("link", name="Open prefilled GitHub form").click()
+            registration = popup.value
+            registration.wait_for_load_state("domcontentloaded")
+            assert registration.title() == "Registration fixture"
+            url = urlparse(registration.url)
+            fields = parse_qs(url.query)
+            assert url.hostname == "github.com" and url.path == "/organizations/demo/settings/apps/new"
+            assert {k for k, v in fields.items() if v == ["write"]} == {"contents", "issues", "pull_requests"}
+            assert fields["public"] == fields["webhook_active"] == ["false"]
+            assert "demo/project" not in str(fields)
+            assert not registration.evaluate("Boolean(window.opener)")
+            registration.close()
+            page.bring_to_front()
+            print("PASS Hermes opened a prefilled registration in a separate tab and preserved the wizard")
             button("Back")
             assert (
                 app.get_by_role("dialog").get_by_label("Repository", exact=True).input_value()
                 == "demo/project"
             )
+            button("Continue to GitHub App")
+            button("Use existing App")
+            app.get_by_role("dialog").get_by_label("App ID", exact=True).fill("1")
+            button("Continue to access")
+            has("Credentials → Key pairs → New key")
+            app.get_by_text("Where is the key stored?", exact=True).click()
+            has("hermes galere-import-key")
             if rotate_key:
                 wizard = app.get_by_role("dialog", name="Connect a project")
 
@@ -167,7 +197,6 @@ def check(native, chrome, check_answer=None, rotate_key=None):
 
                 upload(b"malformed key")
                 has("Choose one unencrypted RSA private key downloaded from your GitHub App.")
-                button("Dismiss")
                 replacement = rotate_key()
                 upload(replacement)
                 has("Replace key")
@@ -175,31 +204,36 @@ def check(native, chrome, check_answer=None, rotate_key=None):
                 upload(replacement)
                 button("Replace key")
                 has("Key imported for App 1")
-                has("You can delete the download.")
+                app.get_by_text("You can delete the download.", exact=False).first.wait_for()
                 assert "replacement.pem" not in app.inner_text()
                 print("PASS browser rejected invalid key, cancelled then confirmed replacement")
             button("Verify access")
             has("example[bot] · demo/project")
-            has("Check permissions for contents (write)")
+            app.get_by_text("Check permissions for contents (write)", exact=False).first.wait_for()
             button("Create project")
             button("Keep paused")
             has("Activation check")
             nav("Schedules")
             job = app.locator(".gl-line").filter(has_text="intake · GitHub Manager")
-            job.get_by_role("button", name="Edit").click()
-            app.get_by_role("dialog").get_by_role("checkbox", name="Enabled").uncheck()
+            job.get_by_role("button", name="Edit schedule intake").click()
+            app.get_by_role("dialog").get_by_role(
+                "checkbox", name="Run automatically on this schedule"
+            ).uncheck()
             button("Save changes")
             job.get_by_text("Off", exact=True).wait_for()
             nav("Overview")
             button("Start automation")
-            button("Enable and start")
-            has("Some GitHub actions may fail")
-            button("Start with these permissions")
+            if app.get_by_role("button", name="Enable scheduler and start").count():
+                button("Enable scheduler and start")
+            else:
+                button("Start project")
+            has("Check GitHub before starting")
+            button("Start with warnings")
             app.get_by_role("dialog").first.wait_for(state="hidden", timeout=150000)
-            button("Pause")
+            button("Pause project")
             has("Paused")
             nav("Team")
-            assert app.get_by_role("button", name="Chat", exact=True).count() == 4
+            assert app.get_by_role("button", name="Chat with ").count() == 4
             nav("Settings")
             button("Remove project")
             button("Remove project")
@@ -230,7 +264,7 @@ def check(native, chrome, check_answer=None, rotate_key=None):
                 page.wait_for_timeout(180)
                 assert frame.evaluate("el => !el.scrollTop && el.scrollWidth <= el.clientWidth"), tab
             page.screenshot(path=native.root / "narrow.png")
-            assert not app.locator(".gl-toast.error").count() and not failures, failures
+            assert not app.locator(".gl-message.gl-problem").count() and not failures, failures
             print("PASS Hermes WebApp browser-only navigation, Stats, settings and card lifecycle")
         except Exception:
             page.screenshot(path=native.root / "browser-failure.png")

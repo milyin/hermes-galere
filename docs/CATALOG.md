@@ -40,7 +40,9 @@ The default in-process plugin mode is needed for the cron entry point. Keep the 
 
 ## WebApp gallery
 
-These captures show the installed WebApp component with a synthetic project and simulated invocations. Scheduling was disabled during capture.
+These are [reproducible browser captures](TESTING.md#operator-tasks-and-accessibility) of the shipped WebApp component with a synthetic project. The displayed scheduler, grants, workload and machine readings are simulated.
+
+![Register a GitHub App with a prefilled form, permission guidance and App ID](images/setup.png)
 
 ![Overview with approvals, an operator question and two active Workers](images/overview.png)
 

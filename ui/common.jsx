@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
+import React, { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 
 export const Context = createContext(null)
 export const useApp = () => useContext(Context)
@@ -9,7 +9,7 @@ export const roles = {
   RepairService: 'Repair Service',
   QA: 'QA Engineer',
 }
-export const label = (name) => roles[name] || name
+export const label = (name) => (Object.hasOwn(roles, name) ? roles[name] : name)
 export const copy = (obj) => JSON.parse(JSON.stringify(obj))
 export const id = (value) => (value ? value.slice(0, 7) : '—')
 export const format = (at, full = false) =>
@@ -54,7 +54,7 @@ export const states = {
   delivery: 'Merge queued',
   verify: 'Verifying',
   controlled: 'Operator control',
-  waiting: 'Dependency',
+  waiting: 'Waiting on a card',
   invalid: 'Invalid pipeline',
 }
 export const names = {
@@ -67,8 +67,21 @@ export const names = {
   Technician: 'brown',
   RepairService: 'red',
 }
-export const paint = (name) => 'var(--gl-' + (names[name] || 'teal') + ')'
+export const paint = (name) => 'var(--gl-' + (Object.hasOwn(names, name) ? names[name] : 'teal') + ')'
 export const kinds = ['Overview', 'Cards', 'Team', 'Pipelines', 'Schedules', 'Activity', 'Stats', 'Settings']
+
+export function skipReason(reason) {
+  const reasons = {
+    paused: 'The project was paused.',
+    running: 'A previous turn was still running. Check Activity.',
+    missed: 'The scheduler missed this time. Check gateway status in Settings → Installation.',
+    slots: 'All Worker slots were in use. Wait for a slot or review the project limit.',
+    memory: 'Available memory was below the installation minimum.',
+    disk: 'Free disk space was below the installation minimum.',
+    cpu: 'CPU usage reached the installation limit.',
+  }
+  return Object.hasOwn(reasons, reason) ? reasons[reason] : reason
+}
 
 const shapes = {
   Overview: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -125,18 +138,25 @@ export function Brand() {
 export function Button({ children, icon, tone = '', ...props }) {
   const { pending } = useApp()
   return (
-    <button type="button" className={'gl-btn ' + tone} {...props} disabled={props.disabled || pending}>
+    <button
+      type="button"
+      className={'gl-btn ' + tone}
+      {...props}
+      aria-disabled={pending || undefined}
+      onClick={pending ? (e) => e.preventDefault() : props.onClick}
+    >
       {icon && <Icon name={icon} />}
       {children}
     </button>
   )
 }
-export function Link({ url, children }) {
+export function Link({ url, children, button = false }) {
   const { ctx } = useApp()
   if (!/^https?:\/\//i.test(url || '')) return <span className="gl-mono">{children || url}</span>
   return (
     <a
-      className="gl-link"
+      className={button ? 'gl-btn gl-link' : 'gl-link'}
+      title="Opens outside Galère"
       href={url}
       target="_blank"
       rel="noopener noreferrer"
@@ -159,77 +179,218 @@ export function Tag({ value, children, tone }) {
     </span>
   )
 }
+export const hasIntake = (cfg) =>
+  Object.values(cfg.schedules).some((job) => job.enabled && job.agent === 'GitHubManager')
+export function IntakeOff() {
+  return (
+    <div className="gl-stack" role="status">
+      <h4>Automatic GitHub checks are off</h4>
+      <p>
+        Enable or add a GitHub Manager schedule to pick up issues and approvals. Use Run now on a Manager job
+        for a single check.
+      </p>
+    </div>
+  )
+}
+export function IssueList({ repository, intake, children }) {
+  const params = new URLSearchParams({ q: 'is:issue is:open label:"' + intake.replaceAll('"', '\\"') + '"' })
+  return (
+    <Link url={'https://github.com/' + repository + '/issues?' + params}>
+      {children || repository + ' issues'}
+    </Link>
+  )
+}
 export function VerifiedApps({ checks }) {
   return checks?.map((x) => (
-    <div key={x.identity + x.repository}>
-      <Tag tone={x.warning ? 'amber' : 'good'}>
-        {x.identity} · {x.repository}
-      </Tag>
-      {x.warning && <p>{x.warning}</p>}
+    <div key={x.identity + x.repository} className="gl-stack">
+      <div className="gl-row">
+        <Tag tone={x.warning ? 'amber' : 'good'}>{x.warning ? 'Limited access' : 'Access verified'}</Tag>
+        <span>
+          {x.identity} · {x.repository}
+        </span>
+      </div>
+      {x.warning && (
+        <p>
+          {x.warning} Check Repository permissions in the App settings and accept any pending changes in the
+          installation.
+        </p>
+      )}
+      {['missing', 'unknown'].includes(x.label_status) && (
+        <p>
+          {x.label_status === 'missing'
+            ? 'The intake label is missing.'
+            : 'Could not check the intake label.'}{' '}
+          <Link url={'https://github.com/' + x.repository + '/labels'}>Check or create the label</Link> before
+          you expect issues to appear here.
+        </p>
+      )}
     </div>
   ))
 }
-export function ImportKey({ appId, onSaved }) {
+export function Help({ title, children }) {
+  return (
+    <details className="gl-help">
+      <summary>{title}</summary>
+      <div className="gl-stack">{children}</div>
+    </details>
+  )
+}
+export function Problem({ children }) {
+  return children ? (
+    <div className="gl-problem" role="alert">
+      {children}
+    </div>
+  ) : null
+}
+export function Message() {
+  const { notice, announce } = useApp()
+  if (!notice) return null
+  return (
+    <div
+      className={'gl-message' + (notice.error ? ' gl-problem' : '')}
+      role={notice.error ? 'alert' : 'status'}
+    >
+      <span className="gl-grow">{notice.text}</span>
+      {notice.retry && <Button onClick={notice.retry}>Try again</Button>}
+      <button type="button" aria-label="Dismiss" onClick={() => announce()}>
+        <Icon name="close" />
+      </button>
+    </div>
+  )
+}
+// Page drafts can outlive a refresh, but cannot outlive navigation.
+export function useDirty(changed) {
+  const { drafts } = useApp()
+  const id = useId()
+  useEffect(() => {
+    if (!changed) return
+    drafts.current.add(id)
+    const warn = (event) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => {
+      drafts.current.delete(id)
+      window.removeEventListener('beforeunload', warn)
+    }
+  }, [changed, drafts, id])
+}
+export function useDismiss(
+  changed,
+  close,
+  note = 'You’ll lose your unsaved edits. Cancel to continue editing.',
+) {
+  const { ask } = useApp()
+  useDirty(changed)
+  return () => (changed ? ask('Discard changes', note, close) : close())
+}
+// Focus after React has committed the new step and re-enabled its fields.
+// An animation frame can arrive before an asynchronous validation result renders.
+export function useInvalidFocus(root, pending) {
+  const [request, move] = useState(0)
+  const applied = useRef(0)
+  useLayoutEffect(() => {
+    if (pending || applied.current === request) return
+    applied.current = request
+    const scope = root.current
+    const element =
+      scope.querySelector('[aria-invalid="true"]:enabled:not([inert] *)') ||
+      scope.querySelector('.gl-form-error:not([inert] *)')
+    if (!element) return
+    element.closest('details')?.setAttribute('open', '')
+    element.focus()
+    const field = element.closest('.gl-field')
+    if (field && field.clientHeight <= (field.closest('.gl-sheet-body, .gl-frame')?.clientHeight || 0))
+      field.scrollIntoView({ block: 'nearest' })
+  }, [root, pending, request])
+  return () => move((n) => n + 1)
+}
+export function ImportKey({ appId, onSaved, imported = false }) {
   const { ctx, state, perform, ask } = useApp()
   const picker = useRef()
+  const [issue, setIssue] = useState('')
   const [saved, setSaved] = useState('')
   const id = String(appId || '').trim()
-  if (state.staff) return <p>Switch to the default Hermes profile to import private keys.</p>
-  const valid = /^[1-9][0-9]*$/.test(id)
+  const valid = validId(id)
+  const [busy, checking] = useState(false)
+  useEffect(() => {
+    setIssue('')
+  }, [id])
+  if (state.staff)
+    return (
+      <p>
+        Switch to the default Hermes profile to import private keys. You can still check access with keys
+        already in Hermes.
+      </p>
+    )
   const upload = (file, replace = false) =>
-    perform(async () => {
-      setSaved('')
-      if (!file.size || file.size > 65536) throw new Error('Choose a GitHub App .pem file up to 64 KiB.')
-      let reply
-      try {
-        // Send only the file contents to the dedicated credential route. Never put
-        // the key, filename or local path in the project document or WebApp state.
-        reply = await ctx.rest('/github-key', {
-          method: 'POST',
-          body: { app_id: id, pem: await file.text(), replace },
-        })
-      } catch {
-        throw new Error('Key import failed. Check the file and your connection to Hermes.')
-      }
-      if (!reply?.ok) throw new Error(reply?.error || 'Hermes could not import this key.')
-      if (!reply.saved) {
-        ask(
-          'Replace key',
-          'Hermes already has a key for App ' + id + '. Replacing it affects every project using this App.',
-          () => upload(file, true),
-        )
-        return
-      }
-      setSaved(id)
-      onSaved()
-    })
+    perform(
+      async () => {
+        setSaved('')
+        setIssue('')
+        checking(true)
+        if (!file.size || file.size > 65536) throw new Error('Choose a GitHub App .pem file up to 64 KiB.')
+        let reply
+        try {
+          // Send only the file contents to the dedicated credential route. Never put
+          // the key, filename or local path in the project document or WebApp state.
+          reply = await ctx.rest('/github-key', {
+            method: 'POST',
+            body: { app_id: id, pem: await file.text(), replace },
+          })
+        } catch {
+          throw new Error('Key import failed. Check the file and your connection to Hermes.')
+        }
+        checking(false)
+        if (!reply?.ok) throw new Error(reply?.error || 'Hermes could not import this key.')
+        if (!reply.saved) {
+          ask(
+            'Replace key',
+            'Hermes already has a key for App ' + id + '. Replacing it affects every project using this App.',
+            () => upload(file, true),
+          )
+          return
+        }
+        setSaved(id)
+        onSaved?.()
+      },
+      (e) => {
+        checking(false)
+        setIssue(e.message)
+        return true
+      },
+    )
   return (
-    <div className="gl-row">
-      <input
-        hidden
-        type="file"
-        accept=".pem"
-        aria-label="GitHub App private key"
-        ref={picker}
-        onChange={(event) => {
-          const file = event.target.files[0]
-          event.target.value = ''
-          if (file && valid) upload(file)
-        }}
-      />
-      <Button disabled={!valid} onClick={() => picker.current.click()}>
-        Import .pem
-      </Button>
-      {saved && saved === id ? (
-        <div role="status">
-          <Tag tone="good">Key imported for App {id}</Tag>
-          <div>
-            <small>You can delete the download.</small>
+    <div className="gl-stack">
+      <div className="gl-row">
+        <input
+          hidden
+          type="file"
+          accept=".pem"
+          aria-label="GitHub App private key"
+          ref={picker}
+          onChange={(event) => {
+            const file = event.target.files[0]
+            event.target.value = ''
+            if (file && valid) upload(file)
+          }}
+        />
+        <Button disabled={!valid} onClick={() => picker.current.click()}>
+          {busy ? 'Importing…' : 'Import .pem'}
+        </Button>
+        {(saved && saved === id) || imported ? (
+          <div role="status">
+            <Tag tone="good">Key imported for App {id}</Tag>
+            <div>
+              <small>You can delete the download. Verify access to test the key.</small>
+            </div>
           </div>
-        </div>
-      ) : (
-        <small>{valid ? 'Saves immediately in Hermes for App ' + id : 'Enter an App ID first'}</small>
-      )}
+        ) : (
+          <small>{valid ? 'Saves immediately in Hermes for App ' + id : 'Enter an App ID first'}</small>
+        )}
+      </div>
+      <Problem>{issue}</Problem>
     </div>
   )
 }
@@ -263,32 +424,38 @@ export function Panel({ name, action, children, sub }) {
 export function Empty({ children }) {
   return <div className="gl-empty">{children}</div>
 }
-export function Field({ label: caption, note, children }) {
-  return (
-    <label className="gl-field">
-      <span>{caption}</span>
-      {children}
-      {note && <small>{note}</small>}
-    </label>
-  )
-}
-export function Input({ value, onChange, label: caption, note, options, rows, type, ...props }) {
+export const validId = (value) => /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value))
+export function Input({ value, onChange, label: caption, note, error, options, rows, type, ...props }) {
+  const id = useId()
+  const { pending } = useApp()
   const bind = {
     ...props,
+    disabled: pending || props.disabled,
+    id,
     value: value ?? '',
-    onChange: (e) => onChange(type === 'number' ? Number(e.target.value) : e.target.value),
+    'aria-invalid': error ? true : undefined,
+    'aria-describedby': [error && id + '-error', note && id + '-note'].filter(Boolean).join(' ') || undefined,
+    onChange: (e) =>
+      onChange(type === 'number' && e.target.value !== '' ? Number(e.target.value) : e.target.value),
   }
   return (
-    <Field label={caption} note={note}>
+    <div className="gl-field">
+      <label htmlFor={id}>{caption}</label>
+      {note && <small id={id + '-note'}>{note}</small>}
+      {error && (
+        <span className="gl-invalid" id={id + '-error'} role="alert">
+          {error}
+        </span>
+      )}
       {options ? (
         <select {...bind}>
-          {options.map((v) =>
+          {options.map((v, i) =>
             Array.isArray(v) ? (
-              <option key={v[0]} value={v[0]}>
+              <option key={i} value={v[0]}>
                 {v[1]}
               </option>
             ) : (
-              <option key={v}>{v}</option>
+              <option key={i}>{v}</option>
             ),
           )}
         </select>
@@ -297,13 +464,19 @@ export function Input({ value, onChange, label: caption, note, options, rows, ty
       ) : (
         <input type={type || 'text'} {...bind} />
       )}
-    </Field>
+    </div>
   )
 }
-export function Check({ checked, onChange, children }) {
+export function Check({ checked, onChange, children, disabled = false }) {
+  const { pending } = useApp()
   return (
     <label className="gl-check">
-      <input type="checkbox" checked={!!checked} onChange={(e) => onChange(e.target.checked)} />
+      <input
+        type="checkbox"
+        disabled={disabled || pending}
+        checked={!!checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
       {children}
     </label>
   )
@@ -323,10 +496,36 @@ export function Pairs({ items }) {
 export function Sheet({ name, close, children, footer, wide = false }) {
   const ref = useRef()
   const { pending } = useApp()
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previous = document.activeElement
-    ref.current?.focus({ preventScroll: true })
+    const dialog = ref.current
+    dialog.focus({ preventScroll: true })
+    // Some editors are rendered inside the page, others are stacked by App.
+    // Keep siblings out of the accessibility tree while this sheet is on top.
+    const muted = []
+    let child = dialog.parentElement
+    while (child && !child.classList.contains('gl-root')) {
+      for (const other of child.parentElement.children) {
+        if (other !== child && !other.inert && !other.classList.contains('gl-overlay')) {
+          other.inert = true
+          muted.push(other)
+        }
+        if (other === child) break
+      }
+      // Deactivate an older sheet when a confirmation opens.
+      if (child.classList.contains('gl-overlay')) {
+        for (const other of child.closest('.gl-root').querySelectorAll('.gl-overlay')) {
+          if (other === child) break
+          if (!other.inert && !other.contains(child)) {
+            other.inert = true
+            muted.push(other)
+          }
+        }
+      }
+      child = child.parentElement
+    }
     return () => {
+      for (const node of muted) node.inert = false
       if (previous?.isConnected) previous.focus({ preventScroll: true })
     }
   }, [])
@@ -339,14 +538,17 @@ export function Sheet({ name, close, children, footer, wide = false }) {
           if (!pending) close()
         }
         if (e.key === 'Tab') {
-          const controls = [...ref.current.querySelectorAll('button,a[href],input,textarea,select')].filter(
-            (el) => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length,
+          e.stopPropagation()
+          const controls = [
+            ...ref.current.querySelectorAll('button,a[href],input,textarea,select,summary,[tabindex]'),
+          ].filter(
+            (el) => !el.disabled && !el.closest('[inert]') && el.tabIndex >= 0 && el.getClientRects().length,
           )
           const first = controls[0],
             last = controls.at(-1)
           if (
             !first ||
-            (e.shiftKey && (e.target === first || e.target === ref.current)) ||
+            (e.shiftKey && (e.target === first || !controls.includes(e.target))) ||
             (!e.shiftKey && e.target === last)
           ) {
             e.preventDefault()
@@ -368,6 +570,7 @@ export function Sheet({ name, close, children, footer, wide = false }) {
           <h2>{name}</h2>
           <Button tone="ghost" aria-label="Close" icon="close" onClick={close} />
         </div>
+        <Message />
         <div className="gl-sheet-body">{children}</div>
         {footer && <footer>{footer}</footer>}
       </section>
@@ -375,7 +578,7 @@ export function Sheet({ name, close, children, footer, wide = false }) {
   )
 }
 export function useQuery(action, params, interval = 0) {
-  const { read, revision, fail } = useApp()
+  const { read, revision, fail, retryRead } = useApp()
   const [data, setData] = useState()
   const key = JSON.stringify(params)
   useEffect(() => {
@@ -384,9 +587,9 @@ export function useQuery(action, params, interval = 0) {
     const load = async () => {
       try {
         const x = await read(action, JSON.parse(key))
-        if (alive) setData(x)
+        if (alive) setData({ key, action, value: x })
       } catch (e) {
-        if (alive) fail(e)
+        if (alive) fail(e, retryRead)
       }
       if (alive && interval) timer = setTimeout(load, interval)
     }
@@ -396,5 +599,5 @@ export function useQuery(action, params, interval = 0) {
       clearTimeout(timer)
     }
   }, [key, action, interval, revision])
-  return data
+  return data?.key === key && data.action === action ? data.value : undefined
 }

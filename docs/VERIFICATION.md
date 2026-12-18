@@ -6,27 +6,31 @@ Tested on 17–18 December 2026 in disposable Linux homes. See [Setup](SETUP.md)
 
 | Check | Result |
 |---|---|
-| `python -m pytest -q` | 117 passed on Python 3.11.17 and 117 passed on Python 3.14.9. Both runs included the Codex, Git and GitHub CLI process tests. |
+| `python -m pytest -q` | 155 passed on Python 3.11.17 and 155 passed on Python 3.14.9. Both runs included the Codex, Git and GitHub CLI process tests. |
 | `python -m tests.replay` | All five fixture documents, eight cases, two equal traces per case in fresh stores on each interpreter. A separate negative test deliberately changes the expected dispatch count and verifies failure. |
 | `GALERE_TEST_SYSTEMD=1 python -m pytest -q tests/test_recovery.py` | Seven passed, including live cancellation, offline completion, ownership checks and the SQLite upgrade. |
 | `ruff check .` and `ruff format --check .` | Passed. |
 | `cd ui && npm ci --ignore-scripts && npm audit && npm run build` | Audit reported zero vulnerabilities. The build reproduced the tracked `desktop/plugin.js` byte for byte. `node --check desktop/plugin.js` passed from the repository root. |
 | `hermes plugins validate "$PWD" --install-deps` and `hermes plugins doctor "$PWD" --ci` | Passed with the Hermes package manager runtime installed. Manifest, SDK surface, capability registration and security checks passed. The validator describes the CLI limitation in optional host isolation mode. |
-| Installed Hermes and browser | Passed with a foreground gateway and a transient systemd user service using `KillMode=mixed`. The [native runner](../tests/native.py) and [Chromium checks](../tests/native_browser.py) cover the paths below. |
+| `python -m tests.terminal` | Fresh installation in an 80-column terminal. Passed optional settings, help, hidden key path, input correction, cancellation, rotation and masking checks. |
+| [Operator tasks and usability](USABILITY.md#results-on-18-december-2026) | Chromium and Firefox each passed 85 task checkpoints and 30 layout checks. All four gallery views passed in Chromium. See [the reproduction steps](TESTING.md#operator-tasks-and-accessibility) for the automated checks and their limits. |
+| Installed Hermes and browser | Passed with a foreground gateway and a transient systemd user service using `KillMode=mixed`. The [native runner](../tests/native.py) and [browser checks](../tests/native_browser.py) cover the paths below. |
 | Catalog validator | The Hermes [pinned-entry validator](https://github.com/NousResearch/hermes-agent/blob/e84079c39520fd83a678a41cbeaab2c01dc4c114/scripts/ci/catalog_validate_pinned_entries.py) accepted the generated entry using a local Git mirror. Public clone access and maintainer acceptance remain separate checks. |
 
 ### Environment
 
 - Linux x86-64 on WSL2, kernel `6.18.58.1-microsoft-standard-WSL2`, systemd 249, Git 2.34.1.
 - [Hermes v1.0.5](https://github.com/NousResearch/hermes-agent/tree/e84079c39520fd83a678a41cbeaab2c01dc4c114), the minimum verified release. The CLI, gateway and browser renderer came from this revision. [Hermes integration notes](HERMES.md) also record the separate upstream contract tests.
-- Codex CLI 0.178.0, GitHub CLI 2.4.0, Chrome for Testing 158.0.8127.88, Node 26.12.1, npm 11.20.0 and esbuild 0.28.2.
-- pytest 9.2.0 on both interpreters and Ruff 0.17.8 for the PEM import checks.
+- Codex CLI 0.178.0, GitHub CLI 2.4.0, Chrome for Testing 158.0.8127.88, Playwright Firefox 162.0, Node 26.12.1, npm 11.20.0 and esbuild 0.28.2.
+- pytest 9.2.0 on both interpreters and Ruff 0.17.8. The standalone browser checks use React 19.3.1 and axe-core 4.14.1.
 
 ### GitHub App key setup
 
 The interactive `hermes galere-import-key` command accepted a hidden `~/Downloads/` path containing spaces. The test deleted the synthetic download and verified a signature with the corresponding public key. Hermes held only the App ID and encoded PEM. Two concurrent imports preserved the existing key. A subsequent rotation changed one App's key and both signatures verified independently. A Hermes scope without credential administration rights could not write a replacement. A managed Technician profile also could not import a key.
 
-An upgrade from `841ce03` preserved a paused project and its single base64 key. Importing a second App after the upgrade retained the project's original App ID and key. Both Apps signed valid assertions.
+A source update from `1566af3` using `hermes plugins update galere` preserved the paused project, Git configuration revision, linked card, Worker note and saved App key. The scheduler stayed off. The installed WebApp bundle matched the new build and `hermes plugins doctor galere --ci` passed.
+
+An earlier upgrade from `841ce03` preserved a paused project and its single base64 key. Importing a second App after the upgrade retained the project's original App ID and key. Both Apps signed valid assertions.
 
 In Chromium, the connection wizard rejected an invalid file and let the operator cancel a replacement. A second upload replaced the key after confirmation. The local HTTPS fixture then accepted the new signature. The [key tests](../tests/test_keys.py) cover file handling, the authenticated route's input checks, older base64 settings and refusal to interpret stored values as paths.
 
@@ -39,7 +43,7 @@ The source installation and the delivery test exercise different boundaries. The
 3. Stop the gateway during a Codex turn. Restart and check the same process, thread, one occupied slot and exactly one Developer request. Stop again, let the turn finish offline, restart and collect the saved result once. The service test also checked the Worker's independent systemd scope.
 4. Push a commit to a temporary bare Git repository. The real `gh` executable published a PR against the local HTTPS fixture. A Reviewer checked the exact revision in its own checkout. The Merger remained idle until the fixture operator approved the head. The test verified one merge, the target commit, source closure, card closure and workspace cleanup.
 5. Run the Architect schedule twice and QA once. Check three different harness threads and the absence of leftover scheduled workspaces. Only the second Architect run received the first run's project note.
-6. In the Hermes browser renderer, take control of a blocked card, send a message through the same Codex thread, inspect its reply and release it explicitly. Exercise the eight pages, configuration, statistics, card controls, project wizard, limited App permissions, activation, pause, removal and narrow layouts. Separate profile-switch checks exercised the shared board from managed profiles.
+6. In the Hermes browser renderer, take control of a blocked card, send a message through the same Codex thread, inspect its reply and release it explicitly. Exercise the eight pages, configuration, statistics, card controls, project wizard, limited App permissions, activation, pause, removal and narrow layouts. The installed wizard opened a prefilled registration in a separate tab and preserved input. The test intercepted the GitHub page before it reached GitHub. Separate profile-switch checks exercised the shared board from managed profiles.
 7. Disable cron, remove a project and verify removal of its profiles. Remove the plugin and reinstall it through Hermes. The shared profiles and installation database survived. An additional update exercise preserved an existing paused project and upgraded the run records from schema 1 to 2.
 
 ### Additional failure and maintenance checks

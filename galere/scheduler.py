@@ -351,7 +351,9 @@ class Scheduler:
     def now(self, project, name):
         metrics = self.probe()
         with self.store.transaction("operator") as tx:
-            job = tx.project(project)["config"]["schedules"][name]
+            job = tx.project(project)["config"]["schedules"].get(name)
+            if not job:
+                raise Error("Choose a schedule listed in this project. Refresh Schedules if it was renamed.")
             if tx.one("SELECT * FROM occurrences WHERE project=? AND job=? AND at=?", project, name, tx.at):
                 raise Error("This occurrence has already been processed")
             run = self._occurrence(tx, project, name, job, tx.at, metrics)

@@ -46,6 +46,7 @@ def summary(tx, project="", staff=None):
             id=p["id"],
             name=p["config"]["name"],
             slots=p["config"]["slots"],
+            backup=bool(p["config"].get("backup")),
             used=p["used"],
             paused=bool(p["paused"]),
         )

@@ -4,6 +4,8 @@ import copy
 import itertools
 from pathlib import Path
 
+import httpx
+
 from galere import cards, prompts, runs
 from galere.projects import History
 from galere.scheduler import Scheduler, complete
@@ -13,6 +15,16 @@ from galere.store import Error, Store, encode
 ISSUE = "https://github.com/demo/project/issues/1"
 PR = "https://github.com/demo/project/pull/2"
 HEAD = "1" * 40
+
+
+async def webapp_request(application, route, *, json=None):
+    """Call the installed router in process. There is no network transport."""
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=application), base_url="http://test"
+    ) as client:
+        if route == "/status":
+            return await client.get(route)
+        return await client.post(route, json=json)
 
 
 def project(**overrides):

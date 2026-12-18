@@ -1,0 +1,996 @@
+"""Offline task checks for the shipped Galère browser bundle. See docs/USABILITY.md."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import re
+import subprocess
+from contextlib import ExitStack
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
+
+import httpx
+from fastapi import FastAPI
+from playwright.sync_api import expect, sync_playwright
+
+from galere import api, host, runs
+from galere.github import Apps
+from galere.logs import Log
+from galere.scheduler import Scheduler, complete
+from galere.service import Service
+from galere.store import Store
+
+from .browser_engine import add_browser_options, browser_target, launch
+from .fake import project, webapp_request
+from .local_git import local_git
+from .test_github import key
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS = dict.fromkeys(["hermes", "git", "gh", "codex"], True)
+
+
+class BrowserHome:
+    """Exercise the real API, SQLite and Git. No credentials, processes or outside traffic."""
+
+    def __init__(self, path, stack):
+        self.path = path
+        self.now = 1767571200
+        self.store = Store(path / "plugin-data/galere", now=lambda: self.now)
+        self.actions = []
+        self.failure = ""
+        self.staff = None
+        self.secret = ""
+        self.tools = TOOLS.copy()
+        self.offline = False
+        self.errors = []
+        self.label = True
+        self.permissions = dict.fromkeys(["issues", "contents", "pull_requests"], "write")
+        self.github = stack.enter_context(httpx.Client(transport=httpx.MockTransport(self.respond)))
+        self.service = Service(self.store, apps=Apps(lambda: self.secret, self.github))
+        self.service.projects.remote = self.reject
+        self.metrics = dict(available_mib=8192, disk_mib=65536, cpu_percent=14)
+        self.engine = Scheduler(self.store, self, probe=lambda: dict(self.metrics))
+        self.service.engine = lambda: self.engine
+        self.pending = []
+        self.service.update_profiles = lambda _p: None
+        for module, name, fn in [
+            (host, "installation", lambda: (self.store, self.staff)),
+            (host, "prerequisites", lambda: self.tools),
+            (host, "hermes", self.reject),
+            (host, "credential_store", lambda: self),
+            (host, "secret", lambda: self.secret),
+            (host, "scheduler", self.scheduler),
+            (host, "provision", self.provision),
+            (host, "unregister", self.reject),
+            (api, "_wake", lambda app: None),
+            ("galere.service", "Service", lambda store: self.service),
+            ("galere.codex", "check_access", lambda store: {"model": "fixture-model"}),
+        ]:
+            target = (
+                patch(module + "." + name, fn) if isinstance(module, str) else patch.object(module, name, fn)
+            )
+            stack.enter_context(target)
+        app = FastAPI()
+        app.include_router(api.router)
+        self.api = app
+
+    def start(self, r):
+        claimed = runs.claim(self.store, r["id"], 42, self.now)
+        assert claimed
+        if claimed["kind"] == "worker":
+            runs.identify(self.store, claimed, "fixture-model", thread="test-thread-" + claimed["session"])
+        Log(self.store, claimed).write("start", "Working on the test task")
+        self.pending.append(claimed)
+
+    def finish(self, status="ready", **fields):
+        run = self.pending.pop(0)
+        self.now += 14
+        Log(self.store, run).write("reply", "Result for " + run["worker"])
+        complete(
+            self.store,
+            run["request"],
+            json.dumps(dict(status=status, request=run["request"], **fields)),
+            metrics={"tokens": 312},
+        )
+        assert self.engine.collect(run["request"])
+        self.engine.sample()
+        return run
+
+    def reject(self, *args, **kwargs):
+        raise AssertionError("Unexpected external operation")
+
+    def get(self, name):
+        assert name == host.KEYS
+        return self.secret
+
+    def set(self, name, value, *, level):
+        assert name == host.KEYS and level == "agent"
+        self.secret = value
+
+    def scheduler(self, _, enabled, minutes):
+        with self.store.transaction() as tx:
+            tx.set_option("cron", dict(enabled=enabled, minutes=minutes))
+            if enabled:
+                tx.set_option("pulse", self.now)
+
+    def provision(self, _, role, project_id):
+        name = "fixture-" + role.lower() + project_id[:5]
+        with self.store.transaction() as tx:
+            tx.execute("INSERT OR REPLACE INTO profiles VALUES(?,?,?,1)", name, role, project_id)
+        return name
+
+    def respond(self, request):
+        path = request.url.path
+        assert request.url.host == "api.github.com"
+        if path == "/app":
+            value = dict(id=1, slug="example")
+        elif path in {"/repos/demo/project/installation", "/repos/demo/config/installation"}:
+            value = dict(id=2, app_id=1)
+        elif path == "/app/installations/2/access_tokens":
+            assert json.loads(request.content) == {"repositories": ["project"]}
+            value = dict(
+                token="fixture", repositories=[dict(full_name="demo/project")], permissions=self.permissions
+            )
+        elif path == "/repos/demo/project/branches/main":
+            value = dict(name="main")
+        elif path == "/users/operator":
+            value = dict(login="operator", type="User")
+        elif path.startswith("/repos/demo/project/labels/") and self.label:
+            value = {"name": path.split("/")[-1]}
+        else:
+            return httpx.Response(404)
+        return httpx.Response(200, json=value)
+
+    async def call(self, route, body):
+        assert route in {"/action", "/view", "/github-key"}
+        action = body.get("action", route)
+        if route == "/action":
+            self.actions.append(action)
+        if self.offline or (self.failure and action == self.failure):
+            return dict(ok=False, error="Test connection lost. Try again.")
+        response = await webapp_request(self.api, route, json=body)
+        assert response.status_code == 200
+        return response.json()
+
+    def create(self, **kw):
+        cfg = project(**kw)
+        cfg.pop("schedules")
+        return self.service.operator("create", {"config": cfg})
+
+    def overview(self):
+        return self.service.read("overview", {})
+
+
+class Walk:
+    def __init__(self, context, fixture, script, shots=None):
+        self.page = p = context.new_page()
+        self.shots = shots
+        self.home = fixture
+        self.errors = []
+        self.failures = []
+        p.set_default_timeout(4500)
+        p.route("**/*", lambda route: route.abort())
+        p.on("pageerror", lambda e: self.errors.append(str(e)))
+        p.on(
+            "console", lambda m: self.errors.append(m.text[:140]) if m.type in {"error", "warning"} else None
+        )
+        p.expose_function("galereCall", fixture.call)
+        p.set_content("""<!doctype html><html lang="en"><title>Galère task test</title>
+            <style>body{margin:0} #mount{height:100vh;color-scheme:light dark}</style>
+            <div id="mount"></div></html>""")
+        p.add_script_tag(path=str(ROOT / "ui/node_modules/axe-core/axe.min.js"))
+        p.add_script_tag(content=script)
+        self.root = p.locator(".gl-root")
+        self.root.locator(".gl-body").wait_for()
+
+    def button(self, name):
+        return self.root.get_by_role("button", name=name, exact=True).last
+
+    def dialog(self, name):
+        return self.root.get_by_role("dialog", name=name, exact=True)
+
+    def close(self):
+        self.click("Close")
+
+    def contains(self, phrase):
+        self.root.get_by_text(phrase, exact=False).filter(visible=True).last.wait_for()
+
+    def click(self, name):
+        self.button(name).click()
+
+    def nav(self, name):
+        self.root.locator("nav").get_by_role("button", name=re.compile("^" + re.escape(name) + r"\b")).click()
+
+    def field(self, name):
+        return self.root.get_by_label(name, exact=True).filter(visible=True).last
+
+    def has(self, message):
+        self.root.get_by_text(message, exact=True).filter(visible=True).first.wait_for()
+
+    def link(self, name):
+        return urlparse(self.root.get_by_role("link", name=name, exact=True).last.get_attribute("href"))
+
+    def upload(self, content, button="Import .pem"):
+        with self.page.expect_file_chooser() as picker:
+            self.click(button)
+        picker.value.set_files(
+            {"name": "example-secret-try-123.pem", "mimeType": "application/x-pem-file", "buffer": content}
+        )
+
+    def audit(self, name):
+        self.page.wait_for_timeout(120)
+        if self.shots:
+            self.page.screenshot(path=self.shots / (name + ".png"))
+        findings = self.page.evaluate("""async () => {
+            const result = await axe.run(document, {runOnly:{type:'tag',values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']}})
+            return result.violations.map(v=>[v.id,v.nodes.length,v.nodes.slice(0,2).map(n=>n.target.join(' '))])
+        }""")
+        overflow = self.page.evaluate("""() => [...document.querySelectorAll('.gl-frame,.gl-body,.gl-sheet,.gl-sheet-body,.gl-panel')]
+            .filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.className)""")
+        print(name, "axe", findings, "overflow", overflow, flush=True)
+        if findings or overflow:
+            self.failures.append(name)
+        assert not self.errors, self.errors
+
+
+def browser(stack, pw, target, path, shots=None, width=1280):
+    script = subprocess.check_output(["node", str(ROOT / "ui/test-host.mjs")], text=True)
+    b = launch(pw, target)
+    stack.callback(b.close)
+    context = b.new_context(
+        viewport=dict(width=width, height=860), timezone_id="Europe/Paris", locale="en-US"
+    )
+    home = BrowserHome(path, stack)
+    return Walk(context, home, script, shots)
+
+
+def connect(w):
+    w.audit("start")
+    w.click("Check Codex")
+    w.has("Codex is ready · fixture-model")
+    w.click("Connect a project")
+    w.audit("repository")
+    w.page.keyboard.press("Shift+Tab")
+    expect(w.button("Continue to GitHub App")).to_be_focused()
+    w.page.keyboard.press("Tab")
+    expect(w.button("Close")).to_be_focused()
+    w.click("Continue to GitHub App")
+    expect(w.field("Repository")).to_be_focused()
+    w.audit("errors")
+    w.field("Repository").fill("https://github.com/demo/project.git")
+    w.field("Operator account").fill("@operator")
+    w.field("Target branch").fill("draft")
+    w.click("Continue to GitHub App")
+    w.audit("register")
+    link = w.link("Open prefilled GitHub form")
+    assert link.hostname == "github.com" and link.path == "/organizations/demo/settings/apps/new"
+    fields = parse_qs(link.query)
+    assert fields["public"] == fields["webhook_active"] == ["false"]
+    assert {k for k, v in fields.items() if v == ["write"]} == {"contents", "issues", "pull_requests"}
+    w.field("App owner").select_option("self")
+    assert w.link("Open prefilled GitHub form").path == "/settings/apps/new"
+    w.click("Use existing App")
+    w.audit("existing")
+    w.field("App ID").fill("Iv1_wrong")
+    w.click("Continue to access")
+    expect(w.field("App ID")).to_be_focused()
+    w.field("App ID").fill("1")
+    w.click("Continue to access")
+    w.audit("access")
+    w.click("Verify access")
+    w.has(
+        "Import your GitHub App's .pem file in Galère or run hermes galere-import-key in the default Hermes profile."
+    )
+    w.upload(b"this is not a private key")
+    expect(w.root.get_by_role("alert")).to_be_visible()
+    w.audit("invalid-key")
+    w.upload(base64.b64decode(key()[1]))
+    w.has("Key imported for App 1")
+    w.click("Verify access")
+    expect(w.field("Target branch")).to_be_focused()
+    w.audit("wrong-branch")
+    w.field("Target branch").fill("main")
+    w.click("Continue to GitHub App")
+    expect(w.field("App ID")).to_have_value("1")
+    w.click("Continue to access")
+    w.has("Key imported for App 1")
+    w.home.label = False
+    w.click("Verify access")
+    w.has("Access verified")
+    w.audit("review")
+    w.home.failure = "create"
+    w.click("Create project")
+    w.has("Test connection lost. Try again.")
+    w.home.failure = ""
+    w.home.label = True
+    w.click("Create project")
+    w.has("Project created")
+    w.audit("activate")
+    w.click("Keep paused")
+    assert w.home.overview()["project"]["paused"]
+    assert not set(w.home.actions) & {"resume", "scheduler", "profile"}
+    w.audit("paused")
+
+
+def settings(w):
+    w.nav("Settings")
+    w.audit("project")
+    w.field("Project name").fill("Edited project")
+    w.nav("Overview")
+    w.dialog("Discard changes").wait_for()
+    w.audit("discard")
+    w.page.keyboard.press("Escape")
+    expect(w.field("Project name")).to_have_value("Edited project")
+    w.click("Edit JSON")
+    f = w.field("Full project document")
+    raw = f.input_value()
+    f.fill(raw[:-1])
+    w.click("Back to form")
+    w.contains("Invalid JSON")
+    expect(f).to_have_value(raw[:-1])
+    w.audit("json-invalid")
+    f.fill(raw.replace("Edited project", "Edited via JSON"))
+    w.click("Back to form")
+    expect(w.field("Project name")).to_have_value("Edited via JSON")
+    w.click("GitHub access")
+    w.audit("github")
+    w.click("Find installation")
+    w.contains("Found example on demo/project")
+    w.click("Verify access")
+    w.has("Access verified")
+    w.click("Add App")
+    w.click("Register a new App")
+    assert w.link("Open prefilled GitHub form").path == "/organizations/demo/settings/apps/new"
+    w.audit("add-app")
+    w.click("Use existing App")
+    w.field("App alias").fill("default")
+    w.field("App ID").fill("2")
+    w.click("Add to draft")
+    w.contains("This alias is already in use.")
+    w.field("App alias").fill("review")
+    w.click("Add to draft")
+    w.field("review · App slug").fill("example-review")
+    w.field("review · Installation ID").fill("987")
+    w.click("Project")
+    w.root.get_by_text("Assign Apps by agent", exact=False).first.click()
+    w.field("Reviewer identity").select_option("review")
+    w.audit("identities")
+    w.click("Backup")
+    w.field("Sync this project with GitHub").check()
+    w.field("Configuration repository").fill("demo/config")
+    w.field("Back up to").fill("main")
+    w.click("Save to Git")
+    w.contains("base branches must differ")
+    w.audit("backup")
+    w.field("Back up to").fill("galere/active")
+    w.field("Sync this project with GitHub").uncheck()
+    w.click("Project")
+    expect(w.field("Project name")).to_have_value("Edited via JSON")
+    w.root.get_by_text("Assign Apps by agent", exact=False).first.click()
+    expect(w.field("Reviewer identity")).to_have_value("review")
+    w.field("Reviewer identity").select_option("")
+    w.click("GitHub access")
+    w.click("Remove alias")
+    w.click("Save to Git")
+    w.has("Saved to project Git")
+    assert w.home.overview()["project"]["config"]["name"] == "Edited via JSON"
+    w.click("Project")
+    w.field("Project name").fill("Keep this draft")
+    p = w.home.overview()["project"]
+    w.home.service.projects.save(p["id"], {**p["config"], "name": "Remote change"}, p["revision"])
+    w.click("Refresh")
+    w.contains("Project settings changed")
+    expect(w.field("Project name")).to_have_value("Keep this draft")
+    expect(w.button("Save to Git")).to_be_disabled()
+    w.audit("stale")
+    w.click("Reload project")
+    w.click("Discard edits")
+    expect(w.field("Project name")).to_have_value("Remote change")
+    w.click("Installation")
+    w.audit("installation")
+    w.field("CPU limit (%)").fill("101")
+    w.click("Save installation settings")
+    expect(w.field("CPU limit (%)")).to_be_focused()
+    w.field("CPU limit (%)").fill("92")
+    w.click("Save installation settings")
+    w.has("Changes saved")
+    assert w.home.overview()["settings"]["cpu_percent"] == 92
+    w.click("Enable scheduler")
+    w.dialog("Enable scheduler").wait_for()
+    w.audit("shared-cron")
+    w.click("Enable scheduler")
+    w.has("Scheduler active")
+    assert w.home.overview()["project"]["paused"]
+    assert "resume" not in w.home.actions
+    w.click("Repairs")
+    w.audit("repairs")
+
+
+def activation(w):
+    w.nav("Overview")
+    w.click("Start automation")
+    w.home.service.apps.cache.clear()
+    w.home.permissions["contents"] = "read"
+    w.click("Start project")
+    w.has("Start with warnings")
+    assert w.home.overview()["project"]["paused"]
+    w.audit("limited-access")
+    w.home.permissions["contents"] = "write"
+    w.home.service.apps.cache.clear()
+    w.home.failure = "profile"
+    w.click("Start with warnings")
+    w.contains("Preparing GitHub Manager failed")
+    w.audit("failed-start")
+    w.home.failure = ""
+    w.click("Start with warnings")
+    w.has("Active")
+    assert not w.home.overview()["project"]["paused"]
+    assert len(w.home.overview()["profiles"]) == 4
+    assert w.home.actions.count("scheduler") == 1
+    w.audit("active")
+
+
+def team_and_routes(w):
+    w.nav("Team")
+    w.audit("team")
+    w.home.failure = "memory"
+    w.click("Memory · Developer")
+    w.has("Test connection lost. Try again.")
+    w.home.failure = ""
+    w.click("Try again")
+    w.has("Project notes")
+    w.click("Cancel")
+    w.click("Chat with Project Manager")
+    assert w.page.evaluate("window.lastChat").startswith("fixture-projectmanager")
+    w.click("Edit Developer")
+    w.contains("In use · Pipeline standard")
+    expect(w.button("Delete")).to_be_disabled()
+    w.field("Model").fill("not a model")
+    w.click("Save changes")
+    w.contains("Use the model identifier without spaces")
+    expect(w.field("Model")).to_be_focused()
+    w.audit("invalid-model")
+    w.click("Cancel")
+    w.click("Discard changes")
+    w.click("Edit Technician")
+    w.contains("Shared across every project")
+    w.audit("technician")
+    w.click("Cancel")
+    w.click("Add Worker")
+    w.field("Name").fill("Developer")
+    w.click("Save changes")
+    w.contains("This name is in use")
+    w.field("Name").fill("Tester")
+    w.field("Prompt override").fill("Run the tests specified by the issue.")
+    w.audit("worker")
+    w.click("Save changes")
+    w.has("Tester")
+    w.click("Memory · Tester")
+    w.field("Project notes").fill("Use temporary data.")
+    w.audit("memory")
+    w.click("Save to Git")
+    w.has("Memory saved to project Git")
+    w.click("Memory · Tester")
+    expect(w.root.get_by_text("Memory saved to project Git", exact=True)).not_to_be_visible()
+    expect(w.field("Project notes")).to_have_value("Use temporary data.")
+    w.field("Project notes").fill("A draft")
+    w.home.service.projects.remember(
+        w.home.overview()["project"]["id"], "Tester", "Observed during execution"
+    )
+    w.click("Save to Git")
+    w.contains("notes changed")
+    expect(w.field("Project notes")).to_have_value("A draft")
+    w.audit("memory-stale")
+    w.click("Cancel")
+    w.click("Discard changes")
+    w.nav("Pipelines")
+    w.click("Edit pipeline standard")
+    w.contains("In use · Default pipeline")
+    expect(w.button("Delete")).to_be_disabled()
+    w.click("Cancel")
+    w.click("New pipeline")
+    w.field("Name").fill("checked")
+    w.click("Add step")
+    w.field("Step 3").select_option("Tester")
+    assert "Merger" not in w.field("Step 3").inner_text()
+    w.click("Move up · step 3")
+    expect(w.field("Step 2")).to_have_value("Tester")
+    w.audit("pipeline")
+    w.click("Save changes")
+    w.has("checked")
+    w.click("Add rule")
+    w.field("Issue label 1").fill("testing")
+    w.field("Pipeline 1").select_option("checked")
+    w.click("Add rule")
+    w.field("Issue label 2").fill("Testing")
+    w.click("Save routing")
+    w.contains("This label already has a rule")
+    expect(w.field("Issue label 2")).to_be_focused()
+    w.field("Issue label 2").fill("urgent")
+    w.click("Move up · rule 2")
+    w.audit("rules")
+    w.click("Save routing")
+    w.has("Saved to project Git")
+    assert list(w.home.overview()["project"]["config"]["routes"].items()) == [
+        ("urgent", "standard"),
+        ("testing", "checked"),
+    ]
+
+
+def schedules(w):
+    w.nav("Schedules")
+    w.click("Edit schedule intake")
+    w.field("Run automatically on this schedule").uncheck()
+    w.click("Save changes")
+    w.has("Automatic GitHub checks are off")
+    w.nav("Overview")
+    w.has("Automatic GitHub checks are off")
+    w.audit("no-intake")
+    w.click("View schedules")
+    w.click("Edit schedule intake")
+    w.field("Run automatically on this schedule").check()
+    w.click("Save changes")
+    expect(w.root.get_by_text("Automatic GitHub checks are off", exact=True)).not_to_be_visible()
+    w.has("Saved to project Git")
+    w.click("New schedule")
+    expect(w.root.get_by_text("Saved to project Git", exact=True)).not_to_be_visible()
+    w.field("Name").fill("weekly")
+    w.field("Agent").select_option("Tester")
+    w.field("Cron in UTC").fill("wrong")
+    w.contains("five-field numeric")
+    w.click("Weekdays at 08:00 UTC")
+    w.contains("Next three times if enabled")
+    w.contains("9:00 AM")
+    w.audit("schedule")
+    w.field("Run automatically on this schedule").uncheck()
+    w.click("Save changes")
+    w.has("weekly · Tester")
+    w.click("Run now · weekly")
+    w.dialog("Run weekly").wait_for()
+    w.audit("manual-run")
+    w.click("Run weekly")
+    w.has("Run started · follow it in Activity")
+    assert w.home.pending[0]["worker"] == "Tester"
+    w.home.now += 2
+    w.click("Run now · weekly")
+    w.click("Run weekly")
+    w.contains("A previous turn was still running.")
+    assert len(w.home.pending) == 1
+    w.audit("skipped")
+    w.home.finish()
+    w.home.metrics["disk_mib"] = 45
+    w.click("Run now · weekly")
+    w.click("Run weekly")
+    w.contains("Free disk space was below")
+    assert not w.home.pending
+    w.home.metrics["disk_mib"] = 65536
+    w.click("View session")
+    w.contains("Scheduled runs start a new session")
+    w.audit("schedule-log")
+    w.close()
+    w.nav("Activity")
+    w.field("Filter activity").fill("NOTHING-FITS")
+    w.contains("Nothing matches")
+    w.click("Clear filter")
+    w.field("Filter activity").fill("Tester")
+    w.contains("Run finished")
+    w.audit("activity")
+
+
+def cards_and_sessions(w):
+    w.nav("Cards")
+    w.audit("empty-cards")
+    w.click("New card")
+    w.click("Save card")
+    expect(w.field("Title")).to_be_focused()
+    w.field("Title").fill("Collect notes")
+    w.field("Link 1").fill("work:notes")
+    w.click("Add link")
+    w.field("Link name 2").fill("task")
+    w.field("Link 2").fill("work:context")
+    w.click("Save card")
+    w.contains("Each link needs its own name.")
+    w.audit("duplicate-link")
+    w.field("Link name 2").fill("context")
+    w.click("Save card")
+    w.has("What happens next")
+    w.close()
+    w.click("New card")
+    w.field("Title").fill("Propose documentation")
+    w.field("Priority").fill("10")
+    w.field("Link 1").fill("https://github.com/demo/project/issues/42")
+    w.field("Collect notes · Ready").check()
+    w.audit("dependencies")
+    w.click("Save card")
+    w.has("What happens next")
+    w.audit("waiting-card")
+    w.close()
+    w.nav("Overview")
+    w.click("Blocked or waiting 1")
+    expect(w.field("Card status")).to_have_value("Blocked or waiting")
+    expect(w.button("Open card Collect notes")).not_to_be_visible()
+    w.click("Reset filters")
+    w.audit("cards")
+    w.click("Open card Collect notes")
+    w.click("Edit")
+    expect(w.field("Propose documentation · Would create a cycle")).to_be_disabled()
+    w.click("Cancel")
+    w.close()
+    w.home.engine.sample()
+    w.home.engine.dispatch()
+    assert w.home.pending[0]["worker"] == "Developer"
+    card = w.home.pending[0]["card"]
+    turn = w.home.finish()
+    w.click("Refresh")
+    w.click("Open card Collect notes")
+    w.root.get_by_role("button", name="View session · Developer").first.click()
+    w.has("Result for Developer")
+    assert not w.home.service.read("detail", dict(card=card))["card"]["hold"]
+    w.audit("session")
+    w.click("Take control")
+    w.field("Message this Worker").fill("Can you explain the recommendation?")
+    w.click("Queue message")
+    w.has("Discard message")
+    w.audit("session-queued")
+    expect(w.button("Return to workflow")).to_be_disabled()
+    w.click("Discard message")
+    w.dialog("Discard message").wait_for()
+    w.page.keyboard.press("Escape")
+    expect(w.button("Discard message")).to_be_focused()
+    w.click("Discard message")
+    w.click("Discard message")
+    w.has("Queued message removed")
+    w.field("Message this Worker").fill("Explain the recommendation.")
+    w.click("Queue message")
+    w.has("Discard message")
+    w.home.engine.dispatch()
+    assert w.home.pending[0]["purpose"] == "dialogue"
+    assert w.home.pending[0]["session"] == turn["session"]
+    w.home.finish()
+    expect(w.button("Return to workflow")).to_be_enabled()
+    w.click("Return to workflow")
+    w.has("Take control")
+    w.close()
+    w.close()
+    w.home.engine.dispatch()
+    assert w.home.pending[0]["worker"] == "Reviewer"
+    w.home.finish("approved")
+    w.click("Refresh")
+    w.click("Open card Collect notes")
+    w.click("Authorize delivery")
+    w.dialog("Authorize delivery").wait_for()
+    w.audit("authorize")
+    w.click("Cancel")
+    w.click("Accept report")
+    w.click("Accept report")
+    w.click("Close card")
+    w.click("Close card")
+    w.contains("Work is complete")
+    w.close()
+    w.home.engine.dispatch()
+    assert w.home.pending[0]["worker"] == "Developer"
+    w.home.finish()
+    w.home.engine.dispatch()
+    w.home.finish("approved")
+    w.click("Refresh")
+    w.nav("Overview")
+    w.click("Awaiting approval 1")
+    w.click("Open card Propose documentation")
+    w.contains("On GitHub, approve")
+    w.audit("external-approval")
+    expect(w.button("Authorize delivery")).not_to_be_visible()
+    w.click("Park")
+    w.click("Park card")
+    w.has("Unpark")
+    w.audit("parked")
+    w.click("Unpark")
+    w.has("Park")
+    w.click("Restart card")
+    w.click("Restart card")
+    w.contains("Ready for Developer")
+    w.close()
+    w.click("Reset filters")
+    w.click("Open card Propose documentation")
+    w.click("Delete")
+    w.click("Delete card")
+    w.has("Card deleted")
+    assert len(w.home.overview()["cards"]) == 1
+
+
+def statistics(w):
+    w.nav("Stats")
+    w.has("Machine health · shared")
+    w.audit("timeline")
+    w.root.get_by_role("button", name="Inspect lane Collect notes").focus()
+    w.page.keyboard.press("Enter")
+    w.dialog("Events · Collect notes").wait_for()
+    w.audit("lane")
+    w.close()
+    w.field("Interval").select_option("900")
+    w.has("Machine health · shared")
+    chart = w.root.get_by_role("slider", name="CPU readings")
+    chart.focus()
+    w.page.keyboard.press("Home")
+    expect(chart).to_have_attribute("aria-valuenow", "1")
+    w.page.keyboard.press("ArrowRight")
+    expect(chart).to_have_attribute("aria-valuenow", "2")
+    w.audit("inspect-health")
+    w.click("Events")
+    w.field("Find a timeline event").fill("refused")
+    w.root.get_by_role("button", name="Inspect weekly").first.click()
+    w.has("Launch refused")
+    w.contains("Free disk space was below")
+    w.audit("refused")
+    w.close()
+    w.field("Find a timeline event").fill("developer")
+    w.root.get_by_role("button", name="Inspect Collect notes").first.click()
+    w.click("View session")
+    w.has("Working on the test task")
+    w.audit("event-log")
+    w.close()
+    w.close()
+    w.click("Clear filter")
+    w.audit("events")
+    w.click("Earlier")
+    w.contains("No events here")
+    w.click("Now")
+    w.click("Usage")
+    w.has("Agent usage")
+    w.audit("usage")
+    w.field("Scope").select_option("all")
+    w.click("Timeline")
+    w.has("Installation Staff")
+
+
+def narrow(w):
+    w.page.set_viewport_size(dict(width=320, height=700))
+    w.page.emulate_media(color_scheme="dark", reduced_motion="reduce")
+    for section in ["Stats", "Settings", "Team", "Cards", "Pipelines", "Schedules", "Activity", "Overview"]:
+        w.nav(section)
+        w.audit(section + "-phone")
+        assert w.root.locator(".gl-nav").evaluate("(el)=>el.scrollWidth<=el.clientWidth+1")
+        if section == "Stats":
+            w.click("Usage")
+            w.audit("usage-phone")
+        if section == "Settings":
+            w.click("GitHub access")
+            w.audit("github-phone")
+            w.click("Installation")
+            w.audit("installation-phone")
+        if section == "Team":
+            w.click("Add Worker")
+            w.audit("worker-phone")
+            w.page.keyboard.press("Escape")
+        if section == "Cards":
+            w.field("Card status").select_option("All")
+            w.audit("cards-list-phone")
+            assert w.root.locator(".gl-card-table").evaluate(
+                "(e)=>e.scrollWidth<=e.parentElement.clientWidth+1"
+            )
+            w.click("Open card Collect notes")
+            w.audit("card-phone")
+            w.close()
+            w.click("New card")
+            w.audit("edit-phone")
+            w.close()
+    w.click("Add project")
+    w.field("Repository").fill("demo/project")
+    w.field("Operator account").fill("operator")
+    w.audit("connect-phone")
+    w.click("Continue to GitHub App")
+    w.click("Register a new App")
+    w.audit("register-phone")
+    w.field("App ID").fill("1")
+    w.click("Continue to access")
+    w.audit("access-phone")
+    w.click("Verify access")
+    w.has("Access verified")
+    w.audit("review-phone")
+    w.close()
+    w.click("Discard changes")
+    w.page.set_viewport_size(dict(width=1280, height=860))
+    w.page.emulate_media(color_scheme="light")
+
+
+def recovery(w):
+    # Hold a single read for longer than the normal poll interval. A slow
+    # gateway must not be flooded or have every response thrown away as stale.
+    w.page.evaluate("""() => {
+        const call = window.galereCall
+        let resume
+        const reading = new Promise(resolve => { resume = resolve })
+        window.heldReads = 0
+        window.galereCall = async (route, body) => {
+            if (body.action === 'overview') {
+                window.heldReads++
+                await reading
+            }
+            return call(route, body)
+        }
+        window.releaseRead = () => { window.galereCall = call; resume() }
+        document.querySelector('button[aria-label="Refresh"]').click()
+    }""")
+    w.page.wait_for_function(
+        "() => window.heldReads > 1 || document.body.innerText.includes('Waiting for updated data')",
+        timeout=8500,
+    )
+    assert w.page.evaluate("window.heldReads") == 1
+    w.audit("slow-gateway")
+    w.page.evaluate("window.releaseRead()")
+    expect(w.button("Try again")).not_to_be_visible()
+    w.home.offline = True
+    w.click("Refresh")
+    w.contains("Showing the last available data.")
+    w.audit("offline")
+    w.home.offline = False
+    w.click("Try again")
+    expect(w.button("Try again")).not_to_be_visible()
+    w.click("Scheduler active")
+    w.has("Save installation settings")
+    w.click("GitHub access")
+    w.click("Scheduler active")
+    w.has("Save installation settings")
+    w.click("GitHub access")
+    w.home.tools["gh"] = False
+    w.home.staff = {"role": "Technician", "name": "fixture-technician", "project": ""}
+    w.click("Refresh")
+    w.contains("Switch to the default Hermes profile to import private keys")
+    expect(w.button("Import .pem")).not_to_be_visible()
+    w.audit("staff")
+    w.click("Installation")
+    w.has("gh missing")
+    expect(w.button("Check Codex")).to_be_disabled()
+    w.audit("tool-missing")
+    w.home.tools["gh"] = True
+    w.home.staff = None
+    w.click("Refresh")
+    w.has("gh found")
+    w.click("GitHub access")
+    secret = w.home.secret
+    pem = key()[1]
+    raw = base64.b64decode(pem)
+    w.upload(raw)
+    w.dialog("Replace key").wait_for()
+    w.audit("replace")
+    w.page.keyboard.press("Escape")
+    assert w.home.secret == secret
+    w.upload(raw)
+    w.click("Replace key")
+    w.has("Key imported for App 1")
+    assert json.loads(w.home.secret) == {"1": pem}
+    for path in w.home.store.root.rglob("*"):
+        if path.is_file():
+            content = path.read_bytes()
+            assert all(x not in content for x in (pem.encode(), raw, b"example-secret-try-123.pem")), (
+                path.name
+            )
+    w.click("Connect a project")
+    w.field("Repository").fill("demo/project")
+    w.field("Operator account").fill("operator")
+    w.click("Continue to GitHub App")
+    w.click("Use example · 1")
+    w.click("Continue to access")
+    w.field("Enter App details manually").check()
+    w.field("App slug").fill("https://github.com/apps/example")
+    w.field("Installation ID").fill("https://github.com/organizations/demo/settings/installations/2")
+    w.home.failure = "verify"
+    w.click("Verify access")
+    w.has("Test connection lost. Try again.")
+    w.home.failure = ""
+    slug = w.field("App slug")
+    slug.focus()
+    slug.press("End")
+    w.page.keyboard.type("-draft")
+    expect(slug).to_be_focused()
+    expect(slug).to_have_value("https://github.com/apps/example-draft")
+    slug.fill("example")
+    w.audit("manual")
+    before = len(w.home.actions)
+    w.click("Review without checking access")
+    w.contains("Access hasn’t been checked")
+    assert len(w.home.actions) == before
+    w.close()
+    w.click("Discard changes")
+    w.has("Find installation")
+
+
+def backup_and_restore(w, folder):
+    with (
+        local_git(folder) as remote,
+        patch.object(w.home.service.projects, "remote", lambda cfg, backup: (remote.url, {})),
+    ):
+        old = w.home.overview()["project"]
+        w.click("Backup")
+        w.field("Sync this project with GitHub").check()
+        w.field("Configuration repository").fill("demo/config")
+        w.click("Save to Git")
+        w.has("Saved to project Git")
+        w.click("Sync now")
+        w.dialog("Sync now").wait_for()
+        w.audit("sync")
+        w.click("Sync now")
+        w.has("Configuration synchronized")
+        saved = w.home.overview()["project"]
+        assert remote.head("galere/active") == saved["revision"]
+        before = len(remote.commands)
+        w.click("Restore backup")
+        w.field("Configuration repository").fill("demo/config")
+        w.audit("restore")
+        w.click("Continue to GitHub App")
+        w.click("Register a new App")
+        query = parse_qs(w.link("Open prefilled GitHub form").query)
+        assert {k for k, v in query.items() if v == ["write"]} == {"contents"}
+        w.click("Use existing App")
+        w.click("Use example · 1")
+        w.click("Continue to access")
+        w.click("Find installation")
+        w.has("Restore project")
+        assert len(remote.commands) == before
+        w.audit("restore-confirm")
+        w.click("Restore project")
+        w.has("Backup restored")
+        w.click("Keep paused")
+        projects = w.home.overview()["projects"]
+        assert len(projects) == 2
+        restored = next(p["id"] for p in projects if p["id"] != old["id"])
+        overview = w.home.service.read("overview", dict(project=restored))
+        assert not overview["cards"] and overview["project"]["paused"]
+        assert overview["project"]["config"] == saved["config"]
+        assert overview["project"]["revision"] == saved["revision"]
+        assert not any(path.endswith("git-receive-pack") for method, path in remote.commands[before:])
+        picker = w.field("Project")
+        expect(picker).to_have_value(restored)
+        assert len(set(picker.locator("option").all_text_contents())) == 2
+        w.audit("restored")
+        w.nav("Settings")
+        w.field("Project name").fill("Separate the restored project")
+        picker.select_option(old["id"])
+        w.dialog("Discard changes").wait_for()
+        w.click("Cancel")
+        expect(picker).to_have_value(restored)
+        expect(w.field("Project name")).to_have_value("Separate the restored project")
+        picker.select_option(old["id"])
+        w.click("Discard changes")
+        expect(picker).to_have_value(old["id"])
+        w.has("Active")
+
+
+def run_browser_tasks(tasks, description):
+    parser = argparse.ArgumentParser(description=description)
+    add_browser_options(parser, required=True)
+    parser.add_argument("--screenshots", type=Path, help="Optional output directory for fixture images")
+    args = parser.parse_args()
+    target = browser_target(parser, args)
+    if args.screenshots:
+        args.screenshots.mkdir(exist_ok=True, parents=True)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        w = browser(stack, pw, target, Path(tmp), args.screenshots)
+        try:
+            tasks(w)
+            assert not w.failures, w.failures
+        except Exception:
+            if w.shots:
+                w.page.screenshot(path=w.shots / "failure.png")
+            raise
+        print("Galère browser tasks passed")
+
+
+def scenarios(w):
+    connect(w)
+    settings(w)
+    activation(w)
+    team_and_routes(w)
+    schedules(w)
+    cards_and_sessions(w)
+    statistics(w)
+    narrow(w)
+    recovery(w)
+    backup_and_restore(w, w.home.path)
+
+
+if __name__ == "__main__":
+    run_browser_tasks(scenarios, __doc__)

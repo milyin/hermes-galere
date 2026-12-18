@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 
 from . import host
-from .config import selected_app
+from .config import App, InvalidFields, Repository, selected_app
 from .keys import signing_key
 from .store import Error, encode
 
@@ -55,6 +55,21 @@ def jwt(app_id, secret, now):
     return (body + b"." + _b64(sig)).decode()
 
 
+class GitHubResponseError(Error):
+    def __init__(self, status, method, path):
+        self.status = status
+        hint = "Check installation access, permissions and rate limits."
+        if status == 401 and path == "/app":
+            hint = "Match the App ID to its private key. Check the gateway clock and import the key again if needed."
+        elif status == 403:
+            hint = "Check App permissions, pending organization approval and GitHub rate limits."
+        elif status == 429:
+            hint = "Wait for the GitHub rate limit to reset before retrying."
+        elif status in {404, 422} and path.endswith("/access_tokens"):
+            hint = "Check the installation ID and grant this App access to the selected repositories."
+        super().__init__(f"GitHub returned {status} for {method} {path.split('?')[0]}. {hint}")
+
+
 def request(client, method, path, token, body=None):
     if not path.startswith("/") or ".." in path.split("/"):
         raise Error("Invalid GitHub endpoint")
@@ -68,10 +83,7 @@ def request(client, method, path, token, body=None):
             follow_redirects=False,
         )
         if response.status_code not in (200, 201, 202, 204):
-            raise Error(
-                f"GitHub returned {response.status_code} for {method} {path.split('?')[0]}. "
-                "Check installation access, permissions and rate limits."
-            )
+            raise GitHubResponseError(response.status_code, method, path)
         return response.json() if response.content else {}
     except (httpx.HTTPError, json.JSONDecodeError):
         raise Error(
@@ -87,6 +99,40 @@ class Apps:
     def token(self, app, repos):
         return self._grant(app, repos)[0]
 
+    def _identity(self, app_id):
+        secret = self.secret()
+        if not secret:
+            raise Error(
+                "Import your GitHub App's .pem file in Galère or run hermes galere-import-key "
+                "in the default Hermes profile."
+            )
+        assertion = jwt(app_id, secret, self.clock())
+        info = request(self.client, "GET", "/app", assertion)
+        if info.get("id") != app_id or not info.get("slug"):
+            raise Error("Check the App ID and key against the same GitHub App registration.")
+        return assertion, info["slug"]
+
+    def discover(self, app_id, repository):
+        """Only return the public identifiers needed by the form. Never list other installations."""
+        if type(app_id) is not int or app_id <= 0:
+            raise InvalidFields({"apps.default.id": "Enter the numeric App ID from the registration."})
+        name = Repository.parse({"name": repository})["name"]
+        assertion, slug = self._identity(app_id)
+        try:
+            installation = request(self.client, "GET", f"/repos/{name}/installation", assertion)
+        except GitHubResponseError as exc:
+            if exc.status == 404:
+                raise Error(
+                    f"{slug} authenticated, but GitHub could not find its installation on {name}. "
+                    "Check the repository name or use Install App and select this repository."
+                ) from None
+            raise
+        if installation.get("app_id") != app_id or not installation.get("id"):
+            raise Error("The installation does not match this App. Check the repository and App ID.")
+        if installation.get("suspended_at"):
+            raise Error("The App is suspended. Ask its owner to resume the installation on GitHub.")
+        return App.parse({"id": app_id, "slug": slug, "installation": installation["id"]})
+
     def _grant(self, app, repos):
         owners = {r.split("/")[0].lower() for r in repos}
         if len(owners) != 1:
@@ -95,16 +141,9 @@ class Apps:
         expires, token, permissions = self.cache.get(key, (0, "", {}))
         now = self.clock()
         if now >= expires:
-            secret = self.secret()
-            if not secret:
-                raise Error(
-                    "Import your GitHub App's .pem file in Galère or run hermes galere-import-key "
-                    "in the default Hermes profile."
-                )
-            assertion = jwt(app["id"], secret, now)
-            info = request(self.client, "GET", "/app", assertion)
-            if info.get("id") != app["id"] or info.get("slug") != app["slug"]:
-                raise Error("GitHub App ID and slug do not match")
+            assertion, slug = self._identity(app["id"])
+            if slug != app["slug"]:
+                raise Error(f"GitHub reports the App slug {slug}. Use that slug or check the App ID.")
             result = request(
                 self.client,
                 "POST",
@@ -114,7 +153,9 @@ class Apps:
             )
             names = {r["full_name"].lower() for r in result.get("repositories", [])}
             if names != {r.lower() for r in repos} or not result.get("token"):
-                raise Error("GitHub did not grant the requested repository scope")
+                raise Error(
+                    "GitHub did not grant the requested repository scope. Check which repositories the installation can access."
+                )
             token = result["token"]
             permissions = result.get("permissions") or {}
             self.cache[key] = (now + 3300, token, permissions)
@@ -137,9 +178,9 @@ class Apps:
         token = self.token(cfg["apps"][backup["app"]], [backup["name"]])
         return "https://github.com/" + backup["name"] + ".git", git_auth(token)
 
-    def verify(self, cfg):
+    def verify(self, cfg, *, check_label=False):
         checked = []
-        for repo in cfg["repositories"]:
+        for index, repo in enumerate(cfg["repositories"]):
             groups = {}
             for name in ("GitHubManager", "ProjectManager", *cfg["workers"]):
                 app = selected_app(cfg, repo, name)
@@ -150,10 +191,38 @@ class Apps:
                 item = {"repository": repo["name"], "identity": app["slug"] + "[bot]"}
                 token, permissions = self._grant(app, [repo["name"]])
                 path = "/repos/" + repo["name"]
-                request(self.client, "GET", path + "/branches/" + quote(repo["branch"], safe=""), token)
-                person = request(self.client, "GET", "/users/" + cfg["operator"], token)
+                try:
+                    request(self.client, "GET", path + "/branches/" + quote(repo["branch"], safe=""), token)
+                except GitHubResponseError as exc:
+                    if exc.status == 404:
+                        raise InvalidFields(
+                            {
+                                f"repositories.{index}.branch": f"Cannot see branch {repo['branch']} in {repo['name']}. Check the branch name and the App’s Contents access."
+                            }
+                        ) from None
+                    raise
+                try:
+                    person = request(self.client, "GET", "/users/" + cfg["operator"], token)
+                except GitHubResponseError as exc:
+                    if exc.status == 404:
+                        raise InvalidFields(
+                            {
+                                "operator": "GitHub could not find that login. Enter your personal account name."
+                            }
+                        ) from None
+                    raise
                 if person.get("type") != "User" or person["login"].lower() != cfg["operator"].lower():
-                    raise Error("Choose a human operator account distinct from automation")
+                    raise InvalidFields(
+                        {"operator": "Choose a human operator account distinct from automation"}
+                    )
+                if check_label and "GitHubManager" in roles:
+                    try:
+                        request(self.client, "GET", path + "/labels/" + quote(cfg["label"], safe=""), token)
+                        item["label_status"] = "present"
+                    except GitHubResponseError as exc:
+                        item["label_status"] = "missing" if exc.status == 404 else "unknown"
+                    except Error:
+                        item["label_status"] = "unknown"
                 missing = permission_gaps(roles, permissions)
                 if missing:
                     item["warning"] = "Check permissions for " + ", ".join(missing)

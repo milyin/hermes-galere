@@ -8,7 +8,7 @@ import shutil
 import subprocess
 
 from . import host
-from .config import App, Backup, Project
+from .config import App, BackupSource, Project
 from .logs import ENCODED_KEY
 from .scheduler import set_jobs
 from .store import Error, encode
@@ -24,7 +24,9 @@ _SECRET = re.compile(
 
 def public(text):
     if _SECRET.search(text) or ENCODED_KEY.search(text):
-        raise Error("This looks like a credential. Use Hermes' plugin secret settings.")
+        raise Error(
+            "This looks like a credential. Remove it before saving. For GitHub keys use Import .pem in GitHub access."
+        )
     return text
 
 
@@ -199,12 +201,16 @@ class Projects:
             self._activate(project, cfg, rev, actor)
         return rev
 
-    def remember(self, project, worker, note, *, replace=False):
+    def remember(self, project, worker, note, *, replace=False, expected=None):
         history = History(self.store, project)
         with host.lock(history.mutex):
             with self.store.transaction(read=True) as tx:
                 tx.project(project)
             existing = history.memory(worker)
+            if expected is not None and existing != expected:
+                raise Error(
+                    "This Worker’s notes changed while you were editing. Copy your changes, then reopen memory to review the latest notes."
+                )
             if note.strip() in existing and not replace:
                 return
             value = note if replace else existing.rstrip() + "\n\n" + note.strip() + "\n"
@@ -229,7 +235,7 @@ class Projects:
     def restore(self, raw):
         if not raw.get("backup"):
             raise Error("Specify the configuration repository and backup branch")
-        backup = Backup.parse(raw["backup"])
+        backup = BackupSource.parse(raw["backup"])
         alias = backup["app"]
         app = App.parse(raw.get("apps", {}).get(alias))
         cfg = {"apps": {alias: app}}

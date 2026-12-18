@@ -41,7 +41,7 @@ def entry(ref="HEAD"):
     }
     screenshots = [
         name
-        for name in ("overview", "cards", "stats")
+        for name in ("overview", "setup", "cards", "stats")
         if git("ls-tree", "--name-only", rev, "--", f"docs/images/{name}.png")
     ]
     if screenshots:

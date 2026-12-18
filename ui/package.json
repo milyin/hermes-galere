@@ -5,6 +5,9 @@
     "build": "esbuild main.jsx --bundle --platform=browser --target=es2022 --format=esm --external:react --external:@hermes/plugin-sdk --loader:.css=text --outfile=../desktop/plugin.js"
   },
   "devDependencies": {
-    "esbuild": "0.28.2"
+    "axe-core": "4.14.1",
+    "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   }
 }

@@ -22,6 +22,8 @@ from pathlib import Path
 
 import yaml
 
+from .browser_engine import add_browser_options, browser_target
+
 
 def until(probe, *, seconds=90):
     deadline = time.monotonic() + seconds
@@ -556,7 +558,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hermes", type=Path, default=shutil.which("hermes"))
-    parser.add_argument("--chrome", type=Path)
+    add_browser_options(parser, required=False)
     parser.add_argument("--webapp-dist", type=Path)
     parser.add_argument(
         "--systemd", action="store_true", help="Use a disposable systemd user service with KillMode=mixed"
@@ -565,11 +567,12 @@ def main():
     args = parser.parse_args()
     if not args.hermes:
         parser.error("Add hermes to PATH or use --hermes")
+    target = browser_target(parser, args)
     source = Path(__file__).resolve().parents[1]
     root = Path(tempfile.mkdtemp(prefix="galere-native-")).resolve()
     print("Test root", root)
     try:
-        run(root, source, str(args.hermes.absolute()), args.chrome, args.webapp_dist, args.systemd)
+        run(root, source, str(args.hermes.absolute()), target, args.webapp_dist, args.systemd)
     finally:
         if not args.keep:
             shutil.rmtree(root)

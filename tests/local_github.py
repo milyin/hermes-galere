@@ -94,6 +94,9 @@ class API:
         if path == "/api/v3/app":
             assert method == "GET"
             return dict(id=1, slug="example")
+        if path == "/api/v3/repos/demo/project/installation":
+            assert method == "GET"
+            return dict(id=1, app_id=1)
         assert method == "POST" and path == "/api/v3/app/installations/1/access_tokens"
         assert body == {"repositories": ["project"]}
         self.issued += 1
@@ -102,7 +105,7 @@ class API:
         )
 
     def request(self, method, path, token, body):
-        if path.startswith("/api/v3/app"):
+        if path.startswith("/api/v3/app") or path == "/api/v3/repos/demo/project/installation":
             return self.installation(method, path, token, body)
         actor = self.tokens[token]
         self.requests.append((method, path, actor))
@@ -130,6 +133,8 @@ class API:
             }
         route = path.removeprefix("/api/v3/repos/demo/project/")
         if method == "GET":
+            if route.startswith("labels/"):
+                return {"name": route.split("/", 1)[1]}
             if route == "branches/main":
                 return {"name": "main"}
             if path == "/api/v3/users/operator":

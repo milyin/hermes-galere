@@ -1,7 +1,7 @@
 name: galere
 version: 0.1.0
 author: milyin
-description: "Galère runs project workflows with Hermes Staff, Codex Workers and a WebApp for the operator."
+description: "Turn labeled GitHub issues into reviewed pull requests with Codex. You approve delivery. Open Galère in the Hermes WebApp and choose Connect a project."
 requires_hermes: ">=1.0.5"
 provides_tools:
   - galere_staff
@@ -11,12 +11,11 @@ config_schema:
   github_keys:
     type: secret
     env: GALERE_GITHUB_KEYS
-    label: GitHub keys (advanced, base64 only)
+    label: GitHub keys (optional · .pem in hermes webapp)
     description: |-
-      Have a .pem file? Leave this field unchanged. Choose Import .pem in
-      Galère → Connect a project, or run hermes galere-import-key.
-      The App lets Galère publish as a bot while you approve as a human.
-      At https://github.com/settings/apps choose Edit → Credentials → Key pairs
-      → New key. See https://github.com/milyin/hermes-galere/blob/main/docs/SETUP.md
-      This field stores a base64 PEM or a JSON map of App IDs to base64 keys.
-      Never enter a file path here.
+      First setup? Press Enter, then choose Done. Run hermes webapp and open
+      Galère → Connect a project. It guides you through creating a GitHub App
+      so the team can publish as a bot and you can approve from your account.
+      For a downloaded key choose Import .pem or run hermes galere-import-key.
+      This field replaces ALL keys with one base64 PEM or an App ID to base64
+      JSON map. Never enter a path, raw PEM or personal access token here.
