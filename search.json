@@ -15,7 +15,7 @@
     "page": "Documentation",
     "heading": "Run a project",
     "href": "/hermes-galere/docs/#run-a-project",
-    "text": "Manage cards — Read statuses, coordinate dependencies, talk to a Worker or restart a task. Review a delivery — Approve code or a report and confirm closure. Configure pipelines — Add a Worker, choose models and route work by label. Schedules and Stats — Control when agents run and investigate delays or costs. Several repositories or Apps — Assign bot identities and coordinate branches."
+    "text": "Find your way around the WebApp — Find a task, act on a notice and see which project a control affects. Manage cards — Read statuses, coordinate dependencies, talk to a Worker or restart a task. Review a delivery — Approve code or a report and confirm closure. Configure pipelines — Add a Worker, choose models and route work by label. Schedules and Stats — Control when agents run and investigate delays or costs. Several repositories or Apps — Assign bot identities and coordinate branches."
   },
   {
     "page": "Documentation",
@@ -231,7 +231,7 @@
     "page": "Your first issue",
     "heading": "2. Start the project",
     "href": "/hermes-galere/docs/first-issue/#2-start-the-project",
-    "text": "Choose Overview → Start automation. Check the repository, branch, operator and any other projects affected. Choose Enable scheduler and start or Start project if the scheduler is already on. Wait for the gateway to check in. The GitHub Manager checks for work every ten minutes by default. To request a check now, open Schedules, find intake and choose Run now. If a check is running, let it finish. Open Cards. Look for one card with a link to your issue. If there is no card, look at Activity for the last Manager run and check intake."
+    "text": "Choose Overview → Start automation. Check the repository, branch, operator and any other projects affected. Choose Enable scheduler and start or Start project if the scheduler is already on. Wait for the gateway to check in. The GitHub Manager checks for work every ten minutes by default. To request a check now, open Schedules, find intake and choose Run now. If a check is running, let it finish. Open Cards. Look for one card with a link to your issue. If you can’t find the card, look at Activity for the last Manager run and check intake."
   },
   {
     "page": "Your first issue",
@@ -250,6 +250,42 @@
     "heading": "5. Verify the result and pause",
     "href": "/hermes-galere/docs/first-issue/#5-verify-the-result-and-pause",
     "text": "Check the link on main, the merged PR, the closed issue and the closed card. In Stats, inspect the Developer, Reviewer and Merger runs on the card’s timeline. Choose Overview → Pause project to stop new work. Let any active runs finish. Closing the browser alone leaves the project active. If you want to undo the example, use the repository’s normal revert process. Restarting a card cannot undo a merge. Next, ask a Worker about its work or choose a different sequence for some issues."
+  },
+  {
+    "page": "WebApp tour",
+    "heading": "Find your way around the WebApp",
+    "href": "/hermes-galere/docs/webapp/#find-your-way-around-the-webapp",
+    "text": "Open Galère in the Hermes sidebar. Start in Overview to see what needs your attention. If you see Connect a project and Restore backup, you can add a repository or recover a configuration. The other project pages appear after you connect."
+  },
+  {
+    "page": "WebApp tour",
+    "heading": "Is this the right project?",
+    "href": "/hermes-galere/docs/webapp/#is-this-the-right-project",
+    "text": "Choose the project at the top. Check the repository names and target branches under its name. One project can cover several repositories. Projects with identical names show a short ID in the selector. The status beside Docs belongs to the whole installation. Select it to open Settings → Installation. The status beside the project name applies just to that project. What you see What it means Scheduler active and Paused The gateway is checking in. This project will start no new work until you choose Start automation. Scheduler active and Active Galère can start eligible work. Use Pause project to stop new starts and let current runs finish. Scheduling off Scheduling is disabled for every project. Check which projects are unpaused before enabling it. Waiting for gateway Scheduling is enabled, but the latest check-in is missing or overdue. Check the gateway. Hermes paused Hermes has paused the installation. Check the host before changing individual projects."
+  },
+  {
+    "page": "WebApp tour",
+    "heading": "What needs my attention?",
+    "href": "/hermes-galere/docs/webapp/#what-needs-my-attention",
+    "text": "Needs your decision collects requests from all projects. Check the project name above the request. View card can switch the selected project. Choose Review delivery to inspect a proposed change. Approve or request changes on GitHub with your operator account. Choose Open question and reply where it was asked. The GitHub Manager checks for your answer on its next scan. Choose Repair notes to review a local patch proposal. Mark as handled clears a reminder. You still need to answer the question or act on a repair separately. "
+  },
+  {
+    "page": "WebApp tour",
+    "heading": "Where is my task?",
+    "href": "/hermes-galere/docs/webapp/#where-is-my-task",
+    "text": "In Overview, select Open cards for current work, Awaiting approval for deliveries or Blocked or waiting for tasks with an obstacle. Worker slots opens Stats. On Cards, search for a title, card ID or issue URL. If the task is missing, choose All cards under Card status to include closed and parked work. Reset filters returns to open cards. Open a card. Check its status, links and prerequisites. Under Sessions and runs, choose View session to read an agent’s work. Take control only if you intend to hold the card and send a message. If there is no card, check the issue’s label and author. Open Schedules and look at the last intake check. A new check can take several minutes. "
+  },
+  {
+    "page": "WebApp tour",
+    "heading": "Why did work stop?",
+    "href": "/hermes-galere/docs/webapp/#why-did-work-stop",
+    "text": "Activity shows recent decisions for the selected project and shared installation. Filter activity searches the loaded events. Try the card name or agent. Choose Show earlier events when available. Open a card title for its history, or use the arrow on a run for its session. Schedules shows when a job was due and whether it ran or was skipped. A manual run can use model credits and publish to GitHub. Stats shows the timeline, events and usage. Select All projects to compare busy periods. Machine readings apply to the whole gateway."
+  },
+  {
+    "page": "WebApp tour",
+    "heading": "Where do I change a setting?",
+    "href": "/hermes-galere/docs/webapp/#where-do-i-change-a-setting",
+    "text": "I want to… Open Ask the Project Manager for help or edit a model Team for profiles, Workers and prompts Change who works on certain issues Pipelines for steps and label rules Change how often GitHub is checked Schedules for the intake schedule Change the operator, branch, label or Worker slots Settings → Project for the project configuration Verify repository access or replace a key Settings → GitHub access for App identities and key rotation Keep a remote copy of settings and Worker notes Settings → Backup for Git sync Check Codex or change shared limits Settings → Installation for gateway tools and machine limits Copy a message into a support request Settings → Developer settings for Allow text selection The Docs link and linked terms open the public documentation separately. You can leave a setup form open while you read. Help links carry no project or form values. Remove private details from anything you share."
   },
   {
     "page": "Cards and approvals",
@@ -585,13 +621,19 @@
     "page": "Verification and limits",
     "heading": "What ran",
     "href": "/hermes-galere/docs/verification/#what-ran",
-    "text": "Check Result python -m pytest -q 155 passed on Python 3.11.17 and 155 passed on Python 3.14.9. Both runs included the Codex, Git and GitHub CLI process tests. python -m tests.replay All five fixture documents, eight cases, two equal traces per case in fresh stores on each interpreter. A separate negative test deliberately changes the expected dispatch count and verifies failure. GALERE_TEST_SYSTEMD=1 python -m pytest -q tests/test_recovery.py Seven passed, including live cancellation, offline completion, ownership checks and the SQLite upgrade. ruff check . and ruff format --check . Passed. cd ui && npm ci --ignore-scripts && npm audit && npm run build Audit reported zero vulnerabilities. The build reproduced the tracked desktop/plugin.js byte for byte. node --check desktop/plugin.js passed from the repository root. hermes plugins validate \"$PWD\" --install-deps and hermes plugins doctor \"$PWD\" --ci Passed with the Hermes package manager runtime installed. Manifest, SDK surface, capability registration and security checks passed. The validator describes the CLI limitation in optional host isolation mode. python -m tests.terminal Fresh installation in an 80-column terminal. Passed optional settings, help, hidden key path, input correction, cancellation, rotation and masking checks. Operator tasks and usability Chromium and Firefox each passed 86 task checkpoints and 30 layout checks. All four gallery views passed in Chromium. See the reproduction steps for the automated checks and their limits. Installed Hermes and browser Passed with a foreground gateway and a transient systemd user service using KillMode=mixed. The native runner and browser checks cover the paths below. Catalog validator The Hermes pinned-entry validator accepted the generated entry using a local Git mirror. Public clone access and maintainer acceptance remain separate checks."
+    "text": "Check Result python -m pytest -q 156 passed on Python 3.11.17 and 156 passed on Python 3.14.9. Both runs included the Codex, Git and GitHub CLI process tests. python -m tests.replay All five fixture documents, eight cases, two equal traces per case in fresh stores on each interpreter. A separate negative test deliberately changes the expected dispatch count and verifies failure. GALERE_TEST_SYSTEMD=1 python -m pytest -q tests/test_recovery.py Seven passed, including live cancellation, offline completion, ownership checks and the SQLite upgrade. ruff check . and ruff format --check . Passed. cd ui && npm ci --ignore-scripts && npm audit && npm run build Audit reported zero vulnerabilities. The build reproduced the tracked desktop/plugin.js byte for byte. node --check desktop/plugin.js passed from the repository root. hermes plugins validate \"$PWD\" --install-deps and hermes plugins doctor \"$PWD\" --ci Passed with the Hermes package manager runtime installed. Manifest, SDK surface, capability registration and security checks passed. The validator describes the CLI limitation in optional host isolation mode. python -m tests.terminal Fresh installation in an 80-column terminal. Passed optional settings, help, hidden key path, input correction, cancellation, rotation and masking checks. Operator tasks and usability Chromium and Firefox each passed 86 task checkpoints and 30 layout checks. All four gallery views passed in Chromium. See the reproduction steps for the automated checks and their limits. Installed Hermes and browser Passed with a foreground gateway and a transient systemd user service using KillMode=mixed. The native runner and browser checks cover the paths below. Catalog validator The Hermes pinned-entry validator accepted the generated entry using a local Git mirror. Public clone access and maintainer acceptance remain separate checks."
   },
   {
     "page": "Verification and limits",
     "heading": "Environment",
     "href": "/hermes-galere/docs/verification/#environment",
     "text": "Linux x86-64 on WSL2, kernel 6.18.58.1-microsoft-standard-WSL2, systemd 249, Git 2.34.1. Hermes v1.0.5, the minimum verified release. The CLI, gateway and browser renderer came from this revision. Hermes integration notes also record the separate upstream contract tests. Codex CLI 0.178.0, GitHub CLI 2.4.0, Chrome for Testing 158.0.8127.88, Playwright Firefox 162.0, Node 26.12.1, npm 11.20.0 and esbuild 0.28.2. pytest 9.2.0 on both interpreters and Ruff 0.17.8. The standalone browser checks use React 19.3.1 and axe-core 4.14.1."
+  },
+  {
+    "page": "Verification and limits",
+    "heading": "Public installation and help",
+    "href": "/hermes-galere/docs/verification/#public-installation-and-help",
+    "text": "The source install at 2165c92 ran in a disposable Hermes 1.0.7 home from the public GitHub repository. The WebApp bundle matched the source build, Plugin Doctor passed and hermes galere-import-key --help pointed to the published key guide. A separate installed run in each of Chromium and Firefox opened help in a new tab and kept the project draft. The URLs contained no form values. The site checks covered the production path, a nested PR preview, local hosting, internal links, search results and the help targets for installed plugins. In a local Git fixture, the deployment actions published two simultaneous previews, updated one, published the main site again and removed the previews separately. These checks used no live pull request."
   },
   {
     "page": "Verification and limits",
@@ -615,7 +657,7 @@
     "page": "Verification and limits",
     "heading": "Limits and checks for a real deployment",
     "href": "/hermes-galere/docs/verification/#limits-and-checks-for-a-real-deployment",
-    "text": "Live accounts. No production repository was changed and no paid model was used. The tests verify routing for supplied agent decisions. Model judgment, real account access, token policies, GitHub protections, CI and project commands need a first small delivery under the operator's own settings. Follow the first delivery procedure. Host behavior. Use the default in-process plugin mode. Hermes 1.0.5 omits the plugin CLI hook in optional host isolation. A direct browser reload can show chat until the contributed page loads. Open Settings, then Galère in the Hermes sidebar to return. See host reproducers. Process lifetime. The Linux tests cover gateway restarts. A machine reboot can lose a live process. Recovery then uses durable results or bounded retries with retained harness history when available. macOS and the stock launchd gateway still require a native run. Windows is outside this release. Access and costs. Workers run with the gateway user's Codex policy. A turn that requests interactive approval stops. Galère does not approve it automatically. Stats record the usage reported by the harness. Monetary totals remain unavailable when an adapter provides no price. Distribution. The catalog file is a submission draft. Publish the exact reviewed commit and documentation, choose distribution terms and complete the catalog review process before advertising a public catalog install."
+    "text": "Live accounts. The delivery tests used no production repository or paid model. They verify routing for supplied agent decisions. Model judgment, real account access, token policies, GitHub protections, CI and project commands need a first small delivery under the operator's own settings. Follow the first delivery procedure. Host behavior. Use the default in-process plugin mode. Hermes 1.0.5 omits the plugin CLI hook in optional host isolation. A direct browser reload can show chat until the contributed page loads. Open Settings, then Galère in the Hermes sidebar to return. See host reproducers. Process lifetime. The Linux tests cover gateway restarts. A machine reboot can lose a live process. Recovery then uses durable results or bounded retries with retained harness history when available. macOS and the stock launchd gateway still require a native run. Windows is outside this release. Access and costs. Workers run with the gateway user's Codex policy. A turn that requests interactive approval stops. Galère does not approve it automatically. Stats record the usage reported by the harness. Monetary totals remain unavailable when an adapter provides no price. Distribution. The catalog file is a submission draft. Publish the exact reviewed commit and documentation, choose distribution terms and complete the catalog review process before advertising a public catalog install."
   },
   {
     "page": "Testing Galère",

@@ -56,6 +56,8 @@
     
     <a href="/hermes-galere/docs/first-issue/" >Your first issue</a>
     <p>Run a project</p>
+    <a href="/hermes-galere/docs/webapp/" >WebApp tour</a>
+    
     <a href="/hermes-galere/docs/cards/" >Cards and approvals</a>
     
     <a href="/hermes-galere/docs/delivery/" >Follow a delivery</a>
@@ -101,7 +103,7 @@
 <tbody>
 <tr>
 <td><code>python -m pytest -q</code></td>
-<td>155 passed on Python 3.11.17 and 155 passed on Python 3.14.9. Both runs included the Codex, Git and GitHub CLI process tests.</td>
+<td>156 passed on Python 3.11.17 and 156 passed on Python 3.14.9. Both runs included the Codex, Git and GitHub CLI process tests.</td>
 </tr>
 <tr>
 <td><code>python -m tests.replay</code></td>
@@ -148,6 +150,9 @@
 <li>Codex CLI 0.178.0, GitHub CLI 2.4.0, Chrome for Testing 158.0.8127.88, Playwright Firefox 162.0, Node 26.12.1, npm 11.20.0 and esbuild 0.28.2.</li>
 <li>pytest 9.2.0 on both interpreters and Ruff 0.17.8. The standalone browser checks use React 19.3.1 and axe-core 4.14.1.</li>
 </ul>
+<h3 id="public-installation-and-help">Public installation and help<a class="permalink" href="#public-installation-and-help" aria-label="Link to Public installation and help">#</a></h3>
+<p>The <a href="/hermes-galere/docs/setup/">source install</a> at <code>2165c92</code> ran in a disposable Hermes 1.0.7 home from the public GitHub repository. The WebApp bundle matched the source build, Plugin Doctor passed and <code>hermes galere-import-key --help</code> pointed to the published key guide. A separate installed run in each of Chromium and Firefox opened help in a new tab and kept the project draft. The URLs contained no form values.</p>
+<p>The <a href="/hermes-galere/docs/site/">site checks</a> covered the production path, a nested PR preview, local hosting, internal links, search results and the help targets for installed plugins. In a local Git fixture, the deployment actions published two simultaneous previews, updated one, published the main site again and removed the previews separately. These checks used no live pull request.</p>
 <h3 id="github-app-key-setup">GitHub App key setup<a class="permalink" href="#github-app-key-setup" aria-label="Link to GitHub App key setup">#</a></h3>
 <p>The interactive <code>hermes galere-import-key</code> command accepted a hidden <code>~/Downloads/</code> path containing spaces. The test deleted the synthetic download and verified a signature with the corresponding public key. Hermes held only the App ID and encoded PEM. Two concurrent imports preserved the existing key. A subsequent rotation changed one App's key and both signatures verified independently. A Hermes scope without credential administration rights could not write a replacement. A managed Technician profile also could not import a key.</p>
 <p>A source update from <code>1566af3</code> using <code>hermes plugins update galere</code> preserved the paused project, Git configuration revision, linked card, Worker note and saved App key. The scheduler stayed off. The installed WebApp bundle matched the new build and <code>hermes plugins doctor galere --ci</code> passed.</p>
@@ -172,7 +177,7 @@
 </ul>
 <h2 id="limits-and-checks-for-a-real-deployment">Limits and checks for a real deployment<a class="permalink" href="#limits-and-checks-for-a-real-deployment" aria-label="Link to Limits and checks for a real deployment">#</a></h2>
 <ul>
-<li><strong>Live accounts.</strong> No production repository was changed and no paid model was used. The tests verify routing for supplied agent decisions. Model judgment, real account access, token policies, GitHub protections, CI and project commands need a first small delivery under the operator's own settings. Follow <a href="/hermes-galere/docs/delivery/#5-follow-the-first-delivery">the first delivery procedure</a>.</li>
+<li><strong>Live accounts.</strong> The delivery tests used no production repository or paid model. They verify routing for supplied agent decisions. Model judgment, real account access, token policies, GitHub protections, CI and project commands need a first small delivery under the operator's own settings. Follow <a href="/hermes-galere/docs/first-issue/">the first delivery procedure</a>.</li>
 <li><strong>Host behavior.</strong> Use the default in-process plugin mode. Hermes 1.0.5 omits the plugin CLI hook in optional host isolation. A direct browser reload can show chat until the contributed page loads. Open <strong>Settings</strong>, then <strong>Galère</strong> in the Hermes sidebar to return. See <a href="https://github.com/milyin/hermes-galere/blob/main/docs/HERMES.md#host-limits-and-reproducers">host reproducers</a>.</li>
 <li><strong>Process lifetime.</strong> The Linux tests cover gateway restarts. A machine reboot can lose a live process. Recovery then uses durable results or bounded retries with retained harness history when available. macOS and the stock launchd gateway still require a native run. Windows is outside this release.</li>
 <li><strong>Access and costs.</strong> Workers run with the gateway user's Codex policy. A turn that requests interactive approval stops. Galère does not approve it automatically. Stats record the usage reported by the harness. Monetary totals remain unavailable when an adapter provides no price.</li>
@@ -184,7 +189,7 @@
           <a href="/hermes-galere/docs/contracts/"><span>Previous</span>Runtime contracts</a><a href="/hermes-galere/docs/testing/"><span>Next</span>Testing Galère</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#what-ran">What ran</a><a class="h3" href="#environment">Environment</a><a class="h3" href="#github-app-key-setup">GitHub App key setup</a><a class="h2" href="#installed-process-checks">Installed process checks</a><a class="h3" href="#additional-failure-and-maintenance-checks">Additional failure and maintenance checks</a><a class="h2" href="#limits-and-checks-for-a-real-deployment">Limits and checks for a real deployment</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#what-ran">What ran</a><a class="h3" href="#environment">Environment</a><a class="h3" href="#public-installation-and-help">Public installation and help</a><a class="h3" href="#github-app-key-setup">GitHub App key setup</a><a class="h2" href="#installed-process-checks">Installed process checks</a><a class="h3" href="#additional-failure-and-maintenance-checks">Additional failure and maintenance checks</a><a class="h2" href="#limits-and-checks-for-a-real-deployment">Limits and checks for a real deployment</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">

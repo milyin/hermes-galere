@@ -56,6 +56,8 @@
     
     <a href="/hermes-galere/docs/first-issue/" >Your first issue</a>
     <p>Run a project</p>
+    <a href="/hermes-galere/docs/webapp/" >WebApp tour</a>
+    
     <a href="/hermes-galere/docs/cards/" >Cards and approvals</a>
     
     <a href="/hermes-galere/docs/delivery/" >Follow a delivery</a>
@@ -146,7 +148,7 @@
 <li><strong>Events</strong> gives a list for the same interval. Use it when blocks overlap or when you prefer text.</li>
 <li><strong>Usage</strong> counts working time inside the interval. Waiting time covers the rest of a card’s life in that window. Token and cost totals use available reports for entire overlapping runs. A dash means cost data is missing. Adjacent windows can count the same run’s reported cost twice.</li>
 </ul>
-<p><img src="/hermes-galere/docs/images/stats.png" alt="Stats timeline for a simulated Galère project, with Worker runs and machine readings" loading="lazy"></p>
+<p><a href="/hermes-galere/docs/images/stats.png"><img src="/hermes-galere/docs/images/stats.png" alt="Stats timeline for a simulated Galère project, with Worker runs and machine readings" width="1280" height="1395" loading="lazy"></a></p>
 <h2 id="history-and-retention">History and retention<a class="permalink" href="#history-and-retention" aria-label="Link to History and retention">#</a></h2>
 <p>The installation keeps local session output and resource samples for up to 30 days within a shared 512 MiB budget by default. Active logs are protected. Older details can expire before their administrative events and run summaries. Codex maintains its own history. Treat all logs as sensitive and remove private information before sharing them.</p>
 <p>If the gateway restarts, allow it to reconcile active processes before retrying work. A Worker can survive the restart. Check <strong>Settings → Installation</strong>, then <strong>Activity</strong>. If the gateway has stopped checking in, <a href="/hermes-galere/docs/troubleshooting/#9-troubleshooting">troubleshoot the scheduler</a>.</p>

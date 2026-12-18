@@ -46,7 +46,7 @@ button:focus-visible, summary:focus-visible, a:focus-visible, [tabindex="0"]:foc
 main:focus { outline: none }
 ::selection { color: #042f2c; background: #ffe2a8 }
 svg { flex: none; vertical-align: middle }
-img { max-width: 100%; display: block }
+img { max-width: 100%; height: auto; display: block }
 h1,h2,h3,h4 { line-height: 1.2; text-wrap: balance }
 a,button,summary { -webkit-tap-highlight-color: transparent; touch-action: manipulation }
 code,kbd { font-family: var(--mono) }
