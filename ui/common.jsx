@@ -146,18 +146,20 @@ export function Button({ children, icon, tone = '', ...props }) {
       onClick={pending ? (e) => e.preventDefault() : props.onClick}
     >
       {icon && <Icon name={icon} />}
-      {children}
+      {/* Firefox needs an element around text inside a flex button to select it. */}
+      {children != null && <span>{children}</span>}
     </button>
   )
 }
 export function Link({ url, children, button = false }) {
-  const { ctx } = useApp()
+  const { ctx, selectable } = useApp()
   if (!/^https?:\/\//i.test(url || '')) return <span className="gl-mono">{children || url}</span>
   return (
     <a
       className={button ? 'gl-btn gl-link' : 'gl-link'}
       title="Opens outside Galère"
       href={url}
+      draggable={selectable ? false : undefined}
       target="_blank"
       rel="noopener noreferrer"
       onClick={(e) => {
@@ -167,7 +169,7 @@ export function Link({ url, children, button = false }) {
         }
       }}
     >
-      {children || url}
+      <span>{children || url}</span>
       <Icon size={13} name="link" />
     </a>
   )

@@ -1,10 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
 import { Brand, Button, Context, Icon, Message, Problem, Sheet, kinds, useInvalidFocus } from './common'
 import { Activation, Welcome, Wizard } from './setup'
 import { Activity, CardEditor, CardSheet, Cards, Overview, Session } from './work'
 import { Pipelines, Schedules, Team } from './configuration'
-import { Settings } from './settings'
+import { DeveloperSettings, Settings } from './settings'
 import { Stats } from './stats'
 import styles from './styles.css'
 
@@ -12,7 +12,28 @@ const pages = { Overview, Cards, Team, Pipelines, Schedules, Activity, Stats, Se
 
 const sheets = { wizard: Wizard, activation: Activation, card: CardSheet, edit: CardEditor, session: Session }
 
-function App({ ctx }) {
+// The command palette can change the preference while a Galère form is open.
+function textSelectionPreference(storage) {
+  const key = 'allowTextSelection'
+  let enabled = storage.get(key, false) === true
+  const listeners = new Set()
+  return {
+    get: () => enabled,
+    set(value) {
+      storage.set(key, value)
+      enabled = value
+      for (const update of listeners) update()
+    },
+    subscribe(update) {
+      listeners.add(update)
+      return () => listeners.delete(update)
+    },
+  }
+}
+
+function App({ ctx, selection }) {
+  const selectable = useSyncExternalStore(selection.subscribe, selection.get)
+  const pointer = useRef()
   const [state, setState] = useState()
   const [project, setProject] = useState('')
   const [page, setPage] = useState('Overview')
@@ -195,6 +216,8 @@ function App({ ctx }) {
         : 'Scheduling off'
   const api = {
     ctx,
+    selection,
+    selectable,
     state,
     project: current,
     destination,
@@ -225,8 +248,27 @@ function App({ ctx }) {
       <div
         ref={root}
         className="gl-root"
+        data-selectable-text={selectable || undefined}
+        onPointerDownCapture={(e) => {
+          if (selectable) pointer.current = { x: e.clientX, y: e.clientY }
+        }}
         onChangeCapture={clearSuccess}
         onClickCapture={(e) => {
+          // A drag over a button, link or card can end with a click. Keep
+          // keyboard and ordinary clicks working even with an old selection.
+          const start = pointer.current
+          pointer.current = null
+          if (
+            selectable &&
+            e.detail &&
+            start &&
+            Math.hypot(start.x - e.clientX, start.y - e.clientY) > 2 &&
+            window.getSelection()?.isCollapsed === false
+          ) {
+            e.preventDefault()
+            e.stopPropagation()
+            return
+          }
           if (e.target.closest('button, a, summary')) clearSuccess()
         }}
       >
@@ -285,7 +327,7 @@ function App({ ctx }) {
                 onClick={() => go('Settings', 'Installation')}
               >
                 <i className={live ? 'on' : ''} />
-                {status}
+                <span>{status}</span>
               </button>
               <Button
                 tone="ghost"
@@ -301,9 +343,9 @@ function App({ ctx }) {
                 .map((k) => (
                   <button key={k} aria-current={page === k ? 'page' : undefined} onClick={() => go(k)}>
                     <Icon name={k} />
-                    {k}
+                    <span>{k}</span>
                     {k === 'Overview' && state.notices.length > 0 && (
-                      <span>
+                      <span className="gl-nav-count">
                         {state.notices.length}
                         <i className="gl-sr">
                           {state.notices.length === 1 ? ' pending decision' : ' pending decisions'}
@@ -364,12 +406,35 @@ export default {
   id: 'galere',
   name: 'Galère',
   register(ctx) {
+    const selection = textSelectionPreference(ctx.storage)
+    ctx.registerSettingsPage?.({
+      id: 'preferences',
+      title: 'Galère',
+      render: () => <DeveloperSettings selection={selection} native />,
+    })
     // Keep the trailing slash. Without it Hermes can mistake a direct page
     // reload for a chat session ID before plugin routes have been registered.
     const path = '/galere/'
     ctx.registerMany([
-      { id: 'page', area: ROUTES_AREA, data: { path }, render: () => <App ctx={ctx} /> },
+      {
+        id: 'page',
+        area: ROUTES_AREA,
+        data: { path },
+        render: () => <App ctx={ctx} selection={selection} />,
+      },
       { id: 'nav', area: SIDEBAR_NAV_AREA, data: { path, label: 'Galère', codicon: 'project' } },
+      {
+        id: 'text-selection',
+        area: PALETTE_AREA,
+        data: {
+          id: 'galere.toggleTextSelection',
+          label: 'Toggle Galère text selection',
+          keywords: ['galere', 'copy', 'select text', 'user-select'],
+          detail: () => (selection.get() ? 'on' : 'off'),
+          detailVariant: 'state',
+          run: () => selection.set(!selection.get()),
+        },
+      },
     ])
   },
 }

@@ -199,6 +199,11 @@
 .gl-root .gl-btn svg {
   flex-shrink: 0;
 }
+/* Firefox can't start a selection on bare text inside a flex or scrollable button. */
+.gl-root[data-selectable-text='true'] .gl-text-btn {
+  display: inline-block;
+  overflow: clip;
+}
 .gl-frame {
   flex: 1;
   width: 100%;
@@ -306,7 +311,7 @@
   color: var(--accent);
   border-bottom-color: currentColor;
 }
-.gl-nav button span {
+.gl-nav .gl-nav-count {
   font-size: 11px;
   background: var(--tint);
   border-radius: 4px;
@@ -1078,7 +1083,7 @@
     border-radius: 6px;
     border-color: transparent;
   }
-  .gl-nav button span {
+  .gl-nav .gl-nav-count {
     font-size: 10px;
     padding-inline: 1px;
   }

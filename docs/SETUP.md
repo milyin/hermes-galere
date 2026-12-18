@@ -332,7 +332,8 @@ To switch back, disable scheduling, remove the local component in Hermes and rei
 | Symptom | What to check |
 |---|---|
 | No sidebar entry | Enable both components in Hermes Market, reload the browser and check the plugin diagnostics. Start in the default Hermes profile. |
-| Reloading the Galère page shows a chat | Hermes 1.0.5 can restore the page before it has loaded plugin routes. Click **Chats**, then **Galère**. This changes only the view. |
+| Can’t select interface text to copy | Turn on **Allow text selection** in **Galère → Settings → Developer settings** or **Hermes Settings → Plugins → Galère**. With a form open, press **Ctrl+K** or **⌘K** and choose **Toggle Galère text selection** to keep your draft. Drag across the text, then press **Ctrl+C** or **⌘C**. Hermes remembers the choice for all Galère projects in this browser. |
+| Reloading the Galère page shows a chat | Hermes 1.0.5 can restore the page before it has loaded plugin routes. In the Hermes sidebar, open **Settings**, then **Galère**. |
 | Missing key | Switch to the default Hermes profile. Check the numeric App ID and choose **Import .pem**. If the running gateway still uses a previous setting after a CLI import, restart it. |
 | Cannot read the file in the terminal | Check that the gateway user can read the download. If the file is on the browser device, use **Import .pem** there. |
 | Invalid private key | Choose the original `.pem` downloaded under the App's **Credentials → Key pairs**. Use one unencrypted RSA key per file. A manually entered base64 value must encode the whole file exactly once. |

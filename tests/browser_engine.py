@@ -37,3 +37,32 @@ def launch(pw, target):
     if engine == "firefox":
         return pw.firefox.launch(executable_path=executable, headless=True)
     return pw.chromium.launch(executable_path=executable, headless=True, args=["--disable-dev-shm-usage"])
+
+
+def drag_text(element, text):
+    """Select visible text with the mouse, including text on clickable controls."""
+    element.scroll_into_view_if_needed()
+    left, right, y = element.evaluate(
+        """(el, text) => {
+            const nodes = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+            while (nodes.nextNode()) {
+                const node = nodes.currentNode
+                const i = node.data.indexOf(text)
+                if (i < 0) continue
+                const range = document.createRange()
+                range.setStart(node, i)
+                range.setEnd(node, i + text.length)
+                const box = range.getBoundingClientRect()
+                return [box.left + 1, box.right - 1, box.top + box.height / 2]
+            }
+            throw new Error('Missing text: ' + text)
+        }""",
+        text,
+    )
+    page = element.page
+    page.evaluate("window.getSelection().removeAllRanges()")
+    page.mouse.move(left, y)
+    page.mouse.down()
+    page.mouse.move(right, y, steps=8)
+    page.mouse.up()
+    return page.evaluate("window.getSelection().toString()")

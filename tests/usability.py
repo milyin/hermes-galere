@@ -24,7 +24,7 @@ from galere.scheduler import Scheduler, complete
 from galere.service import Service
 from galere.store import Store
 
-from .browser_engine import add_browser_options, browser_target, launch
+from .browser_engine import add_browser_options, browser_target, drag_text, launch
 from .fake import project, webapp_request
 from .local_git import local_git
 from .test_github import key
@@ -180,7 +180,12 @@ class Walk:
         )
         p.expose_function("galereCall", fixture.call)
         p.set_content("""<!doctype html><html lang="en"><title>Galère task test</title>
-            <style>body{margin:0} #mount{height:100vh;color-scheme:light dark}</style>
+            <style>
+                body {margin:0;user-select:none}
+                button {user-select:none}
+                input,textarea,[data-selectable-text=true],[data-selectable-text=true] * {user-select:text}
+                #mount {height:100vh;color-scheme:light dark}
+            </style>
             <div id="mount"></div></html>""")
         p.add_script_tag(path=str(ROOT / "ui/node_modules/axe-core/axe.min.js"))
         p.add_script_tag(content=script)
@@ -246,6 +251,54 @@ def browser(stack, pw, target, path, shots=None, width=1280):
     )
     home = BrowserHome(path, stack)
     return Walk(context, home, script, shots)
+
+
+def text_selection(w):
+    title = w.root.get_by_role("heading", name="Connect your first repository")
+    assert not drag_text(title, "your first")
+    w.nav("Settings")
+    w.click("Developer settings")
+    toggle = w.field("Allow text selection")
+    expect(toggle).not_to_be_checked()
+    toggle.check()
+    w.audit("developer-settings")
+    label = w.root.get_by_text("Allow text selection", exact=True)
+    assert drag_text(label, "text selection") == "text selection"
+    expect(toggle).to_be_checked()
+    w.page.evaluate("window.reloadPlugin()")
+    w.nav("Overview")
+    assert drag_text(title, "your first") == "your first"
+    button = w.button("Connect a project")
+    assert drag_text(button, "a project") == "a project"
+    expect(w.root.get_by_role("dialog")).to_have_count(0)
+    button.click()
+    hint = w.root.get_by_text("Your personal GitHub login.", exact=False)
+    assert drag_text(hint, "personal GitHub login") == "personal GitHub login"
+    w.page.keyboard.press("ControlOrMeta+c")
+    w.field("Repository").click()
+    w.page.keyboard.press("ControlOrMeta+v")
+    expect(w.field("Repository")).to_have_value("personal GitHub login")
+    w.field("Repository").fill("demo/project")
+    w.field("Operator account").fill("operator")
+    w.click("Continue to GitHub App")
+    link = w.root.get_by_role("link", name="Open prefilled GitHub form")
+    assert drag_text(link, "prefilled GitHub") == "prefilled GitHub"
+    assert len(w.page.context.pages) == 1
+    w.click("Back")
+    # A palette command can change the setting without leaving an unsaved form.
+    for state, selection in [("off", ""), ("on", "personal GitHub login")]:
+        w.page.evaluate("window.textSelectionCommand.run()")
+        assert w.page.evaluate("window.textSelectionCommand.detail()") == state
+        assert drag_text(hint, "personal GitHub login") == selection
+        expect(w.field("Repository")).to_have_value("demo/project")
+    w.click("Cancel")
+    w.click("Discard changes")
+    w.nav("Settings")
+    w.click("Developer settings")
+    toggle.uncheck()
+    w.nav("Overview")
+    assert not drag_text(title, "your first")
+    assert not w.home.actions
 
 
 def connect(w):
@@ -610,11 +663,18 @@ def cards_and_sessions(w):
     w.audit("waiting-card")
     w.close()
     w.nav("Overview")
+    w.page.evaluate("window.textSelectionCommand.run()")
+    activity = w.root.locator(".gl-event button").filter(has_text="Propose documentation").first
+    assert drag_text(activity, "documentation") == "documentation"
+    expect(w.root.get_by_role("dialog")).to_have_count(0)
     w.click("Blocked or waiting 1")
     expect(w.field("Card status")).to_have_value("Blocked or waiting")
     expect(w.button("Open card Collect notes")).not_to_be_visible()
     w.click("Reset filters")
     w.audit("cards")
+    assert drag_text(w.button("Open card Collect notes"), "Collect notes") == "Collect notes"
+    expect(w.root.get_by_role("dialog")).to_have_count(0)
+    w.page.evaluate("window.textSelectionCommand.run()")
     w.click("Open card Collect notes")
     w.click("Edit")
     expect(w.field("Propose documentation · Would create a cycle")).to_be_disabled()
@@ -980,6 +1040,7 @@ def run_browser_tasks(tasks, description):
 
 
 def scenarios(w):
+    text_selection(w)
     connect(w)
     settings(w)
     activation(w)

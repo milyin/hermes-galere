@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { ToggleRow } from '@hermes/plugin-sdk'
 import {
   Button,
   Check,
@@ -39,7 +40,7 @@ import {
 } from './setup'
 
 const tabs = ['Project', 'GitHub access', 'Backup']
-const sections = [...tabs, 'Installation', 'Repairs']
+const sections = [...tabs, 'Installation', 'Repairs', 'Developer settings']
 const scopes = {
   Project: 'Repository, operator and issue selection for this project.',
   'GitHub access':
@@ -47,12 +48,13 @@ const scopes = {
   Backup: 'Sync this project’s settings and Worker notes with a dedicated GitHub repository.',
   Installation: 'Shared by all projects on this Hermes installation.',
   Repairs: 'Local reports from the Repair Service across all projects.',
+  'Developer settings': 'Applies immediately to all Galère projects in this browser.',
 }
 const numeric = (value) => (validId(String(value)) ? Number(value) : value)
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 export function Settings() {
-  const { state, project, open, guard, destination } = useApp()
+  const { state, project, open, guard, destination, selection } = useApp()
   const [section, show] = useState(destination || (project ? 'Project' : 'Installation'))
   const [raw, editJSON] = useState(null)
   const projectTab = tabs.includes(section)
@@ -104,7 +106,40 @@ export function Settings() {
         </>
       )}
       {section === 'Repairs' && <Repairs />}
+      {section === 'Developer settings' && <DeveloperSettings selection={selection} />}
     </>
+  )
+}
+
+export function DeveloperSettings({ selection, native = false }) {
+  const enabled = useSyncExternalStore(selection.subscribe, selection.get)
+  const label = 'Allow text selection'
+  const hint = 'Drag across text, including button labels and messages. Press Ctrl+C or ⌘C to copy.'
+  if (native)
+    return (
+      <section data-selectable-text={enabled || undefined}>
+        <h3>Developer settings</h3>
+        <ToggleRow
+          label={label}
+          description={hint + ' ' + scopes['Developer settings']}
+          checked={enabled}
+          onChange={selection.set}
+        />
+      </section>
+    )
+  return (
+    <Panel name="Interface text">
+      <div className="gl-pad gl-stack">
+        <Check checked={enabled} onChange={selection.set}>
+          {label}
+        </Check>
+        <p>{hint}</p>
+        <p>
+          With a form open, press Ctrl+K or ⌘K and search for “text selection” to switch without losing your
+          draft.
+        </p>
+      </div>
+    </Panel>
   )
 }
 

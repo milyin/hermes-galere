@@ -6,7 +6,24 @@ from urllib.parse import parse_qs, urlparse
 from playwright.sync_api import TimeoutError as BrowserTimeout
 from playwright.sync_api import sync_playwright
 
-from .browser_engine import launch
+from .browser_engine import drag_text, launch
+
+
+def check_text_selection(page, wizard):
+    """Enable selection with a draft open in the real Hermes WebApp."""
+    hint = wizard.get_by_text("Your personal GitHub login.", exact=False)
+    assert not drag_text(hint, "personal GitHub login")
+    page.keyboard.press("ControlOrMeta+k")
+    page.locator("input[role='combobox']").press_sequentially("text selection")
+    command = page.get_by_text("Toggle Galère text selection", exact=True)
+    command.wait_for()
+    page.keyboard.press("ArrowDown")
+    page.get_by_role("option", selected=True).filter(has=command).wait_for()
+    page.keyboard.press("Enter")
+    command.wait_for(state="hidden")
+    assert drag_text(hint, "personal GitHub login") == "personal GitHub login"
+    assert wizard.get_by_label("Repository", exact=True).input_value() == "demo/project"
+    print("PASS Hermes command palette enabled text selection without losing the draft")
 
 
 def check(native, engine, check_answer=None, rotate_key=None):
@@ -155,6 +172,7 @@ def check(native, engine, check_answer=None, rotate_key=None):
                 "Intake label": "activation-check",
             }.items():
                 app.get_by_role("dialog").get_by_label(name, exact=True).fill(value)
+            check_text_selection(page, app.get_by_role("dialog"))
             button("Continue to GitHub App")
             button("Register a new App")
             has("Open prefilled GitHub form")

@@ -10,14 +10,22 @@ const { outputFiles } = await build({
     contents: `
       import {createRoot} from 'react-dom/client'
       import plugin from '../desktop/plugin.js'
+      const store = new Map()
+      const root = createRoot(document.querySelector('#mount'))
       const ctx = {
+        storage: {
+          get: (name, fallback) => store.get(name) ?? fallback,
+          set: (name, value) => store.set(name, value),
+        },
         rest: (route, opts) => window.galereCall(route, opts.body),
         registerMany: entries => {
+          window.textSelectionCommand = entries.find(e => e.id === 'text-selection').data
           const page = entries.find(e => e.id === 'page')
-          createRoot(document.querySelector('#mount')).render(page.render(ctx))
+          root.render(page.render(ctx))
         }
       }
-      plugin.register(ctx)
+      window.reloadPlugin = () => plugin.register(ctx)
+      window.reloadPlugin()
     `,
     resolveDir: dirname(fileURLToPath(import.meta.url)),
   },
@@ -29,8 +37,11 @@ const { outputFiles } = await build({
       setup(build) {
         build.onResolve({ filter: /^@hermes\/plugin-sdk$/ }, () => ({ path: 'sdk', namespace: 'test' }))
         build.onLoad({ filter: /.*/, namespace: 'test' }, () => ({
-          contents:
-            "export const host={newChat:name=>window.lastChat=name}, ROUTES_AREA='routes', SIDEBAR_NAV_AREA='nav'",
+          contents: `
+            export const host = {newChat: name => window.lastChat = name}
+            export const ROUTES_AREA = 'routes', SIDEBAR_NAV_AREA = 'nav', PALETTE_AREA = 'palette'
+            export const ToggleRow = () => null
+          `,
         }))
       },
     },
