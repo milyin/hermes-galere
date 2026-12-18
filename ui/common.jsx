@@ -169,6 +169,70 @@ export function VerifiedApps({ checks }) {
     </div>
   ))
 }
+export function ImportKey({ appId, onSaved }) {
+  const { ctx, state, perform, ask } = useApp()
+  const picker = useRef()
+  const [saved, setSaved] = useState('')
+  const id = String(appId || '').trim()
+  if (state.staff) return <p>Switch to the default Hermes profile to import private keys.</p>
+  const valid = /^[1-9][0-9]*$/.test(id)
+  const upload = (file, replace = false) =>
+    perform(async () => {
+      setSaved('')
+      if (!file.size || file.size > 65536) throw new Error('Choose a GitHub App .pem file up to 64 KiB.')
+      let reply
+      try {
+        // Send only the file contents to the dedicated credential route. Never put
+        // the key, filename or local path in the project document or WebApp state.
+        reply = await ctx.rest('/github-key', {
+          method: 'POST',
+          body: { app_id: id, pem: await file.text(), replace },
+        })
+      } catch {
+        throw new Error('Key import failed. Check the file and your connection to Hermes.')
+      }
+      if (!reply?.ok) throw new Error(reply?.error || 'Hermes could not import this key.')
+      if (!reply.saved) {
+        ask(
+          'Replace key',
+          'Hermes already has a key for App ' + id + '. Replacing it affects every project using this App.',
+          () => upload(file, true),
+        )
+        return
+      }
+      setSaved(id)
+      onSaved()
+    })
+  return (
+    <div className="gl-row">
+      <input
+        hidden
+        type="file"
+        accept=".pem"
+        aria-label="GitHub App private key"
+        ref={picker}
+        onChange={(event) => {
+          const file = event.target.files[0]
+          event.target.value = ''
+          if (file && valid) upload(file)
+        }}
+      />
+      <Button disabled={!valid} onClick={() => picker.current.click()}>
+        Import .pem
+      </Button>
+      {saved && saved === id ? (
+        <div role="status">
+          <Tag tone="good">Key imported for App {id}</Tag>
+          <div>
+            <small>You can delete the download.</small>
+          </div>
+        </div>
+      ) : (
+        <small>{valid ? 'Saves immediately in Hermes for App ' + id : 'Enter an App ID first'}</small>
+      )}
+    </div>
+  )
+}
 export function Heading({ name, note, children }) {
   return (
     <div className="gl-heading">

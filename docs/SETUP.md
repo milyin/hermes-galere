@@ -37,14 +37,22 @@ If you use Codex permission profiles, choose equivalent access in your existing 
 
 ## 2. Create and install a GitHub App
 
-One App is enough for the entire project. You can later assign other Apps to particular Workers or repositories. Use a human GitHub account as operator. The operator must be able to approve changes under the repository's rules.
+**Already at the GitHub keys prompt?** Press Enter to leave it unchanged and choose **Done**. Hermes saves whatever you type in that advanced field. To use a downloaded file, [import the key in Galère or from the terminal](#3-install-the-plugin-and-set-its-key).
 
-1. Open [GitHub Apps](https://github.com/settings/apps) for your account or the organization's developer settings. Choose **New GitHub App**. Pick a distinctive name such as `acme-galere`. Use the project or product URL as the homepage.
-2. Leave OAuth user authorization and device flow off. Clear **Active** under **Webhook**. The GitHub Manager polls on your schedule. It requires no public callback or incoming webhook.
-3. Choose the repository permissions below. Keep installation restricted to the intended owner when possible. Create the App and note its numeric **App ID** and **slug**. The slug is the last component in `https://github.com/apps/acme-galere`. Enter it without `[bot]`. The Client ID is a different field.
-4. Under **Private keys**, generate a key. Save the downloaded PEM file securely outside the source and configuration repositories. Restrict its file permissions. Whoever holds this key can act as the App.
-5. Under **Install App**, choose the account or organization. Select **Only select repositories** and grant access to the project repositories. Include the separate configuration repository if you plan to use Git backup with this App. Accept the installation. An organization owner may need to approve access.
-6. Find the numeric **Installation ID** in the URL of the installed App's **Configure** page, typically ending in `/settings/installations/12345678`. App ID and Installation ID are separate numbers. Each account or organization has its own installation.
+### Why Galère needs an App
+
+The App gives Galère its own GitHub identity. For example, `acme-galere[bot]` can read labeled issues, push branches, open pull requests and post reviews. You approve delivery from your human account. Galère checks who wrote each approval so the bot's own reviews cannot authorize a merge. One App can serve the entire team. You can [assign different Apps to individual roles](#several-repositories-or-apps) later.
+
+You choose which repositories the App can access and what it can do there. Galère uses the private key on the Hermes gateway to sign a request for a [short-lived installation token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app). Git and `gh` receive a token scoped to the requested repositories. The token expires after one hour. The default 50-minute turn limit leaves a margin.
+
+### Register the bot
+
+1. For a personal repository, open [Settings → Developer settings → GitHub Apps](https://github.com/settings/apps). For an organization, open **Your organizations → Settings** next to its name, then **Developer settings → GitHub Apps**. Choose **New GitHub App**. Ask an organization owner for help if you lack access.
+2. Choose a unique **GitHub App name** such as `acme-galere`. Use the repository or project URL for **Homepage URL**.
+3. Leave the callback URL empty and leave user authorization and device flow off. Under **Webhook**, clear **Active**. Galère checks GitHub on a schedule, so it needs no public endpoint.
+4. Open **Permissions → Repository permissions**. For the standard team, set **Contents**, **Issues** and **Pull requests** to **Read and write**. Leave other optional permissions off unless your project needs them.
+5. Under **Where can this GitHub App be installed?**, choose **Only on this account** when the account owns all target repositories. Select **Create GitHub App**.
+6. On the registration page, record the numeric **App ID**. Use the App's public link to find its **slug**. For `https://github.com/apps/acme-galere` the slug is `acme-galere`, without `[bot]`. Galère does not ask for a Client ID, client secret, personal access token or SSH key.
 
 | Repository permission | Normal single-App setting | Purpose |
 |---|---|---|
@@ -58,50 +66,68 @@ One App is enough for the entire project. You can later assign other Apps to par
 
 Keep branch protections in place. A shared bot can post an independent assessment as a signed PR comment. A comment does not satisfy a GitHub rule requiring a formal review from a different account. Arrange the required reviews and status checks. Galère never grants a branch-protection bypass.
 
-See GitHub's [App registration guide](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app), [installation guide](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app) and [installation token guide](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app).
+### Grant access to your repositories
+
+1. On the App's settings page, choose **Install App**, then **Install** next to the repository owner.
+2. Choose **Only select repositories**. Add the project repositories and, if you plan to back up configuration with this App, the private backup repository. Confirm **Install**. An organization owner may need to approve the request.
+3. Open **Configure** for the installation. Record the **Installation ID** from the end of the URL. For example, `https://github.com/settings/installations/987654` gives `987654`. The App ID identifies the bot. The Installation ID identifies its grant on one account or organization.
+
+See GitHub's [registration guide](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) and [installation guide](https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app).
+
+### Download the private key
+
+1. Return to the App owner's **Developer settings → [GitHub Apps](https://github.com/settings/apps)** and select **Edit** beside the App. The key belongs to the App registration. The repository's settings and the installation's **Configure** page manage access.
+2. Open **Credentials → Key pairs → New key**. If your page shows **Private keys**, click **Generate a private key** there. GitHub downloads a file with a name like `acme-galere.2026-12-17.private-key.pem`. Keep it safe. GitHub keeps only the public key. If you lose the download, [generate a replacement](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps) and revoke the lost key.
+3. Keep the download private. Anyone who can read it can act as the App. You can import the file straight from **Downloads**, even when the browser and the gateway run on different machines. Keep keys out of Git, chats, prompts and project settings.
 
 ## 3. Install the plugin and set its key
 
-Use the default Hermes profile. The following command installs a clone of the committed checkout you run it from. It also works before the source has been published. The browser bundle is checked in. Building it locally is optional.
-
-If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.1.0.bundle hermes-galere` and `cd hermes-galere`. Keep that checkout for updates. If you already have the checkout, start here.
+Use the default Hermes profile. If you already installed Galère, skip the first command. If Hermes asks for **GitHub keys**, leave the advanced field unchanged.
 
 ```sh
-hermes plugins install "file://$(git rev-parse --show-toplevel)" --enable --yes-deps
-hermes plugins config galere
+hermes plugins install milyin/hermes-galere --enable
+hermes webapp
 ```
 
-For a published revision use the corresponding remote source instead of the local clone.
+<details>
+<summary>Install from a local checkout or Git bundle</summary>
 
-```sh
-hermes plugins install https://github.com/milyin/hermes-galere --enable --yes-deps
-```
+If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.1.0.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
 
 Hermes asks you to review a source installation. The public catalog uses separate, maintainer-reviewed pins. See [catalog preparation](CATALOG.md).
 
-In the settings editor select **GitHub keys** and paste the standard base64 encoding of the entire PEM, on one line. The WebApp plugin settings use the same secret. Base64 is reversible. Treat that string exactly like the private key. Use a private terminal and clear the clipboard after entering it. For example, on macOS you can copy directly to the clipboard.
-
-```sh
-openssl base64 -A -in /secure/path/galere.pem | pbcopy
-```
-
-On Linux with Wayland and `wl-copy` installed, use the following equivalent.
-
-```sh
-openssl base64 -A -in /secure/path/galere.pem | wl-copy
-```
-
-The Hermes secret field is `GALERE_GITHUB_KEYS`. The plugin reads it through the active Hermes credential scope. No PEM or access token belongs in the WebApp project form, Git, profile instructions or a chat. The App exchanges a short signed assertion for a repository-scoped token. GitHub installation tokens last one hour. Each invocation gets fresh credentials. The default 50-minute timeout leaves a margin. Longer turns can lose repository access.
-
-Open the WebApp from the default profile.
-
-```sh
-hermes webapp
-```
+</details>
 
 For a headless gateway, `hermes webapp --no-open` prints a one-use sign-in link. Keep it private. If you already start your gateway with an explicit listener, save `hermes config set webapp.enabled true` and restart the gateway before opening the WebApp. Use Hermes' own authentication and connection instructions for a remote machine. Avoid exposing a new unauthenticated listener.
 
 In **Hermes Market**, open Galère. Check that the Agent component is enabled, then turn on the **Desktop** component if needed. In a browser the component is still called Desktop. The Galère sidebar entry opens the WebApp without requiring Electron.
+
+### Import the downloaded key
+
+1. Open **Galère → Connect a project** over localhost or HTTPS. Use the default Hermes profile.
+2. Enter the numeric **App ID** from the App registration. Select **Import .pem** and choose the downloaded file. The browser sends the contents to Hermes without a filename or path. The same button is available under **Settings → GitHub Apps** for an existing project.
+3. Wait for **Key imported**. Galère checks that Hermes can read the saved key back. You can now delete the downloaded file. Import saves the key immediately, even if you close the form without saving a project.
+4. [Complete the connection form](#4-connect-an-existing-repository) and select **Verify access**. Import checks the file format locally. Verification checks the App identity and repository access with GitHub.
+
+### Import from a terminal instead
+
+If the download is on the gateway, run the following command as the gateway user in the default Hermes profile.
+
+```sh
+hermes galere-import-key
+```
+
+Enter the numeric **App ID**, then the file path at the hidden prompt. For example, type `~/Downloads/acme-galere.2026-12-17.private-key.pem` and press Enter. Paths with spaces work. The command reads the file once and discards the path. After a successful import you can remove or move the file. Continue with **Verify access** in the WebApp.
+
+For unattended setup, `hermes galere-import-key --app-id 123456` reads the PEM bytes from standard input when piped. Add `--replace` only when intentionally rotating an existing key. Never put the key itself in a command argument.
+
+### Storage and rotation
+
+Galère accepts one unencrypted RSA private key per file, up to 64 KiB. It saves the key under its App ID in the default Hermes profile's `GALERE_GITHUB_KEYS` secret. The standard local Hermes store uses the profile's `.env` file. Base64 is reversible. Protect the profile and its backups as carefully as the original download. The project Git history, card database and managed Staff profiles receive no copy from the importer.
+
+Every project using the same App ID shares the key. To rotate it, generate and import a new key for that ID, confirm **Replace key**, and run **Verify access** before revoking the old key on GitHub. Keys for other Apps stay in place.
+
+Existing single-line base64 keys and JSON maps of App IDs to base64 keys still work. The optional **GitHub keys** field in `hermes plugins config galere` accepts those encoded values directly. Never enter a file path in that field. If you previously entered one, import the file using one of the methods above and confirm replacement.
 
 ## 4. Connect an existing repository
 
@@ -176,11 +202,7 @@ In **Schedules**, use five numeric cron fields in UTC. For example, `0 8 * * 1-5
 
 Add repositories in **Settings**. A Worker receives a separate checkout for each repository in its workspace. Its prompt lists the target branches, checkout names, identities and environment variable names for Git and `gh`. A single issue can cover coordinated PRs in several repositories. Each PR body must include that issue's full URL. Use separate issues with explicit dependencies for separate tasks.
 
-For distinct Apps, replace the single base64 value in the default profile's **GitHub keys** secret with a one-line JSON object. The keys are numeric App IDs encoded as strings. Each value is the corresponding base64 PEM. Use your actual values in the Hermes secret editor only.
-
-```json
-{"123456":"BASE64_KEY_FOR_FIRST_APP","987654":"BASE64_KEY_FOR_SECOND_APP"}
-```
+For distinct Apps, import one key per numeric **App ID**. Use `hermes galere-import-key` for each App or **Import .pem** next to the corresponding App in **Settings → GitHub Apps**. The project document contains public IDs, slugs and assignments only.
 
 In **Settings → Edit JSON** update the existing document. Here is a fragment for assigning a separate review identity.
 
@@ -216,7 +238,7 @@ To set up automatic synchronization, create a **dedicated, private GitHub reposi
 3. If you want to maintain upstream defaults, start from the synchronized backup contents. Publish reviewed changes to the base branch. Use ordinary text files named `project.json`, `memory/<Worker>.md`, `README.md` or `LICENSE`. Exclude workflows, links, executable files, credentials and unrelated content. Make App and backup connection changes locally.
 4. A conflict or invalid document raises an Overview notice and leaves the last working settings active. Reconcile conflicting edits in the base branch using the current backup as a reference. Run **Sync now** again. If someone edited the backup branch directly, preserve the divergent history and choose a fresh backup branch.
 
-To restore on another installation, install Galère, configure the GitHub keys in Hermes and choose **Connect a project → Restore backup**. Enter the public App details for backup access and the repository and backup branch. The restored project is paused. Review the saved operator, Apps, labels, branches, models and schedules. Stop the old installation before enabling a replacement with the same label and target.
+To restore on another installation, install Galère and choose **Connect a project → Restore backup**. Enter the public App details for backup access, import its key and supply the repository and backup branch. The restored project is paused. Import keys for any other Apps in **Settings**. Review the saved operator, Apps, labels, branches, models and schedules. Stop the old installation before enabling a replacement with the same label and target.
 
 This restores project settings and Worker memory. Local cards, histories, holds, Staff memory, sessions, repair records and credentials remain machine-specific. The next Manager pass can reconstruct cards from open eligible issues. Parked issues with the label can therefore reappear.
 
@@ -261,7 +283,10 @@ To switch back, disable scheduling, remove the local component in Hermes and rei
 |---|---|
 | No sidebar entry | Enable both components in Hermes Market, reload the browser and check the plugin diagnostics. Start in the default Hermes profile. |
 | Reloading the Galère page shows a chat | Hermes 1.0.5 can restore the page before it has loaded plugin routes. Click **Chats**, then **Galère**. This changes only the view. |
-| App verification fails | Match the numeric App ID, slug and installation ID. Verify the whole PEM was base64-encoded once. Check repository selection, the target branch, human login and gateway clock. Review any pending organization approval. |
+| Missing key | Switch to the default Hermes profile. Check the numeric App ID and choose **Import .pem**. If the running gateway still uses a previous setting after a CLI import, restart it. |
+| Cannot read the file in the terminal | Check that the gateway user can read the download. If the file is on the browser device, use **Import .pem** there. |
+| Invalid private key | Choose the original `.pem` downloaded under the App's **Credentials → Key pairs**. Use one unencrypted RSA key per file. A manually entered base64 value must encode the whole file exactly once. |
+| App verification fails | Match the App ID, slug and installation ID. Check that the key belongs to that App. Check repository selection, the target branch, human login and gateway clock. Review any pending organization approval. |
 | Codex unavailable | Check the service's PATH, HOME, Codex sign-in and network policy. A connected Hermes model and a connected Codex CLI are separate checks. |
 | No pulse | Check the gateway, global Hermes pause and `hermes cron list`. The `galere-pulse` job belongs to the default profile. Enable it from Settings. Check that Hermes can load plugin CLI commands. |
 | Manager sees no task | Check open state, exact repository, intake label and external authorization. Read Activity and the last Manager run. Test the managed profile's model access. |

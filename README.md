@@ -17,7 +17,11 @@ hermes plugins install milyin/hermes-galere --enable
 hermes webapp
 ```
 
-Enable **Desktop** for Galère in Hermes Market if the sidebar entry is missing. In the default profile, [configure one GitHub App](docs/SETUP.md#2-create-and-install-a-github-app) and your model access. Open **Galère → Connect a project**. New projects start paused. Check the target branch, operator account and label before enabling automation.
+Galère publishes as a GitHub App so your own account can approve its work. [Create the App, grant repository access and download its private key](docs/SETUP.md#2-create-and-install-a-github-app). If Hermes asks for **GitHub keys**, press Enter to leave the advanced field unchanged.
+
+Open **Galère → Connect a project**. If the sidebar entry is missing, enable **Desktop** for Galère in Hermes Market. Enter the numeric **App ID**, choose **Import .pem** and select the file from Downloads. You can also run `hermes galere-import-key` on the gateway. Hermes saves the key once. You can delete the download after import.
+
+Complete the form and select **Verify access**. New projects start paused. Check model access, the target branch, operator account and label before enabling automation.
 
 ## What happens to an issue
 
@@ -39,7 +43,7 @@ Use **Cards** to follow a session, take control and talk to the Worker. Return i
 - Galère builds on [Hermes Kanban Workflow](https://github.com/milyin/hermes-kanban-workflow) and stores its own cards. Hermes profiles administer the process. Workers receive links and use Codex, Git, `gh` and project tools directly. Requirements, technical discussions and deliveries live in the linked sources.
 - Starting automation provisions managed Hermes profiles, registers one recurring Hermes cron script and launches per-invocation processes. Closing the browser leaves them running. A Worker can outlive a gateway restart. Model calls may cost money.
 - The gateway user runs code from your repositories. Codex uses your own permissions and sign-in. Galère adds no sandbox and grants no interactive approvals. Use trusted repositories, limit the App's access and review your branch protections. Agents can publish issues, comments, reviews, commits and PRs. Approved work can be merged and closed.
-- The plugin uses Hermes' secret settings for GitHub App keys. It exchanges them for repository-scoped installation tokens. It calls GitHub, launches Hermes and Codex, and uses the model providers you configure. It reads profile settings through Hermes, checks its pause state, provisions profiles and a cron script, reads machine and process statistics, and copies plugin source into isolated local repair candidates. It never installs a proposed patch automatically.
+- Hermes stores the imported key in the default profile's secrets. Galère never saves the file path. It uses the key to request short-lived GitHub tokens scoped to the selected repositories. It calls GitHub, launches Hermes and Codex, and uses the model providers you configure. It reads profile settings through Hermes, checks its pause state, provisions profiles and a cron script, reads machine and process statistics, and copies plugin source into isolated local repair candidates. It never installs a proposed patch automatically.
 - Local plugin data includes workspaces, administrative history and bounded session logs. Project configuration and Worker memory are committed to a separate Git history. Optional remote sync publishes that history and merges changes from a configured base branch. Use a private, trusted configuration repository. Galère sends no telemetry.
 
 For the operational details see [Setup](docs/SETUP.md), [Contracts](docs/CONTRACTS.md) and [Catalog preparation](docs/CATALOG.md).

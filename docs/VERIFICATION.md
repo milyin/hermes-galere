@@ -1,12 +1,12 @@
 # Galère 0.1.0 verification
 
-Tested on 17 December 2026 in disposable Linux homes. See [Setup](SETUP.md) for the first repository, [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
+Tested on 17–18 December 2026 in disposable Linux homes. See [Setup](SETUP.md) for the first repository, [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
 
 ## What ran
 
 | Check | Result |
 |---|---|
-| `python -m pytest -q` | 109 passed on Python 3.11.17 and 109 passed on Python 3.14.9. Both runs included the Codex, Git and GitHub CLI process tests. |
+| `python -m pytest -q` | 117 passed on Python 3.11.17 and 117 passed on Python 3.14.9. Both runs included the Codex, Git and GitHub CLI process tests. |
 | `python -m tests.replay` | All five fixture documents, eight cases, two equal traces per case in fresh stores on each interpreter. A separate negative test deliberately changes the expected dispatch count and verifies failure. |
 | `GALERE_TEST_SYSTEMD=1 python -m pytest -q tests/test_recovery.py` | Seven passed, including live cancellation, offline completion, ownership checks and the SQLite upgrade. |
 | `ruff check .` and `ruff format --check .` | Passed. |
@@ -20,7 +20,15 @@ Tested on 17 December 2026 in disposable Linux homes. See [Setup](SETUP.md) for 
 - Linux x86-64 on WSL2, kernel `6.18.58.1-microsoft-standard-WSL2`, systemd 249, Git 2.34.1.
 - [Hermes v1.0.5](https://github.com/NousResearch/hermes-agent/tree/e84079c39520fd83a678a41cbeaab2c01dc4c114), the minimum verified release. The CLI, gateway and browser renderer came from this revision. [Hermes integration notes](HERMES.md) also record the separate upstream contract tests.
 - Codex CLI 0.178.0, GitHub CLI 2.4.0, Chrome for Testing 158.0.8127.88, Node 26.12.1, npm 11.20.0 and esbuild 0.28.2.
-- pytest 9.2.0 on Python 3.11 and pytest 9.1.1 on the Hermes Python 3.14 environment. Ruff 0.17.7.
+- pytest 9.2.0 on both interpreters and Ruff 0.17.8 for the PEM import checks.
+
+### GitHub App key setup
+
+The interactive `hermes galere-import-key` command accepted a hidden `~/Downloads/` path containing spaces. The test deleted the synthetic download and verified a signature with the corresponding public key. Hermes held only the App ID and encoded PEM. Two concurrent imports preserved the existing key. A subsequent rotation changed one App's key and both signatures verified independently. A Hermes scope without credential administration rights could not write a replacement. A managed Technician profile also could not import a key.
+
+An upgrade from `841ce03` preserved a paused project and its single base64 key. Importing a second App after the upgrade retained the project's original App ID and key. Both Apps signed valid assertions.
+
+In Chromium, the connection wizard rejected an invalid file and let the operator cancel a replacement. A second upload replaced the key after confirmation. The local HTTPS fixture then accepted the new signature. The [key tests](../tests/test_keys.py) cover file handling, the authenticated route's input checks, older base64 settings and refusal to interpret stored values as paths.
 
 ## Installed process checks
 

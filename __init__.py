@@ -26,10 +26,17 @@ def _parser(parser):
 
 
 def register(ctx):
+    from .galere.keys import import_command, import_parser
     from .galere.staff import context, register_tool
 
     register_tool(ctx)
     ctx.register_hook("pre_llm_call", context)
+    ctx.register_cli_command(
+        name="galere-import-key",
+        help="Import a GitHub App private key into the default Hermes profile",
+        setup_fn=import_parser,
+        handler_fn=import_command,
+    )
     ctx.register_cli_command(
         name="galere-pulse", help="Internal Galère cron entry point", setup_fn=_parser, handler_fn=_pulse
     )

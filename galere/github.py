@@ -9,11 +9,12 @@ import time
 from urllib.parse import quote
 
 import httpx
-from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 
 from . import host
 from .config import selected_app
+from .keys import signing_key
 from .store import Error, encode
 
 API = "https://api.github.com"
@@ -46,20 +47,12 @@ def _b64(raw):
 
 def jwt(app_id, secret, now):
     """Sign the short App assertion locally. Only an installation token reaches a Worker."""
-    try:
-        text = secret.strip()
-        if text.startswith("{"):
-            text = json.loads(text)[str(app_id)]
-        key = serialization.load_pem_private_key(base64.b64decode(text, validate=True), password=None)
-        header = _b64(b'{"alg":"RS256","typ":"JWT"}')
-        claims = _b64(encode({"iss": str(app_id), "iat": int(now) - 60, "exp": int(now) + 540}).encode())
-        body = header + b"." + claims
-        sig = key.sign(body, padding.PKCS1v15(), hashes.SHA256())
-        return (body + b"." + _b64(sig)).decode()
-    except (ValueError, KeyError, TypeError, AttributeError):
-        raise Error(
-            f"Set the base64 RSA private key for GitHub App {app_id} in Galère plugin settings"
-        ) from None
+    key = signing_key(app_id, secret)
+    header = _b64(b'{"alg":"RS256","typ":"JWT"}')
+    claims = _b64(encode({"iss": str(app_id), "iat": int(now) - 60, "exp": int(now) + 540}).encode())
+    body = header + b"." + claims
+    sig = key.sign(body, padding.PKCS1v15(), hashes.SHA256())
+    return (body + b"." + _b64(sig)).decode()
 
 
 def request(client, method, path, token, body=None):
@@ -105,8 +98,8 @@ class Apps:
             secret = self.secret()
             if not secret:
                 raise Error(
-                    "No GitHub App key in this profile. Set it in the default Hermes "
-                    "profile under Plugins → Galère → Settings."
+                    "Import your GitHub App's .pem file in Galère or run hermes galere-import-key "
+                    "in the default Hermes profile."
                 )
             assertion = jwt(app["id"], secret, now)
             info = request(self.client, "GET", "/app", assertion)

@@ -6,7 +6,7 @@ from playwright.sync_api import TimeoutError as BrowserTimeout
 from playwright.sync_api import sync_playwright
 
 
-def check(native, chrome, check_answer=None):
+def check(native, chrome, check_answer=None, rotate_key=None):
     launch = native.command("webapp", "--no-open", "--skip-build")
     origin = f"http://127.0.0.1:{native.port}"
     match = re.search(re.escape(origin) + r"/[^\s]+", launch)
@@ -146,12 +146,38 @@ def check(native, chrome, check_answer=None):
             }.items():
                 app.get_by_role("dialog").get_by_label(name, exact=True).fill(value)
             button("Setup guide")
-            has("Store the App key in Hermes")
+            has("Download the App private key")
+            has("Credentials → Key pairs → New key")
+            has("Import the key into Hermes")
+            has("hermes galere-import-key")
             button("Back")
             assert (
                 app.get_by_role("dialog").get_by_label("Repository", exact=True).input_value()
                 == "demo/project"
             )
+            if rotate_key:
+                wizard = app.get_by_role("dialog", name="Connect a project")
+
+                def upload(contents):
+                    with page.expect_file_chooser() as picker:
+                        wizard.get_by_role("button", name="Import .pem", exact=True).click()
+                    picker.value.set_files(
+                        dict(name="replacement.pem", mimeType="application/x-pem-file", buffer=contents)
+                    )
+
+                upload(b"malformed key")
+                has("Choose one unencrypted RSA private key downloaded from your GitHub App.")
+                button("Dismiss")
+                replacement = rotate_key()
+                upload(replacement)
+                has("Replace key")
+                button("Cancel")
+                upload(replacement)
+                button("Replace key")
+                has("Key imported for App 1")
+                has("You can delete the download.")
+                assert "replacement.pem" not in app.inner_text()
+                print("PASS browser rejected invalid key, cancelled then confirmed replacement")
             button("Verify access")
             has("example[bot] · demo/project")
             has("Check permissions for contents (write)")

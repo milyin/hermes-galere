@@ -6,6 +6,7 @@ import {
   Context,
   Heading,
   Icon,
+  ImportKey,
   Input,
   Link,
   Panel,
@@ -45,27 +46,44 @@ function Guide() {
         <li>
           <b>Register one GitHub App</b>
           <p>
-            In <Link url="https://github.com/settings/apps">GitHub Apps</Link>, create an App under your
-            account or organization. Use your project page as the homepage and turn off webhooks. For the
-            standard pipeline give Contents, Issues and Pull requests read and write access. Keep your branch
-            protections.
+            The App gives Galère a bot identity for issues, comments and pull requests. Your approvals come
+            from your own GitHub account. One App can serve the whole team.
+          </p>
+          <p>
+            Open <Link url="https://github.com/settings/apps">GitHub Apps</Link> in your personal or
+            organization settings under Developer settings. Choose <b>New GitHub App</b>. Give it a unique
+            name and use your project URL as the homepage. Turn off <b>Webhook → Active</b>. Galère checks
+            GitHub on a schedule.
+          </p>
+          <p>
+            Under Repository permissions, give Contents, Issues and Pull requests <b>Read and write</b>{' '}
+            access. Choose <b>Only on this account</b> if it owns the repositories, then create the App.
+            Save the numeric <b>App ID</b> and the slug after <code>github.com/apps/</code>.
           </p>
         </li>
         <li>
           <b>Install it on selected repositories</b>
           <p>
-            Record the numeric App ID and the slug from the App's public URL. Under Install App, choose the
-            repository owner and grant access to this repository. The last number in the installation's
-            Configure URL is the Installation ID.
+            Open <b>Install App</b>, choose the repository owner and pick <b>Only select repositories</b>.
+            Select the repositories Galère will use and confirm. On the installation's Configure page, the
+            number after <code>/settings/installations/</code> is the <b>Installation ID</b>.
           </p>
         </li>
         <li>
-          <b>Store the App key in Hermes</b>
+          <b>Download the App private key</b>
           <p>
-            Generate a private key in GitHub and keep the PEM outside Git. Save the base64 encoding of the
-            entire file as one line in the default profile's GitHub keys field using{' '}
-            <code>hermes plugins config galere</code>. Treat the encoded value as a secret. Keep it out of
-            chats and project settings.
+            Return to <Link url="https://github.com/settings/apps">GitHub Apps</Link>, choose <b>Edit</b>{' '}
+            next to your App, then <b>Credentials → Key pairs → New key</b>. If you see <b>Private keys</b>,
+            choose <b>Generate a private key</b>. GitHub downloads a <code>.pem</code> file. Keep it private.
+          </p>
+        </li>
+        <li>
+          <b>Import the key into Hermes</b>
+          <p>
+            In the default profile, open <b>Connect a project</b>, enter the App ID and choose <b>Import .pem</b>.
+            Select the download on this device. Use localhost or HTTPS. You can also run{' '}
+            <code>hermes galere-import-key</code> on the gateway. Hermes saves the key as a secret for that
+            App. After import you can delete the download. Never paste the key into a chat or project files.
           </p>
         </li>
         <li>
@@ -86,8 +104,7 @@ function Guide() {
         </li>
       </ol>
       <p>
-        The installation includes <code>docs/SETUP.md</code> with key encoding commands, Codex settings,
-        backup and recovery instructions.{' '}
+        See <code>docs/SETUP.md</code> for key storage, multiple Apps, Codex settings and recovery.{' '}
         <Link url="https://github.com/milyin/hermes-galere/blob/main/docs/SETUP.md">Online guide</Link>
       </p>
     </Sheet>
@@ -176,7 +193,7 @@ function Wizard() {
       )}
       <h3>GitHub App</h3>
       <p>
-        Save the base64 private key in Hermes → Plugins → Galère → Settings. Only enter the public IDs here.{' '}
+        Enter the App details and import its private key once per App. Use localhost or HTTPS for the upload.{' '}
         <button className="gl-text-btn" onClick={() => open('guide')}>
           Setup guide
         </button>
@@ -186,6 +203,7 @@ function Wizard() {
         {input('app', 'App ID', '123456', 'number')}
         {input('install', 'Installation ID', '987654', 'number')}
       </div>
+      <ImportKey appId={values.app} onSaved={() => check(null)} />
       {restore && (
         <div className="gl-form">
           {input('remote', 'Configuration repository', 'owner/config')}
@@ -336,7 +354,7 @@ function Welcome() {
         <div className="gl-line">
           <div>
             <b>GitHub App</b>
-            <p>Install it on your repository and add its key to Galère in Hermes plugin settings.</p>
+            <p>Install the App on your repository. Import its .pem file when you connect the project.</p>
           </div>
           <Link url="https://github.com/settings/apps/new">Create App</Link>
         </div>

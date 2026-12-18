@@ -14,6 +14,7 @@ from .store import Error, Store
 
 PACKAGE = Path(__file__).resolve().parents[1]
 PULSE = "galere-pulse"
+KEYS = "GALERE_GITHUB_KEYS"
 CRON = """# Managed by the Galère Hermes plugin.
 from pathlib import Path
 import subprocess
@@ -49,7 +50,16 @@ def installation():
 def secret():
     from agent.secret_scope import get_secret
 
-    return get_secret("GALERE_GITHUB_KEYS") or ""
+    return get_secret(KEYS) or ""
+
+
+def credential_store():
+    """The public Hermes secret port pins reads and writes to the active profile."""
+    from hermes_secret_port import resolve_secret_store
+
+    provider = resolve_secret_store("local")
+    provider.assert_isolating()
+    return provider.open()
 
 
 def environment(home, *, worker=False):

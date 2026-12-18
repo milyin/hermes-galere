@@ -63,15 +63,23 @@ class API:
         self.unexpected = []
         self.merged = []
         self.tokens = {"fixture-grant": "example[bot]", "fixture-manager": "manager[bot]"}
-        self.app = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.rotate_key()
         self.permissions = dict(issues="write", contents="write", pull_requests="write")
         self.issued = 0
 
-    def app_secret(self):
-        private = self.app.private_bytes(
-            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    def rotate_key(self):
+        self.app = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        return self.app_pem()
+
+    def app_pem(self):
+        return self.app.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.TraditionalOpenSSL,
+            serialization.NoEncryption(),
         )
-        return base64.b64encode(private).decode()
+
+    def app_secret(self):
+        return base64.b64encode(self.app_pem()).decode()
 
     def installation(self, method, path, assertion, body):
         header, claims, signature = [

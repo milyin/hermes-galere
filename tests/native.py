@@ -325,10 +325,29 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
             endpoint(worker) as (port, calls),
             provider(staff) as (model, dialogs),
         ):
-            from hermes_cli.config import save_env_value
-
             assert os.environ["HERMES_HOME"] == str(agent)
-            save_env_value("GALERE_GITHUB_KEYS", api.app_secret(), env_path=agent / ".env")
+            pem = home / "Downloads" / "fixture app.pem"
+            pem.parent.mkdir(mode=0o700)
+            pem.write_bytes(api.app_pem())
+            pem.chmod(0o600)
+            imported = native.command("galere-import-key", "--app-id", "1", message=pem.read_text())
+            pem.unlink()
+            settings = native.command("plugins", "config", "galere")
+            assert "Imported" in imported and "GitHub keys" in settings and ": set" in settings
+            assert api.app_secret() not in imported + settings
+            credentials = host.credential_store()
+            assert json.loads(credentials.get(host.KEYS)) == {"1": api.app_secret()}
+            print("PASS Hermes imported and masked the key. Original download deleted.")
+            refused = subprocess.run(
+                [hermes, "-p", profiles["Technician"], "galere-import-key", "--app-id", "1", "--replace"],
+                input=api.app_pem(),
+                capture_output=True,
+                timeout=60,
+            )
+            assert refused.returncode and b"default Hermes profile" in refused.stderr + refused.stdout
+            assert api.app_secret().encode() not in refused.stderr + refused.stdout
+            assert api.app_pem().splitlines()[1] not in refused.stderr + refused.stdout
+            print("PASS managed Staff cannot import GitHub keys")
             script.api = api
             (root / "fixture.json").write_text(json.dumps(dict(api=api.base, env=api.env, git=api.git.url)))
             codex_home(home / ".codex", port)
@@ -457,7 +476,9 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
                 and not api.unexpected
             )
             assert len(calls) == 6 and len(script.results) == 3
-            assert api.issued == 6 and api.app_secret() not in str(calls) + str(dialogs)
+            traffic = str(calls) + str(dialogs)
+            assert api.issued == 6 and api.app_secret() not in traffic
+            assert pem.name not in traffic and api.app_pem().decode().splitlines()[1] not in traffic
             assert not (workspace.directory(store, dev)).exists()
             print("PASS one delivery via installed profiles, Codex, gh and a local HTTPS origin")
             for name in ("plan", "plan", "quality"):
@@ -504,7 +525,8 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
 
                 # The wizard connects a second, intentionally limited project.
                 api.permissions["contents"] = "read"
-                check(native, browser, check_answer)
+                check(native, browser, check_answer, api.rotate_key)
+                assert json.loads(credentials.get(host.KEYS)) == {"1": api.app_secret()}
                 resumed = state("SELECT phase,hold FROM cards WHERE id=?", test_card)
                 assert resumed == {"phase": "blocked", "hold": ""}
                 assert len(calls) == 11 and api.issued >= 13 and not api.unexpected

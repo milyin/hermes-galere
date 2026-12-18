@@ -11,4 +11,12 @@ config_schema:
   github_keys:
     type: secret
     env: GALERE_GITHUB_KEYS
-    description: "Base64 GitHub App private key or a JSON map of App IDs to base64 keys. Keep keys out of project files."
+    label: GitHub keys (advanced, base64 only)
+    description: |-
+      Have a .pem file? Leave this field unchanged. Choose Import .pem in
+      Galère → Connect a project, or run hermes galere-import-key.
+      The App lets Galère publish as a bot while you approve as a human.
+      At https://github.com/settings/apps choose Edit → Credentials → Key pairs
+      → New key. See https://github.com/milyin/hermes-galere/blob/main/docs/SETUP.md
+      This field stores a base64 PEM or a JSON map of App IDs to base64 keys.
+      Never enter a file path here.

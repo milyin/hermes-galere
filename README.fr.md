@@ -19,7 +19,11 @@ hermes plugins install milyin/hermes-galere --enable
 hermes webapp
 ```
 
-Si Galère n’apparaît pas dans la barre latérale, activez son volet **Desktop** dans Hermes Market. Dans le profil par défaut, [configurez une GitHub App](docs/SETUP.md#2-create-and-install-a-github-app) et l’accès aux modèles. Choisissez **Galère → Connect a project**. Le projet reste en pause jusqu’à ce que vous décidiez de démarrer. Vérifiez la branche cible, le compte de l’opérateur et l’étiquette de prise en charge.
+Galère publie au nom d’une GitHub App. Vous approuvez son travail avec votre propre compte. [Créez l’application, autorisez l’accès au dépôt et téléchargez sa clé privée](docs/SETUP.md#2-create-and-install-a-github-app). Si Hermes vous demande de renseigner **GitHub keys**, appuyez sur Entrée pour laisser ce réglage avancé inchangé.
+
+Ouvrez **Galère → Connect a project**. Si Galère n’apparaît pas dans la barre latérale, activez son volet **Desktop** dans Hermes Market. Saisissez l’**App ID** numérique, cliquez sur **Import .pem** et sélectionnez le fichier dans Téléchargements. Vous pouvez aussi lancer `hermes galere-import-key` sur la passerelle. Une fois la clé importée dans Hermes, vous pouvez supprimer le fichier téléchargé.
+
+Complétez le formulaire et cliquez sur **Verify access**. Le projet reste en pause jusqu’à ce que vous décidiez de démarrer. Vérifiez l’accès aux modèles, la branche cible, le compte de l’opérateur et l’étiquette de prise en charge.
 
 ## Du ticket à la pull request
 
@@ -44,7 +48,7 @@ Dans **Cards**, vous pouvez suivre une session, dialoguer avec l’agent et rend
 
 - Le démarrage crée des profils Hermes, installe une tâche cron dans Hermes et lance des processus pour chaque intervention. Le travail continue après la fermeture du navigateur. Les appels aux modèles peuvent être facturés.
 - Les agents exécutent du code avec les droits que vous avez accordés à Codex sur la machine de la passerelle. Galère n’ajoute pas de bac à sable et ne valide pas les demandes d’autorisation à votre place. Limitez l’accès aux dépôts de confiance. Les agents peuvent publier des tickets, des commentaires, des revues, des commits et des pull requests, puis intégrer et clore les travaux approuvés.
-- Les clés privées des GitHub Apps passent par le gestionnaire de secrets d’Hermes. Galère utilise des jetons temporaires limités aux dépôts concernés. Hermes et Codex contactent les fournisseurs de modèles configurés.
+- Hermes conserve la clé importée dans les secrets du profil par défaut. Galère n’enregistre jamais le chemin du fichier. Galère utilise des jetons temporaires limités aux dépôts concernés. Hermes et Codex contactent les fournisseurs de modèles configurés.
 - Galère lit la configuration des profils via Hermes, vérifie les ressources et les processus et garde localement l’historique, les espaces de travail et les journaux. Les correctifs proposés restent dans des copies locales distinctes. La configuration du projet et la mémoire des agents de développement sont versionnées dans Git. La synchronisation facultative envoie ces données au dépôt choisi et intègre les modifications de sa branche de référence. Utilisez un dépôt privé de confiance. Galère ne transmet aucune télémétrie.
 
 ## Pourquoi « Galère » ?

@@ -7,6 +7,7 @@ import {
   Field,
   Heading,
   Icon,
+  ImportKey,
   Input,
   Pairs,
   Panel,
@@ -628,8 +629,8 @@ function ProjectSettings() {
             </div>
             <h3>GitHub Apps</h3>
             <p>
-              Store private keys only in Hermes plugin settings. Use Edit JSON for additional Apps and
-              identity assignments.
+              Imported keys go directly to Hermes and apply to every project using that App ID. Use
+              localhost or HTTPS for the upload. Edit JSON to assign additional Apps.
             </p>
             {Object.entries(cfg.apps).map(([name, app]) => (
               <div className="gl-form" key={name}>
@@ -642,6 +643,7 @@ function ProjectSettings() {
                     onChange={(v) => patch({ ...cfg, apps: { ...cfg.apps, [name]: { ...app, [key]: v } } })}
                   />
                 ))}
+                <ImportKey appId={app.id} onSaved={() => check(null)} />
               </div>
             ))}
             <div className="gl-row">
