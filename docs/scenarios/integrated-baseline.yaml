@@ -1,0 +1,48 @@
+version: 1
+id: integrated-baseline
+fixture: github
+origin:
+  kind: adapted
+  reference: "A reviewed change and a dependent measurement observed on 19 December 2026"
+  note: The measurement requires the integrated result. Repeated intake used to send it back to the same blocked Worker.
+
+steps:
+  - {at: 0, send: github.open, with: {issue: I, author: operator, label: build}}
+  - {at: 60, expect: staff.request, match: {at: 60}, count: 1, as: intake}
+  - {at: 60, send: staff.reply, with: {request: $intake.request, script: intake}}
+  - {at: 60, expect: worker.request, match: {worker: Developer, links: [I]}, count: 1, as: implement}
+  - {at: 65, send: github.publish, with: {request: $implement.request, pr: P, issue: I, head: h1}}
+  - {at: 66, send: worker.reply, with: {request: $implement.request, result: ready, links: [I, P]}}
+  - {at: 66, expect: worker.request, match: {worker: Reviewer}, count: 1, as: review}
+  - {at: 70, send: github.report, with: {request: $review.request, pr: P, head: h1}}
+  - {at: 71, send: worker.reply, with: {request: $review.request, result: approved}}
+  - {at: 71, expect: cards, match: {phase: approval}, count: 1, as: base}
+  - {at: 91, send: github.open, with: {issue: A, author: operator, label: build}}
+  - {at: 120, expect: staff.request, match: {at: 120}, count: 1, as: stack}
+  - {at: 120, send: staff.reply, with: {request: $stack.request, script: stack}}
+  - {at: 120, expect: worker.request, match: {worker: Developer, links: [A]}, count: 1, as: trial}
+  - {at: 124, send: github.comment, with: {issue: A, number: 1, request: $trial.request, text: "Blocked by {I}. Wait for merge to measure the integrated baseline."}}
+  - {at: 125, send: worker.reply, with: {request: $trial.request, result: blocked}}
+  - {at: 180, expect: staff.request, match: {at: 180}, count: 1, as: gate}
+  - {at: 180, send: staff.reply, with: {request: $gate.request, script: wait_for_merge}}
+  - {at: 180, expect: cards, match: {state: waiting, require_closed: [$base.id], waiting: [$base.id]}, count: 1}
+  - {at: 181, send: gateway.crash}
+  - {at: 204, send: gateway.start}
+  - {at: 240, expect: staff.request, match: {at: 240}, count: 1, as: repeat}
+  - {at: 240, send: staff.reply, with: {request: $repeat.request, script: wait_for_merge}}
+  - {at: 240, expect: worker.request, match: {session: $trial.session}, count: 1}
+  - {at: 240, expect: slots, match: {used: 0}, count: 1}
+  - {at: 260, send: github.approve, with: {actor: operator, pr: P, head: h1}}
+  - {at: 300, expect: staff.request, match: {at: 300}, count: 1, as: approve}
+  - {at: 300, send: staff.reply, with: {request: $approve.request, script: confirm}}
+  - {at: 300, expect: worker.request, match: {worker: Merger}, count: 1, as: merge}
+  - {at: 302, send: github.merge, with: {request: $merge.request, pr: P, head: h1}}
+  - {at: 303, send: worker.reply, with: {request: $merge.request, result: ready}}
+  - {at: 303, expect: cards, match: {state: waiting}, count: 1}
+  - {at: 303, expect: slots, match: {used: 0}, count: 1}
+  - {at: 360, expect: staff.request, match: {at: 360}, count: 1, as: finish}
+  - {at: 360, send: staff.reply, with: {request: $finish.request, script: close}}
+  - {at: 360, expect: github.writes, match: {action: close}, count: 1}
+  - {at: 360, expect: github.writes, match: {action: comment}, count: 1}
+  - {at: 360, expect: worker.request, match: {worker: Developer, links: [A], session: $trial.session}, count: 2}
+  - {at: 360, expect: active, match: {worker: Developer, session: $trial.session}, count: 1}

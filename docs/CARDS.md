@@ -58,6 +58,14 @@ The Manager can also interpret ordinary language. Check **Prerequisites** on car
 
 Work on 42 can start when 37 reaches approval. This lets the team build a stack of related changes while you review them. A held prerequisite stops progression. The Merger must wait for 37 to close, even if you approved 42 first. Adding a dependency leaves a running Worker alone. Galère checks it at the next transition.
 
+Some tasks need an integrated result. For example, a benchmark might need the version that actually landed on the target branch. Say so on the dependent issue.
+
+> Blocked by https://github.com/acme/widget/issues/37. Wait for merge so the benchmark measures the integrated build.
+
+The Manager marks that prerequisite **Wait for closure**. In **Cards → Edit → Prerequisites**, select a card to see or change this option. Keep the GitHub discussion up to date so the next check preserves your choice. Other prerequisites can still allow stacked work.
+
+The card shows **waiting for closure** and uses no Worker slot. Work resumes automatically after the prerequisite closes and the other dependencies are ready. If a Worker already reported this blocker, the Manager records the dependency and retries the step once to put it in this wait. Resolve any separate questions first.
+
 ## Understand a card’s status
 
 | Status | What to do |

@@ -50,7 +50,7 @@ The core accepts a short title, integer priority, pipeline name and an opaque ma
 | Closure | The Manager verifies merged code or integrated QA and closes its source and card. The Architect closes report discussions. Generic cards use `card.close`. Release checkouts. |
 | Reopened issue | A new eligible intake reuses the closed card, selects the current label route and restarts it. Its history remains. Old sessions and agreement do not carry over. |
 
-**Dependency gates.** Work can start once every prerequisite is reviewed and awaiting approval, in delivery, in verification or closed. A held prerequisite cannot satisfy the gate. Integration and closure require closed prerequisites. A new dependency never kills an active Worker. The next transition can retain a successful result and still show a dependency wait. Resource pressure leaves an eligible card ready for a later pulse.
+**Dependency gates.** Work can normally start once every prerequisite is reviewed and awaiting approval, in delivery, in verification or closed. Each ID in `require_closed` must be a selected prerequisite. That particular prerequisite must close before work can start, even on a retry. The GitHub Manager sets this from the source discussion when the task needs the integrated result. Removing an edge clears its requirement. A held prerequisite cannot satisfy either gate. Integration and closure require closed prerequisites. A new dependency never kills an active Worker. The next transition can retain a successful result and still show a dependency wait. Resource pressure leaves an eligible card ready for a later pulse.
 
 ## Worker protocol
 
@@ -108,7 +108,7 @@ Keep migration time below the agreed limit. The benchmark exposed a regression.
 - [x] https://github.com/acme/widget/issues/41 Measure the current migration
 - [ ] https://github.com/acme/widget/issues/42 Reduce the number of copies
 
-Architect 0.1.6+01933b6a, codex, example-model, high
+Architect 0.1.7+01933b6a, codex, example-model, high
 ```
 
 The Manager matches the exact first line, App account and attribution of a completed Architect pass for this project. The Architect assigns distinct priorities from 1 through 9999, highest first. A new tie or an absent or malformed publication after a successful pass triggers reassessment. Checklist URLs identify required issues in configured repositories. Each must be unique. For a planned source, `scan` returns `plan_priority` and the one-based `position` before intake. Ordering these results protects the next dispatch while a large set of issues is still arriving.

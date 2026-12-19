@@ -1,4 +1,4 @@
-# Galère 0.1.6 verification
+# Galère 0.1.7 verification
 
 Use [Verify an update](SETUP.md#verify-an-update) to check your own installation. The following results come from isolated test homes on Linux under WSL2. See [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
 

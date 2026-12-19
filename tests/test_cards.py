@@ -46,6 +46,58 @@ def test_dependency_gate_is_mechanical(tmp_path):
     assert lab.active("Merger")["card"] == b
 
 
+def test_one_closed_prerequisite_can_be_combined_with_a_stack(tmp_path):
+    lab = Lab(tmp_path)
+    a, b = lab.create(), lab.create()
+    task = lab.create(dependencies=[a, b], require_closed=[b], priority=10)
+    assert lab.board()[a]["effective"] == lab.board()[b]["effective"] == 10
+    lab.engine.tick()
+    for card in (a, b):
+        assert lab.active("Developer")["card"] == card
+        lab.act("Developer")
+        lab.act("Reviewer", "approved")
+    assert not lab.pending and lab.board()[task]["waiting"] == [b]
+    lab.operator("card.edit", card=task, require_closed=[a])
+    assert lab.board()[task]["waiting"] == [a]
+    lab.operator("card.restart", card=task)
+    workspace.clean(lab.store)
+    lab.engine.tick()
+    assert not lab.pending and lab.board()[task]["require_closed"] == [a]
+    lab.operator("card.accept", card=a)
+    lab.operator("card.close", card=a)
+    lab.engine.tick()
+    assert lab.board()[b]["phase"] == "approval"
+    assert lab.active("Developer")["card"] == task
+    lab.operator("card.dependencies", card=task, dependencies=[a, b], require_closed=[b])
+    lab.act("Developer")
+    assert not lab.pending and lab.board()[task]["step"] == 1
+    lab.tool("dependencies", card=task, dependencies=[a, b], require_closed=[])
+    lab.engine.tick()
+    assert lab.active("Reviewer")["card"] == task
+
+
+def test_closure_rules_are_atomic_and_retired_with_their_edges(tmp_path):
+    lab = Lab(tmp_path)
+    a, b = lab.create(), lab.create()
+    task = lab.create(dependencies=[a], require_closed=[a])
+    for invalid in (None, True, a, [b], [{"id": a}]):
+        with pytest.raises(Error, match="require_closed"):
+            lab.operator("card.edit", card=task, require_closed=invalid, title="Discard this")
+    with pytest.raises(Error, match="cycle"):
+        lab.tool("dependencies", card=a, dependencies=[task], require_closed=[task])
+    assert lab.board()[task]["title"] == "Task" and lab.board()[task]["require_closed"] == [a]
+    assert not lab.board()[a]["dependencies"] and not lab.board()[a]["require_closed"]
+    lab.operator("card.edit", card=task, dependencies=[b])
+    lab.operator("card.edit", card=task, dependencies=[a, b])
+    assert not lab.board()[task]["require_closed"]
+    lab.operator("card.edit", card=task, require_closed=[a, b])
+    lab.operator("card.delete", card=a)
+    assert lab.board()[task]["dependencies"] == lab.board()[task]["require_closed"] == [b]
+    lab.operator("card.delete", card=task)
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.one("SELECT 1 FROM options WHERE name LIKE 'require-closed-%'")
+
+
 def test_transitive_inheritance_and_replacing_edges(tmp_path):
     lab = Lab(tmp_path)
     other = lab.create(priority=50)

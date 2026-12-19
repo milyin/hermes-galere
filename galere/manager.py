@@ -84,6 +84,8 @@ class Manager:
                     links=r["links"],
                     phase=r["phase"],
                     dependencies=r["dependencies"],
+                    require_closed=r["require_closed"],
+                    waiting=r["waiting"],
                     priority=r["effective"],
                     tracking=cards.tracking(r),
                     discussion=cards.reporting(r),

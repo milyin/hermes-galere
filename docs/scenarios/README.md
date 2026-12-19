@@ -54,6 +54,8 @@ The Manager scripts read the synthetic issue, reviews, PRs and existing cards th
 
 The [report discussion](report-discussion.yaml) uses `revise` to pass the latest operator correction to the same Architect and `approve_plan` to confirm the final proposal. The scenario runner sends these judgments through the real Staff tool. The replay verifies session continuity, each issue’s state and the absence of a code review or merge.
 
+The [integrated baseline](integrated-baseline.yaml) uses `stack` to admit A with the reviewed change I as a prerequisite. A Developer discovers that a benchmark needs the merged result and publishes the reason. The `wait_for_merge` script reads the comment, sets `require_closed` for I and releases the block once. Repeating that scan across restart and approval must leave A waiting until I closes. The original Developer session then receives the next turn.
+
 ### Observation vocabulary
 
 | Scope | Observations |

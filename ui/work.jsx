@@ -772,8 +772,8 @@ export function Cards() {
         <Help title="How do priority and dependencies work?">
           <p>
             Open cards exclude parked and closed work. A <Doc topic="priority">prerequisite</Doc> inherits the
-            highest priority of cards that need it. A dependent card can start when its prerequisite reaches
-            approval. Delivery waits until all prerequisites close.
+            highest priority of cards that need it. Work normally starts when the prerequisite reaches approval.
+            Choose <b>Wait for closure</b> if you need its integrated result. Delivery always waits for closure.
           </p>
           <Intake />
         </Help>
@@ -792,6 +792,7 @@ export function CardEditor({ row }) {
         links: { task: '' },
         pipeline: project.config.default_pipeline,
         dependencies: [],
+        require_closed: [],
       },
   )
   const [data, set] = useState(base)
@@ -866,6 +867,7 @@ export function CardEditor({ row }) {
       links,
       pipeline: data.pipeline,
       dependencies: data.dependencies,
+      require_closed: data.require_closed,
     }
     if (row) {
       for (const field of Object.keys(fields))
@@ -1018,8 +1020,9 @@ export function CardEditor({ row }) {
         <h3>Prerequisites · {data.dependencies.length} selected</h3>
         {choices.length ? (
           <p>
-            Choose cards this one needs. Work can build on a prerequisite at approval. Delivery waits until it
-            closes. Cards depending on this card can’t be selected.
+            Select the <Doc topic="priority">prerequisites</Doc> for this card. Work can build on a reviewed
+            change while it awaits approval. Choose <b>Wait for closure</b> to require the merged result first,
+            for example to measure performance on the target branch. Delivery always waits for closure.
           </p>
         ) : (
           <p>You can add prerequisites once another card exists in this project.</p>
@@ -1028,18 +1031,35 @@ export function CardEditor({ row }) {
           <Input type="search" label="Find a prerequisite" value={query} onChange={filter} />
         )}
         {available.map((c) => (
-          <Check
-            key={c.id}
-            disabled={blocked.has(c.id)}
-            checked={data.dependencies.includes(c.id)}
-            onChange={(v) =>
-              bind('dependencies').onChange(
-                v ? [...data.dependencies, c.id] : data.dependencies.filter((x) => x !== c.id),
-              )
-            }
-          >
-            {c.title} · {blocked.has(c.id) ? 'Would create a cycle' : states[c.state] || title(c.state)}
-          </Check>
+          <div key={c.id}>
+            <Check
+              disabled={blocked.has(c.id)}
+              checked={data.dependencies.includes(c.id)}
+              onChange={(v) =>
+                set({
+                  ...data,
+                  dependencies: v ? [...data.dependencies, c.id] : data.dependencies.filter((x) => x !== c.id),
+                  require_closed: v ? data.require_closed : data.require_closed.filter((x) => x !== c.id),
+                })
+              }
+            >
+              {c.title} · {blocked.has(c.id) ? 'Would create a cycle' : states[c.state] || title(c.state)}
+            </Check>
+            {data.dependencies.includes(c.id) && (
+              <div className="gl-prerequisite-rule">
+                <Check
+                  checked={data.require_closed.includes(c.id)}
+                  onChange={(v) =>
+                    bind('require_closed').onChange(
+                      v ? [...data.require_closed, c.id] : data.require_closed.filter((x) => x !== c.id),
+                    )
+                  }
+                >
+                  Wait for closure<span className="gl-sr"> of {c.title}</span>
+                </Check>
+              </div>
+            )}
+          </div>
         ))}
         {!!choices.length && !available.length && <p>No matching cards. Try another title or ID.</p>}
       </div>
@@ -1086,7 +1106,9 @@ function NextAction({ row, queued }) {
     waiting:
       row.phase === 'delivery' || report
         ? 'Delivery waits until every prerequisite is closed.'
-        : 'Check the waiting prerequisites below. Work can build on them once they reach approval.',
+        : row.waiting.some((id) => row.require_closed.includes(id))
+          ? 'Work resumes automatically when the marked prerequisites close and the others reach approval.'
+          : 'Check the waiting prerequisites below. Work can build on them once they reach approval.',
     approval: row.snapshot?.tracking
       ? 'Read the plan and the independent QA report. If the entire goal is met, explicitly agree to close the umbrella in an issue comment.'
       : row.source
@@ -1295,7 +1317,10 @@ export function CardSheet({ card }) {
           <h3>Prerequisites</h3>
           {row.dependencies.map((d) => (
             <button key={d} className="gl-text-btn" onClick={() => open('card', { card: d })}>
-              {state.cards.find((c) => c.id === d)?.title || d} {row.waiting.includes(d) ? ' · waiting' : ''}
+              {state.cards.find((c) => c.id === d)?.title || d}
+              {row.require_closed.includes(d)
+                ? row.waiting.includes(d) ? ' · waiting for closure' : ' · closed'
+                : row.waiting.includes(d) ? ' · waiting' : ''}
             </button>
           ))}
         </div>

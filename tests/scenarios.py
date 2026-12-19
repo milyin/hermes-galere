@@ -42,7 +42,7 @@ FIELDS = {
     "github.writes": "at actor action url head",
     "admission.refused": "at reason available_mib floor_mib disk_mib cpu_percent",
     "result.applied": "at worker run result request",
-    "cards": "id closed blocked eligible state phase priority effective position",
+    "cards": "id closed blocked eligible state phase priority effective position dependencies require_closed waiting",
     "active": "worker run session request",
     "slots": "used",
     "timeline": "kind run at start finish available_mib",
@@ -156,7 +156,17 @@ def validate(data, params):
             if op == "staff.reply":
                 require(
                     payload["script"]
-                    in ("intake", "inspect", "confirm", "close", "reconcile", "revise", "approve_plan"),
+                    in (
+                        "intake",
+                        "inspect",
+                        "confirm",
+                        "close",
+                        "reconcile",
+                        "revise",
+                        "approve_plan",
+                        "stack",
+                        "wait_for_merge",
+                    ),
                     "Unknown script",
                 )
             if op == "github.plan":
@@ -236,7 +246,19 @@ class Scenario:
             assert self.call("inspect", issue=ISSUE)["issue"]["author"] == "operator"
             self.call("intake", issue=ISSUE)
             return
-        (card,) = scan["cards"]
+        card = next(c for c in scan["cards"] if c["url"] == ISSUE)
+        if script in {"stack", "wait_for_merge"}:
+            dependent = self.call("intake", issue=SYMBOLS["A"])
+            args = dict(card=dependent, dependencies=[card["id"]])
+            if script == "stack":
+                self.call("dependencies", **args)
+            else:
+                details = self.call("inspect", card=dependent)
+                assert f"Blocked by {ISSUE}. Wait for merge" in details["comments"][-1]["text"]
+                self.call("dependencies", **args, require_closed=[card["id"]])
+                if details["phase"] == "blocked":
+                    self.call("retry", card=dependent)
+            return
         state = self.call("inspect", card=card["id"])
         if script in {"revise", "approve_plan"}:
             assert state["phase"] == "report_decision"

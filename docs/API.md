@@ -1,6 +1,6 @@
 # Galère interfaces
 
-Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.6.
+Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.7.
 
 | Goal | Start here |
 |---|---|
@@ -140,9 +140,9 @@ Supply `project` and, except when creating, `card`. Use IDs from `overview` and 
 
 | Action | Additional fields and effect |
 |---|---|
-| `card.create` | `title` and `links` mapping names to context strings. Optional `priority` (integer −9999 to 9999), `pipeline` and `dependencies` (card IDs). Returns the ID. A GitHub issue URL under `task` can return its existing card. |
+| `card.create` | `title` and `links` mapping names to context strings. Optional `priority` (integer −9999 to 9999), `pipeline`, `dependencies` (card IDs) and `require_closed` (a subset of those IDs). Returns the ID. A GitHub issue URL under `task` can return its existing card. |
 | `card.track` | `project`, `card`. Convert an idle, open GitHub card with the `umbrella` label and no operator agreement into a tracking plan. Preserves its ID and history. Releases checkouts and withdraws the previous approval request. |
-| `card.edit`, `card.dependencies` | Edit supplied fields or replace `dependencies` with the complete list. An empty array clears prerequisites. Cycles are refused. Keep the original issue link. An active snapshot stays fixed. |
+| `card.edit`, `card.dependencies` | Edit supplied fields or replace `dependencies` with the complete list. An empty array clears prerequisites. Optional `require_closed` replaces the subset that must close before work starts. Cycles are refused. Keep the original issue link. An active snapshot stays fixed. |
 | `card.take`, `card.release` | Hold for operator conversation, then explicitly return to automation after work and queued messages finish. |
 | `say`, `discard` | For a controlled card, queue `text` for a `session` ID or discard a queued `message` ID. `session` is different from the individual `run` ID used for log reads. |
 | `card.park`, `card.unpark` | Release checkouts while reserving the issue, or return to eligibility with clean checkouts and any retained thread history. |
@@ -167,6 +167,8 @@ The registered `galere_staff` tool resolves the active Hermes profile. Start wit
 ```
 
 On success the decoded tool result contains `ok: true` and `result`. Help includes `role`, `project`, `actions` with field descriptions and `first_read`. The Project Manager starts with `configuration`. The GitHub Manager starts with `scan` during an authorized pass. Shared Staff start with `health`. Use only the returned commands and full IDs. A failure returns `ok: false` and `error`. A GitHub Manager conversation outside an authorized pass cannot initiate a repository scan.
+
+The GitHub Manager's `scan` exposes each card’s `dependencies`, `require_closed` and `waiting`. Its `dependencies` action takes the complete list and the same optional `require_closed` subset as the WebApp. Omission preserves this requirement for retained edges. Use `require_closed: []` to allow stacking on all dependencies. To release a blocked Worker into a [wait for integration](CARDS.md#priority-and-dependencies), record the requirement before calling `retry` once.
 
 A [Developer report without a PR](CONTRACTS.md#report-discussions) uses card phases `report_review`, `report_decision` and `report_apply`. The captured branch is `snapshot.report_worker`. Its links include `report`, `proposal`, optional `feedback`, final `approval` and verified `plan` links after closure. The link map is locked during this discussion. The `proposal` notice opens the latest Architect comment. For a card at `report_decision`, supply the operator’s latest issue reply to `feedback` as `evidence` or to `confirm` as `comment`. The Architect handles revision and closure. `card.route` and local acceptance are unavailable.
 

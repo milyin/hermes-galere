@@ -59,7 +59,15 @@ def planned_order(rows):
 def _priorities(tx, rows):
     """A plan orders its members without making them prerequisites or blocking planning."""
     for row in rows.values():
-        row.update(dependencies=[], waiting=[], effective=row["priority"], position=0, parents=[], run=None)
+        row.update(
+            dependencies=[],
+            require_closed=row.pop("settings") or [],
+            waiting=[],
+            effective=row["priority"],
+            position=0,
+            parents=[],
+            run=None,
+        )
         if tracking(row):
             row["plan"] = plan(tx, row)
             row["effective"] = row["plan"].get("priority", row["priority"])
@@ -102,7 +110,10 @@ def board(tx, project):
     rows = {
         r["id"]: r
         for r in tx.all(
-            "SELECT * FROM cards WHERE project=? AND deleted IS NULL ORDER BY created,id", project
+            """SELECT c.*, o.settings FROM cards c
+            LEFT JOIN options o ON o.name='require-closed-' || c.id
+            WHERE c.project=? AND c.deleted IS NULL ORDER BY c.created,c.id""",
+            project,
         )
     }
     counts = defaultdict(int)
@@ -115,7 +126,8 @@ def board(tx, project):
         child, parent = rows[edge["card"]], rows[edge["prerequisite"]]
         child["dependencies"].append(parent["id"])
         counts[parent["id"]] += 1
-        allowed = STACKABLE if child["phase"] in {"work", "approval"} else {"closed"}
+        can_stack = child["phase"] in {"work", "approval"} and parent["id"] not in child["require_closed"]
+        allowed = STACKABLE if can_stack else {"closed"}
         if parent["phase"] not in allowed or parent["hold"]:
             child["waiting"].append(parent["id"])
     queue = deque(i for i in rows if not counts[i])
@@ -149,11 +161,26 @@ def board(tx, project):
     return rows
 
 
-def dependencies(tx, row, targets):
+def _closure_requirements(tx, card, required):
+    key = "require-closed-" + card
+    if required:
+        tx.set_option(key, sorted(set(required)))
+    else:
+        tx.execute("DELETE FROM options WHERE name=?", key)
+
+
+def dependencies(tx, row, targets, *, require_closed=...):
     if not isinstance(targets, list) or not all(isinstance(v, str) for v in targets):
         raise Error("Dependencies must be an array of card IDs")
     for target in targets:
         tx.card(target, row["project"])
+    if require_closed is ...:
+        # Older callers may reconcile the same set repeatedly. Keep an existing
+        # requirement until explicitly cleared or the edge itself is removed.
+        require_closed = set(tx.option("require-closed-" + row["id"], ())).intersection(targets)
+    elif not isinstance(require_closed, list) or any(v not in targets for v in require_closed):
+        raise Error("require_closed must be an array of selected prerequisite card IDs")
+    _closure_requirements(tx, row["id"], require_closed)
     tx.execute("DELETE FROM dependencies WHERE card=?", row["id"])
     for target in dict.fromkeys(targets):
         tx.execute("INSERT INTO dependencies VALUES(?,?)", row["id"], target)
@@ -192,8 +219,10 @@ def create(tx, ident, project, data, *, source=None):
         tx.at,
         tx.at,
     )
-    if data.get("dependencies"):
-        dependencies(tx, tx.card(card), data["dependencies"])
+    if "dependencies" in data or "require_closed" in data:
+        dependencies(
+            tx, tx.card(card), data.get("dependencies", []), require_closed=data.get("require_closed", [])
+        )
     tx.event("card.created", project, card=card, pipeline=pipeline, priority=priority)
     return card
 
@@ -390,10 +419,16 @@ def command(tx, project, card, action, data=None):
         if refs != row["links"] and (active or row["acceptance"]):
             raise Error("Cannot replace links during a turn or after acceptance")
         change(tx, row, title=title, priority=priority, pipeline=pipeline, links=refs)
-        if "dependencies" in data:
-            dependencies(tx, row, data["dependencies"])
+        if "dependencies" in data or "require_closed" in data:
+            targets = data.get("dependencies")
+            if "dependencies" not in data:
+                targets = [
+                    e["prerequisite"]
+                    for e in tx.all("SELECT prerequisite FROM dependencies WHERE card=?", card)
+                ]
+            dependencies(tx, row, targets, require_closed=data.get("require_closed", ...))
     elif action == "dependencies":
-        dependencies(tx, row, data.get("dependencies"))
+        dependencies(tx, row, data.get("dependencies"), require_closed=data.get("require_closed", ...))
     elif action == "take":
         if row["phase"] == "closed" or not tx.one(
             "SELECT id FROM sessions WHERE card=? AND generation=?", card, row["generation"]
@@ -423,6 +458,11 @@ def command(tx, project, card, action, data=None):
         tx.execute("UPDATE notices SET resolved=? WHERE card=? AND resolved IS NULL", tx.at, card)
     elif action == "delete":
         _reset(tx, row, None)
+        _closure_requirements(tx, card, ())
+        for edge in tx.all("SELECT card FROM dependencies WHERE prerequisite=?", card):
+            required = tx.option("require-closed-" + edge["card"], [])
+            if card in required:
+                _closure_requirements(tx, edge["card"], set(required) - {card})
         tx.execute("DELETE FROM dependencies WHERE card=? OR prerequisite=?", card, card)
         tx.execute("DELETE FROM notices WHERE card=?", card)
         change(tx, row, deleted=tx.at, source=None, title="Deleted card", links={})

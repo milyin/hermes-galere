@@ -48,7 +48,7 @@ A card holds administrative state, named links, priority, dependencies and its e
 1. The scheduler selects eligible cards by effective priority within the project. Prerequisites inherit urgency from the work they hold up. The engine rejects dependency cycles.
 2. The pipeline advances on a valid result. A review requesting changes returns work to the Developer. Missing replies follow the recovery rule above. A missing Worker invalidates the affected pipeline until repaired.
 3. A Worker can report a block. When the block involves another issue, the Worker describes it in the external discussion. The GitHub Manager derives the dependency from that discussion. Its prompt and the Worker's prompt share a convention, and the Manager can also interpret ordinary language.
-4. The Manager reconciles dependencies from outside the pipeline. The engine checks them at the relevant transition. A Worker can finish successfully while the card still has to wait. Work can proceed on a stack before its predecessors land.
+4. The Manager reconciles dependencies from outside the pipeline. The engine checks them at the relevant transition. A Worker can finish successfully while the card still has to wait. Work normally proceeds on a stack before its predecessors land. If the task requires an integrated result, the Manager records which prerequisites must close before work starts. The engine waits without assigning a Worker.
 5. The GitHub Manager confirms **operator agreement to close** the work. Independent review alone is insufficient. A PR approval or a clear issue comment can express agreement. A Developer report without a PR takes the following branch.
 
 ### Report discussions
@@ -84,7 +84,7 @@ One GitHub Manager covers all repositories in a project. A project specifies its
 - **Attribution.** A Worker publishes under its configured identity and signs with its name, prompt version, harness, model and reasoning level. A shared App works even when several Workers use it.
 - **Stacked changes.** A later change may be developed on top of an earlier one. Approval in the middle of a stack does not authorize merging its predecessors. The pipeline waits for outstanding prerequisites.
 - **Coordinated delivery.** The Merger considers PRs for the same issue together and checks the integration locally before pushing. If B refers to A's PR, the Merger may land A, update B to use A's target branch and then land B. The Merger judges which adjustments are mechanical. Substantive rework or an unresolved integration problem goes back to the Developer with an explanation on the issue. QA can detect incomplete integration after a crash.
-- **Closure.** The Manager confirms operator agreement and delivery. When multiple installations share an issue, the Manager checks other installations' labels and waits for their required PRs to merge. Removing a label can allow earlier closure. There are no participation comments. Use ordinary references that leave issue closure under the Manager's control.
+- **Closure.** The Manager confirms operator agreement and delivery. When multiple installations share an issue, Galère checks other installations' labels and waits for their required PRs to merge. Removing a label can allow earlier closure. There are no participation comments. Use ordinary references to avoid premature GitHub closure. The Manager closes verified deliveries and objectives. The Architect closes investigations after recording the approved decision in the plans.
 
 ## Scheduling and health
 

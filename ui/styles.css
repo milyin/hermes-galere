@@ -794,6 +794,9 @@
   min-height: 26px;
   align-items: center;
 }
+.gl-prerequisite-rule {
+  margin-inline-start: 26px;
+}
 .gl-root .gl-link.gl-btn {
   color: var(--accent);
   border-color: var(--accent);

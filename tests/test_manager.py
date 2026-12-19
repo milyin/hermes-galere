@@ -101,6 +101,41 @@ def test_external_intake_and_operator_feedback(tmp_path):
     assert lab.board()[key]["step"] == 1
 
 
+def test_measurement_needs_the_integrated_baseline_even_after_retry(tmp_path):
+    """Replay a real stack that was runnable for code but too early for a benchmark."""
+    lab = Lab(tmp_path)
+    baseline = deliver(lab)
+    measurement = ISSUE + "3"
+    lab.forge.open(url=measurement)
+    key = lab.tool("intake", issue=measurement)
+    lab.tool("dependencies", card=key, dependencies=[baseline])
+    lab.engine.tick()
+    trial = lab.active("Developer")
+    assert trial["card"] == key
+    lab.forge.issues[measurement]["comments_log"].append(
+        item("example[bot]", measurement + "#issuecomment-1", f"Blocked by {ISSUE}. Measure after merge.")
+    )
+    lab.act("Developer", "blocked", reason="Need the integrated baseline")
+    assert "after merge" in lab.tool("inspect", card=key)["comments"][0]["text"]
+    lab.tool("dependencies", card=key, dependencies=[baseline], require_closed=[baseline])
+    lab.tool("retry", card=key)
+    lab.boot()
+    for _ in range(6):
+        lab.t += 600
+        lab.tool("dependencies", card=key, dependencies=[baseline])
+        lab.engine.tick()
+        assert not lab.pending
+        row = next(c for c in lab.tool("scan")["cards"] if c["id"] == key)
+        assert row["require_closed"] == row["waiting"] == [baseline] and row["state"] == "waiting"
+    land(lab, baseline)
+    assert not lab.pending and lab.board()[key]["waiting"] == [baseline]
+    lab.tool("close", card=baseline)
+    lab.engine.tick()
+    resumed = lab.active("Developer")
+    assert resumed["card"] == key and resumed["session"] == trial["session"]
+    assert len([r for r in lab.trace if r.get("session") == trial["session"]]) == 2
+
+
 def test_linking_existing_card_to_github_reserves_issue_and_requires_external_evidence(tmp_path):
     lab = Lab(tmp_path)
     lab.forge.open()
