@@ -2,6 +2,15 @@
 
 Use [Verify an update](SETUP.md#verify-an-update) to check your own installation. The following results come from isolated test homes on Linux under WSL2. See [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
 
+## Waiting for an integrated result on 19 December 2026
+
+| What we tested | What happened |
+|---|---|
+| [Integrated baseline](scenarios/integrated-baseline.yaml) | A benchmark started on a reviewed change and reported that it needed the merged result. The Manager registered the wait. The card used no slot through another scan, a gateway restart, operator approval and integration. Closing the prerequisite resumed the original Developer session once. |
+| [Mixed dependencies](../tests/test_cards.py) | A card waited for one prerequisite to close while another remained available for stacking. A change during a run took effect before the next step. Cycles, invalid subsets and stale conditions after deletion were checked. |
+| [Operator tasks](../tests/usability.py) | Chromium and Firefox each passed 111 primary checkpoints, including selection, removal and editing of **Wait for closure**. Each browser also passed 15 planning and discussion screens, 38 layout checks and the public site and PR preview tests. |
+| Automated checks | Python 3.11 and 3.14 each passed 325 tests. All 12 replay cases produced equal traces on two runs. Seven process recovery checks passed under the systemd user manager. |
+
 ## Report discussions on 19 December 2026
 
 | What we tested | What happened |
