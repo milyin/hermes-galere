@@ -408,6 +408,48 @@ def test_operator_can_withdraw_waiting_input_while_paused(tmp_path):
     assert lab.active("Developer")["purpose"] == "resend"
 
 
+def test_closed_card_releases_read_only_fixtures_without_changing_active_work(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.tick()
+    closed = workspace.directory(lab.store, lab.active("Developer")).parent
+    lab.act("Developer")
+    lab.act("Reviewer", "approved")
+    lab.operator("card.accept", card=card)
+    lab.operator("card.close", card=card)
+    active = lab.create()
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == active
+    live = workspace.directory(lab.store, lab.active("Developer")) / "unchanged"
+    live.mkdir(parents=True)
+    original = live / "inputs"
+    original.write_text("shared data")
+    original.chmod(0o444)
+    live.chmod(0o555)
+    try:
+        for worker in ("Developer", "Merger"):
+            results = closed / worker / "benchmark" / "results"
+            results.mkdir(parents=True)
+            (results / "link").symlink_to(live, target_is_directory=True)
+            (results / "inputs").hardlink_to(original)
+            results.chmod(0o555)
+            results.parent.chmod(0o555)
+        workspace.clean(lab.store)
+        assert not closed.exists()
+        assert live.stat().st_mode & 0o777 == 0o555
+        assert original.stat().st_mode & 0o777 == 0o444
+        assert original.read_text() == "shared data"
+        with lab.store.transaction(read=True) as tx:
+            assert not tx.all("SELECT * FROM cleanup")
+            assert not tx.option("triage-technician")
+            assert tx.one("SELECT 1 FROM events WHERE kind='workspace.cleaned' AND card=?", card)
+    finally:
+        live.chmod(0o755)
+        for results in closed.glob("*/benchmark/results"):
+            results.parent.chmod(0o755)
+            results.chmod(0o755)
+
+
 def test_cleanup_failure_does_not_hold_other_cards(tmp_path, monkeypatch):
     lab = Lab(tmp_path)
     a = lab.create()

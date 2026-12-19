@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from . import VERSION, activation, host
@@ -82,6 +83,23 @@ def _require_current(package):
         )
 
 
+@contextmanager
+def _record(store, patch=None):
+    """Keep a new patch only when the matching notebook entry commits."""
+    with ExitStack() as abort:
+        if patch:
+            path, text = patch
+            with path.open("x", encoding="utf-8") as out:
+                abort.callback(path.unlink, missing_ok=True)
+                out.write(text)
+        with store.transaction("RepairService") as tx:
+            yield tx
+            # The installer can replace the source while Git is running or
+            # while we are waiting for the database. Check again at commit.
+            _require_current(host.PACKAGE)
+        abort.pop_all()
+
+
 def prepare(store, data):
     _require_current(host.PACKAGE)
     key, title = store.ident(), _field(data, "title", 200)
@@ -111,7 +129,7 @@ def prepare(store, data):
         _git(candidate, "init", "-q", "-b", "repair")
         baseline = _commit(candidate, "Installed Galère " + VERSION)
         details = {"path": str(candidate), "baseline": baseline, "build": activation.LOADED_BUILD}
-        with store.transaction("RepairService") as tx:
+        with _record(store) as tx:
             if project:
                 tx.project(project)
             tx.execute(
@@ -142,9 +160,12 @@ def repair(store, action, data):
         if not record:
             raise Error("Unknown repair")
         key, details = record["id"], record["details"]
+        publication = None
         if action == "propose":
             if record["status"] != "investigating":
                 raise Error("Prepare a new candidate for an adaptation")
+            if details.get("build") != activation.LOADED_BUILD or record["version"] != VERSION:
+                raise Error("Galère changed since this investigation. Prepare a new candidate on this build.")
             details.update({k: _field(data, k) for k in ("diagnosis", "test", "before", "after", "rollback")})
             if details["before"] == details["after"]:
                 raise Error("Record distinct failing and passing observations")
@@ -160,8 +181,7 @@ def repair(store, action, data):
                 _commit(path, record["title"])
             details["revision"] = _git(path, "rev-parse", "HEAD")
             proposal = path.parent / "repair.patch"
-            with proposal.open("x", encoding="utf-8") as out:
-                out.write(patch + "\n")
+            publication = (proposal, patch + "\n")
             details["patch"] = str(proposal)
             status = "proposed"
         elif action == "retain":
@@ -169,7 +189,7 @@ def repair(store, action, data):
             status = "retained"
         else:
             raise Error("Unknown repair action")
-        with store.transaction("RepairService") as tx:
+        with _record(store, publication) as tx:
             history = record["history"] + [
                 dict(
                     at=tx.at,

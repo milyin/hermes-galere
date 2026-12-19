@@ -2,13 +2,21 @@
 
 Use [Verify an update](SETUP.md#verify-an-update) to check your own installation. The following results come from isolated test homes on Linux under WSL2. See [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
 
+## Cleaning up a closed card on 19 December 2026
+
+The [workspace regression](../tests/test_cards.py) reproduced a failure when a benchmark left nested read-only directories in two Worker checkouts. The closed card’s cleanup now retries once after restoring owner access on its directories. A symbolic link to an active card and a hard link to its input file left the active folder, content and permissions intact. An unrelated permission failure still stays queued for recovery and alerts the Technician once.
+
+## Repair records during updates on 19 December 2026
+
+The [repair tests](../tests/test_operations.py) simulated replacement of the installed plugin while the Repair Service was saving a new investigation, proposal or assessment. In each case the final build check rejected the write. The notebook, notices, prior patches and event history stayed intact. The tests retried the interrupted operations and checked that a candidate from another build could be reassessed but could not be proposed as a current fix.
+
 ## Restarting a report discussion on 19 December 2026
 
 The [discussion tests](../tests/test_reports.py) reproduced a failure where a restarted investigation reused the same report, App and Worker signatures. Galère accepted the previous proposal and the old decision. The corrected version rejects that proposal after both a restart and deletion followed by fresh intake. It also requires a fresh review when the evidence changes during a turn.
 
 Two recovery checks cover interruptions. If the Architect published a proposal and the reply was lost, a retry after a gateway restart recovered the same comment without posting a duplicate. Upgrading Galère during an open discussion preserved the proposal and session. The Architect could apply the subsequent decision with the new version in its signature.
 
-Python 3.11 and 3.14 each passed 330 tests. Seven systemd recovery checks passed and all 12 simulation cases produced matching traces on two runs. Chromium and Firefox each passed the 15 planning and discussion screens.
+Python 3.11 and 3.14 each passed 335 tests. Seven systemd recovery checks passed and all 12 simulation cases produced matching traces on two runs. Chromium and Firefox each passed the 15 planning and discussion screens.
 
 ## Waiting for an integrated result on 19 December 2026
 

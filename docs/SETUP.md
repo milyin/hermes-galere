@@ -400,6 +400,8 @@ Disable the scheduler first. Removing the plugin code through `hermes plugins re
 
 The Technician can stop unresponsive project invocations and calls the Repair Service when it cannot recover. Review **Settings → Repairs** for the diagnosis, candidate path, test command, failing and passing observations and rollback plan. The Repair Service works in its own local Git checkout. Test observations are reported by the model. Review the diff and reproduce its test before adopting it.
 
+After an update, the Repair Service checks earlier fixes against the installed build. It keeps records for future use and clears review requests for fixes the update covers. A proposed replacement must be based on the installed build. If the plugin changes while a record is being saved, follow [Verify an update](#verify-an-update) to refresh the running profiles before retrying.
+
 For a proposed local replacement, pause the projects and disable the scheduler after outstanding work finishes. Record the original plugin source and exact revision and make an offline copy of the owner's plugin data before switching versions. In particular, keep the data snapshot with its matching plugin if a schema migration is involved. Review the candidate before running anything in it.
 
 ```sh

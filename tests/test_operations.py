@@ -10,7 +10,7 @@ import pytest
 from galere import activation, api, host, logs, repairs, workspace
 from galere.config import Settings
 from galere.scheduler import complete, slots
-from galere.store import Error, Store
+from galere.store import Error, Store, Tx
 
 from .fake import ISSUE, Lab, project
 
@@ -204,6 +204,87 @@ def test_repair_detects_a_mixed_copy_during_update(tmp_path, monkeypatch):
     assert not list((lab.store.root / "repairs").iterdir())
     with lab.store.transaction(read=True) as tx:
         assert not tx.all("SELECT * FROM repairs")
+
+
+@pytest.mark.parametrize("action", ["prepare", "propose", "retain"])
+def test_replacement_during_repair_rolls_back_the_whole_record(tmp_path, monkeypatch, action):
+    lab = Lab(tmp_path)
+    root = lab.store.root / "repairs"
+    data = {"title": "Synthetic update during a repair"}
+    if action != "prepare":
+        record = repairs.prepare(lab.store, data)
+        path = Path(record["path"])
+        (path / "example.md").write_text("Preserve the candidate.\n")
+        data.update(
+            id=record["id"],
+            diagnosis="Fixture",
+            test="Read the file",
+            before="missing",
+            after="present",
+            rollback="Restore baseline",
+            assessment="Covered by the update",
+        )
+    if action == "retain":
+        saved = Path(repairs.repair(lab.store, "propose", data)["patch"]).read_bytes()
+
+    def notebook():
+        with lab.store.transaction(read=True) as tx:
+            return (
+                tx.all("SELECT * FROM repairs"),
+                tx.all("SELECT * FROM events WHERE kind LIKE 'repair.%'"),
+                tx.all("SELECT * FROM notices WHERE kind='repair'"),
+            )
+
+    before = notebook()
+    event = Tx.event
+
+    def replace_before_commit(tx, kind, *args, **kwargs):
+        event(tx, kind, *args, **kwargs)
+        if kind.startswith("repair."):
+            # The installer removes the old package after copying, testing and
+            # staging, while the Staff tool is recording its result.
+            change.setattr(host, "PACKAGE", tmp_path / "replacement")
+
+    with monkeypatch.context() as change:
+        change.setattr(Tx, "event", replace_before_commit)
+        with pytest.raises(Error, match="refresh-staff"):
+            repairs.repair(lab.store, action, data)
+    assert notebook() == before
+    if action == "prepare":
+        assert not list(root.iterdir())
+    else:
+        assert (path / "example.md").is_file()
+        patch = path.parent / "repair.patch"
+        if action == "retain":
+            assert patch.read_bytes() == saved
+        else:
+            assert not patch.exists()
+    result = repairs.repair(lab.store, action, data)
+    if action == "propose":
+        assert "Preserve the candidate." in Path(result["patch"]).read_text()
+
+
+def test_old_candidate_can_be_assessed_but_cannot_be_proposed_for_a_new_build(tmp_path):
+    lab = Lab(tmp_path)
+    record = repairs.prepare(lab.store, {"title": "Candidate from a previous build"})
+    (Path(record["path"]) / "extra.md").write_text("Old change\n")
+    with lab.store.transaction() as tx:
+        tx.execute("UPDATE repairs SET details=json_set(details,'$.build','older') WHERE id=?", record["id"])
+    with pytest.raises(Error, match="new candidate"):
+        repairs.repair(
+            lab.store,
+            "propose",
+            dict(
+                id=record["id"],
+                diagnosis="Example",
+                test="Read file",
+                before="missing",
+                after="present",
+                rollback="Restore baseline",
+            ),
+        )
+    repairs.repair(lab.store, "retain", dict(id=record["id"], assessment="Fixed upstream"))
+    assert not (Path(record["path"]).parent / "repair.patch").exists()
 
 
 def test_diagnostics_and_escalation(tmp_path):

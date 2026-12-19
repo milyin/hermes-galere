@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import shutil
+import stat
 import subprocess
 import tempfile
 
@@ -79,6 +81,26 @@ def prepare(store, run, grants, *, remote=repository):
     return folder, env, directories
 
 
+def _remove(path):
+    try:
+        shutil.rmtree(path)
+    except PermissionError:
+        # Benchmarks and other tools can leave read-only copies of fixtures.
+        # Unlinking needs access to their directories. Never change a file
+        # (it may be hard-linked elsewhere) or follow a directory symlink.
+        changed = False
+        needed = stat.S_IWUSR | stat.S_IXUSR
+        for _, _, _, fd in os.fwalk(path, follow_symlinks=False):
+            info = os.fstat(fd)
+            mode = stat.S_IMODE(info.st_mode)
+            if info.st_uid == os.geteuid() and mode & needed != needed:
+                os.fchmod(fd, mode | needed)
+                changed = True
+        if not changed:
+            raise
+        shutil.rmtree(path)
+
+
 def clean(store):
     """Keep failed cleanups pending without stopping unrelated projects."""
     from .scheduler import incident
@@ -105,7 +127,7 @@ def clean(store):
                     path.unlink()
                 else:
                     try:
-                        shutil.rmtree(path)
+                        _remove(path)
                     except FileNotFoundError:
                         if path.exists():
                             raise
