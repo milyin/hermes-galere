@@ -111,8 +111,9 @@ node --check desktop/plugin.js
 <pre><code class="language-sh">GALERE_TEST_SYSTEMD=1 python -m pytest -q tests/test_recovery.py
 </code></pre>
 <h3 id="project-planning">Project planning<a class="permalink" href="#project-planning" aria-label="Link to Project planning">#</a></h3>
-<p>Run <code>python -m pytest -q tests/test_planning.py tests/test_delivery.py</code> for the focused checks. The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_planning.py">planning tests</a> replay an empty queue, an investigation that found a regression, two competing objectives, an earlier breakdown awaiting approval and changes during QA. They check actual dispatch order and count invocations after repeated scans. The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_delivery.py">process tests</a> use real Git, gh and Codex with a local GitHub origin and scripted model replies. The Architect publishes a plan, QA independently checks the target checkout, and the Manager waits for synthetic operator agreement before closing. No real repository or account is used.</p>
-<p>The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/planning_browser.py">browser scenario</a> starts with an existing breakdown. It checks conversion, logs, priority ordering, planning settings, keyboard accessibility and navigation from an objective to its tasks at desktop and phone widths.</p>
+<p>Run <code>python -m pytest -q tests/test_planning.py tests/test_reports.py tests/test_delivery.py</code> for the focused checks. The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_planning.py">planning tests</a> replay an empty queue, a reviewed delivery, two competing objectives, an earlier breakdown awaiting approval and changes during QA. They check actual dispatch order and count invocations after repeated scans. The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_delivery.py">process tests</a> use real Git, gh and Codex with a local GitHub origin and scripted model replies. The Architect publishes a plan, QA independently checks the target checkout, and the Manager waits for synthetic operator agreement before closing. No real repository or account is used.</p>
+<p>The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_reports.py">discussion tests</a> exercise a held card from an older release, repeated corrections, concurrent planning, edited messages, stale consent, multiple umbrellas and lost closure responses. The process test for this route uses independent simulated GitHub identities. It checks every write and confirms that the same real Codex thread handles review, revision and application.</p>
+<p>The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/planning_browser.py">browser scenario</a> starts with an existing breakdown. It checks conversion, logs, priority ordering, planning settings, keyboard accessibility and navigation from an objective to its tasks at desktop and phone widths. It follows a held report through release, proposal, operator approval and the verified plan link.</p>
 <h3 id="operator-tasks-and-accessibility">Operator tasks and accessibility<a class="permalink" href="#operator-tasks-and-accessibility" aria-label="Link to Operator tasks and accessibility">#</a></h3>
 <p>The <a href="https://github.com/milyin/hermes-galere/blob/main/docs/USABILITY.md">usability plan</a> records the first-run problems, review criteria and expected outcomes. Run the browser tasks after building <code>ui</code>. These checks use a local browser. They never install a browser or access a real account. Use the following commands with an installed Chromium binary.</p>
 <pre><code class="language-sh">python -m tests.usability --chrome /absolute/path/to/chrome
@@ -262,6 +263,10 @@ python -m tests.layout --firefox
 <tr>
 <td><a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/delayed-intake.yaml">Delayed intake</a></td>
 <td>A healthy Manager skipped because the next Hermes check entered Galère just over a minute late. The case also checks repeat wake-ups, a genuine missed occurrence and an overlapping turn.</td>
+</tr>
+<tr>
+<td><a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/report-discussion.yaml">Report discussion</a></td>
+<td>A report goes to the Architect. The operator corrects the proposal and approves a revision after a gateway restart. The approved update closes only the investigation.</td>
 </tr>
 <tr>
 <td><a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/umbrella-tracking.yaml">Umbrella tracking</a></td>
@@ -457,7 +462,7 @@ python -m tests.layout --firefox
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.5 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.6 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

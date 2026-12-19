@@ -173,7 +173,7 @@
 </tr>
 <tr>
 <td>Valid step result</td>
-<td>Advance one step. The final work step enters <code>approval</code>. The Reviewer must explicitly return <code>approved</code>.</td>
+<td>Advance one step. The final ordinary work step enters <code>approval</code>. A GitHub Developer report without a PR enters <a href="/hermes-galere/docs/contracts/#report-discussions">report review</a>. The Reviewer must explicitly return <code>approved</code>.</td>
 </tr>
 <tr>
 <td><code>changes_requested</code></td>
@@ -197,7 +197,7 @@
 </tr>
 <tr>
 <td><code>card.restart</code></td>
-<td>Cancel old work, increment the generation, clear sessions, messages, retries and acceptance, request cleanup and start at step one. Keep history, links and dependencies.</td>
+<td>Cancel old work, increment the generation, clear sessions, messages, retries and acceptance, request cleanup and start at step one. Keep history and dependencies. A report discussion or umbrella restarts with just its task link. Ordinary work retains its links.</td>
 </tr>
 <tr>
 <td><code>card.delete</code></td>
@@ -205,7 +205,7 @@
 </tr>
 <tr>
 <td>Acceptance</td>
-<td>For GitHub cards the Manager verifies agreement on GitHub. For generic cards the operator can use <code>card.accept</code>. Code enters <code>delivery</code> and a report enters <code>verify</code> directly.</td>
+<td>For GitHub cards the Manager verifies agreement on GitHub. For generic cards the operator can use <code>card.accept</code>. Code enters <code>delivery</code>. A local report can enter <code>verify</code> directly. A GitHub plan decision enters <code>report_apply</code>.</td>
 </tr>
 <tr>
 <td>Merger success</td>
@@ -213,11 +213,11 @@
 </tr>
 <tr>
 <td>Closure</td>
-<td>The Manager verifies delivery and closes the source and card. Generic cards use <code>card.close</code>. Release checkouts.</td>
+<td>The Manager verifies merged code or integrated QA and closes its source and card. The Architect closes report discussions. Generic cards use <code>card.close</code>. Release checkouts.</td>
 </tr>
 <tr>
 <td>Reopened issue</td>
-<td>A new eligible intake reuses the closed card, selects the current label route and restarts it. Its history and links remain. Old sessions and agreement do not carry over.</td>
+<td>A new eligible intake reuses the closed card, selects the current label route and restarts it. Its history remains. Old sessions and agreement do not carry over.</td>
 </tr>
 </tbody>
 </table></div>
@@ -237,17 +237,26 @@
 }
 </code></pre>
 <ul>
-<li>Copy the request ID exactly. A Reviewer uses <code>approved</code> for success. Other card steps use <code>ready</code>. All card steps may return <code>blocked</code> or <code>changes_requested</code>. Scheduled Workers use <code>ready</code> or <code>blocked</code>. A direct operator conversation uses ordinary text.</li>
+<li>Copy the request ID exactly. A Reviewer uses <code>approved</code> for success. Other card steps use <code>ready</code>. All card steps may return <code>blocked</code>. Ordinary steps and report application may return <code>changes_requested</code>. During application this reopens Architect review. Scheduled Workers use <code>ready</code> or <code>blocked</code>. A direct operator conversation uses ordinary text.</li>
 <li>Omit <code>links</code> to preserve the map. A supplied map replaces it completely and must retain the original <code>task</code>. Use up to 64 entries with values of 1–2,048 characters. The GitHub convention uses <code>delivery</code>, <code>delivery-2</code> and so on for PRs, <code>report</code> for an issue comment and <code>question</code> for an operator request. The Manager attaches the operator's comment as <code>feedback</code> when routing a reply to a Worker. A question or feedback link to a previous PR does not count as a current delivery.</li>
 <li>A block requires a short <code>reason</code>. Optional <code>memory</code> and <code>reason</code> strings accept at most 4,096 characters each. The complete response is limited to 64,000 characters. Include no credentials.</li>
 <li>Missing, malformed and misaddressed card replies trigger a resend request to the same Worker. The default allows two resends. Exhaustion stalls the card for the Technician. The Worker checks the session, workspace and publications first. It returns an existing result with the new request ID or finishes any missing work. If the first attempt failed before work began, it starts the assigned step. The Worker must verify any uncertain write before repeating it. Scheduled jobs skip missed starts and never build a backlog.</li>
 </ul>
 <h2 id="github-evidence">GitHub evidence<a class="permalink" href="#github-evidence" aria-label="Link to GitHub evidence">#</a></h2>
 <p>Use an ordinary full issue URL in every PR body. The signature is <code>Worker version+revision, harness, model, effort</code>. For example, <code>Developer 0.1.0+01933b6a, codex, example-model, high</code>. This is visible attribution. The adapter separately checks the actual GitHub account, matching invocation settings and revision evidence.</p>
-<p>A Reviewer signs a review or comment identifying the full PR head SHA. Put the exact attribution on its own line. For a report the Reviewer signs a separate issue comment containing the report permalink. Editing the report requires current review and agreement. The Manager interprets operator intent. It supplies a permalink to a clear issue comment, or uses the operator's current approvals on all PR heads. The adapter checks authorship, stores the evidence and rechecks it before handoff. Natural language still requires model judgment. A mechanical change to an approved head needs a signed Merger comment containing both full SHAs. The Manager checks merged target branches, later requests for changes and any participating peer deliveries before closing. A lost closure acknowledgement causes a fresh read.</p>
+<p>A Reviewer signs a review or comment identifying the full PR head SHA. Put the exact attribution on its own line. For a Developer report without a PR follow the discussion protocol below. The Manager interprets operator intent. It supplies a permalink to a clear issue comment, or uses the operator's current approvals on all PR heads. The adapter checks authorship, stores the evidence and rechecks it before handoff. Natural language still requires model judgment. A mechanical change to an approved head needs a signed Merger comment containing both full SHAs. The Manager checks merged target branches, later requests for changes and any participating peer deliveries before closing. A lost closure acknowledgement causes a fresh read.</p>
+<h3 id="report-discussions">Report discussions<a class="permalink" href="#report-discussions" aria-label="Link to Report discussions">#</a></h3>
+<ul>
+<li><strong>Intake.</strong> A GitHub Developer returning <code>ready</code> must identify the PR or return the permalink to its signed issue comment under <code>report</code>. With no current PR this starts <code>report_review</code>. The card keeps the original pipeline and selects its captured planning Architect. The supervisor validates the originating publication. The next pulse also adopts idle, unapproved Developer reports left at ordinary review or approval by an older installation. Holds, identity, generation and sessions survive.</li>
+<li><strong>Review.</strong> The Architect reads the task, report and discussion. It posts a short signed explanation on that issue and returns <code>ready</code> with the task, report and new <code>proposal</code> comment permalink. The comment cites the full report URL and includes one plain <code>Umbrella: https://github.com/acme/widget/issues/41</code> line per affected plan or <code>Umbrella: new</code> for each proposed new umbrella. The card enters <code>report_decision</code> with a notice linking to the proposal. This wait consumes no Worker slot and cannot satisfy a downstream dependency.</li>
+<li><strong>Discussion.</strong> The Manager uses <code>feedback</code> with <code>evidence</code> for a revision and <code>confirm</code> with <code>comment</code> for final approval. Both require the latest operator reply on this issue, posted after the current proposal. The Manager interprets intent. The adapter verifies the author, discussion order, timestamps and content of the signed report and proposal. A revision returns to <code>report_review</code> on the same thread. An edited or missing publication invalidates a decision. A held card cannot advance.</li>
+<li><strong>Application.</strong> <code>report_apply</code> passes the approved scope and <code>approval</code> link to the same Architect. The supervisor rechecks consent before launch and before closure. A Worker that finds consent unclear returns <code>changes_requested</code> to reopen discussion. A successful answer supplies all original links and a signed plan comment for each approved umbrella as <code>plan</code>, <code>plan-2</code> and so on. Each open umbrella must have a valid tracking plan citing the exact report and approval. Newly created umbrellas carry both labels. The supervisor verifies plans, prerequisite closure and applicable peer deliveries. It closes the original issue using the Architect’s App and reads back the result. The local card closes only with verified publication evidence. Earlier GitHub writes can survive an interrupted turn. Retries check for existing results.</li>
+<li><strong>Planning.</strong> Scheduled assessments receive pending report sources separately and leave those conclusions undecided. Galère serializes Architect turns per project. Report reviews contribute no Worker memory. The Manager recognizes a verified update from a completed application on the specific plan comment. Closing the report leaves the umbrella eligible for normal assessment and eventual independent QA.</li>
+</ul>
+<p>See <a href="/hermes-galere/docs/cards/#decide-what-to-do-with-a-report">operator examples</a> and the <a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/report-discussion.yaml">discussion replay</a>.</p>
 <h3 id="planning-and-final-verification">Planning and final verification<a class="permalink" href="#planning-and-final-verification" aria-label="Link to Planning and final verification">#</a></h3>
 <p>The GitHub adapter reserves <code>umbrella</code>. Both this label and the installation intake label must exist. On intake the pair selects the tracking pipeline ahead of any custom route. One scheduled Architect invocation can assess all the active objectives and rank them together. A tracking card waits without a checkout or Worker slot. Its ordered members inherit the highest applicable plan priority and the earliest position at that priority. Membership adds no dependency edges. A held or closed plan contributes no priority.</p>
-<p>The Architect keeps a single signed plan comment on each issue. For an installation using <code>galere</code>, the following example illustrates the <a href="https://github.com/milyin/hermes-galere/blob/main/galere/prompts/planning.md">publication instructions</a>.</p>
+<p>The Architect keeps a single signed plan comment on each issue. For an installation using <code>galere</code>, the following example illustrates the <a href="https://github.com/milyin/hermes-galere/blob/main/galere/prompts/plan_format.md">publication instructions</a>.</p>
 <pre><code class="language-text">Galère plan / galere
 Priority: 900
 Status: tracking
@@ -256,7 +265,7 @@ Keep migration time below the agreed limit. The benchmark exposed a regression.
 - [x] https://github.com/acme/widget/issues/41 Measure the current migration
 - [ ] https://github.com/acme/widget/issues/42 Reduce the number of copies
 
-Architect 0.1.5+01933b6a, codex, example-model, high
+Architect 0.1.6+01933b6a, codex, example-model, high
 </code></pre>
 <p>The Manager matches the exact first line, App account and attribution of a completed Architect pass for this project. The Architect assigns distinct priorities from 1 through 9999, highest first. A new tie or an absent or malformed publication after a successful pass triggers reassessment. Checklist URLs identify required issues in configured repositories. Each must be unique. For a planned source, <code>scan</code> returns <code>plan_priority</code> and the one-based <code>position</code> before intake. Ordering these results protects the next dispatch while a large set of issues is still arriving.</p>
 <p>To request QA, use <code>Status: verify</code>, check every required item and include one line such as <code>Target: acme/widget@0123456789abcdef0123456789abcdef01234567</code> for each repository. The Manager checks the live branches, closed issues and local cards. QA returns <code>task</code>, <code>plan</code> and <code>report</code> links and publishes a signed report containing the plan permalink and full target commits. <code>changes_requested</code> returns the objective to tracking until the Architect revises the assessment. <code>ready</code> requests agreement on the entire objective. The adapter rechecks the plan, scope, tasks, revisions, report and subsequent operator agreement before closure. There is no Merger invocation for this path.</p>
@@ -273,12 +282,12 @@ Architect 0.1.5+01933b6a, codex, example-model, high
           <a href="/hermes-galere/docs/api/"><span>Previous</span>WebApp, CLI and Staff API</a><a href="/hermes-galere/docs/verification/"><span>Next</span>Verification and limits</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#ownership-and-persistence">Ownership and persistence</a><a class="h2" href="#card-operations">Card operations</a><a class="h2" href="#worker-protocol">Worker protocol</a><a class="h2" href="#github-evidence">GitHub evidence</a><a class="h3" href="#planning-and-final-verification">Planning and final verification</a><a class="h2" href="#scheduler-and-recovery">Scheduler and recovery</a><a class="h2" href="#webapp-and-staff-interfaces">WebApp and Staff interfaces</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#ownership-and-persistence">Ownership and persistence</a><a class="h2" href="#card-operations">Card operations</a><a class="h2" href="#worker-protocol">Worker protocol</a><a class="h2" href="#github-evidence">GitHub evidence</a><a class="h3" href="#report-discussions">Report discussions</a><a class="h3" href="#planning-and-final-verification">Planning and final verification</a><a class="h2" href="#scheduler-and-recovery">Scheduler and recovery</a><a class="h2" href="#webapp-and-staff-interfaces">WebApp and Staff interfaces</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.5 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.6 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

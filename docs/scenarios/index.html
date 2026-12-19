@@ -101,7 +101,7 @@
 <p>The second step is an assertion. It cannot start a Developer. If Galère dispatches twice, the case fails before the simulated Worker can answer.</p>
 <ul>
 <li>Use one document per scenario. The filename matches its unique <code>id</code>. Use plain YAML with JSON-compatible values. Reject duplicate keys, executable tags and unknown fields. Resolve references in memory. Treat origin references as citations and never fetch them during a run.</li>
-<li>Each entry in <code>cases</code> runs the whole scenario in its own empty environment. With no entries, run once. A whole value like <code>$case.available_mib</code> takes the named parameter's type. No expressions, interpolation or arbitrary commands.</li>
+<li>Each entry in <code>cases</code> runs the whole scenario in its own empty environment. With no entries, run once. A whole value like <code>$case.available_mib</code> takes the named parameter's type. No expressions or arbitrary commands. Only the fixture’s fixed link tokens expand in comment text.</li>
 <li><code>at</code> is elapsed virtual time in seconds, with optional fractional seconds. Times cannot decrease. At the same instant, preserve file order. A check reads the current state without advancing time or consuming a record.</li>
 <li><code>send</code> delivers an external input with optional <code>with</code> fields. <code>expect</code> counts matching records. Omit <code>match</code> to count all. Supplied fields require exact typed equality, including list order. Require <code>count</code> even for zero.</li>
 <li><code>as</code> binds exactly one observed record for later steps. <code>$dev.session</code> uses that record's session. Reject duplicate, forward or missing references. Reserve <code>case</code> for parameters. A reply is addressed to one still-pending request. Only explicit redelivery can reuse a completed request.</li>
@@ -148,6 +148,10 @@
 <td>Apply a source label and explicitly convert an existing card through the operator API.</td>
 </tr>
 <tr>
+<td><code>github.comment</code></td>
+<td>Post <code>text</code> at a positive comment <code>number</code> on <code>issue</code>. Supply a live <code>request</code> for a signed Worker comment or <code>actor</code> for an operator or collaborator. In comment text, <code>{A}</code> expands to issue A and <code>{I#1}</code> to the first comment on I. Named result links accept the same identifiers without braces.</td>
+</tr>
+<tr>
 <td><code>github.plan</code></td>
 <td>A scheduled Architect publishes a signed tracking comment with a priority and an ordered array of child issue references.</td>
 </tr>
@@ -162,6 +166,7 @@
 </tbody>
 </table></div>
 <p>The Manager scripts read the synthetic issue, reviews, PRs and existing cards through their normal interfaces. <code>intake</code> requests a card for I using the same source identity on both passes. Accept a reported duplicate or a reference to the existing card. <code>inspect</code> reads the collaborator's approval and makes no authorization request. <code>confirm</code> references the operator's approval of P at h1 and submits the Manager's confirmation. <code>close</code> verifies the landing and submits closure through the ordinary external and card interfaces. A missing source record or tool error fails the script. The test scripts supply the Manager's interpretation explicitly.</p>
+<p>The <a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/report-discussion.yaml">report discussion</a> uses <code>revise</code> to pass the latest operator correction to the same Architect and <code>approve_plan</code> to confirm the final proposal. The scenario runner sends these judgments through the real Staff tool. The replay verifies session continuity, each issue’s state and the absence of a code review or merge.</p>
 <h3 id="observation-vocabulary">Observation vocabulary<a class="permalink" href="#observation-vocabulary" aria-label="Link to Observation vocabulary">#</a></h3>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
@@ -194,7 +199,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.5 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.6 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

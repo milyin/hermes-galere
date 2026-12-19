@@ -92,6 +92,7 @@
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Run a project</div>
         <article class=""><h1 id="configure-the-team-and-pipelines">Configure the team and pipelines</h1>
 <p>A <strong>pipeline</strong> is the ordered list of Workers assigned to a card, plus the Merger for approved code. Start with <code>standard</code>, which runs Developer → Reviewer and waits for your approval. To add an extra test only for some issues, create a second pipeline and select it with a label.</p>
+<p>When a Developer returns only a <a href="/hermes-galere/docs/cards/#decide-what-to-do-with-a-report">report</a> on a GitHub issue, Galère sends it directly to the Architect named in the planning pipeline. This skips any remaining code steps. The Architect reviews the report, discusses the plan with you on the issue and applies the final decision. This branch is part of every Developer step. If a PR accompanies the report, the configured sequence continues.</p>
 <h2 id="choose-a-model-and-instructions">Choose a model and instructions<a class="permalink" href="#choose-a-model-and-instructions" aria-label="Link to Choose a model and instructions">#</a></h2>
 <p>Open <strong>Team → Edit</strong> beside the agent you want to configure. Changes apply on the next turn. Project settings go into the project’s local Git history. Changes to <strong>Installation Staff</strong> apply across all projects.</p>
 <ul>
@@ -139,7 +140,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.5 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.6 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
