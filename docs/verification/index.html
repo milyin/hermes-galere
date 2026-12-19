@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Galère 0.1.2 verification · Galère</title>
+  <title>Galère 0.1.3 verification · Galère</title>
   <meta name="description" content="Use Verify an update to check your own installation. The following results come from isolated test homes on Linux under WSL2. See Testing for reproduction and Catalog preparation for publication.">
   <meta name="theme-color" content="#105d55">
   
   <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/verification/">
   <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/verification/">
-  <meta property="og:title" content="Galère 0.1.2 verification">
+  <meta property="og:title" content="Galère 0.1.3 verification">
   <meta property="og:description" content="Use Verify an update to check your own installation. The following results come from isolated test homes on Linux under WSL2. See Testing for reproduction and Catalog preparation for publication.">
   <meta property="og:site_name" content="Galère">
   <meta property="og:type" content="article">
@@ -90,8 +90,44 @@
       </div>
       <main id="content" tabindex="-1">
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Reference</div>
-        <article class=""><h1 id="galère-012-verification">Galère 0.1.2 verification</h1>
+        <article class=""><h1 id="galère-013-verification">Galère 0.1.3 verification</h1>
 <p>Use <a href="/hermes-galere/docs/maintenance/#verify-an-update">Verify an update</a> to check your own installation. The following results come from isolated test homes on Linux under WSL2. See <a href="/hermes-galere/docs/testing/">Testing</a> for reproduction and <a href="https://github.com/milyin/hermes-galere/blob/main/docs/CATALOG.md">Catalog preparation</a> for publication.</p>
+<h2 id="repository-checks-and-startup-on-19-december-2026">Repository checks and startup on 19 December 2026<a class="permalink" href="#repository-checks-and-startup-on-19-december-2026" aria-label="Link to Repository checks and startup on 19 December 2026">#</a></h2>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>What we tested</th>
+<th>What happened</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="/hermes-galere/docs/connect/#review-the-connection">Project prerequisites</a></td>
+<td>A missing label, forbidden label lookup, unknown repository or insufficient grant stopped setup. Removing the label after verification stopped creation. The browser kept the draft so the operator could correct and retry it.</td>
+</tr>
+<tr>
+<td><a href="/hermes-galere/docs/connect/#start-automation">Startup</a></td>
+<td>Holding a profile request showed completed steps, the running step and the remaining work. The log opened and closed during the wait. Earlier failures stayed out of the retry log. The project stayed paused on a failed check.</td>
+</tr>
+<tr>
+<td>Recovery</td>
+<td>A simulated Reviewer failed before starting. After a model correction the same session received the missing task under a new request ID. The card reached the operator approval step.</td>
+</tr>
+<tr>
+<td>Hermes 1.0.7 with Chromium</td>
+<td>The installed plugin completed a delivery against the local GitHub and model fixtures. Restarting the disposable gateway preserved the active process, session and slot. The next check collected the offline result once. The browser preserved a draft during an update. A forced reinstall kept project data and the imported App key.</td>
+</tr>
+<tr>
+<td>Automated checks</td>
+<td>Python 3.14 passed 234 tests. Eight replay scenarios produced identical traces on both runs. Seven process recovery checks passed with the systemd user manager enabled.</td>
+</tr>
+<tr>
+<td>WebApp and terminal</td>
+<td>Chromium and Firefox each passed 107 primary checkpoints, 102 with a stale dashboard and 38 layout checks. All five gallery captures passed in Chromium. The 80-column terminal walk covered setup, help, an offline gateway and key import and rotation.</td>
+</tr>
+</tbody>
+</table></div>
+<p>These tests use generated credentials. Branch rules, model access and organization policies need a <a href="/hermes-galere/docs/first-issue/">first delivery</a> on your own repository.</p>
 <h2 id="codex-access-on-19-december-2026">Codex access on 19 December 2026<a class="permalink" href="#codex-access-on-19-december-2026" aria-label="Link to Codex access on 19 December 2026">#</a></h2>
 <p>Galère 0.1.2 automatically requests the <a href="/hermes-galere/docs/setup/#how-codex-runs">Hermes account’s file and network access</a>. <a href="/hermes-galere/docs/images/prerequisites.png">Prerequisites</a> now shows four rows. The earlier screenshots below include a fifth row for the personal Codex approval policy.</p>
 <p>The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_codex.py">process test</a> ran Codex CLI 0.178.0 with a read-only personal default and interactive approvals. The probe sent no model turn. A new Worker session and a resumed turn both ran a command without prompting. Each command reached the loopback server and wrote the expected user ID outside the checkout in a temporary home. The Codex settings file remained byte-for-byte unchanged.</p>
@@ -263,12 +299,12 @@
           <a href="/hermes-galere/docs/contracts/"><span>Previous</span>Runtime contracts</a><a href="/hermes-galere/docs/testing/"><span>Next</span>Testing Galère</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#codex-access-on-19-december-2026">Codex access on 19 December 2026</a><a class="h2" href="#installation-regression-on-19-december-2026">Installation regression on 19 December 2026</a><a class="h2" href="#earlier-verification-for-galère-010">Earlier verification for Galère 0.1.0</a><a class="h3" href="#what-ran">What ran</a><a class="h3" href="#environment">Environment</a><a class="h3" href="#public-installation-and-help">Public installation and help</a><a class="h3" href="#github-app-key-setup">GitHub App key setup</a><a class="h2" href="#installed-process-checks">Installed process checks</a><a class="h3" href="#additional-failure-and-maintenance-checks">Additional failure and maintenance checks</a><a class="h2" href="#limits-and-checks-for-a-real-deployment">Limits and checks for a real deployment</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#repository-checks-and-startup-on-19-december-2026">Repository checks and startup on 19 December 2026</a><a class="h2" href="#codex-access-on-19-december-2026">Codex access on 19 December 2026</a><a class="h2" href="#installation-regression-on-19-december-2026">Installation regression on 19 December 2026</a><a class="h2" href="#earlier-verification-for-galère-010">Earlier verification for Galère 0.1.0</a><a class="h3" href="#what-ran">What ran</a><a class="h3" href="#environment">Environment</a><a class="h3" href="#public-installation-and-help">Public installation and help</a><a class="h3" href="#github-app-key-setup">GitHub App key setup</a><a class="h2" href="#installed-process-checks">Installed process checks</a><a class="h3" href="#additional-failure-and-maintenance-checks">Additional failure and maintenance checks</a><a class="h2" href="#limits-and-checks-for-a-real-deployment">Limits and checks for a real deployment</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.2 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.3 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

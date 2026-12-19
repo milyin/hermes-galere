@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Galère interfaces · Galère</title>
-  <meta name="description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.2.">
+  <meta name="description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.3.">
   <meta name="theme-color" content="#105d55">
   
   <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/api/">
   <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/api/">
   <meta property="og:title" content="Galère interfaces">
-  <meta property="og:description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.2.">
+  <meta property="og:description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.3.">
   <meta property="og:site_name" content="Galère">
   <meta property="og:type" content="article">
   <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
@@ -91,7 +91,7 @@
       <main id="content" tabindex="-1">
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Reference</div>
         <article class=""><h1 id="galère-interfaces">Galère interfaces</h1>
-<p>Use <a href="/hermes-galere/docs/setup/">the WebApp</a> for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.2.</p>
+<p>Use <a href="/hermes-galere/docs/setup/">the WebApp</a> for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.3.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -146,6 +146,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </code></pre>
 <ul>
 <li>A successful call returns <code>{&quot;ok&quot;:true,&quot;value&quot;:...}</code>. Check the value too. For example, <code>run</code> can skip an occurrence and <code>sync</code> can report a conflict.</li>
+<li>An optional top-level <code>trace</code> on <code>/action</code> groups related calls in the <a href="/hermes-galere/docs/schedules/#diagnostic-log">diagnostic log</a>. Use 20 random lowercase hexadecimal characters for each attempt. A retry should get a fresh value. This field only helps filter the log. It gives no authority and does not prevent duplicate execution.</li>
 <li>A refused operation returns <code>ok: false</code> and an actionable <code>error</code>. Optional <code>fields</code> maps dotted paths such as <code>repositories.0.branch</code> to corrections. Array indices start at zero. Retain the draft, display the hint beside its field and focus the first invalid control.</li>
 <li>An invalid request envelope returns HTTP 422 with <code>detail</code>. Use JSON numbers for IDs supplied by GitHub and real booleans for switches. Internal Galère IDs are strings.</li>
 <li>If the connection fails during a change, reread the state before repeating the request. Creating a project, queueing a message and running a schedule can have effects even if the reply is lost.</li>
@@ -191,7 +192,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <tbody>
 <tr>
 <td><code>overview</code></td>
-<td>Optional <code>project</code>. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, notices, resource sample and installation state. Without a selection the first available project opens. The <code>prerequisites</code> flags cover executable discovery only. Use <code>check_prerequisites</code> to test configuration.</td>
+<td>Optional <code>project</code>. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, notices, resource sample and installation state. Without a selection the first available project opens. The <code>prerequisites</code> flags cover executable discovery only. Use <code>check_prerequisites</code> to test configuration. <code>background</code> lists active installation operations. <code>awaiting_collection</code> on a run means a reply awaits reconciliation.</td>
 </tr>
 <tr>
 <td><code>template</code></td>
@@ -212,6 +213,10 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <tr>
 <td><code>activity</code></td>
 <td>Optional <code>project</code>, <code>card</code>, <code>limit</code> (default 120, maximum 500) and <code>before</code> (exclusive event sequence). Newest first.</td>
+</tr>
+<tr>
+<td><code>diagnostics</code></td>
+<td>No fields. Recent operation logs across the installation. Each entry has an ID, action, state, build, start time, update time and steps. Completed operations include a finish time. A manual job can include its run ID. See <a href="/hermes-galere/docs/schedules/#diagnostic-log">Diagnostic log</a>.</td>
 </tr>
 <tr>
 <td><code>stats</code></td>
@@ -261,15 +266,19 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>verify</code></td>
-<td>Either a <code>config</code> draft or stored <code>project</code>. Requests scoped tokens, checks each assigned bot, target branch, human login and reported permissions. Optional <code>check_label: true</code> adds <code>label_status</code> (<code>present</code>, <code>missing</code> or <code>unknown</code>) for the GitHub Manager. Review each <code>warning</code>. Backup access is separate.</td>
+<td>Either a <code>config</code> draft or stored <code>project</code>. Returns one report per repository and assigned App with <code>repository</code>, <code>identity</code>, <code>ready</code> and <code>checks</code>. Each of <code>app</code>, <code>permissions</code>, <code>branch</code>, <code>operator</code> and the GitHub Manager’s <code>label</code> has a <code>status</code> (<code>ready</code>, <code>missing</code>, <code>unknown</code> or <code>blocked</code>) and an optional <code>message</code>. The label is always checked, including with a legacy <code>check_label: false</code>. Backup access is separate.</td>
 </tr>
 <tr>
 <td><code>check_tools</code></td>
 <td>No fields. Checks executables, Codex sign-in and <a href="/hermes-galere/docs/setup/#how-codex-runs">session access</a> without sending a model task. Success returns <code>model</code>, <code>access: &quot;dangerFullAccess&quot;</code> and <code>approval: &quot;never&quot;</code>.</td>
 </tr>
 <tr>
+<td><code>check_start</code></td>
+<td><code>project</code>, reviewed <code>revision</code>, current scheduler <code>enabled</code> flag and <code>affected</code> list of active project IDs. Checks for changes while profiles were being prepared, before enabling a shared scheduler. Returns <code>true</code> if the reviewed state still applies.</td>
+</tr>
+<tr>
 <td><code>create</code></td>
-<td><code>config</code>. Rechecks tools, selected grants, role permissions, branches and operator before writing any project. Creates local configuration Git and a paused project. Returns its ID.</td>
+<td><code>config</code>. Rechecks tools, scoped role grants, branches, operator and every repository’s intake label before writing a project. Creates local configuration Git and a paused project. Returns its ID.</td>
 </tr>
 <tr>
 <td><code>restore</code></td>
@@ -277,7 +286,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>configure</code></td>
-<td><code>project</code>, current <code>revision</code> and complete <code>config</code>. Commits and returns the revision. Refresh and reconcile a stale draft before resubmitting. Preserve route order and unrelated fields.</td>
+<td><code>project</code>, current <code>revision</code> and complete <code>config</code>. Changes to the access requirements must pass a new repository check. Commits and returns the revision. Refresh and reconcile a stale draft before resubmitting. Preserve route order and unrelated fields.</td>
 </tr>
 <tr>
 <td><code>memory</code></td>
@@ -301,7 +310,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>pause</code>, <code>resume</code></td>
-<td><code>project</code>. Stop new turns or resume dispatch. Existing turns can finish. Use the WebApp for startup checks and provisioning.</td>
+<td><code>project</code>. Pause stops new turns. Existing turns can finish. Resume requires a paused project, current tools and fresh repository checks. Supply the reviewed <code>revision</code> to reject concurrent edits. The WebApp also sets <code>require_scheduler: true</code> to keep the project paused if scheduling was disabled during startup. Use the WebApp for provisioning.</td>
 </tr>
 <tr>
 <td><code>run</code></td>
@@ -317,6 +326,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 </tbody>
 </table></div>
+<p>For <code>verify</code>, <code>ok: true</code> means the report is available. Require every group to have <code>ready: true</code>. A scoped App failure can leave dependent rows <code>blocked</code>. A 404 for the label is <code>missing</code>. Network, access or other inconclusive responses are <code>unknown</code>. Neither permits activation. A refused <code>create</code>, <code>configure</code> or <code>resume</code> can include the same report array in <code>checks</code> alongside the error. No client-supplied result can bypass these checks.</p>
 <h3 id="cards-and-conversations">Cards and conversations<a class="permalink" href="#cards-and-conversations" aria-label="Link to Cards and conversations">#</a></h3>
 <p>Supply <code>project</code> and, except when creating, <code>card</code>. Use IDs from <code>overview</code> and <code>detail</code>. Changes to external work stay in the linked source. Read the updated card after any transition.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
@@ -389,7 +399,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.2 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.3 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

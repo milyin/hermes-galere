@@ -93,7 +93,7 @@
         <article class=""><h1 id="manage-cards-and-approvals">Manage cards and approvals</h1>
 <p>Open <strong>Cards</strong> to find a task, check its next step or intervene. A <strong>card</strong> is Galère’s record of a task. It holds a title, links, priority, prerequisites and a <a href="/hermes-galere/docs/pipelines/">pipeline</a>. Keep requirements, decisions and deliverables in the linked sources so every Worker can find them.</p>
 <h2 id="intake-label">Intake label<a class="permalink" href="#intake-label" aria-label="Link to Intake label">#</a></h2>
-<p>The <strong>intake label</strong> is the GitHub label that selects open issues for this installation. The default is <code>galere</code>. The <a href="/hermes-galere/docs/team/#github-manager">GitHub Manager</a> checks all repositories configured for the project. Each eligible issue gets one card in that project.</p>
+<p>The <strong>intake label</strong> is the GitHub label that selects open issues for this installation. The default is <code>galere</code>. <a href="/hermes-galere/docs/connect/#enter-repository-details">Create it in every project repository</a> before verifying access. The label must exist even when no issue carries it. The <a href="/hermes-galere/docs/team/#github-manager">GitHub Manager</a> checks all repositories configured for the project. Each eligible issue gets one card in that project.</p>
 <ul>
 <li>For your own issues or issues from the configured bots, apply the label when you are ready. Check issues already carrying it before you start the project.</li>
 <li>For an outside issue, review it and add a comment from your operator account explicitly authorizing work. For example, “I authorize Galère to work on this issue.” The label is still required. <strong>Settings → Project → Outside contributions</strong> can relax the comment requirement. Only allow this for trusted contributors.</li>
@@ -130,7 +130,7 @@
 </tr>
 <tr>
 <td>Running</td>
-<td>Open <strong>View session</strong> to follow the work.</td>
+<td>Open <strong>View log</strong> to follow the work.</td>
 </tr>
 <tr>
 <td>Waiting on a card</td>
@@ -186,7 +186,7 @@
 <p>A scheduled run starts a fresh session. Previous sessions and scheduled runs can be read from available logs. <a href="/hermes-galere/docs/schedules/#history-and-retention">Retention limits</a> apply.</p>
 <h2 id="talk-to-a-worker">Talk to a Worker<a class="permalink" href="#talk-to-a-worker" aria-label="Link to Talk to a Worker">#</a></h2>
 <ol>
-<li>Open a card and choose <strong>View session</strong> for the relevant Worker. Reading leaves the workflow running.</li>
+<li>Open a card and choose <strong>View log</strong> for the relevant Worker. Reading leaves the workflow running.</li>
 <li>Choose <strong>Take control</strong> to hold automatic progression. An active turn can finish. Ask your question and select <strong>Queue message</strong>. For example, “Which test covers the empty input case? Explain without changing files.”</li>
 <li>Keep the project and scheduler active. The message needs a free slot after the current turn. Wait for the answer or choose <strong>Discard message</strong> for a pending question.</li>
 <li>Choose <strong>Return to workflow</strong>. Closing the session alone keeps the hold. A private conversation does not authorize delivery. Put durable instructions in the issue.</li>
@@ -241,7 +241,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.2 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.3 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
