@@ -35,7 +35,7 @@ Run `python -m pytest -q tests/test_planning.py tests/test_reports.py tests/test
 
 The [discussion tests](../tests/test_reports.py) exercise a held card from an older release, repeated corrections, concurrent planning, edited messages, stale consent, multiple umbrellas and lost closure responses. The process test for this route uses independent simulated GitHub identities. It checks every write and confirms that the same real Codex thread handles review, revision and application.
 
-The [browser scenario](../tests/planning_browser.py) starts with an existing breakdown. It checks conversion, logs, priority ordering, planning settings, keyboard accessibility and navigation from an objective to its tasks at desktop and phone widths.
+The [browser scenario](../tests/planning_browser.py) starts with an existing breakdown. It checks conversion, logs, priority ordering, planning settings, keyboard accessibility and navigation from an objective to its tasks at desktop and phone widths. It follows a held report through release, proposal, operator approval and the verified plan link.
 
 ### Operator tasks and accessibility
 

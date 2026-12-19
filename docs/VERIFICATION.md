@@ -2,6 +2,17 @@
 
 Use [Verify an update](SETUP.md#verify-an-update) to check your own installation. The following results come from isolated test homes on Linux under WSL2. See [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
 
+## Report discussions on 19 December 2026
+
+| What we tested | What happened |
+|---|---|
+| [Developer report](CARDS.md#decide-what-to-do-with-a-report) | A scripted model drove real Codex, Git and gh processes against a local HTTPS origin. The Developer published the report. The same Architect thread posted the proposal and revision, updated the approved umbrella and closed the source issue using its own App. The fixture recorded those five writes and no merge. |
+| [Decision checks](../tests/test_reports.py) | A held report kept its identity, generation and sessions. Earlier replies, other authors, edits, a later objection, missing plan updates and mismatched links prevented closure. A lost closure response completed without repeating the write. A report accompanying a PR retained the code pipeline. |
+| [Operator tasks](../tests/planning_browser.py) | Chromium and Firefox each passed 15 planning and discussion screens, including narrow layouts, held report guidance, direct comment links, the decision count and the updated plan. Each also passed 110 main checkpoints and 38 layout checks. Both browsers passed the documentation and PR preview tests. |
+| Automated checks | Python 3.11 and 3.14 each passed 321 tests. All eleven cases produced identical traces on two runs, including the [37-step report discussion](scenarios/report-discussion.yaml). Seven process recovery checks passed under the systemd user manager. |
+
+The tests provide the operator’s decisions and scripted model replies. They verify the protocol, observed writes and identity checks. Natural-language judgment and the quality of each proposal depend on the configured models.
+
 ## Project planning on 19 December 2026
 
 | What we tested | What happened |
