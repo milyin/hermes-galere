@@ -13,6 +13,7 @@ const names = {
   'github-key': 'Importing the private key',
   profile: 'Preparing the Hermes profile',
   refresh_staff: 'Reloading Galère in Hermes',
+  refresh_http: 'Reloading the Galère HTTP API',
   scheduler: 'Updating the shared scheduler',
   resume: 'Rechecking access and starting automation',
   pause: 'Pausing automation',

@@ -86,7 +86,7 @@ def run(root, hermes):
         )
         assert phrase in result.stdout
         if command == "galere-check":
-            assert "--refresh-staff" in result.stdout
+            assert "--refresh-staff" in result.stdout and "--refresh-http" in result.stdout
         if command == "galere-import-key":
             assert "https://milyin.github.io/hermes-galere/docs/keys/" in result.stdout
     print("PASS help is available before supplying any key")

@@ -367,7 +367,7 @@ If work was running during the update, check **Overview → In progress** and **
 |---|---|
 | Everything matches | Continue in Galère. |
 | Could not confirm the installed build in a named profile | Let the current turn finish. Check **View profile reloads** and run `hermes galere-check --refresh-staff`. If the check still fails, verify that Hermes serves the named profile and that it has Galère enabled. |
-| The WebApp uses the gateway directly | Continue in Galère. Hermes still serves an older copy of the HTTP API. Only clients calling that API directly need a gateway restart to get the update. |
+| The WebApp uses the gateway directly | Continue in Galère. If you also use scripts that call Galère over HTTP, [refresh the API](#refresh-the-http-api). |
 | Different gateway build or no Galère check on the gateway | Check that Galère is enabled. If the warning persists, restart the gateway when safe and check again. |
 | Incomplete or inconsistent files | Check the source and preserve any local edits before reinstalling. For an unmodified GitHub install, repeat the `--force` command above and reload the tab. |
 
@@ -377,9 +377,17 @@ To confirm a particular Git revision, supply `--expect` followed by the first 7 
 
 If the source was pinned with `--ref`, Hermes can retain that commit even after `--force`. To move a deliberate GitHub pin, review the new commit first, then include `--ref` and its full 40-character SHA on the install command. Check the result with `hermes galere-check --expect` followed by that SHA. Leave `--ref` off ordinary first installs to follow upstream updates.
 
-Scripts using the [HTTP API](API.md#installation-checks) can run `hermes galere-check --require-http` to fail if that API is still old.
-
 If `hermes galere-check` itself is unknown, check the installed source and version with `hermes plugins list` and `hermes plugins doctor galere`. The check is available from Galère 0.1.1 in the default in-process plugin mode. A successful Plugin Doctor run checks code in a separate process. The live gateway can still have an earlier API loaded.
+
+### Refresh the HTTP API
+
+The WebApp can continue through the gateway while the HTTP API catches up. For a script that calls the [HTTP API](API.md#installation-checks) directly, run `hermes galere-check --require-http` before sending commands. If it reports an older API, run this in the default profile.
+
+```sh
+hermes galere-check --refresh-http
+```
+
+This asks Hermes to reload Galère only if the running gateway already matches the installed build and the HTTP API is behind. Hermes rescans plugins during activation. Galère checks both connections again before reporting success. Follow progress under **Settings → Installation → Verify a Galère update → View API reloads**. If your Hermes version cannot reload the API, arrange a gateway restart when other work can be interrupted and repeat the check.
 
 ### Remove the plugin
 

@@ -58,9 +58,14 @@ Check the result body even on HTTP 200. Preserve the draft during recovery and l
 
 When the mounted HTTP API is older, the WebApp can reach the reloaded plugin with the authenticated Hermes RPC `plugin.galere.webapp`. The `route` parameter accepts `status`, `view`, `action` or `github-key`. The read-only `status` result contains `version`, `build` and `installed_build`. The other three routes take the corresponding HTTP envelope in `body` with a required `build` and return the same response as the HTTP handler. The WebApp checks a read-only `overview` over this connection before using it. It never retries a write on another connection.
 
-In the default profile, `hermes galere-check [--expect COMMIT] [--require-http] [--refresh-staff]` verifies the runtime files and queries the gateway RPC, `GET /status` and each managed Staff profile’s own RPC. It exits nonzero if it cannot verify the running plugin, a managed profile or the requested commit. When only the mounted HTTP API is older, the WebApp can continue through the gateway. The command reports this and exits zero unless `--require-http` was supplied. Use that flag in scripts that call HTTP endpoints directly.
+In the default profile, `hermes galere-check [--expect COMMIT] [--require-http] [--refresh-http] [--refresh-staff]` verifies the runtime files and queries the gateway RPC, `GET /status` and each managed Staff profile’s own RPC. It exits nonzero if it cannot verify the running plugin, a managed profile or the requested commit. When only the mounted HTTP API is older, the WebApp can continue through the gateway. The command reports this and exits zero unless `--require-http` was supplied. Use that flag in scripts that call HTTP endpoints directly.
 
-By default the command only checks the running installation. Supply `--refresh-staff` to request a plugin reload from Hermes for each idle managed profile that failed verification, then check its build again. Active Galère turns can finish first. See [Verify an update](SETUP.md#verify-an-update) for recovery. The command never starts a gateway, opens a conversation or probes GitHub. It cannot inspect an open browser tab.
+By default the command only checks the running installation. Two options request changes.
+
+- `--refresh-http` requests [a live API reload](SETUP.md#refresh-the-http-api) only when the gateway matches and the mounted API is older. The command exits nonzero if the reload fails or the new builds cannot be confirmed on the same gateway.
+- `--refresh-staff` requests a plugin reload from Hermes for each idle managed profile that failed verification, then checks its build again. Active Galère turns can finish first.
+
+See [Verify an update](SETUP.md#verify-an-update) for recovery. The command never starts a gateway, opens a conversation or probes GitHub. It cannot inspect an open browser tab.
 
 ## Read actions
 

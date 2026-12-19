@@ -117,6 +117,11 @@ export function Settings() {
               scheduling is off, run <code>hermes galere-check --refresh-staff</code>.{' '}
               <LogLink action="refresh_staff">View profile reloads</LogLink>
             </p>
+            <p>
+              If the check reports an older HTTP API, the WebApp can still use the gateway. For scripts that
+              call the API directly, run <code>hermes galere-check --refresh-http</code>.{' '}
+              <LogLink action="refresh_http">View API reloads</LogLink>
+            </p>
           </Help>
           <Scheduler />
           <Limits />

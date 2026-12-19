@@ -1,4 +1,4 @@
-const GALERE_BUILD = "9d38ecc6642f16ea";
+const GALERE_BUILD = "e40b042badeebf86";
 // main.jsx
 import React9, { useCallback as useCallback2, useEffect as useEffect8, useRef as useRef6, useState as useState9, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -702,6 +702,7 @@ var names2 = {
   "github-key": "Importing the private key",
   profile: "Preparing the Hermes profile",
   refresh_staff: "Reloading Gal\xE8re in Hermes",
+  refresh_http: "Reloading the Gal\xE8re HTTP API",
   scheduler: "Updating the shared scheduler",
   resume: "Rechecking access and starting automation",
   pause: "Pausing automation",
@@ -2937,7 +2938,7 @@ function Settings() {
       "aria-pressed": section === s
     },
     s
-  ))), /* @__PURE__ */ React7.createElement("p", null, raw === null ? scopes[section] : "Editing all project sections. Choose Back to form to return to individual fields."), project && projectTab && /* @__PURE__ */ React7.createElement(ProjectSettings, { ...{ section, show, raw, editJSON } }), section === "Installation" && /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement(Prerequisites, null), /* @__PURE__ */ React7.createElement(Help, { title: "Verify a Gal\xE8re update" }, /* @__PURE__ */ React7.createElement("p", null, "This tab loaded Gal\xE8re ", state.version, ", build ", /* @__PURE__ */ React7.createElement("code", null, state.build), ". Compare it with the build reported by ", /* @__PURE__ */ React7.createElement("code", null, "hermes galere-check"), " on the gateway machine.", " ", /* @__PURE__ */ React7.createElement(Doc, { topic: "update" }, "How to verify an update")), /* @__PURE__ */ React7.createElement("p", null, "The scheduler reloads Gal\xE8re in idle Staff profiles after an update. Let active turns finish. If scheduling is off, run ", /* @__PURE__ */ React7.createElement("code", null, "hermes galere-check --refresh-staff"), ".", " ", /* @__PURE__ */ React7.createElement(LogLink, { action: "refresh_staff" }, "View profile reloads"))), /* @__PURE__ */ React7.createElement(Scheduler, null), /* @__PURE__ */ React7.createElement(Limits, null)), section === "Repairs" && /* @__PURE__ */ React7.createElement(Repairs, null), section === "Developer settings" && /* @__PURE__ */ React7.createElement(DeveloperSettings, { selection }));
+  ))), /* @__PURE__ */ React7.createElement("p", null, raw === null ? scopes[section] : "Editing all project sections. Choose Back to form to return to individual fields."), project && projectTab && /* @__PURE__ */ React7.createElement(ProjectSettings, { ...{ section, show, raw, editJSON } }), section === "Installation" && /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement(Prerequisites, null), /* @__PURE__ */ React7.createElement(Help, { title: "Verify a Gal\xE8re update" }, /* @__PURE__ */ React7.createElement("p", null, "This tab loaded Gal\xE8re ", state.version, ", build ", /* @__PURE__ */ React7.createElement("code", null, state.build), ". Compare it with the build reported by ", /* @__PURE__ */ React7.createElement("code", null, "hermes galere-check"), " on the gateway machine.", " ", /* @__PURE__ */ React7.createElement(Doc, { topic: "update" }, "How to verify an update")), /* @__PURE__ */ React7.createElement("p", null, "The scheduler reloads Gal\xE8re in idle Staff profiles after an update. Let active turns finish. If scheduling is off, run ", /* @__PURE__ */ React7.createElement("code", null, "hermes galere-check --refresh-staff"), ".", " ", /* @__PURE__ */ React7.createElement(LogLink, { action: "refresh_staff" }, "View profile reloads")), /* @__PURE__ */ React7.createElement("p", null, "If the check reports an older HTTP API, the WebApp can still use the gateway. For scripts that call the API directly, run ", /* @__PURE__ */ React7.createElement("code", null, "hermes galere-check --refresh-http"), ".", " ", /* @__PURE__ */ React7.createElement(LogLink, { action: "refresh_http" }, "View API reloads"))), /* @__PURE__ */ React7.createElement(Scheduler, null), /* @__PURE__ */ React7.createElement(Limits, null)), section === "Repairs" && /* @__PURE__ */ React7.createElement(Repairs, null), section === "Developer settings" && /* @__PURE__ */ React7.createElement(DeveloperSettings, { selection }));
 }
 function DeveloperSettings({ selection, native = false }) {
   const enabled = useSyncExternalStore(selection.subscribe, selection.get);

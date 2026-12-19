@@ -746,6 +746,7 @@ def settings(w):
     w.has(api.LOADED_BUILD)
     w.has("hermes galere-check")
     w.has("hermes galere-check --refresh-staff")
+    w.has("hermes galere-check --refresh-http")
     assert w.link("How to verify an update").fragment == "verify-an-update"
     w.audit("installation")
     with diagnostics.operation(w.home.store, "refresh_staff", {"role": "RepairService"}):
@@ -754,6 +755,13 @@ def settings(w):
     w.has("Reloading Galère for Repair Service")
     w.contains("Request a plugin reload for this profile from Hermes")
     w.audit("profile-reload-log")
+    w.click("Close log")
+    with diagnostics.operation(w.home.store, "refresh_http", {}):
+        diagnostics.step("Verify both builds on the same running gateway")
+    w.click("View API reloads")
+    w.has("Reloading the Galère HTTP API")
+    w.contains("Verify both builds on the same running gateway")
+    w.audit("http-reload-log")
     w.click("Close log")
     w.field("CPU limit (%)").fill("101")
     w.click("Save installation settings")

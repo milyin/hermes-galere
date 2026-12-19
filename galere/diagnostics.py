@@ -27,6 +27,7 @@ ACTIONS = {
     "restore",
     "profile",
     "refresh_staff",
+    "refresh_http",
     "scheduler",
     "resume",
     "pause",
@@ -165,7 +166,7 @@ def operation(store, action, data, *, trace=None):
         yield op
         if op.item["state"] == "running":
             op.item["state"] = "done"
-    except Exception as exc:
+    except (Exception, SystemExit) as exc:
         op.item["state"] = "failed"
         op.item["error"] = type(exc).__name__
         if isinstance(exc, InvalidFields) and exc.checks:

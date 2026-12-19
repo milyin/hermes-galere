@@ -288,6 +288,15 @@ def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, pub
                 )
                 assert strict.returncode and "standalone HTTP API is older" in strict.stdout + strict.stderr
                 print("PASS strict HTTP verification refused the old API", flush=True)
+                refreshed = native.command(
+                    "galere-check", "--refresh-http", "--require-http", "--expect", target
+                )
+                assert "WebApp and HTTP API match" in refreshed, refreshed
+                assert "WebApp and HTTP API match" in native.command("galere-check", "--require-http")
+                page = webapp_context(native, browser).new_page()
+                assert not check_page(native, page, build, "repair-refreshed", shots)
+                page.context.close()
+                print("PASS Hermes refreshed the standalone API on the same running gateway", flush=True)
             assert live_process(native) == gateway and native.gateway.poll() is None
             # Never mask a failed live upgrade with a successful restart.
             native.stop()

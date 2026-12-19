@@ -137,25 +137,92 @@ def _plugin_status(attachment):
         return frame["result"]
 
 
-def _running():
-    """Use the public client contract to check the loaded plugin and mounted HTTP API separately."""
-    import httpx
-
-    (attachment,) = _gateway("attach")
-    plugin = _plugin_status(attachment)
-
+def _http_access(attachment):
+    """Each native HTTP request needs a new, single-use Hermes ticket."""
     hello, ticket = _gateway("tickets", "--serve", request='{"id":1,"purpose":"native-http"}\n')
     endpoint = hello["endpoint"]
     if endpoint["instance_id"] != attachment["endpoint"]["instance_id"]:
         raise SystemExit("The gateway changed during the check. Run hermes galere-check again.")
+    return endpoint["api_origin"], {"X-Hermes-Gateway-Ticket": ticket["ticket"]}
+
+
+def _probe(attachment):
+    import httpx
+
+    plugin = _plugin_status(attachment)
+    origin, headers = _http_access(attachment)
     response = httpx.get(
-        endpoint["api_origin"] + "/api/plugins/galere/status",
-        headers={"X-Hermes-Gateway-Ticket": ticket["ticket"]},
+        origin + "/api/plugins/galere/status",
+        headers=headers,
         timeout=10,
         trust_env=False,
     )
     response.raise_for_status()
     return plugin, response.json()
+
+
+def _running(*, refresh_http=False):
+    """Check both connections. Only an explicit request can change a stale HTTP mount."""
+    (attachment,) = _gateway("attach")
+    plugin, http = _probe(attachment)
+    if (
+        refresh_http
+        and matches(plugin, LOADED_BUILD)
+        and isinstance(http, dict)
+        and http.get("version")
+        and not matches(http, LOADED_BUILD)
+    ):
+        if http.get("installed_build") not in (None, LOADED_BUILD):
+            raise SystemExit(
+                "The HTTP API sees different files. Check the default profile and run the check again."
+            )
+        return _refresh_http(attachment)
+    return plugin, http
+
+
+def _refresh_http(attachment):
+    """Use Hermes' plugin activation endpoint, then independently verify both connections."""
+    import httpx
+
+    from . import diagnostics, host
+
+    store, staff = host.installation()
+    if staff:
+        raise SystemExit("Run hermes galere-check in the default Hermes profile.")
+    try:
+        with diagnostics.operation(store, "refresh_http", {}):
+            print("Asking Hermes to reload the Galère HTTP API…", flush=True)
+            diagnostics.step("Request Galère activation in the default Hermes profile")
+            origin, headers = _http_access(attachment)
+            if installed_build() != LOADED_BUILD or not _verify_files(LOADED_BUILD):
+                diagnostics.step("The files changed during the check. Wait for installation to finish.")
+                raise ValueError
+            response = httpx.post(
+                origin + "/api/dashboard/agent-plugins/activate",
+                headers=headers,
+                json={"name": "galere", "home": str(host.home(store))},
+                timeout=60,
+                trust_env=False,
+            )
+            if not response.is_success or response.json().get("ok") is not True:
+                diagnostics.step("Hermes declined the reload. Check the default profile and Hermes version.")
+                raise ValueError
+            print("Checking the gateway and HTTP API again…", flush=True)
+            diagnostics.step("Verify both builds on the same running gateway")
+            (current,) = _gateway("attach")
+            if current["endpoint"]["instance_id"] != attachment["endpoint"]["instance_id"]:
+                diagnostics.step("The gateway changed. Run the installation check again.")
+                raise ValueError
+            plugin, http = _probe(current)
+            if not matches(plugin, LOADED_BUILD) or not matches(http, LOADED_BUILD):
+                diagnostics.step("The builds still differ. Restart the gateway when safe.")
+                raise ValueError
+            return plugin, http
+    except Exception:
+        raise SystemExit(
+            "Could not confirm the HTTP API update. See Settings → Installation → Verify a Galère update "
+            "→ View API reloads. If necessary, run hermes gateway restart when safe."
+        ) from None
 
 
 def matches(report, disk):
@@ -178,6 +245,11 @@ def check_parser(parser):
         "--require-http",
         action="store_true",
         help="Fail if the standalone HTTP API is older, even when the WebApp can use the current plugin directly.",
+    )
+    parser.add_argument(
+        "--refresh-http",
+        action="store_true",
+        help="If only the HTTP API is older, ask Hermes to reload it and verify both connections again.",
     )
     parser.add_argument(
         "--refresh-staff",
@@ -203,7 +275,7 @@ def check_command(args):
             "The expected commit could not be verified. Check the source and any pinned revision."
         )
     try:
-        plugin, http = _running()
+        plugin, http = _running(refresh_http=args.refresh_http)
         if not isinstance(plugin, dict) or not isinstance(http, dict):
             raise ValueError
     except Exception:
@@ -217,9 +289,7 @@ def check_command(args):
     if not http.get("version"):
         raise SystemExit("Open Galère in hermes webapp and run this check again.")
     if not matches(http, disk):
-        notice = (
-            "The standalone HTTP API is older. For direct HTTP access, run hermes gateway restart when safe."
-        )
+        notice = "The standalone HTTP API is older. For direct HTTP access, run hermes galere-check --refresh-http."
         if args.require_http:
             raise SystemExit(notice)
         print("The gateway and WebApp match the installed build. The WebApp uses the gateway directly.")
