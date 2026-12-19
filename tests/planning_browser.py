@@ -6,6 +6,7 @@ from galere.manager import Manager
 from galere.prompts import signature
 
 from .fake import HEAD, ISSUE, Forge, item
+from .layout import tab_through
 from .usability import run_browser_tasks
 
 
@@ -82,6 +83,7 @@ def scenarios(w):
     w.has("Required work in priority order")
     w.close()
     w.audit("objectives-phone")
+    tab_through(w)
     w.page.set_viewport_size({"width": 1280, "height": 860})
     w.nav("Pipelines")
     w.click("Edit pipeline planning")

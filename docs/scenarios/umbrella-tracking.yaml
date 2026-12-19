@@ -1,0 +1,39 @@
+version: 1
+id: umbrella-tracking
+fixture: planning
+origin:
+  kind: adapted
+  reference: "A reviewed breakdown waiting for approval, 19 December 2026"
+  note: A project goal was treated as a finished task. Reuse its card, publish a plan and dispatch the higher-priority child first.
+
+steps:
+  - {at: 0, send: github.open, with: {issue: I, author: operator, label: build}}
+  - {at: 600, expect: staff.request, match: {worker: GitHubManager}, count: 1, as: intake}
+  - {at: 601, send: staff.reply, with: {request: $intake.request, script: intake}}
+  - {at: 601, expect: worker.request, match: {worker: Developer}, count: 1, as: dev}
+  - {at: 610, send: worker.reply, with: {request: $dev.request, result: ready}}
+  - {at: 610, expect: worker.request, match: {worker: Reviewer}, count: 1, as: review}
+  - {at: 620, send: worker.reply, with: {request: $review.request, result: approved}}
+  - {at: 620, expect: cards, match: {phase: approval}, count: 1, as: parent}
+
+  - {at: 630, send: github.label, with: {issue: I, label: umbrella}}
+  - {at: 631, send: operator.track, with: {card: $parent.id}}
+  - {at: 632, expect: cards, match: {id: $parent.id, phase: tracking}, count: 1}
+  - {at: 632, expect: slots, match: {used: 0}, count: 1}
+  - {at: 660, send: scheduler.wake}
+  - {at: 660, expect: worker.request, match: {worker: Architect}, count: 1, as: plan}
+  - {at: 661, send: github.plan, with: {request: $plan.request, issue: I, priority: 850, children: [B, A]}}
+  - {at: 662, send: worker.reply, with: {request: $plan.request, result: ready}}
+  - {at: 663, expect: github.writes, match: {action: plan}, count: 1}
+  - {at: 664, send: github.open, with: {issue: A, author: operator, label: build}}
+  - {at: 665, send: github.open, with: {issue: B, author: operator, label: build}}
+  - {at: 1020, send: scheduler.wake}
+  - {at: 1020, expect: worker.request, match: {worker: Architect}, count: 1}
+  - {at: 1200, expect: staff.request, match: {at: 1200}, count: 1, as: scan}
+  - {at: 1201, send: staff.reply, with: {request: $scan.request, script: reconcile}}
+  - {at: 1201, expect: cards, count: 3}
+  - {at: 1201, expect: cards, match: {effective: 850}, count: 3}
+  - {at: 1201, expect: cards, match: {id: $parent.id, phase: tracking}, count: 1}
+  - {at: 1201, expect: worker.request, match: {worker: Developer, links: [B]}, count: 1}
+  - {at: 1201, expect: worker.request, match: {worker: Developer, links: [A]}, count: 0}
+  - {at: 1201, expect: worker.request, match: {worker: Merger}, count: 0}

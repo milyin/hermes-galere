@@ -157,6 +157,7 @@ The local server validates the App signature, short lifetime and scoped reposito
 | [Malformed review](scenarios/malformed-review.yaml) | A broken reply treated as a verdict or a second full review in place of a correction. Based on [a Reviewer returning invalid JSON](https://github.com/milyin/hermes-kanban-workflow/issues/119). |
 | [Overlapping schedule](scenarios/overlapping-schedule.yaml) | A skip counted as a failure, an unwanted catch-up run or reuse of the previous scheduled session. Based on [item 9 of a deployment report](https://github.com/milyin/hermes-kanban-workflow/issues/54). |
 | [Delayed intake](scenarios/delayed-intake.yaml) | A healthy Manager skipped because the next Hermes check entered Galère just over a minute late. The case also checks repeat wake-ups, a genuine missed occurrence and an overlapping turn. |
+| [Umbrella tracking](scenarios/umbrella-tracking.yaml) | A reviewed breakdown mistaken for completion of a project goal. The same card becomes a plan. The second task to enter the system starts first because the Architect ranked it higher. |
 
 The first two are constructed examples. The next three use selected observations from the earlier workflow. The delayed intake case uses the relative check times and skipped occurrence from Galère 0.1.3. It replaces the project and identities and simulates the subsequent checks.
 

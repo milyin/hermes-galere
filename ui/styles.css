@@ -219,7 +219,7 @@
   min-height: 0;
   overflow: auto;
   overflow-anchor: none;
-  scroll-padding-top: 56px;
+  scroll-padding-top: 12px;
   max-width: 1420px;
   margin: auto;
   padding: 0 clamp(16px, 3.8cqw, 48px) 40px;
@@ -296,9 +296,6 @@
   box-shadow: 0 0 0 3px #389e7422;
 }
 .gl-nav {
-  position: sticky;
-  top: 0;
-  z-index: 10;
   background: var(--bg);
   display: flex;
   gap: clamp(12px, 2.4cqw, 30px);
@@ -1160,9 +1157,6 @@
   }
 }
 @container (max-width:730px) {
-  .gl-frame {
-    scroll-padding-top: 90px;
-  }
   .gl-nav:has(> button:nth-child(3)) {
     display: grid;
     grid-template-columns: 1.28fr 0.9fr 0.85fr 1fr;
@@ -1467,6 +1461,17 @@
   border-radius: 10px;
 }
 @media (min-height: 560px) {
+  /* Keep the navigation clear of controls on short screens and two-row layouts. */
+  @container (min-width:731px) {
+    .gl-frame {
+      scroll-padding-top: 56px;
+    }
+    .gl-nav {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+  }
   @container (min-width:620px) {
     .gl-save.gl-saving {
       position: sticky;

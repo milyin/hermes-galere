@@ -8,15 +8,16 @@ from pathlib import Path
 import jsonschema
 import yaml
 
-from galere import staff, views
+from galere import prompts, staff, views
 from galere.scheduler import complete, slots
 
-from .fake import HEAD, ISSUE, PR, Lab
+from .fake import HEAD, ISSUE, PR, Lab, item
 
 DIRECTORY = Path(__file__).resolve().parents[1] / "docs" / "scenarios"
 SCHEMA = json.loads((DIRECTORY / "scenario.schema.json").read_text())
 INPUTS = {
     "operator.create": "",
+    "operator.track": "card",
     "host.memory": "available_mib",
     "health.sample": "",
     "scheduler.wake": "",
@@ -25,6 +26,8 @@ INPUTS = {
     "worker.reply": "request result? raw? links?",
     "worker.redeliver": "request",
     "github.open": "issue author label",
+    "github.label": "issue label",
+    "github.plan": "request issue priority children",
     "github.approve": "actor pr head",
     "github.publish": "request pr issue head",
     "github.report": "request pr head",
@@ -38,7 +41,7 @@ FIELDS = {
     "github.writes": "at actor action url head",
     "admission.refused": "at reason available_mib floor_mib disk_mib cpu_percent",
     "result.applied": "at worker run result request",
-    "cards": "id closed blocked eligible state phase priority",
+    "cards": "id closed blocked eligible state phase priority effective position",
     "active": "worker run session request",
     "slots": "used",
     "timeline": "kind run at start finish available_mib",
@@ -46,7 +49,7 @@ FIELDS = {
     "occurrences": "job at outcome reason",
     "github.issues": "issue closed",
 }
-SYMBOLS = {"I": ISSUE, "P": PR, "h1": HEAD}
+SYMBOLS = {"I": ISSUE, "P": PR, "h1": HEAD, "A": ISSUE + "1", "B": ISSUE + "2"}
 REFERENCE = re.compile(r"^\$([a-z][a-z0-9_-]*)\.([a-z][a-z0-9_]*)$")
 
 
@@ -99,7 +102,9 @@ def visit(obj, resolve):
 
 def validate(data, params):
     jsonschema.Draft7Validator(SCHEMA).validate(data)
-    require(data["fixture"] in ("card", "scheduled", "github", "polled-intake"), "Unknown fixture")
+    require(
+        data["fixture"] in ("card", "scheduled", "github", "polled-intake", "planning"), "Unknown fixture"
+    )
     require(len(data["steps"]) < 5000, "Too many steps")
     last = -1
     bindings = {"case": params}
@@ -115,7 +120,9 @@ def validate(data, params):
             op = step["send"]
             require(op in INPUTS, "Unknown input " + op)
             if op.startswith(("github.", "staff.")):
-                require(data["fixture"] == "github", "Wrong fixture")
+                require(data["fixture"] in ("github", "planning"), "Wrong fixture")
+            if op in ("operator.track", "github.label", "github.plan"):
+                require(data["fixture"] == "planning", "Wrong fixture")
             payload = step.get("with", {})
             fields = INPUTS[op].split()
             require(
@@ -129,7 +136,15 @@ def validate(data, params):
                     "links" not in payload or isinstance(payload["links"], list), "links must be an array"
                 )
             if op == "staff.reply":
-                require(payload["script"] in ("intake", "inspect", "confirm", "close"), "Unknown script")
+                require(
+                    payload["script"] in ("intake", "inspect", "confirm", "close", "reconcile"),
+                    "Unknown script",
+                )
+            if op == "github.plan":
+                require(
+                    type(payload["priority"]) is int and isinstance(payload["children"], list), "Invalid plan"
+                )
+                require(all(s in ("A", "B") for s in payload["children"]), "Unknown task")
             for key in ("actor", "author"):
                 if key in payload:
                     require(payload[key] in ("operator", "collaborator"), "Unknown actor")
@@ -165,6 +180,13 @@ class Scenario:
             settings = dict(slots=2, schedules=dict(plan=dict(agent="Architect", cron="* * * * *")))
         if data["fixture"] == "github":
             settings = dict(schedules=dict(intake=dict(agent="GitHubManager", cron="* * * * *")))
+        if data["fixture"] == "planning":
+            settings = dict(
+                schedules=dict(
+                    intake=dict(agent="GitHubManager", cron="*/10 * * * *"),
+                    plan=dict(agent="Architect", cron="0 8 * * *"),
+                )
+            )
         if data["fixture"] == "polled-intake":
             settings = dict(schedules=dict(intake=dict(agent="GitHubManager", cron="*/10 * * * *")))
         self.lab = Lab(path, **settings)
@@ -185,6 +207,10 @@ class Scenario:
     def staff_script(self, script):
         scan = self.call("scan")
         assert any(i["url"] == ISSUE for i in scan["issues"])
+        if script == "reconcile":
+            for entry in scan["issues"]:
+                self.call("intake", issue=entry["url"])
+            return
         if script == "intake":
             assert self.call("inspect", issue=ISSUE)["issue"]["author"] == "operator"
             self.call("intake", issue=ISSUE)
@@ -235,6 +261,9 @@ class Scenario:
         elif op == "operator.create":
             require(self.online, "Cannot reach operator API")
             lab.create()
+        elif op == "operator.track":
+            require(self.online, "Cannot reach operator API")
+            lab.operator("card.track", card=args["card"])
         elif op == "worker.reply":
             result = args.get("result", "ready")
             require(result in ("ready", "approved", "blocked", "changes_requested"), "Unknown result")
@@ -256,6 +285,23 @@ class Scenario:
             lab.reply(req)
         elif op == "github.open":
             lab.forge.open(SYMBOLS[args["issue"]], args["author"], args["label"])
+        elif op == "github.label":
+            lab.forge.label(SYMBOLS[args["issue"]], args["label"])
+        elif op == "github.plan":
+            url = SYMBOLS[args["issue"]]
+            assert run["config"]["role"] == "Architect"
+            assert any(o["links"]["task"] == url for o in run["context"]["planning"]["objectives"])
+            actor = run["config"]["identity"]["demo/project"]
+            lines = [
+                "Galère plan / build",
+                f"Priority: {args['priority']}",
+                "Status: tracking",
+                *(f"- [ ] {SYMBOLS[s]} Required action" for s in args["children"]),
+                prompts.signature(run),
+            ]
+            link = url + "#issuecomment-1"
+            lab.forge.issues[url]["comments_log"].append(item(actor, link, "\n".join(lines)))
+            lab.record("github.writes", actor=actor, action="plan", url=link)
         elif op.startswith("github."):
             url, head = SYMBOLS[args["pr"]], SYMBOLS[args["head"]]
             if op == "github.approve":
@@ -273,12 +319,17 @@ class Scenario:
             "worker.redeliver",
             "staff.reply",
         }:
-            lab.engine.tick(timers=op == "scheduler.wake" and self.data["fixture"] == "polled-intake")
+            lab.engine.tick(
+                timers=op == "scheduler.wake" and self.data["fixture"] in ("polled-intake", "planning")
+            )
 
     def observations(self, op):
         lab = self.lab
         if op == "github.issues":
-            return [{"issue": "I", "closed": i["state"] == "closed"} for i in lab.forge.issues.values()]
+            aliases = {v: k for k, v in SYMBOLS.items()}
+            return [
+                {"issue": aliases[k], "closed": i["state"] == "closed"} for k, i in lab.forge.issues.items()
+            ]
 
         def normalize(r):
             r = dict(r)

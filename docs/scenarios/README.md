@@ -31,6 +31,8 @@ Fixtures start on 5 January 2026 at 00:00 UTC. Defaults are one project, one Wor
 
 **`scheduled`** has two Worker slots and a single Architect job called `plan` due every 60 seconds. The first occurrence is at second 60. A successful scheduled reply completes the occurrence without creating a card. The test checks session reuse by counting all prompts sent to the first session after the second run begins.
 
+**`planning`** uses one Worker slot, a Manager scan every ten minutes and a daily Architect. The [umbrella replay](umbrella-tracking.yaml) starts with a reviewed breakdown. A simulated operator adds the required label and converts the card. The next pulse starts the Architect. The Manager's `reconcile` script reads the signed plan and intakes the selected issues. The harness checks which of two tasks starts first. `A` and `B` are distinct issue URLs. `effective` and `position` expose the priority and order used for dispatch.
+
 **`polled-intake`** has a GitHub Manager job called `intake` due every ten minutes. In this fixture, the [delayed intake replay](delayed-intake.yaml) supplies each scheduler check explicitly with `scheduler.wake`. Reaching a due time alone cannot start the Manager. This lets a test separate when a job was due from when the gateway actually checked it.
 
 ### Input vocabulary
@@ -42,6 +44,8 @@ Fixtures start on 5 January 2026 at 00:00 UTC. Defaults are one project, one Wor
 | `worker.reply` | Deliver either `raw` bytes unchanged or a fixture-encoded valid result for the specified request. A valid reply can include replacement links. Omitted links keep the current links. `blocked` includes a synthetic diagnostic. |
 | `worker.redeliver` | Deliver the saved completion again with the same identity, without running a Worker. |
 | `github.open`, `github.approve` | A person opens an issue or approves a specific PR revision under the supplied account. |
+| `github.label`, `operator.track` | Apply a source label and explicitly convert an existing card through the operator API. |
+| `github.plan` | A scheduled Architect publishes a signed tracking comment with a priority and an ordered array of child issue references. |
 | `github.publish`, `github.report`, `github.merge` | The Worker with the referenced request acts in the simulated repository under the identity it actually received. Check that the request is live and its actor, links and revision fit the action. Record all attempts, including duplicates. |
 | `staff.reply` | Supply scripted model responses to the active Manager turn. Require the registered tools to execute and check their returns. |
 
