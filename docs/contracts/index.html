@@ -112,11 +112,11 @@
 </tr>
 <tr>
 <td>Generation</td>
-<td>Pipeline execution on that card. Starts at 1. Restart increments it.</td>
+<td>Pipeline execution on that card. Starts at 1. Restart or explicit conversion to an umbrella increments it.</td>
 </tr>
 <tr>
 <td>Snapshot</td>
-<td>Ordered Worker names and a delivery Worker, captured on first dispatch or restart. A Technician repair can replace a broken snapshot explicitly.</td>
+<td>Ordered Worker names and a delivery Worker, captured on first dispatch or restart. Tracking captures its sequence at intake or conversion and omits the delivery stage. A Technician repair can replace a broken snapshot explicitly.</td>
 </tr>
 <tr>
 <td>Session ID</td>
@@ -154,7 +154,7 @@
 <li><code>repairs/&lt;id&gt;/candidate</code> and <code>repair.patch</code> are local proposals. Changing versions triggers assessment of existing records by the Repair Service. No patch is auto-installed.</li>
 </ul>
 <h2 id="card-operations">Card operations<a class="permalink" href="#card-operations" aria-label="Link to Card operations">#</a></h2>
-<p>The core accepts a short title, integer priority, pipeline name and an opaque map of named links. For example, <code>{&quot;task&quot;:&quot;work:42&quot;,&quot;guide&quot;:&quot;wiki:release&quot;}</code> is valid. Only an adapter assigns external meaning. Each dependency is a prerequisite card ID in the same project. An edit replaces the entire set atomically. Cycles reject the edit. The effective priority of a prerequisite rises to the highest urgency propagated by its open, unheld dependents. Higher numbers run first, then creation order and ID.</p>
+<p>The core accepts a short title, integer priority, pipeline name and an opaque map of named links. For example, <code>{&quot;task&quot;:&quot;work:42&quot;,&quot;guide&quot;:&quot;wiki:release&quot;}</code> is valid. Only an adapter assigns external meaning. Each dependency is a prerequisite card ID in the same project. An edit replaces the entire set atomically. Cycles reject the edit. The effective priority of a prerequisite rises to the highest urgency propagated by its open, unheld dependents. Higher numbers run first, then position in the plan, creation order and ID.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -166,6 +166,10 @@
 <tr>
 <td><code>card.create</code>, <code>card.edit</code>, <code>card.dependencies</code></td>
 <td>Create or update a card, its links and prerequisites. Keep its assigned external task URL. Changing the selected pipeline affects the next capture.</td>
+</tr>
+<tr>
+<td><code>card.track</code></td>
+<td>Convert a labeled open issue on an idle, unheld card without agreement. Preserve the history, archive the prior report link and clear the old approval request. Start a new tracking generation.</td>
 </tr>
 <tr>
 <td>Valid step result</td>
@@ -241,9 +245,25 @@
 <h2 id="github-evidence">GitHub evidence<a class="permalink" href="#github-evidence" aria-label="Link to GitHub evidence">#</a></h2>
 <p>Use an ordinary full issue URL in every PR body. The signature is <code>Worker version+revision, harness, model, effort</code>. For example, <code>Developer 0.1.0+01933b6a, codex, example-model, high</code>. This is visible attribution. The adapter separately checks the actual GitHub account, matching invocation settings and revision evidence.</p>
 <p>A Reviewer signs a review or comment identifying the full PR head SHA. Put the exact attribution on its own line. For a report the Reviewer signs a separate issue comment containing the report permalink. Editing the report requires current review and agreement. The Manager interprets operator intent. It supplies a permalink to a clear issue comment, or uses the operator's current approvals on all PR heads. The adapter checks authorship, stores the evidence and rechecks it before handoff. Natural language still requires model judgment. A mechanical change to an approved head needs a signed Merger comment containing both full SHAs. The Manager checks merged target branches, later requests for changes and any participating peer deliveries before closing. A lost closure acknowledgement causes a fresh read.</p>
+<h3 id="planning-and-final-verification">Planning and final verification<a class="permalink" href="#planning-and-final-verification" aria-label="Link to Planning and final verification">#</a></h3>
+<p>The GitHub adapter reserves <code>umbrella</code>. Both this label and the installation intake label must exist. On intake the pair selects the tracking pipeline ahead of any custom route. One scheduled Architect invocation can assess all the active objectives and rank them together. A tracking card waits without a checkout or Worker slot. Its ordered members inherit the highest applicable plan priority and the earliest position at that priority. Membership adds no dependency edges. A held or closed plan contributes no priority.</p>
+<p>The Architect keeps a single signed plan comment on each issue. For an installation using <code>galere</code>, the following example illustrates the <a href="https://github.com/milyin/hermes-galere/blob/main/galere/prompts/planning.md">publication instructions</a>.</p>
+<pre><code class="language-text">Galère plan / galere
+Priority: 900
+Status: tracking
+
+Keep migration time below the agreed limit. The benchmark exposed a regression.
+- [x] https://github.com/acme/widget/issues/41 Measure the current migration
+- [ ] https://github.com/acme/widget/issues/42 Reduce the number of copies
+
+Architect 0.1.5+01933b6a, codex, example-model, high
+</code></pre>
+<p>The Manager matches the exact first line, App account and attribution of a completed Architect pass for this project. The Architect assigns distinct priorities from 1 through 9999, highest first. A new tie or an absent or malformed publication after a successful pass triggers reassessment. Checklist URLs identify required issues in configured repositories. Each must be unique.</p>
+<p>To request QA, use <code>Status: verify</code>, check every required item and include one line such as <code>Target: acme/widget@0123456789abcdef0123456789abcdef01234567</code> for each repository. The Manager checks the live branches, closed issues and local cards. QA returns <code>task</code>, <code>plan</code> and <code>report</code> links and publishes a signed report containing the plan permalink and full target commits. <code>changes_requested</code> returns the objective to tracking until the Architect revises the assessment. <code>ready</code> requests agreement on the entire objective. The adapter rechecks the plan, scope, tasks, revisions, report and subsequent operator agreement before closure. There is no Merger invocation for this path.</p>
 <h2 id="scheduler-and-recovery">Scheduler and recovery<a class="permalink" href="#scheduler-and-recovery" aria-label="Link to Scheduler and recovery">#</a></h2>
 <p>A native Hermes script job calls the installation's <code>galere-pulse</code> command. Only one pulse runs at a time. It reconciles invocations, cleans workspaces, samples machine resources, evaluates UTC schedules, performs health checks, dispatches independent project work and handles retention and Git sync. Staff consume no Worker slots. Machine pressure stops new launches for both Staff and Workers. The scheduler skips a refused occurrence and preserves unresolved incidents for triage when resources recover. Health counts misses across services. At the default threshold of six in an hour it calls the Repair Service.</p>
 <p>Each invocation runs in a separate supervisor. Linux uses a transient systemd user scope when the user bus is available. The process record includes PID, boot identity and kernel start ticks on Linux, and process creation time on other systems. An unclaimed reservation can time out after two minutes. Uncertain ownership keeps the slot occupied for investigation. Recovery rechecks the reservation and heartbeat before publishing a lost result. Cleanup is deferred until the previous owner finishes. A cleanup error blocks reuse of that checkout and raises an incident.</p>
+<p>The first enabled <a href="/hermes-galere/docs/schedules/#scheduler-and-schedules">Architect schedule</a> for the tracking pipeline also reacts to new evidence. A project stores the sequence of the latest event covered when a pass started. Results arriving during that pass can trigger another. Repeated idle polls, unchanged scans and the Architect’s own comments produce no new work. A skipped cron occurrence stays skipped.</p>
 <h2 id="webapp-and-staff-interfaces">WebApp and Staff interfaces<a class="permalink" href="#webapp-and-staff-interfaces" aria-label="Link to WebApp and Staff interfaces">#</a></h2>
 <p>The WebApp uses the Hermes SDK's authenticated plugin REST mount. The <a href="/hermes-galere/docs/api/">interface reference</a> lists actions, parameters, examples and side effects. <code>GET /status</code> reports installation state. <code>POST /view</code> and <code>POST /action</code> use <code>{&quot;action&quot;:&quot;…&quot;,&quot;data&quot;:{…}}</code>. A successful response contains <code>ok</code> and <code>value</code>. A refused operation returns <code>ok: false</code>, an error and optional field corrections. Invalid envelopes get HTTP 422. Read actions include <code>overview</code>, <code>detail</code>, <code>activity</code>, <code>diagnostics</code>, <code>stats</code>, <code>memory</code>, <code>session</code>, <code>template</code> and <code>schedule_preview</code>. Use <code>check_prerequisites</code> before connecting a project. Creation and restoration independently check local tools and the selected repository grant. Use <code>discover_app</code> to find public App identifiers and <code>verify</code> to test grants through the installation owner. Creation, changes to access requirements and every resume require fresh checks including the intake label on each repository. A restored project is paused until its own checks pass. A session read takes a run ID and byte offset and returns complete log entries with the next offset. Polling survives a viewer disconnect. No public socket or separate web server is required.</p>
 <p>The registered <code>galere_staff</code> tool accepts <code>action</code> and optional <code>data</code>. Its <code>help</code> action lists the active role's allowed commands and suggested first read. The GitHub Manager's repository actions use a private, per-invocation Unix socket. A managed profile can request a scoped verification, backup operation or authorized label change from the owner by a one-use ID. The owner resolves the GitHub App key in its own Hermes credential scope. <a href="https://github.com/milyin/hermes-galere/blob/main/galere/service.py">service.py</a> and <a href="https://github.com/milyin/hermes-galere/blob/main/galere/staff.py">staff.py</a> define the available actions. Both use <a href="https://github.com/milyin/hermes-galere/blob/main/galere/cards.py">cards.py</a> for transitions.</p>
@@ -253,12 +273,12 @@
           <a href="/hermes-galere/docs/api/"><span>Previous</span>WebApp, CLI and Staff API</a><a href="/hermes-galere/docs/verification/"><span>Next</span>Verification and limits</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#ownership-and-persistence">Ownership and persistence</a><a class="h2" href="#card-operations">Card operations</a><a class="h2" href="#worker-protocol">Worker protocol</a><a class="h2" href="#github-evidence">GitHub evidence</a><a class="h2" href="#scheduler-and-recovery">Scheduler and recovery</a><a class="h2" href="#webapp-and-staff-interfaces">WebApp and Staff interfaces</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#ownership-and-persistence">Ownership and persistence</a><a class="h2" href="#card-operations">Card operations</a><a class="h2" href="#worker-protocol">Worker protocol</a><a class="h2" href="#github-evidence">GitHub evidence</a><a class="h3" href="#planning-and-final-verification">Planning and final verification</a><a class="h2" href="#scheduler-and-recovery">Scheduler and recovery</a><a class="h2" href="#webapp-and-staff-interfaces">WebApp and Staff interfaces</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.4 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.5 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

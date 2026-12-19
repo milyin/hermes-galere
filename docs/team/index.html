@@ -130,7 +130,7 @@
 <p>The default Hermes profile owns the installation, scheduler, keys and local card data. A profile is a separate Hermes agent with its own settings and memory. Use the default profile to <a href="/hermes-galere/docs/setup/#check-gateway-tools">set up the gateway</a> and import keys.</p>
 <h2 id="operator">Operator<a class="permalink" href="#operator" aria-label="Link to Operator">#</a></h2>
 <p>The operator is the person whose GitHub username you enter for a project. Use that account to assign issues, authorize outside contributions, request changes and approve a delivery on GitHub. Anyone with access to the authenticated Hermes WebApp can operate the local controls. Protect that access separately.</p>
-<p>The operator sets the project goals. A review posted by a bot is evidence about the change. Only your agreement authorizes delivery in the <a href="/hermes-galere/docs/delivery/#5-follow-the-first-delivery">standard workflow</a>.</p>
+<p>The operator supplies direction and constraints. The Architect translates them into goals, priorities and ordered work. A review posted by a bot is evidence about the change. Only your agreement authorizes delivery in the <a href="/hermes-galere/docs/delivery/#5-follow-the-first-delivery">standard workflow</a>.</p>
 <h2 id="github-app">GitHub App<a class="permalink" href="#github-app" aria-label="Link to GitHub App">#</a></h2>
 <p>A GitHub App gives the team a bot identity, such as <code>acme-galere[bot]</code>. It keeps automated publications distinct from your instructions. One App can serve all roles. Galère supplies short-lived tokens to Git and <code>gh</code> for the relevant repositories. You do not need to run <code>gh auth login</code> for Galère.</p>
 <p>The <strong>App ID</strong> identifies the bot registration. An <strong>installation</strong> grants it permissions on repositories belonging to one owner. The downloaded <strong>private key</strong> (<code>.pem</code>) lets the gateway request tokens for that App. <a href="/hermes-galere/docs/github-app/#register-the-bot">Register and install the App</a> or <a href="/hermes-galere/docs/github-app/#use-an-existing-app">connect an existing App</a>.</p>
@@ -172,17 +172,17 @@
 </tr>
 <tr>
 <td>Architect</td>
-<td>Inspects the project against the priorities you set and can create issues.</td>
-<td>The <code>plan</code> schedule starts off</td>
+<td>Maintains <a href="/hermes-galere/docs/cards/#umbrella-issues">umbrella issues</a>, ranks goals and tasks, checks what landed and opens follow-up work.</td>
+<td>Daily and when evidence or work availability changes</td>
 </tr>
 <tr>
 <td>QA Engineer</td>
-<td>Checks the project for problems and can file issues.</td>
-<td>The <code>qa</code> schedule starts off</td>
+<td>Verifies integrated results against each objective and reports gaps.</td>
+<td>On an Architect verification request. The separate <code>qa</code> schedule starts off</td>
 </tr>
 </tbody>
 </table></div>
-<p>A <strong>harness</strong> is the program Galère uses to start and resume a Worker. Galère 0.1.4 supports Codex CLI. A <strong>model</strong> is the AI that program calls. <strong>Reasoning effort</strong> is a request to that model for how much reasoning to use. Check model support before overriding the default.</p>
+<p>A <strong>harness</strong> is the program Galère uses to start and resume a Worker. Galère 0.1.5 supports Codex CLI. A <strong>model</strong> is the AI that program calls. <strong>Reasoning effort</strong> is a request to that model for how much reasoning to use. Check model support before overriding the default.</p>
 <p>A Worker keeps a <a href="/hermes-galere/docs/cards/#sessions-and-workspaces">session and workspace</a> for each active card. A scheduled Worker starts a new session each time. <a href="/hermes-galere/docs/pipelines/#worker-memory">Worker memory</a> carries notes between tasks in the same project.</p>
 <h2 id="what-runs-with-your-permissions">What runs with your permissions<a class="permalink" href="#what-runs-with-your-permissions" aria-label="Link to What runs with your permissions">#</a></h2>
 <p>Use trusted repositories and protect the gateway account. Workers can run commands without asking, use the network and change any file the Hermes account can change, including files outside their checkouts. Galère sets <a href="/hermes-galere/docs/setup/#how-codex-runs">full access</a> for its own Codex sessions. Workers publish through the App. Limit the App’s permissions and keep branch protections in place. Both Hermes and Codex can incur charges while the WebApp is closed.</p>
@@ -198,7 +198,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.4 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.5 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

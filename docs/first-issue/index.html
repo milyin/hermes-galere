@@ -95,7 +95,7 @@
 <h2 id="before-you-start">Before you start<a class="permalink" href="#before-you-start" aria-label="Link to Before you start">#</a></h2>
 <p>Use a <strong>trusted test repository</strong> with a README and a branch called <code>main</code>. These steps publish a real issue, branch, PR and comments. Approval can merge the change. Model calls can cost money.</p>
 <ol>
-<li>Create the <code>galere</code> label in GitHub if needed. Check that no other open issues carry it. Use a project with no other automation that automatically merges PRs or closes issues.</li>
+<li>Create both <code>galere</code> and <code>umbrella</code> labels in GitHub if needed. Leave <code>umbrella</code> off this small task. Check that no other open issues carry it. Use a project with no other automation that automatically merges PRs or closes issues.</li>
 <li><a href="/hermes-galere/docs/setup/">Install Galère</a> and <a href="/hermes-galere/docs/connect/#enter-repository-details">connect the repository</a>. Use your own GitHub login as the <a href="/hermes-galere/docs/team/#operator">operator</a>, the existing <code>galere</code> label and the standard Developer → Reviewer pipeline. When all checks pass, choose <strong>Create project → Keep paused</strong>.</li>
 <li>Open <strong>Galère → Team</strong>. Beside <strong>GitHub Manager</strong>, choose <strong>Create profile</strong> if needed, then <strong>Chat</strong>. Ask for a short reply without taking any actions. If the profile cannot reply, <a href="/hermes-galere/docs/connect/#give-staff-access-to-models">configure its model access</a> before continuing.</li>
 <li>Choose <strong>Settings → Installation → Prerequisites → Check again</strong>. Confirm that Codex is ready. It runs commands with <a href="/hermes-galere/docs/setup/#how-codex-runs">the same access as Hermes</a> and can make changes outside the checkout.</li>
@@ -138,7 +138,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.4 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.5 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

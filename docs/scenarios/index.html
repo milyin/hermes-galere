@@ -112,6 +112,7 @@
 <p><strong><code>card</code></strong> starts empty with no Staff jobs. <code>operator.create</code> submits one ordinary card with an opaque work link using the operator API. A new eligible card or a successful handoff wakes the scheduler. Supply periodic wakes explicitly in this fixture. A refusal must leave the card available for the next wake. No background retry is due before the wake in the memory case.</p>
 <p><strong><code>github</code></strong> adds one simulated repository, an operator, a collaborator, one App and a GitHub Manager job due every 60 seconds. It starts with no issues or PRs. The project selects the default pipeline for label <code>build</code>. The Merger step requires operator agreement. Identifiers <code>I</code>, <code>P</code> and <code>h1</code> refer to synthetic records in this fixture. The adapter translates them to ordinary project links and revision identifiers.</p>
 <p><strong><code>scheduled</code></strong> has two Worker slots and a single Architect job called <code>plan</code> due every 60 seconds. The first occurrence is at second 60. A successful scheduled reply completes the occurrence without creating a card. The test checks session reuse by counting all prompts sent to the first session after the second run begins.</p>
+<p><strong><code>planning</code></strong> uses one Worker slot, a Manager scan every ten minutes and a daily Architect. The <a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/umbrella-tracking.yaml">umbrella replay</a> starts with a reviewed breakdown. A simulated operator adds the required label and converts the card. The next pulse starts the Architect. The Manager's <code>reconcile</code> script reads the signed plan and intakes the selected issues. The harness checks which of two tasks starts first. <code>A</code> and <code>B</code> are distinct issue URLs. <code>effective</code> and <code>position</code> expose the priority and order used for dispatch.</p>
 <p><strong><code>polled-intake</code></strong> has a GitHub Manager job called <code>intake</code> due every ten minutes. In this fixture, the <a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/delayed-intake.yaml">delayed intake replay</a> supplies each scheduler check explicitly with <code>scheduler.wake</code>. Reaching a due time alone cannot start the Manager. This lets a test separate when a job was due from when the gateway actually checked it.</p>
 <h3 id="input-vocabulary">Input vocabulary<a class="permalink" href="#input-vocabulary" aria-label="Link to Input vocabulary">#</a></h3>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
@@ -141,6 +142,14 @@
 <tr>
 <td><code>github.open</code>, <code>github.approve</code></td>
 <td>A person opens an issue or approves a specific PR revision under the supplied account.</td>
+</tr>
+<tr>
+<td><code>github.label</code>, <code>operator.track</code></td>
+<td>Apply a source label and explicitly convert an existing card through the operator API.</td>
+</tr>
+<tr>
+<td><code>github.plan</code></td>
+<td>A scheduled Architect publishes a signed tracking comment with a priority and an ordered array of child issue references.</td>
 </tr>
 <tr>
 <td><code>github.publish</code>, <code>github.report</code>, <code>github.merge</code></td>
@@ -185,7 +194,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.4 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.5 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

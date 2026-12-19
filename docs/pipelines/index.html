@@ -115,6 +115,7 @@
 <p>A Reviewer explicitly approves its step. A request for changes sends the card back to the first Developer step, or the first step if there is no Developer. For independent review, keep a Reviewer in every pipeline that needs one.</p>
 <h2 id="route-issues-by-label">Route issues by label<a class="permalink" href="#route-issues-by-label" aria-label="Link to Route issues by label">#</a></h2>
 <p>In <strong>Pipelines → Issue routing</strong>, choose <strong>Add rule</strong>. Enter <code>performance</code> and select <code>measured</code>. Keep <code>standard</code> as <strong>Default pipeline</strong>. Choose <strong>Save routing</strong>.</p>
+<p>For a long-running goal, <a href="/hermes-galere/docs/cards/#umbrella-issues">use an umbrella issue</a>. The reserved label <code>umbrella</code> always selects the tracking pipeline ahead of custom rules. In <strong>Pipelines → planning → Edit</strong>, select the Architect who owns planning and the QA Worker who checks the integrated result. Enable a matching Architect job in <strong>Schedules</strong>. The first step runs across the project in a single planning pass. The second runs for a particular objective when it is ready.</p>
 <p>Apply both the <a href="/hermes-galere/docs/cards/#intake-label">intake label</a> and <code>performance</code> to a new issue before the Manager scans it. The intake label selects the project. The first matching routing rule selects the pipeline. Without a match, Galère uses the default. Check the pipeline on the resulting card.</p>
 <p>To reverse this change, remove the routing rule and save. This changes future selections. Existing cards keep their assigned pipeline.</p>
 <h2 id="change-a-running-pipeline">Change a running pipeline<a class="permalink" href="#change-a-running-pipeline" aria-label="Link to Change a running pipeline">#</a></h2>
@@ -138,7 +139,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.4 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.5 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

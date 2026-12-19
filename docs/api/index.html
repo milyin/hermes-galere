@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Galère interfaces · Galère</title>
-  <meta name="description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.4.">
+  <meta name="description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.5.">
   <meta name="theme-color" content="#105d55">
   
   <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/api/">
   <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/api/">
   <meta property="og:title" content="Galère interfaces">
-  <meta property="og:description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.4.">
+  <meta property="og:description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.5.">
   <meta property="og:site_name" content="Galère">
   <meta property="og:type" content="article">
   <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
@@ -91,7 +91,7 @@
       <main id="content" tabindex="-1">
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Reference</div>
         <article class=""><h1 id="galère-interfaces">Galère interfaces</h1>
-<p>Use <a href="/hermes-galere/docs/setup/">the WebApp</a> for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.4.</p>
+<p>Use <a href="/hermes-galere/docs/setup/">the WebApp</a> for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.5.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -272,7 +272,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>verify</code></td>
-<td>Either a <code>config</code> draft or stored <code>project</code>. Returns one report per repository and assigned App with <code>repository</code>, <code>identity</code>, <code>ready</code> and <code>checks</code>. Each of <code>app</code>, <code>permissions</code>, <code>branch</code>, <code>operator</code> and the GitHub Manager’s <code>label</code> has a <code>status</code> (<code>ready</code>, <code>missing</code>, <code>unknown</code> or <code>blocked</code>) and an optional <code>message</code>. The label is always checked, including with a legacy <code>check_label: false</code>. Backup access is separate.</td>
+<td>Either a <code>config</code> draft or stored <code>project</code>. Returns one report per repository and assigned App with <code>repository</code>, <code>identity</code>, <code>ready</code> and <code>checks</code>. Each of <code>app</code>, <code>permissions</code>, <code>branch</code>, <code>operator</code> and the GitHub Manager’s <code>label</code> and <code>umbrella</code> has a <code>status</code> (<code>ready</code>, <code>missing</code>, <code>unknown</code> or <code>blocked</code>) and an optional <code>message</code>. The label is always checked, including with a legacy <code>check_label: false</code>. Backup access is separate.</td>
 </tr>
 <tr>
 <td><code>check_tools</code></td>
@@ -284,7 +284,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>create</code></td>
-<td><code>config</code>. Rechecks tools, scoped role grants, branches, operator and every repository’s intake label before writing a project. Creates local configuration Git and a paused project. Returns its ID.</td>
+<td><code>config</code>. Rechecks tools, scoped role grants, branches, operator and every repository’s intake and umbrella labels before writing a project. Creates local configuration Git and a paused project. Returns its ID.</td>
 </tr>
 <tr>
 <td><code>restore</code></td>
@@ -348,6 +348,10 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <td><code>title</code> and <code>links</code> mapping names to context strings. Optional <code>priority</code> (integer −9999 to 9999), <code>pipeline</code> and <code>dependencies</code> (card IDs). Returns the ID. A GitHub issue URL under <code>task</code> can return its existing card.</td>
 </tr>
 <tr>
+<td><code>card.track</code></td>
+<td><code>project</code>, <code>card</code>. Convert an idle, open GitHub card with the <code>umbrella</code> label and no operator agreement into a tracking plan. Preserves its ID and history. Releases checkouts and withdraws the previous approval request.</td>
+</tr>
+<tr>
 <td><code>card.edit</code>, <code>card.dependencies</code></td>
 <td>Edit supplied fields or replace <code>dependencies</code> with the complete list. An empty array clears prerequisites. Cycles are refused. Keep the original issue link. An active snapshot stays fixed.</td>
 </tr>
@@ -393,6 +397,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <pre><code class="language-json">{&quot;action&quot;:&quot;help&quot;}
 </code></pre>
 <p>On success the decoded tool result contains <code>ok: true</code> and <code>result</code>. Help includes <code>role</code>, <code>project</code>, <code>actions</code> with field descriptions and <code>first_read</code>. The Project Manager starts with <code>configuration</code>. The GitHub Manager starts with <code>scan</code> during an authorized pass. Shared Staff start with <code>health</code>. Use only the returned commands and full IDs. A failure returns <code>ok: false</code> and <code>error</code>. A GitHub Manager conversation outside an authorized pass cannot initiate a repository scan.</p>
+<p>Tracking cards expose an ordered <code>plan.children</code> list of source links and <code>plan.remaining</code> from the last signed checklist. The <code>plan</code> object is empty until a matching plan is read. Members expose <code>parents</code> (card IDs), <code>position</code> and <code>effective</code>. A <code>scan</code> reconciles plans. <code>card.route</code> on a tracking card requests reassessment and invalidates the current closure decision. <a href="/hermes-galere/docs/cards/#umbrella-issues">Planning and evidence</a> explain the contract.</p>
 <p>For exact schemas and transition checks see <a href="https://github.com/milyin/hermes-galere/blob/main/galere/config.py">configuration</a>, <a href="https://github.com/milyin/hermes-galere/blob/main/galere/service.py">operator services</a>, <a href="https://github.com/milyin/hermes-galere/blob/main/galere/cards.py">card commands</a> and <a href="https://github.com/milyin/hermes-galere/blob/main/galere/staff.py">Staff roles</a>.</p>
 </article>
         <a class="source" href="https://github.com/milyin/hermes-galere/blob/main/docs/API.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
@@ -405,7 +410,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.4 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.5 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

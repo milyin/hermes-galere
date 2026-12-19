@@ -135,12 +135,13 @@
 </tr>
 </tbody>
 </table></div>
-<p>The intake label must exist in each repository before you can connect it or start automation. Choose <strong>Find or create a label</strong> beside <strong>Intake label</strong>. If the label is missing, choose <strong>New label</strong> on GitHub, enter the same name, pick a color and save. Leave the label off issues until you are ready to assign them. Review issues already carrying it before starting. You can also create the label with your own GitHub CLI account.</p>
-<pre><code class="language-sh">gh label create galere --repo acme/widget --color 467A71 --description &quot;Ready for Galère on main&quot;
+<p>Two labels must exist in each repository before you can connect it or start automation. Choose a separate intake label for this installation. Also create <code>umbrella</code> for <a href="/hermes-galere/docs/cards/#umbrella-issues">ongoing project goals</a>. For an ordinary task use the intake label alone. For a goal use both. Choose <strong>Find or create a label</strong> beside <strong>Intake label</strong>. If the label is missing, choose <strong>New label</strong> on GitHub, enter the same name, pick a color and save. Leave the label off issues until you are ready to assign them. Review issues already carrying it before starting. You can also create the label with your own GitHub CLI account.</p>
+<pre><code class="language-sh">gh api repos/acme/widget/labels -X POST -f name=galere -f color=467A71 -f description=&quot;Ready for Galère on main&quot;
+gh api repos/acme/widget/labels -X POST -f name=umbrella -f color=6554C0 -f description=&quot;Project goal and ordered work maintained by the Architect&quot;
 </code></pre>
 <p>Choose <strong>Verify access</strong>. <strong>Back</strong> preserves answers in the current dialog. Closing the dialog discards the project draft after confirmation. Imported keys remain in Hermes.</p>
 <h2 id="review-the-connection">Review the connection<a class="permalink" href="#review-the-connection" aria-label="Link to Review the connection">#</a></h2>
-<p><strong>Verify access</strong> looks up the <a href="https://docs.github.com/en/rest/apps/apps?apiVersion=2022-11-28#get-a-repository-installation-for-the-authenticated-app">App and its installation on the repository</a>, requests a scoped token and checks the branch, operator, intake label and <a href="https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app">reported permissions</a>. It leaves the repository unchanged. Check the returned bot name, branch and account. Each row in <strong>Project prerequisites</strong> is required. Branch rules, model access and CI still need a small real test.</p>
+<p><strong>Verify access</strong> looks up the <a href="https://docs.github.com/en/rest/apps/apps?apiVersion=2022-11-28#get-a-repository-installation-for-the-authenticated-app">App and its installation on the repository</a>, requests a scoped token and checks the branch, operator, intake and umbrella labels and <a href="https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app">reported permissions</a>. It leaves the repository unchanged. Check the returned bot name, branch and account. Each row in <strong>Project prerequisites</strong> is required. Branch rules, model access and CI still need a small real test.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -176,7 +177,7 @@
 <ol>
 <li>Choose <strong>Create project → Keep paused</strong> to customize it first. Galère rechecks the tools and the selected repository access before saving. If a check fails, keep the dialog open, fix the problem and retry with your existing answers.</li>
 <li>In <strong>Team</strong>, review the Workers' models and reasoning settings. A blank model uses the Codex or Hermes profile default. Add build and test commands, repository conventions and project boundaries under <strong>Settings → Project → Project instructions</strong>. Role-specific prompt overrides belong in <strong>Team → Edit</strong>. Put the task itself in the issue.</li>
-<li>Check <strong>Schedules</strong>. The GitHub Manager's <code>intake</code> pass runs every ten minutes in UTC. The Architect, QA and periodic Technician jobs start disabled. Their roles remain available. The Project Manager is interactive. One Worker slot is allocated to the project by default.</li>
+<li>Check <strong>Schedules</strong>. The GitHub Manager's <code>intake</code> pass runs every ten minutes in UTC. The Architect runs daily at 08:00 UTC and <a href="/hermes-galere/docs/schedules/#scheduler-and-schedules">reacts to new evidence</a>. It can create issues and label them for work. Review the project direction and costs before enabling automation. Scheduled QA and Technician checks start disabled. Independent QA of an umbrella runs through its pipeline. The Project Manager is interactive. One Worker slot is allocated to the project by default.</li>
 </ol>
 <h2 id="give-staff-access-to-models">Give Staff access to models<a class="permalink" href="#give-staff-access-to-models" aria-label="Link to Give Staff access to models">#</a></h2>
 <p>If your provider needs per-profile setup, prepare Staff while the project stays paused. Otherwise you can let Galère create the profiles at startup.</p>
@@ -206,7 +207,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.4 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.5 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

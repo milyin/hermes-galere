@@ -100,6 +100,21 @@
 <li>Removing the label after intake leaves the card active. <strong>Park</strong> it to stop work and reserve the issue. Closed issues cannot enter. If you reopen a closed issue with the label, the Manager can restart its closed card with fresh sessions.</li>
 <li>To select a different sequence, add a separate <a href="/hermes-galere/docs/pipelines/#route-issues-by-label">routing label</a>. If several installations share a repository, check the <a href="/hermes-galere/docs/projects/#two-installations-on-the-same-repository">peer label rules</a> before removing labels.</li>
 </ul>
+<h2 id="umbrella-issues">Umbrella issues<a class="permalink" href="#umbrella-issues" aria-label="Link to Umbrella issues">#</a></h2>
+<p>Use an <strong>umbrella issue</strong> for a goal that needs several deliveries or repeated investigation. For example, “Let existing customers migrate to the new storage format without losing data or slowing down writes.” Describe the users, constraints, success criteria and any priorities you want to set. The Architect determines the intermediate goals, technical priorities and sequence of work.</p>
+<ol>
+<li><a href="/hermes-galere/docs/connect/#enter-repository-details">Create two labels</a> in each participating repository. Apply <strong>both</strong> the intake label and <code>umbrella</code> to the open goal before the next scan. The intake label selects this installation. The reserved <code>umbrella</code> label selects its planning pipeline ahead of other routing rules.</li>
+<li>Open <strong>Overview → Project direction</strong>. Follow <strong>Read plan</strong> for the strategy, evidence and next decisions. Open the card to see required issues in execution order and inspect their current status. <strong>Tracking</strong> uses no Worker slot. The ordinary tasks can proceed independently.</li>
+<li>Use <strong>Latest planning log</strong> to see how the Architect assessed the project. The <a href="/hermes-galere/docs/schedules/#scheduler-and-schedules">planning schedule</a> also responds to changes. For an immediate assessment choose <strong>Schedules → plan → Run now</strong>. The next GitHub Manager scan applies the published priorities. Check that the Architect’s plan has been read before diagnosing a delay.</li>
+<li>Put lasting direction in a GitHub comment from your operator account. Use <strong>Request reassessment</strong> on the card to withdraw an existing closure decision and ask for another assessment. If automatic planning is off, run it manually.</li>
+</ol>
+<p><img src="/hermes-galere/docs/images/planning.png" alt="An umbrella on the project overview with a link to the plan and the latest planning log" width="1280" height="860" loading="lazy"></p>
+<p>The Architect can maintain several umbrellas. Each has an outcome, a rationale for its priority, an ordered checklist of required work and evidence against each criterion. It reuses existing issues where possible and creates follow-ups for gaps. It can start independent work while other changes await your approval. For example, a completed benchmark showing slower writes calls for an investigation and another measurement. It leaves the performance requirement open.</p>
+<h3 id="when-can-i-close-a-goal">When can I close a goal?<a class="permalink" href="#when-can-i-close-a-goal" aria-label="Link to When can I close a goal?">#</a></h3>
+<p>The Architect requests independent QA after the required work has landed and the evidence supports every criterion. Galère checks closure of the required issues and the exact target commits. QA tests the integrated result in a separate workspace and publishes a signed report. Gaps send the goal back to the Architect. New evidence or a changed target can invalidate an earlier assessment.</p>
+<p>Review the <strong>whole objective</strong> and the QA report. Once satisfied, comment on the umbrella from your operator account, for example “I accept the integrated result in this QA report and agree to close this objective.” The GitHub Manager verifies the current plan, report, required tasks, target revisions and operator agreement again before closure. Approving a child PR or the initial breakdown only covers that work.</p>
+<h3 id="adopt-a-plan-from-an-earlier-version">Adopt a plan from an earlier version<a class="permalink" href="#adopt-a-plan-from-an-earlier-version" aria-label="Link to Adopt a plan from an earlier version">#</a></h3>
+<p>Create the required <code>umbrella</code> label, save project settings and check <strong>Pipelines</strong> for the planning pipeline. Existing schedules retain their settings. Under <strong>Schedules</strong>, enable <strong>plan</strong> and choose a daily time such as <code>0 8 * * *</code>. For an existing ordinary card, add <code>umbrella</code> on GitHub, then choose <strong>Track as umbrella</strong> on the idle card. This explicit conversion keeps the card ID and history, withdraws the old approval request and frees its checkouts. It requires an open issue without a current operator agreement or hold. Label changes alone leave an existing card's pipeline intact.</p>
 <h2 id="create-or-edit-a-card">Create or edit a card<a class="permalink" href="#create-or-edit-a-card" aria-label="Link to Create or edit a card">#</a></h2>
 <ol>
 <li>Choose <strong>New card</strong>, or open a card and choose <strong>Edit</strong>. A new card can start as soon as the project is active and capacity is available.</li>
@@ -108,7 +123,8 @@
 </ol>
 <p>Manual changes to GitHub cards can be reconciled on the next Manager check. Keep lasting changes in the issue discussion as well. A manual card without a GitHub issue uses local approval controls. It still gives Workers access to the project.</p>
 <h2 id="priority-and-dependencies">Priority and dependencies<a class="permalink" href="#priority-and-dependencies" aria-label="Link to Priority and dependencies">#</a></h2>
-<p>The <strong>priority</strong> is an integer from −9999 to 9999. Zero is normal. Higher values run first within a project. A prerequisite inherits the highest priority of its open, unheld dependents, even through several dependencies. This is its <strong>effective priority</strong>. Ties use creation order, then card ID. Projects have separate <a href="/hermes-galere/docs/schedules/#worker-slots">Worker slots</a>.</p>
+<p>The <strong>priority</strong> is an integer from −9999 to 9999. Zero is normal. Higher values run first within a project. The Architect gives each active umbrella a distinct priority from 1 to 9999. Its required tasks follow that priority and their checklist order. When several active plans share a task, the highest priority wins. A prerequisite inherits the highest priority of its open, unheld dependents, even through several dependencies. This is its <strong>effective priority</strong>. Remaining ties use creation order, then card ID. Projects have separate <a href="/hermes-galere/docs/schedules/#worker-slots">Worker slots</a>.</p>
+<p>Being part of a plan does not make an issue a blocking prerequisite. Declare a dependency only when one task really requires another.</p>
 <p>For example, issue 42 adds a feature that needs the API from issue 37. Make sure both issues are eligible. On issue 42, write a comment like this, using the real URL.</p>
 <blockquote>
 <p>Blocked by https://github.com/acme/widget/issues/37</p>
@@ -131,6 +147,10 @@
 <tr>
 <td>Running</td>
 <td>Open <strong>View log</strong> to follow the work.</td>
+</tr>
+<tr>
+<td>Tracking</td>
+<td>Open the <a href="/hermes-galere/docs/cards/#umbrella-issues">umbrella plan</a>. Check the Architect's assessment and individual tasks.</td>
 </tr>
 <tr>
 <td>Waiting on a card</td>
@@ -236,12 +256,12 @@
           <a href="/hermes-galere/docs/webapp/"><span>Previous</span>WebApp tour</a><a href="/hermes-galere/docs/delivery/"><span>Next</span>Follow a delivery</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#intake-label">Intake label</a><a class="h2" href="#create-or-edit-a-card">Create or edit a card</a><a class="h2" href="#priority-and-dependencies">Priority and dependencies</a><a class="h2" href="#understand-a-cards-status">Understand a card’s status</a><a class="h2" href="#approval-and-delivery">Approval and delivery</a><a class="h2" href="#sessions-and-workspaces">Sessions and workspaces</a><a class="h2" href="#talk-to-a-worker">Talk to a Worker</a><a class="h2" href="#retry-park-restart-or-delete">Retry, park, restart or delete</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#intake-label">Intake label</a><a class="h2" href="#umbrella-issues">Umbrella issues</a><a class="h3" href="#when-can-i-close-a-goal">When can I close a goal?</a><a class="h3" href="#adopt-a-plan-from-an-earlier-version">Adopt a plan from an earlier version</a><a class="h2" href="#create-or-edit-a-card">Create or edit a card</a><a class="h2" href="#priority-and-dependencies">Priority and dependencies</a><a class="h2" href="#understand-a-cards-status">Understand a card’s status</a><a class="h2" href="#approval-and-delivery">Approval and delivery</a><a class="h2" href="#sessions-and-workspaces">Sessions and workspaces</a><a class="h2" href="#talk-to-a-worker">Talk to a Worker</a><a class="h2" href="#retry-park-restart-or-delete">Retry, park, restart or delete</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.4 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.5 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

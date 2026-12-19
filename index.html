@@ -42,7 +42,7 @@
           <div class="pitch">
             <p class="kicker"><span></span> A plugin for Hermes Agent</p>
             <h1 id="headline">You set the task.<br><em>Galère runs the team.</em></h1>
-            <p class="intro">Label a GitHub issue. Galère sends one Codex agent to make the change and another to review it. You decide when to merge.</p>
+            <p class="intro">Give Galère a goal on GitHub. The Architect orders the work, coding agents implement and review each change, and you decide when to merge.</p>
             <div class="actions">
               <a class="button" href="/hermes-galere/docs/setup/">Get started <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
               <a class="button outline" href="/hermes-galere/docs/"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Documentation</a>
@@ -69,6 +69,10 @@
             <li><span aria-hidden="true">04</span><h3>You decide when to merge</h3><p>Approve the reviewed revision on GitHub. The Merger checks dependencies and integrates it. The Manager verifies delivery before closing the issue.</p>
               <a class="more" href="/hermes-galere/docs/cards/#approval-and-delivery">How approval works <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a></li>
           </ol>
+          <p>For a larger goal, add <code>umbrella</code> alongside your intake label.
+            The Architect keeps an ordered plan and opens follow-up issues when evidence reveals gaps.
+            QA checks the integrated result before you decide whether the goal is complete.
+            <a class="more" href="/hermes-galere/docs/cards/#umbrella-issues">Set up an umbrella issue <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a></p>
         </section>
         <section class="showcase" aria-label="Galère in the Hermes WebApp">
           <div class="wrap">
@@ -76,12 +80,16 @@
             <h2>Follow the work as it happens.</h2>
             <div class="screens">
               <div class="views" aria-label="Example screen" role="group" hidden>
-                <button aria-pressed="true" aria-controls="screen-overview" type="button">Overview</button><button aria-pressed="false" aria-controls="screen-cards" type="button">Cards</button><button aria-pressed="false" aria-controls="screen-stats" type="button">Stats</button>
+                <button aria-pressed="true" aria-controls="screen-overview" type="button">Overview</button><button aria-pressed="false" aria-controls="screen-planning" type="button">Planning</button><button aria-pressed="false" aria-controls="screen-cards" type="button">Cards</button><button aria-pressed="false" aria-controls="screen-stats" type="button">Stats</button>
               </div>
               
               <figure id="screen-overview" >
                 <figcaption>See what needs your decision and which agents are running. <a class="more" href="/hermes-galere/docs/webapp/">Take the WebApp tour <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a></figcaption>
                 <a class="shot" href="/hermes-galere/docs/images/overview.png"><img width="1280" height="1173" loading="lazy" src="/hermes-galere/docs/images/overview.png" alt="Enlarge the Galère Overview screen with a simulated project"></a>
+              </figure>
+              <figure id="screen-planning" hidden>
+                <figcaption>See which goals come first, what remains and why the Architect chose this order. <a class="more" href="/hermes-galere/docs/cards/#umbrella-issues">Track a project goal <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a></figcaption>
+                <a class="shot" href="/hermes-galere/docs/images/planning.png"><img width="1280" height="860" loading="lazy" src="/hermes-galere/docs/images/planning.png" alt="Enlarge the Galère Planning screen with a simulated project"></a>
               </figure>
               <figure id="screen-cards" hidden>
                 <figcaption>Follow a task, read its session or take control to ask the Worker a question. <a class="more" href="/hermes-galere/docs/cards/#talk-to-a-worker">Talk to a Worker <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a></figcaption>
@@ -91,7 +99,7 @@
                 <figcaption>Compare work, waits and missed starts on a shared timeline. <a class="more" href="/hermes-galere/docs/schedules/#activity-and-stats">Read the timeline <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a></figcaption>
                 <a class="shot" href="/hermes-galere/docs/images/stats.png"><img width="1280" height="1395" loading="lazy" src="/hermes-galere/docs/images/stats.png" alt="Enlarge the Galère Stats screen with a simulated project"></a>
               </figure>
-              <p class="caption">Example project · Galère 0.1.4</p>
+              <p class="caption">Example project · Galère 0.1.5</p>
             </div>
           </div>
         </section>
@@ -106,7 +114,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.4 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.5 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
