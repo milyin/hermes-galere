@@ -26,6 +26,7 @@ export const topics = {
   first: 'first-issue/',
   cards: 'cards/',
   intake: 'cards/#intake-label',
+  planning: 'cards/#umbrella-issues',
   links: 'cards/#create-or-edit-a-card',
   priority: 'cards/#priority-and-dependencies',
   status: 'cards/#understand-a-cards-status',

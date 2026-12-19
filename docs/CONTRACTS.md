@@ -10,8 +10,8 @@ A Galère installation belongs to one default Hermes home. It uses `plugin_data_
 |---|---|
 | Project ID | Local project. Restoring from a backup creates a new paused project. |
 | Card ID | One administrative record. The GitHub adapter reserves one canonical issue URL per project until deletion. |
-| Generation | Pipeline execution on that card. Starts at 1. Restart increments it. |
-| Snapshot | Ordered Worker names and a delivery Worker, captured on first dispatch or restart. A Technician repair can replace a broken snapshot explicitly. |
+| Generation | Pipeline execution on that card. Starts at 1. Restart or explicit conversion to an umbrella increments it. |
+| Snapshot | Ordered Worker names and a delivery Worker, captured on first dispatch or restart. Tracking captures its sequence at intake or conversion and omits the delivery stage. A Technician repair can replace a broken snapshot explicitly. |
 | Session ID | One card, generation, Worker and harness. Codex stores the associated thread. Scheduled Workers get a new session each time. |
 | Run ID | A single reservation, supervisor and resulting invocation, including a retry or conversation. |
 | Request ID | Correlates one turn and its result. Every resend gets a new ID. |
@@ -31,11 +31,12 @@ SQLite serializes changes with short transactions. A partial unique index allows
 
 ## Card operations
 
-The core accepts a short title, integer priority, pipeline name and an opaque map of named links. For example, `{"task":"work:42","guide":"wiki:release"}` is valid. Only an adapter assigns external meaning. Each dependency is a prerequisite card ID in the same project. An edit replaces the entire set atomically. Cycles reject the edit. The effective priority of a prerequisite rises to the highest urgency propagated by its open, unheld dependents. Higher numbers run first, then creation order and ID.
+The core accepts a short title, integer priority, pipeline name and an opaque map of named links. For example, `{"task":"work:42","guide":"wiki:release"}` is valid. Only an adapter assigns external meaning. Each dependency is a prerequisite card ID in the same project. An edit replaces the entire set atomically. Cycles reject the edit. The effective priority of a prerequisite rises to the highest urgency propagated by its open, unheld dependents. Higher numbers run first, then position in the plan, creation order and ID.
 
 | Command or event | Effect |
 |---|---|
 | `card.create`, `card.edit`, `card.dependencies` | Create or update a card, its links and prerequisites. Keep its assigned external task URL. Changing the selected pipeline affects the next capture. |
+| `card.track` | Convert a labeled open issue on an idle, unheld card without agreement. Preserve the history, archive the prior report link and clear the old approval request. Start a new tracking generation. |
 | Valid step result | Advance one step. The final work step enters `approval`. The Reviewer must explicitly return `approved`. |
 | `changes_requested` | Clear agreement and return to the first Developer step, or the first step if there is no Developer. |
 | `blocked` | Save the reason. A `question` link raises an operator request. The Manager derives dependencies from the source discussion. |
@@ -82,11 +83,35 @@ Use an ordinary full issue URL in every PR body. The signature is `Worker versio
 
 A Reviewer signs a review or comment identifying the full PR head SHA. Put the exact attribution on its own line. For a report the Reviewer signs a separate issue comment containing the report permalink. Editing the report requires current review and agreement. The Manager interprets operator intent. It supplies a permalink to a clear issue comment, or uses the operator's current approvals on all PR heads. The adapter checks authorship, stores the evidence and rechecks it before handoff. Natural language still requires model judgment. A mechanical change to an approved head needs a signed Merger comment containing both full SHAs. The Manager checks merged target branches, later requests for changes and any participating peer deliveries before closing. A lost closure acknowledgement causes a fresh read.
 
+### Planning and final verification
+
+The GitHub adapter reserves `umbrella`. Both this label and the installation intake label must exist. On intake the pair selects the tracking pipeline ahead of any custom route. One scheduled Architect invocation can assess all the active objectives and rank them together. A tracking card waits without a checkout or Worker slot. Its ordered members inherit the highest applicable plan priority and the earliest position at that priority. Membership adds no dependency edges. A held or closed plan contributes no priority.
+
+The Architect keeps a single signed plan comment on each issue. For an installation using `galere`, the following example illustrates the [publication instructions](../galere/prompts/planning.md).
+
+```text
+Galère plan / galere
+Priority: 900
+Status: tracking
+
+Keep migration time below the agreed limit. The benchmark exposed a regression.
+- [x] https://github.com/acme/widget/issues/41 Measure the current migration
+- [ ] https://github.com/acme/widget/issues/42 Reduce the number of copies
+
+Architect 0.1.5+01933b6a, codex, example-model, high
+```
+
+The Manager matches the exact first line, App account and attribution of a completed Architect pass for this project. The Architect assigns distinct priorities from 1 through 9999, highest first. A new tie or an absent or malformed publication after a successful pass triggers reassessment. Checklist URLs identify required issues in configured repositories. Each must be unique.
+
+To request QA, use `Status: verify`, check every required item and include one line such as `Target: acme/widget@0123456789abcdef0123456789abcdef01234567` for each repository. The Manager checks the live branches, closed issues and local cards. QA returns `task`, `plan` and `report` links and publishes a signed report containing the plan permalink and full target commits. `changes_requested` returns the objective to tracking until the Architect revises the assessment. `ready` requests agreement on the entire objective. The adapter rechecks the plan, scope, tasks, revisions, report and subsequent operator agreement before closure. There is no Merger invocation for this path.
+
 ## Scheduler and recovery
 
 A native Hermes script job calls the installation's `galere-pulse` command. Only one pulse runs at a time. It reconciles invocations, cleans workspaces, samples machine resources, evaluates UTC schedules, performs health checks, dispatches independent project work and handles retention and Git sync. Staff consume no Worker slots. Machine pressure stops new launches for both Staff and Workers. The scheduler skips a refused occurrence and preserves unresolved incidents for triage when resources recover. Health counts misses across services. At the default threshold of six in an hour it calls the Repair Service.
 
 Each invocation runs in a separate supervisor. Linux uses a transient systemd user scope when the user bus is available. The process record includes PID, boot identity and kernel start ticks on Linux, and process creation time on other systems. An unclaimed reservation can time out after two minutes. Uncertain ownership keeps the slot occupied for investigation. Recovery rechecks the reservation and heartbeat before publishing a lost result. Cleanup is deferred until the previous owner finishes. A cleanup error blocks reuse of that checkout and raises an incident.
+
+The first enabled [Architect schedule](SCHEDULES.md#scheduler-and-schedules) for the tracking pipeline also reacts to new evidence. A project stores the sequence of the latest event covered when a pass started. Results arriving during that pass can trigger another. Repeated idle polls, unchanged scans and the Architect’s own comments produce no new work. A skipped cron occurrence stays skipped.
 
 ## WebApp and Staff interfaces
 

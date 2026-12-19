@@ -5,6 +5,7 @@ export const traceId = () =>
   Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(16).padStart(2, '0')).join('')
 
 const names = {
+  'card.track': 'Checking and tracking an umbrella issue',
   check_prerequisites: 'Checking prerequisites',
   check_tools: 'Checking local tools',
   check_start: 'Checking project settings',

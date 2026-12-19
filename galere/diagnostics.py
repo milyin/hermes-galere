@@ -43,6 +43,7 @@ ACTIONS = {
     "pulse",
     "card.create",
     "card.edit",
+    "card.track",
     "card.delete",
     "card.park",
     "card.unpark",

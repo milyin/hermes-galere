@@ -1,6 +1,6 @@
 # Testing Galère with deterministic scenarios
 
-The harness tests Galère itself. Its input is a sequence of things Galère can observe or receive. Its output is a trace of what Galère actually did. The [runner](../tests/replay.py) executes all five documents twice and compares the traces and final observations.
+The harness tests Galère itself. Its input is a sequence of things Galère can observe or receive. Its output is a trace of what Galère actually did. The [runner](../tests/replay.py) executes each scenario twice and compares the traces and final observations.
 
 Consider a Developer who publishes a PR while the Hermes gateway is offline. When Hermes returns, did Galère collect the result, ask for a second implementation, or send two Reviewers? All three paths could leave the card looking correct. The test must count the requests, publications and transitions as well as inspect the final card.
 
@@ -29,12 +29,19 @@ Git is needed even for the deterministic tests. Put `codex` and `gh` on PATH to 
 GALERE_TEST_SYSTEMD=1 python -m pytest -q tests/test_recovery.py
 ```
 
+### Project planning
+
+Run `python -m pytest -q tests/test_planning.py tests/test_delivery.py` for the focused checks. The [planning tests](../tests/test_planning.py) replay an empty queue, an investigation that found a regression, two competing objectives, an earlier breakdown awaiting approval and changes during QA. They check actual dispatch order and count invocations after repeated scans. The [process tests](../tests/test_delivery.py) use real Git, gh and Codex with a local GitHub origin and scripted model replies. The Architect publishes a plan, QA independently checks the target checkout, and the Manager waits for synthetic operator agreement before closing. No real repository or account is used.
+
+The [browser scenario](../tests/planning_browser.py) starts with an existing breakdown. It checks conversion, logs, priority ordering, planning settings, keyboard accessibility and navigation from an objective to its tasks at desktop and phone widths.
+
 ### Operator tasks and accessibility
 
 The [usability plan](USABILITY.md) records the first-run problems, review criteria and expected outcomes. Run the browser tasks after building `ui`. These checks use a local browser. They never install a browser or access a real account. Use the following commands with an installed Chromium binary.
 
 ```sh
 python -m tests.usability --chrome /absolute/path/to/chrome
+python -m tests.planning_browser --chrome /absolute/path/to/chrome
 python -m tests.layout --chrome /absolute/path/to/chrome
 python -m tests.gallery --chrome /absolute/path/to/chrome --output test-results/gallery
 ```
@@ -48,6 +55,7 @@ python -m tests.layout --firefox
 ```
 
 - [Browser tasks](../tests/usability.py) drive the committed desktop bundle with Playwright, React, the [test host](../ui/test-host.mjs) and the real FastAPI router. SQLite and project Git run in a temporary directory. HTTP requests to GitHub use a strict local transport. Backups use the [loopback Git origin](../tests/local_git.py). The model, credentials, clock, profile provisioning and scheduler switch are fixtures. The browser aborts outside requests. A delayed response checks that the page waits for a slow gateway and accepts its reply before polling again. Add `--screenshots test-results/walk` to keep a PNG of each checkpoint.
+- [Planning tests](../tests/test_planning.py) replay an approved breakdown with open work, changing priorities, QA findings and invalidated closure evidence. The [planning browser walk](../tests/planning_browser.py) converts an existing card and checks the order, navigation, log and mobile view. Capture `objectives.png` with that walk to update `docs/images/planning.png`.
 - Run the browser tasks again with `--stale-dashboard`. The test host now answers only the initial read through an older HTTP API. The WebApp must use the current gateway handler for the rest of the workflow, including key import, project setup, card edits and recovery.
 - [Codex process tests](../tests/test_codex.py) set a read-only personal default with interactive approvals in a disposable home. The prerequisite probe starts no model turn. A new task and a resumed turn each use a local model fixture to request a command. That command opens a loopback connection and writes the operating system user ID outside the checkout, inside the temporary home. Verify the user ID and the unchanged Codex configuration after each turn.
 - [Prerequisite tests](../tests/test_prerequisites.py) check local tools, saved App identities and the server-side rules for creating and restoring projects. Tests simulate a missing intake label, forbidden and inconclusive reads, a stale draft, lost access between verification and creation, and a concurrent edit while starting. [Operation tests](../tests/test_diagnostics.py) exercise live Staff output with full pipes and bound the log history. The browser walk starts with no keys. It tests a suspended installation, a backup-only App, a signed-out Codex account, permission changes during setup and a late success arriving after a newer failure.

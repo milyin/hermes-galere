@@ -10,7 +10,7 @@ Use trusted projects only. Agents can run repository code with the gateway user�
 
 ## 1. Install Galère and open the WebApp
 
-Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.1.4 uses GitHub.com and Codex CLI. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
+Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.1.5 uses GitHub.com and Codex CLI. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
 
 Use [Hermes Agent](https://github.com/NousResearch/hermes-agent) 1.0.5 or later. Check that you can chat in the default profile. Review the source and permissions when Hermes asks. If Galère is already installed, use the second command to open it. For a newer release, follow [Verify an update](#verify-an-update).
 
@@ -22,7 +22,7 @@ hermes webapp
 <details>
 <summary>Install from a local checkout or Git bundle</summary>
 
-If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.1.4.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
+If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.1.5.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
 
 Hermes asks you to review a source installation. The public catalog uses separate, maintainer-reviewed pins. See [catalog preparation](CATALOG.md).
 
@@ -191,17 +191,18 @@ Open **Galère → Connect a project**. For additional projects use **Add projec
 | Project name | `Widget` | Optional display name. The default is the repository name. |
 | GitHub App | `galere-acme[bot]` | Select the App installed on this repository. If the key is missing, choose **Set up another App**. |
 
-The intake label must exist in each repository before you can connect it or start automation. Choose **Find or create a label** beside **Intake label**. If the label is missing, choose **New label** on GitHub, enter the same name, pick a color and save. Leave the label off issues until you are ready to assign them. Review issues already carrying it before starting. You can also create the label with your own GitHub CLI account.
+Two labels must exist in each repository before you can connect it or start automation. Choose a separate intake label for this installation. Also create `umbrella` for [ongoing project goals](CARDS.md#umbrella-issues). For an ordinary task use the intake label alone. For a goal use both. Choose **Find or create a label** beside **Intake label**. If the label is missing, choose **New label** on GitHub, enter the same name, pick a color and save. Leave the label off issues until you are ready to assign them. Review issues already carrying it before starting. You can also create the label with your own GitHub CLI account.
 
 ```sh
-gh label create galere --repo acme/widget --color 467A71 --description "Ready for Galère on main"
+gh api repos/acme/widget/labels -X POST -f name=galere -f color=467A71 -f description="Ready for Galère on main"
+gh api repos/acme/widget/labels -X POST -f name=umbrella -f color=6554C0 -f description="Project goal and ordered work maintained by the Architect"
 ```
 
 Choose **Verify access**. **Back** preserves answers in the current dialog. Closing the dialog discards the project draft after confirmation. Imported keys remain in Hermes.
 
 ### Review the connection
 
-**Verify access** looks up the [App and its installation on the repository](https://docs.github.com/en/rest/apps/apps?apiVersion=2022-11-28#get-a-repository-installation-for-the-authenticated-app), requests a scoped token and checks the branch, operator, intake label and [reported permissions](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app). It leaves the repository unchanged. Check the returned bot name, branch and account. Each row in **Project prerequisites** is required. Branch rules, model access and CI still need a small real test.
+**Verify access** looks up the [App and its installation on the repository](https://docs.github.com/en/rest/apps/apps?apiVersion=2022-11-28#get-a-repository-installation-for-the-authenticated-app), requests a scoped token and checks the branch, operator, intake and umbrella labels and [reported permissions](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app). It leaves the repository unchanged. Check the returned bot name, branch and account. Each row in **Project prerequisites** is required. Branch rules, model access and CI still need a small real test.
 
 | Status | Next step |
 |---|---|
@@ -223,7 +224,7 @@ Choose **Enter App details manually** under the GitHub App selector. Paste the p
 
 1. Choose **Create project → Keep paused** to customize it first. Galère rechecks the tools and the selected repository access before saving. If a check fails, keep the dialog open, fix the problem and retry with your existing answers.
 2. In **Team**, review the Workers' models and reasoning settings. A blank model uses the Codex or Hermes profile default. Add build and test commands, repository conventions and project boundaries under **Settings → Project → Project instructions**. Role-specific prompt overrides belong in **Team → Edit**. Put the task itself in the issue.
-3. Check **Schedules**. The GitHub Manager's `intake` pass runs every ten minutes in UTC. The Architect, QA and periodic Technician jobs start disabled. Their roles remain available. The Project Manager is interactive. One Worker slot is allocated to the project by default.
+3. Check **Schedules**. The GitHub Manager's `intake` pass runs every ten minutes in UTC. The Architect runs daily at 08:00 UTC and [reacts to new evidence](SCHEDULES.md#scheduler-and-schedules). It can create issues and label them for work. Review the project direction and costs before enabling automation. Scheduled QA and Technician checks start disabled. Independent QA of an umbrella runs through its pipeline. The Project Manager is interactive. One Worker slot is allocated to the project by default.
 
 ### Give Staff access to models
 
@@ -275,9 +276,9 @@ Start with a connected project. You can [define the team and pipelines](PIPELINE
 
 Use **Team** for named Workers, their role, harness, model, reasoning level, App, instructions and memory. Scheduled Workers get a new thread each time. The most recent 12,000 characters of their own project memory are included in work prompts. Use **Memory** to review, correct or shorten the notes. Each Worker has a separate file in the project's configuration Git. A Worker can also return a short memory update with a result.
 
-In **Pipelines**, build a fixed sequence and select a Merger for approved delivery. The default is Developer → Reviewer. Add label rules to select another sequence at intake. The first matching rule wins. Use distinct labels for routing and intake. A new invocation picks up the current Worker settings. An existing card keeps the pipeline captured on its first start until you restart it or the Technician repairs an invalid pipeline.
+In **Pipelines**, build a fixed sequence and select a Merger for approved delivery. The default is Developer → Reviewer. Add label rules to select another sequence at intake. The reserved `umbrella` label selects planning first. The first matching rule wins for ordinary tasks. Use distinct labels for routing and intake. A new invocation picks up the current Worker settings. An existing card keeps the pipeline captured on its first start until you restart it or the Technician repairs an invalid pipeline.
 
-In **Schedules**, use a preset or enter five numeric cron fields in UTC. Check the preview of the next three times in your local time zone. For example, `0 8 * * 1-5` runs at 08:00 UTC on weekdays. You can enable scheduled Architect or QA checks, customize their instructions and add other Worker jobs. **Run now** works on disabled schedules when the project is active. Each Worker consumes one project slot. Staff use their own Hermes processes. Skipped occurrences have a reason and create no backlog. Keep the one-minute Hermes scheduler enabled for dispatch, result collection, maintenance and sync.
+In **Schedules**, use a preset or enter five numeric cron fields in UTC. Check the preview of the next three times in your local time zone. For example, `0 8 * * 1-5` runs at 08:00 UTC on weekdays. Customize the Architect’s instructions, enable periodic QA or add other Worker jobs. **Run now** works on disabled schedules when the project is active. Each Worker consumes one project slot. Staff use their own Hermes processes. Skipped occurrences have a reason and create no backlog. Keep the one-minute Hermes scheduler enabled for dispatch, result collection, maintenance and sync.
 
 ### Several repositories or Apps
 
@@ -437,6 +438,7 @@ To switch back, disable scheduling, remove the local component in Hermes and rei
 | A form says settings changed | Keep a copy of your edits. Reload the current project, review the newer values, then reapply only the changes still needed. |
 | Showing the last available data | Reconnect to Hermes and choose **Try again**. If a submission lost its reply, refresh to check whether it succeeded before repeating it. |
 | Waiting for gateway | Check the gateway, global Hermes pause and `hermes cron list`. The `galere-pulse` job belongs to the default profile. Enable it from **Settings → Installation**. Check that Hermes can load plugin CLI commands. |
+| No progress after a group of tasks | Open [Project direction](CARDS.md#umbrella-issues). Check the plan, inspect the latest planning log and make sure the Architect schedule is enabled. For upgrades from an older project, add the required label and save project settings. |
 | Manager sees no task | Check open state, exact repository, intake label and external authorization. Read Activity and the last Manager run. Test the managed profile's model access. |
 | Waiting for delivery | Check the operator account, current PR heads, signed review comments, outstanding dependencies and peer labels. The issue URL must be present in each PR body. |
 | A run stalled | Inspect its session and events. Check resource floors, access, model reasoning support, approvals and the checkout. After resolving the cause, retry the step from the card. Restart only if you intend to discard all local work for the card. |

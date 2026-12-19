@@ -83,7 +83,7 @@ def check(browser, directory):
     expect(page.locator(".preview")).to_contain_text("PR #42")
     page.get_by_role("button", name="Copy", exact=True).click()
     assert page.evaluate("window.copied") == "hermes plugins install milyin/hermes-galere --enable"
-    for tab in ("Stats", "Cards", "Overview"):
+    for tab in ("Stats", "Cards", "Planning", "Overview"):
         page.get_by_role("button", name=tab, exact=True).click()
         screen = page.locator("figure:visible img")
         screen.scroll_into_view_if_needed()

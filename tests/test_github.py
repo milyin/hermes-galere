@@ -78,6 +78,8 @@ def test_app_exchange_repository_scope_and_short_lived_grants():
             return httpx.Response(200, json=dict(type="User", login="Operator"))
         if req.url.path == "/repos/" + grants[auth][0] + "/labels/build":
             return httpx.Response(200, json={"name": "build"})
+        if req.url.path == "/repos/" + grants[auth][0] + "/labels/umbrella":
+            return httpx.Response(200, json={"name": "umbrella"})
         assert req.url.path == "/repos/" + grants[auth][0] + "/branches/main"
         return httpx.Response(200, json={"name": "main"})
 

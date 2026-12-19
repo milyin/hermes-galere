@@ -1,6 +1,6 @@
 # Galère interfaces
 
-Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.4.
+Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.5.
 
 | Goal | Start here |
 |---|---|
@@ -116,10 +116,10 @@ The `apps` list contains numeric IDs. An inspected entry can include a verified 
 |---|---|
 | `check_prerequisites` | Optional numeric `app_id` to check first. Returns the readiness report above. No private keys, installation lists or tokens are returned. |
 | `discover_app` | `app_id` (number) and `repository` (`owner/name`). Uses the saved key to read the App and that repository’s installation. Returns only `id`, `slug` and `installation`. |
-| `verify` | Either a `config` draft or stored `project`. Returns one report per repository and assigned App with `repository`, `identity`, `ready` and `checks`. Each of `app`, `permissions`, `branch`, `operator` and the GitHub Manager’s `label` has a `status` (`ready`, `missing`, `unknown` or `blocked`) and an optional `message`. The label is always checked, including with a legacy `check_label: false`. Backup access is separate. |
+| `verify` | Either a `config` draft or stored `project`. Returns one report per repository and assigned App with `repository`, `identity`, `ready` and `checks`. Each of `app`, `permissions`, `branch`, `operator` and the GitHub Manager’s `label` and `umbrella` has a `status` (`ready`, `missing`, `unknown` or `blocked`) and an optional `message`. The label is always checked, including with a legacy `check_label: false`. Backup access is separate. |
 | `check_tools` | No fields. Checks executables, Codex sign-in and [session access](SETUP.md#how-codex-runs) without sending a model task. Success returns `model`, `access: "dangerFullAccess"` and `approval: "never"`. |
 | `check_start` | `project`, reviewed `revision`, current scheduler `enabled` flag and `affected` list of active project IDs. Checks for changes while profiles were being prepared, before enabling a shared scheduler. Returns `true` if the reviewed state still applies. |
-| `create` | `config`. Rechecks tools, scoped role grants, branches, operator and every repository’s intake label before writing a project. Creates local configuration Git and a paused project. Returns its ID. |
+| `create` | `config`. Rechecks tools, scoped role grants, branches, operator and every repository’s intake and umbrella labels before writing a project. Creates local configuration Git and a paused project. Returns its ID. |
 | `restore` | `config` with `apps` and `backup`. Supply a backup repository `name`, `backup` branch and `app` alias (default `default`). Checks tools and backup access, fetches settings and Worker notes, returns a new paused project ID. The saved document supplies the base branch. |
 | `configure` | `project`, current `revision` and complete `config`. Changes to the access requirements must pass a new repository check. Commits and returns the revision. Refresh and reconcile a stale draft before resubmitting. Preserve route order and unrelated fields. |
 | `memory` | `project`, `worker` and replacement `text`. Include `expected` with the previous note, even if empty, to detect intervening edits. Commits to project Git. |
@@ -141,6 +141,7 @@ Supply `project` and, except when creating, `card`. Use IDs from `overview` and 
 | Action | Additional fields and effect |
 |---|---|
 | `card.create` | `title` and `links` mapping names to context strings. Optional `priority` (integer −9999 to 9999), `pipeline` and `dependencies` (card IDs). Returns the ID. A GitHub issue URL under `task` can return its existing card. |
+| `card.track` | `project`, `card`. Convert an idle, open GitHub card with the `umbrella` label and no operator agreement into a tracking plan. Preserves its ID and history. Releases checkouts and withdraws the previous approval request. |
 | `card.edit`, `card.dependencies` | Edit supplied fields or replace `dependencies` with the complete list. An empty array clears prerequisites. Cycles are refused. Keep the original issue link. An active snapshot stays fixed. |
 | `card.take`, `card.release` | Hold for operator conversation, then explicitly return to automation after work and queued messages finish. |
 | `say`, `discard` | For a controlled card, queue `text` for a `session` ID or discard a queued `message` ID. `session` is different from the individual `run` ID used for log reads. |
@@ -166,5 +167,7 @@ The registered `galere_staff` tool resolves the active Hermes profile. Start wit
 ```
 
 On success the decoded tool result contains `ok: true` and `result`. Help includes `role`, `project`, `actions` with field descriptions and `first_read`. The Project Manager starts with `configuration`. The GitHub Manager starts with `scan` during an authorized pass. Shared Staff start with `health`. Use only the returned commands and full IDs. A failure returns `ok: false` and `error`. A GitHub Manager conversation outside an authorized pass cannot initiate a repository scan.
+
+Tracking cards expose an ordered `plan.children` list of source links and `plan.remaining` from the last signed checklist. The `plan` object is empty until a matching plan is read. Members expose `parents` (card IDs), `position` and `effective`. A `scan` reconciles plans. `card.route` on a tracking card requests reassessment and invalidates the current closure decision. [Planning and evidence](CARDS.md#umbrella-issues) explain the contract.
 
 For exact schemas and transition checks see [configuration](../galere/config.py), [operator services](../galere/service.py), [card commands](../galere/cards.py) and [Staff roles](../galere/staff.py).

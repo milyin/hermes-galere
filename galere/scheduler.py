@@ -37,6 +37,65 @@ def slots(tx, project):
     )["used"]
 
 
+def planning_evidence(tx, project):
+    # Read a durable watermark. A routine scan, an Architect's own output or an
+    # unchanged idle board never starts another pass. Missed timers are not queued.
+    return tx.one(
+        """SELECT seq,kind,at FROM events WHERE project=? AND (
+            kind IN ('card.close','card.tracking','plan.reconsider','plan.evidence')
+            OR (kind IN ('card.created','card.restart','card.unpark','card.release') AND
+                EXISTS(SELECT 1 FROM cards c WHERE c.id=events.card AND c.phase='tracking'))
+            OR (kind='result.applied' AND card IS NOT NULL AND
+                json_extract(details,'$.phase') IN ('approval','blocked','verify'))
+        ) ORDER BY seq DESC LIMIT 1""",
+        project,
+    )
+
+
+def planning_context(tx, project, name, trigger):
+    latest = planning_evidence(tx, project)
+    previous = tx.option("planning-cursor-" + project, {}).get("seq", 0)
+    tx.set_option("planning-cursor-" + project, {"at": tx.at, "seq": latest["seq"] if latest else 0})
+    rows = sorted(
+        cards.board(tx, project).values(), key=lambda r: (-r["effective"], r["position"], r["created"])
+    )
+    plans, held = [], []
+    recent = tx.all(
+        """SELECT c.links, max(e.seq) AS last_seen FROM events e JOIN cards c ON c.id=e.card
+        WHERE e.project=? AND e.seq>? AND c.deleted IS NULL AND c.source IS NOT NULL AND c.hold=''
+        AND e.kind IN ('card.close','result.applied','plan.reconsider')
+        GROUP BY e.card ORDER BY last_seen DESC LIMIT 40""",
+        project,
+        previous,
+    )
+    for row in rows:
+        if not row["source"] or row["closed"]:
+            continue
+        if row["hold"] or (cards.tracking(row) and row["snapshot"]["steps"][0] != name):
+            held.append(row["source"])
+            continue
+        if not cards.tracking(row):
+            continue
+        plans.append(
+            dict(
+                links=row["links"],
+                priority=row["effective"],
+                reason=row["reason"],
+                checking=row["phase"] != "tracking",
+            )
+        )
+    return dict(
+        trigger=trigger,
+        objectives=plans,
+        priority_ties=cards.priority_ties(rows),
+        recent_results=[
+            {k: v for k, v in item["links"].items() if k in {"task", "report", "delivery", "plan"}}
+            for item in recent
+        ],
+        leave_unchanged=held,
+    )
+
+
 def measure(path):
     return {
         "available_mib": round(psutil.virtual_memory().available / 1048576, 2),
@@ -133,7 +192,9 @@ class Scheduler:
             tx.execute("INSERT OR REPLACE INTO samples VALUES(?,?)", tx.at, encode(value))
         return value
 
-    def _reserve(self, tx, project, name, *, card=None, job=None, due=None, prompt="", message=None):
+    def _reserve(
+        self, tx, project, name, *, card=None, job=None, due=None, prompt="", message=None, trigger="schedule"
+    ):
         ident = self.store.ident
         cfg = tx.project(project)["config"] if project else settings(tx)
         staff = name in STAFF
@@ -161,9 +222,14 @@ class Scheduler:
             }
             context["project"]["workers"] = {name: {"app": agent.get("app")}}
             if name == "GitHubManager":
-                for key in ("default_pipeline", "routes", "external_issues"):
+                for key in ("default_pipeline", "routes", "external_issues", "pipelines"):
                     context["project"][key] = cfg[key]
+            if agent["role"] == "Architect" and job:
+                context["planning"] = planning_context(tx, project, name, trigger)
+                agent["trigger"] = trigger
         if card:
+            if cards.tracking(card):
+                context["verification"] = cards.plan(tx, card)
             context["evidence"] = card["acceptance"]
             context["dependencies"] = [
                 d["links"]
@@ -242,7 +308,7 @@ class Scheduler:
                 return None
             rows = cards.board(tx, project)
             candidates = [(r, None, None) for r in rows.values() if r["eligible"]]
-            candidates.sort(key=lambda i: (-i[0]["effective"], i[0]["created"], i[0]["id"]))
+            candidates.sort(key=lambda i: (-i[0]["effective"], i[0]["position"], i[0]["created"], i[0]["id"]))
             for msg in tx.all(
                 """SELECT m.*,s.worker FROM messages m JOIN sessions s ON m.session=s.id
                                  WHERE s.project=? ORDER BY m.at DESC,m.rowid DESC""",
@@ -262,6 +328,15 @@ class Scheduler:
                     continue
                 if not override and (
                     not snap
+                    or (
+                        snap.get("tracking")
+                        and (
+                            card["step"] != 1
+                            or not cards.plan(tx, card).get("candidate")
+                            or [cfg["workers"].get(n, {}).get("role") for n in snap["steps"]]
+                            != ["Architect", "QA"]
+                        )
+                    )
                     or any(
                         n not in cfg["workers"] or cfg["workers"][n]["role"] == "Merger"
                         for n in snap["steps"]
@@ -280,17 +355,19 @@ class Scheduler:
                 return self._reserve(tx, project, name, card=card, message=message)
         return None
 
-    def _occurrence(self, tx, project, name, job, due, metrics, *, missed=False):
+    def _occurrence(self, tx, project, name, job, due, metrics, *, missed=False, trigger="schedule"):
         reason = "missed" if missed else ""
         agent = job["agent"]
         proj = tx.project(project) if project else None
+        planning = proj and proj["config"]["workers"].get(agent, {}).get("role") == "Architect"
         if proj and proj["paused"]:
             reason = "paused"
         if not reason and tx.one(
             """SELECT id FROM runs WHERE project=? AND handled=0
-                                    AND (job=? OR (kind='staff' AND worker=?))""",
+                                    AND (job=? OR ((kind='staff' OR ?) AND worker=?))""",
             project,
             name,
+            bool(planning),
             agent,
         ):
             reason = "running"
@@ -298,7 +375,7 @@ class Scheduler:
             reason = self._admit(tx, proj, metrics, job=name, staff=agent in STAFF)
         run = None
         if not reason:
-            run = self._reserve(tx, project, agent, job=name, due=due, prompt=job["prompt"])
+            run = self._reserve(tx, project, agent, job=name, due=due, prompt=job["prompt"], trigger=trigger)
         tx.execute(
             "INSERT INTO occurrences VALUES(?,?,?,?,?,?)",
             project,
@@ -353,6 +430,67 @@ class Scheduler:
                 tx.execute("UPDATE schedules SET due=? WHERE project=? AND job=?", due, project, name)
             if run:
                 self.launch(run)
+        self.plan_changes()
+
+    def plan_changes(self):
+        """One enabled Architect job per project reacts to new evidence within normal limits."""
+        with self.store.transaction(read=True) as tx:
+            projects = tx.all("SELECT id FROM projects WHERE removed IS NULL AND paused=0")
+        for project in projects:
+            key = project["id"]
+            with self.store.transaction(read=True) as tx:
+                latest = planning_evidence(tx, key)
+                if not latest or latest["seq"] <= tx.option("planning-cursor-" + key, {}).get("seq", 0):
+                    continue
+            metrics = self.probe()
+            with self.store.transaction() as tx:
+                proj = tx.project(key)
+                cfg = proj["config"]
+                cursor = tx.option("planning-cursor-" + key, {})
+                latest = planning_evidence(tx, key)
+                if not latest or latest["seq"] <= cursor.get("seq", 0) or proj["paused"]:
+                    continue
+                planners = {spec["steps"][0] for spec in cfg["pipelines"].values() if spec.get("tracking")}
+                job = next(
+                    ((n, j) for n, j in cfg["schedules"].items() if j["enabled"] and j["agent"] in planners),
+                    None,
+                )
+                if not job or slots(tx, key) >= cfg["slots"] or refusal(metrics, settings(tx)):
+                    continue
+                name, spec = job
+                if tx.one(
+                    "SELECT 1 FROM runs WHERE project=? AND worker=? AND handled=0", key, spec["agent"]
+                ):
+                    continue
+                if tx.one("SELECT 1 FROM occurrences WHERE project=? AND job=? AND at=?", key, name, tx.at):
+                    continue
+                rows = cards.board(tx, key).values()
+                # Do not take the last available slots from a pending handoff,
+                # a final check, or an operator already waiting for a reply.
+                urgent = sum(r["eligible"] and (r["phase"] == "delivery" or cards.tracking(r)) for r in rows)
+                urgent += tx.one(
+                    """SELECT COUNT(DISTINCT m.card) AS total FROM messages m
+                    JOIN sessions s ON s.id=m.session WHERE s.project=?""",
+                    key,
+                )["total"]
+                if urgent + slots(tx, key) >= cfg["slots"]:
+                    continue
+                if not any(
+                    r["source"] and not r["hold"] and (not r["closed"] or latest["kind"] == "card.close")
+                    for r in rows
+                ):
+                    continue
+                idle = not any(r["eligible"] or r["run"] for r in rows)
+                # Coalesce a burst of results. An active project gives productive work
+                # precedence, while a newly idle one can get a planning pass sooner.
+                if cursor and tx.at - cursor["at"] < (300 if idle else 1800):
+                    continue
+                trigger = "idle" if idle else "evidence"
+                run = self._occurrence(tx, key, name, spec, tx.at, metrics, trigger=trigger)
+                if run:
+                    tx.event("plan.triggered", key, run=run["id"], reason=trigger, source=latest["kind"])
+            if run:
+                self.launch(run)
 
     def now(self, project, name):
         metrics = self.probe()
@@ -362,7 +500,7 @@ class Scheduler:
                 raise Error("Choose a schedule listed in this project. Refresh Schedules if it was renamed.")
             if tx.one("SELECT * FROM occurrences WHERE project=? AND job=? AND at=?", project, name, tx.at):
                 raise Error("This occurrence has already been processed")
-            run = self._occurrence(tx, project, name, job, tx.at, metrics)
+            run = self._occurrence(tx, project, name, job, tx.at, metrics, trigger="manual")
         if run:
             self.launch(run)
         return run and run["id"]
@@ -403,6 +541,9 @@ class Scheduler:
                 outcome = "held"
                 if row["hold"] == "controlled":
                     cards.change(tx, row, purpose="resend")
+            elif row and cards.tracking(row) and reply["metrics"].get("reassess"):
+                cards.reconsider(tx, row, reason)
+                outcome, reason = "reassess", ""
             elif row and row["phase"] == "delivery" and reply["metrics"].get("approval_invalidated"):
                 outcome = "approval_invalidated"
                 cards.change(
@@ -421,6 +562,16 @@ class Scheduler:
                     outcome = result["status"]
                     if row:
                         cards.transition(tx, row, run, result)
+                    if "planning" in run["context"] and outcome == "ready":
+                        tx.set_option(
+                            "planning-assessed-" + project,
+                            dict(
+                                at=run["start"],
+                                sources=[
+                                    o["links"]["task"] for o in run["context"]["planning"]["objectives"]
+                                ],
+                            ),
+                        )
                     memory = result.get("memory")
                     tx.event(
                         "result.applied",

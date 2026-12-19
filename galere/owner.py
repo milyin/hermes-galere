@@ -22,6 +22,7 @@ OPERATOR = {
     "discover_app",
     "sync",
     "restore",
+    "card.track",
 }
 
 

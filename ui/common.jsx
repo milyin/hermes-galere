@@ -34,6 +34,7 @@ export const count = (n) => new Intl.NumberFormat().format(n)
 export const title = (code) => code.replaceAll(/[._-]/g, ' ').replace(/^\w/, (l) => l.toUpperCase())
 export const tones = {
   running: 'good',
+  tracking: 'blue',
   work: 'blue',
   delivery: 'blue',
   waiting: 'amber',
@@ -50,6 +51,7 @@ export const tones = {
   skipped: 'amber',
 }
 export const states = {
+  tracking: 'Tracking',
   work: 'Ready',
   approval: 'Needs approval',
   delivery: 'Merge queued',

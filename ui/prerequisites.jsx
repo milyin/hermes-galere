@@ -286,7 +286,12 @@ export function projectReady(groups, cfg) {
         Object.values(item.checks).every((check) => check.status === 'ready'),
     ) &&
     cfg.repositories.every((repo) =>
-      groups.some((item) => item.repository === repo.name && item.checks.label?.status === 'ready'),
+      groups.some(
+        (item) =>
+          item.repository === repo.name &&
+          item.checks.label?.status === 'ready' &&
+          item.checks.umbrella?.status === 'ready',
+      ),
     )
   )
 }
@@ -349,6 +354,20 @@ function CheckHelp({ name, result, cfg, repository }) {
           <Doc topic="intake">Intake rules</Doc>
         </>
       )}
+      {name === 'umbrella' && (
+        <>
+          {ok && (
+            <>
+              <code>umbrella</code> exists.{' '}
+            </>
+          )}
+          Add both labels to an issue to track a project goal.{' '}
+          <Link inline url={url + '/labels'}>
+            {ok ? 'View umbrella label' : 'Create umbrella label'}
+          </Link>{' '}
+          <Doc topic="planning">How planning works</Doc>
+        </>
+      )}
     </>
   )
 }
@@ -359,6 +378,7 @@ const checkNames = {
   branch: 'Target branch',
   operator: 'Operator account',
   label: 'Intake label',
+  umbrella: 'Umbrella label',
 }
 
 export function ProjectChecks({ groups, cfg, busy, retry, action = 'verify' }) {
@@ -372,7 +392,7 @@ export function ProjectChecks({ groups, cfg, busy, retry, action = 'verify' }) {
       <div className="gl-row">
         <span className="gl-grow" role="status">
           {busy
-            ? 'Checking assigned Apps, permissions, branches, operator and intake label…'
+            ? 'Checking assigned Apps, permissions, branches, operator and both labels…'
             : ready
               ? 'Access verified'
               : 'Fix the required items and check again to continue.'}

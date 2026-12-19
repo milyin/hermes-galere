@@ -93,7 +93,11 @@ def detail(tx, card):
     return {
         "card": cards.board(tx, row["project"])[card],
         "events": activity(tx, row["project"], card, limit=500),
-        "sessions": tx.all("SELECT * FROM sessions WHERE card=? ORDER BY created DESC", card),
+        "sessions": tx.all(
+            "SELECT * FROM sessions WHERE card=? AND generation=? ORDER BY created DESC",
+            card,
+            row["generation"],
+        ),
         "runs": [
             run_view(r)
             for r in tx.all(f"SELECT {RUN_FIELDS} FROM runs WHERE card=? ORDER BY start DESC", card)

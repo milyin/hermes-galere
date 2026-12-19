@@ -27,6 +27,7 @@ Prompt = Annotated[str, StringConstraints(max_length=32000)]
 Model = Annotated[str, StringConstraints(pattern=r"^([a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,150})?$")]
 Effort = Literal["none", "minimal", "low", "medium", "high", "xhigh"]
 STAFF = {"GitHubManager", "ProjectManager", "Technician", "RepairService"}
+UMBRELLA = "umbrella"
 
 
 class InvalidFields(Error):
@@ -181,6 +182,7 @@ class Worker(Agent):
 class Pipeline(Document):
     steps: list[Name] = Field(default_factory=lambda: ["Developer", "Reviewer"], min_length=1, max_length=32)
     delivery: Name = "Merger"
+    tracking: bool = False
 
 
 class Job(Document):
@@ -221,7 +223,7 @@ def default_workers():
 def default_jobs():
     return {
         "intake": Job(agent="GitHubManager", cron="*/10 * * * *"),
-        "plan": Job(agent="Architect", cron="0 8 * * 1-5", enabled=False),
+        "plan": Job(agent="Architect", cron="0 8 * * *"),
         "qa": Job(agent="QA", cron="0 22 * * *", enabled=False),
     }
 
@@ -263,11 +265,37 @@ class Project(Document):
         for worker in self.workers.values():
             if worker.app and worker.app not in self.apps:
                 raise ValueError("Worker references an unknown App")
+        if self.label.strip().casefold() == UMBRELLA or any(
+            tag.strip().casefold() == UMBRELLA for tag in (*self.routes, *self.peers)
+        ):
+            raise ValueError(
+                "Reserve umbrella for project plans. Use a separate intake label and route labels."
+            )
+        tracking = [name for name, pipe in self.pipelines.items() if pipe.tracking]
+        if not tracking:
+            # Include the planning route when opening an older project document.
+            # Never replace a custom pipeline or turn on an explicitly disabled job.
+            def choose(role):
+                return next((n for n, w in self.workers.items() if w.role == role), role)
+
+            name = "planning"
+            for index in range(2, len(self.pipelines) + 2):
+                if name not in self.pipelines:
+                    break
+                name = f"planning{index}"
+            self.pipelines[name] = Pipeline(
+                steps=[choose("Architect"), choose("QA")], delivery=choose("Merger"), tracking=True
+            )
+            tracking = [name]
+        if len(tracking) != 1 or tracking[0] in {self.default_pipeline, *self.routes.values()}:
+            raise ValueError("Use one tracking pipeline exclusively for the umbrella label.")
         if self.default_pipeline not in self.pipelines or set(self.routes.values()) - self.pipelines.keys():
             raise ValueError("Check the default pipeline and label routes")
         for name, pipe in self.pipelines.items():
             if set(pipe.steps + [pipe.delivery]) - self.workers.keys():
                 raise ValueError(f"{name} references an unknown Worker")
+            if pipe.tracking and [self.workers[w].role for w in pipe.steps] != ["Architect", "QA"]:
+                raise ValueError("The tracking pipeline needs an Architect followed by independent QA.")
             if self.workers[pipe.delivery].role != "Merger" or any(
                 self.workers[w].role == "Merger" for w in pipe.steps
             ):

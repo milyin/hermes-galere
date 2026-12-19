@@ -66,7 +66,7 @@ class API:
         self.rotate_key()
         self.permissions = dict(issues="write", contents="write", pull_requests="write")
         self.issued = 0
-        self.labels = {"build", "galere"}
+        self.labels = {"build", "galere", "umbrella"}
 
     def rotate_key(self):
         self.app = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -141,15 +141,18 @@ class API:
                 label = unquote(route.split("/", 1)[1])
                 return {"name": label} if label in self.labels else None
             if route == "branches/main":
-                return {"name": "main"}
+                return {"name": "main", "commit": {"sha": self.head}}
             if path == "/api/v3/users/operator":
                 return {"type": "User", "login": "operator"}
             if route == "issues":
                 return [issue] if issue["state"] == "open" else []
-            if route == "issues/1":
-                return issue
-            if route == "issues/1/comments":
-                return issue["comments_log"]
+            if route.startswith("issues/"):
+                _, number, *tail = route.split("/")
+                task = self.forge.issues.get(ISSUE.rsplit("/", 1)[0] + "/" + number)
+                if task and not tail:
+                    return task
+                if task and tail == ["comments"]:
+                    return task["comments_log"]
             if route == "issues/1/timeline":
                 return (
                     [{"event": "cross-referenced", "source": {"issue": {"pull_request": {"html_url": PR}}}}]
@@ -181,6 +184,13 @@ class API:
             )
             self.forge.pulls[PR] = pr
             return pr
+        if token == "fixture-grant" and method == "POST" and route == "issues/1/comments":
+            n = len(issue["comments_log"]) + 1
+            note = item(
+                actor, f"{ISSUE}#issuecomment-{n}", body["body"], updated_at=f"2026-01-01T04:0{n}:00Z"
+            )
+            issue["comments_log"].append(note)
+            return note
         if token == "fixture-grant" and method == "POST" and route == "issues/2/comments":
             assert self.head in body["body"]
             note = item(actor, PR + "#issuecomment-1", body["body"])
@@ -195,7 +205,9 @@ class API:
             self.merged.append(self.head)
             return dict(sha=self.head, merged=True)
         if (token == "fixture-manager" or self.issued) and method == "PATCH" and route == "issues/1":
-            assert self.merged and body == {"state": "closed"}
+            assert (self.merged or issue["comments_log"][-1]["user"]["login"] == "operator") and body == {
+                "state": "closed"
+            }
             issue.update(state="closed")
             return issue
         raise AssertionError((method, path))

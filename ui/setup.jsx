@@ -593,6 +593,8 @@ export function Wizard({ restore = false, checked = false }) {
       } else {
         if (!validLabel(values.label))
           problems.label = 'Choose a GitHub label of 1–50 characters without commas.'
+        else if (values.label.trim().toLowerCase() === 'umbrella')
+          problems.label = 'Reserve umbrella for project plans. Choose another intake label.'
         if (values.name.trim().length > 100 || (!values.name.trim() && name.split('/')[1]?.length > 100))
           problems.name = 'Enter a project name of up to 100 characters.'
       }
@@ -641,6 +643,7 @@ export function Wizard({ restore = false, checked = false }) {
             branch: waiting,
             operator: waiting,
             label: waiting,
+            umbrella: waiting,
           },
           ready: false,
         },
@@ -804,9 +807,10 @@ export function Wizard({ restore = false, checked = false }) {
                         'label',
                         'Intake label',
                         <>
-                          This label must exist in the repository. Create it on GitHub first, or enter an
-                          existing label. Galère checks open issues with this label.{' '}
-                          <Doc topic="intake">Intake rules</Doc>{' '}
+                          Create two labels on GitHub. This label selects issues for Galère. Add{' '}
+                          <code>umbrella</code> as a second label to track a project goal. Both labels must
+                          exist before you connect. <Doc topic="intake">Intake rules</Doc>{' '}
+                          <Doc topic="planning">Planning a project</Doc>{' '}
                           {validRepo(name) && (
                             <Link url={github + name + '/labels'}>Find or create a label</Link>
                           )}
@@ -1187,7 +1191,8 @@ export function Activation({ project, created = false, restore = false }) {
               <div className="gl-stack">
                 <h4>Check which issues are eligible</h4>
                 <p>
-                  Open issues labeled <b>{config.label}</b> can enter the queue.{' '}
+                  Open issues labeled <b>{config.label}</b> can enter the queue. Issues also labeled{' '}
+                  <b>umbrella</b> become <Doc topic="planning">project plans</Doc>.{' '}
                   <Doc topic="workers">Workers</Doc> run code on this machine, post comments and open pull
                   requests. The Merger waits for <b>@{config.operator}</b> to approve.
                 </p>
@@ -1204,6 +1209,14 @@ export function Activation({ project, created = false, restore = false }) {
               </div>
               <div className="gl-stack">
                 <h4>What starts on this machine</h4>
+                {Object.values(config.schedules).some(
+                  (j) => j.enabled && config.workers[j.agent]?.role === 'Architect',
+                ) && (
+                  <p>
+                    The Architect can publish plans, prioritize work and open follow-up issues. It runs on
+                    schedule and when new evidence arrives or the queue becomes idle.
+                  </p>
+                )}
                 <p>
                   {enabled.length
                     ? 'Scheduled agents in this project include ' + enabled.join(', ') + '.'

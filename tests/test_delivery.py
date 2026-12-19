@@ -6,6 +6,7 @@ import shlex
 import shutil
 import ssl
 import subprocess
+from contextlib import contextmanager
 
 import httpx
 import pytest
@@ -13,7 +14,7 @@ import pytest
 from galere import github, logs, prompts, runtime, workspace
 from galere.github import GitHub
 
-from .fake import ISSUE, PR, Lab
+from .fake import ISSUE, PR, Lab, item
 from .local_github import local_github
 from .local_model import codex_home, endpoint
 
@@ -24,6 +25,16 @@ def gh_command(role, signature, head):
             ["gh", "api", "repos/demo/project/" + args[0], *args[1:]]
         )
 
+    if role in {"Architect", "QA"}:
+        note = (
+            f"Galère plan / build\nPriority: 900\nStatus: verify\n"
+            f"- [x] {ISSUE}1 Completed work\nTarget: demo/project@{head}"
+            if role == "Architect"
+            else f"Checked {ISSUE}#issuecomment-1 against {head}. The expected file is present."
+        )
+        return f'cd demo--project && test "$(git rev-parse HEAD)" = {head} && ' + call(
+            "issues/1/comments", "--method", "POST", "-f", "body=" + note + "\n" + signature
+        )
     if role == "Developer":
         return (
             "cd demo--project && git switch -c feature && echo tested > feature.txt && "
@@ -89,6 +100,16 @@ class Script:
         self.results.append(output)
         if "code 0" not in output or (role == "Merger" and "true" not in output):
             return json.dumps(dict(status="blocked", request=request, reason="gh command failed"))
+        if role == "Architect":
+            return json.dumps(dict(status="ready", request=request, reason="Checked all requirements."))
+        if role == "QA":
+            return json.dumps(
+                dict(
+                    status="ready",
+                    request=request,
+                    links=dict(task=ISSUE, plan=ISSUE + "#issuecomment-1", report=ISSUE + "#issuecomment-2"),
+                )
+            )
         return json.dumps(
             dict(
                 status="approved" if role == "Reviewer" else "ready",
@@ -98,9 +119,14 @@ class Script:
         )
 
 
-@pytest.mark.skipif(not shutil.which("gh") or not shutil.which("codex"), reason="requires gh and Codex")
-def test_real_gh_worker_delivery(tmp_path, monkeypatch):
-    lab = Lab(tmp_path / "store")
+pytestmark = pytest.mark.skipif(
+    not shutil.which("gh") or not shutil.which("codex"), reason="requires gh and Codex"
+)
+
+
+@contextmanager
+def worker_origin(tmp_path, monkeypatch, **config):
+    lab = Lab(tmp_path / "store", **config)
     monkeypatch.setenv("HOME", str(tmp_path))
     home = tmp_path / "codex"
     monkeypatch.setenv("CODEX_HOME", str(home))
@@ -128,29 +154,34 @@ def test_real_gh_worker_delivery(tmp_path, monkeypatch):
             lab.service.github = GitHub(
                 lab.tool("configuration")["config"], {"demo/project": "fixture-manager"}, http
             )
-            assert lab.tool("scan")["issues"][0]["url"] == ISSUE
-            card = lab.tool("intake", issue=ISSUE)
-            for role in ("Developer", "Reviewer", "Merger"):
-                r = lab.engine.reserve_next(lab.project)
-                assert r and r["worker"] == role
-                runtime.supervise(lab.store, r["id"], apps=Apps(), prepare=checkout)
-                assert lab.engine.collect(r["request"])
-                with lab.store.transaction(read=True) as tx:
-                    run = tx.run(r["id"])
-                    expect = "approved" if role == "Reviewer" else "ready"
-                    assert run["result"] == expect, (
-                        logs.transcript(lab.store, run),
-                        script.results,
-                        api.unexpected,
-                    )
-                    assert "fixture-grant" not in str(logs.transcript(lab.store, run))
-                    # The tool call and its follow-up each used two synthetic tokens.
-                    assert run["metrics"]["tokens"] == 4
-                if role == "Reviewer":
-                    assert not lab.engine.reserve_next(lab.project)
-                    api.forge.approve(head=api.head)
-                    lab.tool("confirm", card=card)
-            lab.tool("close", card=card)
+            yield lab, api, script, calls, Apps(), checkout
+
+
+def test_real_gh_worker_delivery(tmp_path, monkeypatch):
+    with worker_origin(tmp_path, monkeypatch) as (lab, api, script, calls, apps, checkout):
+        assert lab.tool("scan")["issues"][0]["url"] == ISSUE
+        card = lab.tool("intake", issue=ISSUE)
+        for role in ("Developer", "Reviewer", "Merger"):
+            r = lab.engine.reserve_next(lab.project)
+            assert r and r["worker"] == role
+            runtime.supervise(lab.store, r["id"], apps=apps, prepare=checkout)
+            assert lab.engine.collect(r["request"])
+            with lab.store.transaction(read=True) as tx:
+                run = tx.run(r["id"])
+                expect = "approved" if role == "Reviewer" else "ready"
+                assert run["result"] == expect, (
+                    logs.transcript(lab.store, run),
+                    script.results,
+                    api.unexpected,
+                )
+                assert "fixture-grant" not in str(logs.transcript(lab.store, run))
+                # The tool call and its follow-up each used two synthetic tokens.
+                assert run["metrics"]["tokens"] == 4
+            if role == "Reviewer":
+                assert not lab.engine.reserve_next(lab.project)
+                api.forge.approve(head=api.head)
+                lab.tool("confirm", card=card)
+        lab.tool("close", card=card)
         assert lab.board()[card]["closed"] and api.forge.issues[ISSUE]["state"] == "closed"
         assert api.merged == [api.git.head("main")] == [api.git.head("feature")]
         assert api.git.git("-C", api.git.name, "show", "main:feature.txt") == "tested"
@@ -177,3 +208,55 @@ def test_real_gh_worker_delivery(tmp_path, monkeypatch):
             assert proc.returncode == 0, proc.stderr
             assert json.loads(proc.stdout) == dict(number=int(n), state=state)
         assert not api.unexpected
+
+
+def test_real_gh_architect_and_independent_check(tmp_path, monkeypatch):
+    schedules = {"plan": {"agent": "Architect", "cron": "0 8 * * *"}}
+    with worker_origin(tmp_path, monkeypatch, schedules=schedules) as (
+        lab,
+        api,
+        script,
+        calls,
+        apps,
+        checkout,
+    ):
+        api.head = api.git.head("main")
+        api.forge.label(ISSUE, "umbrella")
+        api.forge.open(ISSUE + "1")
+        api.forge.issues[ISSUE + "1"]["state"] = "closed"
+        card = lab.tool("intake", issue=ISSUE)
+        active = []
+        monkeypatch.setattr(lab, "start", active.append)
+        lab.engine.tick()
+        for role in ("Architect", "QA"):
+            assert len(active) == 1
+            r = active.pop()
+            assert r["worker"] == role
+            assert r["card"] == (None if role == "Architect" else card)
+            runtime.supervise(lab.store, r["id"], apps=apps, prepare=checkout)
+            assert lab.engine.collect(r["request"])
+            with lab.store.transaction(read=True) as tx:
+                result = tx.run(r["id"])
+                assert result["result"] == "ready", (
+                    logs.transcript(lab.store, result),
+                    script.results,
+                    api.unexpected,
+                )
+            lab.tool("scan")
+            lab.engine.tick()
+        row = lab.board()[card]
+        assert row["phase"] == "approval" and row["effective"] == 900
+        assert api.forge.issues[ISSUE]["state"] == "open" and not active
+        assert not api.merged and not api.unexpected
+        decision = item(
+            "operator",
+            ISSUE + "#issuecomment-3",
+            "I agree to close this whole objective.",
+            updated_at="2026-01-01T04:05:00Z",
+        )
+        api.forge.issues[ISSUE]["comments_log"].append(decision)
+        lab.tool("confirm", card=card, comment=decision["html_url"])
+        lab.tool("close", card=card)
+        assert lab.board()[card]["closed"] and api.forge.issues[ISSUE]["state"] == "closed"
+        assert not api.unexpected and len(calls) == 4
+        assert [x[0] for x in api.requests if x[0] != "GET"] == ["POST", "POST", "PATCH"]

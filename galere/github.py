@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 
 from . import diagnostics, host
-from .config import App, InvalidFields, Repository, selected_app
+from .config import UMBRELLA, App, InvalidFields, Repository, selected_app
 from .keys import signing_key
 from .store import Error, encode
 
@@ -329,6 +329,13 @@ class Apps:
                     item["label_status"] = {"ready": "present", "missing": "missing"}.get(
                         checks["label"]["status"], "unknown"
                     )
+                    checks["umbrella"] = self._check(
+                        token,
+                        deadline,
+                        base + "/labels/" + UMBRELLA,
+                        f"Create the “{UMBRELLA}” label in {name} so the Architect can maintain project plans.",
+                        lambda value: str(value.get("name", "")).casefold() == UMBRELLA,
+                    )
                 item["ready"] = all(row["status"] == "ready" for row in checks.values())
         return results
 
@@ -384,7 +391,7 @@ def require_access(cfg, report):
     if not report or len(report) != len(expected):
         raise InvalidFields({"prerequisites": incomplete})
     for (index, repo, identity, manager), item in zip(expected, report):
-        required = ["app", "permissions", "branch", "operator"] + (["label"] if manager else [])
+        required = ["app", "permissions", "branch", "operator"] + (["label", "umbrella"] if manager else [])
         if item.get("repository") != repo or item.get("identity") != identity:
             raise InvalidFields({"prerequisites": incomplete})
         for key in required:
@@ -394,6 +401,7 @@ def require_access(cfg, report):
                     "operator": "operator",
                     "branch": f"repositories.{index}.branch",
                     "label": "label",
+                    "umbrella": "umbrella",
                 }.get(key, "prerequisites")
                 raise InvalidFields({field: row.get("message", incomplete)}, checks=report)
 
@@ -405,7 +413,9 @@ def permission_gaps(roles, grants):
         expected["issues"] = "write"
     if roles & {"Developer", "Merger"}:
         expected["contents"] = "write"
-    if roles & {"GitHubManager", "Developer", "Merger", "Reviewer"}:
+    elif roles & {"Architect", "QA", "GitHubManager"}:
+        expected["contents"] = "read"
+    if roles & {"GitHubManager", "Developer", "Merger", "Reviewer", "Architect", "QA"}:
         expected["pull_requests"] = "write" if "Developer" in roles else "read"
     if "Reviewer" in roles and grants.get("issues") != "write":
         expected["pull_requests"] = "write"
@@ -471,13 +481,24 @@ class GitHub:
                 if not i.get("pull_request"):
                     yield i
 
-    def issue(self, url):
+    def heads(self):
+        """Read the exact integrated target in each repository."""
+        return {
+            r["name"]: self.api(r["name"], "branches/" + quote(r["branch"], safe=""))["commit"]["sha"]
+            for r in self.cfg["repositories"]
+        }
+
+    def issue_record(self, url):
         repo, _, number = reference(self.cfg, url, "issues")
-        path = f"issues/{number}"
-        record = self.api(repo["name"], path)
+        record = self.api(repo["name"], f"issues/{number}")
         if record.get("pull_request"):
             raise Error("A pull request cannot be the intake source")
-        record["comments_log"] = self.pages(repo["name"], path + "/comments")
+        return record
+
+    def issue(self, url):
+        record = self.issue_record(url)
+        repo, _, number = reference(self.cfg, url, "issues")
+        record["comments_log"] = self.pages(repo["name"], f"issues/{number}/comments")
         return record
 
     def pull(self, url):

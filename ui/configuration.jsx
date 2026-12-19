@@ -38,8 +38,8 @@ const description = {
   Developer: 'Implements the linked task and publishes the change for review.',
   Reviewer: 'Checks the change and requests corrections or sends it for approval.',
   Merger: 'Merges approved changes in dependency order.',
-  Architect: 'Studies the repository and proposes issues for the project.',
-  QA: 'Checks integrated work and files issues for problems it finds.',
+  Architect: 'Maintains the project plan, orders objectives and opens follow-up issues.',
+  QA: 'Tests the integrated result against the plan before you decide whether to close it.',
   Custom: 'Define the work in this Worker’s prompt and assign it to a pipeline or schedule.',
 }
 export const validName = (name) => /^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/.test(name)
@@ -469,6 +469,34 @@ function PipelineEdit({ model }) {
   const workers = Object.keys(d.cfg.workers)
   const normal = workers.filter((x) => d.cfg.workers[x].role !== 'Merger')
   const steps = d.value.steps
+  if (d.value.tracking)
+    return (
+      <Sheet
+        name="Edit planning pipeline"
+        close={model.dismiss}
+        footer={<EditActions model={model} commit={commit} allowDelete={false} />}
+      >
+        <p>
+          Issues with both the intake label and <code>umbrella</code> use this pipeline. The Architect
+          revisits the plan until the goal is ready for independent checks.{' '}
+          <Doc topic="planning">How planning works</Doc>
+        </p>
+        {['Architect', 'QA'].map((role, i) => (
+          <Input
+            key={role}
+            label={label(role)}
+            value={steps[i]}
+            options={workers.filter((name) => d.cfg.workers[name].role === role)}
+            onChange={(value) => update({ steps: steps.map((name, j) => (i === j ? value : name)) })}
+            note={
+              i === 0
+                ? 'Enable a matching schedule for this Architect in Schedules.'
+                : 'Verification runs on demand, even if the separate QA schedule is off.'
+            }
+          />
+        ))}
+      </Sheet>
+    )
   return (
     <Sheet
       name={d.existing ? 'Edit pipeline' : 'New pipeline'}
@@ -540,6 +568,7 @@ function PipelineEdit({ model }) {
 }
 function Routes({ model }) {
   const { cfg, save } = model
+  const normal = Object.keys(cfg.pipelines).filter((name) => !cfg.pipelines[name].tracking)
   const { project, focusInvalid } = useApp()
   const [draft, set] = useState()
   const [errors, mark] = useState({})
@@ -567,6 +596,7 @@ function Routes({ model }) {
     const entries = routes.map(([tag, v], i) => {
       const clean = tag.trim()
       if (!validLabel(clean)) issues[i] = 'Use a label of 1–50 characters without a comma.'
+      else if (clean.toLowerCase() === 'umbrella') issues[i] = 'The umbrella label always selects planning.'
       else if (seen.has(clean.toLowerCase()))
         issues[i] = 'This label already has a rule. Remove one or choose a different label.'
       seen.add(clean.toLowerCase())
@@ -585,6 +615,7 @@ function Routes({ model }) {
       sub={
         <>
           The <Doc topic="intake">intake label</Doc> <b>{cfg.label}</b> brings issues into this project. The
+          additional <Doc topic="planning">umbrella label</Doc> always selects planning. For other issues the
           first matching <Doc topic="routing">routing rule</Doc> below chooses the pipeline.
         </>
       }
@@ -605,12 +636,7 @@ function Routes({ model }) {
               error={errors[i]}
               onChange={(v) => edit(i, 0, v)}
             />
-            <Input
-              label={'Pipeline ' + (i + 1)}
-              options={Object.keys(cfg.pipelines)}
-              value={v}
-              onChange={(x) => edit(i, 1, x)}
-            />
+            <Input label={'Pipeline ' + (i + 1)} options={normal} value={v} onChange={(x) => edit(i, 1, x)} />
             {routes.length > 1 && (
               <Button
                 aria-label={'Move up · rule ' + (i + 1)}
@@ -636,7 +662,7 @@ function Routes({ model }) {
         <Input
           label="Default pipeline"
           note="Used when no rule matches. It’s also the initial choice for manually created cards."
-          options={Object.keys(cfg.pipelines)}
+          options={normal}
           value={fallback}
           onChange={(x) => update(routes, x)}
         />
@@ -679,7 +705,16 @@ export function Pipelines() {
         <Panel
           key={name}
           name={name}
-          sub={cfg.default_pipeline === name ? 'Default pipeline' : undefined}
+          sub={
+            p.tracking ? (
+              <>
+                For <Doc topic="planning">umbrella issues</Doc>. QA checks the integrated result before
+                closure.
+              </>
+            ) : cfg.default_pipeline === name ? (
+              'Default pipeline'
+            ) : undefined
+          }
           action={
             <Button
               tone="small"
@@ -692,7 +727,10 @@ export function Pipelines() {
           }
         >
           <div className="gl-flow">
-            {[...p.steps, 'Your approval', p.delivery].map((x, i) => (
+            {(p.tracking
+              ? [p.steps[0], 'Tracking', p.steps[1], 'Your approval']
+              : [...p.steps, 'Your approval', p.delivery]
+            ).map((x, i) => (
               <React.Fragment key={i}>
                 {i > 0 && <Icon name="arrow" />}
                 <span style={{ borderBottomColor: paint(x) }}>{x}</span>
@@ -834,7 +872,7 @@ export function Schedules() {
                   ? 'Architect'
                   : 'GitHubManager',
               enabled: true,
-              cron: '0 8 * * 1-5',
+              cron: '0 8 * * *',
               prompt: '',
             })
           }
@@ -881,6 +919,14 @@ export function Schedules() {
                   {name} · {label(value.agent)}
                 </h4>
                 <p>{description[cfg.workers[value.agent]?.role || value.agent]}</p>
+                {cfg.workers[value.agent]?.role === 'Architect' && (
+                  <p>
+                    {value.enabled
+                      ? 'New evidence or an idle queue can trigger an earlier assessment.'
+                      : 'Enabling this job lets the Architect react to changes between scheduled runs.'}{' '}
+                    <Doc topic="planning">Planning triggers</Doc>
+                  </p>
+                )}
                 <p>
                   <code>{value.cron}</code> UTC
                   {status === 'Enabled' && due && ' · Next ' + format(due.due, true) + ' local time'}

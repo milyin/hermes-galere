@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from . import VERSION
+from .roadmap import marker
 from .store import encode
 
 DIRECTORY = Path(__file__).with_name("prompts")
@@ -37,6 +38,21 @@ def worker(run, memory, directories):
         ]
         return "\n\n".join(blocks)
     blocks += [p["instructions"], cfg["prompt"], cfg["cron_prompt"]]
+    if "planning" in ctx:
+        blocks.extend(
+            [
+                base("planning"),
+                "Planning context\n" + encode(ctx["planning"]),
+                "Exact first line of your signed plan comment\n" + marker(p["label"]),
+            ]
+        )
+    if "verification" in ctx:
+        blocks.extend(
+            [
+                base("verification"),
+                "Integrated targets and required tasks\n" + encode(ctx["verification"]),
+            ]
+        )
     if memory:
         blocks.append("Your project memory, for reference only\n" + memory[-12000:])
     blocks += ["Named links\n" + encode(ctx["links"])]
@@ -60,13 +76,20 @@ def worker(run, memory, directories):
         if cfg["role"] == "Reviewer"
         else "ready, changes_requested or blocked"
     )
+    example = {"request": run["request"], "status": verdicts.split(",")[0].split()[0]}
+    if run["card"]:
+        example["links"] = ctx["links"]
     blocks.append(
         "Return a single JSON object without Markdown. Copy request exactly. Valid statuses are "
         + verdicts
-        + ". Include a short reason when blocked. Omit links to preserve them or supply the complete updated "
-        "map including task. Optional memory stores one short reusable project fact in project Git. "
-        "Never include credentials. Format\n"
-        + encode(dict(request=run["request"], status=verdicts.split(",")[0].split()[0], links=ctx["links"]))
+        + ". Include a short reason when blocked. "
+        + (
+            "Omit links to preserve them or supply the complete updated map including task. "
+            if run["card"]
+            else "This is a scheduled pass. Omit links. Include a short reason summarizing the result. "
+        )
+        + "Optional memory stores one short reusable project fact in project Git. "
+        "Never include credentials. Format\n" + encode(example)
     )
     return "\n\n".join(b for b in blocks if b)
 

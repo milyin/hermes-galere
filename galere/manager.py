@@ -5,7 +5,8 @@ from __future__ import annotations
 import hashlib
 import re
 
-from . import cards
+from . import cards, roadmap
+from .config import UMBRELLA
 from .github import LINK, canonical, reference
 from .store import Error
 
@@ -98,6 +99,10 @@ class Manager:
         ]
         with self.store.transaction(read=True) as tx:
             table = cards.board(tx, self.project)
+        if any(cards.tracking(row) for row in table.values()):
+            roadmap.reconcile(self, table)
+        with self.store.transaction(read=True) as tx:
+            table = cards.board(tx, self.project)
             live = [
                 dict(
                     id=i,
@@ -106,7 +111,9 @@ class Manager:
                     links=r["links"],
                     phase=r["phase"],
                     dependencies=r["dependencies"],
-                    priority=r["priority"],
+                    priority=r["effective"],
+                    tracking=cards.tracking(r),
+                    parents=r["parents"],
                 )
                 for i, r in table.items()
                 if r["source"] and not r["closed"]
@@ -170,6 +177,8 @@ class Manager:
             (name for label, name in self.cfg["routes"].items() if label.casefold() in tags),
             self.cfg["default_pipeline"],
         )
+        if UMBRELLA in tags:
+            pipeline = roadmap.pipeline(self.cfg)
         with self.store.transaction("GitHubManager") as tx:
             if prev:
                 # The issue was reopened and selected for intake again. Keep one
@@ -202,6 +211,17 @@ class Manager:
                 },
                 source=url,
             )
+
+    def track(self, card):
+        row = self.card(card)
+        issue = self.gh.issue(row["source"])
+        if issue["state"] != "open" or UMBRELLA not in labels(issue):
+            raise Error("Add the umbrella label to the open issue first.")
+        with self.store.transaction("operator") as tx:
+            current = tx.card(card, self.project)
+            if current["generation"] != row["generation"] or current["source"] != row["source"]:
+                raise Error("The card changed. Refresh and check it again.")
+            return cards.track(tx, current, roadmap.pipeline(tx.project(self.project)["config"]))
 
     def feedback(self, data):
         row = self.card(data["card"])
@@ -268,10 +288,21 @@ class Manager:
         if not report:
             raise InvalidAgreement("Supply the permalink to the report published on this issue")
         proof = {"url": url, "digest": digest(report)}
-        if row["acceptance"] and row["acceptance"].get("report") != proof:
-            raise InvalidAgreement("The accepted report changed")
         if edited(decision) and edited(report) > edited(decision):
             raise InvalidAgreement("The report changed after the operator's agreement")
+        if cards.tracking(row):
+            with self.store.transaction(read=True) as tx:
+                expected = cards.plan(tx, row)
+            plan = roadmap.check(self, row, issue, expected)
+            self._signed(row, "QA", repo, [report])
+            if not roadmap.report_matches(plan, report):
+                raise InvalidAgreement("The QA report must identify this plan and all verified revisions.")
+            note = next(c for c in comments if c["html_url"] == plan["url"])
+            if edited(report) < edited(note) or not decision or edited(decision) < edited(report):
+                raise InvalidAgreement("Obtain a fresh QA report and explicit operator agreement.")
+            proof["plan"] = plan["candidate"]
+        if row["acceptance"] and row["acceptance"].get("report") != proof:
+            raise InvalidAgreement("The accepted report changed")
         if self._authors(row, "Developer"):
             self._signed(row, "Developer", repo, [report])
         if self._authors(row, "Reviewer"):
@@ -323,6 +354,7 @@ class Manager:
             raise Error("Wait for the independent review")
         issue = self.gh.issue(row["source"])
         urls = deliveries(self.cfg, row["links"])
+        self._scope(row, issue, urls)
         decision = self._decision(issue, data.get("comment"))
         accepted = {"comment": data.get("comment"), "operator": self.operator, "pulls": {}}
         if decision:
@@ -350,6 +382,13 @@ class Manager:
                 tx, self.project, row["id"], "accept", {"evidence": accepted, "delivery": bool(urls)}
             )
         return accepted
+
+    @staticmethod
+    def _scope(row, issue, urls):
+        if UMBRELLA in labels(issue) and not cards.tracking(row):
+            raise InvalidAgreement("Track this umbrella as a plan before approving or closing it.")
+        if cards.tracking(row) and urls:
+            raise InvalidAgreement("An umbrella requires independent verification of the integrated project.")
 
     def _agreement(self, row, issue):
         proof = row["acceptance"]
@@ -409,6 +448,7 @@ class Manager:
                 raise Error("Finish the approved pipeline and its prerequisites first")
         issue = self.gh.issue(row["source"])
         approval = row["acceptance"]
+        self._scope(row, issue, approval["pulls"])
         decision = self._agreement(row, issue)
         if "report" in approval:
             self._report(row, issue, decision)

@@ -12,6 +12,45 @@ RUNNABLE = {"work", "delivery"}
 STACKABLE = {"approval", "delivery", "verify", "closed"}
 
 
+def tracking(row):
+    return bool((row["snapshot"] or {}).get("tracking"))
+
+
+def plan(tx, row):
+    return tx.option("plan-" + row["id"], {}) if tracking(row) else {}
+
+
+def priority_ties(rows):
+    priorities = defaultdict(list)
+    for row in rows:
+        if not row["closed"] and not row["hold"] and row.get("plan", {}).get("priority"):
+            priorities[row["plan"]["priority"]].append(row["source"])
+    return [sorted(urls) for urls in priorities.values() if len(urls) > 1]
+
+
+def _priorities(tx, rows):
+    """A plan orders its members without making them prerequisites or blocking planning."""
+    by_source = {r["source"]: r for r in rows.values() if r["source"]}
+    for row in rows.values():
+        row.update(dependencies=[], waiting=[], effective=row["priority"], position=0, parents=[], run=None)
+        if tracking(row):
+            row["plan"] = plan(tx, row)
+            row["effective"] = row["plan"].get("priority", row["priority"])
+    for parent in rows.values():
+        if parent["phase"] == "closed" or parent["hold"]:
+            continue
+        for i, url in enumerate(parent.get("plan", {}).get("children", []), 1):
+            member = by_source.get(url)
+            if not member or member is parent:
+                continue
+            if not tracking(member) and (
+                not member["parents"]
+                or (parent["effective"], -i) > (member["effective"], -member["position"])
+            ):
+                member.update(effective=parent["effective"], position=i)
+            member["parents"].append(parent["id"])
+
+
 def links(raw):
     if (
         not isinstance(raw, dict)
@@ -45,8 +84,7 @@ def board(tx, project):
         )
     }
     counts = defaultdict(int)
-    for row in rows.values():
-        row.update(dependencies=[], waiting=[], effective=row["priority"], run=None)
+    _priorities(tx, rows)
     for edge in tx.all(
         """SELECT d.* FROM dependencies d JOIN cards c ON c.id=d.card
         WHERE c.project=? AND c.deleted IS NULL ORDER BY d.card,d.prerequisite""",
@@ -66,7 +104,8 @@ def board(tx, project):
         for parent_id in child["dependencies"]:
             parent = rows[parent_id]
             if child["phase"] != "closed" and not child["hold"]:
-                parent["effective"] = max(parent["effective"], child["effective"])
+                if (child["effective"], -child["position"]) > (parent["effective"], -parent["position"]):
+                    parent.update(effective=child["effective"], position=child["position"])
             counts[parent_id] -= 1
             if counts[parent_id] == 0:
                 queue.append(parent_id)
@@ -112,10 +151,13 @@ def create(tx, ident, project, data, *, source=None):
     pipeline = data.get("pipeline") or cfg["default_pipeline"]
     if pipeline not in cfg["pipelines"]:
         raise Error("Unknown pipeline")
+    spec = cfg["pipelines"][pipeline]
+    if spec.get("tracking") and not source:
+        raise Error("A tracking pipeline needs an external source.")
     card = ident()
     tx.execute(
-        """INSERT INTO cards(id,project,title,source,links,priority,pipeline,phase,created,changed)
-                  VALUES(?,?,?,?,?,?,?,'work',?,?)""",
+        """INSERT INTO cards(id,project,title,source,links,priority,pipeline,phase,snapshot,created,changed)
+                  VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
         card,
         project,
         title,
@@ -123,6 +165,8 @@ def create(tx, ident, project, data, *, source=None):
         encode(refs),
         priority,
         pipeline,
+        "tracking" if spec.get("tracking") else "work",
+        encode(spec) if spec.get("tracking") else None,
         tx.at,
         tx.at,
     )
@@ -173,10 +217,15 @@ def _reset(tx, row, snapshot):
     tx.execute("DELETE FROM sessions WHERE card=?", row["id"])
     tx.execute("DELETE FROM messages WHERE card=?", row["id"])
     cleanup(tx, row)
+    tx.execute("DELETE FROM options WHERE name=?", "plan-" + row["id"])
+    is_plan = (snapshot or {}).get("tracking")
+    if is_plan and not row["source"]:
+        raise Error("A tracking pipeline needs an external source.")
     change(
         tx,
         row,
-        phase="work",
+        phase="tracking" if is_plan else "work",
+        links={"task": row["source"]} if is_plan or tracking(row) else row["links"],
         step=0,
         generation=row["generation"] + 1,
         hold="",
@@ -192,6 +241,52 @@ def worker_for(row, snapshot):
     if row["step"] >= len(snapshot["steps"]):
         return snapshot["delivery"]
     return snapshot["steps"][row["step"]]
+
+
+def track(tx, row, pipeline):
+    """Explicitly adopt a former task as a plan. Preserve its identity, archive and history."""
+    spec = tx.project(row["project"])["config"]["pipelines"][pipeline]
+    if not spec.get("tracking") or not row["source"] or tracking(row):
+        raise Error("Choose an existing task and a tracking pipeline.")
+    if (
+        row["hold"]
+        or row["phase"] == "closed"
+        or row["acceptance"]
+        or tx.one("SELECT id FROM runs WHERE card=? AND handled=0", row["id"])
+    ):
+        raise Error("Only an idle, open task without operator agreement can become a plan.")
+    tx.event(
+        "card.tracking",
+        row["project"],
+        card=row["id"],
+        previous=row["pipeline"],
+        report=row["links"].get("report"),
+    )
+    change(
+        tx,
+        row,
+        snapshot=spec,
+        pipeline=pipeline,
+        generation=row["generation"] + 1,
+        phase="tracking",
+        step=0,
+        reason="",
+        failures=0,
+        purpose="task",
+        links={"task": row["source"]},
+    )
+    cleanup(tx, row)
+    return row["id"]
+
+
+def reconsider(tx, row, reason):
+    """A failed assessment must not re-enter verification with the same evidence."""
+    current = plan(tx, row)
+    if current.get("candidate"):
+        current["rejected"] = current["candidate"]
+        tx.set_option("plan-" + row["id"], current)
+    change(tx, row, step=0, phase="tracking", reason=reason, purpose="task", failures=0, acceptance=None)
+    tx.event("plan.reconsider", row["project"], card=row["id"], reason=reason)
 
 
 def command(tx, project, card, action, data=None):
@@ -233,7 +328,9 @@ def command(tx, project, card, action, data=None):
     elif action == "dependencies":
         dependencies(tx, row, data.get("dependencies"))
     elif action == "take":
-        if row["phase"] == "closed" or not tx.one("SELECT id FROM sessions WHERE card=?", card):
+        if row["phase"] == "closed" or not tx.one(
+            "SELECT id FROM sessions WHERE card=? AND generation=?", card, row["generation"]
+        ):
             raise Error("Choose a card with an open session")
         change(tx, row, hold="controlled")
     elif action == "release":
@@ -281,6 +378,9 @@ def command(tx, project, card, action, data=None):
         sequence = row["snapshot"] or cfg["pipelines"].get(row["pipeline"])
         if not sequence:
             raise Error("Select an existing pipeline")
+        if tracking(row):
+            reconsider(tx, row, "Requested a new assessment")
+            return card
         worker = data.get("worker") or sequence["steps"][0]
         if worker not in sequence["steps"]:
             raise Error("Choose a step in this card's pipeline")
@@ -345,10 +445,21 @@ def decode(raw, run):
     if not isinstance(result.get("status"), str) or result["status"] not in allowed:
         raise Error("Unexpected verdict")
     if "links" in result:
-        refs = links(result["links"])
+        if not run["card"] and result["links"] == {}:
+            result.pop("links")
+        else:
+            links(result["links"])
         task = run["context"]["links"].get("task")
-        if task and refs.get("task") != task:
+        if task and result["links"].get("task") != task:
             raise Error("Missing original task")
+    if run["context"].get("verification") and result["status"] in {"ready", "changes_requested"}:
+        refs = result.get("links", {})
+        if (
+            refs.get("plan") != run["context"]["links"].get("plan")
+            or not refs.get("report")
+            or refs["report"] == refs["plan"]
+        ):
+            raise Error("Include the plan and an independent QA report link")
     for key in ("reason", "memory"):
         if key in result and (not isinstance(result[key], str) or len(result[key]) > 4096):
             raise Error("Invalid " + key)
@@ -381,6 +492,10 @@ def transition(tx, row, run, result):
                 url=refs["question"],
             )
     elif status == "changes_requested":
+        if tracking(row):
+            change(tx, row, links=refs)
+            reconsider(tx, row, result.get("reason") or "QA found gaps in the integrated result")
+            return
         sequence = row["snapshot"]["steps"]
         step = next(
             (i for i in range(len(sequence)) if run["context"]["roles"].get(sequence[i]) == "Developer"), 0

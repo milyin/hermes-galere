@@ -9,9 +9,13 @@ The **scheduler** is a shared Hermes cron job called `galere-pulse`. A **pulse**
 | Schedule | Agent | Default in UTC |
 | --- | --- | --- |
 | `intake` | GitHub Manager | Every 10 minutes, enabled |
-| `plan` | Architect | Weekdays at 08:00, disabled |
+| `plan` | Architect | Daily at 08:00, enabled |
 | `qa` | QA Engineer | Daily at 22:00, disabled |
 | Installation check | Technician | Every 15 minutes, disabled |
+
+The Architect runs a fresh project-wide assessment each day. The first enabled job for the tracking pipeline’s Architect can also react when a [plan](CARDS.md#umbrella-issues) arrives, an operator updates it, a target revision changes or a task reaches a decision. A new assessment can run sooner when the queue has no eligible work, even if other tasks still need approvals. Repeated checks of an unchanged idle board never trigger another turn. Automatic assessments group changes within five minutes of the previous planning start when idle, or thirty minutes when work remains. They use the normal Worker slots and machine limits. There is no queue of missed planning runs.
+
+**Overview → Project direction** shows the ranked goals. **Latest planning log** opens the most recent available run. **Schedules → plan → Run now** requests a fresh assessment without changing the schedule. Disabling the Architect job also stops its automatic reactions. The `qa` schedule controls separate periodic testing. A plan reaching final verification runs independent QA even when that schedule is off.
 
 Turning off `intake` pauses automatic GitHub checks including approvals. It leaves existing card work eligible. **Overview → Pause project** stops new project work and lets active turns finish. Backups can still sync. **Settings → Installation → Disable scheduler** affects every project, including collecting results. See [maintenance and repair](SETUP.md#8-maintenance-and-repair) before disabling it.
 

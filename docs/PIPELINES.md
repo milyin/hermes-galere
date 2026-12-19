@@ -33,6 +33,8 @@ A Reviewer explicitly approves its step. A request for changes sends the card ba
 
 In **Pipelines → Issue routing**, choose **Add rule**. Enter `performance` and select `measured`. Keep `standard` as **Default pipeline**. Choose **Save routing**.
 
+For a long-running goal, [use an umbrella issue](CARDS.md#umbrella-issues). The reserved label `umbrella` always selects the tracking pipeline ahead of custom rules. In **Pipelines → planning → Edit**, select the Architect who owns planning and the QA Worker who checks the integrated result. Enable a matching Architect job in **Schedules**. The first step runs across the project in a single planning pass. The second runs for a particular objective when it is ready.
+
 Apply both the [intake label](CARDS.md#intake-label) and `performance` to a new issue before the Manager scans it. The intake label selects the project. The first matching routing rule selects the pipeline. Without a match, Galère uses the default. Check the pipeline on the resulting card.
 
 To reverse this change, remove the routing rule and save. This changes future selections. Existing cards keep their assigned pipeline.

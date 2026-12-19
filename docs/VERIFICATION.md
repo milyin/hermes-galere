@@ -1,6 +1,16 @@
-# Galère 0.1.4 verification
+# Galère 0.1.5 verification
 
 Use [Verify an update](SETUP.md#verify-an-update) to check your own installation. The following results come from isolated test homes on Linux under WSL2. See [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
+
+## Project planning on 19 December 2026
+
+| What we tested | What happened |
+|---|---|
+| [Umbrella intake](CARDS.md#umbrella-issues) | Access checks distinguished a missing intake label from a missing `umbrella` label. Converting a reviewed breakdown preserved the card history, removed its old approval request and kept it open. |
+| Ordering and scheduling | Two competing plans reordered real dispatch without interrupting active work. A one-slot project delivered its approved change first. The last delivery triggered a fresh assessment and repeated unchanged scans started no more work. |
+| [Integrated verification](CONTRACTS.md#planning-and-final-verification) | Real Codex, Git and gh processes used a scripted model and a local HTTPS GitHub fixture. The Architect published a plan. QA checked a separate checkout and posted a report. A later simulated operator decision allowed closure. Separate tests withheld or invalidated approval after a target, plan, task or requirement changed. |
+| WebApp and documentation | Nine Chromium planning checkpoints passed, including card conversion, ordered work, mobile navigation, settings and logs. The documentation browser check passed with the planning screenshot, PR preview links and search. |
+| Automated checks | Python 3.14 passed 286 tests. Nine replay cases each produced two equal traces. Seven recovery tests passed with the systemd user manager enabled. |
 
 ## Repository checks, startup and updates on 19 December 2026
 

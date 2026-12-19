@@ -294,6 +294,8 @@ def test_verify_distinguishes_label_from_access(status, expected):
             return httpx.Response(users[0], json=dict(login="operator", type="User"))
         if path == "/repos/demo/project/branches/main":
             return httpx.Response(branches[0], json={"name": "main"})
+        if path == "/repos/demo/project/labels/umbrella":
+            return httpx.Response(200, json={"name": "umbrella"})
         assert path == "/repos/demo/project/labels/ready to build"
         assert b"/labels/ready%20to%20build" in req.url.raw_path
         return httpx.Response(status, json={"name": "Ready to build"})
@@ -308,7 +310,7 @@ def test_verify_distinguishes_label_from_access(status, expected):
         (group,) = apps.verify(cfg)
         assert group["label_status"] == expected
         assert group["ready"] == (status == 200)
-        assert len(requests) == 3
+        assert len(requests) == 4
         users[0] = 404
         branches[0] = 404
         (group,) = apps.verify(cfg)
@@ -385,7 +387,15 @@ def test_documented_configuration_matches_the_project_template():
     two_apps = json.loads(re.search(r"```json\n(.*?)\n```", setup, re.S)[1])
     parsed = Project.parse(project_example)
     assert parsed["label"] == "galere"
-    assert parsed["pipelines"]["standard"] == {"steps": ["Developer", "Reviewer"], "delivery": "Merger"}
+    assert parsed["pipelines"]["standard"] == {
+        "steps": ["Developer", "Reviewer"],
+        "delivery": "Merger",
+        "tracking": False,
+    }
+    assert parsed["pipelines"]["planning"]["steps"] == ["Architect", "QA"]
+    assert parsed["pipelines"]["planning"]["tracking"]
+    assert parsed["schedules"]["plan"]["enabled"]
+    assert parsed["schedules"]["plan"]["cron"] == "0 8 * * *"
     assert parsed["schedules"]["intake"]["cron"] == "*/10 * * * *"
     assert Project.parse(project_example | two_apps)["repositories"][0]["identities"]["Reviewer"] == "review"
     for section, model in (("Project fields", Project), ("Installation settings", Settings)):

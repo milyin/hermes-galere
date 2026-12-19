@@ -48,7 +48,11 @@ class Forge:
         self.trace = trace
         self.issues = {}
         self.pulls = {}
+        self.targets = {"demo/project": HEAD}
         self.lose_close = False
+
+    def heads(self):
+        return dict(self.targets)
 
     def scan(self):
         return list(self.issues.values())
@@ -61,6 +65,9 @@ class Forge:
 
     def issue(self, url):
         return copy.deepcopy(self.issues[url])
+
+    def issue_record(self, url):
+        return self.issue(url)
 
     def pull(self, url):
         return copy.deepcopy(self.pulls[url])

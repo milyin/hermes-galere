@@ -1,6 +1,6 @@
 # Configuration reference
 
-Galère 0.1.4 stores each project in its own local Git repository. The versioned document is `project.json`. Use **Settings → Project → Edit JSON** to inspect it. **Back to form** validates your edits and updates the draft. **Save to Git** commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.
+Galère 0.1.5 stores each project in its own local Git repository. The versioned document is `project.json`. Use **Settings → Project → Edit JSON** to inspect it. **Back to form** validates your edits and updates the draft. **Save to Git** commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.
 
 ## Minimal project
 
@@ -38,10 +38,10 @@ Keys are case sensitive. Unknown fields are rejected. Keep the serialized projec
 | `repositories` | Required list | 1–50 distinct work repositories. |
 | `workers` | Map of 1–100 Workers | Defaults to Developer, Reviewer, Merger, Architect and QA. |
 | `staff` | Map of two profiles | `GitHubManager` and `ProjectManager`. |
-| `pipelines` | Nonempty map | Defaults to one pipeline, `standard`. |
+| `pipelines` | Nonempty map | Defaults to `standard` for tasks and `planning` for [umbrella issues](CARDS.md#umbrella-issues). |
 | `default_pipeline` | Name, `standard` | Used if no route matches. |
-| `routes` | Label to pipeline map, empty | First matching label wins. Keep rule order when editing. |
-| `schedules` | Name to job map | Defaults to `intake` on, `plan` and `qa` off. |
+| `routes` | Label to pipeline map, empty | The reserved `umbrella` label always selects planning. First matching label wins for ordinary tasks. Keep rule order when editing. |
+| `schedules` | Name to job map | Defaults to `intake` and `plan` on, `qa` off. |
 | `peers` | Label to target branch map, empty | [Other installations](SETUP.md#two-installations-on-the-same-repository) participating in closure. Use different labels. |
 | `backup` | Object or `null` | Optional [GitHub configuration backup](SETUP.md#7-back-up-or-restore-configuration). |
 
@@ -60,7 +60,7 @@ A backup uses the same fields. Its `branch` is the base to merge from. Its addit
 | All agents | `model` defaults to the harness or profile default. `prompt` defaults to empty. `effort` accepts `none`, `minimal`, `low`, `medium`, `high` or `xhigh` and defaults to `high`. Check actual model support. |
 | Staff | `provider` defaults to the Hermes profile’s provider. Staff names are reserved. |
 | Worker | `harness` is `codex`. `role` is `Developer`, `Reviewer`, `Merger`, `Architect`, `QA` or `Custom`. New definitions default to `Custom`. `app` is an alias or `null`. |
-| Pipeline | `steps` holds 1–32 Worker names, initially `["Developer", "Reviewer"]`. `delivery` names a Worker with the Merger role, initially `Merger`. Only delivery can use a Merger. |
+| Pipeline | `steps` holds 1–32 Worker names, initially `["Developer", "Reviewer"]`. `delivery` names a Worker with the Merger role, initially `Merger`. Only delivery can use a Merger. One pipeline must have `tracking: true` and exactly two steps, an Architect followed by QA. It verifies the integrated project without invoking a Merger. When loading an older document, Galère supplies this pipeline if absent and preserves existing schedule choices. |
 | Project job | Required `agent` identifies a Worker other than a Merger, or `GitHubManager`. Required `cron` uses [five numeric UTC fields](SCHEDULES.md#set-a-schedule). `prompt` defaults to empty. `enabled` defaults to `true` for a new job definition. |
 
 [Build a pipeline and route issues](PIPELINES.md) or [connect several repositories](SETUP.md#several-repositories-or-apps).

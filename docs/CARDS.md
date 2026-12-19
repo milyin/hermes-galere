@@ -11,6 +11,29 @@ The **intake label** is the GitHub label that selects open issues for this insta
 - Removing the label after intake leaves the card active. **Park** it to stop work and reserve the issue. Closed issues cannot enter. If you reopen a closed issue with the label, the Manager can restart its closed card with fresh sessions.
 - To select a different sequence, add a separate [routing label](PIPELINES.md#route-issues-by-label). If several installations share a repository, check the [peer label rules](SETUP.md#two-installations-on-the-same-repository) before removing labels.
 
+## Umbrella issues
+
+Use an **umbrella issue** for a goal that needs several deliveries or repeated investigation. For example, “Let existing customers migrate to the new storage format without losing data or slowing down writes.” Describe the users, constraints, success criteria and any priorities you want to set. The Architect determines the intermediate goals, technical priorities and sequence of work.
+
+1. [Create two labels](SETUP.md#enter-repository-details) in each participating repository. Apply **both** the intake label and `umbrella` to the open goal before the next scan. The intake label selects this installation. The reserved `umbrella` label selects its planning pipeline ahead of other routing rules.
+2. Open **Overview → Project direction**. Follow **Read plan** for the strategy, evidence and next decisions. Open the card to see required issues in execution order and inspect their current status. **Tracking** uses no Worker slot. The ordinary tasks can proceed independently.
+3. Use **Latest planning log** to see how the Architect assessed the project. The [planning schedule](SCHEDULES.md#scheduler-and-schedules) also responds to changes. For an immediate assessment choose **Schedules → plan → Run now**. The next GitHub Manager scan applies the published priorities. Check that the Architect’s plan has been read before diagnosing a delay.
+4. Put lasting direction in a GitHub comment from your operator account. Use **Request reassessment** on the card to withdraw an existing closure decision and ask for another assessment. If automatic planning is off, run it manually.
+
+![An umbrella on the project overview with a link to the plan and the latest planning log](images/planning.png)
+
+The Architect can maintain several umbrellas. Each has an outcome, a rationale for its priority, an ordered checklist of required work and evidence against each criterion. It reuses existing issues where possible and creates follow-ups for gaps. It can start independent work while other changes await your approval. For example, a completed benchmark showing slower writes calls for an investigation and another measurement. It leaves the performance requirement open.
+
+### When can I close a goal?
+
+The Architect requests independent QA after the required work has landed and the evidence supports every criterion. Galère checks closure of the required issues and the exact target commits. QA tests the integrated result in a separate workspace and publishes a signed report. Gaps send the goal back to the Architect. New evidence or a changed target can invalidate an earlier assessment.
+
+Review the **whole objective** and the QA report. Once satisfied, comment on the umbrella from your operator account, for example “I accept the integrated result in this QA report and agree to close this objective.” The GitHub Manager verifies the current plan, report, required tasks, target revisions and operator agreement again before closure. Approving a child PR or the initial breakdown only covers that work.
+
+### Adopt a plan from an earlier version
+
+Create the required `umbrella` label, save project settings and check **Pipelines** for the planning pipeline. Existing schedules retain their settings. Under **Schedules**, enable **plan** and choose a daily time such as `0 8 * * *`. For an existing ordinary card, add `umbrella` on GitHub, then choose **Track as umbrella** on the idle card. This explicit conversion keeps the card ID and history, withdraws the old approval request and frees its checkouts. It requires an open issue without a current operator agreement or hold. Label changes alone leave an existing card's pipeline intact.
+
 ## Create or edit a card
 
 1. Choose **New card**, or open a card and choose **Edit**. A new card can start as soon as the project is active and capacity is available.
@@ -21,7 +44,9 @@ Manual changes to GitHub cards can be reconciled on the next Manager check. Keep
 
 ## Priority and dependencies
 
-The **priority** is an integer from −9999 to 9999. Zero is normal. Higher values run first within a project. A prerequisite inherits the highest priority of its open, unheld dependents, even through several dependencies. This is its **effective priority**. Ties use creation order, then card ID. Projects have separate [Worker slots](SCHEDULES.md#worker-slots).
+The **priority** is an integer from −9999 to 9999. Zero is normal. Higher values run first within a project. The Architect gives each active umbrella a distinct priority from 1 to 9999. Its required tasks follow that priority and their checklist order. When several active plans share a task, the highest priority wins. A prerequisite inherits the highest priority of its open, unheld dependents, even through several dependencies. This is its **effective priority**. Remaining ties use creation order, then card ID. Projects have separate [Worker slots](SCHEDULES.md#worker-slots).
+
+Being part of a plan does not make an issue a blocking prerequisite. Declare a dependency only when one task really requires another.
 
 For example, issue 42 adds a feature that needs the API from issue 37. Make sure both issues are eligible. On issue 42, write a comment like this, using the real URL.
 
@@ -37,6 +62,7 @@ Work on 42 can start when 37 reaches approval. This lets the team build a stack 
 | --- | --- |
 | Ready | Allow time for the scheduler. Check project pause, available slots and [machine limits](SCHEDULES.md#machine-limits) if the wait persists. |
 | Running | Open **View log** to follow the work. |
+| Tracking | Open the [umbrella plan](#umbrella-issues). Check the Architect's assessment and individual tasks. |
 | Waiting on a card | Check the listed prerequisites and any holds. |
 | Blocked | Read the reason and answer any linked question at its source. Correct the cause before retrying. |
 | Stalled or Invalid pipeline | Inspect **History**. Restore missing Workers or let the [Technician](TEAM.md#technician) investigate. |

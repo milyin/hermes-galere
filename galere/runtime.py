@@ -16,7 +16,20 @@ from pathlib import Path
 
 import psutil
 
-from . import VERSION, channel, codex, diagnostics, host, logs, profiles, prompts, runs, staff, workspace
+from . import (
+    VERSION,
+    channel,
+    codex,
+    diagnostics,
+    host,
+    logs,
+    profiles,
+    prompts,
+    roadmap,
+    runs,
+    staff,
+    workspace,
+)
 from .config import settings
 from .github import Apps, GitHub
 from .manager import InvalidAgreement, Manager
@@ -321,7 +334,15 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log.write("progress", "Opening the Codex session")
             raw, metrics = codex.execute(store, run, checkout, log, check, duration)
         raw = logs.redact(raw, grants.values())
+        if run["context"].get("verification") and run["purpose"] != "dialogue":
+            log.write("progress", "Checking the QA publication, required tasks and integrated revisions")
+            cfg = run["context"]["project"]
+            manager = Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg)
+            roadmap.verify_reply(manager, run, raw)
         log.write("progress", "Reply received for scheduler processing.")
+    except roadmap.Reassess as exc:
+        metrics["reassess"] = True
+        error = str(exc)
     except InvalidAgreement as exc:
         metrics["approval_invalidated"] = True
         error = str(exc)

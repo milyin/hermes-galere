@@ -1,4 +1,4 @@
-const GALERE_BUILD = "e40b042badeebf86";
+const GALERE_BUILD = "e90ded6ba25ea7ae";
 // main.jsx
 import React9, { useCallback as useCallback2, useEffect as useEffect8, useRef as useRef6, useState as useState9, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -33,6 +33,7 @@ var topics = {
   first: "first-issue/",
   cards: "cards/",
   intake: "cards/#intake-label",
+  planning: "cards/#umbrella-issues",
   links: "cards/#create-or-edit-a-card",
   priority: "cards/#priority-and-dependencies",
   status: "cards/#understand-a-cards-status",
@@ -85,6 +86,7 @@ var count = (n) => new Intl.NumberFormat().format(n);
 var title = (code) => code.replaceAll(/[._-]/g, " ").replace(/^\w/, (l) => l.toUpperCase());
 var tones = {
   running: "good",
+  tracking: "blue",
   work: "blue",
   delivery: "blue",
   waiting: "amber",
@@ -101,6 +103,7 @@ var tones = {
   skipped: "amber"
 };
 var states = {
+  tracking: "Tracking",
   work: "Ready",
   approval: "Needs approval",
   delivery: "Merge queued",
@@ -661,25 +664,28 @@ function projectReady(groups, cfg) {
   return Array.isArray(groups) && !!groups.length && groups.every(
     (item) => item?.ready === true && requiredChecks.every((key) => item.checks?.[key]?.status === "ready") && Object.values(item.checks).every((check) => check.status === "ready")
   ) && cfg.repositories.every(
-    (repo) => groups.some((item) => item.repository === repo.name && item.checks.label?.status === "ready")
+    (repo) => groups.some(
+      (item) => item.repository === repo.name && item.checks.label?.status === "ready" && item.checks.umbrella?.status === "ready"
+    )
   );
 }
 function CheckHelp({ name, result, cfg, repository }) {
   const ok = result.status === "ready";
   const url = "https://github.com/" + repository.name;
   if (result.status === "blocked") return /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Fix the App connection, then check again.");
-  return /* @__PURE__ */ React2.createElement(React2.Fragment, null, result.message && /* @__PURE__ */ React2.createElement(React2.Fragment, null, result.message, " "), name === "app" && /* @__PURE__ */ React2.createElement(React2.Fragment, null, ok ? "Installed on this repository." : "Check the key, App ID and installation.", " ", /* @__PURE__ */ React2.createElement(Doc, { topic: "grant" }, "Repository access")), name === "permissions" && /* @__PURE__ */ React2.createElement(React2.Fragment, null, ok ? "All assigned roles have the required access." : "Accept any pending permission changes on GitHub.", " ", /* @__PURE__ */ React2.createElement(Doc, { topic: "existing" }, "Check App permissions")), name === "branch" && /* @__PURE__ */ React2.createElement(React2.Fragment, null, ok && /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement("code", null, repository.branch), " "), /* @__PURE__ */ React2.createElement(Link, { inline: true, url: url + "/branches" }, "View branches")), name === "operator" && /* @__PURE__ */ React2.createElement(React2.Fragment, null, ok && /* @__PURE__ */ React2.createElement(React2.Fragment, null, "@", cfg.operator, " can approve work. "), /* @__PURE__ */ React2.createElement(Doc, { topic: "operator" }, "Choose the operator")), name === "label" && /* @__PURE__ */ React2.createElement(React2.Fragment, null, ok ? /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement("code", null, cfg.label), " exists.", " ") : result.status === "unknown" && /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Check access to Issues and verify ", /* @__PURE__ */ React2.createElement("code", null, cfg.label), " again.", " "), /* @__PURE__ */ React2.createElement(Link, { inline: true, url: url + "/labels" }, ok ? "View labels" : "Find or create the label"), " ", /* @__PURE__ */ React2.createElement(Doc, { topic: "intake" }, "Intake rules")));
+  return /* @__PURE__ */ React2.createElement(React2.Fragment, null, result.message && /* @__PURE__ */ React2.createElement(React2.Fragment, null, result.message, " "), name === "app" && /* @__PURE__ */ React2.createElement(React2.Fragment, null, ok ? "Installed on this repository." : "Check the key, App ID and installation.", " ", /* @__PURE__ */ React2.createElement(Doc, { topic: "grant" }, "Repository access")), name === "permissions" && /* @__PURE__ */ React2.createElement(React2.Fragment, null, ok ? "All assigned roles have the required access." : "Accept any pending permission changes on GitHub.", " ", /* @__PURE__ */ React2.createElement(Doc, { topic: "existing" }, "Check App permissions")), name === "branch" && /* @__PURE__ */ React2.createElement(React2.Fragment, null, ok && /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement("code", null, repository.branch), " "), /* @__PURE__ */ React2.createElement(Link, { inline: true, url: url + "/branches" }, "View branches")), name === "operator" && /* @__PURE__ */ React2.createElement(React2.Fragment, null, ok && /* @__PURE__ */ React2.createElement(React2.Fragment, null, "@", cfg.operator, " can approve work. "), /* @__PURE__ */ React2.createElement(Doc, { topic: "operator" }, "Choose the operator")), name === "label" && /* @__PURE__ */ React2.createElement(React2.Fragment, null, ok ? /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement("code", null, cfg.label), " exists.", " ") : result.status === "unknown" && /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Check access to Issues and verify ", /* @__PURE__ */ React2.createElement("code", null, cfg.label), " again.", " "), /* @__PURE__ */ React2.createElement(Link, { inline: true, url: url + "/labels" }, ok ? "View labels" : "Find or create the label"), " ", /* @__PURE__ */ React2.createElement(Doc, { topic: "intake" }, "Intake rules")), name === "umbrella" && /* @__PURE__ */ React2.createElement(React2.Fragment, null, ok && /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement("code", null, "umbrella"), " exists.", " "), "Add both labels to an issue to track a project goal.", " ", /* @__PURE__ */ React2.createElement(Link, { inline: true, url: url + "/labels" }, ok ? "View umbrella label" : "Create umbrella label"), " ", /* @__PURE__ */ React2.createElement(Doc, { topic: "planning" }, "How planning works")));
 }
 var checkNames = {
   app: "GitHub App",
   permissions: "Permissions",
   branch: "Target branch",
   operator: "Operator account",
-  label: "Intake label"
+  label: "Intake label",
+  umbrella: "Umbrella label"
 };
 function ProjectChecks({ groups, cfg, busy, retry, action = "verify" }) {
   const ready = projectReady(groups, cfg);
-  return /* @__PURE__ */ React2.createElement("div", { className: "gl-stack gl-project-checks" }, /* @__PURE__ */ React2.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React2.createElement("h4", { className: "gl-grow" }, "Project prerequisites"), action !== "startup" && /* @__PURE__ */ React2.createElement(LogLink, { action })), /* @__PURE__ */ React2.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React2.createElement("span", { className: "gl-grow", role: "status" }, busy ? "Checking assigned Apps, permissions, branches, operator and intake label\u2026" : ready ? "Access verified" : "Fix the required items and check again to continue."), retry && /* @__PURE__ */ React2.createElement(Button, { tone: "small", icon: "refresh", disabled: busy, onClick: retry }, "Check again")), !busy && groups?.map((group, i) => {
+  return /* @__PURE__ */ React2.createElement("div", { className: "gl-stack gl-project-checks" }, /* @__PURE__ */ React2.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React2.createElement("h4", { className: "gl-grow" }, "Project prerequisites"), action !== "startup" && /* @__PURE__ */ React2.createElement(LogLink, { action })), /* @__PURE__ */ React2.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React2.createElement("span", { className: "gl-grow", role: "status" }, busy ? "Checking assigned Apps, permissions, branches, operator and both labels\u2026" : ready ? "Access verified" : "Fix the required items and check again to continue."), retry && /* @__PURE__ */ React2.createElement(Button, { tone: "small", icon: "refresh", disabled: busy, onClick: retry }, "Check again")), !busy && groups?.map((group, i) => {
     const repository = cfg.repositories.find((x) => x.name === group.repository);
     if (!repository || !group.checks) return null;
     const caption = group.identity + " \xB7 " + group.repository;
@@ -694,6 +700,7 @@ function ProjectChecks({ groups, cfg, busy, retry, action = "verify" }) {
 import React3, { useEffect as useEffect3, useState as useState3 } from "react";
 var traceId = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(16).padStart(2, "0")).join("");
 var names2 = {
+  "card.track": "Checking and tracking an umbrella issue",
   check_prerequisites: "Checking prerequisites",
   check_tools: "Checking local tools",
   check_start: "Checking project settings",
@@ -1138,6 +1145,8 @@ function Wizard({ restore = false, checked = false }) {
       } else {
         if (!validLabel(values.label))
           problems.label = "Choose a GitHub label of 1\u201350 characters without commas.";
+        else if (values.label.trim().toLowerCase() === "umbrella")
+          problems.label = "Reserve umbrella for project plans. Choose another intake label.";
         if (values.name.trim().length > 100 || !values.name.trim() && name.split("/")[1]?.length > 100)
           problems.name = "Enter a project name of up to 100 characters.";
       }
@@ -1183,7 +1192,8 @@ function Wizard({ restore = false, checked = false }) {
             permissions: waiting,
             branch: waiting,
             operator: waiting,
-            label: waiting
+            label: waiting,
+            umbrella: waiting
           },
           ready: false
         }
@@ -1297,7 +1307,7 @@ function Wizard({ restore = false, checked = false }) {
       ), input(
         "label",
         "Intake label",
-        /* @__PURE__ */ React4.createElement(React4.Fragment, null, "This label must exist in the repository. Create it on GitHub first, or enter an existing label. Gal\xE8re checks open issues with this label.", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "intake" }, "Intake rules"), " ", validRepo(name) && /* @__PURE__ */ React4.createElement(Link, { url: github + name + "/labels" }, "Find or create a label")),
+        /* @__PURE__ */ React4.createElement(React4.Fragment, null, "Create two labels on GitHub. This label selects issues for Gal\xE8re. Add", " ", /* @__PURE__ */ React4.createElement("code", null, "umbrella"), " as a second label to track a project goal. Both labels must exist before you connect. ", /* @__PURE__ */ React4.createElement(Doc, { topic: "intake" }, "Intake rules"), " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "planning" }, "Planning a project"), " ", validRepo(name) && /* @__PURE__ */ React4.createElement(Link, { url: github + name + "/labels" }, "Find or create a label")),
         "galere"
       ), input(
         "name",
@@ -1494,13 +1504,21 @@ function Activation({ project, created = false, restore = false }) {
         attempt,
         review: () => go(attempt.target === "Team" ? "Team" : "Settings", attempt.target)
       }
-    ), attempt?.state === "failed" && current.paused && /* @__PURE__ */ React4.createElement("p", null, "This project is paused. Completed setup steps are kept.", " ", scheduler ? "The shared scheduler is enabled." : "The shared scheduler is off."), !running && !done && /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React4.createElement("h4", null, "Check which issues are eligible"), /* @__PURE__ */ React4.createElement("p", null, "Open issues labeled ", /* @__PURE__ */ React4.createElement("b", null, config.label), " can enter the queue.", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "workers" }, "Workers"), " run code on this machine, post comments and open pull requests. The Merger waits for ", /* @__PURE__ */ React4.createElement("b", null, "@", config.operator), " to approve."), !hasIntake(config) && /* @__PURE__ */ React4.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React4.createElement(IntakeOff, null)), /* @__PURE__ */ React4.createElement("div", { className: "gl-row" }, config.repositories.map((r) => /* @__PURE__ */ React4.createElement(IssueList, { key: r.name, repository: r.name, intake: config.label })))), /* @__PURE__ */ React4.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React4.createElement("h4", null, "What starts on this machine"), /* @__PURE__ */ React4.createElement("p", null, enabled.length ? "Scheduled agents in this project include " + enabled.join(", ") + "." : "No project schedules are enabled.", " ", "Staff and Worker runs can incur charges, including after you close this page."), /* @__PURE__ */ React4.createElement("p", null, "Codex can run commands without asking, with the Hermes account\u2019s", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "codex" }, "full file and network access"), ". Start only with repositories you trust."), scheduler ? /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re will use the existing ", /* @__PURE__ */ React4.createElement(Doc, { topic: "scheduler" }, "shared scheduler"), ". Other projects keep their current state.") : /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re will enable one ", /* @__PURE__ */ React4.createElement(Doc, { topic: "scheduler" }, "shared Hermes cron job"), " every minute.", " ", affected.length ? "Scheduling will also restart for " + affected.map((x) => x.name).join(", ") + "." : "Other paused projects stay paused."), /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re checks Codex and GitHub, then prepares the ", /* @__PURE__ */ React4.createElement(Doc, { topic: "staff" }, "Staff profiles"), " ", "that manage this workflow. If your provider needs a key per profile,", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "profiles" }, "check model access in Team"), ".")), /* @__PURE__ */ React4.createElement("p", null, "Keep this project paused to edit its team and schedules. Start it later from Overview.")))
+    ), attempt?.state === "failed" && current.paused && /* @__PURE__ */ React4.createElement("p", null, "This project is paused. Completed setup steps are kept.", " ", scheduler ? "The shared scheduler is enabled." : "The shared scheduler is off."), !running && !done && /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React4.createElement("h4", null, "Check which issues are eligible"), /* @__PURE__ */ React4.createElement("p", null, "Open issues labeled ", /* @__PURE__ */ React4.createElement("b", null, config.label), " can enter the queue. Issues also labeled", " ", /* @__PURE__ */ React4.createElement("b", null, "umbrella"), " become ", /* @__PURE__ */ React4.createElement(Doc, { topic: "planning" }, "project plans"), ".", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "workers" }, "Workers"), " run code on this machine, post comments and open pull requests. The Merger waits for ", /* @__PURE__ */ React4.createElement("b", null, "@", config.operator), " to approve."), !hasIntake(config) && /* @__PURE__ */ React4.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React4.createElement(IntakeOff, null)), /* @__PURE__ */ React4.createElement("div", { className: "gl-row" }, config.repositories.map((r) => /* @__PURE__ */ React4.createElement(IssueList, { key: r.name, repository: r.name, intake: config.label })))), /* @__PURE__ */ React4.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React4.createElement("h4", null, "What starts on this machine"), Object.values(config.schedules).some(
+      (j) => j.enabled && config.workers[j.agent]?.role === "Architect"
+    ) && /* @__PURE__ */ React4.createElement("p", null, "The Architect can publish plans, prioritize work and open follow-up issues. It runs on schedule and when new evidence arrives or the queue becomes idle."), /* @__PURE__ */ React4.createElement("p", null, enabled.length ? "Scheduled agents in this project include " + enabled.join(", ") + "." : "No project schedules are enabled.", " ", "Staff and Worker runs can incur charges, including after you close this page."), /* @__PURE__ */ React4.createElement("p", null, "Codex can run commands without asking, with the Hermes account\u2019s", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "codex" }, "full file and network access"), ". Start only with repositories you trust."), scheduler ? /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re will use the existing ", /* @__PURE__ */ React4.createElement(Doc, { topic: "scheduler" }, "shared scheduler"), ". Other projects keep their current state.") : /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re will enable one ", /* @__PURE__ */ React4.createElement(Doc, { topic: "scheduler" }, "shared Hermes cron job"), " every minute.", " ", affected.length ? "Scheduling will also restart for " + affected.map((x) => x.name).join(", ") + "." : "Other paused projects stay paused."), /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re checks Codex and GitHub, then prepares the ", /* @__PURE__ */ React4.createElement(Doc, { topic: "staff" }, "Staff profiles"), " ", "that manage this workflow. If your provider needs a key per profile,", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "profiles" }, "check model access in Team"), ".")), /* @__PURE__ */ React4.createElement("p", null, "Keep this project paused to edit its team and schedules. Start it later from Overview.")))
   );
 }
 
 // work.jsx
 import React5, { useEffect as useEffect5, useRef as useRef4, useState as useState5 } from "react";
 var activityNames = {
+  "card.tracking": "Task converted to an umbrella",
+  "plan.updated": "Architect plan updated",
+  "plan.reconsider": "New assessment needed",
+  "plan.evidence": "New planning evidence",
+  "plan.verification": "Integrated result ready for QA",
+  "plan.triggered": "Architect pass requested",
   "card.edit": "Card edited",
   "card.dependencies": "Prerequisites updated",
   "card.take": "Operator took control",
@@ -1535,7 +1553,7 @@ function EventList({ events }) {
   const { state, open, showLogs } = useApp();
   return events.length ? /* @__PURE__ */ React5.createElement("div", null, events.map((x) => {
     const row = state.cards.find((c) => c.id === x.card);
-    return /* @__PURE__ */ React5.createElement("div", { key: x.seq, className: "gl-event" }, /* @__PURE__ */ React5.createElement("time", { dateTime: new Date(x.at * 1e3).toISOString() }, format(x.at, true)), /* @__PURE__ */ React5.createElement("span", { className: "gl-dot", style: { background: paint(x.details.worker || x.actor) } }), /* @__PURE__ */ React5.createElement("div", null, /* @__PURE__ */ React5.createElement("b", null, eventName(x.kind)), " ", (x.details.worker || x.details.role) && /* @__PURE__ */ React5.createElement("span", null, " \xB7 ", label(x.details.worker || x.details.role)), /* @__PURE__ */ React5.createElement("p", null, label(x.actor), !x.project ? " \xB7 Installation" : "", x.details.job ? " \xB7 " + x.details.job : "", x.card && !row ? " \xB7 Previous card " + id(x.card) : "", x.details.reason ? " \xB7 " + eventReason(x) : "", x.details.result ? " \xB7 " + x.details.result : "", x.details.revision ? " \xB7 " + id(x.details.revision) : "", x.details.message ? " \xB7 " + x.details.message : "")), row && /* @__PURE__ */ React5.createElement("button", { className: "gl-text-btn gl-truncate", onClick: () => open("card", { card: row.id }) }, row.title), x.run && /* @__PURE__ */ React5.createElement(
+    return /* @__PURE__ */ React5.createElement("div", { key: x.seq, className: "gl-event" }, /* @__PURE__ */ React5.createElement("time", { dateTime: new Date(x.at * 1e3).toISOString() }, format(x.at, true)), /* @__PURE__ */ React5.createElement("span", { className: "gl-dot", style: { background: paint(x.details.worker || x.actor) } }), /* @__PURE__ */ React5.createElement("div", null, /* @__PURE__ */ React5.createElement("b", null, eventName(x.kind)), " ", (x.details.worker || x.details.role) && /* @__PURE__ */ React5.createElement("span", null, " \xB7 ", label(x.details.worker || x.details.role)), /* @__PURE__ */ React5.createElement("p", null, label(x.actor), !x.project ? " \xB7 Installation" : "", x.details.job ? " \xB7 " + x.details.job : "", x.card && !row ? " \xB7 Previous card " + id(x.card) : "", x.details.reason ? " \xB7 " + eventReason(x) : "", x.details.result ? " \xB7 " + x.details.result : "", x.details.revision ? " \xB7 " + id(x.details.revision) : "", x.details.message ? " \xB7 " + x.details.message : "", x.kind === "plan.updated" && x.details.url && /* @__PURE__ */ React5.createElement(React5.Fragment, null, " ", "\xB7 Priority ", x.details.priority, " \xB7 ", /* @__PURE__ */ React5.createElement(Link, { url: x.details.url }, "Read plan")), x.kind === "card.tracking" && x.details.report && /* @__PURE__ */ React5.createElement(React5.Fragment, null, " ", "\xB7 ", /* @__PURE__ */ React5.createElement(Link, { url: x.details.report }, "Earlier report")))), row && /* @__PURE__ */ React5.createElement("button", { className: "gl-text-btn gl-truncate", onClick: () => open("card", { card: row.id }) }, row.title), x.run && /* @__PURE__ */ React5.createElement(
       Button,
       {
         tone: "ghost",
@@ -1615,7 +1633,7 @@ function Intake() {
     (s) => s.project === project.id && p.schedules[s.job]?.agent === "GitHubManager"
   );
   const scanning = state.active.find((r) => r.project === project.id && r.worker === "GitHubManager");
-  return /* @__PURE__ */ React5.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React5.createElement("h3", null, state.cards.length ? "GitHub intake" : "Bring in your first issue"), /* @__PURE__ */ React5.createElement("p", null, "On GitHub, open an issue as ", /* @__PURE__ */ React5.createElement("b", null, "@", p.operator), " and add the ", /* @__PURE__ */ React5.createElement("b", null, p.label), " label. The GitHub Manager creates a ", /* @__PURE__ */ React5.createElement(Doc, { topic: "cards" }, "card"), " on its next scan. Removing the label later leaves the card in place. ", /* @__PURE__ */ React5.createElement(Doc, { topic: "first" }, "Follow your first issue")), /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, p.repositories.map((r) => /* @__PURE__ */ React5.createElement(IssueList, { key: r.name, repository: r.name, intake: p.label }))), !scans.length && /* @__PURE__ */ React5.createElement(IntakeOff, null), /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React5.createElement("small", null, scanning ? "GitHub Manager is scanning now." : !scans.length ? null : project.paused ? "Scans begin after you start this project." : !live ? "Automatic scans require an active scheduler." : scans[0].due <= state.now ? "Scan due \xB7 waiting for the gateway." : "Next scan \xB7 " + format(scans[0].due, true) + " local time"), scanning && /* @__PURE__ */ React5.createElement(RunLink, { run: scanning.id }, "View scan log"), /* @__PURE__ */ React5.createElement("button", { className: "gl-text-btn", onClick: () => go("Schedules") }, "View schedules")));
+  return /* @__PURE__ */ React5.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React5.createElement("h3", null, state.cards.length ? "GitHub intake" : "Bring in your first issue"), /* @__PURE__ */ React5.createElement("p", null, "On GitHub, open an issue as ", /* @__PURE__ */ React5.createElement("b", null, "@", p.operator), " and add the ", /* @__PURE__ */ React5.createElement("b", null, p.label), " label. The GitHub Manager creates a ", /* @__PURE__ */ React5.createElement(Doc, { topic: "cards" }, "card"), " on its next scan. Removing the label later leaves the card in place. ", /* @__PURE__ */ React5.createElement(Doc, { topic: "first" }, "Follow your first issue")), /* @__PURE__ */ React5.createElement("p", null, "For a larger goal, add ", /* @__PURE__ */ React5.createElement("b", null, "umbrella"), " along with ", /* @__PURE__ */ React5.createElement("b", null, p.label), ". The Architect creates and orders the work. ", /* @__PURE__ */ React5.createElement(Doc, { topic: "planning" }, "Follow a project plan")), /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, p.repositories.map((r) => /* @__PURE__ */ React5.createElement(IssueList, { key: r.name, repository: r.name, intake: p.label }))), !scans.length && /* @__PURE__ */ React5.createElement(IntakeOff, null), /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React5.createElement("small", null, scanning ? "GitHub Manager is scanning now." : !scans.length ? null : project.paused ? "Scans begin after you start this project." : !live ? "Automatic scans require an active scheduler." : scans[0].due <= state.now ? "Scan due \xB7 waiting for the gateway." : "Next scan \xB7 " + format(scans[0].due, true) + " local time"), scanning && /* @__PURE__ */ React5.createElement(RunLink, { run: scanning.id }, "View scan log"), /* @__PURE__ */ React5.createElement("button", { className: "gl-text-btn", onClick: () => go("Schedules") }, "View schedules")));
 }
 function ProjectStatus() {
   const { state, project, go, live } = useApp();
@@ -1625,6 +1643,32 @@ function ProjectStatus() {
   const first = !state.cards.length;
   if (!message && !first && scheduled) return null;
   return /* @__PURE__ */ React5.createElement("div", { className: "gl-panel" }, message && /* @__PURE__ */ React5.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React5.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React5.createElement("p", null, message)), state.hermes_paused || !project.paused && !live ? /* @__PURE__ */ React5.createElement(Button, { onClick: () => go("Settings", "Installation") }, "View installation") : /* @__PURE__ */ React5.createElement(Button, { onClick: () => go("Team") }, "Review team")), !first && !scheduled && /* @__PURE__ */ React5.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React5.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React5.createElement(IntakeOff, null)), /* @__PURE__ */ React5.createElement(Button, { onClick: () => go("Schedules") }, "View schedules")), first && /* @__PURE__ */ React5.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React5.createElement(Intake, null)));
+}
+var priorityOrder = (a, b) => b.effective - a.effective || a.position - b.position || a.created - b.created || a.id.localeCompare(b.id);
+function Objectives() {
+  const { state, project, go, open } = useApp();
+  const objectives = state.cards.filter((r) => currentCard(r) && r.snapshot?.tracking).sort(priorityOrder);
+  if (!objectives.length) return null;
+  const ranked = objectives.filter((r) => !r.hold && r.plan?.priority);
+  const tied = ranked.some(
+    (r, index) => ranked.slice(0, index).some((o) => o.plan.priority === r.plan.priority)
+  );
+  const planner = Object.values(project.config.pipelines).find((p) => p.tracking)?.steps[0];
+  const scheduled = Object.entries(project.config.schedules).filter(([, j]) => j.agent === planner);
+  const latest = state.occurrences.find(
+    (r) => r.project === project.id && r.run && scheduled.some(([n]) => r.job === n)
+  );
+  return /* @__PURE__ */ React5.createElement(
+    Panel,
+    {
+      name: "Project direction",
+      sub: /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(Doc, { topic: "planning" }, "Umbrella issues"), " in priority order. Open a plan to see its required tasks."),
+      action: /* @__PURE__ */ React5.createElement(Button, { tone: "small", onClick: () => go("Schedules") }, "Planning schedule")
+    },
+    tied && /* @__PURE__ */ React5.createElement("p", { className: "gl-line" }, "Some goals share a priority. The Architect will review their order on the next planning pass."),
+    objectives.map((r) => /* @__PURE__ */ React5.createElement("div", { className: "gl-line", key: r.id }, /* @__PURE__ */ React5.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React5.createElement("button", { type: "button", className: "gl-name", onClick: () => open("card", { card: r.id }) }, r.title), /* @__PURE__ */ React5.createElement("p", null, r.plan?.url ? /* @__PURE__ */ React5.createElement(React5.Fragment, null, "Priority ", r.effective, " \xB7 ", r.plan.remaining.length, " of ", r.plan.children.length, " open in the plan", " \xB7 ", /* @__PURE__ */ React5.createElement(Link, { url: r.plan.url }, "Read plan")) : "Awaiting the Architect\u2019s first assessment"), r.reason && /* @__PURE__ */ React5.createElement("small", null, r.reason)), /* @__PURE__ */ React5.createElement(Tag, { value: r.state }))),
+    /* @__PURE__ */ React5.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React5.createElement("span", { className: "gl-grow" }, scheduled.some(([, j]) => j.enabled) ? "The Architect reassesses plans when evidence changes." : "Automatic planning is off. Enable the Architect in Schedules or use Run now."), latest && /* @__PURE__ */ React5.createElement(RunLink, { run: latest.run }, "Latest planning log"))
+  );
 }
 function Overview() {
   const { state, project, act, open, go, select, ask, live } = useApp();
@@ -1646,7 +1690,7 @@ function Overview() {
       title: "Stop new work on this project and let active turns finish"
     },
     "Pause project"
-  ), /* @__PURE__ */ React5.createElement(Button, { icon: "plus", onClick: () => open("edit") }, "New card")), /* @__PURE__ */ React5.createElement(ProjectStatus, null), /* @__PURE__ */ React5.createElement("div", { className: "gl-metrics" }, metrics.map(([k, v, page, filter]) => /* @__PURE__ */ React5.createElement("button", { key: k, onClick: () => go(page, filter) }, /* @__PURE__ */ React5.createElement("span", null, k), /* @__PURE__ */ React5.createElement("strong", null, v)))), /* @__PURE__ */ React5.createElement("div", { className: "gl-two" }, /* @__PURE__ */ React5.createElement(Panel, { name: "Needs your decision", sub: "Across all projects" }, state.notices.map((n) => {
+  ), /* @__PURE__ */ React5.createElement(Button, { icon: "plus", onClick: () => open("edit") }, "New card")), /* @__PURE__ */ React5.createElement(ProjectStatus, null), /* @__PURE__ */ React5.createElement("div", { className: "gl-metrics" }, metrics.map(([k, v, page, filter]) => /* @__PURE__ */ React5.createElement("button", { key: k, onClick: () => go(page, filter) }, /* @__PURE__ */ React5.createElement("span", null, k), /* @__PURE__ */ React5.createElement("strong", null, v)))), /* @__PURE__ */ React5.createElement(Objectives, null), /* @__PURE__ */ React5.createElement("div", { className: "gl-two" }, /* @__PURE__ */ React5.createElement(Panel, { name: "Needs your decision", sub: "Across all projects" }, state.notices.map((n) => {
     const other = state.projects.find((x) => x.id === n.project);
     return /* @__PURE__ */ React5.createElement("div", { className: "gl-line", key: n.id }, /* @__PURE__ */ React5.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React5.createElement("span", { className: "gl-eyebrow" }, other?.name || "Installation", " \xB7 ", n.kind), /* @__PURE__ */ React5.createElement("h4", null, n.title), /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, n.url && /* @__PURE__ */ React5.createElement(Link, { url: n.url }, n.kind === "approval" ? "Review delivery" : n.kind === "question" ? "Open question" : "Open source"), n.card && /* @__PURE__ */ React5.createElement(
       "button",
@@ -1693,24 +1737,17 @@ function Pipeline({ row }) {
   const { project } = useApp();
   const snap = row.snapshot || project.config.pipelines[row.pipeline];
   if (!snap) return /* @__PURE__ */ React5.createElement(Tag, { value: "invalid" });
-  return /* @__PURE__ */ React5.createElement(
-    "div",
-    {
-      className: "gl-progress",
-      title: row.pipeline + " \xB7 " + [...snap.steps, "Approval", snap.delivery].join(" \u2192 ")
-    },
-    [...snap.steps, "Approval", snap.delivery].map((step, i) => {
-      const progress = row.step + (row.acceptance ? 1 : 0) + (["verify", "closed"].includes(row.phase) ? 1 : 0);
-      return /* @__PURE__ */ React5.createElement(
-        "i",
-        {
-          key: i,
-          style: { background: i <= progress ? paint(step) : void 0, opacity: i === progress ? 1 : 0.5 }
-        }
-      );
-    }),
-    /* @__PURE__ */ React5.createElement("small", null, row.phase === "closed" ? "Complete" : row.phase === "verify" ? "Verification" : row.phase === "approval" ? "Operator" : row.phase === "invalid" ? row.pipeline : row.acceptance ? snap.delivery : snap.steps[row.step] || row.pipeline)
-  );
+  const stages = [...snap.steps, "Approval", ...snap.tracking ? [] : [snap.delivery]];
+  return /* @__PURE__ */ React5.createElement("div", { className: "gl-progress", title: row.pipeline + " \xB7 " + stages.join(" \u2192 ") }, stages.map((step, i) => {
+    const progress = row.step + (row.acceptance ? 1 : 0) + (["verify", "closed"].includes(row.phase) ? 1 : 0);
+    return /* @__PURE__ */ React5.createElement(
+      "i",
+      {
+        key: i,
+        style: { background: i <= progress ? paint(step) : void 0, opacity: i === progress ? 1 : 0.5 }
+      }
+    );
+  }), /* @__PURE__ */ React5.createElement("small", null, row.phase === "closed" ? "Complete" : row.phase === "verify" ? "Verification" : row.phase === "approval" ? "Operator" : row.phase === "invalid" ? row.pipeline : row.acceptance ? snap.delivery : snap.steps[row.step] || row.pipeline));
 }
 function Cards() {
   const { state, open, destination } = useApp();
@@ -1718,7 +1755,7 @@ function Cards() {
   const [filter, choose] = useState5(destination || "Current");
   const rows = state.cards.filter(
     (r) => (filter === "Current" ? currentCard(r) : filter === "Blocked or waiting" ? blockedCard(r) : filter === "All" || r.state === filter) && (r.title + " " + r.id + " " + Object.values(r.links).join(" ")).toLowerCase().includes(query.toLowerCase())
-  ).sort((a, b) => b.effective - a.effective || a.created - b.created);
+  ).sort(priorityOrder);
   return /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(
     Heading,
     {
@@ -1766,7 +1803,7 @@ function Cards() {
       }
     },
     "Reset filters"
-  ), /* @__PURE__ */ React5.createElement("small", { role: "status" }, rows.length, " of ", state.cards.length, " cards")), /* @__PURE__ */ React5.createElement(Panel, null, rows.length ? /* @__PURE__ */ React5.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Cards by priority" }, /* @__PURE__ */ React5.createElement("table", { className: "gl-card-table", "aria-label": "Cards" }, /* @__PURE__ */ React5.createElement("thead", null, /* @__PURE__ */ React5.createElement("tr", null, /* @__PURE__ */ React5.createElement("th", null, "Card"), /* @__PURE__ */ React5.createElement("th", null, "Status"), /* @__PURE__ */ React5.createElement("th", null, "Current step"), /* @__PURE__ */ React5.createElement("th", null, "Priority"), /* @__PURE__ */ React5.createElement("th", null, "Updated"))), /* @__PURE__ */ React5.createElement("tbody", null, rows.map((row) => /* @__PURE__ */ React5.createElement("tr", { key: row.id, onClick: () => open("card", { card: row.id }) }, /* @__PURE__ */ React5.createElement("td", null, /* @__PURE__ */ React5.createElement("button", { className: "gl-name", "aria-label": "Open card " + row.title }, row.title), /* @__PURE__ */ React5.createElement("p", null, id(row.id), row.dependencies.length ? " \xB7 " + row.dependencies.length + (row.dependencies.length === 1 ? " prerequisite" : " prerequisites") : "")), /* @__PURE__ */ React5.createElement("td", null, /* @__PURE__ */ React5.createElement(Tag, { value: row.state })), /* @__PURE__ */ React5.createElement("td", null, /* @__PURE__ */ React5.createElement(Pipeline, { row })), /* @__PURE__ */ React5.createElement("td", null, /* @__PURE__ */ React5.createElement("small", { className: "gl-narrow-only" }, "Priority "), row.effective, row.effective !== row.priority && /* @__PURE__ */ React5.createElement("small", null, " (base ", row.priority, ")")), /* @__PURE__ */ React5.createElement("td", null, /* @__PURE__ */ React5.createElement("small", null, /* @__PURE__ */ React5.createElement("span", { className: "gl-narrow-only" }, "Updated "), format(row.changed, true)))))))) : !state.cards.length ? /* @__PURE__ */ React5.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React5.createElement(Intake, null), /* @__PURE__ */ React5.createElement("p", null, "For work outside GitHub, create a card manually with one or more links to the task.")) : /* @__PURE__ */ React5.createElement(Empty, null, /* @__PURE__ */ React5.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React5.createElement("b", null, "No cards match this view."), /* @__PURE__ */ React5.createElement(
+  ), /* @__PURE__ */ React5.createElement("small", { role: "status" }, rows.length, " of ", state.cards.length, " cards")), /* @__PURE__ */ React5.createElement(Panel, null, rows.length ? /* @__PURE__ */ React5.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Cards by priority" }, /* @__PURE__ */ React5.createElement("table", { className: "gl-card-table", "aria-label": "Cards" }, /* @__PURE__ */ React5.createElement("thead", null, /* @__PURE__ */ React5.createElement("tr", null, /* @__PURE__ */ React5.createElement("th", null, "Card"), /* @__PURE__ */ React5.createElement("th", null, "Status"), /* @__PURE__ */ React5.createElement("th", null, "Current step"), /* @__PURE__ */ React5.createElement("th", null, "Priority"), /* @__PURE__ */ React5.createElement("th", null, "Updated"))), /* @__PURE__ */ React5.createElement("tbody", null, rows.map((row) => /* @__PURE__ */ React5.createElement("tr", { key: row.id, onClick: () => open("card", { card: row.id }) }, /* @__PURE__ */ React5.createElement("td", null, /* @__PURE__ */ React5.createElement("button", { className: "gl-name", "aria-label": "Open card " + row.title }, row.title), /* @__PURE__ */ React5.createElement("p", null, id(row.id), row.snapshot?.tracking ? " \xB7 Umbrella" : row.position ? " \xB7 Plan item " + row.position : "", row.dependencies.length ? " \xB7 " + row.dependencies.length + (row.dependencies.length === 1 ? " prerequisite" : " prerequisites") : "")), /* @__PURE__ */ React5.createElement("td", null, /* @__PURE__ */ React5.createElement(Tag, { value: row.state })), /* @__PURE__ */ React5.createElement("td", null, /* @__PURE__ */ React5.createElement(Pipeline, { row })), /* @__PURE__ */ React5.createElement("td", null, /* @__PURE__ */ React5.createElement("small", { className: "gl-narrow-only" }, "Priority "), row.effective, row.effective !== row.priority && /* @__PURE__ */ React5.createElement("small", null, row.plan?.url || row.parents?.length ? " \xB7 plan" : " (base " + row.priority + ")")), /* @__PURE__ */ React5.createElement("td", null, /* @__PURE__ */ React5.createElement("small", null, /* @__PURE__ */ React5.createElement("span", { className: "gl-narrow-only" }, "Updated "), format(row.changed, true)))))))) : !state.cards.length ? /* @__PURE__ */ React5.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React5.createElement(Intake, null), /* @__PURE__ */ React5.createElement("p", null, "For work outside GitHub, create a card manually with one or more links to the task.")) : /* @__PURE__ */ React5.createElement(Empty, null, /* @__PURE__ */ React5.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React5.createElement("b", null, "No cards match this view."), /* @__PURE__ */ React5.createElement(
     Button,
     {
       onClick: () => {
@@ -1861,7 +1898,9 @@ function CardEditor({ row }) {
       if (!row) open("card", { card: created });
     });
   };
-  const pipelines = Object.keys(project.config.pipelines);
+  const pipelines = Object.keys(project.config.pipelines).filter(
+    (key) => !!project.config.pipelines[key].tracking === !!row?.snapshot?.tracking
+  );
   return /* @__PURE__ */ React5.createElement(
     Sheet,
     {
@@ -1967,6 +2006,7 @@ function NextAction({ row, queued }) {
   const owner = state.projects.find((p) => p.id === row.project);
   const step = row.snapshot?.steps[row.step] || row.pipeline;
   let description2 = {
+    tracking: "The Architect will compare the goal with the integrated result and update the plan. This card uses no Worker slot while tracking.",
     parked: "The card keeps its issue and available harness history. Unpark to rebuild clean workspaces when work resumes.",
     controlled: row.run || queued ? "Wait for this turn and any queued messages to finish. Open a session to check the conversation." : "Automation is frozen. Open a session to talk to a Worker or return the card to the workflow.",
     invalid: "The saved steps no longer match the team. Restore the missing Worker, or choose a valid pipeline and restart.",
@@ -1974,13 +2014,13 @@ function NextAction({ row, queued }) {
     closed: "Work is complete and local working directories are released. Restart only if you intend to run this card again.",
     blocked: "Review the reason and any linked question. Resolve it at the source, then retry the step if necessary.",
     waiting: row.phase === "delivery" ? "Delivery waits until every prerequisite is closed." : "Check the waiting prerequisites below. Work can build on them once they reach approval.",
-    approval: row.source ? "On GitHub, approve the current pull request or confirm agreement in the linked discussion as @" + project.config.operator + ". The GitHub Manager checks for that decision." : "Review the linked result. Accept a report to skip merging or authorize delivery to send this card to its Merger.",
+    approval: row.snapshot?.tracking ? "Read the plan and the independent QA report. If the entire goal is met, explicitly agree to close the umbrella in an issue comment." : row.source ? "On GitHub, approve the current pull request or confirm agreement in the linked discussion as @" + project.config.operator + ". The GitHub Manager checks for that decision." : "Review the linked result. Accept a report to skip merging or authorize delivery to send this card to its Merger.",
     running: "A turn is in progress. View the session to follow the work without interrupting it.",
     verify: row.source ? "The GitHub Manager will check delivery and your approval before closing this card." : "Check the linked result and close this card when satisfied.",
     delivery: "Approval recorded. The Merger is next.",
     work: "Ready for " + step + ". Eligible work starts automatically as capacity becomes available."
   }[row.state];
-  return /* @__PURE__ */ React5.createElement("div", { className: "gl-stack gl-advice" }, /* @__PURE__ */ React5.createElement("h4", null, "What happens next"), /* @__PURE__ */ React5.createElement("div", null, description2, " ", ["approval", "delivery", "verify"].includes(row.state) && /* @__PURE__ */ React5.createElement(Doc, { topic: "approval" }, "Approval and delivery rules"), ["stalled", "invalid", "parked", "blocked", "closed"].includes(row.state) && /* @__PURE__ */ React5.createElement(Doc, { topic: "restart" }, "When to retry, park or restart"), row.state === "waiting" && /* @__PURE__ */ React5.createElement(Doc, { topic: "priority" }, "How dependencies work")), row.waiting.length > 0 && row.state !== "waiting" && !row.closed && /* @__PURE__ */ React5.createElement("p", null, "Some prerequisites are still unresolved. Check them below before delivery or closure."), row.eligible && (owner?.paused || !live) && /* @__PURE__ */ React5.createElement("p", null, owner?.paused ? "Start this project from Overview to run new work." : "Check the shared scheduler in Settings \u2192 Installation."), row.reason && /* @__PURE__ */ React5.createElement("div", null, /* @__PURE__ */ React5.createElement("b", null, "Last result"), " \xB7 ", row.reason));
+  return /* @__PURE__ */ React5.createElement("div", { className: "gl-stack gl-advice" }, /* @__PURE__ */ React5.createElement("h4", null, "What happens next"), /* @__PURE__ */ React5.createElement("div", null, description2, " ", ["approval", "delivery", "verify"].includes(row.state) && /* @__PURE__ */ React5.createElement(Doc, { topic: "approval" }, "Approval and delivery rules"), ["stalled", "invalid", "parked", "blocked", "closed"].includes(row.state) && /* @__PURE__ */ React5.createElement(Doc, { topic: "restart" }, "When to retry, park or restart"), row.state === "waiting" && /* @__PURE__ */ React5.createElement(Doc, { topic: "priority" }, "How dependencies work"), row.state === "tracking" && /* @__PURE__ */ React5.createElement(Doc, { topic: "planning" }, "Planning and independent QA")), row.waiting.length > 0 && row.state !== "waiting" && !row.closed && /* @__PURE__ */ React5.createElement("p", null, "Some prerequisites are still unresolved. Check them below before delivery or closure."), row.eligible && (owner?.paused || !live) && /* @__PURE__ */ React5.createElement("p", null, owner?.paused ? "Start this project from Overview to run new work." : "Check the shared scheduler in Settings \u2192 Installation."), row.reason && /* @__PURE__ */ React5.createElement("div", null, /* @__PURE__ */ React5.createElement("b", null, "Last result"), " \xB7 ", row.reason));
 }
 function CardSheet({ card }) {
   const { state, open, close, act, ask } = useApp();
@@ -2030,13 +2070,18 @@ function CardSheet({ card }) {
         "Restart card"
       ), /* @__PURE__ */ React5.createElement(Button, { tone: "primary", icon: "edit", onClick: () => open("edit", { row }) }, "Edit"))
     },
-    /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React5.createElement(Tag, { value: row.state }), /* @__PURE__ */ React5.createElement("span", null, "Priority ", row.priority, " \xB7 ", /* @__PURE__ */ React5.createElement(Doc, { topic: "priority" }, "effective priority"), " ", row.effective)),
+    /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React5.createElement(Tag, { value: row.state }), /* @__PURE__ */ React5.createElement("span", null, row.plan?.url || row.parents?.length ? /* @__PURE__ */ React5.createElement(Doc, { topic: "planning" }, "Plan priority") : /* @__PURE__ */ React5.createElement(React5.Fragment, null, "Priority ", row.priority, " \xB7 ", /* @__PURE__ */ React5.createElement(Doc, { topic: "priority" }, "effective priority")), " ", row.effective)),
     /* @__PURE__ */ React5.createElement("h2", null, row.title),
     /* @__PURE__ */ React5.createElement(Pipeline, { row }),
-    row.snapshot && /* @__PURE__ */ React5.createElement("p", null, row.snapshot.steps.join(" \u2192 "), " \u2192 Operator \u2192 ", row.snapshot.delivery, " \xB7 execution ", row.generation),
+    row.snapshot && /* @__PURE__ */ React5.createElement("p", null, row.snapshot.steps.join(" \u2192 "), " \u2192 Operator", !row.snapshot.tracking && " \u2192 " + row.snapshot.delivery, " ", "\xB7 execution ", row.generation),
     /* @__PURE__ */ React5.createElement(NextAction, { row, queued: data.queued.length }),
     /* @__PURE__ */ React5.createElement("h3", null, "Task and results"),
     /* @__PURE__ */ React5.createElement(Pairs, { items: Object.entries(row.links).map(([k, url]) => [k, /* @__PURE__ */ React5.createElement(Link, { url })]) }),
+    !!row.plan?.children?.length && /* @__PURE__ */ React5.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React5.createElement("h3", null, "Required work in priority order"), /* @__PURE__ */ React5.createElement("p", null, "Each item shows its current card status. The Architect updates the", " ", /* @__PURE__ */ React5.createElement(Doc, { topic: "planning" }, "plan"), " after reassessment."), /* @__PURE__ */ React5.createElement("ol", { className: "gl-stack" }, row.plan.children.map((url) => {
+      const child = state.cards.find((r) => r.source === url);
+      return /* @__PURE__ */ React5.createElement("li", { key: url }, child ? /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement("button", { className: "gl-text-btn", onClick: () => open("card", { card: child.id }) }, child.title), " ", /* @__PURE__ */ React5.createElement(Tag, { value: child.state })) : /* @__PURE__ */ React5.createElement(Link, { url }));
+    }))),
+    row.parents?.map((key) => /* @__PURE__ */ React5.createElement("button", { key, className: "gl-text-btn", onClick: () => open("card", { card: key }) }, "Umbrella \xB7 ", state.cards.find((r) => r.id === key)?.title || id(key))),
     row.dependencies.length > 0 && /* @__PURE__ */ React5.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React5.createElement("h3", null, "Prerequisites"), row.dependencies.map((d) => /* @__PURE__ */ React5.createElement("button", { key: d, className: "gl-text-btn", onClick: () => open("card", { card: d }) }, state.cards.find((c) => c.id === d)?.title || d, " ", row.waiting.includes(d) ? " \xB7 waiting" : ""))),
     /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, live ? /* @__PURE__ */ React5.createElement(Button, { disabled: !!row.run || data.queued.length > 0, onClick: () => send("release") }, "Return to workflow") : !held && !row.closed && data.sessions.length > 0 && /* @__PURE__ */ React5.createElement(Button, { onClick: () => send("take") }, "Take control"), !held && !row.run && ["blocked", "stalled", "invalid"].includes(row.phase) && /* @__PURE__ */ React5.createElement(Button, { onClick: () => send("retry") }, "Retry step"), !held && !row.source && row.phase === "approval" && /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(
       Button,
@@ -2072,7 +2117,27 @@ function CardSheet({ card }) {
         )
       },
       "Close card"
-    ), !held && !row.run && !row.closed && row.snapshot && /* @__PURE__ */ React5.createElement(
+    ), !held && !row.run && !row.closed && row.source && !row.acceptance && !row.snapshot?.tracking && /* @__PURE__ */ React5.createElement(
+      Button,
+      {
+        onClick: () => confirm(
+          "Track as umbrella",
+          "Add the umbrella label on GitHub first. This converts the existing card to a project plan, clears the previous approval request and releases checkouts. Run history is kept.",
+          "track"
+        )
+      },
+      "Track as umbrella"
+    ), !held && !row.run && !row.closed && row.snapshot?.tracking && /* @__PURE__ */ React5.createElement(
+      Button,
+      {
+        onClick: () => confirm(
+          "Request reassessment",
+          "Return this objective to the Architect and clear any current closure decision. Automatic planning must be enabled or run once from Schedules.",
+          "route"
+        )
+      },
+      "Request reassessment"
+    ), !held && !row.run && !row.closed && row.snapshot && !row.snapshot.tracking && /* @__PURE__ */ React5.createElement(
       "select",
       {
         "aria-label": "Return to step",
@@ -2231,8 +2296,8 @@ var description = {
   Developer: "Implements the linked task and publishes the change for review.",
   Reviewer: "Checks the change and requests corrections or sends it for approval.",
   Merger: "Merges approved changes in dependency order.",
-  Architect: "Studies the repository and proposes issues for the project.",
-  QA: "Checks integrated work and files issues for problems it finds.",
+  Architect: "Maintains the project plan, orders objectives and opens follow-up issues.",
+  QA: "Tests the integrated result against the plan before you decide whether to close it.",
   Custom: "Define the work in this Worker\u2019s prompt and assign it to a pipeline or schedule."
 };
 var validName = (name) => /^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/.test(name);
@@ -2551,6 +2616,27 @@ function PipelineEdit({ model }) {
   const workers = Object.keys(d.cfg.workers);
   const normal = workers.filter((x) => d.cfg.workers[x].role !== "Merger");
   const steps = d.value.steps;
+  if (d.value.tracking)
+    return /* @__PURE__ */ React6.createElement(
+      Sheet,
+      {
+        name: "Edit planning pipeline",
+        close: model.dismiss,
+        footer: /* @__PURE__ */ React6.createElement(EditActions, { model, commit, allowDelete: false })
+      },
+      /* @__PURE__ */ React6.createElement("p", null, "Issues with both the intake label and ", /* @__PURE__ */ React6.createElement("code", null, "umbrella"), " use this pipeline. The Architect revisits the plan until the goal is ready for independent checks.", " ", /* @__PURE__ */ React6.createElement(Doc, { topic: "planning" }, "How planning works")),
+      ["Architect", "QA"].map((role, i) => /* @__PURE__ */ React6.createElement(
+        Input,
+        {
+          key: role,
+          label: label(role),
+          value: steps[i],
+          options: workers.filter((name) => d.cfg.workers[name].role === role),
+          onChange: (value) => update({ steps: steps.map((name, j) => i === j ? value : name) }),
+          note: i === 0 ? "Enable a matching schedule for this Architect in Schedules." : "Verification runs on demand, even if the separate QA schedule is off."
+        }
+      ))
+    );
   return /* @__PURE__ */ React6.createElement(
     Sheet,
     {
@@ -2616,6 +2702,7 @@ function PipelineEdit({ model }) {
 }
 function Routes({ model }) {
   const { cfg, save } = model;
+  const normal = Object.keys(cfg.pipelines).filter((name) => !cfg.pipelines[name].tracking);
   const { project, focusInvalid } = useApp();
   const [draft, set] = useState6();
   const [errors, mark] = useState6({});
@@ -2643,6 +2730,7 @@ function Routes({ model }) {
     const entries = routes.map(([tag, v], i) => {
       const clean = tag.trim();
       if (!validLabel(clean)) issues[i] = "Use a label of 1\u201350 characters without a comma.";
+      else if (clean.toLowerCase() === "umbrella") issues[i] = "The umbrella label always selects planning.";
       else if (seen.has(clean.toLowerCase()))
         issues[i] = "This label already has a rule. Remove one or choose a different label.";
       seen.add(clean.toLowerCase());
@@ -2659,7 +2747,7 @@ function Routes({ model }) {
     Panel,
     {
       name: "Issue routing",
-      sub: /* @__PURE__ */ React6.createElement(React6.Fragment, null, "The ", /* @__PURE__ */ React6.createElement(Doc, { topic: "intake" }, "intake label"), " ", /* @__PURE__ */ React6.createElement("b", null, cfg.label), " brings issues into this project. The first matching ", /* @__PURE__ */ React6.createElement(Doc, { topic: "routing" }, "routing rule"), " below chooses the pipeline.")
+      sub: /* @__PURE__ */ React6.createElement(React6.Fragment, null, "The ", /* @__PURE__ */ React6.createElement(Doc, { topic: "intake" }, "intake label"), " ", /* @__PURE__ */ React6.createElement("b", null, cfg.label), " brings issues into this project. The additional ", /* @__PURE__ */ React6.createElement(Doc, { topic: "planning" }, "umbrella label"), " always selects planning. For other issues the first matching ", /* @__PURE__ */ React6.createElement(Doc, { topic: "routing" }, "routing rule"), " below chooses the pipeline.")
     },
     /* @__PURE__ */ React6.createElement("div", { className: "gl-pad" }, stale && /* @__PURE__ */ React6.createElement(Problem, null, "Project settings changed while you were editing. Keep a copy of your rules, then reload them to see the latest pipelines."), routes.map(([tag, v], i) => /* @__PURE__ */ React6.createElement("div", { key: i, className: "gl-row gl-filters" }, /* @__PURE__ */ React6.createElement(
       Input,
@@ -2670,15 +2758,7 @@ function Routes({ model }) {
         error: errors[i],
         onChange: (v2) => edit(i, 0, v2)
       }
-    ), /* @__PURE__ */ React6.createElement(
-      Input,
-      {
-        label: "Pipeline " + (i + 1),
-        options: Object.keys(cfg.pipelines),
-        value: v,
-        onChange: (x) => edit(i, 1, x)
-      }
-    ), routes.length > 1 && /* @__PURE__ */ React6.createElement(
+    ), /* @__PURE__ */ React6.createElement(Input, { label: "Pipeline " + (i + 1), options: normal, value: v, onChange: (x) => edit(i, 1, x) }), routes.length > 1 && /* @__PURE__ */ React6.createElement(
       Button,
       {
         "aria-label": "Move up \xB7 rule " + (i + 1),
@@ -2703,7 +2783,7 @@ function Routes({ model }) {
       {
         label: "Default pipeline",
         note: "Used when no rule matches. It\u2019s also the initial choice for manually created cards.",
-        options: Object.keys(cfg.pipelines),
+        options: normal,
         value: fallback,
         onChange: (x) => update(routes, x)
       }
@@ -2733,7 +2813,7 @@ function Pipelines() {
     {
       key: name,
       name,
-      sub: cfg.default_pipeline === name ? "Default pipeline" : void 0,
+      sub: p.tracking ? /* @__PURE__ */ React6.createElement(React6.Fragment, null, "For ", /* @__PURE__ */ React6.createElement(Doc, { topic: "planning" }, "umbrella issues"), ". QA checks the integrated result before closure.") : cfg.default_pipeline === name ? "Default pipeline" : void 0,
       action: /* @__PURE__ */ React6.createElement(
         Button,
         {
@@ -2745,7 +2825,7 @@ function Pipelines() {
         "Edit"
       )
     },
-    /* @__PURE__ */ React6.createElement("div", { className: "gl-flow" }, [...p.steps, "Your approval", p.delivery].map((x, i) => /* @__PURE__ */ React6.createElement(React6.Fragment, { key: i }, i > 0 && /* @__PURE__ */ React6.createElement(Icon, { name: "arrow" }), /* @__PURE__ */ React6.createElement("span", { style: { borderBottomColor: paint(x) } }, x))))
+    /* @__PURE__ */ React6.createElement("div", { className: "gl-flow" }, (p.tracking ? [p.steps[0], "Tracking", p.steps[1], "Your approval"] : [...p.steps, "Your approval", p.delivery]).map((x, i) => /* @__PURE__ */ React6.createElement(React6.Fragment, { key: i }, i > 0 && /* @__PURE__ */ React6.createElement(Icon, { name: "arrow" }), /* @__PURE__ */ React6.createElement("span", { style: { borderBottomColor: paint(x) } }, x))))
   )), /* @__PURE__ */ React6.createElement(Routes, { model }), draft && /* @__PURE__ */ React6.createElement(PipelineEdit, { model }));
 }
 function Cron({ value, onChange, error }) {
@@ -2838,7 +2918,7 @@ function Schedules() {
         onClick: () => edit("schedules", "", {
           agent: cfg.workers.Architect && cfg.workers.Architect.role !== "Merger" ? "Architect" : "GitHubManager",
           enabled: true,
-          cron: "0 8 * * 1-5",
+          cron: "0 8 * * *",
           prompt: ""
         })
       },
@@ -2855,7 +2935,7 @@ function Schedules() {
       const due = state.schedules.find((x) => x.job === name && x.project === project.id);
       const active = state.active.find((r) => r.project === project.id && r.job === name);
       const status = !value.enabled ? "Off" : project.paused ? "Paused" : !live ? "Waiting for scheduler" : "Enabled";
-      return /* @__PURE__ */ React6.createElement("div", { key: name, className: "gl-line" }, /* @__PURE__ */ React6.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React6.createElement("h4", null, name, " \xB7 ", label(value.agent)), /* @__PURE__ */ React6.createElement("p", null, description[cfg.workers[value.agent]?.role || value.agent]), /* @__PURE__ */ React6.createElement("p", null, /* @__PURE__ */ React6.createElement("code", null, value.cron), " UTC", status === "Enabled" && due && " \xB7 Next " + format(due.due, true) + " local time")), /* @__PURE__ */ React6.createElement(Tag, { tone: status === "Enabled" ? "good" : "dim" }, status), active && /* @__PURE__ */ React6.createElement(RunLink, { run: active.id }, active.awaiting_collection ? "Reply received \xB7 View log" : "Running \xB7 View log"), /* @__PURE__ */ React6.createElement(
+      return /* @__PURE__ */ React6.createElement("div", { key: name, className: "gl-line" }, /* @__PURE__ */ React6.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React6.createElement("h4", null, name, " \xB7 ", label(value.agent)), /* @__PURE__ */ React6.createElement("p", null, description[cfg.workers[value.agent]?.role || value.agent]), cfg.workers[value.agent]?.role === "Architect" && /* @__PURE__ */ React6.createElement("p", null, value.enabled ? "New evidence or an idle queue can trigger an earlier assessment." : "Enabling this job lets the Architect react to changes between scheduled runs.", " ", /* @__PURE__ */ React6.createElement(Doc, { topic: "planning" }, "Planning triggers")), /* @__PURE__ */ React6.createElement("p", null, /* @__PURE__ */ React6.createElement("code", null, value.cron), " UTC", status === "Enabled" && due && " \xB7 Next " + format(due.due, true) + " local time")), /* @__PURE__ */ React6.createElement(Tag, { tone: status === "Enabled" ? "good" : "dim" }, status), active && /* @__PURE__ */ React6.createElement(RunLink, { run: active.id }, active.awaiting_collection ? "Reply received \xB7 View log" : "Running \xB7 View log"), /* @__PURE__ */ React6.createElement(
         Button,
         {
           tone: "small",
@@ -3141,7 +3221,7 @@ function Project({ cfg, patch, errors }) {
     Input,
     {
       label: "Intake label",
-      note: /* @__PURE__ */ React7.createElement(React7.Fragment, null, "Must exist in every project repository. Selects", " ", /* @__PURE__ */ React7.createElement(Doc, { topic: "intake" }, "eligible open issues"), ". Check the label in GitHub access before saving."),
+      note: /* @__PURE__ */ React7.createElement(React7.Fragment, null, "Must exist in every project repository. Selects", " ", /* @__PURE__ */ React7.createElement(Doc, { topic: "intake" }, "eligible open issues"), ". Also create the separate", " ", /* @__PURE__ */ React7.createElement(Doc, { topic: "planning" }, "umbrella label"), " for project plans."),
       ...bind("label")
     }
   )), /* @__PURE__ */ React7.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React7.createElement(
@@ -3212,7 +3292,7 @@ function Project({ cfg, patch, errors }) {
           options: aliases,
           ...field("app")
         }
-      )), /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, validRepo(repoName(repo.name)) && /* @__PURE__ */ React7.createElement(Link, { url: "https://github.com/" + repoName(repo.name) + "/labels" }, "Check intake label"), /* @__PURE__ */ React7.createElement("span", { className: "gl-spacer" }), cfg.repositories.length > 1 && /* @__PURE__ */ React7.createElement(
+      )), /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, validRepo(repoName(repo.name)) && /* @__PURE__ */ React7.createElement(Link, { url: "https://github.com/" + repoName(repo.name) + "/labels" }, "Check project labels"), /* @__PURE__ */ React7.createElement("span", { className: "gl-spacer" }), cfg.repositories.length > 1 && /* @__PURE__ */ React7.createElement(
         Button,
         {
           tone: "dangerText small",
@@ -3457,7 +3537,7 @@ function GitHub(model) {
     Panel,
     {
       name: "Test repository access",
-      sub: "Checks the assigned Apps, branches, operator and intake label using this draft. Every required item must pass. Backup access is separate. No changes are published."
+      sub: "Checks Apps, branches, operator, intake and umbrella labels using this draft. Every required item must pass. Backup access is separate. No changes are published."
     },
     /* @__PURE__ */ React7.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React7.createElement("div", null, /* @__PURE__ */ React7.createElement(Button, { icon: "check", onClick: verify }, working === "Verifying\u2026" ? working : "Verify access")), (verified || working === "Verifying\u2026") && /* @__PURE__ */ React7.createElement(ProjectChecks, { groups: verified, cfg: normalize(cfg), busy: working === "Verifying\u2026" }))
   ), adding && /* @__PURE__ */ React7.createElement(

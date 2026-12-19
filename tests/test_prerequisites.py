@@ -31,6 +31,7 @@ def gateway(tmp_path, monkeypatch):
         installs={},
         permissions={"contents": "write", "issues": "write", "pull_requests": "write"},
         label_status=200,
+        umbrella_status=200,
     )
     monkeypatch.setattr(host, "installation", lambda: (store, None))
     monkeypatch.setattr(host, "prerequisites", lambda: dict(settings.tools))
@@ -70,6 +71,8 @@ def gateway(tmp_path, monkeypatch):
         assert request.headers["Authorization"] == "Bearer private-grant"
         if path == "/repos/demo/project/branches/main":
             return httpx.Response(200, json={"name": "main"})
+        if path == "/repos/demo/project/labels/umbrella":
+            return httpx.Response(settings.umbrella_status, json={"name": "umbrella"})
         if path.startswith("/repos/demo/project/labels/"):
             return httpx.Response(settings.label_status, json={"name": path.split("/labels/")[1]})
         assert path == "/users/operator"
@@ -484,6 +487,27 @@ def test_intake_label_is_a_gate_for_connection_updates_and_resuming(
     assert row["config"]["label"] == "build"
     # Losing a label should not prevent editing unrelated Worker settings.
     call("configure", {**request, "config": project(instructions="new instructions")})
+
+
+@pytest.mark.parametrize("http_status,outcome", [(404, "missing"), (403, "unknown")])
+def test_umbrella_label_required_even_when_intake_ready(gateway, http_status, outcome):
+    gateway.installs[1] = [install()]
+    gateway.secret = json.dumps({"1": key()[1]})
+    call = gateway.service.operator
+    data = {"config": project()}
+    gateway.umbrella_status = http_status
+    report = call("verify", data)
+    assert not report[0]["ready"] and report[0]["checks"]["label"]["status"] == "ready"
+    assert report[0]["checks"]["umbrella"]["status"] == outcome
+    with pytest.raises(InvalidFields) as rejected:
+        call("create", data)
+    assert "umbrella" in rejected.value.fields
+    gateway.umbrella_status = 200
+    pid = call("create", data)
+    gateway.umbrella_status = http_status
+    with pytest.raises(InvalidFields):
+        call("resume", {"project": pid})
+    assert gateway.service.read("overview", {})["project"]["paused"]
 
 
 def test_startup_guards_the_approved_scheduler_scope(gateway):

@@ -425,8 +425,8 @@ function Project({ cfg, patch, errors }) {
               note={
                 <>
                   Must exist in every project repository. Selects{' '}
-                  <Doc topic="intake">eligible open issues</Doc>. Check the label in GitHub access before
-                  saving.
+                  <Doc topic="intake">eligible open issues</Doc>. Also create the separate{' '}
+                  <Doc topic="planning">umbrella label</Doc> for project plans.
                 </>
               }
               {...bind('label')}
@@ -519,7 +519,7 @@ function Project({ cfg, patch, errors }) {
               <div className="gl-row">
                 {validRepo(repoName(repo.name)) && (
                   <Link url={'https://github.com/' + repoName(repo.name) + '/labels'}>
-                    Check intake label
+                    Check project labels
                   </Link>
                 )}
                 <span className="gl-spacer" />
@@ -870,7 +870,7 @@ function GitHub(model) {
       </Panel>
       <Panel
         name="Test repository access"
-        sub="Checks the assigned Apps, branches, operator and intake label using this draft. Every required item must pass. Backup access is separate. No changes are published."
+        sub="Checks Apps, branches, operator, intake and umbrella labels using this draft. Every required item must pass. Backup access is separate. No changes are published."
       >
         <div className="gl-pad">
           <div>

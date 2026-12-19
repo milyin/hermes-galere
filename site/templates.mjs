@@ -167,6 +167,13 @@ export function homepage(options) {
       'Take the WebApp tour',
     ],
     [
+      'planning',
+      'Planning',
+      'See which goals come first, what remains and why the Architect chose this order.',
+      'cards/#umbrella-issues',
+      'Track a project goal',
+    ],
+    [
       'cards',
       'Cards',
       'Follow a task, read its session or take control to ask the Worker a question.',
@@ -191,7 +198,7 @@ export function homepage(options) {
           <div class="pitch">
             <p class="kicker"><span></span> A plugin for Hermes Agent</p>
             <h1 id="headline">You set the task.<br><em>Galère runs the team.</em></h1>
-            <p class="intro">Label a GitHub issue. Galère sends one Codex agent to make the change and another to review it. You decide when to merge.</p>
+            <p class="intro">Give Galère a goal on GitHub. The Architect orders the work, coding agents implement and review each change, and you decide when to merge.</p>
             <div class="actions">
               <a class="button" href="${docs}setup/">Get started ${icon('arrow')}</a>
               <a class="button outline" href="${docs}">${icon('book')} Documentation</a>
@@ -216,6 +223,10 @@ export function homepage(options) {
             )
             .join('')}
           </ol>
+          <p>For a larger goal, add <code>umbrella</code> alongside your intake label.
+            The Architect keeps an ordered plan and opens follow-up issues when evidence reveals gaps.
+            QA checks the integrated result before you decide whether the goal is complete.
+            <a class="more" href="${docs}cards/#umbrella-issues">Set up an umbrella issue ${icon('arrow', 16)}</a></p>
         </section>
         <section class="showcase" aria-label="Galère in the Hermes WebApp">
           <div class="wrap">

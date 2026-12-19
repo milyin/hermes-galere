@@ -13,6 +13,7 @@ Galère is a plugin for [Hermes Agent](https://github.com/NousResearch/hermes-ag
 
 - [Who does what](TEAM.md) — Understand Staff, Workers, the gateway and your GitHub account.
 - [Find your way around the WebApp](WEBAPP.md) — Find a task, act on a notice and see which project a control affects.
+- [Plan a project](CARDS.md#umbrella-issues) — Set a direction, inspect priorities and decide when to close an objective.
 - [Manage cards](CARDS.md) — Read statuses, coordinate dependencies, talk to a Worker or restart a task.
 - [Review a delivery](SETUP.md#5-follow-the-first-delivery) — Approve code or a report and confirm closure.
 - [Configure pipelines](PIPELINES.md) — Add a Worker, choose models and route work by label.
@@ -31,6 +32,6 @@ Galère is a plugin for [Hermes Agent](https://github.com/NousResearch/hermes-ag
 - [WebApp, CLI and Staff API](API.md) — Look up requests, results and side effects.
 - [Runtime contracts](CONTRACTS.md) — Check card transitions, the Worker protocol, evidence and persistence.
 - [Testing and scenarios](TESTING.md) — Reproduce a problem without touching a real repository.
-- [Verification and limits](VERIFICATION.md) — Check what was exercised for version 0.1.4 and what still needs a real deployment.
+- [Verification and limits](VERIFICATION.md) — Check what was exercised for version 0.1.5 and what still needs a real deployment.
 
 Report problems in [GitHub Issues](https://github.com/milyin/hermes-galere/issues). Include the Galère and Hermes versions, what you tried and what you expected. Remove secrets, private URLs and sensitive log entries first.

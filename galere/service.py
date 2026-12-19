@@ -6,7 +6,7 @@ import shutil
 
 from . import cards, channel, diagnostics, host, prerequisites, staff, views
 from .config import STAFF, InvalidFields, Project, Settings, schedule_preview, settings
-from .github import LINK, Apps, access_scope, canonical, require_access
+from .github import LINK, Apps, GitHub, access_scope, canonical, require_access
 from .manager import Manager
 from .projects import History, Projects, document_text
 from .scheduler import set_jobs
@@ -254,7 +254,12 @@ class Service:
         if action == "say":
             with self.store.transaction("operator") as tx:
                 row = tx.card(data["card"], p)
-                session = tx.one("SELECT * FROM sessions WHERE id=? AND card=?", data["session"], row["id"])
+                session = tx.one(
+                    "SELECT * FROM sessions WHERE id=? AND card=? AND generation=?",
+                    data["session"],
+                    row["id"],
+                    row["generation"],
+                )
                 if not session or row["hold"] != "controlled":
                     raise Error("Take control before sending a message")
                 if session["worker"] not in tx.project(p)["config"]["workers"]:
@@ -272,11 +277,26 @@ class Service:
                 )
                 tx.event("session.input", p, card=row["id"], session=session["id"])
             return row["id"]
+        if action == "card.track":
+            with self.store.transaction(read=True) as tx:
+                cfg = tx.project(p)["config"]
+            diagnostics.step("Check the open issue and its umbrella label")
+            gh = self.github or GitHub(cfg, self.apps.grants(cfg, "GitHubManager"), self.apps.client)
+            return Manager(self.store, p, gh, cfg).track(data["card"])
         if action in {"card.create", "card.edit"}:
             with self.store.transaction("operator") as tx:
                 task = data.get("links", {}).get("task")
                 match = LINK.fullmatch(task) if isinstance(task, str) else None
                 source = None
+                pipeline = tx.project(p)["config"]["pipelines"].get(data.get("pipeline"))
+                if (
+                    pipeline
+                    and pipeline.get("tracking")
+                    and (action == "card.create" or not cards.tracking(tx.card(data["card"], p)))
+                ):
+                    raise Error(
+                        "Use both issue labels for intake or choose Track as umbrella on the existing card."
+                    )
                 if match and match[2] == "issues":
                     source = canonical(tx.project(p)["config"], task, "issues")
                     data = {**data, "links": {**data["links"], "task": source}}

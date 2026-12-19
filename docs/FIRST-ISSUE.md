@@ -6,7 +6,7 @@ Take a one-line documentation change from GitHub to a reviewed pull request (PR)
 
 Use a **trusted test repository** with a README and a branch called `main`. These steps publish a real issue, branch, PR and comments. Approval can merge the change. Model calls can cost money.
 
-1. Create the `galere` label in GitHub if needed. Check that no other open issues carry it. Use a project with no other automation that automatically merges PRs or closes issues.
+1. Create both `galere` and `umbrella` labels in GitHub if needed. Leave `umbrella` off this small task. Check that no other open issues carry it. Use a project with no other automation that automatically merges PRs or closes issues.
 2. [Install Galère](SETUP.md) and [connect the repository](SETUP.md#enter-repository-details). Use your own GitHub login as the [operator](TEAM.md#operator), the existing `galere` label and the standard Developer → Reviewer pipeline. When all checks pass, choose **Create project → Keep paused**.
 3. Open **Galère → Team**. Beside **GitHub Manager**, choose **Create profile** if needed, then **Chat**. Ask for a short reply without taking any actions. If the profile cannot reply, [configure its model access](SETUP.md#give-staff-access-to-models) before continuing.
 4. Choose **Settings → Installation → Prerequisites → Check again**. Confirm that Codex is ready. It runs commands with [the same access as Hermes](SETUP.md#how-codex-runs) and can make changes outside the checkout.

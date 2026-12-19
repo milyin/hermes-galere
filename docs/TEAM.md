@@ -23,7 +23,7 @@ The default Hermes profile owns the installation, scheduler, keys and local card
 
 The operator is the person whose GitHub username you enter for a project. Use that account to assign issues, authorize outside contributions, request changes and approve a delivery on GitHub. Anyone with access to the authenticated Hermes WebApp can operate the local controls. Protect that access separately.
 
-The operator sets the project goals. A review posted by a bot is evidence about the change. Only your agreement authorizes delivery in the [standard workflow](SETUP.md#5-follow-the-first-delivery).
+The operator supplies direction and constraints. The Architect translates them into goals, priorities and ordered work. A review posted by a bot is evidence about the change. Only your agreement authorizes delivery in the [standard workflow](SETUP.md#5-follow-the-first-delivery).
 
 ## GitHub App
 
@@ -60,10 +60,10 @@ Workers are named coding agents. Galère starts Codex, the program that runs eac
 | Developer | Implements and tests the requested change. Opens a pull request (PR) or publishes a report. | First step of a card |
 | Reviewer | Checks the result independently in a separate workspace and can request changes. | After the Developer |
 | Merger | Checks prerequisites, prepares integration locally and merges approved PRs. | After your approval, for code changes |
-| Architect | Inspects the project against the priorities you set and can create issues. | The `plan` schedule starts off |
-| QA Engineer | Checks the project for problems and can file issues. | The `qa` schedule starts off |
+| Architect | Maintains [umbrella issues](CARDS.md#umbrella-issues), ranks goals and tasks, checks what landed and opens follow-up work. | Daily and when evidence or work availability changes |
+| QA Engineer | Verifies integrated results against each objective and reports gaps. | On an Architect verification request. The separate `qa` schedule starts off |
 
-A **harness** is the program Galère uses to start and resume a Worker. Galère 0.1.4 supports Codex CLI. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.
+A **harness** is the program Galère uses to start and resume a Worker. Galère 0.1.5 supports Codex CLI. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.
 
 A Worker keeps a [session and workspace](CARDS.md#sessions-and-workspaces) for each active card. A scheduled Worker starts a new session each time. [Worker memory](PIPELINES.md#worker-memory) carries notes between tasks in the same project.
 

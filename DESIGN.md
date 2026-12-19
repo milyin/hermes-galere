@@ -35,6 +35,12 @@ Workers run through scripted calls to a harness. They receive instructions and n
 
 The **Architect** reads the project and the operator's priorities and proposes work through issues. The **Developer** implements a change or produces a report. The **Reviewer** independently checks the exact deliverable. The **Merger** integrates approved changes. The **QA Engineer** checks the resulting project and files issues for problems. Workers may open issues as needed. Projects can define additional named Workers.
 
+## Strategic and tactical planning
+
+The operator supplies direction, scope, constraints and explicit ordering. The Architect derives goals and intermediate objectives, maintains a source-backed model of the project and controls technical priorities. Each umbrella is a living strategy with a ranked tactical checklist, evidence for every criterion and the next decisions. The Architect checks integrated revisions and investigation results even after individual tasks close. It creates or updates work for verified gaps and leaves genuine product decisions to the operator.
+
+One project-wide planning pass handles all active objectives. Daily planning and changes in evidence or queue availability can trigger a pass under the same Worker limits. Unchanged idle boards do not repeatedly invoke an agent. The Manager mirrors source order without making strategic judgments. The card engine treats plan membership as an ordered set of links, independent of prerequisite edges. Tracking reserves no slot. Only a current candidate with completed required work advances to independent QA. QA findings or stale evidence return it to planning. Explicit operator agreement to close the whole goal follows the integrated QA report.
+
 ## Cards and pipelines
 
 A card holds administrative state, named links, priority, dependencies and its execution history. Each project can define multiple fixed pipelines. The default development sequence is **Developer → Reviewer**. The first start captures the selected pipeline. Normal retries keep that sequence. A running invocation retains its configuration, and the next invocation uses the Worker's current settings.
@@ -67,7 +73,7 @@ Apply prompt, model, effort and identity changes on the next invocation. Reuse t
 
 One GitHub Manager covers all repositories in a project. A project specifies its repositories, target branches, operator account, intake label and label-to-pipeline rules. The default setup should let an operator start with one existing repository and one GitHub App. Setup instructions must cover creating and installing the App, configuring its access and verifying its identity. Multiple Apps and repository-specific identities are optional. The operator must be distinguishable from automation.
 
-- **Intake.** Each installation creates one card per eligible issue. The label selects open issues for intake. Removing it leaves existing cards intact. A closed issue needs reopening before intake. By default, issues from outside contributors require explicit operator authorization. Project prompts may adjust this policy.
+- **Intake.** Each installation creates one card per eligible issue. The label selects open issues for intake. A second required repository label, `umbrella`, selects tracking for long-lived goals. Removing labels leaves existing cards intact. A closed issue needs reopening before intake. By default, issues from outside contributors require explicit operator authorization. Project prompts may adjust this policy.
 - **Communication.** The Manager recognizes operator instructions by account. It handles messages addressed to it and routes other operator feedback to the appropriate Worker. Workers and Staff can supply evidence about work and dependencies. Only the operator can authorize closure.
 - **Attribution.** A Worker publishes under its configured identity and signs with its name, prompt version, harness, model and reasoning level. A shared App works even when several Workers use it.
 - **Stacked changes.** A later change may be developed on top of an earlier one. Approval in the middle of a stack does not authorize merging its predecessors. The pipeline waits for outstanding prerequisites.

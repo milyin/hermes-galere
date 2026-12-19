@@ -35,6 +35,12 @@ import {
 import { operationName } from './diagnostics'
 
 const activityNames = {
+  'card.tracking': 'Task converted to an umbrella',
+  'plan.updated': 'Architect plan updated',
+  'plan.reconsider': 'New assessment needed',
+  'plan.evidence': 'New planning evidence',
+  'plan.verification': 'Integrated result ready for QA',
+  'plan.triggered': 'Architect pass requested',
   'card.edit': 'Card edited',
   'card.dependencies': 'Prerequisites updated',
   'card.take': 'Operator took control',
@@ -91,6 +97,18 @@ function EventList({ events }) {
                 {x.details.result ? ' · ' + x.details.result : ''}
                 {x.details.revision ? ' · ' + id(x.details.revision) : ''}
                 {x.details.message ? ' · ' + x.details.message : ''}
+                {x.kind === 'plan.updated' && x.details.url && (
+                  <>
+                    {' '}
+                    · Priority {x.details.priority} · <Link url={x.details.url}>Read plan</Link>
+                  </>
+                )}
+                {x.kind === 'card.tracking' && x.details.report && (
+                  <>
+                    {' '}
+                    · <Link url={x.details.report}>Earlier report</Link>
+                  </>
+                )}
               </p>
             </div>
             {row && (
@@ -245,6 +263,10 @@ function Intake() {
         Manager creates a <Doc topic="cards">card</Doc> on its next scan. Removing the label later leaves the
         card in place. <Doc topic="first">Follow your first issue</Doc>
       </p>
+      <p>
+        For a larger goal, add <b>umbrella</b> along with <b>{p.label}</b>. The Architect creates and orders
+        the work. <Doc topic="planning">Follow a project plan</Doc>
+      </p>
       <div className="gl-row">
         {p.repositories.map((r) => (
           <IssueList key={r.name} repository={r.name} intake={p.label} />
@@ -320,6 +342,76 @@ function ProjectStatus() {
     </div>
   )
 }
+const priorityOrder = (a, b) =>
+  b.effective - a.effective || a.position - b.position || a.created - b.created || a.id.localeCompare(b.id)
+
+function Objectives() {
+  const { state, project, go, open } = useApp()
+  const objectives = state.cards.filter((r) => currentCard(r) && r.snapshot?.tracking).sort(priorityOrder)
+  if (!objectives.length) return null
+  const ranked = objectives.filter((r) => !r.hold && r.plan?.priority)
+  const tied = ranked.some((r, index) =>
+    ranked.slice(0, index).some((o) => o.plan.priority === r.plan.priority),
+  )
+  const planner = Object.values(project.config.pipelines).find((p) => p.tracking)?.steps[0]
+  const scheduled = Object.entries(project.config.schedules).filter(([, j]) => j.agent === planner)
+  const latest = state.occurrences.find(
+    (r) => r.project === project.id && r.run && scheduled.some(([n]) => r.job === n),
+  )
+  return (
+    <Panel
+      name="Project direction"
+      sub={
+        <>
+          <Doc topic="planning">Umbrella issues</Doc> in priority order. Open a plan to see its required
+          tasks.
+        </>
+      }
+      action={
+        <Button tone="small" onClick={() => go('Schedules')}>
+          Planning schedule
+        </Button>
+      }
+    >
+      {tied && (
+        <p className="gl-line">
+          Some goals share a priority. The Architect will review their order on the next planning pass.
+        </p>
+      )}
+      {objectives.map((r) => (
+        <div className="gl-line" key={r.id}>
+          <div className="gl-grow">
+            <button type="button" className="gl-name" onClick={() => open('card', { card: r.id })}>
+              {r.title}
+            </button>
+            <p>
+              {r.plan?.url ? (
+                <>
+                  Priority {r.effective} · {r.plan.remaining.length} of {r.plan.children.length} open in the
+                  plan
+                  {' · '}
+                  <Link url={r.plan.url}>Read plan</Link>
+                </>
+              ) : (
+                'Awaiting the Architect’s first assessment'
+              )}
+            </p>
+            {r.reason && <small>{r.reason}</small>}
+          </div>
+          <Tag value={r.state} />
+        </div>
+      ))}
+      <div className="gl-line">
+        <span className="gl-grow">
+          {scheduled.some(([, j]) => j.enabled)
+            ? 'The Architect reassesses plans when evidence changes.'
+            : 'Automatic planning is off. Enable the Architect in Schedules or use Run now.'}
+        </span>
+        {latest && <RunLink run={latest.run}>Latest planning log</RunLink>}
+      </div>
+    </Panel>
+  )
+}
 export function Overview() {
   const { state, project, act, open, go, select, ask, live } = useApp()
   const cards = state.cards
@@ -364,6 +456,7 @@ export function Overview() {
           </button>
         ))}
       </div>
+      <Objectives />
       <div className="gl-two">
         <Panel name="Needs your decision" sub="Across all projects">
           {state.notices.map((n) => {
@@ -471,12 +564,10 @@ function Pipeline({ row }) {
   const { project } = useApp()
   const snap = row.snapshot || project.config.pipelines[row.pipeline]
   if (!snap) return <Tag value="invalid" />
+  const stages = [...snap.steps, 'Approval', ...(snap.tracking ? [] : [snap.delivery])]
   return (
-    <div
-      className="gl-progress"
-      title={row.pipeline + ' · ' + [...snap.steps, 'Approval', snap.delivery].join(' → ')}
-    >
-      {[...snap.steps, 'Approval', snap.delivery].map((step, i) => {
+    <div className="gl-progress" title={row.pipeline + ' · ' + stages.join(' → ')}>
+      {stages.map((step, i) => {
         const progress =
           row.step + (row.acceptance ? 1 : 0) + (['verify', 'closed'].includes(row.phase) ? 1 : 0)
         return (
@@ -519,7 +610,7 @@ export function Cards() {
           .toLowerCase()
           .includes(query.toLowerCase()),
     )
-    .sort((a, b) => b.effective - a.effective || a.created - b.created)
+    .sort(priorityOrder)
   return (
     <>
       <Heading
@@ -599,6 +690,11 @@ export function Cards() {
                       </button>
                       <p>
                         {id(row.id)}
+                        {row.snapshot?.tracking
+                          ? ' · Umbrella'
+                          : row.position
+                            ? ' · Plan item ' + row.position
+                            : ''}
                         {row.dependencies.length
                           ? ' · ' +
                             row.dependencies.length +
@@ -615,7 +711,11 @@ export function Cards() {
                     <td>
                       <small className="gl-narrow-only">Priority </small>
                       {row.effective}
-                      {row.effective !== row.priority && <small> (base {row.priority})</small>}
+                      {row.effective !== row.priority && (
+                        <small>
+                          {row.plan?.url || row.parents?.length ? ' · plan' : ' (base ' + row.priority + ')'}
+                        </small>
+                      )}
                     </td>
                     <td>
                       <small>
@@ -757,7 +857,9 @@ export function CardEditor({ row }) {
       if (!row) open('card', { card: created })
     })
   }
-  const pipelines = Object.keys(project.config.pipelines)
+  const pipelines = Object.keys(project.config.pipelines).filter(
+    (key) => !!project.config.pipelines[key].tracking === !!row?.snapshot?.tracking,
+  )
   return (
     <Sheet
       name={row ? 'Edit card' : 'New card'}
@@ -925,6 +1027,8 @@ function NextAction({ row, queued }) {
   const owner = state.projects.find((p) => p.id === row.project)
   const step = row.snapshot?.steps[row.step] || row.pipeline
   let description = {
+    tracking:
+      'The Architect will compare the goal with the integrated result and update the plan. This card uses no Worker slot while tracking.',
     parked:
       'The card keeps its issue and available harness history. Unpark to rebuild clean workspaces when work resumes.',
     controlled:
@@ -943,11 +1047,13 @@ function NextAction({ row, queued }) {
       row.phase === 'delivery'
         ? 'Delivery waits until every prerequisite is closed.'
         : 'Check the waiting prerequisites below. Work can build on them once they reach approval.',
-    approval: row.source
-      ? 'On GitHub, approve the current pull request or confirm agreement in the linked discussion as @' +
-        project.config.operator +
-        '. The GitHub Manager checks for that decision.'
-      : 'Review the linked result. Accept a report to skip merging or authorize delivery to send this card to its Merger.',
+    approval: row.snapshot?.tracking
+      ? 'Read the plan and the independent QA report. If the entire goal is met, explicitly agree to close the umbrella in an issue comment.'
+      : row.source
+        ? 'On GitHub, approve the current pull request or confirm agreement in the linked discussion as @' +
+          project.config.operator +
+          '. The GitHub Manager checks for that decision.'
+        : 'Review the linked result. Accept a report to skip merging or authorize delivery to send this card to its Merger.',
     running: 'A turn is in progress. View the session to follow the work without interrupting it.',
     verify: row.source
       ? 'The GitHub Manager will check delivery and your approval before closing this card.'
@@ -967,6 +1073,7 @@ function NextAction({ row, queued }) {
           <Doc topic="restart">When to retry, park or restart</Doc>
         )}
         {row.state === 'waiting' && <Doc topic="priority">How dependencies work</Doc>}
+        {row.state === 'tracking' && <Doc topic="planning">Planning and independent QA</Doc>}
       </div>
       {row.waiting.length > 0 && row.state !== 'waiting' && !row.closed && (
         <p>Some prerequisites are still unresolved. Check them below before delivery or closure.</p>
@@ -1056,19 +1163,60 @@ export function CardSheet({ card }) {
       <div className="gl-row">
         <Tag value={row.state} />
         <span>
-          Priority {row.priority} · <Doc topic="priority">effective priority</Doc> {row.effective}
+          {row.plan?.url || row.parents?.length ? (
+            <Doc topic="planning">Plan priority</Doc>
+          ) : (
+            <>
+              Priority {row.priority} · <Doc topic="priority">effective priority</Doc>
+            </>
+          )}{' '}
+          {row.effective}
         </span>
       </div>
       <h2>{row.title}</h2>
       <Pipeline row={row} />
       {row.snapshot && (
         <p>
-          {row.snapshot.steps.join(' → ')} → Operator → {row.snapshot.delivery} · execution {row.generation}
+          {row.snapshot.steps.join(' → ')} → Operator{!row.snapshot.tracking && ' → ' + row.snapshot.delivery}{' '}
+          · execution {row.generation}
         </p>
       )}
       <NextAction row={row} queued={data.queued.length} />
       <h3>Task and results</h3>
       <Pairs items={Object.entries(row.links).map(([k, url]) => [k, <Link url={url} />])} />
+      {!!row.plan?.children?.length && (
+        <div className="gl-stack">
+          <h3>Required work in priority order</h3>
+          <p>
+            Each item shows its current card status. The Architect updates the{' '}
+            <Doc topic="planning">plan</Doc> after reassessment.
+          </p>
+          <ol className="gl-stack">
+            {row.plan.children.map((url) => {
+              const child = state.cards.find((r) => r.source === url)
+              return (
+                <li key={url}>
+                  {child ? (
+                    <>
+                      <button className="gl-text-btn" onClick={() => open('card', { card: child.id })}>
+                        {child.title}
+                      </button>{' '}
+                      <Tag value={child.state} />
+                    </>
+                  ) : (
+                    <Link url={url} />
+                  )}
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+      )}
+      {row.parents?.map((key) => (
+        <button key={key} className="gl-text-btn" onClick={() => open('card', { card: key })}>
+          Umbrella · {state.cards.find((r) => r.id === key)?.title || id(key)}
+        </button>
+      ))}
       {row.dependencies.length > 0 && (
         <div className="gl-stack">
           <h3>Prerequisites</h3>
@@ -1135,7 +1283,33 @@ export function CardSheet({ card }) {
             Close card
           </Button>
         )}
-        {!held && !row.run && !row.closed && row.snapshot && (
+        {!held && !row.run && !row.closed && row.source && !row.acceptance && !row.snapshot?.tracking && (
+          <Button
+            onClick={() =>
+              confirm(
+                'Track as umbrella',
+                'Add the umbrella label on GitHub first. This converts the existing card to a project plan, clears the previous approval request and releases checkouts. Run history is kept.',
+                'track',
+              )
+            }
+          >
+            Track as umbrella
+          </Button>
+        )}
+        {!held && !row.run && !row.closed && row.snapshot?.tracking && (
+          <Button
+            onClick={() =>
+              confirm(
+                'Request reassessment',
+                'Return this objective to the Architect and clear any current closure decision. Automatic planning must be enabled or run once from Schedules.',
+                'route',
+              )
+            }
+          >
+            Request reassessment
+          </Button>
+        )}
+        {!held && !row.run && !row.closed && row.snapshot && !row.snapshot.tracking && (
           <select
             aria-label="Return to step"
             value=""

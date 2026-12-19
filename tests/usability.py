@@ -52,6 +52,7 @@ class BrowserHome:
         self.offline = False
         self.errors = []
         self.label = True
+        self.umbrella = True
         self.permissions = dict.fromkeys(["issues", "contents", "pull_requests"], "write")
         self.github = stack.enter_context(httpx.Client(transport=httpx.MockTransport(self.respond)))
         self.service = Service(self.store, apps=Apps(lambda: self.secret, self.github))
@@ -154,6 +155,10 @@ class BrowserHome:
             value = dict(name="main")
         elif path == "/users/operator":
             value = dict(login="operator", type="User")
+        elif path == "/repos/demo/project/labels/umbrella":
+            if not self.umbrella:
+                return httpx.Response(404)
+            value = {"name": "umbrella"}
         elif path.startswith("/repos/demo/project/labels/") and self.label:
             value = {"name": path.split("/")[-1]}
         else:
@@ -594,7 +599,7 @@ def connect(w):
     w.field("Operator account").fill("@operator")
     w.click("Verify access")
     w.contains("could not find its installation")
-    expect(w.dialog("Connect a project").get_by_text("Not checked", exact=True)).to_have_count(4)
+    expect(w.dialog("Connect a project").get_by_text("Not checked", exact=True)).to_have_count(5)
     expect(w.button("Create project")).to_be_disabled()
     w.audit("unavailable-repository")
     w.click("Back")
@@ -622,6 +627,14 @@ def connect(w):
     w.click("Close log")
     expect(w.button("Create project")).to_be_disabled()
     w.home.label = True
+    w.home.umbrella = False
+    w.click("Check again")
+    w.contains("Create the “umbrella” label")
+    expect(w.button("Create project")).to_be_disabled()
+    assert w.link("Create umbrella label").path == "/demo/project/labels"
+    assert w.link("How planning works").fragment == "umbrella-issues"
+    w.audit("missing-umbrella")
+    w.home.umbrella = True
     w.click("Check again")
     w.has("Access verified")
     w.audit("review")
