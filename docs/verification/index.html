@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Galère 0.1.0 verification · Galère</title>
-  <meta name="description" content="Tested on 17–18 December 2026 in disposable Linux homes. See Setup for the first repository, Testing for reproduction and Catalog preparation for publication.">
+  <title>Galère 0.1.1 verification · Galère</title>
+  <meta name="description" content="Use Verify an update to check your own installation. The following results come from isolated test homes on Linux under WSL2. See Testing for reproduction and Catalog preparation for publication.">
   <meta name="theme-color" content="#105d55">
   
   <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/verification/">
   <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/verification/">
-  <meta property="og:title" content="Galère 0.1.0 verification">
-  <meta property="og:description" content="Tested on 17–18 December 2026 in disposable Linux homes. See Setup for the first repository, Testing for reproduction and Catalog preparation for publication.">
+  <meta property="og:title" content="Galère 0.1.1 verification">
+  <meta property="og:description" content="Use Verify an update to check your own installation. The following results come from isolated test homes on Linux under WSL2. See Testing for reproduction and Catalog preparation for publication.">
   <meta property="og:site_name" content="Galère">
   <meta property="og:type" content="article">
   <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
@@ -90,9 +90,76 @@
       </div>
       <main id="content" tabindex="-1">
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Reference</div>
-        <article class=""><h1 id="galère-010-verification">Galère 0.1.0 verification</h1>
-<p>Tested on 17–18 December 2026 in disposable Linux homes. See <a href="/hermes-galere/docs/setup/">Setup</a> for the first repository, <a href="/hermes-galere/docs/testing/">Testing</a> for reproduction and <a href="https://github.com/milyin/hermes-galere/blob/main/docs/CATALOG.md">Catalog preparation</a> for publication.</p>
-<h2 id="what-ran">What ran<a class="permalink" href="#what-ran" aria-label="Link to What ran">#</a></h2>
+        <article class=""><h1 id="galère-011-verification">Galère 0.1.1 verification</h1>
+<p>Use <a href="/hermes-galere/docs/maintenance/#verify-an-update">Verify an update</a> to check your own installation. The following results come from isolated test homes on Linux under WSL2. See <a href="/hermes-galere/docs/testing/">Testing</a> for reproduction and <a href="https://github.com/milyin/hermes-galere/blob/main/docs/CATALOG.md">Catalog preparation</a> for publication.</p>
+<h2 id="installation-regression-on-19-december-2026">Installation regression on 19 December 2026<a class="permalink" href="#installation-regression-on-19-december-2026" aria-label="Link to Installation regression on 19 December 2026">#</a></h2>
+<p>On Hermes 1.0.7 we opened Galère at <code>605920f</code>, then installed <code>37de479</code> with <code>--enable --force</code>. Plugin Doctor passed. The new browser requested <code>check_prerequisites</code> and the old HTTP API returned <code>ok: false</code> with “Unknown operator command” inside HTTP 200. The Firefox capture below shows what the operator saw.</p>
+<p><img src="/hermes-galere/docs/images/upgrade-before.png" alt="Before the fix, all five rows contained dashes and the page reported an unknown operator command." width="990" height="507" loading="lazy"></p>
+<p>The <a href="/hermes-galere/docs/testing/#live-installs-and-upgrades">upgrade test</a> installed 0.1.1 over that state. It checked the gateway process identity before and after the install. All five rows displayed a result on opening the page and again after <strong>Check again</strong>. Both the reloaded tab and a fresh browser used the updated gateway plugin. The missing App key disabled <strong>Connect a project</strong> and <strong>Restore backup</strong> while keeping <strong>Set up GitHub App</strong> available. No request reached the model. The second Firefox capture shows the same gateway before any restart.</p>
+<p><img src="/hermes-galere/docs/images/upgrade-after.png" alt="After the fix, all five rows show results and the remaining task is to set up a GitHub App." width="990" height="422" loading="lazy"></p>
+<p>The standalone HTTP API still served the old code at this point. <code>hermes galere-check</code> explained why the WebApp could continue. <code>hermes galere-check --require-http</code> failed until the test restarted the gateway, then passed.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hermes 1.0.7 and Chromium</td>
+<td>Passed first install, same-revision reinstall, forced upgrade, ordinary update, replacement before the first visit and recovery from the reported failure. A separate clean build of Hermes passed the first install and incident replay used in CI.</td>
+</tr>
+<tr>
+<td>Hermes 1.0.7 and Firefox</td>
+<td>All five installation scenarios passed using a temporary systemd user service. The browser got complete results both before and after each deliberate restart.</td>
+</tr>
+<tr>
+<td>Hermes 1.0.5 and Chromium</td>
+<td>Fresh install, reinstall, forced upgrade, fresh browser and restart passed using the release's own CLI, gateway and renderer.</td>
+</tr>
+<tr>
+<td>Open browser during a same-version update</td>
+<td>The old tab showed a reload notice and preserved the GitHub App form input for copying. A reload restored the working table on the same gateway.</td>
+</tr>
+<tr>
+<td>Negative control</td>
+<td>Removing the gateway method from a disposable build caused the test to fail before the first check completed.</td>
+</tr>
+<tr>
+<td>Populated installation</td>
+<td>After a live upgrade, the WebApp preserved an open card draft and rotated a test App key through the updated gateway. Reinstalling preserved the project, Git history, cards, profiles, memory and replacement key.</td>
+</tr>
+<tr>
+<td>Verification command</td>
+<td>Checked matching installations and a stale HTTP API on running gateways. Tests rejected a wrong target commit, partial file replacement and inconsistent build identifiers. An offline gateway stayed offline.</td>
+</tr>
+<tr>
+<td>Python</td>
+<td>219 tests passed on Python 3.11.17 and 219 on Python 3.14.9.</td>
+</tr>
+<tr>
+<td>Browser tasks</td>
+<td>Chromium and Firefox each passed 100 primary checkpoints, 95 with a stale dashboard and 36 layout checkpoints. All five gallery captures passed in Chromium.</td>
+</tr>
+<tr>
+<td>Scenario replay and recovery</td>
+<td>Eight scenarios each produced two equal traces on both interpreters. Seven recovery tests passed with the systemd user manager enabled.</td>
+</tr>
+<tr>
+<td>Documentation</td>
+<td>Six build and link tests passed. Chromium and Firefox passed the responsive layout, help, PR navigation, clipboard and search checks.</td>
+</tr>
+<tr>
+<td>Terminal and plugin validation</td>
+<td>The 80-column installer and terminal checks passed. Hermes Plugin Doctor and validation passed, including the SDK surface check.</td>
+</tr>
+</tbody>
+</table></div>
+<p>These tests use generated credentials and local services. <a href="/hermes-galere/docs/verification/#limits-and-checks-for-a-real-deployment">Deployment limits</a> still apply.</p>
+<h2 id="earlier-verification-for-galère-010">Earlier verification for Galère 0.1.0<a class="permalink" href="#earlier-verification-for-galère-010" aria-label="Link to Earlier verification for Galère 0.1.0">#</a></h2>
+<p>The following installation and process results were recorded on 17–18 December 2026 in disposable Linux homes. Those installation runs did not exercise an already loaded HTTP API across a live update.</p>
+<h3 id="what-ran">What ran<a class="permalink" href="#what-ran" aria-label="Link to What ran">#</a></h3>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -191,12 +258,12 @@
           <a href="/hermes-galere/docs/contracts/"><span>Previous</span>Runtime contracts</a><a href="/hermes-galere/docs/testing/"><span>Next</span>Testing Galère</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#what-ran">What ran</a><a class="h3" href="#environment">Environment</a><a class="h3" href="#public-installation-and-help">Public installation and help</a><a class="h3" href="#github-app-key-setup">GitHub App key setup</a><a class="h2" href="#installed-process-checks">Installed process checks</a><a class="h3" href="#additional-failure-and-maintenance-checks">Additional failure and maintenance checks</a><a class="h2" href="#limits-and-checks-for-a-real-deployment">Limits and checks for a real deployment</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#installation-regression-on-19-december-2026">Installation regression on 19 December 2026</a><a class="h2" href="#earlier-verification-for-galère-010">Earlier verification for Galère 0.1.0</a><a class="h3" href="#what-ran">What ran</a><a class="h3" href="#environment">Environment</a><a class="h3" href="#public-installation-and-help">Public installation and help</a><a class="h3" href="#github-app-key-setup">GitHub App key setup</a><a class="h2" href="#installed-process-checks">Installed process checks</a><a class="h3" href="#additional-failure-and-maintenance-checks">Additional failure and maintenance checks</a><a class="h2" href="#limits-and-checks-for-a-real-deployment">Limits and checks for a real deployment</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.1 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

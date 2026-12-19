@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Galère interfaces · Galère</title>
-  <meta name="description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.0.">
+  <meta name="description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.1.">
   <meta name="theme-color" content="#105d55">
   
   <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/api/">
   <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/api/">
   <meta property="og:title" content="Galère interfaces">
-  <meta property="og:description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.0.">
+  <meta property="og:description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.1.">
   <meta property="og:site_name" content="Galère">
   <meta property="og:type" content="article">
   <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
@@ -91,7 +91,7 @@
       <main id="content" tabindex="-1">
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Reference</div>
         <article class=""><h1 id="galère-interfaces">Galère interfaces</h1>
-<p>Use <a href="/hermes-galere/docs/setup/">the WebApp</a> for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.0.</p>
+<p>Use <a href="/hermes-galere/docs/setup/">the WebApp</a> for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.1.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -107,6 +107,10 @@
 <tr>
 <td>Inspect the current project without changing it</td>
 <td><a href="/hermes-galere/docs/api/#first-read">Read the overview</a></td>
+</tr>
+<tr>
+<td>Verify the active plugin, API and tab</td>
+<td><a href="/hermes-galere/docs/api/#installation-checks">Installation checks</a></td>
 </tr>
 <tr>
 <td>Check a schedule or project draft locally</td>
@@ -147,6 +151,34 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <li>If the connection fails during a change, reread the state before repeating the request. Creating a project, queueing a message and running a schedule can have effects even if the reply is lost.</li>
 <li>Responses can include private links, code, transcripts and prompts. Keep them out of public logs. Never include a key in an action, project document, chat or Staff call.</li>
 </ul>
+<h3 id="installation-checks">Installation checks<a class="permalink" href="#installation-checks" aria-label="Link to Installation checks">#</a></h3>
+<p>From 0.1.1, the <code>overview</code> value and <code>GET /status</code> include two build identifiers. <code>build</code> was captured when the WebApp API loaded. <code>installed_build</code> comes from the current dashboard manifest on disk. Two releases can have the same version string and different build identifiers.</p>
+<p>The WebApp compares these with the identifier compiled into its own bundle before running any checks. It also sends that identifier as the optional top-level <code>build</code> field on requests. Existing clients can omit it. A mismatch on <code>/action</code> or <code>/github-key</code> returns <code>ok: false</code> with <code>error</code> and <code>recovery</code> before running the operation. Read requests remain available so the client can check again.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th><code>recovery</code></th>
+<th>What the client should do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>incomplete</code></td>
+<td>Wait for file replacement to finish. If it persists, verify the installation.</td>
+</tr>
+<tr>
+<td><code>reload</code></td>
+<td>Preserve unsaved input and tell the operator to reload the tab.</td>
+</tr>
+<tr>
+<td><code>restart</code></td>
+<td>Wait for the gateway to reload the plugin. If needed, arrange a gateway restart with the operator.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Check the result body even on HTTP 200. Preserve the draft during recovery and leave it to the operator to retry a write. An API predating these fields calls for <a href="/hermes-galere/docs/maintenance/#verify-an-update">the same gateway check</a> before sending new commands.</p>
+<p>When the mounted HTTP API is older, the WebApp can reach the reloaded plugin with the authenticated Hermes RPC <code>plugin.galere.webapp</code>. The <code>route</code> parameter accepts <code>status</code>, <code>view</code>, <code>action</code> or <code>github-key</code>. The read-only <code>status</code> result contains <code>version</code>, <code>build</code> and <code>installed_build</code>. The other three routes take the corresponding HTTP envelope in <code>body</code> with a required <code>build</code> and return the same response as the HTTP handler. The WebApp checks a read-only <code>overview</code> over this connection before using it. It never retries a write on another connection.</p>
+<p>In the default profile, <code>hermes galere-check [--expect COMMIT] [--require-http]</code> verifies the runtime files and queries both the gateway RPC and <code>GET /status</code>. It exits nonzero if it cannot verify the running plugin or the requested commit. When only the mounted HTTP API is older, the WebApp can continue through the gateway. The command reports this and exits zero unless <code>--require-http</code> was supplied. Use that flag in scripts that call HTTP endpoints directly. The command never starts a gateway, opens a conversation or probes GitHub. It cannot inspect an open browser tab.</p>
 <h2 id="read-actions">Read actions<a class="permalink" href="#read-actions" aria-label="Link to Read actions">#</a></h2>
 <p>Times are Unix seconds. Cron expressions use five numeric fields in UTC. Convert preview and run times to the reader’s time zone when displaying them.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
@@ -339,7 +371,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </table></div>
 <h2 id="key-import-and-terminal">Key import and terminal<a class="permalink" href="#key-import-and-terminal" aria-label="Link to Key import and terminal">#</a></h2>
 <p>Use <strong>Import .pem</strong> or <code>hermes galere-import-key --help</code>. Only the interactive terminal accepts a path. For a pipe, give <code>--app-id</code> and send the PEM contents on standard input. <code>--replace</code> explicitly permits replacing that App’s key across all projects. A failed or cancelled import exits with a nonzero status. Declining a replacement leaves the current key unchanged. <code>hermes galere-pulse</code> is an internal scheduler entry point and can launch work.</p>
-<p>The WebApp sends <code>POST /github-key</code> with exactly <code>app_id</code> (decimal ID), <code>pem</code> (one unencrypted RSA PEM up to 64 KiB) and <code>replace</code> (boolean) as JSON. Use localhost or HTTPS and the default profile. Start with <code>replace: false</code>. <code>ok: true, saved: false</code> requires operator confirmation before replacement. Only <code>saved: true</code> confirms the store read back the imported value. <code>ok: false</code> returns an error. Never persist the request, filename or path. <a href="/hermes-galere/docs/connect/#review-the-connection">Verify access</a> separately.</p>
+<p>The WebApp sends <code>POST /github-key</code> with <code>app_id</code> (decimal ID), <code>pem</code> (one unencrypted RSA PEM up to 64 KiB), <code>replace</code> (boolean) and the optional <code>build</code> as JSON. Use localhost or HTTPS and the default profile. Start with <code>replace: false</code>. <code>ok: true, saved: false</code> requires operator confirmation before replacement. Only <code>saved: true</code> confirms the store read back the imported value. <code>ok: false</code> returns an error. Never persist the request, filename or path. <a href="/hermes-galere/docs/connect/#review-the-connection">Verify access</a> separately.</p>
 <h2 id="staff-tool">Staff tool<a class="permalink" href="#staff-tool" aria-label="Link to Staff tool">#</a></h2>
 <p>The registered <code>galere_staff</code> tool resolves the active Hermes profile. Start with this input.</p>
 <pre><code class="language-json">{&quot;action&quot;:&quot;help&quot;}
@@ -352,12 +384,12 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
           <a href="/hermes-galere/docs/configuration/"><span>Previous</span>Configuration</a><a href="/hermes-galere/docs/contracts/"><span>Next</span>Runtime contracts</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#first-read">First read</a><a class="h3" href="#requests-and-errors">Requests and errors</a><a class="h2" href="#read-actions">Read actions</a><a class="h2" href="#operator-actions">Operator actions</a><a class="h3" href="#connections-and-configuration">Connections and configuration</a><a class="h3" href="#cards-and-conversations">Cards and conversations</a><a class="h2" href="#key-import-and-terminal">Key import and terminal</a><a class="h2" href="#staff-tool">Staff tool</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#first-read">First read</a><a class="h3" href="#requests-and-errors">Requests and errors</a><a class="h3" href="#installation-checks">Installation checks</a><a class="h2" href="#read-actions">Read actions</a><a class="h2" href="#operator-actions">Operator actions</a><a class="h3" href="#connections-and-configuration">Connections and configuration</a><a class="h3" href="#cards-and-conversations">Cards and conversations</a><a class="h2" href="#key-import-and-terminal">Key import and terminal</a><a class="h2" href="#staff-tool">Staff tool</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.1 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

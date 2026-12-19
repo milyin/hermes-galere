@@ -92,11 +92,48 @@
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Maintain Galère</div>
         <article class=""><h1 id="8-maintenance-and-repair">Maintenance and repair</h1>
 <p><strong>Overview → Pause project</strong> stops new work on one project and lets active turns finish. Leave the scheduler enabled until outstanding turns have been collected. <strong>Settings → Installation → Disable scheduler</strong> removes the installation-wide cron job and managed script. It does not terminate running Workers. <strong>Settings → Project → Remove project</strong> stops the project's work, removes its checkouts, local configuration Git and managed project profiles and retires its cards. Verify the backup first. Remote code and backups stay in place. The shared Technician and Repair Service remain available on the installation.</p>
-<p>For a normal source update, review the new version and use the same source you installed from. A local file installation follows the original checkout's committed branch. Keep that checkout available. Run these commands in the default profile.</p>
-<pre><code class="language-sh">hermes plugins update galere
-hermes plugins doctor galere
+<h2 id="verify-an-update">Verify an update<a class="permalink" href="#verify-an-update" aria-label="Link to Verify an update">#</a></h2>
+<ol>
+<li>Save any edits in the WebApp. In the default profile on the gateway machine, run <code>hermes plugins update galere</code>. This follows the original source. For a local installation, keep the original checkout available and commit changes there first. If you already installed the intended revision with <code>hermes plugins install milyin/hermes-galere --enable --force</code>, go to step 2.</li>
+<li>Reload the Galère tab. If you have no projects, wait for <strong>Prerequisites</strong>. Otherwise open <strong>Settings → Installation</strong>. Choose <strong>Check again</strong>. Each of the five rows should show a result. <strong>No key</strong> is expected until you import a GitHub App key.</li>
+<li>Check what Hermes is actually running.</li>
+</ol>
+<pre><code class="language-sh">hermes galere-check
 </code></pre>
-<p>Restart your Hermes gateway after a plugin replacement and reload the WebApp. Check your projects and last pulse. Removing the plugin code through <code>hermes plugins remove galere</code> preserves its local plugin data on the verified Hermes version. First disable the scheduler if the plugin is leaving the machine.</p>
+<p>Compare the build printed by the command with <strong>Settings → Installation → Verify a Galère update</strong> in this tab. The command checks files and running code without changing project data or restarting Hermes.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>What the check reports</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Everything matches</td>
+<td>Continue in Galère.</td>
+</tr>
+<tr>
+<td>The WebApp uses the gateway directly</td>
+<td>Continue in Galère. Hermes still serves an older copy of the HTTP API. Only clients calling that API directly need a gateway restart to get the update.</td>
+</tr>
+<tr>
+<td>Different gateway build or no Galère check on the gateway</td>
+<td>Check that Galère is enabled. If the warning persists, restart the gateway when safe and check again.</td>
+</tr>
+<tr>
+<td>Incomplete or inconsistent files</td>
+<td>Check the source and preserve any local edits before reinstalling. For an unmodified GitHub install, repeat the <code>--force</code> command above and reload the tab.</td>
+</tr>
+</tbody>
+</table></div>
+<p>If a restart is necessary, wait until you can interrupt other Hermes work. Run <code>hermes gateway restart</code>, reopen Galère and check again. For a self-managed foreground gateway, stop and start it the same way you normally do.</p>
+<p>To confirm a particular Git revision, supply <code>--expect</code> followed by the first 7 to 40 hexadecimal digits of the intended commit. A matching installation alone cannot tell you whether the upstream branch has newer commits.</p>
+<p>If the source was pinned with <code>--ref</code>, Hermes can retain that commit even after <code>--force</code>. To move a deliberate GitHub pin, review the new commit first, then include <code>--ref</code> and its full 40-character SHA on the install command. Check the result with <code>hermes galere-check --expect</code> followed by that SHA. Leave <code>--ref</code> off ordinary first installs to follow upstream updates.</p>
+<p>Scripts using the <a href="/hermes-galere/docs/api/#installation-checks">HTTP API</a> can run <code>hermes galere-check --require-http</code> to fail if that API is still old.</p>
+<p>If <code>hermes galere-check</code> itself is unknown, check the installed source and version with <code>hermes plugins list</code> and <code>hermes plugins doctor galere</code>. The check is available from Galère 0.1.1 in the default in-process plugin mode. A successful Plugin Doctor run checks code in a separate process. The live gateway can still have an earlier API loaded.</p>
+<h2 id="remove-the-plugin">Remove the plugin<a class="permalink" href="#remove-the-plugin" aria-label="Link to Remove the plugin">#</a></h2>
+<p>Disable the scheduler first. Removing the plugin code through <code>hermes plugins remove galere</code> preserves its local plugin data on the verified Hermes version.</p>
 <h2 id="review-a-local-repair">Review a local repair<a class="permalink" href="#review-a-local-repair" aria-label="Link to Review a local repair">#</a></h2>
 <p>The Technician can stop unresponsive project invocations and calls the Repair Service when it cannot recover. Review <strong>Settings → Repairs</strong> for the diagnosis, candidate path, test command, failing and passing observations and rollback plan. The Repair Service works in its own local Git checkout. Test observations are reported by the model. Review the diff and reproduce its test before adopting it.</p>
 <p>For a proposed local replacement, pause the projects and disable the scheduler after outstanding work finishes. Record the original plugin source and exact revision and make an offline copy of the owner's plugin data before switching versions. In particular, keep the data snapshot with its matching plugin if a schema migration is involved. Review the candidate before running anything in it.</p>
@@ -116,12 +153,12 @@ hermes plugins install &quot;file://$candidate&quot; --enable --yes-deps
           <a href="/hermes-galere/docs/backup/"><span>Previous</span>Backup and restore</a><a href="/hermes-galere/docs/troubleshooting/"><span>Next</span>Troubleshooting</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#review-a-local-repair">Review a local repair</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#verify-an-update">Verify an update</a><a class="h2" href="#remove-the-plugin">Remove the plugin</a><a class="h2" href="#review-a-local-repair">Review a local repair</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.1 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
