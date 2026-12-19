@@ -220,6 +220,7 @@
 <p><strong>Dependency gates.</strong> Work can start once every prerequisite is reviewed and awaiting approval, in delivery, in verification or closed. A held prerequisite cannot satisfy the gate. Integration and closure require closed prerequisites. A new dependency never kills an active Worker. The next transition can retain a successful result and still show a dependency wait. Resource pressure leaves an eligible card ready for a later pulse.</p>
 <h2 id="worker-protocol">Worker protocol<a class="permalink" href="#worker-protocol" aria-label="Link to Worker protocol">#</a></h2>
 <p>The supervisor resolves the current Worker settings, exchanges short-lived App credentials and prepares checkouts. It starts Codex through the local app-server protocol. The prompt combines common instructions, role, GitHub conventions, the project and Worker overrides, any schedule prompt, project memory, links and the request ID. Workers have no Galère card tool. The project discussion contains the actual task and findings.</p>
+<p>The <a href="https://developers.openai.com/codex/app-server/">Codex app server</a> receives <code>sandbox: &quot;danger-full-access&quot;</code> and <code>approvalPolicy: &quot;never&quot;</code> for <code>thread/start</code> and <code>thread/resume</code>. The supervisor checks the effective permissions before sending work. It also supplies <code>sandboxPolicy: {&quot;type&quot;:&quot;dangerFullAccess&quot;}</code> and <code>approvalPolicy: &quot;never&quot;</code> on <code>turn/start</code>, including operator conversations. These values apply to Galère sessions only. The setup probe requests the same access in a temporary thread and sends no turn. A managed policy can prevent Codex from granting the request. Unexpected requests for interactive input interrupt the run.</p>
 <p>Return one JSON object. Here is a normal development result.</p>
 <pre><code class="language-json">{
   &quot;request&quot;: &quot;2e9be40dc56c96ac4425&quot;,
@@ -257,7 +258,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.1 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.2 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

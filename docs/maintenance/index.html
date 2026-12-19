@@ -93,9 +93,10 @@
         <article class=""><h1 id="8-maintenance-and-repair">Maintenance and repair</h1>
 <p><strong>Overview → Pause project</strong> stops new work on one project and lets active turns finish. Leave the scheduler enabled until outstanding turns have been collected. <strong>Settings → Installation → Disable scheduler</strong> removes the installation-wide cron job and managed script. It does not terminate running Workers. <strong>Settings → Project → Remove project</strong> stops the project's work, removes its checkouts, local configuration Git and managed project profiles and retires its cards. Verify the backup first. Remote code and backups stay in place. The shared Technician and Repair Service remain available on the installation.</p>
 <h2 id="verify-an-update">Verify an update<a class="permalink" href="#verify-an-update" aria-label="Link to Verify an update">#</a></h2>
+<p>Starting in 0.1.2, the next Codex turn in an existing project also gets the <a href="/hermes-galere/docs/setup/#how-codex-runs">Hermes account’s full access</a>. A turn already in progress keeps its original permissions. You can pause a project before updating if you want to review its eligible work first.</p>
 <ol>
 <li>Save any edits in the WebApp. In the default profile on the gateway machine, run <code>hermes plugins update galere</code>. This follows the original source. For a local installation, keep the original checkout available and commit changes there first. If you already installed the intended revision with <code>hermes plugins install milyin/hermes-galere --enable --force</code>, go to step 2.</li>
-<li>Reload the Galère tab. If you have no projects, wait for <strong>Prerequisites</strong>. Otherwise open <strong>Settings → Installation</strong>. Choose <strong>Check again</strong>. Each of the five rows should show a result. <strong>No key</strong> is expected until you import a GitHub App key.</li>
+<li>Reload the Galère tab. If you have no projects, wait for <strong>Prerequisites</strong>. Otherwise open <strong>Settings → Installation</strong>. Choose <strong>Check again</strong>. Each row should show a result. <strong>No key</strong> is expected until you import a GitHub App key.</li>
 <li>Check what Hermes is actually running.</li>
 </ol>
 <pre><code class="language-sh">hermes galere-check
@@ -158,7 +159,7 @@ hermes plugins install &quot;file://$candidate&quot; --enable --yes-deps
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.1 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.2 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

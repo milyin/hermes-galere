@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Galère 0.1.1 verification · Galère</title>
+  <title>Galère 0.1.2 verification · Galère</title>
   <meta name="description" content="Use Verify an update to check your own installation. The following results come from isolated test homes on Linux under WSL2. See Testing for reproduction and Catalog preparation for publication.">
   <meta name="theme-color" content="#105d55">
   
   <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/verification/">
   <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/verification/">
-  <meta property="og:title" content="Galère 0.1.1 verification">
+  <meta property="og:title" content="Galère 0.1.2 verification">
   <meta property="og:description" content="Use Verify an update to check your own installation. The following results come from isolated test homes on Linux under WSL2. See Testing for reproduction and Catalog preparation for publication.">
   <meta property="og:site_name" content="Galère">
   <meta property="og:type" content="article">
@@ -90,8 +90,13 @@
       </div>
       <main id="content" tabindex="-1">
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Reference</div>
-        <article class=""><h1 id="galère-011-verification">Galère 0.1.1 verification</h1>
+        <article class=""><h1 id="galère-012-verification">Galère 0.1.2 verification</h1>
 <p>Use <a href="/hermes-galere/docs/maintenance/#verify-an-update">Verify an update</a> to check your own installation. The following results come from isolated test homes on Linux under WSL2. See <a href="/hermes-galere/docs/testing/">Testing</a> for reproduction and <a href="https://github.com/milyin/hermes-galere/blob/main/docs/CATALOG.md">Catalog preparation</a> for publication.</p>
+<h2 id="codex-access-on-19-december-2026">Codex access on 19 December 2026<a class="permalink" href="#codex-access-on-19-december-2026" aria-label="Link to Codex access on 19 December 2026">#</a></h2>
+<p>Galère 0.1.2 automatically requests the <a href="/hermes-galere/docs/setup/#how-codex-runs">Hermes account’s file and network access</a>. <a href="/hermes-galere/docs/images/prerequisites.png">Prerequisites</a> now shows four rows. The earlier screenshots below include a fifth row for the personal Codex approval policy.</p>
+<p>The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_codex.py">process test</a> ran Codex CLI 0.178.0 with a read-only personal default and interactive approvals. The probe sent no model turn. A new Worker session and a resumed turn both ran a command without prompting. Each command reached the loopback server and wrote the expected user ID outside the checkout in a temporary home. The Codex settings file remained byte-for-byte unchanged.</p>
+<p>In a separate upgrade check, 0.1.2 resumed a thread created with workspace-only writes in 0.1.1. The next turn retained the earlier response and could write outside the checkout. The account’s named read-only permission profile still applied to separate Codex sessions.</p>
+<p>On Hermes 1.0.7, a clean installation and an update from 0.1.1 both showed Codex ready without personal permission settings. The Python suite passed on Python 3.11 and 3.14. Chromium and Firefox each passed 100 main browser checks, 95 with an old dashboard and 36 layout checks.</p>
 <h2 id="installation-regression-on-19-december-2026">Installation regression on 19 December 2026<a class="permalink" href="#installation-regression-on-19-december-2026" aria-label="Link to Installation regression on 19 December 2026">#</a></h2>
 <p>On Hermes 1.0.7 we opened Galère at <code>605920f</code>, then installed <code>37de479</code> with <code>--enable --force</code>. Plugin Doctor passed. The new browser requested <code>check_prerequisites</code> and the old HTTP API returned <code>ok: false</code> with “Unknown operator command” inside HTTP 200. The Firefox capture below shows what the operator saw.</p>
 <p><img src="/hermes-galere/docs/images/upgrade-before.png" alt="Before the fix, all five rows contained dashes and the page reported an unknown operator command." width="990" height="507" loading="lazy"></p>
@@ -249,7 +254,7 @@
 <li><strong>Live accounts.</strong> The delivery tests used no production repository or paid model. They verify routing for supplied agent decisions. Model judgment, real account access, token policies, GitHub protections, CI and project commands need a first small delivery under the operator's own settings. Follow <a href="/hermes-galere/docs/first-issue/">the first delivery procedure</a>.</li>
 <li><strong>Host behavior.</strong> Use the default in-process plugin mode. Hermes 1.0.5 omits the plugin CLI hook in optional host isolation. A direct browser reload can show chat until the contributed page loads. Open <strong>Settings</strong>, then <strong>Galère</strong> in the Hermes sidebar to return. See <a href="https://github.com/milyin/hermes-galere/blob/main/docs/HERMES.md#host-limits-and-reproducers">host reproducers</a>.</li>
 <li><strong>Process lifetime.</strong> The Linux tests cover gateway restarts. A machine reboot can lose a live process. Recovery then uses durable results or bounded retries with retained harness history when available. macOS and the stock launchd gateway still require a native run. Windows is outside this release.</li>
-<li><strong>Access and costs.</strong> Workers run with the gateway user's Codex policy. A turn that requests interactive approval stops. Galère does not approve it automatically. Stats record the usage reported by the harness. Monetary totals remain unavailable when an adapter provides no price.</li>
+<li><strong>Access and costs.</strong> Workers have the Hermes account’s full file and network access. Commands run without approval prompts. An unexpected request for human input still interrupts the turn. Stats record the usage reported by the harness. Monetary totals remain unavailable when an adapter provides no price.</li>
 <li><strong>Distribution.</strong> The catalog file is a submission draft. Publish the exact reviewed commit and documentation, choose distribution terms and complete the <a href="https://github.com/milyin/hermes-galere/blob/main/docs/CATALOG.md">catalog review process</a> before advertising a public catalog install.</li>
 </ul>
 </article>
@@ -258,12 +263,12 @@
           <a href="/hermes-galere/docs/contracts/"><span>Previous</span>Runtime contracts</a><a href="/hermes-galere/docs/testing/"><span>Next</span>Testing Galère</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#installation-regression-on-19-december-2026">Installation regression on 19 December 2026</a><a class="h2" href="#earlier-verification-for-galère-010">Earlier verification for Galère 0.1.0</a><a class="h3" href="#what-ran">What ran</a><a class="h3" href="#environment">Environment</a><a class="h3" href="#public-installation-and-help">Public installation and help</a><a class="h3" href="#github-app-key-setup">GitHub App key setup</a><a class="h2" href="#installed-process-checks">Installed process checks</a><a class="h3" href="#additional-failure-and-maintenance-checks">Additional failure and maintenance checks</a><a class="h2" href="#limits-and-checks-for-a-real-deployment">Limits and checks for a real deployment</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#codex-access-on-19-december-2026">Codex access on 19 December 2026</a><a class="h2" href="#installation-regression-on-19-december-2026">Installation regression on 19 December 2026</a><a class="h2" href="#earlier-verification-for-galère-010">Earlier verification for Galère 0.1.0</a><a class="h3" href="#what-ran">What ran</a><a class="h3" href="#environment">Environment</a><a class="h3" href="#public-installation-and-help">Public installation and help</a><a class="h3" href="#github-app-key-setup">GitHub App key setup</a><a class="h2" href="#installed-process-checks">Installed process checks</a><a class="h3" href="#additional-failure-and-maintenance-checks">Additional failure and maintenance checks</a><a class="h2" href="#limits-and-checks-for-a-real-deployment">Limits and checks for a real deployment</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.1 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.2 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
