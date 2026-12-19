@@ -4,6 +4,7 @@ import subprocess
 
 import pytest
 
+from galere.config import InvalidFields
 from galere.projects import History
 from galere.store import Error
 
@@ -117,6 +118,29 @@ def test_impossible_schedule_cannot_diverge_git_and_active_config(tmp_path):
     timer["cron"] = "0 0 29 2 *"
     assert lab.operator("configure", revision=row["revision"], config=cfg) != row["revision"]
     assert history.document() == config(lab)["config"]
+
+
+def test_malformed_codex_model_cannot_change_active_config(tmp_path):
+    lab = Lab(tmp_path)
+    row = config(lab)
+    history = History(lab.store, lab.project)
+    cfg = row["config"]
+    reviewer = cfg["workers"]["Reviewer"]
+    reviewer["model"] = "example-6..3-review"
+
+    with pytest.raises(InvalidFields, match="consecutive dots") as error:
+        lab.operator("configure", revision=row["revision"], config=cfg)
+    assert set(error.value.fields) == {"workers.Reviewer.model"}
+    assert reviewer["model"] not in str(error.value)
+    assert history.git("rev-parse", "HEAD") == config(lab)["revision"] == row["revision"]
+    assert history.document() == config(lab)["config"]
+
+    for model in ("example-6.3-review", "custom..local-model", ""):
+        reviewer["model"] = model
+        current = config(lab)
+        revision = lab.operator("configure", revision=current["revision"], config=cfg)
+        assert revision != current["revision"]
+        assert history.document() == config(lab)["config"] == cfg
 
 
 def test_oversize_document_cannot_create_an_unrestorable_backup(tmp_path):

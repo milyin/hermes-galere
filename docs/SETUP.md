@@ -10,7 +10,7 @@ Use trusted projects only. Agents can run repository code with the gateway user�
 
 ## 1. Install Galère and open the WebApp
 
-Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.1.2 uses GitHub.com and Codex CLI. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
+Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.1.3 uses GitHub.com and Codex CLI. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
 
 Use [Hermes Agent](https://github.com/NousResearch/hermes-agent) 1.0.5 or later. Check that you can chat in the default profile. Review the source and permissions when Hermes asks. If Galère is already installed, use the second command to open it. For a newer release, follow [Verify an update](#verify-an-update).
 
@@ -22,7 +22,7 @@ hermes webapp
 <details>
 <summary>Install from a local checkout or Git bundle</summary>
 
-If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.1.2.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
+If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.1.3.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
 
 Hermes asks you to review a source installation. The public catalog uses separate, maintainer-reviewed pins. See [catalog preparation](CATALOG.md).
 
@@ -191,7 +191,7 @@ Open **Galère → Connect a project**. For additional projects use **Add projec
 | Project name | `Widget` | Optional display name. The default is the repository name. |
 | GitHub App | `galere-acme[bot]` | Select the App installed on this repository. If the key is missing, choose **Set up another App**. |
 
-Use **Find or create a label** beside **Intake label** to open the repository’s labels. Review issues already carrying that label before starting. You can also create the label with your own GitHub CLI account.
+The intake label must exist in each repository before you can connect it or start automation. Choose **Find or create a label** beside **Intake label**. If the label is missing, choose **New label** on GitHub, enter the same name, pick a color and save. Leave the label off issues until you are ready to assign them. Review issues already carrying it before starting. You can also create the label with your own GitHub CLI account.
 
 ```sh
 gh label create galere --repo acme/widget --color 467A71 --description "Ready for Galère on main"
@@ -201,7 +201,18 @@ Choose **Verify access**. **Back** preserves answers in the current dialog. Clos
 
 ### Review the connection
 
-**Verify access** looks up the [App and its installation on the repository](https://docs.github.com/en/rest/apps/apps?apiVersion=2022-11-28#get-a-repository-installation-for-the-authenticated-app), requests a scoped token and checks the branch, operator, intake label and [reported permissions](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app). It leaves the repository unchanged. Check the returned bot name, branch and account. A missing label may simply need creating. Branch rules, model and CI access still need a small real test.
+**Verify access** looks up the [App and its installation on the repository](https://docs.github.com/en/rest/apps/apps?apiVersion=2022-11-28#get-a-repository-installation-for-the-authenticated-app), requests a scoped token and checks the branch, operator, intake label and [reported permissions](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app). It leaves the repository unchanged. Check the returned bot name, branch and account. Each row in **Project prerequisites** is required. Branch rules, model access and CI still need a small real test.
+
+| Status | Next step |
+|---|---|
+| Ready | Continue when every App and repository shows ready. |
+| Missing | Follow the link on that row. Create the label, select another branch or grant the required permissions. Use **Back** to edit your answers. |
+| Unverified | Check the key, installation, network and reported error. A failed request leaves the check unresolved. |
+| Not checked | Fix the App connection first so Galère can read the repository. |
+
+Choose **Check again** after a fix. To test changes later, open **Settings → GitHub access → Verify access**. This checks the draft. Saving changes to repository access, the target branch, operator or label runs fresh checks before activating them. If a check fails, keep your draft open and use **View diagnostic log** to [trace the attempt](SCHEDULES.md#diagnostic-log).
+
+[![A missing intake label disables Create project. The failed row links to the repository’s labels.](images/project-prerequisites.png)](images/project-prerequisites.png)
 
 <details>
 <summary>Enter App details manually</summary>
@@ -227,7 +238,12 @@ If your provider needs per-profile setup, prepare Staff while the project stays 
 
 Use **Overview → Start automation**. Check eligible issues, who can approve, model costs and the projects affected. **Enable scheduler and start** turns on the shared one-minute Hermes cron job and starts this project. With an existing scheduler the button says **Start project**. Both paths check Codex, verify GitHub again and prepare the managed profiles. A profile name collision stops setup and leaves the unrelated profile alone.
 
-If permissions or label checks produce warnings, fix the problem on GitHub and try again. **Start with warnings** rechecks access and accepts the listed limits if they remain. Galère cannot grant permissions itself.
+The startup checklist shows which step is running. You can open **View diagnostic log** during the check and return to it without interrupting setup. Galère checks local tools and repository access before preparing the four profiles. It then verifies the project revision, enables the shared scheduler if requested and checks access again before starting.
+
+[![Startup in progress. Galère is preparing the Technician and the remaining steps are waiting.](images/starting.png)](images/starting.png)
+
+- **Startup stopped** shows the failed step. Follow its link, fix the cause and choose **Retry startup**. A missing or unverified label blocks startup. Prepared profiles remain available. If the scheduler was enabled, it stays on for other projects. Check the project status before retrying after a connection loss.
+- **Automation started** confirms activation. Choose **View activity** to follow the first run, or **Done** to return to Overview. **Logs** keeps recent checks available after you close the dialog.
 
 **Scheduler active** means the gateway checked in recently. Open **Settings → Installation** for the last check and affected projects. **Enable scheduler** alone preserves all project pauses. Unpaused projects can dispatch work when scheduling resumes. Closing your browser leaves automation running.
 
@@ -249,7 +265,7 @@ An issue from an outside contributor needs an explicit comment from the configur
 
 ### Taking control
 
-Open a card and choose **View session** for a Worker. Reading the log leaves the card in automation. Choose **Take control** to hold it, type your question and select **Queue message**. A message waits for the current turn to finish and a free project slot. Codex reuses the same thread when available. The Worker cannot advance a held card. Wait for the reply or discard a queued message, then choose **Return to workflow**. Closing the session alone leaves the card on hold.
+Open a card and choose **View log** for a Worker. Reading the log leaves the card in automation. Choose **Take control** to hold it, type your question and select **Queue message**. A message waits for the current turn to finish and a free project slot. Codex reuses the same thread when available. The Worker cannot advance a held card. Wait for the reply or discard a queued message, then choose **Return to workflow**. Closing the session alone leaves the card on hold.
 
 **Park** stops the work and removes its checkouts, including uncommitted changes. **Unpark** creates clean checkouts on demand and uses retained Codex history when available. **Restart card** discards every session association and checkout for the card, captures the latest assigned pipeline and begins at step one. Existing issues, PRs and comments stay in GitHub. Restarting cannot undo a publication.
 
@@ -334,6 +350,8 @@ hermes galere-check
 ```
 
 Compare the build printed by the command with **Settings → Installation → Verify a Galère update** in this tab. The command checks files and running code without changing project data or restarting Hermes.
+
+If work was running during the update, check **Overview → In progress** and **View log**. A running turn can finish on the earlier build. **Reply received** means Galère is waiting for the next scheduler check to apply its result. Follow **Activity** to confirm the next step. Avoid retrying a turn just because you reloaded the WebApp. Use [the scheduler log](SCHEDULES.md#diagnostic-log) if results stop arriving.
 
 | What the check reports | What to do |
 |---|---|

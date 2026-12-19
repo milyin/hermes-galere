@@ -43,6 +43,7 @@ export const topics = {
   slots: 'schedules/#worker-slots',
   limits: 'schedules/#machine-limits',
   stats: 'schedules/#activity-and-stats',
+  logs: 'schedules/#diagnostic-log',
   retention: 'schedules/#history-and-retention',
   repositories: 'projects/#several-repositories-or-apps',
   peers: 'projects/#two-installations-on-the-same-repository',

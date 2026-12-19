@@ -1,6 +1,6 @@
 # Galère interfaces
 
-Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.2.
+Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.3.
 
 | Goal | Start here |
 |---|---|
@@ -36,6 +36,7 @@ Send JSON to `POST /view` or `POST /action`. The top-level object must contain a
 ```
 
 - A successful call returns `{"ok":true,"value":...}`. Check the value too. For example, `run` can skip an occurrence and `sync` can report a conflict.
+- An optional top-level `trace` on `/action` groups related calls in the [diagnostic log](SCHEDULES.md#diagnostic-log). Use 20 random lowercase hexadecimal characters for each attempt. A retry should get a fresh value. This field only helps filter the log. It gives no authority and does not prevent duplicate execution.
 - A refused operation returns `ok: false` and an actionable `error`. Optional `fields` maps dotted paths such as `repositories.0.branch` to corrections. Array indices start at zero. Retain the draft, display the hint beside its field and focus the first invalid control.
 - An invalid request envelope returns HTTP 422 with `detail`. Use JSON numbers for IDs supplied by GitHub and real booleans for switches. Internal Galère IDs are strings.
 - If the connection fails during a change, reread the state before repeating the request. Creating a project, queueing a message and running a schedule can have effects even if the reply is lost.
@@ -65,12 +66,13 @@ Times are Unix seconds. Cron expressions use five numeric fields in UTC. Convert
 
 | `/view` action | `data` and result |
 |---|---|
-| `overview` | Optional `project`. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, notices, resource sample and installation state. Without a selection the first available project opens. The `prerequisites` flags cover executable discovery only. Use `check_prerequisites` to test configuration. |
+| `overview` | Optional `project`. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, notices, resource sample and installation state. Without a selection the first available project opens. The `prerequisites` flags cover executable discovery only. Use `check_prerequisites` to test configuration. `background` lists active installation operations. `awaiting_collection` on a run means a reply awaits reconciliation. |
 | `template` | `config`. Validate and expand project defaults in memory. Use the complete result as an editable draft. |
 | `schedule_preview` | `cron`. Next three timestamps. No job is scheduled. |
 | `detail` | `card`. Card status, dependencies, events, sessions, runs and queued message IDs. |
 | `session` | `run` and optional byte `offset`, initially 0. Append `items`, then pass the returned `offset` on the next read. Drain remaining items after `done`. An expired log may be empty. Reading never takes control. |
 | `activity` | Optional `project`, `card`, `limit` (default 120, maximum 500) and `before` (exclusive event sequence). Newest first. |
+| `diagnostics` | No fields. Recent operation logs across the installation. Each entry has an ID, action, state, build, start time, update time and steps. Completed operations include a finish time. A manual job can include its run ID. See [Diagnostic log](SCHEDULES.md#diagnostic-log). |
 | `stats` | Optional `project`, otherwise all. Use `start` and `end` or `span` in seconds and `step` windows back (0 for current). Returns timeline and usage data. Machine readings are shared. |
 | `memory` | `project` and `worker` name. Returns that Worker’s local project notes. |
 
@@ -107,20 +109,23 @@ The `apps` list contains numeric IDs. An inspected entry can include a verified 
 |---|---|
 | `check_prerequisites` | Optional numeric `app_id` to check first. Returns the readiness report above. No private keys, installation lists or tokens are returned. |
 | `discover_app` | `app_id` (number) and `repository` (`owner/name`). Uses the saved key to read the App and that repository’s installation. Returns only `id`, `slug` and `installation`. |
-| `verify` | Either a `config` draft or stored `project`. Requests scoped tokens, checks each assigned bot, target branch, human login and reported permissions. Optional `check_label: true` adds `label_status` (`present`, `missing` or `unknown`) for the GitHub Manager. Review each `warning`. Backup access is separate. |
+| `verify` | Either a `config` draft or stored `project`. Returns one report per repository and assigned App with `repository`, `identity`, `ready` and `checks`. Each of `app`, `permissions`, `branch`, `operator` and the GitHub Manager’s `label` has a `status` (`ready`, `missing`, `unknown` or `blocked`) and an optional `message`. The label is always checked, including with a legacy `check_label: false`. Backup access is separate. |
 | `check_tools` | No fields. Checks executables, Codex sign-in and [session access](SETUP.md#how-codex-runs) without sending a model task. Success returns `model`, `access: "dangerFullAccess"` and `approval: "never"`. |
-| `create` | `config`. Rechecks tools, selected grants, role permissions, branches and operator before writing any project. Creates local configuration Git and a paused project. Returns its ID. |
+| `check_start` | `project`, reviewed `revision`, current scheduler `enabled` flag and `affected` list of active project IDs. Checks for changes while profiles were being prepared, before enabling a shared scheduler. Returns `true` if the reviewed state still applies. |
+| `create` | `config`. Rechecks tools, scoped role grants, branches, operator and every repository’s intake label before writing a project. Creates local configuration Git and a paused project. Returns its ID. |
 | `restore` | `config` with `apps` and `backup`. Supply a backup repository `name`, `backup` branch and `app` alias (default `default`). Checks tools and backup access, fetches settings and Worker notes, returns a new paused project ID. The saved document supplies the base branch. |
-| `configure` | `project`, current `revision` and complete `config`. Commits and returns the revision. Refresh and reconcile a stale draft before resubmitting. Preserve route order and unrelated fields. |
+| `configure` | `project`, current `revision` and complete `config`. Changes to the access requirements must pass a new repository check. Commits and returns the revision. Refresh and reconcile a stale draft before resubmitting. Preserve route order and unrelated fields. |
 | `memory` | `project`, `worker` and replacement `text`. Include `expected` with the previous note, even if empty, to detect intervening edits. Commits to project Git. |
 | `sync` | `project`. Pushes backup and merges from the configured base. Empty string means success. On a nonempty message review the warning and backup state. |
 | `settings` | Complete installation `settings`. Supply `expected` with the previous settings to prevent overwrites. Changes affect all projects. |
 | `profile` | `role`, plus `project` for `GitHubManager` and `ProjectManager`. `Technician` and `RepairService` are shared. Provisions a managed Hermes profile. |
 | `scheduler` | `enabled` and optional `minutes` (1, 2, 5, 10, 15 or 30). Controls the shared Hermes cron job, including backups and maintenance. Preserves project pause flags. |
-| `pause`, `resume` | `project`. Stop new turns or resume dispatch. Existing turns can finish. Use the WebApp for startup checks and provisioning. |
+| `pause`, `resume` | `project`. Pause stops new turns. Existing turns can finish. Resume requires a paused project, current tools and fresh repository checks. Supply the reviewed `revision` to reject concurrent edits. The WebApp also sets `require_scheduler: true` to keep the project paused if scheduling was disabled during startup. Use the WebApp for provisioning. |
 | `run` | `project` and `job` schedule name. Requests one turn, even on a disabled schedule. Returns the run ID or null on a skip. Check occurrences for the reason. |
 | `resolve` | `id` of a question or repair notice. Marks the notice handled. Verify the decision at its source first. |
 | `remove` | `project`. Stops its work and removes local checkouts, configuration and managed project profiles. Verify backup first. If still stopping, wait for the runs to exit before retrying. |
+
+For `verify`, `ok: true` means the report is available. Require every group to have `ready: true`. A scoped App failure can leave dependent rows `blocked`. A 404 for the label is `missing`. Network, access or other inconclusive responses are `unknown`. Neither permits activation. A refused `create`, `configure` or `resume` can include the same report array in `checks` alongside the error. No client-supplied result can bypass these checks.
 
 ### Cards and conversations
 

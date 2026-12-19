@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from . import VERSION, cards, host
+from . import VERSION, cards, diagnostics, host
 from .config import settings
 from .scheduler import slots
 from .store import Error
 
 RUN_FIELDS = """id,request,project,card,generation,job,due,worker,kind,purpose,session,turn,state,
-    start,finish,result,message,metrics,config,cancel,handled,heartbeat"""
+    start,finish,result,message,metrics,config,cancel,handled,heartbeat,
+    EXISTS(SELECT 1 FROM completions WHERE completions.request=runs.request) AS awaiting_collection"""
 
 
 def run_view(row):
@@ -61,6 +62,7 @@ def summary(tx, project="", staff=None):
         "settings": settings(tx),
         "cron": tx.option("cron", {}),
         "pulse": tx.option("pulse"),
+        "background": diagnostics.active(tx),
         "projects": projects,
         "project": current,
         "profiles": tx.all("SELECT * FROM profiles ORDER BY role"),

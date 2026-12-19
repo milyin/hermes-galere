@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import time
 
-from . import codex, host, keys
+from . import codex, diagnostics, host, keys
 from .config import InvalidFields
 from .github import git_auth
 from .store import Error
@@ -64,6 +64,7 @@ def tools(store):
     checks = {}
     access = {}
     for name, probe in (("git", _git), ("gh", _gh), ("codex", codex.check_access)):
+        diagnostics.step("Check " + _REQUIRED[name])
         row = checks[name] = dict(requirement="required", available=present[name], configured=False)
         if not present[name]:
             row["error"] = f"Install {_REQUIRED[name]} on the gateway and check its PATH."
@@ -103,6 +104,7 @@ def inspect(store, apps, preferred=None):
     # Leave room for Hermes startup and cleanup inside the owner request (110 s).
     deadline = time.monotonic() + 75
     checks, _ = tools(store)
+    diagnostics.step("Check saved GitHub Apps and installation grants")
     row = checks["github"] = dict(requirement="at_least_one", available=False, configured=False)
     identities = []
     try:

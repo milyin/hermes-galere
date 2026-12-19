@@ -30,6 +30,7 @@ def gateway(tmp_path, monkeypatch):
         secret="",
         installs={},
         permissions={"contents": "write", "issues": "write", "pull_requests": "write"},
+        label_status=200,
     )
     monkeypatch.setattr(host, "installation", lambda: (store, None))
     monkeypatch.setattr(host, "prerequisites", lambda: dict(settings.tools))
@@ -68,7 +69,9 @@ def gateway(tmp_path, monkeypatch):
             )
         assert request.headers["Authorization"] == "Bearer private-grant"
         if path == "/repos/demo/project/branches/main":
-            return httpx.Response(200, json={})
+            return httpx.Response(200, json={"name": "main"})
+        if path.startswith("/repos/demo/project/labels/"):
+            return httpx.Response(settings.label_status, json={"name": path.split("/labels/")[1]})
         assert path == "/users/operator"
         return httpx.Response(200, json=dict(login="operator", type="User"))
 
@@ -289,7 +292,7 @@ def test_managed_profile_uses_owner_for_probes_and_create(gateway, monkeypatch):
     monkeypatch.setattr(owner, "request", use_owner)
     app = FastAPI()
     app.include_router(api.router)
-    for action in ["check_prerequisites", "check_tools", "create", "restore"]:
+    for action in ["check_prerequisites", "check_tools", "create", "restore", "resume", "configure"]:
         response = asyncio.run(webapp_request(app, "/action", json={"action": action}))
         assert response.json() == {"ok": True, "value": "owner"} and calls[-1] == action
 
@@ -441,3 +444,89 @@ def test_github_requests_share_the_remaining_owner_budget(gateway, monkeypatch):
         gateway.service.apps.client = client
         report = gateway.inspect()
     assert not report["ready"] and "timed out" in report["checks"]["github"]["error"]
+
+
+@pytest.mark.parametrize("http_status,outcome", [(404, "missing"), (403, "unknown"), (500, "unknown")])
+def test_intake_label_is_a_gate_for_connection_updates_and_resuming(
+    gateway, http_status, outcome, monkeypatch
+):
+    monkeypatch.setattr("galere.service.Service", lambda store: gateway.service)
+    gateway.installs[1] = [install()]
+    gateway.secret = json.dumps({"1": key()[1]})
+    call = gateway.service.operator
+    data = {"config": project(), "check_label": False, "ready": True}
+    assert call("verify", data)[0]["ready"]
+    gateway.label_status = http_status
+    report = call("verify", data)
+    assert report[0]["label_status"] == outcome and not report[0]["ready"]
+    assert report[0]["checks"]["app"]["status"] == "ready"
+    assert "private-grant" not in json.dumps(report)
+    with pytest.raises(InvalidFields) as rejected:
+        call("create", data)
+    assert rejected.value.checks == report and "label" in rejected.value.fields
+    assert not gateway.service.read("overview", {})["projects"]
+    gateway.label_status = 200
+    project_id = call("create", data)
+    saved = gateway.service.read("overview", {})["project"]
+    request = dict(project=project_id, revision=saved["revision"])
+    gateway.label_status = http_status
+    failed = api.action({"action": "resume", "data": {**request, "ready": True, "check_label": False}})
+    assert not failed["ok"] and failed["checks"] == report
+    assert gateway.service.read("overview", {})["project"]["paused"]
+    gateway.label_status = 200
+    assert call("resume", request)
+    gateway.label_status = http_status
+    with pytest.raises(InvalidFields) as rejected:
+        call("configure", {**request, "config": project(label="another")})
+    assert "label" in rejected.value.fields
+    row = gateway.service.read("overview", {})["project"]
+    assert not row["paused"] and row["revision"] == saved["revision"]
+    assert row["config"]["label"] == "build"
+    # Losing a label should not prevent editing unrelated Worker settings.
+    call("configure", {**request, "config": project(instructions="new instructions")})
+
+
+def test_startup_guards_the_approved_scheduler_scope(gateway):
+    gateway.installs[1] = [install()]
+    gateway.secret = json.dumps({"1": key()[1]})
+    service = gateway.service
+    pid = service.operator("create", {"config": project()})
+    revision = service.read("overview", {})["project"]["revision"]
+    expected = dict(project=pid, revision=revision, enabled=False, affected=[])
+    assert service.operator("check_start", expected)
+    other = service.projects.create(project(name="Other project"), paused=False)
+    with pytest.raises(Error, match="changed"):
+        service.operator("check_start", expected)
+    expected["affected"].append(other)
+    assert service.operator("check_start", expected)
+    with pytest.raises(Error, match="scheduler was disabled"):
+        service.operator("resume", dict(project=pid, revision=revision, require_scheduler=True))
+    with service.store.transaction() as tx:
+        assert tx.project(pid)["paused"]
+        tx.set_option("cron", {"enabled": True})
+    with pytest.raises(Error, match="changed"):
+        service.operator("check_start", expected)
+    assert service.operator("check_start", {**expected, "enabled": True})
+    assert service.operator("resume", dict(project=pid, revision=revision, require_scheduler=True))
+
+
+def test_resume_cannot_start_a_different_revision(gateway, monkeypatch):
+    gateway.installs[1] = [install()]
+    gateway.secret = json.dumps({"1": key()[1]})
+    service = gateway.service
+    project_id = service.operator("create", {"config": project()})
+    saved = service.read("overview", {})["project"]
+    verify = service.apps.verify
+
+    def change_during_check(cfg):
+        report = verify(cfg)
+        service.projects.save(project_id, {**cfg, "instructions": "concurrent edit"}, saved["revision"])
+        return report
+
+    monkeypatch.setattr(service.apps, "verify", change_during_check)
+    request = dict(project=project_id, revision=saved["revision"])
+    with pytest.raises(Error, match="changed"):
+        service.operator("resume", request)
+    with pytest.raises(Error, match="changed"):
+        service.operator("resume", request)
+    assert service.read("overview", {})["project"]["paused"]

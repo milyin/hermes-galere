@@ -221,6 +221,8 @@ def profile_name(role, project):
 
 def provision(store, role, project=""):
     """Register only newly created profiles. A name collision is never adopted."""
+    from . import diagnostics
+
     name = profile_name(role, project)
     directory = home(store) / "profiles" / name
     with lock(store.root / "host.lock"):
@@ -229,6 +231,7 @@ def provision(store, role, project=""):
         if not existing:
             if directory.exists() or directory.is_symlink():
                 raise Error("A different profile already uses " + name)
+            diagnostics.step("Create an isolated Hermes profile")
             hermes(
                 store,
                 "profile",
@@ -251,10 +254,12 @@ def provision(store, role, project=""):
         if installed.resolve() != PACKAGE:
             raise Error("This profile already contains a different plugin installation")
         if not existing or not existing["managed"]:
+            diagnostics.step("Enable Galère in the profile")
             hermes(store, "plugins", "enable", "galere", profile=name)
             with store.transaction("operator") as tx:
                 tx.execute("UPDATE profiles SET managed=1 WHERE name=?", name)
                 tx.event("profile.created", project, role=role, name=name)
+        diagnostics.step("Check the profile’s model and reasoning settings")
         configure_profile(store, name)
         return name
 

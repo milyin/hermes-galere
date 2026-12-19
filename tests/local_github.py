@@ -13,7 +13,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -66,6 +66,7 @@ class API:
         self.rotate_key()
         self.permissions = dict(issues="write", contents="write", pull_requests="write")
         self.issued = 0
+        self.labels = {"build", "galere"}
 
     def rotate_key(self):
         self.app = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -137,7 +138,8 @@ class API:
         route = path.removeprefix("/api/v3/repos/demo/project/")
         if method == "GET":
             if route.startswith("labels/"):
-                return {"name": route.split("/", 1)[1]}
+                label = unquote(route.split("/", 1)[1])
+                return {"name": label} if label in self.labels else None
             if route == "branches/main":
                 return {"name": "main"}
             if path == "/api/v3/users/operator":
@@ -218,7 +220,7 @@ def local_github(folder):
                 self.send_error(400)
                 return
             raw = json.dumps(result).encode()
-            self.send_response(200)
+            self.send_response(404 if result is None else 200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()

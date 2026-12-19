@@ -13,7 +13,7 @@ from .browser_engine import add_browser_options, browser_target
 from .usability import browser
 
 
-def example(home):
+def example(home, *, extra_repositories=(), label="ready"):
     """Use real scheduling decisions and fictional Worker replies for the gallery."""
     # Short card IDs are visible. Keep them stable when regenerating screenshots.
     ids = random.Random(42)
@@ -22,7 +22,9 @@ def example(home):
     url = f"https://github.com/{repo}"
     home.now += 11 * 3600
     start = home.now
-    project = home.create(name="Portside", repositories=[{"name": repo}], slots=2, label="ready")
+    project = home.create(
+        name="Portside", repositories=[{"name": repo}, *extra_repositories], slots=2, label=label
+    )
 
     def act(action, **fields):
         return home.service.operator(action, dict(project=project, **fields))
@@ -62,7 +64,7 @@ def example(home):
 
     for name in ("GitHubManager", "ProjectManager", "Technician", "RepairService"):
         act("profile", role=name)
-    act("resume")
+    home.service.projects.pause(project, False)
     advance(18)
     home.engine.now(project, "plan")
     advance(27)

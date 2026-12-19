@@ -4,6 +4,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+from collections import deque
 from unittest.mock import Mock
 
 import pytest
@@ -171,3 +172,14 @@ def test_operator_conversation_uses_same_thread_and_park_rebuilds(tmp_path, monk
         last = invoke()
         assert last["thread"] != first["thread"] and last["id"] != first["id"]
         assert len(calls) == 4
+
+
+def test_unavailable_model_has_a_safe_actionable_failure():
+    failure = dict(message="Sensitive server output", codexErrorInfo="modelNotFound")
+    turn = dict(id="turn", status="failed", error=failure)
+    event = dict(method="turn/completed", params=dict(turn=turn))
+    client = Mock(pending=deque([event]))
+    with pytest.raises(codex.Error, match="In Team") as exc:
+        codex.Client.answer(client, "thread", "turn", 0)
+    assert "Sensitive" not in str(exc.value)
+    client.log.write.assert_called_once_with("error", failure)

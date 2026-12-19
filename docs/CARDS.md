@@ -4,7 +4,7 @@ Open **Cards** to find a task, check its next step or intervene. A **card** is G
 
 ## Intake label
 
-The **intake label** is the GitHub label that selects open issues for this installation. The default is `galere`. The [GitHub Manager](TEAM.md#github-manager) checks all repositories configured for the project. Each eligible issue gets one card in that project.
+The **intake label** is the GitHub label that selects open issues for this installation. The default is `galere`. [Create it in every project repository](SETUP.md#enter-repository-details) before verifying access. The label must exist even when no issue carries it. The [GitHub Manager](TEAM.md#github-manager) checks all repositories configured for the project. Each eligible issue gets one card in that project.
 
 - For your own issues or issues from the configured bots, apply the label when you are ready. Check issues already carrying it before you start the project.
 - For an outside issue, review it and add a comment from your operator account explicitly authorizing work. For example, “I authorize Galère to work on this issue.” The label is still required. **Settings → Project → Outside contributions** can relax the comment requirement. Only allow this for trusted contributors.
@@ -36,7 +36,7 @@ Work on 42 can start when 37 reaches approval. This lets the team build a stack 
 | Status | What to do |
 | --- | --- |
 | Ready | Allow time for the scheduler. Check project pause, available slots and [machine limits](SCHEDULES.md#machine-limits) if the wait persists. |
-| Running | Open **View session** to follow the work. |
+| Running | Open **View log** to follow the work. |
 | Waiting on a card | Check the listed prerequisites and any holds. |
 | Blocked | Read the reason and answer any linked question at its source. Correct the cause before retrying. |
 | Stalled or Invalid pipeline | Inspect **History**. Restore missing Workers or let the [Technician](TEAM.md#technician) investigate. |
@@ -71,7 +71,7 @@ A scheduled run starts a fresh session. Previous sessions and scheduled runs can
 
 ## Talk to a Worker
 
-1. Open a card and choose **View session** for the relevant Worker. Reading leaves the workflow running.
+1. Open a card and choose **View log** for the relevant Worker. Reading leaves the workflow running.
 2. Choose **Take control** to hold automatic progression. An active turn can finish. Ask your question and select **Queue message**. For example, “Which test covers the empty input case? Explain without changing files.”
 3. Keep the project and scheduler active. The message needs a free slot after the current turn. Wait for the answer or choose **Discard message** for a pending question.
 4. Choose **Return to workflow**. Closing the session alone keeps the hold. A private conversation does not authorize delivery. Put durable instructions in the issue.

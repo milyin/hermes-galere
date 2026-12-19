@@ -293,29 +293,28 @@ def test_verify_distinguishes_label_from_access(status, expected):
         if path == "/users/operator":
             return httpx.Response(users[0], json=dict(login="operator", type="User"))
         if path == "/repos/demo/project/branches/main":
-            return httpx.Response(branches[0])
+            return httpx.Response(branches[0], json={"name": "main"})
         assert path == "/repos/demo/project/labels/ready to build"
-        return httpx.Response(status)
+        assert b"/labels/ready%20to%20build" in req.url.raw_path
+        return httpx.Response(status, json={"name": "Ready to build"})
 
     cfg = Project.parse(project(label="ready to build"))
     with httpx.Client(transport=httpx.MockTransport(github)) as client:
         apps = Apps(client=client, clock=lambda: 1)
-        apps.cache[(1, 1, "example", ("demo/project",))] = (
-            300,
+        apps._grant = lambda *a, **kwargs: (
             "fictional",
             {"contents": "write", "issues": "write", "pull_requests": "write"},
         )
-        assert apps.verify(cfg) == [{"repository": "demo/project", "identity": "example[bot]"}]
-        assert len(requests) == 2
-        assert apps.verify(cfg, check_label=True)[0]["label_status"] == expected
+        (group,) = apps.verify(cfg)
+        assert group["label_status"] == expected
+        assert group["ready"] == (status == 200)
+        assert len(requests) == 3
         users[0] = 404
-        with pytest.raises(InvalidFields) as missing:
-            apps.verify(cfg, check_label=True)
-        assert set(missing.value.fields) == {"operator"}
         branches[0] = 404
-        with pytest.raises(InvalidFields) as missing:
-            apps.verify(cfg, check_label=True)
-        assert set(missing.value.fields) == {"repositories.0.branch"}
+        (group,) = apps.verify(cfg)
+        assert not group["ready"]
+        assert group["checks"]["operator"]["status"] == group["checks"]["branch"]["status"] == "missing"
+        assert group["label_status"] == expected
 
 
 @pytest.mark.parametrize(

@@ -27,6 +27,8 @@ Test from a new install, a returning operator, a managed profile and an installa
 | Register a personal or organization App | Create App opens a blank third-party form with no return path. | The operator can explain the separate identity and permissions before leaving. The link preselects only the advertised permissions. A person with an App can skip registration. |
 | Install the App, import and verify | Several IDs look alike. A saved key can be mistaken for verified access. | The operator can locate or discover IDs, reject a wrong file, cancel rotation, verify the grant and correct a bad target without restarting. No private value, filename or local path reaches project Git or model traffic. |
 | Start, pause and recover | Scheduler enablement can resume a paused project. A disabled job can appear active. | Show affected projects, permissions and costs before launch. Distinguish machine scheduling, project pause, an unavailable gateway and a skipped turn. Keep a paused project paused when enabling the scheduler alone. |
+| Check repository access | A green App badge can hide a missing label. | Each assigned App shows a checklist. Disable creation on missing or unknown labels. Follow the label link, correct it and recheck with the same draft. Repeat with access revoked after a good check. |
+| Start automation | A slow profile setup can look frozen. | Hold one response. Confirm the current step, earlier successes and remaining steps. Read the log without leaving the dialog. Recover from a failed check and verify completed startup. |
 | Follow a labeled issue to approval | Empty boards give no intake path. All metrics navigate to an unfiltered board. | The operator can find eligible issues and the next scan, select the relevant cards, follow the source to approve and distinguish external and local decisions. |
 | Edit a card and dependency | Duplicate link names can silently drop data. Priority, snapshots and waiting are unexplained. | Prevent silent overwrite and loops. Show who can unblock work, when changed settings apply and what is retained by park, restart and delete. |
 | Inspect or join a Worker | Opening a session, taking control and returning have different effects. | Trace the same thread, identify queued messages, wait or discard, explicitly release. A viewing action never takes control. |
@@ -36,6 +38,12 @@ Test from a new install, a returning operator, a managed profile and an installa
 | Diagnose Activity and Stats | Hover-only chart readings, markers and unexplained totals hinder diagnosis. | Trace an event to a session, identify refusal or skip reasons, inspect usage and time range by keyboard and recover from empty filters. |
 | Set up backup, edit settings and repair | Raw edits and polling can silently erase drafts. Local, remote and shared changes look alike. | Safely switch form and JSON, retain stale edits, separate project and shared controls, identify sync direction and review local repair proposals. Explain removal before confirmation. |
 | Use CLI, scoped API, Staff help and documentation | Generic errors and terse option names provide little recovery guidance. | Help works without secrets. Invalid input gets a field or action and a correction. Role boundaries hold. Examples and on-screen terms agree in all three introductions. |
+
+## Repository setup on 19 December 2026
+
+The [connection test](../tests/usability.py) checks for an unavailable repository, a wrong branch and a missing label. It follows the label link, retries with the same draft and simulates a permission change after the earlier result. An early build refused creation correctly but collapsed the failed checklist in Chromium. The test now checks the visibility of the error in the table after submission.
+
+The startup walk holds a response while the Technician profile is being prepared. It opens the diagnostic log, returns to the running checklist with Escape, finishes startup and verifies that the retry log excludes previous failures. **Show all operations** still exposes the earlier attempts.
 
 ## Update regression on 19 December 2026
 

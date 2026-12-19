@@ -12,7 +12,7 @@ import httpx
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 
-from . import host
+from . import diagnostics, host
 from .config import App, InvalidFields, Repository, selected_app
 from .keys import signing_key
 from .store import Error, encode
@@ -202,7 +202,7 @@ class Apps:
             raise Error("The App is suspended. Ask its owner to resume the installation on GitHub.")
         return App.parse({"id": app_id, "slug": slug, "installation": installation["id"]})
 
-    def _grant(self, app, repos, *, fresh=False):
+    def _grant(self, app, repos, *, fresh=False, deadline=None):
         owners = {r.split("/")[0].lower() for r in repos}
         if len(owners) != 1:
             raise Error("An installation must belong to one repository owner")
@@ -210,7 +210,7 @@ class Apps:
         expires, token, permissions = self.cache.get(key, (0, "", {}))
         now = self.clock()
         if fresh or now >= expires:
-            assertion, slug = self._identity(app["id"])
+            assertion, slug = self._identity(app["id"], deadline=deadline)
             if slug != app["slug"]:
                 raise Error(f"GitHub reports the App slug {slug}. Use that slug or check the App ID.")
             result = request(
@@ -219,14 +219,25 @@ class Apps:
                 f"/app/installations/{app['installation']}/access_tokens",
                 assertion,
                 {"repositories": [r.split("/")[1] for r in repos]},
+                deadline=deadline,
             )
-            names = {r["full_name"].lower() for r in result.get("repositories", [])}
-            if names != {r.lower() for r in repos} or not result.get("token"):
+            if not isinstance(result, dict) or not isinstance(result.get("repositories"), list):
+                raise Error("GitHub did not confirm repository access. Check again.")
+            names = {
+                str(r.get("full_name", "")).lower() for r in result["repositories"] if isinstance(r, dict)
+            }
+            if (
+                names != {r.lower() for r in repos}
+                or not isinstance(result.get("token"), str)
+                or not result["token"]
+            ):
                 raise Error(
                     "GitHub did not grant the requested repository scope. Check which repositories the installation can access."
                 )
             token = result["token"]
-            permissions = result.get("permissions") or {}
+            permissions = result.get("permissions")
+            if not isinstance(permissions, dict):
+                permissions = {}
             self.cache[key] = (now + 3300, token, permissions)
         return token, permissions
 
@@ -258,66 +269,133 @@ class Apps:
             )
         return "https://github.com/" + backup["name"] + ".git", git_auth(token)
 
-    def verify(self, cfg, *, check_label=False, connecting=False):
-        checked = []
-        for index, repo in enumerate(cfg["repositories"]):
-            groups = {}
-            for name in ("GitHubManager", "ProjectManager", *cfg["workers"]):
-                app = selected_app(cfg, repo, name)
-                key = app["id"], app["installation"], app["slug"]
-                role = cfg["workers"].get(name, {}).get("role", name)
-                groups.setdefault(key, (app, set()))[1].add(role)
-            for app, roles in groups.values():
-                item = {"repository": repo["name"], "identity": app["slug"] + "[bot]"}
-                if connecting:
-                    token, permissions = self._connection_grant(app, repo["name"])
+    def verify(self, cfg):
+        """One complete report. A bad installation must not hide an independent fault."""
+        results = []
+        deadline = time.monotonic() + 75
+        for index, repo in enumerate(cfg["repositories"], 1):
+            diagnostics.step(f"Check access to repository {index} of {len(cfg['repositories'])}")
+            for app, roles in assignments(cfg, repo):
+                name = repo["name"]
+                checks = {}
+                item = dict(repository=name, identity=app["slug"] + "[bot]", checks=checks)
+                results.append(item)
+                try:
+                    token, permissions = self._grant(app, [name], fresh=True, deadline=deadline)
+                except Error as exc:
+                    checks["app"] = dict(status="unknown", message=str(exc))
+                    token = None
                 else:
-                    token, permissions = self._grant(app, [repo["name"]])
-                missing = permission_gaps(roles, permissions)
-                if missing and connecting:
-                    message = (
-                        f"Grant {app['slug']} "
-                        + ", ".join(missing)
-                        + f" on {repo['name']} and verify access again."
+                    checks["app"] = dict(status="ready")
+                    missing = permission_gaps(roles, permissions)
+                    if missing:
+                        item["warning"] = "Check permissions for " + ", ".join(missing)
+                        checks["permissions"] = dict(
+                            status="missing",
+                            message=f"Grant {app['slug']} " + ", ".join(missing) + f" on {name}.",
+                        )
+                    else:
+                        checks["permissions"] = dict(status="ready")
+                if not token:
+                    checks["permissions"] = dict(status="blocked")
+                base = "/repos/" + name
+                checks["branch"] = self._check(
+                    token,
+                    deadline,
+                    base + "/branches/" + quote(repo["branch"], safe=""),
+                    f"Cannot see branch {repo['branch']} in {name}. Check its name and the App’s Contents access.",
+                    lambda value: value.get("name") == repo["branch"],
+                )
+                checks["operator"] = self._check(
+                    token,
+                    deadline,
+                    "/users/" + cfg["operator"],
+                    "GitHub could not find that login. Enter your personal account name.",
+                    lambda value: (
+                        value.get("type") == "User"
+                        and str(value.get("login")).lower() == cfg["operator"].lower()
+                    ),
+                    "Choose a human operator account distinct from automation.",
+                )
+                if "GitHubManager" in roles:
+                    label = cfg["label"]
+                    checks["label"] = self._check(
+                        token,
+                        deadline,
+                        base + "/labels/" + quote(label, safe=""),
+                        f"Cannot find the intake label “{label}” in {name}. Create it or select an existing label.",
+                        lambda value: str(value.get("name", "")).casefold() == label.casefold(),
                     )
-                    raise InvalidFields({"prerequisites": message})
-                path = "/repos/" + repo["name"]
-                try:
-                    request(self.client, "GET", path + "/branches/" + quote(repo["branch"], safe=""), token)
-                except GitHubResponseError as exc:
-                    if exc.status == 404:
-                        raise InvalidFields(
-                            {
-                                f"repositories.{index}.branch": f"Cannot see branch {repo['branch']} in {repo['name']}. Check the branch name and the App’s Contents access."
-                            }
-                        ) from None
-                    raise
-                try:
-                    person = request(self.client, "GET", "/users/" + cfg["operator"], token)
-                except GitHubResponseError as exc:
-                    if exc.status == 404:
-                        raise InvalidFields(
-                            {
-                                "operator": "GitHub could not find that login. Enter your personal account name."
-                            }
-                        ) from None
-                    raise
-                if person.get("type") != "User" or person["login"].lower() != cfg["operator"].lower():
-                    raise InvalidFields(
-                        {"operator": "Choose a human operator account distinct from automation"}
+                    item["label_status"] = {"ready": "present", "missing": "missing"}.get(
+                        checks["label"]["status"], "unknown"
                     )
-                if check_label and "GitHubManager" in roles:
-                    try:
-                        request(self.client, "GET", path + "/labels/" + quote(cfg["label"], safe=""), token)
-                        item["label_status"] = "present"
-                    except GitHubResponseError as exc:
-                        item["label_status"] = "missing" if exc.status == 404 else "unknown"
-                    except Error:
-                        item["label_status"] = "unknown"
-                if missing:
-                    item["warning"] = "Check permissions for " + ", ".join(missing)
-                checked.append(item)
-        return checked
+                item["ready"] = all(row["status"] == "ready" for row in checks.values())
+        return results
+
+    def _check(self, token, deadline, path, missing, matches, mismatch=""):
+        if not token:
+            return dict(status="blocked")
+        try:
+            value = request(self.client, "GET", path, token, deadline=deadline)
+        except Error as exc:
+            if isinstance(exc, GitHubResponseError) and exc.status == 404:
+                return dict(status="missing", message=missing)
+            return dict(status="unknown", message=str(exc))
+        if not isinstance(value, dict) or not matches(value):
+            return dict(
+                status="unknown",
+                message=mismatch or "GitHub did not confirm the requested value. Check again.",
+            )
+        return dict(status="ready")
+
+
+def assignments(cfg, repo):
+    """Combine the permissions needed by all agents sharing an installation."""
+    groups = {}
+    for name in ("GitHubManager", "ProjectManager", *cfg["workers"]):
+        app = selected_app(cfg, repo, name)
+        key = app["id"], app["installation"], app["slug"]
+        role = cfg["workers"].get(name, {}).get("role", name)
+        groups.setdefault(key, (app, set()))[1].add(role)
+    return list(groups.values())
+
+
+def access_scope(cfg):
+    """Only these settings change the repository prerequisites."""
+    return (
+        cfg["operator"],
+        cfg["label"],
+        [
+            (r["name"], r["branch"], app, "GitHubManager" in roles, permission_gaps(roles, {}))
+            for r in cfg["repositories"]
+            for app, roles in assignments(cfg, r)
+        ],
+    )
+
+
+def require_access(cfg, report):
+    """Refuse incomplete results as well as missing permissions, even on a direct API write."""
+    expected = [
+        (i, repo["name"], app["slug"] + "[bot]", "GitHubManager" in roles)
+        for i, repo in enumerate(cfg["repositories"])
+        for app, roles in assignments(cfg, repo)
+    ]
+    incomplete = "Some repository checks are missing. Verify access again."
+    if not report or len(report) != len(expected):
+        raise InvalidFields({"prerequisites": incomplete})
+    for (index, repo, identity, manager), item in zip(expected, report):
+        required = ["app", "permissions", "branch", "operator"] + (["label"] if manager else [])
+        if item.get("repository") != repo or item.get("identity") != identity:
+            raise InvalidFields({"prerequisites": incomplete})
+        for key in required:
+            row = item.get("checks", {}).get(key, {})
+            if row.get("status") != "ready":
+                field = {
+                    "operator": "operator",
+                    "branch": f"repositories.{index}.branch",
+                    "label": "label",
+                }.get(key, "prerequisites")
+                raise InvalidFields({field: row.get("message", incomplete)}, checks=report)
 
 
 def permission_gaps(roles, grants):

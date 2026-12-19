@@ -182,7 +182,13 @@ class Client:
             elif event == "turn/completed" and params["turn"]["id"] == turn:
                 final = params["turn"]
                 if final.get("status") != "completed":
-                    self.log.write("error", final.get("error") or final.get("status"))
+                    failure = final.get("error") or {}
+                    self.log.write("error", failure or final.get("status"))
+                    if isinstance(failure, dict) and failure.get("codexErrorInfo") == "modelNotFound":
+                        raise Error(
+                            "Codex could not use this model. In Team, check the Worker’s model name and "
+                            "account access or clear the field for the Codex default. Then retry this step."
+                        )
                     raise Error("Codex did not complete this turn. See the session log.")
                 return text, metrics
 

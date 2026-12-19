@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 
-from . import host
+from . import diagnostics, host
 from .config import App, BackupSource, Project
 from .logs import ENCODED_KEY
 from .scheduler import set_jobs
@@ -155,9 +155,10 @@ class History:
 
 
 class Projects:
-    def __init__(self, store, remote=None):
+    def __init__(self, store, remote=None, *, verify=None):
         self.store = store
         self.remote = remote
+        self.verify = verify
 
     def create(self, raw, *, paused=True):
         cfg = Project.parse(raw)
@@ -199,8 +200,13 @@ class Projects:
         history = History(self.store, project)
         with host.lock(history.mutex):
             with self.store.transaction(read=True) as tx:
-                if tx.project(project)["revision"] != revision:
+                saved = tx.project(project)
+                if saved["revision"] != revision:
                     raise Error("Settings changed while you were editing. Reload before saving.")
+            if self.verify:
+                document_text(cfg)
+                self.verify(saved["config"], cfg, actor)
+            diagnostics.step("Save settings to local Git")
             rev = history.config(cfg)
             self._activate(project, cfg, rev, actor)
         return rev
@@ -226,9 +232,14 @@ class Projects:
             with self.store.transaction("operator" if replace else worker) as tx:
                 tx.event("memory.updated", project, worker=worker, revision=rev, length=len(value))
 
-    def pause(self, project, paused):
+    def pause(self, project, paused, *, revision=None, require_scheduler=False):
         with self.store.transaction("operator") as tx:
-            cfg = tx.project(project)["config"]
+            saved = tx.project(project)
+            if revision is not None and (saved["revision"] != revision or not saved["paused"]):
+                raise Error("Project settings or status changed. Review them before starting.")
+            if require_scheduler and not tx.option("cron", {}).get("enabled"):
+                raise Error("The shared scheduler was disabled during startup. Review it before starting.")
+            cfg = saved["config"]
             tx.execute("UPDATE projects SET paused=? WHERE id=?", int(paused), project)
             if not paused:
                 # Do not charge a paused project with missed runs or catch it up.
@@ -243,13 +254,16 @@ class Projects:
         alias = backup["app"]
         app = App.parse(raw.get("apps", {}).get(alias))
         cfg = {"apps": {alias: app}}
+        diagnostics.step("Check backup repository access")
         url, env = self.remote(cfg, backup)
         history = History(self.store, self.store.ident())
         history.path.parent.mkdir(parents=True, mode=0o700, exist_ok=False)
         try:
             with host.lock(history.mutex):
                 history.init()
+                diagnostics.step("Fetch the backup branch")
                 history.git("fetch", "--no-tags", url, "refs/heads/" + backup["backup"], env=env)
+                diagnostics.step("Validate and restore the paused project")
                 history.validate_tree("FETCH_HEAD")
                 history.git("reset", "--hard", "FETCH_HEAD")
                 saved = history.document()
@@ -279,10 +293,13 @@ class Projects:
             try:
                 url, env = self.remote(cfg, backup)
                 backup_ref = "HEAD:refs/heads/" + backup["backup"]
+                diagnostics.step("Push the local backup branch")
                 # Never pull from or force-push over a backup branch.
                 history.git("push", url, backup_ref, env=env)
+                diagnostics.step("Fetch and validate the upstream base")
                 history.git("fetch", "--no-tags", url, "refs/heads/" + backup["branch"], env=env)
                 history.validate_tree("FETCH_HEAD")
+                diagnostics.step("Merge compatible settings")
                 before = history.git("rev-parse", "HEAD")
                 try:
                     if (
@@ -299,6 +316,8 @@ class Projects:
                         raise Error("Change App or backup settings locally before merging")
                     rev = history.git("rev-parse", "HEAD")
                     if rev != before:
+                        if self.verify:
+                            self.verify(cfg, merged, "Git")
                         self._activate(project, merged, rev, "Git")
                 except Exception:
                     history.git("reset", "--hard", before)

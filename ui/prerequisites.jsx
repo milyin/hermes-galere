@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Button, Doc, Link, Panel, Problem, Tag, useApp } from './common'
+import { Button, Doc, Link, LogLink, Panel, Problem, Tag, useApp } from './common'
 
 // A check may finish after another check or a key replacement. Only the newest
 // response can open the form. Ordinary five-second overview polls never run probes.
@@ -225,6 +225,7 @@ export function Prerequisites({ inWizard = false, restore = false }) {
         <span role="status" id={statusId}>
           {message}
         </span>
+        <LogLink action="check_prerequisites" />
         {!inWizard && (
           <div className="gl-row">
             <Button
@@ -262,6 +263,166 @@ export function Welcome() {
         </p>
       </div>
       <Prerequisites />
+    </div>
+  )
+}
+
+const requiredChecks = ['app', 'permissions', 'branch', 'operator']
+const outcomes = {
+  ready: ['Ready', 'good'],
+  missing: ['Missing', 'red'],
+  unknown: ['Unverified', 'amber'],
+  blocked: ['Not checked', 'dim'],
+}
+
+export function projectReady(groups, cfg) {
+  return (
+    Array.isArray(groups) &&
+    !!groups.length &&
+    groups.every(
+      (item) =>
+        item?.ready === true &&
+        requiredChecks.every((key) => item.checks?.[key]?.status === 'ready') &&
+        Object.values(item.checks).every((check) => check.status === 'ready'),
+    ) &&
+    cfg.repositories.every((repo) =>
+      groups.some((item) => item.repository === repo.name && item.checks.label?.status === 'ready'),
+    )
+  )
+}
+
+function CheckHelp({ name, result, cfg, repository }) {
+  const ok = result.status === 'ready'
+  const url = 'https://github.com/' + repository.name
+  if (result.status === 'blocked') return <>Fix the App connection, then check again.</>
+  return (
+    <>
+      {result.message && <>{result.message} </>}
+      {name === 'app' && (
+        <>
+          {ok ? 'Installed on this repository.' : 'Check the key, App ID and installation.'}{' '}
+          <Doc topic="grant">Repository access</Doc>
+        </>
+      )}
+      {name === 'permissions' && (
+        <>
+          {ok
+            ? 'All assigned roles have the required access.'
+            : 'Accept any pending permission changes on GitHub.'}{' '}
+          <Doc topic="existing">Check App permissions</Doc>
+        </>
+      )}
+      {name === 'branch' && (
+        <>
+          {ok && (
+            <>
+              <code>{repository.branch}</code>{' '}
+            </>
+          )}
+          <Link inline url={url + '/branches'}>
+            View branches
+          </Link>
+        </>
+      )}
+      {name === 'operator' && (
+        <>
+          {ok && <>@{cfg.operator} can approve work. </>}
+          <Doc topic="operator">Choose the operator</Doc>
+        </>
+      )}
+      {name === 'label' && (
+        <>
+          {ok ? (
+            <>
+              <code>{cfg.label}</code> exists.{' '}
+            </>
+          ) : (
+            result.status === 'unknown' && (
+              <>
+                Check access to Issues and verify <code>{cfg.label}</code> again.{' '}
+              </>
+            )
+          )}
+          <Link inline url={url + '/labels'}>
+            {ok ? 'View labels' : 'Find or create the label'}
+          </Link>{' '}
+          <Doc topic="intake">Intake rules</Doc>
+        </>
+      )}
+    </>
+  )
+}
+
+const checkNames = {
+  app: 'GitHub App',
+  permissions: 'Permissions',
+  branch: 'Target branch',
+  operator: 'Operator account',
+  label: 'Intake label',
+}
+
+export function ProjectChecks({ groups, cfg, busy, retry, action = 'verify' }) {
+  const ready = projectReady(groups, cfg)
+  return (
+    <div className="gl-stack gl-project-checks">
+      <div className="gl-row">
+        <h4 className="gl-grow">Project prerequisites</h4>
+        {action !== 'startup' && <LogLink action={action} />}
+      </div>
+      <div className="gl-row">
+        <span className="gl-grow" role="status">
+          {busy
+            ? 'Checking assigned Apps, permissions, branches, operator and intake label…'
+            : ready
+              ? 'Access verified'
+              : 'Fix the required items and check again to continue.'}
+        </span>
+        {retry && (
+          <Button tone="small" icon="refresh" disabled={busy} onClick={retry}>
+            Check again
+          </Button>
+        )}
+      </div>
+      {!busy &&
+        groups?.map((group, i) => {
+          const repository = cfg.repositories.find((x) => x.name === group.repository)
+          if (!repository || !group.checks) return null
+          const caption = group.identity + ' · ' + group.repository
+          return (
+            <section className="gl-check-group" key={i}>
+              <strong>{caption}</strong>
+              <div className="gl-checklist">
+                <table aria-label={'Project prerequisites · ' + caption}>
+                  <thead>
+                    <tr>
+                      {['Required item', 'Status', 'Details and help'].map((name) => (
+                        <th key={name} scope="col">
+                          {name}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Object.entries(group.checks).map(([name, result]) => {
+                      const [status, tone] = outcomes[result.status] || outcomes.unknown
+                      return (
+                        <tr key={name}>
+                          <th scope="row">{checkNames[name]}</th>
+                          <td>
+                            <Tag tone={tone}>{status}</Tag>
+                          </td>
+                          <td>
+                            <CheckHelp {...{ name, result, cfg, repository }} />
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )
+        })}
     </div>
   )
 }

@@ -11,6 +11,8 @@ import {
   Input,
   IntakeOff,
   hasIntake,
+  LogLink,
+  RunLink,
   Panel,
   Problem,
   Sheet,
@@ -801,7 +803,7 @@ function JobEdit({ model }) {
   )
 }
 export function Schedules() {
-  const { state, project, act, ask, go, live, open } = useApp()
+  const { state, project, act, ask, go, live } = useApp()
   const model = useConfig()
   const { cfg, draft, edit } = model
   const reason = state.hermes_paused
@@ -864,6 +866,7 @@ export function Schedules() {
         )}
         {Object.entries(cfg.schedules).map(([name, value]) => {
           const due = state.schedules.find((x) => x.job === name && x.project === project.id)
+          const active = state.active.find((r) => r.project === project.id && r.job === name)
           const status = !value.enabled
             ? 'Off'
             : project.paused
@@ -884,6 +887,11 @@ export function Schedules() {
                 </p>
               </div>
               <Tag tone={status === 'Enabled' ? 'good' : 'dim'}>{status}</Tag>
+              {active && (
+                <RunLink run={active.id}>
+                  {active.awaiting_collection ? 'Reply received · View log' : 'Running · View log'}
+                </RunLink>
+              )}
               <Button
                 tone="small"
                 aria-label={'Run now · ' + name}
@@ -916,7 +924,11 @@ export function Schedules() {
           )
         })}
       </Panel>
-      <Panel name="Recent runs and skips" sub="This project and installation jobs · latest 50 occurrences">
+      <Panel
+        name="Recent runs and skips"
+        sub="This project and installation jobs · latest 50 occurrences"
+        action={<LogLink action="pulse">View scheduler log</LogLink>}
+      >
         {state.occurrences.map((x) => (
           <div key={x.project + x.job + x.at} className="gl-line">
             <time>{format(x.at, true)}</time>
@@ -926,11 +938,7 @@ export function Schedules() {
             </b>
             <Tag value={x.outcome} />
             <small>{skipReason(x.reason)}</small>
-            {x.run && (
-              <Button tone="small" onClick={() => open('session', { run: x.run })}>
-                View session
-              </Button>
-            )}
+            {x.run && <RunLink run={x.run} />}
           </div>
         ))}
         {!state.occurrences.length && <Empty>No runs yet. Scheduled and manual runs will appear here.</Empty>}

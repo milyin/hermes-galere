@@ -8,7 +8,7 @@
 
 ## Install
 
-Galère 0.1.2 uses the native Hermes plugin installer and the Hermes WebApp. It targets Linux and macOS with **Hermes 1.0.5 or later**, Git, GitHub CLI (`gh`) and Codex CLI. Linux has been exercised in WSL2. macOS verification is pending. This is a source release candidate. Catalog review is separate.
+Galère 0.1.3 uses the native Hermes plugin installer and the Hermes WebApp. It targets Linux and macOS with **Hermes 1.0.5 or later**, Git, GitHub CLI (`gh`) and Codex CLI. Linux has been exercised in WSL2. macOS verification is pending. This is a source release candidate. Catalog review is separate.
 
 Use the default Hermes profile to install Galère directly from GitHub and open the WebApp.
 
@@ -24,8 +24,8 @@ If Hermes offers to edit settings, press Enter to skip. Leave **GitHub keys** un
 1. Check [Prerequisites](docs/SETUP.md#prerequisites). Install any missing tools and sign in to Codex as the user running Hermes if prompted. Choose **Check again** after a change.
 2. Choose **Set up GitHub App**. The App publishes as a bot so you can approve from your own account. Use the [prefilled GitHub form](docs/SETUP.md#register-the-bot) or an existing App. Enter its numeric **App ID** and install it on the repository.
 3. Use **Import .pem** to save the private key in Hermes, then **Check App**. You can also [import from a terminal](docs/SETUP.md#import-from-a-terminal-instead). If an App is already ready, skip to the next step.
-4. Choose **Connect a project**. Enter the repository URL, your GitHub login, target branch and issue label. Select the App and choose **Verify access → Create project → Keep paused**.
-5. Review the team, schedules and labeled issues. When ready, choose **Overview → Start automation** and [follow a small first delivery](docs/SETUP.md#5-follow-the-first-delivery).
+4. Create the intake label in GitHub or choose an existing label. Choose **Connect a project**. Enter the repository URL, your GitHub login, target branch and issue label. Select the App and choose **Verify access → Create project → Keep paused**.
+5. Review the team, schedules and labeled issues. When ready, choose **Overview → Start automation** and [follow a small first delivery](docs/SETUP.md#5-follow-the-first-delivery). Use **Logs** to [trace each operation](docs/SCHEDULES.md#diagnostic-log).
 
 ## What happens to an issue
 

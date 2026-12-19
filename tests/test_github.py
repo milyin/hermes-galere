@@ -76,8 +76,10 @@ def test_app_exchange_repository_scope_and_short_lived_grants():
         assert req.method == "GET" and auth in grants
         if req.url.path == "/users/operator":
             return httpx.Response(200, json=dict(type="User", login="Operator"))
+        if req.url.path == "/repos/" + grants[auth][0] + "/labels/build":
+            return httpx.Response(200, json={"name": "build"})
         assert req.url.path == "/repos/" + grants[auth][0] + "/branches/main"
-        return httpx.Response(200, json={})
+        return httpx.Response(200, json={"name": "main"})
 
     apps = Apps(secret, httpx.Client(transport=httpx.MockTransport(github)), clock=lambda: now[0])
     manager = apps.grants(cfg, "GitHubManager")
@@ -93,7 +95,14 @@ def test_app_exchange_repository_scope_and_short_lived_grants():
     assert first[1] not in json.dumps(env) and second[1] not in json.dumps(env)
     now[0] += 3301
     assert apps.grants(cfg, "GitHubManager") != manager
-    assert len(apps.verify(cfg)) == 4
+    report = apps.verify(cfg)
+    assert len(report) == 4
+    assert [r["repository"] for r in report if "label_status" in r] == [
+        "demo/project",
+        "demo/wiki",
+        "demo/red",
+    ]
+    assert report[-1]["identity"] == "demo2[bot]" and "label" not in report[-1]["checks"]
     with pytest.raises(Error, match="one repository owner"):
         apps.token(cfg["apps"]["default"], ["demo/project", "other/red"])
 
@@ -200,7 +209,10 @@ def test_scoped_app_on_local_https_origin(tmp_path, monkeypatch):
         with httpx.Client(verify=ctx, trust_env=False) as http:
             apps = Apps(api.app_secret, http)
             cfg = Project.parse(project())
-            assert apps.verify(cfg) == [dict(repository="demo/project", identity="example[bot]")]
+            (group,) = apps.verify(cfg)
+            assert (
+                group["ready"] and group["identity"] == "example[bot]" and group["label_status"] == "present"
+            )
             assert apps.grants(cfg, "GitHubManager") == {"demo/project": "fixture-grant"}
             assert api.issued == 1 and not api.unexpected
             api.permissions = dict(contents="read", issues="write", pull_requests="read")

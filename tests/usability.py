@@ -590,32 +590,60 @@ def connect(w):
     w.click("Verify access")
     expect(w.field("Repository")).to_be_focused()
     w.audit("errors")
-    w.field("Repository").fill("https://github.com/demo/project.git")
+    w.field("Repository").fill("demo/unavailable")
     w.field("Operator account").fill("@operator")
+    w.click("Verify access")
+    w.contains("could not find its installation")
+    expect(w.dialog("Connect a project").get_by_text("Not checked", exact=True)).to_have_count(4)
+    expect(w.button("Create project")).to_be_disabled()
+    w.audit("unavailable-repository")
+    w.click("Back")
+    w.field("Repository").fill("https://github.com/demo/project.git")
     w.field("Target branch").fill("draft")
     expect(w.field("GitHub App")).to_have_value("1")
     w.click("Verify access")
-    expect(w.field("Target branch")).to_be_focused()
+    w.contains("Cannot see branch draft")
+    expect(w.button("Create project")).to_be_disabled()
     w.audit("wrong-branch")
+    w.click("Back")
     w.field("Target branch").fill("main")
     w.home.label = False
     w.click("Verify access")
+    w.contains("Cannot find the intake label")
+    dialog = w.dialog("Connect a project")
+    expect(dialog.get_by_role("table")).to_contain_text("Intake label")
+    expect(w.button("Create project")).to_be_disabled()
+    assert w.link("Find or create the label").path == "/demo/project/labels"
+    assert w.link("Intake rules").fragment == "intake-label"
+    w.audit("missing-label")
+    w.click("View diagnostic log")
+    w.contains("label missing")
+    w.audit("repository-log")
+    w.click("Close log")
+    expect(w.button("Create project")).to_be_disabled()
+    w.home.label = True
+    w.click("Check again")
     w.has("Access verified")
     w.audit("review")
-    # Losing access after review must prevent a save, preserve the draft and
-    # show the failed prerequisite until the installation is repaired.
+    # Revocation after a good check must preserve the draft and refuse the save.
     w.home.permissions["contents"] = "read"
     w.click("Create project")
-    dialog = w.dialog("Connect a project")
     expect(dialog.get_by_role("alert")).to_contain_text("Grant example")
-    expect(dialog.get_by_role("table")).to_contain_text("grant example contents (write)")
+    expect(dialog.get_by_role("table")).to_contain_text("Grant example contents (write)")
     assert not w.home.overview()["projects"]
-    expect(w.button("Create project")).not_to_be_visible()
+    expect(w.button("Create project")).to_be_disabled()
     w.home.permissions["contents"] = "write"
-    w.home.service.apps.cache.clear()
+    w.home.label = False
     w.click("Check again")
+    w.contains("Cannot find the intake label")
+    expect(w.button("Create project")).to_be_disabled()
+    w.home.label = True
+    w.click("Check again")
+    w.has("Access verified")
+    w.click("Back")
     expect(w.field("Repository")).to_have_value("https://github.com/demo/project.git")
     w.click("Verify access")
+    w.has("Access verified")
     w.home.failure = "create"
     probes = w.home.actions.count("check_prerequisites")
     w.click("Create project")
@@ -658,6 +686,11 @@ def settings(w):
     w.audit("github")
     w.click("Find installation")
     w.contains("Found example on demo/project")
+    w.home.label = False
+    w.click("Verify access")
+    w.contains("Cannot find the intake label")
+    expect(w.button("Save to Git")).to_be_disabled()
+    w.home.label = True
     w.click("Verify access")
     w.has("Access verified")
     w.click("Add App")
@@ -699,7 +732,7 @@ def settings(w):
     w.click("Project")
     w.field("Project name").fill("Keep this draft")
     p = w.home.overview()["project"]
-    w.home.service.projects.save(p["id"], {**p["config"], "name": "Remote change"}, p["revision"])
+    w.home.service.projects.save(p["id"], {**p["config"], "name": "Portside"}, p["revision"])
     w.click("Refresh")
     w.contains("Project settings changed")
     expect(w.field("Project name")).to_have_value("Keep this draft")
@@ -707,7 +740,7 @@ def settings(w):
     w.audit("stale")
     w.click("Reload project")
     w.click("Discard edits")
-    expect(w.field("Project name")).to_have_value("Remote change")
+    expect(w.field("Project name")).to_have_value("Portside")
     w.click("Installation")
     w.root.get_by_text("Verify a Galère update", exact=True).click()
     w.has(api.LOADED_BUILD)
@@ -735,20 +768,65 @@ def settings(w):
 def activation(w):
     w.nav("Overview")
     w.click("Start automation")
-    w.home.service.apps.cache.clear()
     w.home.permissions["contents"] = "read"
     w.click("Start project")
-    w.has("Start with warnings")
+    w.has("Startup stopped")
+    w.contains("Grant example contents (write)")
+    expect(w.button("Start with warnings")).to_have_count(0)
     assert w.home.overview()["project"]["paused"]
+    assert not w.home.overview()["profiles"]
     w.audit("limited-access")
     w.home.permissions["contents"] = "write"
-    w.home.service.apps.cache.clear()
+    w.home.label = False
+    w.click("Retry startup")
+    w.contains("Cannot find the intake label")
+    assert w.home.overview()["project"]["paused"] and not w.home.overview()["profiles"]
+    w.audit("start-no-label")
+    w.home.label = True
     w.home.failure = "profile"
-    w.click("Start with warnings")
+    w.click("Retry startup")
     w.contains("Preparing GitHub Manager failed")
     w.audit("failed-start")
     w.home.failure = ""
-    w.click("Start with warnings")
+    w.page.evaluate("""() => {
+        const call = window.galereCall
+        let release
+        const delay = new Promise(resolve => { release = resolve })
+        window.galereCall = async (route, body) => {
+            if (body.action === 'profile' && body.data.role === 'Technician') await delay
+            return call(route,body)
+        }
+        window.finishProfile = () => { window.galereCall = call; release() }
+    }""")
+    w.click("Retry startup")
+    dialog = w.dialog("Start automation")
+    steps = dialog.get_by_role("list", name="Startup steps")
+    expect(steps.get_by_text("Preparing Technician", exact=True)).to_be_visible()
+    expect(steps.get_by_text("Done", exact=True)).to_have_count(4)
+    expect(steps.get_by_text("In progress", exact=True)).to_have_count(1)
+    expect(steps.get_by_text("Waiting", exact=True)).to_have_count(3)
+    w.audit("starting")
+    w.click("View diagnostic log")
+    expect(w.dialog("Diagnostic log")).to_contain_text("Preparing Technician")
+    w.audit("startup-log")
+    w.page.keyboard.press("Escape")
+    expect(dialog).to_be_visible()
+    assert w.home.overview()["project"]["paused"]
+    w.page.evaluate("window.finishProfile()")
+    w.has("Automation started")
+    expect(steps.get_by_text("Done", exact=True)).to_have_count(8)
+    w.audit("startup-complete")
+    w.click("View diagnostic log")
+    expect(w.dialog("Diagnostic log")).to_contain_text("Activate the verified revision")
+    expect(w.dialog("Diagnostic log")).to_contain_text("Compare project revision and shared scheduler")
+    expect(w.dialog("Diagnostic log").locator(".gl-log > li")).to_have_count(8)
+    expect(w.dialog("Diagnostic log")).not_to_contain_text("label missing")
+    w.click("Show all operations")
+    expect(w.dialog("Diagnostic log")).to_contain_text("label missing")
+    w.click("Show related operations")
+    expect(w.dialog("Diagnostic log")).not_to_contain_text("label missing")
+    w.click("Close log")
+    w.click("Done")
     w.has("Active")
     assert not w.home.overview()["project"]["paused"]
     assert len(w.home.overview()["profiles"]) == 4
@@ -776,6 +854,10 @@ def team_and_routes(w):
     w.contains("Use the model identifier without spaces")
     expect(w.field("Model")).to_be_focused()
     w.audit("invalid-model")
+    w.field("Model").fill("gpt-6..3-astra")
+    w.click("Save changes")
+    w.contains("model version has consecutive dots")
+    expect(w.field("Model")).to_be_focused()
     w.click("Cancel")
     w.click("Discard changes")
     w.click("Edit Technician")
@@ -890,7 +972,7 @@ def schedules(w):
     w.contains("Free disk space was below")
     assert not w.home.pending
     w.home.metrics["disk_mib"] = 65536
-    w.click("View session")
+    w.click("View run log")
     w.contains("Scheduled runs start a new session")
     w.audit("schedule-log")
     w.close()

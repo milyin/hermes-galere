@@ -32,8 +32,9 @@ STAFF = {"GitHubManager", "ProjectManager", "Technician", "RepairService"}
 class InvalidFields(Error):
     """Keep the useful location, without sending supplied values or regular expressions."""
 
-    def __init__(self, fields):
+    def __init__(self, fields, *, checks=None):
         self.fields = fields
+        self.checks = checks
         super().__init__(" · ".join(dict.fromkeys(fields.values())))
 
 
@@ -165,6 +166,16 @@ class Worker(Agent):
     harness: Literal["codex"] = "codex"
     role: Literal["Developer", "Reviewer", "Merger", "Architect", "QA", "Custom"] = "Custom"
     app: Name | None = None
+
+    @field_validator("model")
+    @classmethod
+    def valid_model(cls, value):
+        if re.search(r"\d\.{2,}\d", value):
+            raise ValueError(
+                "The model version has consecutive dots. "
+                "Check the exact identifier or leave it empty for the default."
+            )
+        return value
 
 
 class Pipeline(Document):

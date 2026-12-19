@@ -458,7 +458,15 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             assert (candidate / "plugin.yaml").read_bytes() == (package / "plugin.yaml").read_bytes()
             print("PASS Technician escalated to Repair Service and prepared an isolated local checkout")
             app.operator("scheduler", dict(enabled=True))
-            app.operator("resume", dict(project=project_id))
+            # Unlike the subprocesses, this test process predates the CLI key import.
+            # Bind the same isolated profile scope that Hermes uses for a new request.
+            from agent.secret_scope import build_profile_secret_scope, reset_secret_scope, set_secret_scope
+
+            scope = set_secret_scope(build_profile_secret_scope(agent))
+            try:
+                app.operator("resume", dict(project=project_id))
+            finally:
+                reset_secret_scope(scope)
             manager("intake", dict(issue=ISSUE))
             # The real gateway cron drives the initial dispatch. No open browser or manual pulse.
             # Registration can fall just after a tick. The first due minute can in
@@ -513,7 +521,8 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             )
             assert len(calls) == 6 and len(script.results) == 3
             traffic = str(calls) + str(dialogs)
-            assert api.issued == 6 and api.app_secret() not in traffic
+            # Six runs plus the fresh scoped grant required before activation.
+            assert api.issued == 7 and api.app_secret() not in traffic
             assert pem.name not in traffic and api.app_pem().decode().splitlines()[1] not in traffic
             assert not (workspace.directory(store, dev)).exists()
             print("PASS one delivery via installed profiles, Codex, gh and a local HTTPS origin")
@@ -530,7 +539,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             assert "QA test" in scheduled[2][2] and "Plan test" in scheduled[0][2]
             history = History(store, project_id)
             assert history.memory("Architect").strip() == history.memory("QA").strip() == memory
-            assert len(calls) == 9 and api.issued == 9
+            assert len(calls) == 9 and api.issued == 10
             print("PASS separate fresh scheduled threads, cleanup and per-Worker project memory")
             if browser:
                 from .native_browser import check

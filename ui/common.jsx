@@ -210,32 +210,26 @@ export function IssueList({ repository, intake, children }) {
     </Link>
   )
 }
-export function VerifiedApps({ checks }) {
-  return checks?.map((x) => (
-    <div key={x.identity + x.repository} className="gl-stack">
-      <div className="gl-row">
-        <Tag tone={x.warning ? 'amber' : 'good'}>{x.warning ? 'Limited access' : 'Access verified'}</Tag>
-        <span>
-          {x.identity} · {x.repository}
-        </span>
-      </div>
-      {x.warning && (
-        <p>
-          {x.warning} Check Repository permissions in the App settings and accept any pending changes in the
-          installation.
-        </p>
-      )}
-      {['missing', 'unknown'].includes(x.label_status) && (
-        <p>
-          {x.label_status === 'missing'
-            ? 'The intake label is missing.'
-            : 'Could not check the intake label.'}{' '}
-          <Link url={'https://github.com/' + x.repository + '/labels'}>Check or create the label</Link> before
-          you expect issues to appear here.
-        </p>
-      )}
-    </div>
-  ))
+export function LogLink({ action, trace, children = 'View diagnostic log' }) {
+  const { showLogs, operation } = useApp()
+  const current = trace || (action && operation?.action === action ? operation.trace : undefined)
+  return (
+    <button
+      className="gl-text-btn gl-log-link"
+      type="button"
+      onClick={() => showLogs({ filter: action || 'all', trace: current })}
+    >
+      {children}
+    </button>
+  )
+}
+export function RunLink({ run, card, children = 'View run log' }) {
+  const { open } = useApp()
+  return (
+    <Button tone="small" onClick={() => open('session', { run, card })}>
+      {children}
+    </Button>
+  )
 }
 export function Help({ title, children }) {
   return (
@@ -252,8 +246,8 @@ export function Problem({ children }) {
     </div>
   ) : null
 }
-export function Message() {
-  const { notice, announce, recovery, state, retryRead } = useApp()
+export function Message({ quiet = false }) {
+  const { notice, announce, recovery, state, retryRead, operation, pending } = useApp()
   if (recovery)
     return (
       <div className={'gl-update' + (state ? '' : ' gl-update-start')} role="alert">
@@ -269,9 +263,9 @@ export function Message() {
             </p>
           ) : (
             <p>
-              The Hermes gateway is still serving an older Galère API. If it stays on this version, wait
-              until it’s safe to interrupt other work. Run <code>hermes gateway restart</code> on the
-              gateway machine, then reload this tab.
+              The Hermes gateway is still serving an older Galère API. If it stays on this version, wait until
+              it’s safe to interrupt other work. Run <code>hermes gateway restart</code> on the gateway
+              machine, then reload this tab.
             </p>
           )}
           {state && <p>Changes are paused. Copy any unsaved edits before reloading.</p>}
@@ -284,6 +278,15 @@ export function Message() {
         </div>
       </div>
     )
+  if (!quiet && pending && operation?.state === 'running')
+    return (
+      <div className="gl-message gl-running">
+        <span className="gl-grow" role="status">
+          {operation.name}…
+        </span>
+        <LogLink action={operation.action} />
+      </div>
+    )
   if (!notice) return null
   return (
     <div
@@ -291,6 +294,8 @@ export function Message() {
       role={notice.error ? 'alert' : 'status'}
     >
       <span className="gl-grow">{notice.text}</span>
+      {notice.run && <RunLink run={notice.run} />}
+      {!notice.run && notice.log && <LogLink {...notice.log} />}
       {notice.retry && <Button onClick={notice.retry}>Try again</Button>}
       <button type="button" aria-label="Dismiss" onClick={() => announce()}>
         <Icon name="close" />
@@ -347,7 +352,7 @@ export function useInvalidFocus(root, pending) {
   return () => move((n) => n + 1)
 }
 export function ImportKey({ appId, onSaved, imported = false }) {
-  const { send, state, perform, ask, update } = useApp()
+  const { send, state, perform, ask, update, operation } = useApp()
   const picker = useRef()
   const [issue, setIssue] = useState('')
   const [saved, setSaved] = useState('')
@@ -429,6 +434,11 @@ export function ImportKey({ appId, onSaved, imported = false }) {
         )}
       </div>
       <Problem>{issue}</Problem>
+      {(issue || saved === id) && operation?.action === 'github-key' && (
+        <div>
+          <LogLink action="github-key">View import log</LogLink>
+        </div>
+      )}
     </div>
   )
 }
@@ -534,7 +544,7 @@ export function Pairs({ items }) {
     </dl>
   )
 }
-export function Sheet({ name, close, children, footer, wide = false }) {
+export function Sheet({ name, close, children, footer, wide = false, inspecting = false, quiet = false }) {
   const ref = useRef()
   const { pending, recovery } = useApp()
   useLayoutEffect(() => {
@@ -576,7 +586,7 @@ export function Sheet({ name, close, children, footer, wide = false }) {
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
           e.stopPropagation()
-          if (!pending) close()
+          if (!pending || inspecting) close()
         }
         if (e.key === 'Tab') {
           e.stopPropagation()
@@ -609,9 +619,15 @@ export function Sheet({ name, close, children, footer, wide = false }) {
       >
         <div className="gl-sheet-top">
           <h2>{name}</h2>
-          <Button tone="ghost" aria-label="Close" icon="close" onClick={close} />
+          {inspecting ? (
+            <button type="button" className="gl-btn ghost" aria-label="Close log" onClick={close}>
+              <Icon name="close" />
+            </button>
+          ) : (
+            <Button tone="ghost" aria-label="Close" icon="close" onClick={close} />
+          )}
         </div>
-        <Message />
+        {!inspecting && <Message quiet={quiet} />}
         <div className="gl-sheet-body" tabIndex={recovery ? 0 : undefined}>
           {children}
         </div>

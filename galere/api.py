@@ -5,7 +5,7 @@ import json
 from fastapi import APIRouter, Body, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
-from . import VERSION, host
+from . import VERSION, diagnostics, host
 from .activation import LOADED_BUILD, RESTART, installed_build
 from .config import InvalidFields
 from .keys import MAX_PEM, import_key
@@ -105,7 +105,7 @@ def _check_data(action, data):
             if name == "card" and data[name] is None and action in ("activity", "card.create"):
                 continue
             raise InvalidFields({name: f"Supply {name} as text. Use full IDs from overview or detail."})
-    for name in ("delivery", "enabled", "check_label"):
+    for name in ("delivery", "enabled", "check_label", "require_scheduler"):
         if name in data and type(data[name]) is not bool:
             raise InvalidFields({name: f"Use true or false without quotes for {name}."})
     if action == "stats":
@@ -142,19 +142,27 @@ def _call(envelope, *, write):
         store, staff = host.installation()
         app = Service(store)
         if write:
-            if staff and action in owner.OPERATOR:
-                result = owner.request(store, action, data)
-            else:
-                result = app.operator(action, data)
-            if action.startswith("card.") or action in ("say", "resume", "remove"):
-                _wake(app)
+            with diagnostics.operation(store, action, data, trace=envelope.get("trace")) as operation:
+                if staff and action in owner.OPERATOR:
+                    diagnostics.step("Run checks in the default Hermes profile")
+                    result = owner.request(store, action, data)
+                else:
+                    result = app.operator(action, data)
+                if operation:
+                    operation.outcome(result)
+                if action.startswith("card.") or action in ("say", "resume", "remove"):
+                    diagnostics.step("Reconcile runs and dispatch eligible work")
+                    _wake(app)
         else:
             result = app.read(action, data, staff)
             if action == "overview":
                 result.update(build=LOADED_BUILD, installed_build=installed_build())
         return {"ok": True, "value": result}
     except InvalidFields as exc:
-        return {"ok": False, "error": str(exc)[:600], "fields": exc.fields}
+        reply = {"ok": False, "error": str(exc)[:600], "fields": exc.fields}
+        if exc.checks is not None:
+            reply["checks"] = exc.checks
+        return reply
     except Error as exc:
         return {"ok": False, "error": str(exc)[:600]}
     except KeyError as exc:

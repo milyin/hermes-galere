@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import shutil
 
-from . import cards, channel, host, prerequisites, staff, views
+from . import cards, channel, diagnostics, host, prerequisites, staff, views
 from .config import STAFF, InvalidFields, Project, Settings, schedule_preview, settings
-from .github import LINK, Apps, canonical
+from .github import LINK, Apps, access_scope, canonical, require_access
 from .manager import Manager
 from .projects import History, Projects, document_text
 from .scheduler import set_jobs
@@ -17,7 +17,7 @@ class Service:
     def __init__(self, store, *, apps=None, github=None, scheduler=None):
         self.store = store
         self.apps = apps or Apps()
-        self.projects = Projects(store, self.apps.backup)
+        self.projects = Projects(store, self.apps.backup, verify=self.verify_changes)
         self.github = github
         self.scheduler = scheduler
 
@@ -51,6 +51,17 @@ class Service:
                 with self.store.transaction() as tx:
                     tx.clear("model-" + profile["name"])
 
+    def verify_changes(self, old, cfg, actor):
+        if access_scope(old) == access_scope(cfg):
+            return
+        if actor == "ProjectManager":
+            from . import owner
+
+            report = owner.request(self.store, "verify", {"config": cfg})
+        else:
+            report = self.apps.verify(cfg)
+        require_access(cfg, report)
+
     def configure(self, project, data, actor="operator"):
         with self.store.transaction(read=True) as tx:
             previous = tx.project(project)["config"]["staff"]
@@ -83,6 +94,8 @@ class Service:
                     **views.summary(tx, data.get("project", ""), profile),
                     "hermes_paused": host.paused(self.store),
                 }
+            if action == "diagnostics":
+                return diagnostics.recent(tx)
             if action == "schedule_preview":
                 return schedule_preview(data.get("cron"), tx.at)
             if action == "stats":
@@ -110,7 +123,7 @@ class Service:
             if action == "template":
                 return Project.parse(data["config"])
         raise Error(
-            "Unknown view. Try overview, detail, session, activity, stats, memory, template or schedule_preview."
+            "Unknown view. Try overview, detail, session, activity, diagnostics, stats, memory, template or schedule_preview."
         )
 
     def operator(self, action, data):
@@ -120,7 +133,8 @@ class Service:
             document_text(cfg)
             prerequisites.require_tools(self.store)
             # A fresh, repository-scoped grant is stronger than an earlier App readiness result.
-            self.apps.verify(cfg, connecting=True)
+            require_access(cfg, self.apps.verify(cfg))
+            diagnostics.step("Save a paused project in local Git")
             return self.projects.create(cfg)
         if action == "restore":
             prerequisites.require_tools(self.store)
@@ -140,14 +154,32 @@ class Service:
             if cfg is None:
                 with self.store.transaction(read=True) as tx:
                     cfg = tx.project(p)["config"]
-            parsed = Project.parse(cfg)
-            if data.get("check_label") is True:
-                return self.apps.verify(parsed, check_label=True)
-            return self.apps.verify(parsed)
+            return self.apps.verify(Project.parse(cfg))
         if action == "check_prerequisites":
             return prerequisites.inspect(self.store, self.apps, data.get("app_id"))
         if action == "check_tools":
             return prerequisites.require_tools(self.store)
+        if action == "check_start":
+            # Profile creation can take minutes. Recheck what the operator agreed
+            # to before enabling a scheduler shared with other active projects.
+            diagnostics.step("Compare project revision and shared scheduler settings")
+            with self.store.transaction(read=True) as tx:
+                project = tx.project(p)
+                enabled = bool(tx.option("cron", {}).get("enabled"))
+                active = tx.all("SELECT id FROM projects WHERE removed IS NULL AND paused=0")
+            affected = data.get("affected", [])
+            if (
+                not project["paused"]
+                or project["revision"] != data.get("revision")
+                or host.paused(self.store)
+                or enabled is not data.get("enabled")
+                or not isinstance(affected, list)
+                or (not enabled and any(item["id"] not in affected for item in active))
+            ):
+                raise Error(
+                    "Settings changed during setup. Review the project and scheduler before starting."
+                )
+            return True
         if action == "sync":
             return self.sync(p)
         if action == "profile":
@@ -161,8 +193,10 @@ class Service:
                     tx.project(p)
             else:
                 p = ""
+            diagnostics.step("Prepare the managed Hermes profile")
             return host.provision(self.store, role, p)
         if action == "scheduler":
+            diagnostics.step("Register the scheduler change with Hermes")
             return host.scheduler(self.store, data["enabled"], data.get("minutes", 1))
         if action == "settings":
             cfg = Settings.parse(data["settings"])
@@ -176,8 +210,21 @@ class Service:
                 tx.event("settings.updated")
             self.update_profiles("")
             return True
-        if action in ("pause", "resume"):
-            self.projects.pause(p, action == "pause")
+        if action == "resume":
+            with self.store.transaction(read=True) as tx:
+                saved = tx.project(p)
+            revision = data.get("revision", saved["revision"])
+            if revision != saved["revision"]:
+                raise Error("Project settings changed. Review them before starting.")
+            prerequisites.require_tools(self.store)
+            require_access(saved["config"], self.apps.verify(saved["config"]))
+            if host.paused(self.store):
+                raise Error("Hermes is paused. Resume it before starting new work.")
+            diagnostics.step("Activate the verified revision and its schedules")
+            self.projects.pause(p, False, revision=revision, require_scheduler=data.get("require_scheduler"))
+            return True
+        if action == "pause":
+            self.projects.pause(p, True)
             return True
         if action == "remove":
             return self.remove(p)

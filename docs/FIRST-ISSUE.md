@@ -6,8 +6,8 @@ Take a one-line documentation change from GitHub to a reviewed pull request (PR)
 
 Use a **trusted test repository** with a README and a branch called `main`. These steps publish a real issue, branch, PR and comments. Approval can merge the change. Model calls can cost money.
 
-1. [Install Galère](SETUP.md) and [connect the repository](SETUP.md#choose-a-repository). Choose **Keep paused**. Use your own GitHub login as the [operator](TEAM.md#operator), the default `galere` label and the standard Developer → Reviewer pipeline.
-2. Create the `galere` label in GitHub if needed. Check that no other open issues carry it. Use a project with no other automation that automatically merges PRs or closes issues.
+1. Create the `galere` label in GitHub if needed. Check that no other open issues carry it. Use a project with no other automation that automatically merges PRs or closes issues.
+2. [Install Galère](SETUP.md) and [connect the repository](SETUP.md#enter-repository-details). Use your own GitHub login as the [operator](TEAM.md#operator), the existing `galere` label and the standard Developer → Reviewer pipeline. When all checks pass, choose **Create project → Keep paused**.
 3. Open **Galère → Team**. Beside **GitHub Manager**, choose **Create profile** if needed, then **Chat**. Ask for a short reply without taking any actions. If the profile cannot reply, [configure its model access](SETUP.md#give-staff-access-to-models) before continuing.
 4. Choose **Settings → Installation → Prerequisites → Check again**. Confirm that Codex is ready. It runs commands with [the same access as Hermes](SETUP.md#how-codex-runs) and can make changes outside the checkout.
 5. In **Schedules**, check that `intake` is on. Keep the optional jobs off for this exercise.
@@ -22,7 +22,7 @@ Apply the `galere` label. Back in **Overview**, open the list of labeled issues 
 
 ## 2. Start the project
 
-Choose **Overview → Start automation**. Check the repository, branch, operator and any other projects affected. Choose **Enable scheduler and start** or **Start project** if the scheduler is already on. Wait for the gateway to check in.
+Choose **Overview → Start automation**. Check the repository, branch, operator and any other projects affected. Choose **Enable scheduler and start** or **Start project** if the scheduler is already on. On **Automation started**, choose **Done**. Wait for the gateway to check in.
 
 The [GitHub Manager](TEAM.md#github-manager) checks for work every ten minutes by default. To request a check now, open **Schedules**, find `intake` and choose **Run now**. If a check is running, let it finish.
 
@@ -30,7 +30,7 @@ Open **Cards**. Look for one card with a link to your issue. If you [can’t fin
 
 ## 3. Check the work
 
-Open the card. The [Developer and Reviewer](TEAM.md#workers) work in separate checkouts. **View session** lets you read a Worker’s output while the card continues. A review that requests changes sends work back to development.
+Open the card. The [Developer and Reviewer](TEAM.md#workers) work in separate checkouts. **View log** lets you read a Worker’s output while the card continues. A review that requests changes sends work back to development.
 
 When the card says **Needs approval**, open the PR from the card. Check the following on GitHub.
 

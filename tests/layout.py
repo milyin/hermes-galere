@@ -85,6 +85,9 @@ def setup(w, width, height):
     w.field("Installation ID").fill("9876")
     w.click("Verify access")
     w.contains("GitHub reports the App slug")
+    expect(w.button("Create project")).to_be_disabled()
+    check("project-prerequisites")
+    w.click("Back")
     # Editing one character after a validation failure used to steal focus.
     w.field("App slug").focus()
     w.page.keyboard.press("End")
@@ -117,12 +120,14 @@ def navigation_widths(w):
 
 def layout(w):
     setup(w, 840, 470)
-    example(w.home)
+    example(
+        w.home,
+        extra_repositories=[dict(name="b" * 34 + "/" + "k" * 93, branch="release/" + "l" * 140)],
+        label="xyz" * 15,
+    )
     project = w.home.overview()["project"]
     cfg = project["config"]
     cfg["name"] = "A" * 100
-    cfg["repositories"].append(dict(name="b" * 34 + "/" + "k" * 93, branch="release/" + "l" * 140))
-    cfg["label"] = "xyz" * 15
     cfg["workers"]["B" * 48] = dict(role="Custom")
     cfg["schedules"]["T" * 48] = dict(agent="B" * 48, cron="0 8 * * 1-5", enabled=False)
     w.home.service.projects.save(project["id"], cfg, project["revision"])

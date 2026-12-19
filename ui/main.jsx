@@ -7,6 +7,7 @@ import { Activity, CardEditor, CardSheet, Cards, Overview, Session } from './wor
 import { Pipelines, Schedules, Team } from './configuration'
 import { DeveloperSettings, Settings } from './settings'
 import { Stats } from './stats'
+import { Diagnostics, operationName, traceId } from './diagnostics'
 import styles from './styles.css'
 
 const pages = { Overview, Cards, Team, Pipelines, Schedules, Activity, Stats, Settings }
@@ -59,6 +60,8 @@ function App({ ctx, selection }) {
   const [pending, busy] = useState(false)
   const [revision, reload] = useState(0)
   const [notice, announce] = useState()
+  const [operation, showOperation] = useState()
+  const [log, showLogs] = useState('')
   const [unreachable, warn] = useState('')
   const [recovery, setRecovery] = useState('')
   const blocked = useRef(false)
@@ -77,7 +80,7 @@ function App({ ctx, selection }) {
   // dashboard routes. Negotiate on the read-only overview before any action.
   // Never resend a write or change transport on an authorization/network error.
   const direct = useRef(false)
-  const send = useCallback(
+  const transport = useCallback(
     async (route, payload) => {
       const body = { ...payload, build: GALERE_BUILD }
       const gateway = () => host.request('plugin.galere.webapp', { route, body }, 120000)
@@ -103,19 +106,59 @@ function App({ ctx, selection }) {
     },
     [ctx],
   )
+  // Track only the label and timing. Never retain the key, filename or request body.
+  const send = useCallback(
+    async (route, payload, trace) => {
+      if (route === 'view') return transport(route, payload)
+      trace ||= traceId()
+      const action = route === 'github-key' ? route : payload.action
+      const role = action === 'profile' ? payload.data?.role : ''
+      const item = {
+        action,
+        role,
+        trace,
+        name: operationName(action, role),
+        state: 'running',
+        start: Date.now() / 1000,
+      }
+      showOperation(item)
+      let reply
+      try {
+        reply = await transport(route, route === 'action' ? { ...payload, trace } : payload)
+        return reply
+      } finally {
+        const state = !reply
+          ? 'unconfirmed'
+          : !reply.ok
+            ? 'failed'
+            : reply.saved === false
+              ? 'attention'
+              : 'done'
+        showOperation((old) => (old === item ? { ...item, state, finish: Date.now() / 1000 } : old))
+      }
+    },
+    [transport],
+  )
   const call = useCallback(
-    async (route, action, data) => {
-      if (route === 'action' && blocked.current) throw new Error('Finish the Galère update before continuing.')
+    async (route, action, data, trace) => {
+      if (route === 'action' && blocked.current)
+        throw new Error('Finish the Galère update before continuing.')
+      const log = route === 'action' ? { action, trace: trace || traceId() } : undefined
       let res
       try {
-        res = await send(route, { action, data })
+        res = await send(route, { action, data }, log?.trace)
       } catch {
-        throw new Error('No response from Galère. Check the Hermes connection and refresh before retrying.')
+        throw Object.assign(
+          new Error('No response from Galère. Check the Hermes connection and refresh before retrying.'),
+          { log },
+        )
       }
       if (res?.recovery) update(res.recovery)
       if (!res?.ok)
         throw Object.assign(new Error(res?.error || 'Hermes could not reach Galère. Refresh and retry.'), {
           fields: res?.fields,
+          checks: res?.checks,
+          log,
         })
       return res.value
     },
@@ -123,11 +166,16 @@ function App({ ctx, selection }) {
   )
   const setup = usePrerequisites(call)
   const read = (action, data = {}) => call('view', action, data)
-  const write = (action, data = {}) => call('action', action, data)
-  const fail = (e, retry) => announce({ error: true, text: e.message || String(e), retry })
+  const write = (action, data = {}, trace) => call('action', action, data, trace)
+  const fail = (e, retry) => announce({ error: true, text: e.message || String(e), retry, log: e.log })
   const retryRead = () => {
     announce()
-    if (!blocked.current && root.current?.querySelector('.gl-checklist') && !setup.checking) setup.retry()
+    if (
+      !blocked.current &&
+      root.current?.querySelector('.gl-checklist table[aria-label="Prerequisites"]') &&
+      !setup.checking
+    )
+      setup.retry()
     reload((n) => n + 1)
   }
   // A previous save must never look like confirmation of a new, unsaved draft.
@@ -244,7 +292,8 @@ function App({ ctx, selection }) {
   }
   const act = (action, data = {}, then, onError) =>
     perform(async () => {
-      const reply = await write(action, { project: state.project?.id, ...data })
+      const trace = traceId()
+      const reply = await write(action, { project: state.project?.id, ...data }, trace)
       then?.(reply)
       const messages = {
         check_tools: 'Codex ready · ' + reply?.model,
@@ -266,7 +315,12 @@ function App({ ctx, selection }) {
         'card.release': 'Card returned to automation',
         remove: 'Project removed',
       }
-      announce({ text: messages[action] || 'Changes saved', error: action === 'sync' && !!reply })
+      announce({
+        text: messages[action] || 'Changes saved',
+        log: { action, trace },
+        error: action === 'sync' && !!reply,
+        run: action === 'run' ? reply : undefined,
+      })
     }, onError)
   const Page = pages[page]
   const current = state?.project
@@ -298,6 +352,8 @@ function App({ ctx, selection }) {
     guard,
     focusInvalid,
     notice,
+    operation,
+    showLogs,
     recovery,
     update,
     send,
@@ -400,6 +456,9 @@ function App({ ctx, selection }) {
                 </>
               )}
               <span className="gl-spacer" />
+              <button type="button" className="gl-text-btn" onClick={() => showLogs({ filter: 'all' })}>
+                Logs
+              </button>
               <Doc topic="home" standalone>
                 Docs
               </Doc>
@@ -448,7 +507,8 @@ function App({ ctx, selection }) {
             </main>
           </div>
         ) : (
-          !unreachable && !recovery && (
+          !unreachable &&
+          !recovery && (
             <div role="status" className="gl-empty">
               Connecting to Hermes…
             </div>
@@ -480,6 +540,7 @@ function App({ ctx, selection }) {
             <div>{confirmation.note}</div>
           </Sheet>
         )}
+        {log && <Diagnostics {...log} />}
       </div>
     </Context.Provider>
   )

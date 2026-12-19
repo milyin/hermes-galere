@@ -15,7 +15,7 @@ import {
   Problem,
   Sheet,
   Tag,
-  VerifiedApps,
+  LogLink,
   copy,
   format,
   id,
@@ -27,7 +27,7 @@ import {
   validId,
 } from './common'
 import { Cron, validName } from './configuration'
-import { Prerequisites } from './prerequisites'
+import { Prerequisites, ProjectChecks, projectReady } from './prerequisites'
 import {
   AccessGuide,
   KeyGuide,
@@ -185,6 +185,7 @@ function ProjectSettings({ section, show, raw, editJSON }) {
   const cfg = draft?.config || project.config
   const revision = draft?.revision || project.revision
   const stale = revision !== project.revision
+  useEffect(() => check(), [project.id, project.revision])
   const advanced = raw !== null
   const dirty = !same(cfg, project.config) || (advanced && raw !== JSON.stringify(cfg, null, 2))
   useDirty(dirty)
@@ -203,6 +204,13 @@ function ProjectSettings({ section, show, raw, editJSON }) {
     editJSON(null)
   }
   const error = (e) => {
+    if (e.checks && !advanced) {
+      check(e.checks)
+      show('GitHub access')
+      explain(e.message)
+      focusInvalid()
+      return true
+    }
     const fields = e.fields || {}
     if (!advanced && Object.keys(fields).length) {
       const k = Object.keys(fields)[0]
@@ -240,7 +248,7 @@ function ProjectSettings({ section, show, raw, editJSON }) {
         } else {
           await write('configure', { project: project.id, config: next, revision })
           reset()
-          announce({ text: 'Saved to project Git' })
+          announce({ text: 'Saved to project Git', log: { action: 'configure' } })
         }
       } finally {
         status('')
@@ -251,7 +259,7 @@ function ProjectSettings({ section, show, raw, editJSON }) {
       status('Verifying…')
       clear()
       try {
-        check(await write('verify', { config: normalize(cfg), check_label: true }))
+        check(await write('verify', { project: project.id, config: normalize(cfg) }))
       } finally {
         status('')
       }
@@ -330,7 +338,11 @@ function ProjectSettings({ section, show, raw, editJSON }) {
         </>
       )}
       <div className={'gl-row gl-save' + (dirty ? ' gl-saving' : '')}>
-        <Button tone="primary" disabled={!dirty || stale} onClick={() => saveConfig()}>
+        <Button
+          tone="primary"
+          disabled={!dirty || stale || !!(verified && !projectReady(verified, normalize(cfg)))}
+          onClick={() => saveConfig()}
+        >
           {working && working !== 'Verifying…' ? working : 'Save to Git'}
         </Button>
         {(dirty || stale || advanced) && (
@@ -351,7 +363,9 @@ function ProjectSettings({ section, show, raw, editJSON }) {
         <small>
           {stale
             ? 'Settings changed elsewhere. Copy your edits before reloading.'
-            : 'Changes apply to future turns. Configured backups sync separately.'}
+            : verified && !projectReady(verified, normalize(cfg))
+              ? 'Fix project prerequisites in GitHub access and verify again before saving.'
+              : 'Changes apply to future turns. Configured backups sync separately.'}
         </small>
       </div>
       {section === 'Project' && !advanced && (
@@ -400,7 +414,9 @@ function Project({ cfg, patch, errors }) {
               label="Intake label"
               note={
                 <>
-                  Selects <Doc topic="intake">eligible open issues</Doc> for this installation.
+                  Must exist in every project repository. Selects{' '}
+                  <Doc topic="intake">eligible open issues</Doc>. Check the label in GitHub access before
+                  saving.
                 </>
               }
               {...bind('label')}
@@ -779,6 +795,11 @@ function AppIdentity({ model, name, added, initialRepo }) {
       </div>
       <Problem>{issue}</Problem>
       {result && <div role="status">{result}</div>}
+      {(issue || result) && (
+        <div>
+          <LogLink action="discover_app">View lookup log</LogLink>
+        </div>
+      )}
       <div className="gl-form">
         {input('slug', 'App slug', 'Public App URL or name after github.com/apps/.')}
         {input(
@@ -839,7 +860,7 @@ function GitHub(model) {
       </Panel>
       <Panel
         name="Test repository access"
-        sub="Checks the assigned Apps, branches, operator and intake label using this draft. Skips unassigned Apps and the separate backup repository. No changes are published."
+        sub="Checks the assigned Apps, branches, operator and intake label using this draft. Every required item must pass. Backup access is separate. No changes are published."
       >
         <div className="gl-pad">
           <div>
@@ -847,10 +868,8 @@ function GitHub(model) {
               {working === 'Verifying…' ? working : 'Verify access'}
             </Button>
           </div>
-          {verified && (
-            <div className="gl-stack" role="status">
-              <VerifiedApps checks={verified} />
-            </div>
+          {(verified || working === 'Verifying…') && (
+            <ProjectChecks groups={verified} cfg={normalize(cfg)} busy={working === 'Verifying…'} />
           )}
         </div>
       </Panel>
@@ -981,6 +1000,9 @@ function Backup({ cfg, patch, errors, dirty }) {
                   : 'No sync recorded yet.'}
               </p>
               {project.sync_message && <Problem>{project.sync_message}</Problem>}
+              <div>
+                <LogLink action="sync">View sync log</LogLink>
+              </div>
               <p>
                 {state.cron.enabled
                   ? 'The scheduler checks for backups due about every ten minutes.'
@@ -1042,6 +1064,7 @@ function Scheduler() {
             <small>
               {state.pulse ? 'Last check · ' + format(state.pulse, true) : 'No checks recorded yet'}
             </small>
+            <LogLink action="pulse">View scheduler log</LogLink>
           </div>
           <p>
             {effect} {backups.length > 0 && 'Automatic backups · ' + backups.join(', ') + '.'}

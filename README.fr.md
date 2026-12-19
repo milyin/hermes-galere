@@ -12,7 +12,7 @@ Les profils Hermes appelés [Staff](docs/TEAM.md#staff) organisent le travail. L
 
 ## Installation
 
-La version 0.1.2 utilise le gestionnaire de plugins et l’interface web d’Hermes. Prévoyez Hermes 1.0.5 ou une version ultérieure, Git, GitHub CLI (`gh`) et Codex CLI. Les essais ont été effectués sous Linux avec WSL2. La vérification sous macOS reste à faire. La publication au catalogue de Nous Research dépend d’une revue distincte.
+La version 0.1.3 utilise le gestionnaire de plugins et l’interface web d’Hermes. Prévoyez Hermes 1.0.5 ou une version ultérieure, Git, GitHub CLI (`gh`) et Codex CLI. Les essais ont été effectués sous Linux avec WSL2. La vérification sous macOS reste à faire. La publication au catalogue de Nous Research dépend d’une revue distincte.
 
 Avec le profil par défaut d’Hermes, installez Galère directement depuis GitHub et ouvrez l’interface web.
 
@@ -28,8 +28,8 @@ Si Hermes propose de modifier les réglages, appuyez sur Entrée pour passer cet
 1. Consultez le tableau [Prerequisites](docs/SETUP.md#prerequisites). Corrigez les problèmes signalés pour Git, GitHub CLI ou Codex sur la machine qui exécute Hermes. Relancez la vérification avec **Check again**.
 2. Choisissez **Set up GitHub App**. L’application publie au nom du robot et vous approuvez avec votre compte personnel. Utilisez le [formulaire GitHub prérempli](docs/SETUP.md#register-the-bot) ou une application existante. Saisissez son numéro **App ID** et installez-la sur le dépôt.
 3. Cliquez sur **Import .pem** pour enregistrer la clé privée dans Hermes, puis sur **Check App**. Vous pouvez aussi [importer la clé depuis un terminal](docs/SETUP.md#import-from-a-terminal-instead). Si une application est déjà prête, passez à l’étape suivante.
-4. Choisissez **Connect a project**. Indiquez l’URL du dépôt, votre identifiant GitHub, la branche cible et l’étiquette des tickets à traiter. Sélectionnez l’application, puis **Verify access → Create project → Keep paused**.
-5. Vérifiez l’équipe, les tâches planifiées et les tickets portant l’étiquette. Pour démarrer, ouvrez **Overview → Start automation** et [suivez une première modification simple](docs/SETUP.md#5-follow-the-first-delivery).
+4. Créez l’étiquette dans GitHub ou choisissez une étiquette existante. Choisissez **Connect a project**. Indiquez l’URL du dépôt, votre identifiant GitHub, la branche cible et l’étiquette des tickets à traiter. Sélectionnez l’application, puis **Verify access → Create project → Keep paused**.
+5. Vérifiez l’équipe, les tâches planifiées et les tickets portant l’étiquette. Pour démarrer, ouvrez **Overview → Start automation** et [suivez une première modification simple](docs/SETUP.md#5-follow-the-first-delivery). Consultez **Logs** pour [suivre les opérations](docs/SCHEDULES.md#diagnostic-log).
 
 ## Du ticket à la pull request
 

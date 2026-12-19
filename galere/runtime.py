@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import select
+import selectors
 import shutil
 import signal
 import subprocess
@@ -13,7 +16,7 @@ from pathlib import Path
 
 import psutil
 
-from . import VERSION, channel, codex, host, logs, prompts, runs, workspace
+from . import VERSION, channel, codex, diagnostics, host, logs, prompts, runs, staff, workspace
 from .config import settings
 from .github import Apps, GitHub
 from .manager import InvalidAgreement, Manager
@@ -128,6 +131,73 @@ def engine(store):
     return Scheduler(store, Processes(store), memory=Projects(store).remember)
 
 
+def _staff_output(child, payload, store, run, log, check):
+    """Stream tool names as they happen, without saving tool arguments or prompts."""
+    final = None
+    tail = bytearray()
+    pending = bytearray()
+    payload = memoryview(payload)
+    with selectors.DefaultSelector() as selector:
+        selector.register(child.stdin, selectors.EVENT_WRITE)
+        selector.register(child.stdout, selectors.EVENT_READ)
+        selector.register(child.stderr, selectors.EVENT_READ)
+        while selector.get_map():
+            check()
+            for key, _ in selector.select(timeout=1):
+                pipe = key.fileobj
+                if pipe is child.stdin:
+                    try:
+                        payload = payload[os.write(key.fd, payload[: select.PIPE_BUF]) :]
+                    except BrokenPipeError:
+                        payload = b""
+                    if not payload:
+                        selector.unregister(pipe)
+                        pipe.close()
+                    continue
+                chunk = os.read(key.fd, 65536)
+                if not chunk:
+                    selector.unregister(pipe)
+                    pipe.close()
+                if pipe is child.stderr:
+                    tail.extend(chunk)
+                    del tail[:-2000]
+                    continue
+                pending.extend(chunk or b"\n")
+                if len(pending) > 32000000:
+                    raise Error("Oversized Hermes response")
+                while b"\n" in pending:
+                    line, _, pending = pending.partition(b"\n")
+                    try:
+                        item = json.loads(line)
+                    except ValueError:
+                        continue
+                    if not isinstance(item, dict):
+                        continue
+                    if item.get("type") == "system":
+                        runs.identify(
+                            store, run, item.get("model") or run["config"]["model"] or "profile default"
+                        )
+                    elif item.get("type") == "tool_use":
+                        name, arguments = item.get("name"), item.get("input")
+                        if not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,80}", name):
+                            name = "tool"
+                        if name == "galere_staff" and isinstance(arguments, dict):
+                            action = arguments.get("action")
+                            allowed = staff.COMMANDS.get(run["worker"], {})
+                            if isinstance(action, str) and (action in staff.COMMON or action in allowed):
+                                name += " " + action
+                        log.write("tool", name)
+                    elif item.get("type") == "result":
+                        final = item
+    while child.poll() is None:
+        check()
+        try:
+            child.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            pass
+    return final, tail
+
+
 def _staff(store, run, log, check):
     cfg = run["config"]
     with store.transaction(read=True) as tx:
@@ -166,30 +236,12 @@ def _staff(store, run, log, check):
     child = subprocess.Popen(
         argv, env=env, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
-    payload = prompts.staff(run).encode()
+    log.write("progress", "Opening the Hermes profile")
     try:
-        while True:
-            try:
-                output, err = child.communicate(input=payload, timeout=2)
-                break
-            except subprocess.TimeoutExpired:
-                payload = None
-                check()
+        final, err = _staff_output(child, prompts.staff(run).encode(), store, run, log, check)
     finally:
         if child.poll() is None:
             codex.shutdown(child)
-    final = None
-    for line in output.splitlines():
-        try:
-            item = json.loads(line)
-        except ValueError:
-            continue
-        if item.get("type") == "system":
-            runs.identify(store, run, item.get("model") or cfg["model"] or "profile default")
-        elif item.get("type") == "tool_use":
-            log.write("tool", item["name"] + " " + str(item.get("input", {}).get("action", "")))
-        elif item.get("type") == "result":
-            final = item
     if child.returncode or not final or final["exit_code"]:
         log.write("error", (final or {}).get("error") or err.decode(errors="replace")[-2000:])
         raise Error("Hermes Staff turn failed. Check this profile's model and credentials.")
@@ -236,8 +288,10 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                 last_beat = stamp
 
         check()
+        log.write("progress", f"Starting {run['worker']} · Galère {VERSION}")
         grants = {}
         if run["kind"] == "worker" or run["worker"] == "GitHubManager":
+            log.write("progress", "Requesting GitHub repository access")
             grants = apps.grants(run["context"]["project"], run["worker"])
             log = logs.Log(store, run, grants.values())
         if run["worker"] == "GitHubManager":
@@ -253,6 +307,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
         elif run["kind"] == "staff":
             raw, metrics = _staff(store, run, log, check)
         else:
+            log.write("progress", "Preparing the Worker workspace")
             checkout = prepare(store, run, grants)
             check()
             if run["config"]["role"] == "Merger" and run["purpose"] != "dialogue":
@@ -262,8 +317,10 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                     cfg = run["context"]["project"]
                     Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg).preflight(row)
                     check()
+            log.write("progress", "Opening the Codex session")
             raw, metrics = codex.execute(store, run, checkout, log, check, duration)
         raw = logs.redact(raw, grants.values())
+        log.write("progress", "Reply received for scheduler processing.")
     except InvalidAgreement as exc:
         metrics["approval_invalidated"] = True
         error = str(exc)
@@ -292,15 +349,19 @@ def pulse(store):
                     if tx.one("SELECT id FROM repairs LIMIT 1"):
                         incident(tx, None, "Reassess stored repairs for " + VERSION, repair=True)
                 tx.set_option("version", VERSION)
-            scheduler = engine(store)
-            scheduler.reconcile()
-            workspace.clean(store)
-            scheduler.sample()
-            scheduler.timers()
-            scheduler.health()
-            scheduler.triage()
-            scheduler.dispatch()
-            logs.prune(store)
+            with diagnostics.operation(store, "pulse", {}):
+                scheduler = engine(store)
+                diagnostics.step("Collect replies and clean released workspaces")
+                scheduler.reconcile()
+                workspace.clean(store)
+                diagnostics.step("Check machine limits, schedules and health")
+                scheduler.sample()
+                scheduler.timers()
+                scheduler.health()
+                scheduler.triage()
+                diagnostics.step("Dispatch eligible work and prune old logs")
+                scheduler.dispatch()
+                logs.prune(store)
             with store.transaction(read=True) as tx:
                 candidates = tx.all(
                     """SELECT id,config FROM projects WHERE removed IS NULL
@@ -311,7 +372,8 @@ def pulse(store):
                 if project["config"].get("backup"):
                     from .service import Service
 
-                    Service(store).sync(project["id"])
+                    with diagnostics.operation(store, "sync", {"project": project["id"]}) as op:
+                        op.outcome(Service(store).sync(project["id"]))
                     break
     except BlockingIOError:
         # Another pulse owns this minute. Do not queue a second one.

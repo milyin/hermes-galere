@@ -225,6 +225,32 @@ def test_retries_stop_and_no_cross_invocation_reply(tmp_path):
         assert len(tx.all("SELECT * FROM runs")) == 3
 
 
+def test_retry_after_model_error_can_complete_a_review_that_never_started(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.tick()
+    lab.act("Developer", links={"task": "work:X", "delivery": "work:v1"})
+    first = lab.active("Reviewer")
+    for _ in range(3):
+        run = lab.active("Reviewer")
+        lab.pending.pop(run["request"])
+        complete(lab.store, run["request"], error="Codex could not use this model.")
+        lab.engine.tick(timers=False)
+    assert lab.board()[card]["phase"] == "stalled"
+    change(lab, lambda cfg: cfg["workers"]["Reviewer"].update(model="example-6.3-review"))
+    lab.operator("card.retry", card=card)
+    lab.engine.tick(timers=False)
+    retry = lab.active("Reviewer")
+    assert retry["session"] == first["session"] and retry["purpose"] == "resend"
+    assert retry["config"]["model"] == "example-6.3-review"
+    prompt = next(x["prompt"] for x in lab.trace if x.get("request") == retry["request"])
+    assert "starting the assigned step if it never ran" in prompt
+    assert "never duplicate comments, reviews" in prompt
+    assert "work:v1" in prompt
+    lab.act("Reviewer", "approved")
+    assert lab.board()[card]["phase"] == "approval"
+
+
 def test_reviewer_rework_preserves_then_replaces_links(tmp_path):
     lab = Lab(tmp_path)
     card = lab.create()
@@ -267,7 +293,7 @@ def test_mixed_misses_and_pause(tmp_path):
     lab.t = 360
     lab.engine.tick()
     assert not lab.pending
-    lab.operator("resume")
+    lab.service.projects.pause(lab.project, False)
     lab.engine.tick()
     assert not lab.pending
     lab.t = 420
@@ -325,7 +351,7 @@ def test_operator_can_withdraw_waiting_input_while_paused(tmp_path):
     with pytest.raises(Error, match="already"):
         lab.operator("discard", card=card, message=message)
     lab.operator("card.release", card=card)
-    lab.operator("resume")
+    lab.service.projects.pause(lab.project, False)
     lab.engine.tick()
     assert lab.active("Developer")["purpose"] == "resend"
 

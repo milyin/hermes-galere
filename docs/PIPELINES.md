@@ -12,6 +12,8 @@ Open **Team → Edit** beside the agent you want to configure. Changes apply on 
 - **Prompt override** adds instructions to this agent’s base prompt. Keep tasks in issues. Leave the Worker’s [result format](CONTRACTS.md#worker-protocol) intact.
 - A Worker can use its own [GitHub App](SETUP.md#several-repositories-or-apps). A repository’s assignment for that agent takes precedence.
 
+When Codex cannot use a model, open the run log to check which model was selected. Correct the ID in **Team** or clear it for the default. Choose **Retry step** on the affected card. Galère catches consecutive dots in numeric versions before saving. Only the provider can confirm account access for a specific model.
+
 Use **Settings → Project → Project instructions** for guidance shared by Workers, such as a test command or a coding convention. Use **Scheduled prompt** for one recurring job. Keep credentials and private keys out of all prompts.
 
 For help choosing settings, open **Team → Project Manager → Chat**. Ask for a proposal, for example “Review recent retries and suggest changes to the Reviewer instructions. Leave settings unchanged.” Check the resulting configuration after requesting an edit.

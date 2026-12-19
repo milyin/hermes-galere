@@ -15,14 +15,15 @@ import {
   Problem,
   Sheet,
   Tag,
-  VerifiedApps,
+  LogLink,
   label,
   useApp,
   useDismiss,
   validId,
 } from './common'
 
-import { Prerequisites } from './prerequisites'
+import { Prerequisites, ProjectChecks, projectReady } from './prerequisites'
+import { traceId } from './diagnostics'
 
 const github = 'https://github.com/'
 export const repoName = (text) =>
@@ -366,6 +367,11 @@ export function AppSetup({
             {step ? 'Give App ' + id + ' access to your repository' : 'Choose a GitHub App'}
           </h3>
           <Problem>{failure}</Problem>
+          {step === 1 && failure && (
+            <div>
+              <LogLink action="check_prerequisites">View App check log</LogLink>
+            </div>
+          )}
           {!step ? (
             <>
               <Registration
@@ -505,6 +511,7 @@ export function Wizard({ restore = false, checked = false }) {
   const [app, identify] = useState()
   const [checks, record] = useState()
   const [phase, setPhase] = useState('')
+  const [last, remember] = useState('discover_app')
   const [opening, wait] = useState(!checked)
   const { report, check } = setup
   useEffect(() => {
@@ -607,6 +614,12 @@ export function Wizard({ restore = false, checked = false }) {
   }
   const failed = (e) => {
     setPhase('')
+    if (e.checks) {
+      record(e.checks)
+      advance(1)
+      explain(e.message)
+      return true
+    }
     const fields = Object.entries(e.fields || {})
       .map(([field, msg]) => [fieldFor[field] || field, msg])
       .filter(([k]) => Object.hasOwn(initial, k))
@@ -614,6 +627,25 @@ export function Wizard({ restore = false, checked = false }) {
       advance(0)
       mark(Object.fromEntries(fields))
       focusInvalid()
+    } else if (!restore && e.log?.action === 'discover_app') {
+      const selected = apps.find((a) => a.id === Number(id))
+      const waiting = { status: 'blocked' }
+      identify()
+      record([
+        {
+          repository: name,
+          identity: selected?.slug ? selected.slug + '[bot]' : 'App ' + id,
+          checks: {
+            app: { status: 'unknown', message: e.message },
+            permissions: waiting,
+            branch: waiting,
+            operator: waiting,
+            label: waiting,
+          },
+          ready: false,
+        },
+      ])
+      advance(1)
     } else {
       explain(e.message)
       if (e.fields?.prerequisites) {
@@ -623,29 +655,41 @@ export function Wizard({ restore = false, checked = false }) {
     }
     return true
   }
+  const canCreate = restore || projectReady(checks, config(app))
+  const verifyProject = async (details) => {
+    setPhase('Checking access…')
+    remember('verify')
+    record()
+    const result = await write('verify', { config: config(details) })
+    if (!Array.isArray(result) || !result.length || result.some((item) => !item?.checks))
+      throw new Error('Some project checks are missing. Check again before creating the project.')
+    record(result)
+    setPhase('')
+    jump(1)
+  }
+  const lookup = async () => {
+    setPhase('Looking up the App…')
+    remember('discover_app')
+    record()
+    const details = manual
+      ? { id: Number(id), slug: appSlug(values.slug), installation: Number(installId(values.install)) }
+      : await write('discover_app', { app_id: Number(id), repository: name })
+    identify(details)
+    if (!restore) return verifyProject(details)
+    setPhase('')
+    jump(1)
+  }
+  const recheck = () => {
+    explain('')
+    perform(lookup, failed)
+  }
   const next = () => {
-    if (!ready || pending || !validate()) return
+    if (!ready || pending || !validate() || (step === 1 && !canCreate)) return
     explain('')
     perform(async () => {
-      if (step === 0) {
-        setPhase('Looking up the App…')
-        const details = manual
-          ? { id: Number(id), slug: appSlug(values.slug), installation: Number(installId(values.install)) }
-          : await write('discover_app', { app_id: Number(id), repository: name })
-        identify(details)
-        if (!restore) {
-          setPhase('Checking access…')
-          const result = await write('verify', { config: config(details), check_label: true })
-          const limited = result.find((item) => item.warning)
-          if (limited)
-            throw new Error(
-              limited.warning + ' on ' + limited.repository + '. Update the App on GitHub and verify again.',
-            )
-          record(result)
-        }
-        setPhase('')
-        jump(1)
-      } else {
+      if (step === 0) return lookup()
+      else {
+        remember(restore ? 'restore' : 'create')
         setPhase(restore ? 'Restoring…' : 'Creating project…')
         const project = await write(restore ? 'restore' : 'create', { config: config(app) })
         select(project)
@@ -655,7 +699,7 @@ export function Wizard({ restore = false, checked = false }) {
   }
   const titles = [
     restore ? 'Find your configuration backup' : 'Where should Galère work?',
-    restore ? 'Restore a paused copy' : 'Check your project',
+    restore ? 'Restore a paused copy' : canCreate ? 'Check your project' : 'Check repository access',
   ]
   const actions = [
     restore ? 'Find installation' : 'Verify access',
@@ -672,8 +716,14 @@ export function Wizard({ restore = false, checked = false }) {
             {step === 0 || !ready ? 'Cancel' : 'Back'}
           </Button>
           {ready && (
-            <Button tone="primary" icon="check" type="submit" form={formId}>
-              {phase || actions[step]}
+            <Button
+              tone="primary"
+              icon="check"
+              type="submit"
+              form={formId}
+              disabled={step === 1 && !canCreate}
+            >
+              {phase && !(step === 1 && last === 'verify') ? phase : actions[step]}
             </Button>
           )}
         </>
@@ -700,6 +750,12 @@ export function Wizard({ restore = false, checked = false }) {
                 {titles[step]}
               </h3>
               <Problem>{failure}</Problem>
+              {failure && (step === 0 || restore) && (
+                <div className="gl-row">
+                  {last === 'discover_app' && <Doc topic="grant">Check the App installation</Doc>}
+                  <LogLink action={last} />
+                </div>
+              )}
               {step === 0 && (
                 <>
                   {restore && (
@@ -748,8 +804,9 @@ export function Wizard({ restore = false, checked = false }) {
                         'label',
                         'Intake label',
                         <>
-                          Galère checks all open issues with this label. Outside issues also need your
-                          authorization in a comment by default. <Doc topic="intake">Intake rules</Doc>{' '}
+                          This label must exist in the repository. Create it on GitHub first, or enter an
+                          existing label. Galère checks open issues with this label.{' '}
+                          <Doc topic="intake">Intake rules</Doc>{' '}
                           {validRepo(name) && (
                             <Link url={github + name + '/labels'}>Find or create a label</Link>
                           )}
@@ -840,30 +897,41 @@ export function Wizard({ restore = false, checked = false }) {
               )}
               {step === 1 && (
                 <>
-                  <Pairs
-                    items={[
-                      ...(restore
-                        ? [
-                            ['Backup', name],
-                            ['Read from', values.backup.trim()],
-                          ]
-                        : [
-                            ['Project', config(app).name],
-                            ['Repository', name],
-                            ['Target branch', values.branch.trim()],
-                            ['Approvals', '@' + operator],
-                            [
-                              'Intake',
-                              <IssueList repository={name} intake={values.label.trim()}>
-                                Open issues labeled {values.label.trim()}
-                              </IssueList>,
-                            ],
-                          ]),
-                      ['Bot', app.slug + '[bot]'],
-                      ['App ID', app.id],
-                      ['Installation ID', app.installation],
-                    ]}
-                  />
+                  {!restore && (
+                    <ProjectChecks
+                      groups={checks}
+                      cfg={config(app)}
+                      busy={last !== 'create' && !!phase}
+                      retry={recheck}
+                      action={last}
+                    />
+                  )}
+                  {canCreate && (
+                    <Pairs
+                      items={[
+                        ...(restore
+                          ? [
+                              ['Backup', name],
+                              ['Read from', values.backup.trim()],
+                            ]
+                          : [
+                              ['Project', config(app).name],
+                              ['Repository', name],
+                              ['Target branch', values.branch.trim()],
+                              ['Approvals', '@' + operator],
+                              [
+                                'Intake',
+                                <IssueList repository={name} intake={values.label.trim()}>
+                                  Open issues labeled {values.label.trim()}
+                                </IssueList>,
+                              ],
+                            ]),
+                        ['Bot', app.slug + '[bot]'],
+                        ['App ID', app.id],
+                        ['Installation ID', app.installation],
+                      ]}
+                    />
+                  )}
                   {restore ? (
                     <>
                       <p>
@@ -879,20 +947,21 @@ export function Wizard({ restore = false, checked = false }) {
                         </p>
                       </div>
                     </>
+                  ) : canCreate ? (
+                    <p>
+                      Galère checks for labeled issues every 10 minutes by default. It creates a{' '}
+                      <Doc topic="cards">card</Doc> for each task and waits for{' '}
+                      <Doc topic="approval">your approval on GitHub</Doc> before merging.
+                    </p>
                   ) : (
-                    <>
-                      <VerifiedApps checks={checks} />
-                      <p>
-                        Galère checks for labeled issues every 10 minutes by default. It creates a{' '}
-                        <Doc topic="cards">card</Doc> for each task and waits for{' '}
-                        <Doc topic="approval">your approval on GitHub</Doc> before merging.
-                      </p>
-                    </>
+                    <p>Use Back to change the repository, branch, operator, intake label or App.</p>
                   )}
-                  <div className="gl-callout">
-                    This creates a paused project. You can review or change its settings before starting
-                    automation.
-                  </div>
+                  {canCreate && (
+                    <div className="gl-callout">
+                      This creates a paused project. You can review or change its settings before starting
+                      automation.
+                    </div>
+                  )}
                 </>
               )}
             </fieldset>
@@ -903,12 +972,92 @@ export function Wizard({ restore = false, checked = false }) {
   )
 }
 
+const staffRoles = ['GitHubManager', 'ProjectManager', 'Technician', 'RepairService']
+
+function StartupProgress({ attempt, review }) {
+  const { steps, index, state, error, target, groups, config } = attempt
+  const heading = useRef()
+  const current = useRef()
+  useLayoutEffect(() => {
+    heading.current?.closest('.gl-sheet-body')?.scrollTo(0, 0)
+    heading.current?.focus({ preventScroll: true })
+  }, [state])
+  useLayoutEffect(() => {
+    if (state === 'running') current.current?.scrollIntoView({ block: 'nearest' })
+  }, [index, state])
+  const running = state === 'running'
+  const failed = state === 'failed'
+  return (
+    <div className="gl-stack gl-start-progress">
+      <div className="gl-row">
+        <h3 ref={heading} className="gl-step-title gl-grow" tabIndex={-1}>
+          {running ? 'Starting automation' : failed ? 'Startup stopped' : 'Automation started'}
+        </h3>
+        {!running && <LogLink action="startup" trace={attempt.trace} />}
+      </div>
+      <p role="status">
+        {running
+          ? 'Step ' + (index + 1) + ' of ' + steps.length + ' · ' + steps[index]
+          : failed
+            ? index + ' of ' + steps.length + ' steps completed.'
+            : 'All ' + steps.length + ' steps completed. Follow new runs in Activity.'}
+      </p>
+      {failed && (
+        <>
+          <Problem>
+            {steps[index]} failed. {error}
+          </Problem>
+          <div className="gl-row">
+            {target && <Button onClick={review}>Review {target}</Button>}
+            {target === 'Team' ? (
+              <Doc topic="profiles">Check model access</Doc>
+            ) : target === 'GitHub access' ? (
+              <Doc topic="verify">Repository setup guide</Doc>
+            ) : (
+              <Doc topic="troubleshooting">Troubleshoot startup</Doc>
+            )}
+          </div>
+        </>
+      )}
+      {failed && groups && <ProjectChecks groups={groups} cfg={config} action="startup" />}
+      <ol aria-label="Startup steps" className="gl-start-steps">
+        {steps.map((name, i) => {
+          const done = i < index || state === 'done'
+          const active = !done && i === index
+          const status = done
+            ? 'Done'
+            : active
+              ? failed
+                ? 'Failed'
+                : 'In progress'
+              : failed
+                ? 'Not run'
+                : 'Waiting'
+          return (
+            <li
+              key={name}
+              ref={active ? current : null}
+              aria-current={active && running ? 'step' : undefined}
+            >
+              <span className="gl-step-index">{done ? <Icon name="check" size={15} /> : i + 1}</span>
+              <span className="gl-grow">{name}</span>
+              <Tag tone={done ? 'good' : active ? (failed ? 'red' : 'blue') : 'dim'}>{status}</Tag>
+            </li>
+          )
+        })}
+      </ol>
+      {!failed && groups && (
+        <Help title="Repository checks">
+          <ProjectChecks groups={groups} cfg={config} action="startup" />
+        </Help>
+      )}
+    </div>
+  )
+}
+
 export function Activation({ project, created = false, restore = false }) {
-  const { state, perform, write, read, close, go, announce, refresh } = useApp()
-  const [phase, set] = useState('')
-  const [limits, warn] = useState([])
-  const [failure, explain] = useState('')
-  const [destination, setDestination] = useState('')
+  const { state, perform, write, close, go, refresh } = useApp()
+  const [attempt, update] = useState()
   const current = state.project?.id === project ? state.project : null
   const config = current?.config
   const scheduler = !!state.cron.enabled
@@ -916,80 +1065,95 @@ export function Activation({ project, created = false, restore = false }) {
   const enabled = Object.values(config?.schedules || {})
     .filter((x) => x.enabled)
     .map((x) => label(x.agent))
+  const running = attempt?.state === 'running'
+  const done = attempt?.state === 'done'
   const activate = () =>
     perform(async () => {
-      let action = 'Checking prerequisites'
-      let target = 'Installation'
-      explain('')
+      const trace = traceId()
+      const task = (action, data) => write(action, { project, ...data }, trace)
+      const tasks = [
+        ['Checking local tools', 'Installation', () => task('check_tools')],
+        [
+          'Checking repository access',
+          'GitHub access',
+          async () => {
+            const groups = await task('verify')
+            progress.groups = groups
+            if (!projectReady(groups, config))
+              throw new Error('All repository prerequisites must pass. Fix the items below and retry.')
+          },
+        ],
+        ...staffRoles.map((role) => ['Preparing ' + label(role), 'Team', () => task('profile', { role })]),
+        [
+          'Checking project settings',
+          '',
+          () =>
+            task('check_start', {
+              revision: current.revision,
+              enabled: scheduler,
+              affected: affected.map((p) => p.id),
+            }),
+        ],
+        ...(!scheduler
+          ? [
+              [
+                'Enabling the shared scheduler',
+                'Installation',
+                () => task('scheduler', { enabled: true, minutes: 1 }),
+              ],
+            ]
+          : []),
+        [
+          'Confirming access and starting the project',
+          '',
+          () => task('resume', { revision: current.revision, require_scheduler: true }),
+        ],
+      ]
+      const progress = { steps: tasks.map(([name]) => name), state: 'running', config, trace }
       try {
-        set(action)
-        await write('check_tools')
-        set((action = 'Checking GitHub access'))
-        target = 'GitHub access'
-        const warnings = (await write('verify', { project, check_label: true })).filter(
-          (x) => x.warning || ['missing', 'unknown'].includes(x.label_status),
-        )
-        if (warnings.length && JSON.stringify(warnings) !== JSON.stringify(limits)) {
-          warn(warnings)
-          return
+        for (const [index, [, target, run]] of tasks.entries()) {
+          Object.assign(progress, { index, target })
+          update({ ...progress })
+          await run()
         }
-        target = 'Team'
-        for (const role of ['GitHubManager', 'ProjectManager', 'Technician', 'RepairService']) {
-          set((action = 'Preparing ' + label(role)))
-          await write('profile', { project, role })
-        }
-        set((action = 'Checking project settings'))
-        const latest = await read('overview', { project })
-        if (
-          !latest.project.paused ||
-          latest.project.revision !== current.revision ||
-          latest.hermes_paused ||
-          !!latest.cron.enabled !== scheduler ||
-          (!scheduler &&
-            latest.projects.filter((p) => !p.paused).some((x) => !affected.some((p) => p.id === x.id)))
-        ) {
-          target = ''
-          throw new Error(
-            'Settings changed during setup. Review the current project and scheduler before starting.',
-          )
-        }
-        if (!scheduler) {
-          set((action = 'Enabling the shared scheduler'))
-          target = 'Installation'
-          await write('scheduler', { enabled: true, minutes: 1 })
-        }
-        target = ''
-        set((action = 'Starting the project'))
-        await write('resume', { project })
-        close()
-        announce({ text: config.name + ' started · follow the first run in Activity' })
+        update({ ...progress, state: 'done' })
       } catch (e) {
-        explain(action + ' failed. ' + e.message)
-        setDestination(target)
-        await refresh()
-      } finally {
-        set('')
+        if (e.checks) Object.assign(progress, { groups: e.checks, target: 'GitHub access' })
+        else if (progress.target !== 'GitHub access') progress.groups = null
+        update({ ...progress, state: 'failed', error: e.message })
       }
+      await refresh()
     })
   return (
     <Sheet
       name="Start automation"
       close={close}
+      wide
+      quiet
       footer={
-        <>
-          <Button onClick={close}>{current?.paused ? 'Keep paused' : 'Close'}</Button>
-          {!!current?.paused ? (
-            <Button tone="primary" icon="play" disabled={state.hermes_paused} onClick={activate}>
-              {phase
-                ? phase + '…'
-                : limits.length
-                  ? 'Start with warnings'
-                  : scheduler
-                    ? 'Start project'
-                    : 'Enable scheduler and start'}
-            </Button>
-          ) : null}
-        </>
+        running ? (
+          <div className="gl-row gl-start-footer">
+            <span className="gl-grow" role="status">
+              {attempt.steps[attempt.index]}…
+            </span>
+            <LogLink action="startup" trace={attempt.trace} />
+          </div>
+        ) : (
+          <>
+            <Button onClick={close}>{done ? 'Done' : current?.paused ? 'Keep paused' : 'Close'}</Button>
+            {done ? (
+              <Button tone="primary" onClick={() => go('Activity')}>
+                View activity
+              </Button>
+            ) : (
+              !!current?.paused && (
+                <Button tone="primary" icon="play" disabled={state.hermes_paused} onClick={activate}>
+                  {attempt ? 'Retry startup' : scheduler ? 'Start project' : 'Enable scheduler and start'}
+                </Button>
+              )
+            )}
+          </>
+        )
       }
     >
       {!config ? (
@@ -999,91 +1163,80 @@ export function Activation({ project, created = false, restore = false }) {
           <div className="gl-row">
             <h3>{config.name}</h3>
             <Tag tone={current.paused ? 'amber' : 'good'}>{current.paused ? 'Paused' : 'Running'}</Tag>
-            {created && <span>{restore ? 'Backup restored' : 'Project created'}</span>}
+            {created && !attempt && <span>{restore ? 'Backup restored' : 'Project created'}</span>}
           </div>
           {state.hermes_paused && (
             <Problem>
               Hermes is paused for this installation. Resume Hermes before starting the project.
             </Problem>
           )}
-          {failure && (
-            <Problem>
-              {failure}
-              {destination === 'Installation' && (
+          {attempt && (
+            <StartupProgress
+              attempt={attempt}
+              review={() => go(attempt.target === 'Team' ? 'Team' : 'Settings', attempt.target)}
+            />
+          )}
+          {attempt?.state === 'failed' && current.paused && (
+            <p>
+              This project is paused. Completed setup steps are kept.{' '}
+              {scheduler ? 'The shared scheduler is enabled.' : 'The shared scheduler is off.'}
+            </p>
+          )}
+          {!running && !done && (
+            <>
+              <div className="gl-stack">
+                <h4>Check which issues are eligible</h4>
                 <p>
-                  <Doc topic="troubleshooting">Troubleshoot startup</Doc>
+                  Open issues labeled <b>{config.label}</b> can enter the queue.{' '}
+                  <Doc topic="workers">Workers</Doc> run code on this machine, post comments and open pull
+                  requests. The Merger waits for <b>@{config.operator}</b> to approve.
                 </p>
-              )}
-              {destination && (
-                <div>
-                  <Button onClick={() => go(destination === 'Team' ? 'Team' : 'Settings', destination)}>
-                    Review {destination}
-                  </Button>
+                {!hasIntake(config) && (
+                  <div className="gl-advice">
+                    <IntakeOff />
+                  </div>
+                )}
+                <div className="gl-row">
+                  {config.repositories.map((r) => (
+                    <IssueList key={r.name} repository={r.name} intake={config.label} />
+                  ))}
                 </div>
-              )}
-            </Problem>
-          )}
-          {phase && <div role="status">{phase}…</div>}
-          {!!limits.length && !phase && (
-            <div className="gl-stack" role="alert">
-              <h3>Check GitHub before starting</h3>
-              <VerifiedApps checks={limits} />
-              <p>
-                Fix this in GitHub or continue if these limits are intentional. Starting always rechecks
-                access.
-              </p>
-            </div>
-          )}
-          <div className="gl-stack">
-            <h4>Check which issues are eligible</h4>
-            <p>
-              Open issues labeled <b>{config.label}</b> can enter the queue.{' '}
-              <Doc topic="workers">Workers</Doc> run code on this machine, post comments and open pull
-              requests. The Merger waits for <b>@{config.operator}</b> to approve.
-            </p>
-            {!hasIntake(config) && (
-              <div className="gl-advice">
-                <IntakeOff />
               </div>
-            )}
-            <div className="gl-row">
-              {config.repositories.map((r) => (
-                <IssueList key={r.name} repository={r.name} intake={config.label} />
-              ))}
-            </div>
-          </div>
-          <div className="gl-stack">
-            <h4>What starts on this machine</h4>
-            <p>
-              {enabled.length
-                ? 'Scheduled agents in this project include ' + enabled.join(', ') + '.'
-                : 'No project schedules are enabled.'}{' '}
-              Staff and Worker runs can incur charges, including after you close this page.
-            </p>
-            <p>
-              Codex can run commands without asking, with the Hermes account’s{' '}
-              <Doc topic="codex">full file and network access</Doc>. Start only with repositories you trust.
-            </p>
-            {scheduler ? (
-              <p>
-                Galère will use the existing <Doc topic="scheduler">shared scheduler</Doc>. Other projects
-                keep their current state.
-              </p>
-            ) : (
-              <p>
-                Galère will enable one <Doc topic="scheduler">shared Hermes cron job</Doc> every minute.{' '}
-                {affected.length
-                  ? 'Scheduling will also restart for ' + affected.map((x) => x.name).join(', ') + '.'
-                  : 'Other paused projects stay paused.'}
-              </p>
-            )}
-            <p>
-              Galère checks Codex and GitHub, then prepares the <Doc topic="staff">Staff profiles</Doc> that
-              manage this workflow. If your provider needs a key per profile,{' '}
-              <Doc topic="profiles">check model access in Team</Doc>.
-            </p>
-          </div>
-          <p>Keep this project paused to edit its team and schedules. Start it later from Overview.</p>
+              <div className="gl-stack">
+                <h4>What starts on this machine</h4>
+                <p>
+                  {enabled.length
+                    ? 'Scheduled agents in this project include ' + enabled.join(', ') + '.'
+                    : 'No project schedules are enabled.'}{' '}
+                  Staff and Worker runs can incur charges, including after you close this page.
+                </p>
+                <p>
+                  Codex can run commands without asking, with the Hermes account’s{' '}
+                  <Doc topic="codex">full file and network access</Doc>. Start only with repositories you
+                  trust.
+                </p>
+                {scheduler ? (
+                  <p>
+                    Galère will use the existing <Doc topic="scheduler">shared scheduler</Doc>. Other projects
+                    keep their current state.
+                  </p>
+                ) : (
+                  <p>
+                    Galère will enable one <Doc topic="scheduler">shared Hermes cron job</Doc> every minute.{' '}
+                    {affected.length
+                      ? 'Scheduling will also restart for ' + affected.map((x) => x.name).join(', ') + '.'
+                      : 'Other paused projects stay paused.'}
+                  </p>
+                )}
+                <p>
+                  Galère checks Codex and GitHub, then prepares the <Doc topic="staff">Staff profiles</Doc>{' '}
+                  that manage this workflow. If your provider needs a key per profile,{' '}
+                  <Doc topic="profiles">check model access in Team</Doc>.
+                </p>
+              </div>
+              <p>Keep this project paused to edit its team and schedules. Start it later from Overview.</p>
+            </>
+          )}
         </>
       )}
     </Sheet>

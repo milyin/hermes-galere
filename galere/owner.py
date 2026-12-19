@@ -12,7 +12,17 @@ from .github import Apps, GitHub, canonical, reference
 from .projects import public
 from .store import Error, encode
 
-OPERATOR = {"check_prerequisites", "check_tools", "create", "verify", "discover_app", "sync", "restore"}
+OPERATOR = {
+    "check_prerequisites",
+    "check_tools",
+    "create",
+    "resume",
+    "configure",
+    "verify",
+    "discover_app",
+    "sync",
+    "restore",
+}
 
 
 def label(store, data, github=None):
@@ -47,7 +57,7 @@ def request(store, action, data):
         with store.transaction(read=True) as tx:
             reply = tx.option(option, {})
             if reply.get("fields"):
-                raise InvalidFields(reply["fields"])
+                raise InvalidFields(reply["fields"], checks=reply.get("checks"))
             if "result" not in reply:
                 raise Error(reply.get("error", "Check the external state before repeating this request."))
             return reply["result"]
@@ -75,7 +85,7 @@ def apply(store, key):
             raise Error("Unsupported owner action")
         response = {"result": value}
     except InvalidFields as exc:
-        response = {"error": str(exc)[:500], "fields": exc.fields}
+        response = {"error": str(exc)[:500], "fields": exc.fields, "checks": exc.checks}
     except Error as exc:
         response = {"error": str(exc)[:500]}
     with store.transaction("operator") as tx:

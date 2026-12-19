@@ -46,8 +46,12 @@ def worker(run, memory, directories):
         blocks.append("Operator agreement\n" + encode(ctx["evidence"]))
     if run["purpose"] == "resend":
         blocks.append(
-            "The previous response was missing or malformed. Resend the latest result with the "
-            "new request ID. Inspect existing publications if necessary. Do not repeat work or writes."
+            "The previous turn may have failed before any work began, stopped partway through, or "
+            "lost its reply. Check this session, the current workspace and existing publications first. "
+            "If this step is complete, resend its latest result with the new request ID. Otherwise "
+            "perform the missing work now, starting the assigned step if it never ran. Preserve prior "
+            "work and never duplicate comments, reviews, commits, pull requests or merges. If you "
+            "cannot tell whether a write succeeded, verify it before retrying or report blocked."
         )
     verdicts = (
         "ready or blocked"

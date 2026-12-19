@@ -33,7 +33,7 @@ If all slots are busy, a ready card waits. A scheduled occurrence that cannot st
 
 **Settings → Installation** applies to all projects. The default limits prevent new Staff and Worker starts when available memory is below 1,024 MiB, free disk space is below 2,048 MiB or CPU use reaches 95%. Active turns can finish. Check machine use before increasing the slot count.
 
-A missing or invalid Worker reply triggers up to two resends by default. If they fail, the card stalls. The default turn timeout is 50 minutes. Increasing it can outlast the one-hour GitHub installation token.
+A missing or invalid Worker reply triggers up to two resends by default. The Worker checks its session, workspace and publications first. It returns an existing result or finishes any missing work. If the attempts fail, the card stalls. Check the log, correct the cause and choose **Retry step** to preserve its session. The default turn timeout is 50 minutes. Increasing it can outlast the one-hour GitHub installation token.
 
 Galère counts scheduled failures and skips across services, excluding skips due to pause. By default six misses in 60 minutes trigger a [Repair Service](TEAM.md#repair-service) incident. Investigate overlapping schedules, missing tools and resource constraints before changing the threshold.
 
@@ -46,6 +46,20 @@ Use **Activity** to trace what happened to a card or a job. Check timestamps, th
 - **Usage** counts working time inside the interval. Waiting time covers the rest of a card’s life in that window. Token and cost totals use available reports for entire overlapping runs. A dash means cost data is missing. Adjacent windows can count the same run’s reported cost twice.
 
 [![Stats timeline for a simulated Galère project, with Worker runs and machine readings](images/stats.png)](images/stats.png)
+
+## Diagnostic log
+
+Choose **Logs** in the header to see recent operations across the installation. **View diagnostic log** beside a check opens the relevant history, newest first. The log in **Start automation** covers the current attempt, so you can see which steps succeeded after a retry. It refreshes while open. Closing the log leaves the operation running. Use **Show all operations** to see earlier attempts or related work, such as a scheduler check just before a backup.
+
+| To investigate | Where to look |
+|---|---|
+| Startup stopped | Open the log in **Start automation**. Find the first failed step in the checklist. Check its time, build and result. Follow the fix beside the failed item. |
+| No new tasks | Choose **Settings → Installation → View scheduler log**. Then check **Schedules → Recent runs and skips** for the intake job, including reasons for skipped runs. |
+| An agent is busy or failed | Choose **View log** on the run in Overview or on the card. In **Activity**, use **Log** beside the event. **View run log** in Schedules opens the same output. |
+| Reply received | The supervisor has saved the result. Wait for the next scheduler check to apply it and release the slot. |
+| Backup failed | Choose **Settings → Backup → View sync log**. Review the failed Git step and the sync status before retrying. |
+
+The operation history keeps the latest 100 actions and eight scheduler checks. It lists step names, timing, outcomes and build identifiers. **No confirmation** means the WebApp lost the reply or an operation has gone three minutes without a progress update. Check the current state before repeating an action. Key import status stays in the current tab. The operation history omits file contents, prompts, credentials and external responses. Agent session output can contain private repository details.
 
 ## History and retention
 

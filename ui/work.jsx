@@ -14,6 +14,8 @@ import {
   IntakeOff,
   hasIntake,
   Link,
+  LogLink,
+  RunLink,
   Pairs,
   Panel,
   Sheet,
@@ -30,6 +32,7 @@ import {
   useApp,
   useQuery,
 } from './common'
+import { operationName } from './diagnostics'
 
 const activityNames = {
   'card.edit': 'Card edited',
@@ -94,11 +97,12 @@ function EventList({ events }) {
             {x.run && (
               <Button
                 tone="ghost"
-                title="View session"
-                aria-label={'View session for ' + (x.details.worker || row?.title || title(x.kind))}
-                icon="arrow"
+                title="View session output"
+                aria-label={'View log for ' + (x.details.worker || row?.title || title(x.kind))}
                 onClick={() => open('session', { run: x.run, card: row?.id })}
-              />
+              >
+                Log
+              </Button>
             )}
           </div>
         )
@@ -138,6 +142,7 @@ export function Activity() {
           </>
         }
       >
+        <LogLink />
         <Button onClick={() => go('Schedules')}>Check schedules</Button>
       </Heading>
       <div className="gl-row gl-filters gl-activity-filters">
@@ -175,7 +180,7 @@ export function Activity() {
         <Button onClick={() => more(Math.min(500, limit + 80))}>Show earlier events</Button>
       )}
       <p>
-        Open a card by its title. Use the arrow on a run to read its session. A skipped job waits for the next
+        Open a card by its title. Choose Log on a run to read its session. A skipped job waits for the next
         scheduled time. See Schedules for the reason or use Run now when capacity is available.
       </p>
     </>
@@ -194,15 +199,16 @@ function Runs({ runs }) {
         <div className="gl-grow gl-truncate">
           {card?.title || r.job || id(r.card)}
           <p>
-            {format(r.start)} · {age((r.finish || state.now) - r.start)} · {r.result || r.state}
+            {format(r.start)} · {age((r.finish || state.now) - r.start)} ·{' '}
+            {r.awaiting_collection ? 'Reply received · awaiting scheduler' : r.result || r.state}
           </p>
         </div>
         <Button
           tone="small"
-          aria-label={'View session · ' + label(r.worker) + ' · ' + format(r.start, true)}
+          aria-label={'View session · ' + label(r.worker) + ' · ' + format(r.start, true) + ' · View log'}
           onClick={() => open('session', { run: r.id, card: card?.id, info: r })}
         >
-          View session
+          View log
         </Button>
       </div>
     )
@@ -216,7 +222,7 @@ function Intake() {
   const scans = state.schedules.filter(
     (s) => s.project === project.id && p.schedules[s.job]?.agent === 'GitHubManager',
   )
-  const scanning = state.active.some((r) => r.project === project.id && r.worker === 'GitHubManager')
+  const scanning = state.active.find((r) => r.project === project.id && r.worker === 'GitHubManager')
   return (
     <div className="gl-stack">
       <h3>{state.cards.length ? 'GitHub intake' : 'Bring in your first issue'}</h3>
@@ -245,6 +251,7 @@ function Intake() {
                     ? 'Scan due · waiting for the gateway.'
                     : 'Next scan · ' + format(scans[0].due, true) + ' local time'}
         </small>
+        {scanning && <RunLink run={scanning.id}>View scan log</RunLink>}
         <button className="gl-text-btn" onClick={() => go('Schedules')}>
           View schedules
         </button>
@@ -304,6 +311,7 @@ export function Overview() {
   const cards = state.cards
   const p = project.config
   const active = state.active.filter((r) => !r.project || r.project === project.id)
+  const background = (state.background || []).filter((x) => !x.project || x.project === project.id)
   const metrics = [
     ['Open cards', cards.filter(currentCard).length, 'Cards', 'Current'],
     ['Worker slots', project.used + ' / ' + p.slots, 'Stats'],
@@ -415,7 +423,18 @@ export function Overview() {
           }
         >
           <Runs runs={active} />
-          {!active.length && (
+          {background.map((op) => (
+            <div className="gl-line" key={op.id}>
+              <div className="gl-grow">
+                <strong>{operationName(op.action, op.role)}</strong>
+                <p>
+                  {op.steps.at(-1)?.name} · {age(state.now - op.start)}
+                </p>
+              </div>
+              <LogLink action={op.action} trace={op.trace} />
+            </div>
+          ))}
+          {!active.length && !background.length && (
             <Empty>{project.paused ? 'Project paused. No active runs.' : 'No active runs.'}</Empty>
           )}
         </Panel>
@@ -1218,6 +1237,7 @@ export function Session({ run, card, info }) {
         <>
           <div className="gl-row">
             <Tag value={meta.state} />
+            {!!meta.awaiting_collection && <span>Reply received · awaiting scheduler</span>}
             {meta.result && <b>{meta.result}</b>}
             {format(meta.start, true)}
             <small>{age((meta.finish || state.now) - meta.start)}</small>
