@@ -132,6 +132,12 @@
 </blockquote>
 <p>The Manager can also interpret ordinary language. Check <strong>Prerequisites</strong> on card 42. A card cannot depend on itself, a card in another project or a chain leading back to itself.</p>
 <p>Work on 42 can start when 37 reaches approval. This lets the team build a stack of related changes while you review them. A held prerequisite stops progression. The Merger must wait for 37 to close, even if you approved 42 first. Adding a dependency leaves a running Worker alone. Galère checks it at the next transition.</p>
+<p>Some tasks need an integrated result. For example, a benchmark might need the version that actually landed on the target branch. Say so on the dependent issue.</p>
+<blockquote>
+<p>Blocked by https://github.com/acme/widget/issues/37. Wait for merge so the benchmark measures the integrated build.</p>
+</blockquote>
+<p>The Manager marks that prerequisite <strong>Wait for closure</strong>. In <strong>Cards → Edit → Prerequisites</strong>, select a card to see or change this option. Keep the GitHub discussion up to date so the next check preserves your choice. Other prerequisites can still allow stacked work.</p>
+<p>The card shows <strong>waiting for closure</strong> and uses no Worker slot. Work resumes automatically after the prerequisite closes and the other dependencies are ready. If a Worker already reported this blocker, the Manager records the dependency and retries the step once to put it in this wait. Resolve any separate questions first.</p>
 <h2 id="understand-a-cards-status">Understand a card’s status<a class="permalink" href="#understand-a-cards-status" aria-label="Link to Understand a card’s status">#</a></h2>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
@@ -290,7 +296,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.6 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.7 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
