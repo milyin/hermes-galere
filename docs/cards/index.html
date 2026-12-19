@@ -225,7 +225,8 @@
 <li><strong>Approval after revision</strong> — “I approve your revised plan to optimize internally and keep the API. Update the release plan and close this investigation.”</li>
 </ul>
 <p>If you decide against new work, approve the proposal to record that conclusion. While you are deciding, the card uses no Worker slot. Scheduled planning leaves this report aside. A PR accompanied by measurements still follows <a href="/hermes-galere/docs/cards/#approval-and-delivery">code review and delivery</a>.</p>
-<p><strong>Upgrading with an open report?</strong> The next scheduler check moves unapproved Developer reports into Architect review, preserving the existing card, history and any hold. On a card under <strong>Operator control</strong>, choose <strong>Return to workflow</strong> when ready. Earlier work already published on GitHub stays in place. A restart clears the report links from the new execution and retains the original task and GitHub discussion.</p>
+<p><strong>Upgrading with an open report?</strong> The next scheduler check moves unapproved Developer reports into Architect review, preserving the existing card, history and any hold. If you already have a proposal, you can still respond to it. On a card under <strong>Operator control</strong>, choose <strong>Return to workflow</strong> when ready.</p>
+<p><strong>Starting over?</strong> Restarting the card keeps the original issue and its public discussion. The Developer rechecks earlier findings against the current code. Even if the findings are unchanged, the Architect must post a fresh proposal and you decide again. A routine retry after a connection loss can recover the proposal already posted for that review.</p>
 <h2 id="approval-and-delivery">Approval and delivery<a class="permalink" href="#approval-and-delivery" aria-label="Link to Approval and delivery">#</a></h2>
 <p>For a GitHub card, follow the links in <strong>Task and results</strong>. Check the target branches, actual changes, tests and review. A PR’s <strong>head</strong> is the latest commit on its source branch. Check that the signed Reviewer assessment covers that commit.</p>
 <ul>
@@ -296,7 +297,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.7 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.1.8 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
