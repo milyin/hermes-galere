@@ -1,8 +1,8 @@
-# Galère 0.1.3 verification
+# Galère 0.1.4 verification
 
 Use [Verify an update](SETUP.md#verify-an-update) to check your own installation. The following results come from isolated test homes on Linux under WSL2. See [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
 
-## Repository checks and startup on 19 December 2026
+## Repository checks, startup and updates on 19 December 2026
 
 | What we tested | What happened |
 |---|---|
@@ -10,8 +10,10 @@ Use [Verify an update](SETUP.md#verify-an-update) to check your own installation
 | [Startup](SETUP.md#start-automation) | Holding a profile request showed completed steps, the running step and the remaining work. The log opened and closed during the wait. Earlier failures stayed out of the retry log. The project stayed paused on a failed check. |
 | Recovery | A simulated Reviewer failed before starting. After a model correction the same session received the missing task under a new request ID. The card reached the operator approval step. |
 | Hermes 1.0.7 with Chromium | The installed plugin completed a delivery against the local GitHub and model fixtures. Restarting the disposable gateway preserved the active process, session and slot. The next check collected the offline result once. The browser preserved a draft during an update. A forced reinstall kept project data and the imported App key. |
-| Automated checks | Python 3.14 passed 234 tests. Eight replay scenarios produced identical traces on both runs. Seven process recovery checks passed with the systemd user manager enabled. |
-| WebApp and terminal | Chromium and Firefox each passed 107 primary checkpoints, 102 with a stale dashboard and 38 layout checks. All five gallery captures passed in Chromium. The 80-column terminal walk covered setup, help, an offline gateway and key import and rotation. |
+| [Delayed intake](scenarios/delayed-intake.yaml) | A check 63.9 seconds after the due time failed to dispatch the Manager on the previous scheduler. Replaying the same times with the fix started exactly one turn. Older occurrences and overlaps were still skipped. |
+| Managed profiles | A simulated busy profile kept its original turn. After collection, the scheduler refreshed it before dispatch. The check command distinguished a stale profile from a current default gateway. Tests also rejected a mixed source copy during repair and writes from an older in-memory build. |
+| Automated checks | Python 3.14 passed 251 tests. Nine replay cases produced identical traces on both runs. Seven process recovery checks passed with the systemd user manager enabled. |
+| WebApp and terminal | Chromium and Firefox each passed 108 primary checkpoints, 103 with a stale dashboard and 38 layout checks. All five gallery captures passed in Chromium. The 80-column terminal walk covered setup, help, an offline gateway and key import and rotation. |
 
 These tests use generated credentials. Branch rules, model access and organization policies need a [first delivery](FIRST-ISSUE.md) on your own repository.
 

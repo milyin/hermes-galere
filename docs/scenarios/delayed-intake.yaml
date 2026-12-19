@@ -1,0 +1,39 @@
+version: 1
+id: delayed-intake
+fixture: polled-intake
+origin:
+  kind: adapted
+  reference: "Galère 0.1.3 scheduler and occurrence history, 19 December 2026"
+  note: >-
+    The two checks around a ten-minute intake were about 118 seconds apart.
+    The second arrived 63.9 seconds after the due time. The old scheduler
+    classified the job as missed. Times are relative and rounded. The
+    repeated wake-up, longer outage and overlap are synthetic controls.
+
+steps:
+  - {at: 545.8, send: scheduler.wake}
+  - {at: 600, expect: staff.request, count: 0}
+  - {at: 663.9, send: scheduler.wake}
+  - {at: 663.9, expect: staff.request, match: {worker: GitHubManager}, count: 1, as: first}
+  - at: 663.9
+    expect: occurrences
+    match: {job: intake, at: 600, outcome: running}
+    count: 1
+  - {at: 664, send: scheduler.wake}
+  - {at: 664, expect: staff.request, count: 1}
+  - {at: 664, expect: slots, match: {used: 0}, count: 1}
+
+  # An older occurrence stays missed, even if the gateway returns.
+  - {at: 1276, send: scheduler.wake}
+  - at: 1276
+    expect: occurrences
+    match: {job: intake, at: 1200, outcome: skipped, reason: missed}
+    count: 1
+  # The first Manager is still working. No parallel turn or backlog.
+  - {at: 1801, send: scheduler.wake}
+  - at: 1801
+    expect: occurrences
+    match: {job: intake, at: 1800, outcome: skipped, reason: running}
+    count: 1
+  - {at: 1801, expect: staff.request, match: {run: $first.run}, count: 1}
+  - {at: 1801, expect: staff.request, count: 1}

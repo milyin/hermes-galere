@@ -12,6 +12,7 @@ const names = {
   verify: 'Checking repository access',
   'github-key': 'Importing the private key',
   profile: 'Preparing the Hermes profile',
+  refresh_staff: 'Reloading Galère in Hermes',
   scheduler: 'Updating the shared scheduler',
   resume: 'Rechecking access and starting automation',
   pause: 'Pausing automation',
@@ -28,8 +29,11 @@ const names = {
   discard: 'Removing the queued message',
   resolve: 'Updating the reminder',
 }
-export const operationName = (action, role) =>
-  action === 'profile' && role ? 'Preparing ' + label(role) : names[action] || title(action)
+export const operationName = (action, role) => {
+  if (role && action === 'profile') return 'Preparing ' + label(role)
+  if (role && action === 'refresh_staff') return 'Reloading Galère for ' + label(role)
+  return names[action] || title(action)
+}
 
 const states = {
   done: ['Done', 'good'],
@@ -90,7 +94,7 @@ function LogRow({ row }) {
   )
 }
 
-export function Diagnostics({ filter, trace }) {
+export function Diagnostics({ filter, trace, entry }) {
   const { state, read, showLogs, operation, revision } = useApp()
   const [rows, setRows] = useState()
   const [offline, warning] = useState(false)
@@ -119,7 +123,8 @@ export function Diagnostics({ filter, trace }) {
   }, [revision, operation])
   const matches = (row) =>
     all ||
-    ((!trace || row.trace === trace) &&
+    ((!entry || row.id === entry) &&
+      (!trace || row.trace === trace) &&
       (filter === 'startup' ? startup.includes(row.action) : row.action === filter))
   const visible = rows?.filter(matches)
   const local =

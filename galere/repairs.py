@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import VERSION, host
+from . import VERSION, activation, host
 from .projects import public
 from .store import Error, encode
 
@@ -72,7 +72,18 @@ def _commit(path, message):
     return _git(path, "rev-parse", "HEAD")
 
 
+def _require_current(package):
+    # A running Staff turn can still have the previous module in memory while
+    # the installed files already belong to a newer build of the same version.
+    if not activation.LOADED_BUILD or not activation._verify_files(activation.LOADED_BUILD, package):
+        raise Error(
+            "The repair source differs from the running Galère build. Wait for the next scheduler "
+            "check and run hermes galere-check --refresh-staff before retrying."
+        )
+
+
 def prepare(store, data):
+    _require_current(host.PACKAGE)
     key, title = store.ident(), _field(data, "title", 200)
     project = data.get("project", "")
     directory = store.root / "repairs" / key
@@ -96,9 +107,10 @@ def prepare(store, data):
                 shutil.copytree(source, candidate / name, ignore=ignored)
             else:
                 shutil.copy2(source, candidate / name)
+        _require_current(candidate)
         _git(candidate, "init", "-q", "-b", "repair")
         baseline = _commit(candidate, "Installed Galère " + VERSION)
-        details = {"path": str(candidate), "baseline": baseline}
+        details = {"path": str(candidate), "baseline": baseline, "build": activation.LOADED_BUILD}
         with store.transaction("RepairService") as tx:
             if project:
                 tx.project(project)
@@ -124,6 +136,7 @@ def repair(store, action, data):
     if action == "prepare":
         return prepare(store, data)
     with host.lock(store.root / "repairs.lock"):
+        _require_current(host.PACKAGE)
         with store.transaction(read=True) as tx:
             record = tx.one("SELECT * FROM repairs WHERE id=?", data["id"])
         if not record:
@@ -158,7 +171,13 @@ def repair(store, action, data):
             raise Error("Unknown repair action")
         with store.transaction("RepairService") as tx:
             history = record["history"] + [
-                dict(at=tx.at, version=VERSION, status=status, assessment=details.get("assessment"))
+                dict(
+                    at=tx.at,
+                    version=VERSION,
+                    build=activation.LOADED_BUILD,
+                    status=status,
+                    assessment=details.get("assessment"),
+                )
             ]
             tx.execute(
                 "UPDATE repairs SET status=?,details=?,history=? WHERE id=?",

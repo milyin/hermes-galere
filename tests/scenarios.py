@@ -99,7 +99,7 @@ def visit(obj, resolve):
 
 def validate(data, params):
     jsonschema.Draft7Validator(SCHEMA).validate(data)
-    require(data["fixture"] in ("card", "scheduled", "github"), "Unknown fixture")
+    require(data["fixture"] in ("card", "scheduled", "github", "polled-intake"), "Unknown fixture")
     require(len(data["steps"]) < 5000, "Too many steps")
     last = -1
     bindings = {"case": params}
@@ -165,6 +165,8 @@ class Scenario:
             settings = dict(slots=2, schedules=dict(plan=dict(agent="Architect", cron="* * * * *")))
         if data["fixture"] == "github":
             settings = dict(schedules=dict(intake=dict(agent="GitHubManager", cron="* * * * *")))
+        if data["fixture"] == "polled-intake":
+            settings = dict(schedules=dict(intake=dict(agent="GitHubManager", cron="*/10 * * * *")))
         self.lab = Lab(path, **settings)
         self.online = True
         self.tape = []
@@ -202,7 +204,9 @@ class Scenario:
 
     def advance(self, target):
         lab = self.lab
-        while self.online:
+        # In a polling replay, only the captured wake-ups drive the clock.
+        # Automatically ticking at each due time would erase the delay.
+        while self.online and self.data["fixture"] != "polled-intake":
             with lab.store.transaction(read=True) as tx:
                 due = tx.one("SELECT min(due) AS due FROM schedules")["due"]
             if not due or due > lab.epoch + target:
@@ -269,7 +273,7 @@ class Scenario:
             "worker.redeliver",
             "staff.reply",
         }:
-            lab.engine.tick(timers=False)
+            lab.engine.tick(timers=op == "scheduler.wake" and self.data["fixture"] == "polled-intake")
 
     def observations(self, op):
         lab = self.lab

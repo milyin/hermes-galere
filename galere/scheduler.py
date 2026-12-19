@@ -312,8 +312,12 @@ class Scheduler:
             tx.event("schedule.skipped", project, job=name, due=due, reason=reason)
         return run
 
-    def timers(self):
+    def timers(self, *, checked_at=None):
         with self.store.transaction(read=True) as tx:
+            # Hermes can tick just before a minute boundary. Allow one poll
+            # interval and a little CLI startup time, measured at pulse entry.
+            interval = tx.option("cron", {}).get("minutes", 1) * 60
+            cutoff = (tx.at if checked_at is None else checked_at) - interval - 15
             timers = tx.all("SELECT * FROM schedules WHERE due<=? ORDER BY due,project,job", tx.at)
         for timer in timers:
             project, name = timer["project"], timer["job"]
@@ -337,13 +341,15 @@ class Scheduler:
                 iterator = croniter(job["cron"], datetime.fromtimestamp(due, timezone.utc))
                 run = None
                 while due <= tx.at:
+                    following = iterator.get_next(float)
                     if not tx.one(
                         "SELECT 1 FROM occurrences WHERE project=? AND job=? AND at=?", project, name, due
                     ):
-                        run = self._occurrence(
-                            tx, project, name, job, due, metrics, missed=due < tx.at - 59.999
-                        )
-                    due = iterator.get_next(float)
+                        # Even within the tolerance, never reserve an old run
+                        # when a more recent occurrence is already due.
+                        missed = following <= tx.at or due < cutoff
+                        run = self._occurrence(tx, project, name, job, due, metrics, missed=missed)
+                    due = following
                 tx.execute("UPDATE schedules SET due=? WHERE project=? AND job=?", due, project, name)
             if run:
                 self.launch(run)

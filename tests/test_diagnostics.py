@@ -4,7 +4,7 @@ import json
 import subprocess
 import sys
 
-from galere import api, diagnostics, host, logs, runtime
+from galere import api, diagnostics, host, logs, runtime, views
 from galere.store import Error, Store
 
 from .fake import Lab
@@ -42,6 +42,25 @@ def test_slow_action_visible_and_bounded(tmp_path, monkeypatch):
     assert rows[0]["state"] == "attention" and rows[0]["issues"] == ["label missing"]
     assert "private" not in json.dumps(rows)
     assert len(rows) == 108
+
+
+def test_activity_links_the_exact_operation_until_the_log_expires(tmp_path):
+    store = Store(tmp_path / "store")
+    with diagnostics.operation(store, "pulse", {}) as pulse:
+        with diagnostics.operation(store, "refresh_staff", {"role": "Technician"}) as child:
+            with store.transaction() as tx:
+                tx.event("profile.refreshed", role="Technician")
+        with store.transaction() as tx:
+            tx.event("schedule.skipped", reason="missed")
+            tx.event("run.finished", run="has-session-log")
+    with store.transaction() as tx:
+        run, skipped, profile = views.activity(tx)
+        assert not run["log_id"]
+        assert skipped["log_id"] == pulse.item["id"] and skipped["log_action"] == "pulse"
+        assert profile["log_id"] == child.item["id"] and profile["log_action"] == "refresh_staff"
+        assert profile["details"] == {"role": "Technician"}
+        tx.execute("DELETE FROM options WHERE name=?", child.key)
+        assert not views.activity(tx)[-1]["log_id"]
 
 
 def test_staff_reports_progress_before_result_even_with_full_pipes(tmp_path):

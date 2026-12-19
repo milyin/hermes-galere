@@ -11,7 +11,12 @@ import secrets
 import sqlite3
 import time
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
+
+# Link events to a short-lived diagnostic record without storing log content
+# in permanent history. Nested operations restore the enclosing log on exit.
+event_log = ContextVar("galere_event_log", default=None)
 
 
 class Error(ValueError):
@@ -149,6 +154,8 @@ class Tx:
         self.execute("INSERT OR REPLACE INTO options VALUES(?,?)", name, encode(value))
 
     def event(self, kind, project="", *, card=None, run=None, **data):
+        if not run and (key := event_log.get()):
+            data["_log"] = key
         self.execute(
             "INSERT INTO events(at,project,card,run,actor,kind,details) VALUES(?,?,?,?,?,?,?)",
             self.at,

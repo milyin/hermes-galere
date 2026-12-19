@@ -21,7 +21,10 @@ def run_view(row):
 
 def activity(tx, project="", card=None, limit=120, before=None):
     rows = tx.all(
-        """SELECT * FROM events WHERE (?='' OR project=? OR project='')
+        """SELECT e.*, json_extract(o.settings,'$.id') log_id,
+                  json_extract(o.settings,'$.action') log_action
+        FROM events e LEFT JOIN options o ON o.name=json_extract(e.details,'$._log')
+        WHERE (?='' OR project=? OR project='')
         AND (? IS NULL OR card=?) AND (? IS NULL OR seq<?) ORDER BY seq DESC LIMIT ?""",
         project,
         project,
@@ -31,6 +34,8 @@ def activity(tx, project="", card=None, limit=120, before=None):
         before,
         max(1, min(int(limit), 500)),
     )
+    for row in rows:
+        row["details"].pop("_log", None)
     return rows
 
 

@@ -300,6 +300,7 @@ class Service:
         raise Error("Unknown operator command. Use /view for reads. See docs/API.md for supported actions.")
 
     def remove(self, project):
+        diagnostics.step("Pause the project and stop outstanding runs")
         self.projects.pause(project, True)
         with self.store.transaction("operator") as tx:
             tx.execute("UPDATE runs SET cancel='remove' WHERE project=? AND handled=0", project)
@@ -308,6 +309,7 @@ class Service:
             if tx.one("SELECT id FROM runs WHERE project=? AND handled=0", project):
                 raise Error("Stopping the project's outstanding runs. Retry removal once they have exited.")
         host.unregister(self.store, project)
+        diagnostics.step("Retire the project’s cards and schedules")
         with self.store.transaction("operator") as tx:
             for row in tx.all("SELECT id FROM cards WHERE project=? AND deleted IS NULL", project):
                 cards.command(tx, project, row["id"], "delete")
@@ -316,6 +318,7 @@ class Service:
             tx.execute("UPDATE projects SET removed=? WHERE id=?", tx.at, project)
             tx.event("project.removed", project)
         folder = History(self.store, project).path.parent
+        diagnostics.step("Remove local settings and Worker notes")
         if folder.is_dir():
             shutil.rmtree(folder)
         return True

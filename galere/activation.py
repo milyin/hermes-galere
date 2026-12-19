@@ -30,28 +30,30 @@ def installed_build():
 LOADED_BUILD = installed_build()
 
 
-def file_build():
+def file_build(root=None):
     """Recreate ui/build.mjs's fingerprint, including for installs without Git."""
-    bundle = (ROOT / "desktop/plugin.js").read_bytes()
+    root = root or ROOT
+    bundle = (root / "desktop/plugin.js").read_bytes()
     header, _, source = bundle.partition(b"\n")
     digest = hashlib.sha256(source)
     runtime = sorted(
-        path.relative_to(ROOT).as_posix()
-        for path in (ROOT / "galere").rglob("*")
+        path.relative_to(root).as_posix()
+        for path in (root / "galere").rglob("*")
         if path.suffix in {".md", ".py"} and path.is_file()
     )
     for name in ("plugin.yaml", "__init__.py", "dashboard/plugin_api.py", *runtime):
         digest.update(f"\0{name}\0".encode())
-        digest.update((ROOT / name).read_bytes())
+        digest.update((root / name).read_bytes())
     return header, digest.hexdigest()[:16]
 
 
-def _verify_files(build):
+def _verify_files(build, root=None):
+    root = root or ROOT
     try:
-        manifest = json.loads((ROOT / "dashboard/manifest.json").read_bytes())
+        manifest = json.loads((root / "dashboard/manifest.json").read_bytes())
         if manifest["version"] != VERSION or manifest["build"] != build:
             return False
-        return file_build() == (f'const GALERE_BUILD = "{build}";'.encode(), build)
+        return file_build(root) == (f'const GALERE_BUILD = "{build}";'.encode(), build)
     except (OSError, KeyError, TypeError, ValueError):
         return False
 
@@ -106,12 +108,10 @@ def _gateway(*args, request=""):
     return [json.loads(line) for line in reply.stdout.splitlines() if line.strip()]
 
 
-def _running():
-    """Use the public client contract to check the loaded plugin and mounted HTTP API separately."""
-    import httpx
+def _plugin_status(attachment):
+    """Ask the profile serving this one-use connection for its in-memory build."""
     from websockets.sync.client import connect
 
-    (attachment,) = _gateway("attach")
     with connect(
         attachment["url"],
         subprotocols=attachment["protocols"],
@@ -134,7 +134,15 @@ def _running():
             raise TimeoutError
         if frame.get("error", {}).get("code") == -32601:
             raise SystemExit("The gateway has no Galère check. Verify the plugin is enabled. " + RESTART)
-        plugin = frame["result"]
+        return frame["result"]
+
+
+def _running():
+    """Use the public client contract to check the loaded plugin and mounted HTTP API separately."""
+    import httpx
+
+    (attachment,) = _gateway("attach")
+    plugin = _plugin_status(attachment)
 
     hello, ticket = _gateway("tickets", "--serve", request='{"id":1,"purpose":"native-http"}\n')
     endpoint = hello["endpoint"]
@@ -150,6 +158,14 @@ def _running():
     return plugin, response.json()
 
 
+def matches(report, disk):
+    return (
+        isinstance(report, dict)
+        and report.get("version") == VERSION
+        and report.get("build") == report.get("installed_build") == disk
+    )
+
+
 def check_parser(parser):
     parser.description = (
         "Compare the installed Galère build with the running Hermes gateway and WebApp API. "
@@ -162,6 +178,11 @@ def check_parser(parser):
         "--require-http",
         action="store_true",
         help="Fail if the standalone HTTP API is older, even when the WebApp can use the current plugin directly.",
+    )
+    parser.add_argument(
+        "--refresh-staff",
+        action="store_true",
+        help="Reload Galère in outdated, idle managed profiles and check them again. Leave active turns alone.",
     )
     parser.set_defaults(func=check_command)
 
@@ -191,16 +212,11 @@ def check_command(args):
             "Cannot reach Galère. Check the default profile and hermes gateway status."
         ) from None
 
-    def matches(report):
-        return (
-            report.get("version") == VERSION and report.get("build") == report.get("installed_build") == disk
-        )
-
-    if not matches(plugin):
+    if not matches(plugin, disk):
         raise SystemExit("The gateway is running a different Galère build. " + RESTART)
     if not http.get("version"):
         raise SystemExit("Open Galère in hermes webapp and run this check again.")
-    if not matches(http):
+    if not matches(http, disk):
         notice = (
             "The standalone HTTP API is older. For direct HTTP access, run hermes gateway restart when safe."
         )
@@ -210,4 +226,7 @@ def check_command(args):
         print(notice)
     else:
         print("The gateway, WebApp and HTTP API match the installed build.")
+    from . import profiles
+
+    profiles.check(disk, refresh=args.refresh_staff)
     print("Reload any Galère tab opened before the update.")

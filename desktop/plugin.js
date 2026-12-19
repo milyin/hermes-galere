@@ -1,4 +1,4 @@
-const GALERE_BUILD = "b5c732d8e4c7ef28";
+const GALERE_BUILD = "9d38ecc6642f16ea";
 // main.jsx
 import React9, { useCallback as useCallback2, useEffect as useEffect8, useRef as useRef6, useState as useState9, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -701,6 +701,7 @@ var names2 = {
   verify: "Checking repository access",
   "github-key": "Importing the private key",
   profile: "Preparing the Hermes profile",
+  refresh_staff: "Reloading Gal\xE8re in Hermes",
   scheduler: "Updating the shared scheduler",
   resume: "Rechecking access and starting automation",
   pause: "Pausing automation",
@@ -717,7 +718,11 @@ var names2 = {
   discard: "Removing the queued message",
   resolve: "Updating the reminder"
 };
-var operationName = (action, role) => action === "profile" && role ? "Preparing " + label(role) : names2[action] || title(action);
+var operationName = (action, role) => {
+  if (role && action === "profile") return "Preparing " + label(role);
+  if (role && action === "refresh_staff") return "Reloading Gal\xE8re for " + label(role);
+  return names2[action] || title(action);
+};
 var states2 = {
   done: ["Done", "good"],
   running: ["In progress", "blue"],
@@ -749,7 +754,7 @@ function LogRow({ row }) {
     "View run log"
   ));
 }
-function Diagnostics({ filter, trace }) {
+function Diagnostics({ filter, trace, entry }) {
   const { state, read, showLogs, operation, revision } = useApp();
   const [rows, setRows] = useState3();
   const [offline, warning] = useState3(false);
@@ -775,7 +780,7 @@ function Diagnostics({ filter, trace }) {
       clearTimeout(timer);
     };
   }, [revision, operation]);
-  const matches = (row) => all || (!trace || row.trace === trace) && (filter === "startup" ? startup.includes(row.action) : row.action === filter);
+  const matches = (row) => all || (!entry || row.id === entry) && (!trace || row.trace === trace) && (filter === "startup" ? startup.includes(row.action) : row.action === filter);
   const visible = rows?.filter(matches);
   const local = operation && matches(operation) && (operation.action === "github-key" || operation.state === "unconfirmed" || ["running", "failed"].includes(operation.state) && !visible?.some(
     (row) => row.trace === operation.trace && row.action === operation.action && row.role === operation.role && row.state === operation.state
@@ -1516,6 +1521,7 @@ var activityNames = {
   "schedule.skipped": "Scheduled run skipped",
   "sync.completed": "Backup synchronized",
   "sync.failed": "Backup sync failed",
+  "profile.refreshed": "Profile reloaded",
   "project.label": "Issue labeled",
   "run.terminate": "Stop requested"
 };
@@ -1525,16 +1531,25 @@ var eventReason = (event) => {
   return reason && ["admission.refused", "schedule.skipped"].includes(event.kind) ? skipReason(reason) : reason;
 };
 function EventList({ events }) {
-  const { state, open } = useApp();
+  const { state, open, showLogs } = useApp();
   return events.length ? /* @__PURE__ */ React5.createElement("div", null, events.map((x) => {
     const row = state.cards.find((c) => c.id === x.card);
-    return /* @__PURE__ */ React5.createElement("div", { key: x.seq, className: "gl-event" }, /* @__PURE__ */ React5.createElement("time", { dateTime: new Date(x.at * 1e3).toISOString() }, format(x.at, true)), /* @__PURE__ */ React5.createElement("span", { className: "gl-dot", style: { background: paint(x.details.worker || x.actor) } }), /* @__PURE__ */ React5.createElement("div", null, /* @__PURE__ */ React5.createElement("b", null, eventName(x.kind)), " ", x.details.worker && /* @__PURE__ */ React5.createElement("span", null, " \xB7 ", label(x.details.worker)), /* @__PURE__ */ React5.createElement("p", null, label(x.actor), !x.project ? " \xB7 Installation" : "", x.details.job ? " \xB7 " + x.details.job : "", x.card && !row ? " \xB7 Previous card " + id(x.card) : "", x.details.reason ? " \xB7 " + eventReason(x) : "", x.details.result ? " \xB7 " + x.details.result : "", x.details.revision ? " \xB7 " + id(x.details.revision) : "", x.details.message ? " \xB7 " + x.details.message : "")), row && /* @__PURE__ */ React5.createElement("button", { className: "gl-text-btn gl-truncate", onClick: () => open("card", { card: row.id }) }, row.title), x.run && /* @__PURE__ */ React5.createElement(
+    return /* @__PURE__ */ React5.createElement("div", { key: x.seq, className: "gl-event" }, /* @__PURE__ */ React5.createElement("time", { dateTime: new Date(x.at * 1e3).toISOString() }, format(x.at, true)), /* @__PURE__ */ React5.createElement("span", { className: "gl-dot", style: { background: paint(x.details.worker || x.actor) } }), /* @__PURE__ */ React5.createElement("div", null, /* @__PURE__ */ React5.createElement("b", null, eventName(x.kind)), " ", (x.details.worker || x.details.role) && /* @__PURE__ */ React5.createElement("span", null, " \xB7 ", label(x.details.worker || x.details.role)), /* @__PURE__ */ React5.createElement("p", null, label(x.actor), !x.project ? " \xB7 Installation" : "", x.details.job ? " \xB7 " + x.details.job : "", x.card && !row ? " \xB7 Previous card " + id(x.card) : "", x.details.reason ? " \xB7 " + eventReason(x) : "", x.details.result ? " \xB7 " + x.details.result : "", x.details.revision ? " \xB7 " + id(x.details.revision) : "", x.details.message ? " \xB7 " + x.details.message : "")), row && /* @__PURE__ */ React5.createElement("button", { className: "gl-text-btn gl-truncate", onClick: () => open("card", { card: row.id }) }, row.title), x.run && /* @__PURE__ */ React5.createElement(
       Button,
       {
         tone: "ghost",
         title: "View session output",
         "aria-label": "View log for " + (x.details.worker || row?.title || title(x.kind)),
         onClick: () => open("session", { run: x.run, card: row?.id })
+      },
+      "Log"
+    ), !x.run && x.log_id && /* @__PURE__ */ React5.createElement(
+      "button",
+      {
+        type: "button",
+        className: "gl-btn ghost",
+        "aria-label": "View diagnostic log for " + eventName(x.kind),
+        onClick: () => showLogs({ filter: x.log_action, entry: x.log_id })
       },
       "Log"
     ));
@@ -2922,7 +2937,7 @@ function Settings() {
       "aria-pressed": section === s
     },
     s
-  ))), /* @__PURE__ */ React7.createElement("p", null, raw === null ? scopes[section] : "Editing all project sections. Choose Back to form to return to individual fields."), project && projectTab && /* @__PURE__ */ React7.createElement(ProjectSettings, { ...{ section, show, raw, editJSON } }), section === "Installation" && /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement(Prerequisites, null), /* @__PURE__ */ React7.createElement(Help, { title: "Verify a Gal\xE8re update" }, /* @__PURE__ */ React7.createElement("p", null, "This tab loaded Gal\xE8re ", state.version, ", build ", /* @__PURE__ */ React7.createElement("code", null, state.build), ". Compare it with the build reported by ", /* @__PURE__ */ React7.createElement("code", null, "hermes galere-check"), " on the gateway machine.", " ", /* @__PURE__ */ React7.createElement(Doc, { topic: "update" }, "How to verify an update"))), /* @__PURE__ */ React7.createElement(Scheduler, null), /* @__PURE__ */ React7.createElement(Limits, null)), section === "Repairs" && /* @__PURE__ */ React7.createElement(Repairs, null), section === "Developer settings" && /* @__PURE__ */ React7.createElement(DeveloperSettings, { selection }));
+  ))), /* @__PURE__ */ React7.createElement("p", null, raw === null ? scopes[section] : "Editing all project sections. Choose Back to form to return to individual fields."), project && projectTab && /* @__PURE__ */ React7.createElement(ProjectSettings, { ...{ section, show, raw, editJSON } }), section === "Installation" && /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement(Prerequisites, null), /* @__PURE__ */ React7.createElement(Help, { title: "Verify a Gal\xE8re update" }, /* @__PURE__ */ React7.createElement("p", null, "This tab loaded Gal\xE8re ", state.version, ", build ", /* @__PURE__ */ React7.createElement("code", null, state.build), ". Compare it with the build reported by ", /* @__PURE__ */ React7.createElement("code", null, "hermes galere-check"), " on the gateway machine.", " ", /* @__PURE__ */ React7.createElement(Doc, { topic: "update" }, "How to verify an update")), /* @__PURE__ */ React7.createElement("p", null, "The scheduler reloads Gal\xE8re in idle Staff profiles after an update. Let active turns finish. If scheduling is off, run ", /* @__PURE__ */ React7.createElement("code", null, "hermes galere-check --refresh-staff"), ".", " ", /* @__PURE__ */ React7.createElement(LogLink, { action: "refresh_staff" }, "View profile reloads"))), /* @__PURE__ */ React7.createElement(Scheduler, null), /* @__PURE__ */ React7.createElement(Limits, null)), section === "Repairs" && /* @__PURE__ */ React7.createElement(Repairs, null), section === "Developer settings" && /* @__PURE__ */ React7.createElement(DeveloperSettings, { selection }));
 }
 function DeveloperSettings({ selection, native = false }) {
   const enabled = useSyncExternalStore(selection.subscribe, selection.get);
@@ -4458,7 +4473,7 @@ function App({ ctx, selection }) {
           e.stopPropagation();
           return;
         }
-        if (e.target.closest("button, a, summary")) clearSuccess();
+        if (!e.target.closest(".gl-message") && e.target.closest("button, a, summary")) clearSuccess();
       }
     },
     /* @__PURE__ */ React9.createElement("style", null, styles_default),

@@ -10,7 +10,7 @@ Use trusted projects only. Agents can run repository code with the gateway user�
 
 ## 1. Install Galère and open the WebApp
 
-Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.1.3 uses GitHub.com and Codex CLI. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
+Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.1.4 uses GitHub.com and Codex CLI. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
 
 Use [Hermes Agent](https://github.com/NousResearch/hermes-agent) 1.0.5 or later. Check that you can chat in the default profile. Review the source and permissions when Hermes asks. If Galère is already installed, use the second command to open it. For a newer release, follow [Verify an update](#verify-an-update).
 
@@ -22,7 +22,7 @@ hermes webapp
 <details>
 <summary>Install from a local checkout or Git bundle</summary>
 
-If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.1.3.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
+If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.1.4.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
 
 Hermes asks you to review a source installation. The public catalog uses separate, maintainer-reviewed pins. See [catalog preparation](CATALOG.md).
 
@@ -351,11 +351,22 @@ hermes galere-check
 
 Compare the build printed by the command with **Settings → Installation → Verify a Galère update** in this tab. The command checks files and running code without changing project data or restarting Hermes.
 
+Hermes can reload the default profile while other profiles still have an earlier copy of Galère in memory. The scheduler checks for build changes after collecting replies and refreshes idle managed profiles before dispatching new work. It leaves a running Galère turn alone until the scheduler collects its result. Follow **Settings → Installation → View profile reloads** to see which profiles were refreshed.
+
+If scheduling is off, or a profile still reports an older build after its turn finishes, run the following in the default Hermes profile.
+
+```sh
+hermes galere-check --refresh-staff
+```
+
+This requests a plugin reload for each outdated, idle managed profile, then checks the response from that profile. It leaves other profiles and project settings alone.
+
 If work was running during the update, check **Overview → In progress** and **View log**. A running turn can finish on the earlier build. **Reply received** means Galère is waiting for the next scheduler check to apply its result. Follow **Activity** to confirm the next step. Avoid retrying a turn just because you reloaded the WebApp. Use [the scheduler log](SCHEDULES.md#diagnostic-log) if results stop arriving.
 
 | What the check reports | What to do |
 |---|---|
 | Everything matches | Continue in Galère. |
+| Could not confirm the installed build in a named profile | Let the current turn finish. Check **View profile reloads** and run `hermes galere-check --refresh-staff`. If the check still fails, verify that Hermes serves the named profile and that it has Galère enabled. |
 | The WebApp uses the gateway directly | Continue in Galère. Hermes still serves an older copy of the HTTP API. Only clients calling that API directly need a gateway restart to get the update. |
 | Different gateway build or no Galère check on the gateway | Check that Galère is enabled. If the warning persists, restart the gateway when safe and check again. |
 | Incomplete or inconsistent files | Check the source and preserve any local edits before reinstalling. For an unmodified GitHub install, repeat the `--force` command above and reload the tab. |

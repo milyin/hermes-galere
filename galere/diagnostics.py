@@ -14,6 +14,7 @@ from contextvars import ContextVar
 
 from .activation import LOADED_BUILD
 from .config import STAFF, InvalidFields
+from .store import event_log
 
 _current = ContextVar("galere_operation", default=None)
 ACTIONS = {
@@ -25,6 +26,7 @@ ACTIONS = {
     "create",
     "restore",
     "profile",
+    "refresh_staff",
     "scheduler",
     "resume",
     "pause",
@@ -157,6 +159,7 @@ def operation(store, action, data, *, trace=None):
         return
     op = Operation(store, action, data, trace)
     token = _current.set(op)
+    log = event_log.set(op.key)
     try:
         op.save()
         yield op
@@ -169,6 +172,7 @@ def operation(store, action, data, *, trace=None):
             op.checks(exc.checks)
         raise
     finally:
+        event_log.reset(log)
         _current.reset(token)
         op.item["finish"] = store.now()
         op.save()

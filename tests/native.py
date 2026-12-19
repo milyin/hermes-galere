@@ -585,7 +585,11 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
                     assert mismatch.returncode and "expected commit" in mismatch.stdout + mismatch.stderr
                     print("PASS detected the unchanged pin after a successful forced reinstall")
                     native.command(*force, "--ref", head, timeout=180)
-                    print(native.command("galere-check", "--expect", head).strip())
+                    pulse()
+                    report = native.command("galere-check", "--expect", head)
+                    assert "in 4 managed Staff profiles" in report, report
+                    print(report.strip())
+                    print("PASS managed profiles received the new build before the next Staff turn")
 
                 # The wizard connects a second project and checks its intake label.
                 check(native, browser, api, check_answer, upgrade=upgrade if live_upgrade else None)

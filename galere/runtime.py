@@ -16,7 +16,7 @@ from pathlib import Path
 
 import psutil
 
-from . import VERSION, channel, codex, diagnostics, host, logs, prompts, runs, staff, workspace
+from . import VERSION, channel, codex, diagnostics, host, logs, profiles, prompts, runs, staff, workspace
 from .config import settings
 from .github import Apps, GitHub
 from .manager import InvalidAgreement, Manager
@@ -202,12 +202,13 @@ def _staff(store, run, log, check):
     cfg = run["config"]
     with store.transaction(read=True) as tx:
         profile = tx.one(
-            "SELECT name FROM profiles WHERE project=? AND role=? AND managed=1",
+            "SELECT * FROM profiles WHERE project=? AND role=? AND managed=1",
             run["project"],
             run["worker"],
         )
     if not profile:
         raise Error("Provision the managed Staff profiles in Settings")
+    profiles.before_turn(store, profile, run, log)
     env = host.environment(host.home(store))
     toolsets = "galere,memory"
     if run["worker"] == "RepairService":
@@ -343,7 +344,8 @@ def pulse(store):
             with store.transaction() as tx:
                 if not tx.option("cron", {}).get("enabled"):
                     return
-                tx.set_option("pulse", tx.at)
+                checked_at = tx.at
+                tx.set_option("pulse", checked_at)
                 if tx.option("version", VERSION) != VERSION:
                     tx.event("plugin.changed", version=VERSION)
                     if tx.one("SELECT id FROM repairs LIMIT 1"):
@@ -354,9 +356,10 @@ def pulse(store):
                 diagnostics.step("Collect replies and clean released workspaces")
                 scheduler.reconcile()
                 workspace.clean(store)
+                profiles.refresh_idle(store)
                 diagnostics.step("Check machine limits, schedules and health")
                 scheduler.sample()
-                scheduler.timers()
+                scheduler.timers(checked_at=checked_at)
                 scheduler.health()
                 scheduler.triage()
                 diagnostics.step("Dispatch eligible work and prune old logs")

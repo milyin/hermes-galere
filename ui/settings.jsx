@@ -112,6 +112,11 @@ export function Settings() {
               build reported by <code>hermes galere-check</code> on the gateway machine.{' '}
               <Doc topic="update">How to verify an update</Doc>
             </p>
+            <p>
+              The scheduler reloads Galère in idle Staff profiles after an update. Let active turns finish. If
+              scheduling is off, run <code>hermes galere-check --refresh-staff</code>.{' '}
+              <LogLink action="refresh_staff">View profile reloads</LogLink>
+            </p>
           </Help>
           <Scheduler />
           <Limits />

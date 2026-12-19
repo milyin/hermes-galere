@@ -375,7 +375,15 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             nav("Settings")
             button("Remove project")
             button("Remove project")
-            app.get_by_role("dialog").first.wait_for(state="hidden", timeout=60000)
+            # Confirmation closes immediately. Wait for the operation itself
+            # including both profile deletions and the new project selection.
+            notice = app.locator(".gl-message").filter(has_text="Project removed")
+            notice.wait_for(timeout=120000)
+            notice.get_by_role("button", name="View diagnostic log").click()
+            removal = app.get_by_role("dialog", name="Diagnostic log")
+            expect(removal).to_contain_text("Pause the project and stop outstanding runs")
+            expect(removal).to_contain_text("Remove local settings and Worker notes")
+            button("Close log")
             has("Port test")
             print("PASS project wizard, scoped App verification, schedule edit, activation and removal")
             nav("Overview")

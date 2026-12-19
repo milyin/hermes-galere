@@ -35,6 +35,9 @@ def until(probe, *, seconds=25):
 @pytest.mark.parametrize("interrupt", [None, "park", "restart"])
 def test_independent_invocation(tmp_path, monkeypatch, interrupt):
     s = Store(tmp_path / "store")
+    # These process tests need a real dispatch even on a busy CI runner.
+    # The admission tests exercise CPU refusal with a deterministic probe.
+    Service(s).operator("settings", {"settings": {"cpu_percent": 0}})
     p = Projects(s).create(project(), paused=False)
     card = Service(s).operator("card.create", dict(title="Recover", project=p, links={"task": "work:X"}))
     repo(tmp_path / "repo")
@@ -123,7 +126,11 @@ def test_independent_invocation(tmp_path, monkeypatch, interrupt):
 def reserved(store):
     p = Projects(store).create(project(), paused=False)
     Service(store).operator("card.create", dict(title="Recover", project=p, links={"task": "work:X"}))
-    return engine(store).reserve_next(p)
+    scheduler = engine(store)
+    scheduler.probe = lambda: dict(available_mib=8192, disk_mib=32768, cpu_percent=1)
+    run = scheduler.reserve_next(p)
+    assert run, "Recovery fixture requires a reserved run"
+    return run
 
 
 @pytest.mark.skipif(not sys.platform.startswith("linux"), reason="Linux kernel process identity")

@@ -1,6 +1,6 @@
 # Galère interfaces
 
-Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.3.
+Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.4.
 
 | Goal | Start here |
 |---|---|
@@ -58,7 +58,9 @@ Check the result body even on HTTP 200. Preserve the draft during recovery and l
 
 When the mounted HTTP API is older, the WebApp can reach the reloaded plugin with the authenticated Hermes RPC `plugin.galere.webapp`. The `route` parameter accepts `status`, `view`, `action` or `github-key`. The read-only `status` result contains `version`, `build` and `installed_build`. The other three routes take the corresponding HTTP envelope in `body` with a required `build` and return the same response as the HTTP handler. The WebApp checks a read-only `overview` over this connection before using it. It never retries a write on another connection.
 
-In the default profile, `hermes galere-check [--expect COMMIT] [--require-http]` verifies the runtime files and queries both the gateway RPC and `GET /status`. It exits nonzero if it cannot verify the running plugin or the requested commit. When only the mounted HTTP API is older, the WebApp can continue through the gateway. The command reports this and exits zero unless `--require-http` was supplied. Use that flag in scripts that call HTTP endpoints directly. The command never starts a gateway, opens a conversation or probes GitHub. It cannot inspect an open browser tab.
+In the default profile, `hermes galere-check [--expect COMMIT] [--require-http] [--refresh-staff]` verifies the runtime files and queries the gateway RPC, `GET /status` and each managed Staff profile’s own RPC. It exits nonzero if it cannot verify the running plugin, a managed profile or the requested commit. When only the mounted HTTP API is older, the WebApp can continue through the gateway. The command reports this and exits zero unless `--require-http` was supplied. Use that flag in scripts that call HTTP endpoints directly.
+
+By default the command only checks the running installation. Supply `--refresh-staff` to request a plugin reload from Hermes for each idle managed profile that failed verification, then check its build again. Active Galère turns can finish first. See [Verify an update](SETUP.md#verify-an-update) for recovery. The command never starts a gateway, opens a conversation or probes GitHub. It cannot inspect an open browser tab.
 
 ## Read actions
 
@@ -71,7 +73,7 @@ Times are Unix seconds. Cron expressions use five numeric fields in UTC. Convert
 | `schedule_preview` | `cron`. Next three timestamps. No job is scheduled. |
 | `detail` | `card`. Card status, dependencies, events, sessions, runs and queued message IDs. |
 | `session` | `run` and optional byte `offset`, initially 0. Append `items`, then pass the returned `offset` on the next read. Drain remaining items after `done`. An expired log may be empty. Reading never takes control. |
-| `activity` | Optional `project`, `card`, `limit` (default 120, maximum 500) and `before` (exclusive event sequence). Newest first. |
+| `activity` | Optional `project`, `card`, `limit` (default 120, maximum 500) and `before` (exclusive event sequence). Newest first. A background event can carry `log_id` and `log_action` while the matching entry remains in `diagnostics`. Use `run` for agent session logs. |
 | `diagnostics` | No fields. Recent operation logs across the installation. Each entry has an ID, action, state, build, start time, update time and steps. Completed operations include a finish time. A manual job can include its run ID. See [Diagnostic log](SCHEDULES.md#diagnostic-log). |
 | `stats` | Optional `project`, otherwise all. Use `start` and `end` or `span` in seconds and `step` windows back (0 for current). Returns timeline and usage data. Machine readings are shared. |
 | `memory` | `project` and `worker` name. Returns that Worker’s local project notes. |

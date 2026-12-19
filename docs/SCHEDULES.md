@@ -29,6 +29,8 @@ A **slot** is capacity for one Worker invocation in a project. **Settings → Pr
 
 If all slots are busy, a ready card waits. A scheduled occurrence that cannot start is skipped. When the previous instance of a job is still running, Galère also skips the next occurrence. Skips create no backlog. Check the reason before choosing **Run now**.
 
+The gateway can check just before a job becomes due. Galère allows the next check to start the latest occurrence up to one polling interval plus 15 seconds late. With one-minute polling, a 10:00 intake can still start at 10:01:04. If the job runs every minute, only the 10:01 occurrence is eligible at that time. Earlier ones appear as missed. A profile reload or cleanup during the same check does not shorten this window.
+
 ## Machine limits
 
 **Settings → Installation** applies to all projects. The default limits prevent new Staff and Worker starts when available memory is below 1,024 MiB, free disk space is below 2,048 MiB or CPU use reaches 95%. Active turns can finish. Check machine use before increasing the slot count.
@@ -55,9 +57,12 @@ Choose **Logs** in the header to see recent operations across the installation. 
 |---|---|
 | Startup stopped | Open the log in **Start automation**. Find the first failed step in the checklist. Check its time, build and result. Follow the fix beside the failed item. |
 | No new tasks | Choose **Settings → Installation → View scheduler log**. Then check **Schedules → Recent runs and skips** for the intake job, including reasons for skipped runs. |
+| A profile still runs the earlier version | Open **Settings → Installation → View profile reloads**. Wait for any active turn to finish and [verify the update](SETUP.md#verify-an-update). |
 | An agent is busy or failed | Choose **View log** on the run in Overview or on the card. In **Activity**, use **Log** beside the event. **View run log** in Schedules opens the same output. |
 | Reply received | The supervisor has saved the result. Wait for the next scheduler check to apply it and release the slot. |
 | Backup failed | Choose **Settings → Backup → View sync log**. Review the failed Git step and the sync status before retrying. |
+
+In **Activity**, **Log** beside a background event opens the exact operation that produced it. A skipped job can link to the scheduler check or manual start that recorded the skip. The link disappears once the entry expires.
 
 The operation history keeps the latest 100 actions and eight scheduler checks. It lists step names, timing, outcomes and build identifiers. **No confirmation** means the WebApp lost the reply or an operation has gone three minutes without a progress update. Check the current state before repeating an action. Key import status stays in the current tab. The operation history omits file contents, prompts, credentials and external responses. Agent session output can contain private repository details.
 

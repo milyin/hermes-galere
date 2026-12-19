@@ -56,6 +56,7 @@ const activityNames = {
   'schedule.skipped': 'Scheduled run skipped',
   'sync.completed': 'Backup synchronized',
   'sync.failed': 'Backup sync failed',
+  'profile.refreshed': 'Profile reloaded',
   'project.label': 'Issue labeled',
   'run.terminate': 'Stop requested',
 }
@@ -67,7 +68,7 @@ const eventReason = (event) => {
     : reason
 }
 function EventList({ events }) {
-  const { state, open } = useApp()
+  const { state, open, showLogs } = useApp()
   return events.length ? (
     <div>
       {events.map((x) => {
@@ -77,7 +78,10 @@ function EventList({ events }) {
             <time dateTime={new Date(x.at * 1000).toISOString()}>{format(x.at, true)}</time>
             <span className="gl-dot" style={{ background: paint(x.details.worker || x.actor) }} />
             <div>
-              <b>{eventName(x.kind)}</b> {x.details.worker && <span> · {label(x.details.worker)}</span>}
+              <b>{eventName(x.kind)}</b>{' '}
+              {(x.details.worker || x.details.role) && (
+                <span> · {label(x.details.worker || x.details.role)}</span>
+              )}
               <p>
                 {label(x.actor)}
                 {!x.project ? ' · Installation' : ''}
@@ -103,6 +107,16 @@ function EventList({ events }) {
               >
                 Log
               </Button>
+            )}
+            {!x.run && x.log_id && (
+              <button
+                type="button"
+                className="gl-btn ghost"
+                aria-label={'View diagnostic log for ' + eventName(x.kind)}
+                onClick={() => showLogs({ filter: x.log_action, entry: x.log_id })}
+              >
+                Log
+              </button>
             )}
           </div>
         )

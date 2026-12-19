@@ -221,7 +221,7 @@ def profile_name(role, project):
 
 def provision(store, role, project=""):
     """Register only newly created profiles. A name collision is never adopted."""
-    from . import diagnostics
+    from . import activation, diagnostics
 
     name = profile_name(role, project)
     directory = home(store) / "profiles" / name
@@ -258,6 +258,7 @@ def provision(store, role, project=""):
             hermes(store, "plugins", "enable", "galere", profile=name)
             with store.transaction("operator") as tx:
                 tx.execute("UPDATE profiles SET managed=1 WHERE name=?", name)
+                tx.set_option("profile-build-" + name, activation.LOADED_BUILD)
                 tx.event("profile.created", project, role=role, name=name)
         diagnostics.step("Check the profile’s model and reasoning settings")
         configure_profile(store, name)
@@ -303,6 +304,8 @@ def configure_profile(store, name):
 
 
 def unregister(store, project):
+    from . import diagnostics
+
     with lock(store.root / "host.lock"):
         with store.transaction(read=True) as tx:
             profiles = tx.all("SELECT * FROM profiles WHERE project=?", project)
@@ -316,10 +319,12 @@ def unregister(store, project):
             ):
                 raise Error("Profile ownership changed. Check " + name)
             if path.exists():
+                diagnostics.step("Remove the project’s managed Hermes profile")
                 hermes(store, "profile", "delete", name, "-y")
             with store.transaction("operator") as tx:
                 tx.execute("DELETE FROM profiles WHERE name=?", name)
                 tx.set_option("profile-" + name, {})
+                tx.execute("DELETE FROM options WHERE name=?", "profile-build-" + name)
                 tx.event("profile.removed", project, name=name)
 
 

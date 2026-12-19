@@ -18,7 +18,7 @@ import httpx
 from fastapi import FastAPI
 from playwright.sync_api import expect, sync_playwright
 
-from galere import api, host, runs
+from galere import api, diagnostics, host, runs
 from galere.github import Apps
 from galere.logs import Log
 from galere.scheduler import Scheduler, complete
@@ -745,8 +745,16 @@ def settings(w):
     w.root.get_by_text("Verify a Galère update", exact=True).click()
     w.has(api.LOADED_BUILD)
     w.has("hermes galere-check")
+    w.has("hermes galere-check --refresh-staff")
     assert w.link("How to verify an update").fragment == "verify-an-update"
     w.audit("installation")
+    with diagnostics.operation(w.home.store, "refresh_staff", {"role": "RepairService"}):
+        diagnostics.step("Request a plugin reload for this profile from Hermes")
+    w.click("View profile reloads")
+    w.has("Reloading Galère for Repair Service")
+    w.contains("Request a plugin reload for this profile from Hermes")
+    w.audit("profile-reload-log")
+    w.click("Close log")
     w.field("CPU limit (%)").fill("101")
     w.click("Save installation settings")
     expect(w.field("CPU limit (%)")).to_be_focused()
@@ -754,6 +762,9 @@ def settings(w):
     w.click("Save installation settings")
     w.has("Changes saved")
     assert w.home.overview()["settings"]["cpu_percent"] == 92
+    w.root.locator(".gl-message").get_by_role("button", name="View diagnostic log").click()
+    expect(w.dialog("Diagnostic log")).to_contain_text("Saving installation settings")
+    w.click("Close log")
     w.click("Enable scheduler")
     w.dialog("Enable scheduler").wait_for()
     w.audit("shared-cron")
@@ -977,6 +988,12 @@ def schedules(w):
     w.audit("schedule-log")
     w.close()
     w.nav("Activity")
+    w.root.get_by_role("button", name="View diagnostic log for Scheduled run skipped").first.click()
+    skipped = w.dialog("Diagnostic log")
+    expect(skipped).to_contain_text("Starting a scheduled job")
+    expect(skipped.locator(".gl-log > li")).to_have_count(1)
+    expect(skipped).to_contain_text("Skipped")
+    w.click("Close log")
     w.field("Filter activity").fill("NOTHING-FITS")
     w.contains("Nothing matches")
     w.click("Clear filter")

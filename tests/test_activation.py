@@ -13,7 +13,7 @@ import httpx
 import pytest
 import yaml
 
-from galere import VERSION, activation
+from galere import VERSION, activation, profiles
 
 BUILD = activation.LOADED_BUILD
 
@@ -58,6 +58,7 @@ def check(*args):
 def gateway(monkeypatch):
     # Never inspect the developer's (possibly uncommitted) checkout from a simulated CLI.
     monkeypatch.setattr(activation, "_commit", lambda: "abc1234" + "0" * 33)
+    monkeypatch.setattr(profiles, "check", Mock())
     running = Mock(return_value=(CURRENT, CURRENT))
     monkeypatch.setattr(activation, "_running", running)
     return running

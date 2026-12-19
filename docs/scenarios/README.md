@@ -31,6 +31,8 @@ Fixtures start on 5 January 2026 at 00:00 UTC. Defaults are one project, one Wor
 
 **`scheduled`** has two Worker slots and a single Architect job called `plan` due every 60 seconds. The first occurrence is at second 60. A successful scheduled reply completes the occurrence without creating a card. The test checks session reuse by counting all prompts sent to the first session after the second run begins.
 
+**`polled-intake`** has a GitHub Manager job called `intake` due every ten minutes. In this fixture, the [delayed intake replay](delayed-intake.yaml) supplies each scheduler check explicitly with `scheduler.wake`. Reaching a due time alone cannot start the Manager. This lets a test separate when a job was due from when the gateway actually checked it.
+
 ### Input vocabulary
 
 | Input | Meaning |

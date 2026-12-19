@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from galere import api, host, logs, workspace
+from galere import activation, api, host, logs, repairs, workspace
 from galere.config import Settings
 from galere.scheduler import complete, slots
 from galere.store import Error, Store
@@ -137,6 +137,7 @@ def test_repair_candidate_isolated_tested_and_retained(tmp_path):
         return lab.service.staff(staff, action, data)
 
     record = tool("prepare", project=lab.project, title="Synthetic prompt regression")
+    assert record["build"] == activation.LOADED_BUILD
     path = Path(record["path"])
     assert (path / "ruff.toml").is_file() and (path / "scripts/catalog_entry.py").is_file()
     original = host.PACKAGE / "galere/prompts/QA.md"
@@ -170,7 +171,39 @@ def test_repair_candidate_isolated_tested_and_retained(tmp_path):
     tool("retain", id=record["id"], assessment="Recheck if the problem comes back")
     latest = tool("repairs")[0]
     assert latest["status"] == "retained" and len(latest["history"]) == 2
+    assert latest["history"][-1]["build"] == activation.LOADED_BUILD
     assert not lab.service.read("overview", {})["notices"]
+
+
+def test_stale_repair_profile_cannot_stamp_new_source_with_old_build(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    record = repairs.prepare(lab.store, {"title": "Investigate"})
+    monkeypatch.setattr(activation, "LOADED_BUILD", "0" * 16)
+    with pytest.raises(Error, match="refresh-staff"):
+        repairs.prepare(lab.store, {"title": "Wrong build"})
+    for action in ("propose", "retain"):
+        with pytest.raises(Error, match="refresh-staff"):
+            repairs.repair(lab.store, action, {"id": record["id"], "assessment": "Wrong build"})
+    with lab.store.transaction(read=True) as tx:
+        assert tx.all("SELECT status,history FROM repairs") == [{"status": "investigating", "history": []}]
+
+
+def test_repair_detects_a_mixed_copy_during_update(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    copy = repairs.shutil.copy2
+
+    def replace_one(source, target, **kwargs):
+        result = copy(source, target, **kwargs)
+        if source.name == "plugin.yaml":
+            target.write_bytes(target.read_bytes() + b"# update during copy\n")
+        return result
+
+    monkeypatch.setattr(repairs.shutil, "copy2", replace_one)
+    with pytest.raises(Error, match="refresh-staff"):
+        repairs.prepare(lab.store, {"title": "Incomplete candidate"})
+    assert not list((lab.store.root / "repairs").iterdir())
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.all("SELECT * FROM repairs")
 
 
 def test_diagnostics_and_escalation(tmp_path):
@@ -217,6 +250,45 @@ def test_profile_switch_uses_owner_store_for_webapp(tmp_path, monkeypatch):
     assert call(api.view, "detail", card=added)["value"]["card"]["hold"] == "parked"
     assert not call(api.action, "card.unpark", card="missing")["ok"]
     assert not call(api.action, "card.unsupported", card=added)["ok"]
+
+
+@pytest.mark.parametrize(
+    ("minutes", "late", "starts"), [(1, 63.6, True), (1, 76, False), (5, 291, True), (5, 316, False)]
+)
+def test_scheduled_intake_allows_clock_and_launcher_delay(tmp_path, minutes, late, starts):
+    lab = Lab(tmp_path, schedules=dict(intake=dict(agent="GitHubManager", cron="*/10 * * * *")))
+    with lab.store.transaction() as tx:
+        tx.set_option("cron", {"enabled": True, "minutes": minutes})
+        due = tx.one("SELECT due FROM schedules WHERE job='intake'")["due"]
+    # A real tick landed just before the minute. The next wake-up was on
+    # time but the native command did not enter Galère until 63.6s past due.
+    lab.t = due - lab.epoch - 1
+    lab.engine.tick()
+    lab.t += 1 + late
+    lab.engine.tick()
+    lab.engine.tick()
+    with lab.store.transaction(read=True) as tx:
+        (occurrence,) = tx.all("SELECT * FROM occurrences WHERE job='intake'")
+        assert occurrence["at"] == due
+        assert occurrence["outcome"] == ("running" if starts else "skipped")
+        assert occurrence["reason"] == ("" if starts else "missed")
+        assert len(tx.all("SELECT * FROM runs")) == int(starts)
+
+
+def test_late_pulse_only_allows_the_latest_occurrence(tmp_path):
+    lab = Lab(tmp_path, schedules=dict(check=dict(agent="QA", cron="* * * * *")))
+    lab.t = 123.6
+    lab.engine.tick()
+    with lab.store.transaction(read=True) as tx:
+        first, last = tx.all("SELECT * FROM occurrences ORDER BY at")
+        assert first["reason"] == "missed" and not first["run"]
+        assert last["outcome"] == "running" and last["at"] == lab.epoch + 120
+        assert tx.one("SELECT id FROM runs")["id"] == last["run"]
+    lab.t = 181
+    lab.engine.tick()
+    with lab.store.transaction(read=True) as tx:
+        assert tx.one("SELECT reason FROM occurrences ORDER BY at DESC LIMIT 1")["reason"] == "running"
+        assert len(tx.all("SELECT * FROM runs")) == 1
 
 
 def test_manual_run_at_same_tick_and_clean_fresh_schedule(tmp_path):

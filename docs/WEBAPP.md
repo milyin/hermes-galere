@@ -40,7 +40,7 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 
 ## Why did work stop?
 
-- **Activity** shows recent decisions for the selected project and shared installation. **Filter activity** searches the loaded events. Try the card name or agent. Choose **Show earlier events** when available. Open a card title for its history, or use the arrow on a run for its session.
+- **Activity** shows recent decisions for the selected project and shared installation. **Filter activity** searches the loaded events. Try the card name or agent. Choose **Show earlier events** when available. Open a card title for its history. Choose **Log** beside a run to see its session or beside a background event to see the operation that produced it. The event stays visible when its diagnostic log expires.
 - **Schedules** shows when a job was due and whether it [ran or was skipped](SCHEDULES.md#scheduler-and-schedules). A manual run can use model credits and publish to GitHub.
 - **Stats** shows the [timeline, events and usage](SCHEDULES.md#activity-and-stats). Select **All projects** to compare busy periods. Machine readings apply to the whole gateway.
 

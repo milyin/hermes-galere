@@ -401,7 +401,9 @@ function App({ ctx, selection }) {
             e.stopPropagation()
             return
           }
-          if (e.target.closest('button, a, summary')) clearSuccess()
+          // A notice can itself contain a log or session link. Removing it
+          // during capture drops the button before its click handler runs.
+          if (!e.target.closest('.gl-message') && e.target.closest('button, a, summary')) clearSuccess()
         }}
       >
         <style>{styles}</style>
