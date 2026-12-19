@@ -10,7 +10,7 @@ The [process test](../tests/test_codex.py) ran Codex CLI 0.178.0 with a read-onl
 
 In a separate upgrade check, 0.1.2 resumed a thread created with workspace-only writes in 0.1.1. The next turn retained the earlier response and could write outside the checkout. The account’s named read-only permission profile still applied to separate Codex sessions.
 
-On Hermes 1.0.7, a clean installation and an update from 0.1.1 both showed Codex ready without personal permission settings. The Python suite passed 223 tests each on Python 3.11 and 3.14. Chromium and Firefox each passed 100 main browser checks, 95 with an old dashboard and 36 layout checks.
+On Hermes 1.0.7, a clean installation and an update from 0.1.1 both showed Codex ready without personal permission settings. The Python suite passed on Python 3.11 and 3.14. Chromium and Firefox each passed 100 main browser checks, 95 with an old dashboard and 36 layout checks.
 
 ## Installation regression on 19 December 2026
 

@@ -50,7 +50,8 @@ def _gh(store):
     # Same non-interactive credential helper as a checkout. No account, real token or network.
     env = host.environment(host.home(store), worker=True)
     with tempfile.TemporaryDirectory(dir=store.root) as folder:
-        env.update(git_auth("galere-local-check"), GH_CONFIG_DIR=folder)
+        # Some gh versions also create state under ~/.local, outside GH_CONFIG_DIR.
+        env.update(git_auth("galere-local-check"), HOME=folder, GH_CONFIG_DIR=folder)
         response = _command(
             folder, env, "gh", "auth", "git-credential", "get", data=b"protocol=https\nhost=github.com\n\n"
         )

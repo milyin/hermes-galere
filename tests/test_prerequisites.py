@@ -311,6 +311,23 @@ def test_real_local_probe_is_isolated(name, tmp_path, monkeypatch):
     assert not list(home.iterdir())
 
 
+def test_gh_probe_keeps_cli_state_out_of_the_gateway_home(tmp_path, monkeypatch):
+    store = Store(tmp_path / "data")
+    binary = tmp_path / "gh"
+    binary.write_text("""#!/bin/sh
+set -e
+mkdir -p "$HOME/.local/state/gh"
+echo "password=$GH_TOKEN"
+""")
+    binary.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path) + ":/usr/bin:/bin")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    before = set(store.root.iterdir())
+    prerequisites._gh(store)
+    assert not (tmp_path / ".local").exists()
+    assert set(store.root.iterdir()) == before
+
+
 def test_failed_probe_does_not_copy_program_output_or_credentials(gateway, monkeypatch):
     def fail(*args, **kwargs):
         raise subprocess.CalledProcessError(1, "git", output="sensitive", stderr="also-sensitive")
