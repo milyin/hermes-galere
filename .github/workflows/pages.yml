@@ -41,13 +41,15 @@ jobs:
       - name: Prepare the test tools
         run: |
           python3 -m venv "$RUNNER_TEMP/tools"
-          "$RUNNER_TEMP/tools/bin/pip" install uv==0.13.5 playwright==1.66.1 PyYAML==6.0.5 pytest==9.2.0 httpx==0.29.0
+          "$RUNNER_TEMP/tools/bin/pip" install -r plugin/requirements-dev.txt uv==0.13.5 playwright==1.66.1 PyYAML==6.0.5 pytest==9.2.0 httpx==0.29.0
           npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-save pnpm@12.15.0 @openai/codex@0.178.0
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
-      - name: Check installer diagnostics and package integrity
+      - name: Check installer diagnostics, prerequisites and Codex session access
         working-directory: plugin
-        run: python -m pytest -q tests/test_activation.py
+        run: |
+          codex --version
+          python -m pytest -q tests/test_activation.py tests/test_prerequisites.py tests/test_codex.py
       - name: Build the pinned Hermes CLI and WebApp
         working-directory: hermes-agent
         run: |

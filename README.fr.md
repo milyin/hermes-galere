@@ -12,7 +12,7 @@ Les profils Hermes appelés [Staff](docs/TEAM.md#staff) organisent le travail. L
 
 ## Installation
 
-La version 0.1.1 utilise le gestionnaire de plugins et l’interface web d’Hermes. Prévoyez Hermes 1.0.5 ou une version ultérieure, Git, GitHub CLI (`gh`) et Codex CLI. Les essais ont été effectués sous Linux avec WSL2. La vérification sous macOS reste à faire. La publication au catalogue de Nous Research dépend d’une revue distincte.
+La version 0.1.2 utilise le gestionnaire de plugins et l’interface web d’Hermes. Prévoyez Hermes 1.0.5 ou une version ultérieure, Git, GitHub CLI (`gh`) et Codex CLI. Les essais ont été effectués sous Linux avec WSL2. La vérification sous macOS reste à faire. La publication au catalogue de Nous Research dépend d’une revue distincte.
 
 Avec le profil par défaut d’Hermes, installez Galère directement depuis GitHub et ouvrez l’interface web.
 
@@ -53,7 +53,7 @@ Galère reprend le processus de [Hermes Kanban Workflow](https://github.com/mily
 Dans **Cards**, vous pouvez suivre une session, dialoguer avec l’agent et rendre la main au processus automatique. **Stats** affiche les interventions par fiche et par tâche planifiée, ainsi que l’utilisation des ressources.
 
 - Le démarrage crée des profils Hermes, installe une tâche cron dans Hermes et lance des processus pour chaque intervention. Le travail continue après la fermeture du navigateur. Les appels aux modèles peuvent être facturés.
-- Les agents exécutent du code avec les droits que vous avez accordés à Codex sur la machine de la passerelle. Galère n’ajoute pas de bac à sable et ne valide pas les demandes d’autorisation à votre place. Limitez l’accès aux dépôts de confiance. Les agents peuvent publier des tickets, des commentaires, des revues, des commits et des pull requests, puis intégrer et clore les travaux approuvés.
+- Galère lance Codex avec [tous les droits du compte qui exécute Hermes sur les fichiers et le réseau](docs/SETUP.md#how-codex-runs). Les commandes s’exécutent sans demande de confirmation. Vos réglages personnels de Codex restent inchangés. Limitez l’accès aux dépôts de confiance. Les agents peuvent publier des tickets, des commentaires, des revues, des commits et des pull requests, puis intégrer et clore les travaux approuvés.
 - Hermes conserve la clé importée dans les secrets du profil par défaut. Galère n’enregistre jamais le chemin du fichier. Galère utilise des jetons temporaires limités aux dépôts concernés. Hermes et Codex contactent les fournisseurs de modèles configurés.
 - Galère lit la configuration des profils via Hermes, vérifie les ressources et les processus et garde localement l’historique, les espaces de travail et les journaux. Les correctifs proposés restent dans des copies locales distinctes. La configuration du projet et la mémoire des agents de développement sont versionnées dans Git. La synchronisation facultative envoie ces données au dépôt choisi et intègre les modifications de sa branche de référence. Utilisez un dépôt privé de confiance. Galère ne transmet aucune télémétrie.
 

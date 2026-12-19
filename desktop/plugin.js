@@ -1,4 +1,4 @@
-const GALERE_BUILD = "feffd00e892d0aa1";
+const GALERE_BUILD = "ec276c691b937d49";
 // main.jsx
 import React8, { useCallback as useCallback2, useEffect as useEffect7, useRef as useRef6, useState as useState8, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -12,7 +12,7 @@ var topics = {
   home: "",
   setup: "setup/",
   tools: "setup/#prerequisites",
-  codex: "setup/#configure-codex-for-unattended-work",
+  codex: "setup/#how-codex-runs",
   gateway: "team/#gateway",
   operator: "team/#operator",
   app: "team/#github-app",
@@ -512,7 +512,7 @@ function usePrerequisites(call) {
       try {
         const report = await call("action", "check_prerequisites", id2 ? { app_id: Number(id2) } : {});
         if (n !== request.current) return;
-        if (!Array.isArray(report?.apps) || typeof report.ready !== "boolean" || typeof report.can_restore !== "boolean" || ["git", "gh", "codex", "github", "approval"].some((key) => {
+        if (!Array.isArray(report?.apps) || typeof report.ready !== "boolean" || typeof report.can_restore !== "boolean" || ["git", "gh", "codex", "github"].some((key) => {
           const row = report.checks?.[key];
           return typeof row?.available !== "boolean" || typeof row.configured !== "boolean";
         }))
@@ -539,7 +539,7 @@ var tools = {
   codex: [
     "Codex CLI",
     "https://developers.openai.com/codex/cli/",
-    "Account, write permissions and network settings checked."
+    /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Runs with the Hermes account\u2019s ", /* @__PURE__ */ React2.createElement(Doc, { topic: "codex" }, "full access"), ".")
   ]
 };
 function Row({ name, item, requirement, available, missing, children, ready, action }) {
@@ -582,7 +582,7 @@ function Prerequisites({ inWizard = false, restore = false }) {
           missing: "Missing",
           ready: detail
         },
-        item?.available ? /* @__PURE__ */ React2.createElement(React2.Fragment, null, item.error, " ", key === "codex" ? /* @__PURE__ */ React2.createElement(Doc, { topic: "codex" }, "Check Codex settings") : /* @__PURE__ */ React2.createElement(Doc, { topic: "tools" }, "Troubleshoot")) : /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement(Link, { inline: true, url }, "Install ", title2), " ", "for the account running Hermes, then check again.")
+        item?.available ? /* @__PURE__ */ React2.createElement(React2.Fragment, null, item.error, " ", key === "codex" ? /* @__PURE__ */ React2.createElement(Doc, { topic: "codex" }, "Codex access") : /* @__PURE__ */ React2.createElement(Doc, { topic: "tools" }, "Troubleshoot")) : /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement(Link, { inline: true, url }, "Install ", title2), " ", "for the account running Hermes, then check again.")
       );
     }), /* @__PURE__ */ React2.createElement(
       Row,
@@ -604,19 +604,6 @@ function Prerequisites({ inWizard = false, restore = false }) {
       },
       !restore && backup && /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Backup access only. "),
       github2?.error || (restore ? "Give Gal\xE8re access to the repository that stores your configuration backup." : "Give Gal\xE8re a bot identity to open pull requests. You approve them from your own account.")
-    ), /* @__PURE__ */ React2.createElement(
-      Row,
-      {
-        name: "Codex approvals",
-        item: checks?.approval,
-        requirement: "optional",
-        available: "Policy found",
-        missing: "Unknown",
-        ready: "Codex runs permitted commands without asking."
-      },
-      checks?.approval.available ? "Codex may prompt. A request for approval stops the run." : checks?.codex.configured ? "Codex did not report an approval policy." : "Check Codex access first.",
-      " ",
-      /* @__PURE__ */ React2.createElement(Doc, { topic: "codex" }, "Approval settings")
     )))),
     failure && /* @__PURE__ */ React2.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React2.createElement(Problem, null, failure)),
     state.staff && /* @__PURE__ */ React2.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React2.createElement("p", null, "To import a new App key, switch to the default Hermes profile.")),
@@ -1249,7 +1236,7 @@ function Activation({ project, created = false, restore = false }) {
       close,
       footer: /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement(Button, { onClick: close }, current?.paused ? "Keep paused" : "Close"), !!current?.paused ? /* @__PURE__ */ React3.createElement(Button, { tone: "primary", icon: "play", disabled: state.hermes_paused, onClick: activate }, phase ? phase + "\u2026" : limits2.length ? "Start with warnings" : scheduler ? "Start project" : "Enable scheduler and start") : null)
     },
-    !config ? /* @__PURE__ */ React3.createElement("p", { role: "status" }, "Opening the saved project\u2026") : /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React3.createElement("h3", null, config.name), /* @__PURE__ */ React3.createElement(Tag, { tone: current.paused ? "amber" : "good" }, current.paused ? "Paused" : "Running"), created && /* @__PURE__ */ React3.createElement("span", null, restore ? "Backup restored" : "Project created")), state.hermes_paused && /* @__PURE__ */ React3.createElement(Problem, null, "Hermes is paused for this installation. Resume Hermes before starting the project."), failure && /* @__PURE__ */ React3.createElement(Problem, null, failure, destination === "Installation" && /* @__PURE__ */ React3.createElement("p", null, /* @__PURE__ */ React3.createElement(Doc, { topic: "troubleshooting" }, "Troubleshoot startup")), destination && /* @__PURE__ */ React3.createElement("div", null, /* @__PURE__ */ React3.createElement(Button, { onClick: () => go(destination === "Team" ? "Team" : "Settings", destination) }, "Review ", destination))), phase && /* @__PURE__ */ React3.createElement("div", { role: "status" }, phase, "\u2026"), !!limits2.length && !phase && /* @__PURE__ */ React3.createElement("div", { className: "gl-stack", role: "alert" }, /* @__PURE__ */ React3.createElement("h3", null, "Check GitHub before starting"), /* @__PURE__ */ React3.createElement(VerifiedApps, { checks: limits2 }), /* @__PURE__ */ React3.createElement("p", null, "Fix this in GitHub or continue if these limits are intentional. Starting always rechecks access.")), /* @__PURE__ */ React3.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React3.createElement("h4", null, "Check which issues are eligible"), /* @__PURE__ */ React3.createElement("p", null, "Open issues labeled ", /* @__PURE__ */ React3.createElement("b", null, config.label), " can enter the queue.", " ", /* @__PURE__ */ React3.createElement(Doc, { topic: "workers" }, "Workers"), " run code on this machine, post comments and open pull requests. The Merger waits for ", /* @__PURE__ */ React3.createElement("b", null, "@", config.operator), " to approve."), !hasIntake(config) && /* @__PURE__ */ React3.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React3.createElement(IntakeOff, null)), /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, config.repositories.map((r) => /* @__PURE__ */ React3.createElement(IssueList, { key: r.name, repository: r.name, intake: config.label })))), /* @__PURE__ */ React3.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React3.createElement("h4", null, "What starts on this machine"), /* @__PURE__ */ React3.createElement("p", null, enabled.length ? "Scheduled agents in this project include " + enabled.join(", ") + "." : "No project schedules are enabled.", " ", "Staff and Worker runs can incur charges, including after you close this page."), /* @__PURE__ */ React3.createElement("p", null, "Check ", /* @__PURE__ */ React3.createElement(Doc, { topic: "codex" }, "Codex permissions"), " for unattended work. A request for interactive approval stops the Worker."), scheduler ? /* @__PURE__ */ React3.createElement("p", null, "Gal\xE8re will use the existing ", /* @__PURE__ */ React3.createElement(Doc, { topic: "scheduler" }, "shared scheduler"), ". Other projects keep their current state.") : /* @__PURE__ */ React3.createElement("p", null, "Gal\xE8re will enable one ", /* @__PURE__ */ React3.createElement(Doc, { topic: "scheduler" }, "shared Hermes cron job"), " every minute.", " ", affected.length ? "Scheduling will also restart for " + affected.map((x) => x.name).join(", ") + "." : "Other paused projects stay paused."), /* @__PURE__ */ React3.createElement("p", null, "Gal\xE8re checks Codex and GitHub, then prepares the ", /* @__PURE__ */ React3.createElement(Doc, { topic: "staff" }, "Staff profiles"), " that manage this workflow. If your provider needs a key per profile,", " ", /* @__PURE__ */ React3.createElement(Doc, { topic: "profiles" }, "check model access in Team"), ".")), /* @__PURE__ */ React3.createElement("p", null, "Keep this project paused to edit its team and schedules. Start it later from Overview."))
+    !config ? /* @__PURE__ */ React3.createElement("p", { role: "status" }, "Opening the saved project\u2026") : /* @__PURE__ */ React3.createElement(React3.Fragment, null, /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React3.createElement("h3", null, config.name), /* @__PURE__ */ React3.createElement(Tag, { tone: current.paused ? "amber" : "good" }, current.paused ? "Paused" : "Running"), created && /* @__PURE__ */ React3.createElement("span", null, restore ? "Backup restored" : "Project created")), state.hermes_paused && /* @__PURE__ */ React3.createElement(Problem, null, "Hermes is paused for this installation. Resume Hermes before starting the project."), failure && /* @__PURE__ */ React3.createElement(Problem, null, failure, destination === "Installation" && /* @__PURE__ */ React3.createElement("p", null, /* @__PURE__ */ React3.createElement(Doc, { topic: "troubleshooting" }, "Troubleshoot startup")), destination && /* @__PURE__ */ React3.createElement("div", null, /* @__PURE__ */ React3.createElement(Button, { onClick: () => go(destination === "Team" ? "Team" : "Settings", destination) }, "Review ", destination))), phase && /* @__PURE__ */ React3.createElement("div", { role: "status" }, phase, "\u2026"), !!limits2.length && !phase && /* @__PURE__ */ React3.createElement("div", { className: "gl-stack", role: "alert" }, /* @__PURE__ */ React3.createElement("h3", null, "Check GitHub before starting"), /* @__PURE__ */ React3.createElement(VerifiedApps, { checks: limits2 }), /* @__PURE__ */ React3.createElement("p", null, "Fix this in GitHub or continue if these limits are intentional. Starting always rechecks access.")), /* @__PURE__ */ React3.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React3.createElement("h4", null, "Check which issues are eligible"), /* @__PURE__ */ React3.createElement("p", null, "Open issues labeled ", /* @__PURE__ */ React3.createElement("b", null, config.label), " can enter the queue.", " ", /* @__PURE__ */ React3.createElement(Doc, { topic: "workers" }, "Workers"), " run code on this machine, post comments and open pull requests. The Merger waits for ", /* @__PURE__ */ React3.createElement("b", null, "@", config.operator), " to approve."), !hasIntake(config) && /* @__PURE__ */ React3.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React3.createElement(IntakeOff, null)), /* @__PURE__ */ React3.createElement("div", { className: "gl-row" }, config.repositories.map((r) => /* @__PURE__ */ React3.createElement(IssueList, { key: r.name, repository: r.name, intake: config.label })))), /* @__PURE__ */ React3.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React3.createElement("h4", null, "What starts on this machine"), /* @__PURE__ */ React3.createElement("p", null, enabled.length ? "Scheduled agents in this project include " + enabled.join(", ") + "." : "No project schedules are enabled.", " ", "Staff and Worker runs can incur charges, including after you close this page."), /* @__PURE__ */ React3.createElement("p", null, "Codex can run commands without asking, with the Hermes account\u2019s", " ", /* @__PURE__ */ React3.createElement(Doc, { topic: "codex" }, "full file and network access"), ". Start only with repositories you trust."), scheduler ? /* @__PURE__ */ React3.createElement("p", null, "Gal\xE8re will use the existing ", /* @__PURE__ */ React3.createElement(Doc, { topic: "scheduler" }, "shared scheduler"), ". Other projects keep their current state.") : /* @__PURE__ */ React3.createElement("p", null, "Gal\xE8re will enable one ", /* @__PURE__ */ React3.createElement(Doc, { topic: "scheduler" }, "shared Hermes cron job"), " every minute.", " ", affected.length ? "Scheduling will also restart for " + affected.map((x) => x.name).join(", ") + "." : "Other paused projects stay paused."), /* @__PURE__ */ React3.createElement("p", null, "Gal\xE8re checks Codex and GitHub, then prepares the ", /* @__PURE__ */ React3.createElement(Doc, { topic: "staff" }, "Staff profiles"), " that manage this workflow. If your provider needs a key per profile,", " ", /* @__PURE__ */ React3.createElement(Doc, { topic: "profiles" }, "check model access in Team"), ".")), /* @__PURE__ */ React3.createElement("p", null, "Keep this project paused to edit its team and schedules. Start it later from Overview."))
   );
 }
 

@@ -1061,8 +1061,8 @@ export function Activation({ project, created = false, restore = false }) {
               Staff and Worker runs can incur charges, including after you close this page.
             </p>
             <p>
-              Check <Doc topic="codex">Codex permissions</Doc> for unattended work. A request for interactive
-              approval stops the Worker.
+              Codex can run commands without asking, with the Hermes account’s{' '}
+              <Doc topic="codex">full file and network access</Doc>. Start only with repositories you trust.
             </p>
             {scheduler ? (
               <p>

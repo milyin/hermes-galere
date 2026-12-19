@@ -88,7 +88,7 @@ class BrowserHome:
     def access(self, store):
         if not self.login:
             raise Error("Run codex login as the system user that runs Hermes, then check again.")
-        return {"model": "fixture-model", "approval": "on-request"}
+        return {"model": "fixture-model", "access": "dangerFullAccess", "approval": "never"}
 
     def start(self, r):
         claimed = runs.claim(self.store, r["id"], 42, self.now)
@@ -426,22 +426,20 @@ def prerequisites(w):
     expect(table.get_by_role("columnheader")).to_have_text(
         ["Item", "Requirement", "Availability", "Configuration"]
     )
-    expect(table.get_by_role("rowheader")).to_have_text(
-        ["Git", "GitHub CLI (gh)", "Codex CLI", "GitHub App", "Codex approvals"]
-    )
+    expect(table.get_by_role("rowheader")).to_have_text(["Git", "GitHub CLI (gh)", "Codex CLI", "GitHub App"])
     expect(table.get_by_text("Required", exact=True)).to_have_count(3)
     expect(table.get_by_text("Installed", exact=True)).to_have_count(3)
     w.has("At least one")
-    w.has("Optional")
     w.has("No key")
-    w.contains("A request for approval stops the run.")
-    assert all(term not in w.root.inner_text() for term in ("Staff", "Workers", "Gateway tools"))
+    assert all(
+        term not in w.root.inner_text() for term in ("Staff", "Workers", "Gateway tools", "Codex approvals")
+    )
     for label, target in [
         ("Docs", ""),
         ("Setup guide", "setup/"),
         ("GitHub App", "team/#github-app"),
         ("computer running Hermes", "team/#gateway"),
-        ("Approval settings", "setup/#configure-codex-for-unattended-work"),
+        ("full access", "setup/#how-codex-runs"),
     ]:
         assert w.link(label).geturl() == docs + target
 
@@ -627,6 +625,8 @@ def connect(w):
     w.home.label = True
     w.click("Create project")
     w.has("Project created")
+    w.contains("Codex can run commands without asking")
+    assert w.link("full file and network access").geturl().endswith("setup/#how-codex-runs")
     w.audit("activate")
     w.click("Keep paused")
     assert w.home.overview()["project"]["paused"]

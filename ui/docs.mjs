@@ -5,7 +5,7 @@ export const topics = {
   home: '',
   setup: 'setup/',
   tools: 'setup/#prerequisites',
-  codex: 'setup/#configure-codex-for-unattended-work',
+  codex: 'setup/#how-codex-runs',
   gateway: 'team/#gateway',
   operator: 'team/#operator',
   app: 'team/#github-app',

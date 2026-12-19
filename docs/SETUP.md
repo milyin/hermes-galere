@@ -10,7 +10,7 @@ Use trusted projects only. Agents can run repository code with the gateway user�
 
 ## 1. Install Galère and open the WebApp
 
-Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.1.1 uses GitHub.com and Codex CLI. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
+Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.1.2 uses GitHub.com and Codex CLI. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
 
 Use [Hermes Agent](https://github.com/NousResearch/hermes-agent) 1.0.5 or later. Check that you can chat in the default profile. Review the source and permissions when Hermes asks. If Galère is already installed, use the second command to open it. For a newer release, follow [Verify an update](#verify-an-update).
 
@@ -22,7 +22,7 @@ hermes webapp
 <details>
 <summary>Install from a local checkout or Git bundle</summary>
 
-If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.1.1.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
+If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.1.2.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
 
 Hermes asks you to review a source installation. The public catalog uses separate, maintainer-reviewed pins. See [catalog preparation](CATALOG.md).
 
@@ -41,15 +41,14 @@ For a headless gateway, `hermes webapp --no-open` prints a one-use sign-in link.
 
 Open **Galère** in the sidebar. On your first visit, the [Prerequisites table](images/prerequisites.png) checks the computer running Hermes. For later visits use **Settings → Installation → Prerequisites**. The browser can be on a different device.
 
-**Availability** shows what Galère found. **Configuration** shows what works and what to fix. Complete every **Required** row and set up **at least one** GitHub App. **Optional** items never block connection. After a change outside Galère, choose **Check again**.
+**Availability** shows what Galère found. **Configuration** shows what works and what to fix. Complete every **Required** row and set up **at least one** GitHub App. After a change outside Galère, choose **Check again**.
 
 | Item | What Galère checks | What to do if it needs attention |
 |---|---|---|
 | Git | Creates a temporary repository in Galère’s data directory, saves an empty commit and removes the test directory. | [Install Git](https://git-scm.com/downloads) and check disk space and write access. Galère supplies its own commit identity. |
 | GitHub CLI (`gh`) | Checks whether the Git credential helper accepts a local test token. | [Install or update GitHub CLI](https://cli.github.com/). Galère supplies [App credentials](https://cli.github.com/manual/gh_help_environment) at runtime. You can skip personal `gh auth login`. |
-| Codex CLI | Starts a temporary session and checks the account and reported permissions for workspace writes and network access. | [Install Codex](https://developers.openai.com/codex/cli/). Sign in as the user running Hermes and [check Codex settings](#configure-codex-for-unattended-work). |
+| Codex CLI | Opens a temporary session to check the account, model and [access Galère requests](#how-codex-runs). No model turn is sent. | [Install Codex](https://developers.openai.com/codex/cli/). If sign-in is required, run `codex login` as the user running Hermes. |
 | GitHub App | Checks a saved key with GitHub and looks for an active [installation](https://docs.github.com/en/rest/apps/apps#list-installations-for-the-authenticated-app) with the required permissions. | Choose **Set up GitHub App**. [Register a bot](#register-the-bot) or [use an existing App](#use-an-existing-app), install it and [import the private key](#3-import-the-private-key). |
-| Codex approvals | Checks whether Codex may ask for interactive approval. | Optional. A prompt stops the run. Review the [approval policy](#configure-codex-for-unattended-work) before starting automation. |
 
 **Connect a project** becomes available when the tools and one App are ready. If several keys are saved, the check stops after the first suitable App. Choose **Add or check App** to test a specific ID. Each repository still needs [its own access check](#review-the-connection). An App with only Contents read and write access can unlock [Restore backup](#7-back-up-or-restore-configuration).
 
@@ -68,23 +67,17 @@ Run `codex login` if needed. Codex uses its own sign-in and configuration, even 
 
 Keep the default `plugins.isolation` value of `in_process` for this plugin. The optional `host` mode in Hermes 1.0.5 omits plugin CLI commands and cannot run Galère's scheduler. Galère detects this and leaves automation off.
 
-### Configure Codex for unattended work
+<span id="configure-codex-for-unattended-work"></span>
 
-Codex needs to edit its checkouts, run the project's toolchain, and reach GitHub from inside a shell command. Galère leaves that policy to Codex and refuses to answer interactive approvals on your behalf. Review your policies before enabling unattended work. Use a gateway account and repositories you trust. Issue text, repository files, tests and model output can all influence what runs with that account's permissions.
+### How Codex runs
 
-Check the gateway user’s Codex `config.toml`, normally under `~/.codex`. These settings affect other Codex sessions using that configuration. For unattended work, consider a dedicated account. The following example permits writes in the workspace and enables network access. The [Codex approval policy](https://developers.openai.com/codex/config-reference/) `never` allows permitted commands to run without asking you and prevents interactive escalation. Blocked commands can still fail.
+**You can leave your personal Codex permissions unchanged.** Galère requests [full access](https://developers.openai.com/codex/agent-approvals-security/) when it starts or resumes each Codex session. It applies these settings to its own work, including scheduled runs and replies in an existing session. It leaves your Codex configuration file alone.
 
-```toml
-approval_policy = "never"
-sandbox_mode = "workspace-write"
+Codex runs commands without asking you to approve each one. It can reach the same network destinations and change the same files as the operating system account running Hermes, including files outside the checkout. Use trusted repositories and review the issues eligible for automation. Your [approval on GitHub](CARDS.md#approval-and-delivery) is still required for delivery.
 
-[sandbox_workspace_write]
-network_access = true
-```
+If you changed your Codex settings solely for an older Galère installation, you can restore your previous preferences after updating. Operating system permissions and managed Codex policies still apply. If Codex cannot grant the requested access, Galère reports the problem.
 
-If you use Codex permission profiles, choose equivalent access in your existing profile. Do not mix `default_permissions` with these legacy settings. See the [Codex configuration reference](https://developers.openai.com/codex/config-reference/). A custom shell environment policy must pass through `GH_TOKEN`, additional `GH_TOKEN_*` variables, `GH_CONFIG_DIR` and Git's `GIT_CONFIG_*` variables. Keep tokens out of prompts and logs. A tool request that needs a person stops the turn and appears in its session log.
-
-Choose **Check again** in [Prerequisites](#prerequisites). Galère checks the account and reported permissions without sending a model request. The check cannot establish whether a particular build command, network request, model or subscription will work. Try a [small first issue](FIRST-ISSUE.md) before assigning more work.
+**Check again** verifies the session without running your code. It cannot test your subscription, every model or the project’s build commands. Try a [small first issue](FIRST-ISSUE.md) before assigning more work.
 
 ### Choose a repository
 
@@ -330,8 +323,10 @@ This restores project settings and Worker memory. Local cards, histories, holds,
 
 ### Verify an update
 
+Starting in 0.1.2, the next Codex turn in an existing project also gets the [Hermes account’s full access](#how-codex-runs). A turn already in progress keeps its original permissions. You can pause a project before updating if you want to review its eligible work first.
+
 1. Save any edits in the WebApp. In the default profile on the gateway machine, run `hermes plugins update galere`. This follows the original source. For a local installation, keep the original checkout available and commit changes there first. If you already installed the intended revision with `hermes plugins install milyin/hermes-galere --enable --force`, go to step 2.
-2. Reload the Galère tab. If you have no projects, wait for **Prerequisites**. Otherwise open **Settings → Installation**. Choose **Check again**. Each of the five rows should show a result. **No key** is expected until you import a GitHub App key.
+2. Reload the Galère tab. If you have no projects, wait for **Prerequisites**. Otherwise open **Settings → Installation**. Choose **Check again**. Each row should show a result. **No key** is expected until you import a GitHub App key.
 3. Check what Hermes is actually running.
 
 ```sh
@@ -397,8 +392,9 @@ To switch back, disable scheduling, remove the local component in Hermes and rei
 | Cannot read the file in the terminal | Check that the gateway user can read the download. If the file is on the browser device, use **Import .pem** there. |
 | Invalid private key | Choose the original `.pem` downloaded under the App's **Credentials → Key pairs**. Use one unencrypted RSA key per file. A manually entered base64 value must encode the whole file exactly once. |
 | App verification fails | Match the App ID, slug and installation ID. Check that the key belongs to that App. Check repository selection, the target branch, human login and gateway clock. Review any pending organization approval. |
-| Codex unavailable | Check the service's PATH, HOME, Codex sign-in and network policy. A connected Hermes model and a connected Codex CLI are separate checks. |
-| Codex needs interactive attention | Check the session log for the requested action. Review [Codex settings for unattended work](#configure-codex-for-unattended-work) as the gateway user. After resolving the cause, retry the step. |
+| Codex unavailable | Check the service’s `PATH` and `HOME`, then run `codex login status` as the user running Hermes. Codex needs working model access even if Hermes chat already works. |
+| Codex could not open a session or grant full access | Check that Codex starts under the Hermes account. If an organization manages that account, ask its administrator whether it allows [unattended sessions with full access](#how-codex-runs). |
+| Codex needs interactive attention | Open the session log. If a tool needs you to sign in or answer a question, resolve it and retry the step. Galère never invents an answer. |
 | App authenticates but no installation is found | Check the repository spelling. In GitHub Apps open **Edit → Install App → Configure** and add that repository. Check for pending organization approval. |
 | Label missing or unknown | Open the repository’s labels. Create or correct the exact label, confirm Issues access and try **Verify access** again. |
 | A form says settings changed | Keep a copy of your edits. Reload the current project, review the newer values, then reapply only the changes still needed. |

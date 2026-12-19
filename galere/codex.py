@@ -22,6 +22,13 @@ class Interrupted(Error):
 
 
 PROBE_ERROR = "Codex could not report its settings. Update Codex CLI and check its configuration."
+# App-server spells the same permission differently on threads and turns.
+THREAD_ACCESS = {"approvalPolicy": "never", "sandbox": "danger-full-access"}
+TURN_ACCESS = {"approvalPolicy": "never", "sandboxPolicy": {"type": "dangerFullAccess"}}
+ACCESS_ERROR = (
+    "Codex did not grant full access without approval prompts. "
+    "Check whether a managed policy limits this account."
+)
 
 
 def shutdown(process):
@@ -98,6 +105,11 @@ class Client:
                 continue
             if msg.get("error"):
                 if self.log is None:
+                    if method == "thread/start":
+                        raise Error(
+                            "Codex could not open a session. Check your Codex sign-in and whether "
+                            "a managed policy allows full access without approval prompts."
+                        )
                     raise Error(PROBE_ERROR)
                 message = str(msg["error"].get("message", "unknown error"))
                 if self.log:
@@ -114,7 +126,9 @@ class Client:
             "initialize", {"clientInfo": {"name": "galere", "title": "Galère", "version": prompts.VERSION}}
         )
         self.send({"method": "initialized"})
-        args = {"cwd": str(cwd)}
+        # Scope the access contract to this thread, including probes, resumes
+        # and replacement threads. Leave the user's other Codex sessions alone.
+        args = {"cwd": str(cwd), **THREAD_ACCESS}
         if ephemeral:
             args["ephemeral"] = True
         if model:
@@ -173,26 +187,23 @@ class Client:
                 return text, metrics
 
 
+def _worker_access(bound):
+    """Verify what Codex actually granted, including on an older saved thread."""
+    sandbox = bound.get("sandbox")
+    mode = sandbox.get("type") if isinstance(sandbox, dict) else None
+    approval = bound.get("approvalPolicy")
+    if mode != TURN_ACCESS["sandboxPolicy"]["type"] or approval != TURN_ACCESS["approvalPolicy"]:
+        raise Error(ACCESS_ERROR)
+    return {"access": mode, "approval": approval}
+
+
 def _checked_access(bound, account):
     # Custom providers may explicitly opt out of OpenAI authentication.
     if account.get("requiresOpenaiAuth") is not False and not account.get("account"):
         raise Error("Run codex login as the system user that runs Hermes, then check again.")
     if not isinstance(bound.get("model"), str) or not bound["model"].strip():
         raise Error("Choose a default model in Codex for the account running Hermes.")
-    mode = bound.get("sandbox") or {}
-    kind, network = mode.get("type"), mode.get("networkAccess")
-    # Codex defines different network fields for these two modes. Both default
-    # to restricted when the field is omitted. Read-only and unknown modes fail.
-    if not (
-        (kind == "dangerFullAccess" and network is None)
-        or (kind == "workspaceWrite" and network is True)
-        or (kind == "externalSandbox" and network == "enabled")
-    ):
-        raise Error(
-            "Codex needs permission to write in its workspace and reach GitHub. "
-            "Check the Codex settings for the account running Hermes."
-        )
-    return {"model": bound["model"], "access": kind, "approval": bound.get("approvalPolicy")}
+    return {"model": bound["model"], **_worker_access(bound)}
 
 
 def check_access(store):
@@ -243,6 +254,7 @@ def execute(store, run, workspace, log, check, timeout):
     client = Client(process, check, log)
     try:
         bound = client.thread(cwd, run["config"]["model"], record["thread"])
+        _worker_access(bound)
         thread = bound["thread"]["id"]
         runs.identify(store, run, bound["model"], thread=thread)
         memory = History(store, run["project"]).memory(run["worker"])
@@ -259,6 +271,7 @@ def execute(store, run, workspace, log, check, timeout):
                 "model": bound["model"],
                 "effort": run["config"]["effort"],
                 "cwd": str(cwd),
+                **TURN_ACCESS,
                 "input": [{"type": "text", "text": prompt}],
             },
         )

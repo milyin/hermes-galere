@@ -9,7 +9,7 @@ Use a **trusted test repository** with a README and a branch called `main`. Thes
 1. [Install Galère](SETUP.md) and [connect the repository](SETUP.md#choose-a-repository). Choose **Keep paused**. Use your own GitHub login as the [operator](TEAM.md#operator), the default `galere` label and the standard Developer → Reviewer pipeline.
 2. Create the `galere` label in GitHub if needed. Check that no other open issues carry it. Use a project with no other automation that automatically merges PRs or closes issues.
 3. Open **Galère → Team**. Beside **GitHub Manager**, choose **Create profile** if needed, then **Chat**. Ask for a short reply without taking any actions. If the profile cannot reply, [configure its model access](SETUP.md#give-staff-access-to-models) before continuing.
-4. Choose **Settings → Installation → Prerequisites → Check again**. Review [unattended access](SETUP.md#configure-codex-for-unattended-work) if the policy can prompt. A request for interactive approval stops a Worker.
+4. Choose **Settings → Installation → Prerequisites → Check again**. Confirm that Codex is ready. It runs commands with [the same access as Hermes](SETUP.md#how-codex-runs) and can make changes outside the checkout.
 5. In **Schedules**, check that `intake` is on. Keep the optional jobs off for this exercise.
 
 ## 1. Give the team one task

@@ -389,7 +389,10 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
                 cfg = yaml.safe_load(path.read_text())
                 cfg.update(model=model, model_catalog={"enabled": False})
                 path.write_text(yaml.safe_dump(cfg))
-            assert app.operator("check_tools", {})["model"] == "local-transport-only"
+            assert app.operator("check_tools", {}) == dict(
+                model="local-transport-only", access="dangerFullAccess", approval="never"
+            )
+            print("PASS unattended Codex access without personal permission settings")
             native.start()
             # Use an operator request without the Staff prompt assembled for cron.
             # The interactive hook must supply the role and project context.

@@ -76,6 +76,8 @@ def tools(store):
             row["error"] = str(exc)
         except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError):
             row["error"] = f"Could not check {_REQUIRED[name]}. Check its settings and local storage."
+    # Older API clients read this diagnostic. It describes the Galère session,
+    # not a separate prerequisite or the operator's personal approval settings.
     approval = access.get("approval")
     checks["approval"] = dict(
         requirement="optional",

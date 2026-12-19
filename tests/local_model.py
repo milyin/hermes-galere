@@ -71,14 +71,12 @@ def endpoint(respond):
 
 
 def codex_home(folder, port):
+    """Supply a model only. Galère must set its own per-session permissions."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "config.toml").write_text(f"""
 model_provider = "sim"
 model = "local-transport-only"
 check_for_update_on_startup = false
-sandbox_mode = "workspace-write"
-[sandbox_workspace_write]
-network_access = true
 [analytics]
 enabled = false
 [feedback]

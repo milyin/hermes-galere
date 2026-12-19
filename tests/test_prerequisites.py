@@ -26,7 +26,6 @@ def gateway(tmp_path, monkeypatch):
     store = Store(tmp_path / "plugin-data/galere")
     settings = SimpleNamespace(
         tools=dict.fromkeys(("git", "gh", "codex"), True),
-        approval="on-request",
         calls=[],
         secret="",
         installs={},
@@ -36,7 +35,11 @@ def gateway(tmp_path, monkeypatch):
     monkeypatch.setattr(host, "prerequisites", lambda: dict(settings.tools))
     monkeypatch.setattr(prerequisites, "_git", lambda store: None)
     monkeypatch.setattr(prerequisites, "_gh", lambda store: None)
-    monkeypatch.setattr(codex, "check_access", lambda store: {"approval": settings.approval})
+    monkeypatch.setattr(
+        codex,
+        "check_access",
+        lambda store: dict(model="fixture", access="dangerFullAccess", approval="never"),
+    )
 
     def github(request):
         path = request.url.path
@@ -103,13 +106,12 @@ def test_preflight_is_read_only_and_one_good_app_is_enough(gateway):
     result = gateway.inspect()
     assert result["ready"] and result["can_restore"]
     assert result["checks"]["github"] == dict(requirement="at_least_one", available=True, configured=True)
-    assert result["checks"]["approval"] == dict(requirement="optional", available=True, configured=False)
+    assert result["checks"]["approval"] == dict(requirement="optional", available=True, configured=True)
     assert result["apps"][1] == dict(id=2, slug="example", backup=True)
     assert result["apps"][2] == {"id": 3}
     assert [m for m, _ in gateway.calls] == ["GET"] * 4
     for secret in (private, "raw response", "private-customer", "private-grant"):
         assert secret not in json.dumps(result)
-    gateway.approval = "never"
     gateway.calls.clear()
     result = gateway.inspect(app_id=2)
     assert result["checks"]["approval"]["configured"]
@@ -320,40 +322,36 @@ def test_failed_probe_does_not_copy_program_output_or_credentials(gateway, monke
 
 
 @pytest.mark.parametrize(
-    "sandbox",
+    ("sandbox", "policy"),
     [
-        {},
-        {"type": "unrecognized"},
-        {"type": "readOnly", "networkAccess": True},
-        {"type": "workspaceWrite"},
-        {"type": "workspaceWrite", "networkAccess": False},
-        {"type": "externalSandbox"},
-        {"type": "externalSandbox", "networkAccess": "restricted"},
+        ({}, "never"),
+        ({"type": "unrecognized"}, "never"),
+        ({"type": "readOnly"}, "never"),
+        ({"type": "workspaceWrite", "networkAccess": True}, "never"),
+        ({"type": "externalSandbox", "networkAccess": "enabled"}, "never"),
+        ({"type": "dangerFullAccess"}, "on-request"),
+        ({"type": "dangerFullAccess"}, None),
     ],
 )
-def test_codex_requires_explicit_write_and_network_access(sandbox):
-    with pytest.raises(Error, match="reach GitHub"):
-        codex._checked_access({"model": "fixture", "sandbox": sandbox}, {"requiresOpenaiAuth": False})
+def test_codex_reports_when_the_requested_session_was_not_granted(sandbox, policy):
+    with pytest.raises(Error, match="managed policy"):
+        codex._checked_access(
+            {"model": "fixture", "sandbox": sandbox, "approvalPolicy": policy}, {"requiresOpenaiAuth": False}
+        )
 
 
 def test_codex_checks_sign_in_and_model_without_returning_account_details():
-    bound = {"model": "fixture", "approvalPolicy": "never"}
-    for mode in (
-        {"type": "dangerFullAccess"},
-        {"type": "workspaceWrite", "networkAccess": True},
-        {"type": "externalSandbox", "networkAccess": "enabled"},
+    bound = {"model": "fixture", "approvalPolicy": "never", "sandbox": {"type": "dangerFullAccess"}}
+    for account in ({}, {"requiresOpenaiAuth": True, "account": None}):
+        with pytest.raises(Error, match="codex login"):
+            codex._checked_access(bound, account)
+    for account in (
+        {"account": {"type": "chatgpt", "email": "private@example.org"}},
+        {"requiresOpenaiAuth": False, "account": None},
     ):
-        bound["sandbox"] = mode
-        for account in ({}, {"requiresOpenaiAuth": True, "account": None}):
-            with pytest.raises(Error, match="codex login"):
-                codex._checked_access(bound, account)
-        for account in (
-            {"account": {"type": "chatgpt", "email": "private@example.org"}},
-            {"requiresOpenaiAuth": False, "account": None},
-        ):
-            assert codex._checked_access(bound, account) == dict(
-                model="fixture", access=mode["type"], approval="never"
-            )
+        assert codex._checked_access(bound, account) == dict(
+            model="fixture", access="dangerFullAccess", approval="never"
+        )
     with pytest.raises(Error, match="default model"):
         codex._checked_access({**bound, "model": ""}, {"requiresOpenaiAuth": False})
 
@@ -385,6 +383,23 @@ def test_failed_codex_probe_explains_recovery_without_a_session_log(tmp_path, mo
     with pytest.raises(Error, match="Update Codex CLI") as exc:
         codex.check_access(store)
     assert "private" not in str(exc.value) and "session log" not in str(exc.value)
+
+
+def test_codex_probe_explains_session_refusal_without_echoing_policy_details(tmp_path, monkeypatch):
+    store = Store(tmp_path / "data")
+    binary = tmp_path / "codex"
+    binary.write_text("""#!/bin/sh
+read -r line
+echo '{"id":1,"result":{}}'
+read -r line
+read -r line
+echo '{"id":2,"error":{"message":"private policy details"}}'
+""")
+    binary.chmod(0o700)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(Error, match="managed policy") as exc:
+        codex.check_access(store)
+    assert "private" not in str(exc.value)
 
 
 def test_github_requests_share_the_remaining_owner_budget(gateway, monkeypatch):

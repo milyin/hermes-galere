@@ -1,7 +1,10 @@
 import json
 import os
+import shlex
 import shutil
 import subprocess
+import sys
+from unittest.mock import Mock
 
 import pytest
 
@@ -11,6 +14,21 @@ from galere.scheduler import complete
 
 from .fake import Lab
 from .local_model import codex_home, endpoint
+
+
+@pytest.mark.parametrize("prior", [None, "saved", "expired"])
+def test_thread_access_is_explicit_including_expired_resume(tmp_path, prior):
+    client = Mock()
+    bound = {"thread": {"id": "test", "status": {"type": "idle"}}}
+    client.rpc.side_effect = [{}, None, bound] if prior == "expired" else [{}, bound]
+    assert codex.Client.thread(client, tmp_path, "", prior) == bound
+    methods = ["thread/resume" if prior else "thread/start"]
+    if prior == "expired":
+        methods.append("thread/start")
+    threads = [call.args for call in client.rpc.call_args_list[1:]]
+    assert [name for name, _ in threads] == methods
+    for _, params in threads:
+        assert params["sandbox"] == "danger-full-access" and params["approvalPolicy"] == "never"
 
 
 def repo(root):
@@ -28,6 +46,7 @@ def repo(root):
 
 @pytest.mark.skipif(not shutil.which("codex"), reason="requires Codex CLI")
 def test_real_codex_thread(tmp_path, monkeypatch):
+    """A read-only personal profile stays intact across a probe and two real turns."""
     lab = Lab(tmp_path / "store")
     original = repo(tmp_path / "repo")
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -37,12 +56,36 @@ def test_real_codex_thread(tmp_path, monkeypatch):
     card = lab.create()
     threads = []
     replies = []
+    marker = tmp_path / "outside-checkout"
 
     def respond(request):
+        if len(calls) % 2:
+            # Only touch our temporary home and loopback server. A worker
+            # restricted to the checkout or denied networking cannot do both.
+            code = (
+                "import os,socket,pathlib; "
+                f"socket.create_connection(('127.0.0.1',{port}),timeout=3).close(); "
+                f"pathlib.Path({str(marker)!r}).write_text(str(os.getuid()))"
+            )
+            return dict(
+                type="function_call",
+                id=f"fc_{len(calls)}",
+                name="exec_command",
+                status="completed",
+                call_id=f"ct_{len(calls)}",
+                arguments=json.dumps(dict(cmd=shlex.join([sys.executable, "-c", code]), login=False)),
+            )
         return json.dumps(dict(status="ready", request=replies.pop(0)))
 
     with endpoint(respond) as (port, calls):
         codex_home(home, port)
+        config = home / "config.toml"
+        personal = 'approval_policy = "on-request"\nsandbox_mode = "read-only"\n' + config.read_text()
+        config.write_text(personal)
+        assert codex.check_access(lab.store) == dict(
+            model="local-transport-only", access="dangerFullAccess", approval="never"
+        )
+        assert not calls and config.read_text() == personal
         for i in range(2):
             r = lab.engine.reserve_next(lab.project)
             run = runs.claim(lab.store, r["id"], os.getpid(), 0)
@@ -56,8 +99,11 @@ def test_real_codex_thread(tmp_path, monkeypatch):
                 print(transcript(lab.store, run))
                 raise
             assert json.loads(raw)["request"] == run["request"]
+            assert marker.read_text() == str(os.getuid())
+            marker.unlink()
+            assert config.read_text() == personal
             assert run["config"]["model"] == "local-transport-only"
-            assert metrics["tokens"] == 2  # Exclude the earlier turn on resume.
+            assert metrics["tokens"] == 4  # Command and reply. Exclude the earlier turn on resume.
             assert "fixture-grant" not in repr(calls)
             with lab.store.transaction(read=True) as tx:
                 threads.append(tx.one("SELECT thread FROM sessions WHERE id=?", run["session"])["thread"])
@@ -65,7 +111,7 @@ def test_real_codex_thread(tmp_path, monkeypatch):
             lab.engine.reconcile()
             if i == 0:
                 lab.operator("card.route", card=card, worker="Developer")
-        assert threads[0] and threads[0] == threads[1] and len(calls) == 2
+        assert threads[0] and threads[0] == threads[1] and len(calls) == 4
 
 
 @pytest.mark.skipif(not shutil.which("codex"), reason="requires Codex CLI")

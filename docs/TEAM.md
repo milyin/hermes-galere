@@ -63,12 +63,12 @@ Workers are named coding agents. Galère starts Codex, the program that runs eac
 | Architect | Inspects the project against the priorities you set and can create issues. | The `plan` schedule starts off |
 | QA Engineer | Checks the project for problems and can file issues. | The `qa` schedule starts off |
 
-A **harness** is the program Galère uses to start and resume a Worker. Galère 0.1.1 supports Codex CLI. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.
+A **harness** is the program Galère uses to start and resume a Worker. Galère 0.1.2 supports Codex CLI. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.
 
 A Worker keeps a [session and workspace](CARDS.md#sessions-and-workspaces) for each active card. A scheduled Worker starts a new session each time. [Worker memory](PIPELINES.md#worker-memory) carries notes between tasks in the same project.
 
 ## What runs with your permissions
 
-Use trusted repositories and protect the gateway account. Workers can run repository code, read files available to their tools and publish through the App. Galère adds no sandbox and cannot answer interactive approval prompts. Keep branch protections in place, limit the App’s permissions and check your Codex policy. Both Hermes and Codex can incur charges while the WebApp is closed.
+Use trusted repositories and protect the gateway account. Workers can run commands without asking, use the network and change any file the Hermes account can change, including files outside their checkouts. Galère sets [full access](SETUP.md#how-codex-runs) for its own Codex sessions. Workers publish through the App. Limit the App’s permissions and keep branch protections in place. Both Hermes and Codex can incur charges while the WebApp is closed.
 
 [Prepare the accounts](SETUP.md#check-gateway-tools) or [follow one issue through the team](FIRST-ISSUE.md).

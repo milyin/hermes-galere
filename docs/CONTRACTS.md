@@ -55,6 +55,8 @@ The core accepts a short title, integer priority, pipeline name and an opaque ma
 
 The supervisor resolves the current Worker settings, exchanges short-lived App credentials and prepares checkouts. It starts Codex through the local app-server protocol. The prompt combines common instructions, role, GitHub conventions, the project and Worker overrides, any schedule prompt, project memory, links and the request ID. Workers have no Galère card tool. The project discussion contains the actual task and findings.
 
+The [Codex app server](https://developers.openai.com/codex/app-server/) receives `sandbox: "danger-full-access"` and `approvalPolicy: "never"` for `thread/start` and `thread/resume`. The supervisor checks the effective permissions before sending work. It also supplies `sandboxPolicy: {"type":"dangerFullAccess"}` and `approvalPolicy: "never"` on `turn/start`, including operator conversations. These values apply to Galère sessions only. The setup probe requests the same access in a temporary thread and sends no turn. A managed policy can prevent Codex from granting the request. Unexpected requests for interactive input interrupt the run.
+
 Return one JSON object. Here is a normal development result.
 
 ```json

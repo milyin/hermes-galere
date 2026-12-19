@@ -21,7 +21,7 @@ export function usePrerequisites(call) {
           !Array.isArray(report?.apps) ||
           typeof report.ready !== 'boolean' ||
           typeof report.can_restore !== 'boolean' ||
-          ['git', 'gh', 'codex', 'github', 'approval'].some((key) => {
+          ['git', 'gh', 'codex', 'github'].some((key) => {
             const row = report.checks?.[key]
             return typeof row?.available !== 'boolean' || typeof row.configured !== 'boolean'
           })
@@ -49,7 +49,9 @@ const tools = {
   codex: [
     'Codex CLI',
     'https://developers.openai.com/codex/cli/',
-    'Account, write permissions and network settings checked.',
+    <>
+      Runs with the Hermes account’s <Doc topic="codex">full access</Doc>.
+    </>,
   ],
 }
 
@@ -163,7 +165,7 @@ export function Prerequisites({ inWizard = false, restore = false }) {
                     <>
                       {item.error}{' '}
                       {key === 'codex' ? (
-                        <Doc topic="codex">Check Codex settings</Doc>
+                        <Doc topic="codex">Codex access</Doc>
                       ) : (
                         <Doc topic="tools">Troubleshoot</Doc>
                       )}
@@ -205,21 +207,6 @@ export function Prerequisites({ inWizard = false, restore = false }) {
                 (restore
                   ? 'Give Galère access to the repository that stores your configuration backup.'
                   : 'Give Galère a bot identity to open pull requests. You approve them from your own account.')}
-            </Row>
-            <Row
-              name="Codex approvals"
-              item={checks?.approval}
-              requirement="optional"
-              available="Policy found"
-              missing="Unknown"
-              ready="Codex runs permitted commands without asking."
-            >
-              {checks?.approval.available
-                ? 'Codex may prompt. A request for approval stops the run.'
-                : checks?.codex.configured
-                  ? 'Codex did not report an approval policy.'
-                  : 'Check Codex access first.'}{' '}
-              <Doc topic="codex">Approval settings</Doc>
             </Row>
           </tbody>
         </table>

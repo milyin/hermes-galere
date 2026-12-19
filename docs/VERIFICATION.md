@@ -1,6 +1,16 @@
-# Galère 0.1.1 verification
+# Galère 0.1.2 verification
 
 Use [Verify an update](SETUP.md#verify-an-update) to check your own installation. The following results come from isolated test homes on Linux under WSL2. See [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
+
+## Codex access on 19 December 2026
+
+Galère 0.1.2 automatically requests the [Hermes account’s file and network access](SETUP.md#how-codex-runs). [Prerequisites](images/prerequisites.png) now shows four rows. The earlier screenshots below include a fifth row for the personal Codex approval policy.
+
+The [process test](../tests/test_codex.py) ran Codex CLI 0.178.0 with a read-only personal default and interactive approvals. The probe sent no model turn. A new Worker session and a resumed turn both ran a command without prompting. Each command reached the loopback server and wrote the expected user ID outside the checkout in a temporary home. The Codex settings file remained byte-for-byte unchanged.
+
+In a separate upgrade check, 0.1.2 resumed a thread created with workspace-only writes in 0.1.1. The next turn retained the earlier response and could write outside the checkout. The account’s named read-only permission profile still applied to separate Codex sessions.
+
+On Hermes 1.0.7, a clean installation and an update from 0.1.1 both showed Codex ready without personal permission settings. The Python suite passed 223 tests each on Python 3.11 and 3.14. Chromium and Firefox each passed 100 main browser checks, 95 with an old dashboard and 36 layout checks.
 
 ## Installation regression on 19 December 2026
 
@@ -100,5 +110,5 @@ The source installation and the delivery test exercise different boundaries. The
 - **Live accounts.** The delivery tests used no production repository or paid model. They verify routing for supplied agent decisions. Model judgment, real account access, token policies, GitHub protections, CI and project commands need a first small delivery under the operator's own settings. Follow [the first delivery procedure](FIRST-ISSUE.md).
 - **Host behavior.** Use the default in-process plugin mode. Hermes 1.0.5 omits the plugin CLI hook in optional host isolation. A direct browser reload can show chat until the contributed page loads. Open **Settings**, then **Galère** in the Hermes sidebar to return. See [host reproducers](HERMES.md#host-limits-and-reproducers).
 - **Process lifetime.** The Linux tests cover gateway restarts. A machine reboot can lose a live process. Recovery then uses durable results or bounded retries with retained harness history when available. macOS and the stock launchd gateway still require a native run. Windows is outside this release.
-- **Access and costs.** Workers run with the gateway user's Codex policy. A turn that requests interactive approval stops. Galère does not approve it automatically. Stats record the usage reported by the harness. Monetary totals remain unavailable when an adapter provides no price.
+- **Access and costs.** Workers have the Hermes account’s full file and network access. Commands run without approval prompts. An unexpected request for human input still interrupts the turn. Stats record the usage reported by the harness. Monetary totals remain unavailable when an adapter provides no price.
 - **Distribution.** The catalog file is a submission draft. Publish the exact reviewed commit and documentation, choose distribution terms and complete the [catalog review process](CATALOG.md) before advertising a public catalog install.

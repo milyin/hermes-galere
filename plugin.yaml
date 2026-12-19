@@ -1,5 +1,5 @@
 name: galere
-version: 0.1.1
+version: 0.1.2
 author: milyin
 homepage: https://milyin.github.io/hermes-galere/
 description: "Turn labeled GitHub issues into reviewed pull requests with Codex. You approve delivery. Open Galère in the Hermes WebApp and check Prerequisites."

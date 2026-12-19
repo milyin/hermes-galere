@@ -88,6 +88,7 @@ def check_response(result):
     checks = result["checks"]
     assert set(checks) == {"git", "gh", "codex", "github", "approval"}
     assert all(checks[k]["configured"] for k in ("git", "gh", "codex"))
+    assert checks["approval"]["configured"], "Codex requested interactive command approvals"
     assert not checks["github"]["available"] and not result["ready"] and not result["can_restore"]
 
 
@@ -146,8 +147,11 @@ def check_page(native, page, build, label, shots, *, reload=False):
     def verify_table():
         table = app.get_by_role("table", name="Prerequisites")
         expect(table).to_have_attribute("aria-busy", "false")
-        expect(table.locator("tbody tr")).to_have_count(5)
+        expect(table.get_by_role("rowheader")).to_have_text(
+            ["Git", "GitHub CLI (gh)", "Codex CLI", "GitHub App"]
+        )
         expect(table).not_to_contain_text("—")
+        expect(table.get_by_role("link", name="full access", exact=True)).to_be_visible()
         expect(table.get_by_text("No key", exact=True)).to_be_visible()
         expect(app.get_by_role("button", name="Connect a project")).to_be_disabled()
         expect(app.get_by_role("button", name="Restore backup")).to_be_disabled()
@@ -162,7 +166,10 @@ def check_page(native, page, build, label, shots, *, reload=False):
     assert len(http) + len(rpc["check_prerequisites"]) == 2, "Unexpected duplicate checks"
     capture(app, shots, label)
     path = "gateway RPC" if direct else "HTTP"
-    print(f"PASS {label} · PID {live_process(native)[0]} · {build} · {path} · five checks", flush=True)
+    print(
+        f"PASS {label} · PID {live_process(native)[0]} · {build} · {path} · four rows, Codex ready",
+        flush=True,
+    )
     return direct
 
 
