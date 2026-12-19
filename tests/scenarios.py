@@ -27,6 +27,7 @@ INPUTS = {
     "worker.redeliver": "request",
     "github.open": "issue author label",
     "github.label": "issue label",
+    "github.comment": "issue number text request? actor?",
     "github.plan": "request issue priority children",
     "github.approve": "actor pr head",
     "github.publish": "request pr issue head",
@@ -55,6 +56,13 @@ REFERENCE = re.compile(r"^\$([a-z][a-z0-9_-]*)\.([a-z][a-z0-9_]*)$")
 
 class Invalid(ValueError):
     """The scenario cannot be executed as written."""
+
+
+def url_for(symbol):
+    match = re.fullmatch(r"([IAB])#([1-9]\d*)", symbol)
+    if match:
+        return SYMBOLS[match[1]] + "#issuecomment-" + match[2]
+    return SYMBOLS[symbol]
 
 
 def require(condition, reason):
@@ -121,7 +129,7 @@ def validate(data, params):
             require(op in INPUTS, "Unknown input " + op)
             if op.startswith(("github.", "staff.")):
                 require(data["fixture"] in ("github", "planning"), "Wrong fixture")
-            if op in ("operator.track", "github.label", "github.plan"):
+            if op in ("operator.track", "github.plan"):
                 require(data["fixture"] == "planning", "Wrong fixture")
             payload = step.get("with", {})
             fields = INPUTS[op].split()
@@ -133,11 +141,22 @@ def validate(data, params):
                 require(("raw" in payload) != ("result" in payload), "Supply raw or result")
                 require("raw" not in payload or isinstance(payload["raw"], str), "raw must be text")
                 require(
-                    "links" not in payload or isinstance(payload["links"], list), "links must be an array"
+                    "links" not in payload or isinstance(payload["links"], (list, dict)),
+                    "Use a link array or named links",
+                )
+            if op == "github.comment":
+                require(("request" in payload) != ("actor" in payload), "Supply a Worker request or a user")
+                require(
+                    payload["issue"] in ("I", "A", "B")
+                    and type(payload["number"]) is int
+                    and payload["number"] > 0
+                    and isinstance(payload["text"], str),
+                    "Invalid issue comment",
                 )
             if op == "staff.reply":
                 require(
-                    payload["script"] in ("intake", "inspect", "confirm", "close", "reconcile"),
+                    payload["script"]
+                    in ("intake", "inspect", "confirm", "close", "reconcile", "revise", "approve_plan"),
                     "Unknown script",
                 )
             if op == "github.plan":
@@ -219,6 +238,14 @@ class Scenario:
             return
         (card,) = scan["cards"]
         state = self.call("inspect", card=card["id"])
+        if script in {"revise", "approve_plan"}:
+            assert state["phase"] == "report_decision"
+            comment = next(c["url"] for c in reversed(state["comments"]) if c["author"] == "operator")
+            if script == "revise":
+                self.call("feedback", card=card["id"], evidence=comment)
+            else:
+                self.call("confirm", card=card["id"], comment=comment)
+            return
         (pr,) = state["pulls"]
         assert pr["url"] == PR and pr["head"] == HEAD
         if script == "inspect":
@@ -271,9 +298,11 @@ class Scenario:
             require(result in ("ready", "approved", "blocked", "changes_requested"), "Unknown result")
             fields = {}
             if "links" in args:
-                fields["links"] = {
-                    k: SYMBOLS[v] for k, v in zip(("task", "delivery"), args["links"], strict=True)
-                }
+                refs = args["links"]
+                pairs = (
+                    refs.items() if isinstance(refs, dict) else zip(("task", "delivery"), refs, strict=True)
+                )
+                fields["links"] = {k: url_for(v) for k, v in pairs}
             lab.reply(req, result, raw=args.get("raw"), **fields)
         elif op == "worker.redeliver":
             require(req in lab.completed, "Unobserved completion")
@@ -289,6 +318,19 @@ class Scenario:
             lab.forge.open(SYMBOLS[args["issue"]], args["author"], args["label"])
         elif op == "github.label":
             lab.forge.label(SYMBOLS[args["issue"]], args["label"])
+        elif op == "github.comment":
+            url = SYMBOLS[args["issue"]]
+            link = url_for(f"{args['issue']}#{args['number']}")
+            notes = lab.forge.issues[url]["comments_log"]
+            require(not any(c["html_url"] == link for c in notes), "Duplicate comment")
+            body = re.sub(r"\{([IAB](?:#\d+)?)\}", lambda m: url_for(m[1]), args["text"])
+            if req:
+                author = run["config"]["identity"]["demo/project"]
+                body += "\n" + prompts.signature(run)
+                lab.forge.write("comment", author, url=link)
+            else:
+                author = args["actor"]
+            notes.append(item(author, link, body, created_at=f"{lab.t:012.3f}"))
         elif op == "github.plan":
             url = SYMBOLS[args["issue"]]
             assert run["config"]["role"] == "Architect"

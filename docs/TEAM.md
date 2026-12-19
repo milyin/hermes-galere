@@ -58,12 +58,12 @@ Workers are named coding agents. Galère starts Codex, the program that runs eac
 | Worker | What it does | When it runs by default |
 | --- | --- | --- |
 | Developer | Implements and tests the requested change. Opens a pull request (PR) or publishes a report. | First step of a card |
-| Reviewer | Checks the result independently in a separate workspace and can request changes. | After the Developer |
+| Reviewer | Checks a PR and any supporting results in a separate workspace and can request changes. | After a Developer delivers code |
 | Merger | Checks prerequisites, prepares integration locally and merges approved PRs. | After your approval, for code changes |
-| Architect | Maintains [umbrella issues](CARDS.md#umbrella-issues), ranks goals and tasks, checks what landed and opens follow-up work. | Daily and when evidence or work availability changes |
+| Architect | Maintains [umbrella issues](CARDS.md#umbrella-issues), ranks goals and tasks, checks what landed and [discusses reports with you](CARDS.md#decide-what-to-do-with-a-report). | On reports, daily and when evidence or work availability changes |
 | QA Engineer | Verifies integrated results against each objective and reports gaps. | On an Architect verification request. The separate `qa` schedule starts off |
 
-A **harness** is the program Galère uses to start and resume a Worker. Galère 0.1.5 supports Codex CLI. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.
+A **harness** is the program Galère uses to start and resume a Worker. Galère 0.1.6 supports Codex CLI. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.
 
 A Worker keeps a [session and workspace](CARDS.md#sessions-and-workspaces) for each active card. A scheduled Worker starts a new session each time. [Worker memory](PIPELINES.md#worker-memory) carries notes between tasks in the same project.
 

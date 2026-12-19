@@ -3,6 +3,7 @@ from copy import deepcopy
 import pytest
 
 from galere import prompts, runtime
+from galere.config import default_workers
 from galere.github import canonical, reference
 from galere.manager import InvalidAgreement, Manager
 from galere.store import Error
@@ -346,13 +347,19 @@ def test_rejected_integration_returns_to_development(tmp_path):
     assert lab.forge.issues[ISSUE]["state"] == "open"
 
 
-def test_report_needs_review_and_current_operator_agreement(tmp_path):
-    lab = Lab(tmp_path)
+def analyst_project(tmp_path):
+    # A custom research pipeline can still specify its own independent review.
+    workers = {**{k: v.model_dump() for k, v in default_workers().items()}, "Analyst": {"role": "Custom"}}
+    return Lab(tmp_path, workers=workers, pipelines={"standard": {"steps": ["Analyst", "Reviewer"]}})
+
+
+def test_custom_report_needs_review_and_current_operator_agreement(tmp_path):
+    lab = analyst_project(tmp_path)
     card = intake(lab)
     report = ISSUE + "#issuecomment-1"
     notes = lab.forge.issues[ISSUE]["comments_log"]
-    notes.append(item("example[bot]", report, "Report\n" + prompts.signature(lab.active("Developer"))))
-    lab.act("Developer", links={"task": ISSUE, "report": report})
+    notes.append(item("example[bot]", report, "Report\n" + prompts.signature(lab.active("Analyst"))))
+    lab.act("Analyst", links={"task": ISSUE, "report": report})
     review = lab.act("Reviewer", "approved")
     with pytest.raises(Error, match="agreement"):
         lab.tool("confirm", card=card)
@@ -380,12 +387,12 @@ def test_report_needs_review_and_current_operator_agreement(tmp_path):
     assert lab.forge.issues[ISSUE]["state"] == "closed"
 
 
-def test_revised_report_needs_review_and_consent_for_the_latest_text(tmp_path):
-    lab = Lab(tmp_path)
+def test_revised_custom_report_needs_review_and_consent_for_the_latest_text(tmp_path):
+    lab = analyst_project(tmp_path)
     card = intake(lab)
     url = ISSUE + "#issuecomment-14"
     notes = lab.forge.issues[ISSUE]["comments_log"]
-    developer = lab.act("Developer", links={"task": ISSUE, "report": url})
+    developer = lab.act("Analyst", links={"task": ISSUE, "report": url})
     reviewer = lab.act("Reviewer", "approved")
     signature = prompts.signature(reviewer)
     notes.extend(

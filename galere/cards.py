@@ -8,12 +8,28 @@ from collections import defaultdict, deque
 
 from .store import Error, encode
 
-RUNNABLE = {"work", "delivery"}
+RUNNABLE = {"work", "delivery", "report_review", "report_apply"}
 STACKABLE = {"approval", "delivery", "verify", "closed"}
 
 
 def tracking(row):
     return bool((row["snapshot"] or {}).get("tracking"))
+
+
+def reporting(row):
+    """Keep the selected branch even while a turn is interrupted, blocked or held."""
+    return bool((row["snapshot"] or {}).get("report_worker"))
+
+
+def architect(cfg):
+    return next((s["steps"][0] for s in cfg["pipelines"].values() if s.get("tracking")), None)
+
+
+def snapshot(row, cfg):
+    spec = cfg["pipelines"].get(row["pipeline"])
+    if spec and row["source"] and not spec.get("tracking"):
+        return {**spec, "report_to": architect(cfg)}
+    return spec
 
 
 def plan(tx, row):
@@ -206,7 +222,7 @@ def change(tx, row, **fields):
     values = [encode(v) if isinstance(v, dict) else v for v in fields.values()]
     tx.execute("UPDATE cards SET " + clause + ",changed=? WHERE id=?", *values, tx.at, row["id"])
     row.update(fields)
-    if "phase" in fields and row["phase"] != "approval":
+    if "phase" in fields and row["phase"] not in {"approval", "report_decision"}:
         tx.clear("approval-" + row["id"])
     if "phase" in fields and row["phase"] not in {"invalid", "stalled"}:
         tx.clear("incident-" + row["id"])
@@ -219,11 +235,18 @@ def cleanup(tx, row):
     tx.execute("INSERT OR REPLACE INTO cleanup VALUES(?,?,?,?)", key, "cards/" + key, row["project"], key)
 
 
+def finish(tx, row):
+    change(tx, row, phase="closed")
+    tx.execute("UPDATE notices SET resolved=? WHERE card=? AND resolved IS NULL", tx.at, row["id"])
+    cleanup(tx, row)
+
+
 def _reset(tx, row, snapshot):
     tx.execute("DELETE FROM sessions WHERE card=?", row["id"])
     tx.execute("DELETE FROM messages WHERE card=?", row["id"])
     cleanup(tx, row)
     tx.execute("DELETE FROM options WHERE name=?", "plan-" + row["id"])
+    tx.execute("DELETE FROM options WHERE name=?", "proposal-" + row["id"])
     is_plan = (snapshot or {}).get("tracking")
     if is_plan and not row["source"]:
         raise Error("A tracking pipeline needs an external source.")
@@ -231,7 +254,7 @@ def _reset(tx, row, snapshot):
         tx,
         row,
         phase="tracking" if is_plan else "work",
-        links={"task": row["source"]} if is_plan or tracking(row) else row["links"],
+        links={"task": row["source"]} if is_plan or tracking(row) or reporting(row) else row["links"],
         step=0,
         generation=row["generation"] + 1,
         hold="",
@@ -244,9 +267,45 @@ def _reset(tx, row, snapshot):
 
 
 def worker_for(row, snapshot):
+    if reporting(row):
+        return snapshot["report_worker"]
     if row["step"] >= len(snapshot["steps"]):
         return snapshot["delivery"]
     return snapshot["steps"][row["step"]]
+
+
+def discuss(tx, row, *, refs=None, feedback=None, reason=""):
+    """Branch from a completed investigation, or return to its existing discussion."""
+    spec = row["snapshot"]
+    worker = (
+        spec.get("report_worker") or spec.get("report_to") or architect(tx.project(row["project"])["config"])
+    )
+    links = dict(refs if refs is not None else row["links"])
+    links.pop("approval", None)
+    links.pop("question", None)
+    if feedback:
+        links["feedback"] = feedback
+    change(
+        tx,
+        row,
+        phase="report_review",
+        snapshot={**spec, "report_worker": worker or "Architect"},
+        links=links,
+        purpose="task",
+        acceptance=None,
+        failures=0,
+        reason=reason,
+    )
+    tx.execute("DELETE FROM options WHERE name=?", "proposal-" + row["id"])
+    tx.event(
+        "report.review",
+        row["project"],
+        card=row["id"],
+        worker=worker,
+        report=links["report"],
+        feedback=feedback,
+        reason=reason,
+    )
 
 
 def track(tx, row, pipeline):
@@ -326,6 +385,8 @@ def command(tx, project, card, action, data=None):
         refs = links(data.get("links", row["links"]))
         if row["source"] and refs.get("task") != row["source"]:
             raise Error("Keep the original task link")
+        if refs != row["links"] and reporting(row):
+            raise Error("Keep the report and its discussion links. Restart to begin a new investigation.")
         if refs != row["links"] and (active or row["acceptance"]):
             raise Error("Cannot replace links during a turn or after acceptance")
         change(tx, row, title=title, priority=priority, pipeline=pipeline, links=refs)
@@ -358,7 +419,7 @@ def command(tx, project, card, action, data=None):
     elif action == "restart":
         if row["pipeline"] not in cfg["pipelines"]:
             raise Error("Select an existing pipeline before restarting")
-        _reset(tx, row, cfg["pipelines"][row["pipeline"]])
+        _reset(tx, row, snapshot(row, cfg))
         tx.execute("UPDATE notices SET resolved=? WHERE card=? AND resolved IS NULL", tx.at, card)
     elif action == "delete":
         _reset(tx, row, None)
@@ -372,15 +433,33 @@ def command(tx, project, card, action, data=None):
         if row["phase"] not in {"blocked", "stalled", "invalid"}:
             raise Error("This step is not waiting for a retry")
         stage = "delivery" if row["acceptance"] else "work"
+        if reporting(row):
+            stage = "report_apply" if row["acceptance"] else "report_review"
         change(tx, row, phase=stage, failures=0, reason="")
     elif action in {"route", "repair"}:
+        if reporting(row):
+            if action != "repair" or row["phase"] not in {"invalid", "stalled"}:
+                raise Error("Discuss the plan on the original task. The Architect handles revisions.")
+            worker = architect(cfg)
+            if not worker:
+                raise Error("Configure an Architect for project planning first.")
+            change(
+                tx,
+                row,
+                snapshot={**row["snapshot"], "report_worker": worker},
+                phase="report_apply" if row["acceptance"] else "report_review",
+                failures=0,
+                reason="",
+            )
+            tx.event("card.repair", project, card=card, worker=worker, phase=row["phase"])
+            return card
         if action == "repair":
             if row["phase"] not in {"invalid", "stalled"}:
                 raise Error("Only interrupted pipelines can be repaired")
             name = data.get("pipeline", row["pipeline"])
             if name not in cfg["pipelines"]:
                 raise Error("Select a valid replacement pipeline")
-            change(tx, row, pipeline=name, snapshot=cfg["pipelines"][name])
+            change(tx, row, pipeline=name, snapshot=snapshot({**row, "pipeline": name}, cfg))
         sequence = row["snapshot"] or cfg["pipelines"].get(row["pipeline"])
         if not sequence:
             raise Error("Select an existing pipeline")
@@ -401,15 +480,25 @@ def command(tx, project, card, action, data=None):
             purpose="task",
         )
     elif action == "accept":
-        if row["phase"] != "approval" or not data.get("evidence"):
+        if row["phase"] == "report_decision" and reporting(row) and data.get("evidence", {}).get("proposal"):
+            proof = data["evidence"]
+            change(
+                tx,
+                row,
+                acceptance=proof,
+                phase="report_apply",
+                links={**row["links"], "approval": proof["comment"]},
+            )
+        elif row["phase"] != "approval" or not data.get("evidence"):
             raise Error("This card needs completed review and operator agreement")
-        change(tx, row, acceptance=data["evidence"], phase="delivery" if data.get("delivery") else "verify")
+        else:
+            change(
+                tx, row, acceptance=data["evidence"], phase="delivery" if data.get("delivery") else "verify"
+            )
     elif action == "close":
         if row["phase"] != "verify" or not row["acceptance"] or board(tx, project)[card]["waiting"]:
             raise Error("Verify agreement, delivery and prerequisites first")
-        change(tx, row, phase="closed")
-        tx.execute("UPDATE notices SET resolved=? WHERE card=? AND resolved IS NULL", tx.at, card)
-        cleanup(tx, row)
+        finish(tx, row)
     elif action == "question":
         title = data.get("title")
         if not isinstance(title, str) or not title.strip():
@@ -446,8 +535,11 @@ def decode(raw, run):
     if not isinstance(result, dict) or result.get("request") != run["request"]:
         raise Error("Result does not identify this request")
     allowed = {"blocked", "changes_requested", "approved" if run["config"]["role"] == "Reviewer" else "ready"}
-    if not run["card"]:
+    stage = run["config"].get("report_stage")
+    if not run["card"] or stage:
         allowed = {"ready", "blocked"}
+        if stage == "apply":
+            allowed.add("changes_requested")
     if not isinstance(result.get("status"), str) or result["status"] not in allowed:
         raise Error("Unexpected verdict")
     if "links" in result:
@@ -458,6 +550,20 @@ def decode(raw, run):
         task = run["context"]["links"].get("task")
         if task and result["links"].get("task") != task:
             raise Error("Missing original task")
+    if stage:
+        before = run["context"]["links"]
+        refs = result.get("links", before)
+        if any(
+            refs.get(k) != before[k]
+            for k in ("task", "report", "proposal", "approval")
+            if k in before and not (k == "proposal" and stage == "review")
+        ):
+            raise Error("Keep the original report and decision links")
+        if result["status"] == "ready":
+            if stage == "review" and (not refs.get("proposal") or refs["proposal"] == before.get("proposal")):
+                raise Error("Provide a new proposal comment for the operator")
+            if stage == "apply" and not refs.get("plan"):
+                raise Error("Include the updated plan comment link")
     if run["context"].get("verification") and result["status"] in {"ready", "changes_requested"}:
         refs = result.get("links", {})
         if (
@@ -477,16 +583,30 @@ def decode(raw, run):
 def ask_approval(tx, row):
     refs = row["links"]
     target = refs.get("delivery") or refs.get("report") or refs.get("task") or next(iter(refs.values()))
+    title = row["title"]
+    if reporting(row):
+        target = refs["proposal"]
+        title = "Decide on the Architect’s proposal for " + title
     tx.notice(
-        "approval-" + row["id"], "approval", row["title"], project=row["project"], card=row["id"], url=target
+        "approval-" + row["id"],
+        "proposal" if reporting(row) else "approval",
+        title,
+        project=row["project"],
+        card=row["id"],
+        url=target,
     )
 
 
-def transition(tx, row, run, result):
+def transition(tx, row, run, result, *, investigation=False, proof=None):
     status = result["status"]
     refs = result.get("links", row["links"])
     common = dict(links=refs, failures=0, purpose="task", reason=result.get("reason", ""))
     if status == "blocked":
+        if reporting(row):
+            common["links"] = {
+                **row["links"],
+                **({"question": refs["question"]} if refs.get("question") else {}),
+            }
         change(tx, row, phase="blocked", **common)
         if refs.get("question"):
             tx.notice(
@@ -497,6 +617,31 @@ def transition(tx, row, run, result):
                 card=row["id"],
                 url=refs["question"],
             )
+    elif investigation:
+        discuss(tx, row, refs=refs)
+    elif row["phase"] == "report_review":
+        updated = {**row["links"], "proposal": refs["proposal"]}
+        updated.pop("question", None)
+        change(tx, row, phase="report_decision", **{**common, "links": updated})
+        tx.set_option("proposal-" + row["id"], proof)
+        tx.event("report.proposed", row["project"], card=row["id"], url=updated["proposal"])
+        ask_approval(tx, row)
+    elif row["phase"] == "report_apply" and status == "changes_requested":
+        discuss(tx, row, reason=result.get("reason") or "The Architect needs a new plan decision.")
+    elif row["phase"] == "report_apply":
+        updated = {**row["links"], **proof["plans"]}
+        updated.pop("question", None)
+        change(tx, row, **{**common, "links": updated})
+        finish(tx, row)
+        tx.event(
+            "card.close",
+            row["project"],
+            card=row["id"],
+            phase="closed",
+            generation=row["generation"],
+            worker=run["worker"],
+            plans=proof["plans"],
+        )
     elif status == "changes_requested":
         if tracking(row):
             change(tx, row, links=refs)

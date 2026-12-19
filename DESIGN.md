@@ -33,7 +33,7 @@ The operator manages Galère through the Hermes WebApp. Staff are Hermes profile
 
 Workers run through scripted calls to a harness. They receive instructions and named links, work directly in the project's workspace and return a result with links. They use familiar tools such as Git and `gh`. Galère starts and resumes Codex sessions with the full file and network access of the Hermes operating system account. Commands run without sandboxing or interactive approval. These settings apply only to Galère sessions. The operator’s approval for delivery is a separate workflow decision. Requirements, technical discussions, findings and deliverables stay in the external sources. The card engine treats issues, pull requests and repositories as links whose meaning belongs to the project.
 
-The **Architect** reads the project and the operator's priorities and proposes work through issues. The **Developer** implements a change or produces a report. The **Reviewer** independently checks the exact deliverable. The **Merger** integrates approved changes. The **QA Engineer** checks the resulting project and files issues for problems. Workers may open issues as needed. Projects can define additional named Workers.
+The **Architect** reads the project and the operator's priorities and proposes work through issues. The **Developer** implements a change or produces a report. The **Reviewer** independently checks the PR revision and supporting evidence. The **Architect** reviews reports without a PR. The **Merger** integrates approved changes. The **QA Engineer** checks the resulting project and files issues for problems. Workers may open issues as needed. Projects can define additional named Workers.
 
 ## Strategic and tactical planning
 
@@ -49,7 +49,13 @@ A card holds administrative state, named links, priority, dependencies and its e
 2. The pipeline advances on a valid result. A review requesting changes returns work to the Developer. Missing replies follow the recovery rule above. A missing Worker invalidates the affected pipeline until repaired.
 3. A Worker can report a block. When the block involves another issue, the Worker describes it in the external discussion. The GitHub Manager derives the dependency from that discussion. Its prompt and the Worker's prompt share a convention, and the Manager can also interpret ordinary language.
 4. The Manager reconciles dependencies from outside the pipeline. The engine checks them at the relevant transition. A Worker can finish successfully while the card still has to wait. Work can proceed on a stack before its predecessors land.
-5. The GitHub Manager confirms **operator agreement to close** the work. Independent review alone is insufficient. A PR approval or a clear issue comment can express agreement. Reports can finish without a merge once reviewed and accepted.
+5. The GitHub Manager confirms **operator agreement to close** the work. Independent review alone is insufficient. A PR approval or a clear issue comment can express agreement. A Developer report without a PR takes the following branch.
+
+### Report discussions
+
+A report passes directly to the Architect selected in the card’s captured configuration. The Architect checks the evidence and posts a concise assessment on the original issue. It explains the impact, work already underway, proposed changes and affected umbrellas. An explicit no-change decision also belongs in the plan. Scheduled assessment leaves undecided findings out of its work.
+
+The operator and Architect discuss the proposal in issue comments. The Manager forwards questions, rejection and corrections to the same Architect session. It records clear approval of the latest proposal from the operator account. The Architect then creates or updates the agreed umbrellas, explaining the decision and citing both the report and approval. Its supervisor checks evidence under the Architect’s identity before closing the investigation. The original issue, plan and follow-up tasks have independent completion criteria. A report that accompanies a PR stays on the regular code path.
 
 The Manager and operator have equal authority to edit cards. The external source governs reconciliation and may undo unsupported local changes. Deliberate operator holds remain in effect.
 

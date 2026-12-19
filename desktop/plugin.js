@@ -1,4 +1,4 @@
-const GALERE_BUILD = "f0b1909c243a2ac1";
+const GALERE_BUILD = "bd741e4d9c1da9e7";
 // main.jsx
 import React9, { useCallback as useCallback2, useEffect as useEffect8, useRef as useRef6, useState as useState9, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -38,6 +38,7 @@ var topics = {
   priority: "cards/#priority-and-dependencies",
   status: "cards/#understand-a-cards-status",
   approval: "cards/#approval-and-delivery",
+  reports: "cards/#decide-what-to-do-with-a-report",
   workspace: "cards/#sessions-and-workspaces",
   conversation: "cards/#talk-to-a-worker",
   restart: "cards/#retry-park-restart-or-delete",
@@ -93,6 +94,9 @@ var tones = {
   blocked: "amber",
   stalled: "red",
   approval: "purple",
+  report_review: "blue",
+  report_decision: "purple",
+  report_apply: "blue",
   verify: "purple",
   failed: "red",
   closed: "dim",
@@ -106,6 +110,9 @@ var states = {
   tracking: "Tracking",
   work: "Ready",
   approval: "Needs approval",
+  report_review: "Architect review",
+  report_decision: "Needs plan decision",
+  report_apply: "Plan update",
   delivery: "Merge queued",
   verify: "Verifying",
   controlled: "Operator control",
@@ -1519,6 +1526,8 @@ var activityNames = {
   "plan.evidence": "New planning evidence",
   "plan.verification": "Integrated result ready for QA",
   "plan.triggered": "Architect pass requested",
+  "report.review": "Report sent to the Architect",
+  "report.proposed": "Architect proposal ready for your decision",
   "card.edit": "Card edited",
   "card.dependencies": "Prerequisites updated",
   "card.take": "Operator took control",
@@ -1531,7 +1540,7 @@ var activityNames = {
   "card.retry": "Retry requested",
   "card.route": "Card returned to a Worker",
   "card.repair": "Pipeline repaired",
-  "card.accept": "Delivery accepted",
+  "card.accept": "Operator approval recorded",
   "card.close": "Card closed",
   "card.question": "Question for the operator",
   "session.input": "Message queued",
@@ -1626,6 +1635,7 @@ function Runs({ runs }) {
 }
 var currentCard = (r) => !r.closed && r.hold !== "parked";
 var blockedCard = (r) => currentCard(r) && r.blocked && !r.hold;
+var needsApproval = (r) => ["approval", "report_decision"].includes(r.state);
 function Intake() {
   const { state, project, go, live } = useApp();
   const p = project.config;
@@ -1679,7 +1689,7 @@ function Overview() {
   const metrics = [
     ["Open cards", cards.filter(currentCard).length, "Cards", "Current"],
     ["Worker slots", project.used + " / " + p.slots, "Stats"],
-    ["Awaiting approval", cards.filter((c) => c.state === "approval").length, "Cards", "approval"],
+    ["Awaiting approval", cards.filter(needsApproval).length, "Cards", "approval"],
     ["Blocked or waiting", cards.filter(blockedCard).length, "Cards", "Blocked or waiting"]
   ];
   return /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(Heading, { name: p.name, note: p.repositories.map((x) => x.name + " \xB7 " + x.branch).join("   /   ") }, /* @__PURE__ */ React5.createElement(Tag, { tone: project.paused || !live ? "amber" : "good" }, project.paused ? "Paused" : live ? "Active" : "Waiting for scheduler"), project.paused ? /* @__PURE__ */ React5.createElement(Button, { tone: "primary", icon: "play", onClick: () => open("activation", { project: project.id }) }, "Start automation") : /* @__PURE__ */ React5.createElement(
@@ -1692,7 +1702,7 @@ function Overview() {
     "Pause project"
   ), /* @__PURE__ */ React5.createElement(Button, { icon: "plus", onClick: () => open("edit") }, "New card")), /* @__PURE__ */ React5.createElement(ProjectStatus, null), /* @__PURE__ */ React5.createElement("div", { className: "gl-metrics" }, metrics.map(([k, v, page, filter]) => /* @__PURE__ */ React5.createElement("button", { key: k, onClick: () => go(page, filter) }, /* @__PURE__ */ React5.createElement("span", null, k), /* @__PURE__ */ React5.createElement("strong", null, v)))), /* @__PURE__ */ React5.createElement(Objectives, null), /* @__PURE__ */ React5.createElement("div", { className: "gl-two" }, /* @__PURE__ */ React5.createElement(Panel, { name: "Needs your decision", sub: "Across all projects" }, state.notices.map((n) => {
     const other = state.projects.find((x) => x.id === n.project);
-    return /* @__PURE__ */ React5.createElement("div", { className: "gl-line", key: n.id }, /* @__PURE__ */ React5.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React5.createElement("span", { className: "gl-eyebrow" }, other?.name || "Installation", " \xB7 ", n.kind), /* @__PURE__ */ React5.createElement("h4", null, n.title), /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, n.url && /* @__PURE__ */ React5.createElement(Link, { url: n.url }, n.kind === "approval" ? "Review delivery" : n.kind === "question" ? "Open question" : "Open source"), n.card && /* @__PURE__ */ React5.createElement(
+    return /* @__PURE__ */ React5.createElement("div", { className: "gl-line", key: n.id }, /* @__PURE__ */ React5.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React5.createElement("span", { className: "gl-eyebrow" }, other?.name || "Installation", " \xB7 ", n.kind), /* @__PURE__ */ React5.createElement("h4", null, n.title), n.kind === "proposal" && /* @__PURE__ */ React5.createElement("p", null, "Reply on the issue to approve the plan, ask a question or suggest changes."), /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, n.url && /* @__PURE__ */ React5.createElement(Link, { url: n.url }, n.kind === "proposal" ? "Read proposal and reply" : n.kind === "approval" ? "Review delivery" : n.kind === "question" ? "Open question" : "Open source"), n.card && /* @__PURE__ */ React5.createElement(
       "button",
       {
         className: "gl-text-btn",
@@ -1737,9 +1747,9 @@ function Pipeline({ row }) {
   const { project } = useApp();
   const snap = row.snapshot || project.config.pipelines[row.pipeline];
   if (!snap) return /* @__PURE__ */ React5.createElement(Tag, { value: "invalid" });
-  const stages = [...snap.steps, "Approval", ...snap.tracking ? [] : [snap.delivery]];
+  const stages = snap.report_worker ? ["Report", snap.report_worker, "Your decision", "Plan update"] : [...snap.steps, "Approval", ...snap.tracking ? [] : [snap.delivery]];
+  const progress = snap.report_worker ? row.acceptance ? 3 : row.phase === "report_decision" ? 2 : 1 : row.step + (row.acceptance ? 1 : 0) + (["verify", "closed"].includes(row.phase) ? 1 : 0);
   return /* @__PURE__ */ React5.createElement("div", { className: "gl-progress", title: row.pipeline + " \xB7 " + stages.join(" \u2192 ") }, stages.map((step, i) => {
-    const progress = row.step + (row.acceptance ? 1 : 0) + (["verify", "closed"].includes(row.phase) ? 1 : 0);
     return /* @__PURE__ */ React5.createElement(
       "i",
       {
@@ -1747,14 +1757,14 @@ function Pipeline({ row }) {
         style: { background: i <= progress ? paint(step) : void 0, opacity: i === progress ? 1 : 0.5 }
       }
     );
-  }), /* @__PURE__ */ React5.createElement("small", null, row.phase === "closed" ? "Complete" : row.phase === "verify" ? "Verification" : row.phase === "approval" ? "Operator" : row.phase === "invalid" ? row.pipeline : row.acceptance ? snap.delivery : snap.steps[row.step] || row.pipeline));
+  }), /* @__PURE__ */ React5.createElement("small", null, row.phase === "closed" ? "Complete" : snap.report_worker ? stages[progress] : row.phase === "verify" ? "Verification" : row.phase === "approval" ? "Operator" : row.phase === "invalid" ? row.pipeline : row.acceptance ? snap.delivery : snap.steps[row.step] || row.pipeline));
 }
 function Cards() {
   const { state, open, destination } = useApp();
   const [query, search] = useState5("");
   const [filter, choose] = useState5(destination || "Current");
   const rows = state.cards.filter(
-    (r) => (filter === "Current" ? currentCard(r) : filter === "Blocked or waiting" ? blockedCard(r) : filter === "All" || r.state === filter) && (r.title + " " + r.id + " " + Object.values(r.links).join(" ")).toLowerCase().includes(query.toLowerCase())
+    (r) => (filter === "Current" ? currentCard(r) : filter === "Blocked or waiting" ? blockedCard(r) : filter === "approval" ? needsApproval(r) : filter === "All" || r.state === filter) && (r.title + " " + r.id + " " + Object.values(r.links).join(" ")).toLowerCase().includes(query.toLowerCase())
   ).sort(priorityOrder);
   return /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement(
     Heading,
@@ -1840,7 +1850,7 @@ function CardEditor({ row }) {
     }
   });
   const latest = state.cards.find((c) => c.id === row?.id) || row;
-  const locked = !!(latest?.run || latest?.acceptance);
+  const locked = !!(latest?.run || latest?.acceptance || latest?.snapshot?.report_worker);
   const reference = refs.find(([key]) => key.trim() === "task")?.[1].trim().split("#")[0].replace(/\/$/, "");
   const existing = reference && state.cards.find(
     (c) => c.id !== row?.id && c.source && c.source.toLowerCase() === reference.toLowerCase()
@@ -1937,7 +1947,7 @@ function CardEditor({ row }) {
         ...bind("pipeline")
       }
     )),
-    /* @__PURE__ */ React5.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React5.createElement("h3", null, "Task and reference links"), /* @__PURE__ */ React5.createElement("p", null, "Use ", /* @__PURE__ */ React5.createElement(Doc, { topic: "links" }, "task"), " for the primary source. A GitHub issue here binds this card to that issue and moves approval to GitHub. Give additional links distinct names like ", /* @__PURE__ */ React5.createElement("b", null, "design"), " or", " ", /* @__PURE__ */ React5.createElement("b", null, "notes"), "."), row?.source && /* @__PURE__ */ React5.createElement("p", null, "Keep the original issue link. The GitHub Manager can restore details from the issue on its next scan."), locked && /* @__PURE__ */ React5.createElement("p", null, "Links are locked during a turn and after approval.")),
+    /* @__PURE__ */ React5.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React5.createElement("h3", null, "Task and reference links"), /* @__PURE__ */ React5.createElement("p", null, "Use ", /* @__PURE__ */ React5.createElement(Doc, { topic: "links" }, "task"), " for the primary source. A GitHub issue here binds this card to that issue and moves approval to GitHub. Give additional links distinct names like ", /* @__PURE__ */ React5.createElement("b", null, "design"), " or", " ", /* @__PURE__ */ React5.createElement("b", null, "notes"), "."), row?.source && /* @__PURE__ */ React5.createElement("p", null, "Keep the original issue link. The GitHub Manager can restore details from the issue on its next scan."), locked && /* @__PURE__ */ React5.createElement("p", null, latest?.snapshot?.report_worker ? "The report and its discussion links are kept with the card. Reply on the issue to change the proposal." : "Links are locked during a turn and after approval.")),
     refs.map(([name, url], i) => {
       const fixed = locked || !!(row?.source && name === "task" && url === row.source);
       return /* @__PURE__ */ React5.createElement("div", { className: "gl-row gl-filters gl-references", key: i }, /* @__PURE__ */ React5.createElement(
@@ -2005,22 +2015,26 @@ function NextAction({ row, queued }) {
   const { project, state, live } = useApp();
   const owner = state.projects.find((p) => p.id === row.project);
   const step = row.snapshot?.steps[row.step] || row.pipeline;
+  const report = row.snapshot?.report_worker;
   let description2 = {
+    report_review: "The Architect will review the report and propose what to change in the project plan. Wait for a comment on the issue.",
+    report_decision: "Reply on the original issue as @" + project.config.operator + ". Approve the proposed plan, reject it or explain what to change. The Architect will answer questions and revise the proposal there. Final approval authorizes the plan updates and closes this investigation once they are recorded.",
+    report_apply: "You approved the proposal. The Architect will record your decision in the listed umbrellas and close this investigation after checking the updates.",
     tracking: "The Architect will compare the goal with the integrated result and update the plan. This card uses no Worker slot while tracking.",
     parked: "The card keeps its issue and available harness history. Unpark to rebuild clean workspaces when work resumes.",
-    controlled: row.run || queued ? "Wait for this turn and any queued messages to finish. Open a session to check the conversation." : "Automation is frozen. Open a session to talk to a Worker or return the card to the workflow.",
+    controlled: row.run || queued ? "Wait for this turn and any queued messages to finish. Open a session to check the conversation." : report ? "Automation is frozen. Return the card to the workflow to " + (row.phase === "report_review" ? "let the Architect review the report and propose a plan." : "resume the Architect\u2019s discussion of this report.") : "Automation is frozen. Open a session to talk to a Worker or return the card to the workflow.",
     invalid: "The saved steps no longer match the team. Restore the missing Worker, or choose a valid pipeline and restart.",
     stalled: "Automatic retries stopped. Inspect the last run before retrying this step. The Technician can help recover stalled work.",
-    closed: "Work is complete and local working directories are released. Restart only if you intend to run this card again.",
+    closed: report ? "The Architect recorded your decision in the linked plans and closed this investigation. Each umbrella stays open for its own verification." : "Work is complete and local working directories are released. Restart only if you intend to run this card again.",
     blocked: "Review the reason and any linked question. Resolve it at the source, then retry the step if necessary.",
-    waiting: row.phase === "delivery" ? "Delivery waits until every prerequisite is closed." : "Check the waiting prerequisites below. Work can build on them once they reach approval.",
+    waiting: row.phase === "delivery" || report ? "Delivery waits until every prerequisite is closed." : "Check the waiting prerequisites below. Work can build on them once they reach approval.",
     approval: row.snapshot?.tracking ? "Read the plan and the independent QA report. If the entire goal is met, explicitly agree to close the umbrella in an issue comment." : row.source ? "On GitHub, approve the current pull request or confirm agreement in the linked discussion as @" + project.config.operator + ". The GitHub Manager checks for that decision." : "Review the linked result. Accept a report to skip merging or authorize delivery to send this card to its Merger.",
-    running: "A turn is in progress. View the session to follow the work without interrupting it.",
+    running: report ? "The Architect is " + (row.phase === "report_apply" ? "updating the approved plans." : "reviewing the report and discussion.") + " Follow the session below." : "A turn is in progress. View the session to follow the work without interrupting it.",
     verify: row.source ? "The GitHub Manager will check delivery and your approval before closing this card." : "Check the linked result and close this card when satisfied.",
     delivery: "Approval recorded. The Merger is next.",
     work: "Ready for " + step + ". Eligible work starts automatically as capacity becomes available."
   }[row.state];
-  return /* @__PURE__ */ React5.createElement("div", { className: "gl-stack gl-advice" }, /* @__PURE__ */ React5.createElement("h4", null, "What happens next"), /* @__PURE__ */ React5.createElement("div", null, description2, " ", ["approval", "delivery", "verify"].includes(row.state) && /* @__PURE__ */ React5.createElement(Doc, { topic: "approval" }, "Approval and delivery rules"), ["stalled", "invalid", "parked", "blocked", "closed"].includes(row.state) && /* @__PURE__ */ React5.createElement(Doc, { topic: "restart" }, "When to retry, park or restart"), row.state === "waiting" && /* @__PURE__ */ React5.createElement(Doc, { topic: "priority" }, "How dependencies work"), row.state === "tracking" && /* @__PURE__ */ React5.createElement(Doc, { topic: "planning" }, "Planning and independent QA")), row.waiting.length > 0 && row.state !== "waiting" && !row.closed && /* @__PURE__ */ React5.createElement("p", null, "Some prerequisites are still unresolved. Check them below before delivery or closure."), row.eligible && (owner?.paused || !live) && /* @__PURE__ */ React5.createElement("p", null, owner?.paused ? "Start this project from Overview to run new work." : "Check the shared scheduler in Settings \u2192 Installation."), row.reason && /* @__PURE__ */ React5.createElement("div", null, /* @__PURE__ */ React5.createElement("b", null, "Last result"), " \xB7 ", row.reason));
+  return /* @__PURE__ */ React5.createElement("div", { className: "gl-stack gl-advice" }, /* @__PURE__ */ React5.createElement("h4", null, "What happens next"), /* @__PURE__ */ React5.createElement("div", null, description2, " ", ["approval", "delivery", "verify"].includes(row.state) && /* @__PURE__ */ React5.createElement(Doc, { topic: "approval" }, "Approval and delivery rules"), ["stalled", "invalid", "parked", "blocked", "closed"].includes(row.state) && /* @__PURE__ */ React5.createElement(Doc, { topic: "restart" }, "When to retry, park or restart"), row.state === "waiting" && /* @__PURE__ */ React5.createElement(Doc, { topic: "priority" }, "How dependencies work"), row.state === "tracking" && /* @__PURE__ */ React5.createElement(Doc, { topic: "planning" }, "Planning and independent QA"), report && /* @__PURE__ */ React5.createElement(Doc, { topic: "reports" }, "How report decisions work")), report && /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React5.createElement(Link, { url: row.links.report }, "Read report"), row.links.proposal && /* @__PURE__ */ React5.createElement(Link, { url: row.links.proposal }, row.state === "report_decision" ? "Read proposal and reply" : "Read proposal"), row.links.approval && /* @__PURE__ */ React5.createElement(Link, { url: row.links.approval }, "Your approval"), row.closed && Object.entries(row.links).filter(([name]) => name.startsWith("plan")).map(([name, url]) => /* @__PURE__ */ React5.createElement(Link, { key: name, url }, "Read updated ", name.replace("-", " ")))), row.waiting.length > 0 && row.state !== "waiting" && !row.closed && /* @__PURE__ */ React5.createElement("p", null, "Some prerequisites are still unresolved. Check them below before delivery or closure."), row.eligible && (owner?.paused || !live) && /* @__PURE__ */ React5.createElement("p", null, owner?.paused ? "Start this project from Overview to run new work." : "Check the shared scheduler in Settings \u2192 Installation."), row.reason && /* @__PURE__ */ React5.createElement("div", null, /* @__PURE__ */ React5.createElement("b", null, "Last result"), " \xB7 ", row.reason));
 }
 function CardSheet({ card }) {
   const { state, open, close, act, ask } = useApp();
@@ -2063,7 +2077,7 @@ function CardSheet({ card }) {
         {
           onClick: () => confirm(
             "Restart card",
-            "Stop work and start again at the first step of " + row.pipeline + " with its latest configuration. This clears approval, queued messages, operator control, sessions and checkouts. GitHub changes and card links stay in place.",
+            "Stop work and start again at the first step of " + row.pipeline + " with its latest configuration. This clears approval, queued messages, operator control, sessions and checkouts. " + (row.snapshot?.report_worker ? "Only the task link stays on this card. The GitHub discussion stays on the issue." : "GitHub changes and card links stay in place."),
             "restart"
           )
         },
@@ -2073,7 +2087,7 @@ function CardSheet({ card }) {
     /* @__PURE__ */ React5.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React5.createElement(Tag, { value: row.state }), /* @__PURE__ */ React5.createElement("span", null, row.plan?.url || row.parents?.length ? /* @__PURE__ */ React5.createElement(Doc, { topic: "planning" }, "Plan priority") : /* @__PURE__ */ React5.createElement(React5.Fragment, null, "Priority ", row.priority, " \xB7 ", /* @__PURE__ */ React5.createElement(Doc, { topic: "priority" }, "effective priority")), " ", row.effective)),
     /* @__PURE__ */ React5.createElement("h2", null, row.title),
     /* @__PURE__ */ React5.createElement(Pipeline, { row }),
-    row.snapshot && /* @__PURE__ */ React5.createElement("p", null, row.snapshot.steps.join(" \u2192 "), " \u2192 Operator", !row.snapshot.tracking && " \u2192 " + row.snapshot.delivery, " ", "\xB7 execution ", row.generation),
+    row.snapshot && /* @__PURE__ */ React5.createElement("p", null, row.snapshot.report_worker ? "Report \u2192 " + row.snapshot.report_worker + " review \u2192 Your decision \u2192 Plan update" : row.snapshot.steps.join(" \u2192 ") + " \u2192 Operator" + (row.snapshot.tracking ? "" : " \u2192 " + row.snapshot.delivery), " ", "\xB7 execution ", row.generation),
     /* @__PURE__ */ React5.createElement(NextAction, { row, queued: data.queued.length }),
     /* @__PURE__ */ React5.createElement("h3", null, "Task and results"),
     /* @__PURE__ */ React5.createElement(Pairs, { items: Object.entries(row.links).map(([k, url]) => [k, /* @__PURE__ */ React5.createElement(Link, { url })]) }),
@@ -2117,7 +2131,7 @@ function CardSheet({ card }) {
         )
       },
       "Close card"
-    ), !held && !row.run && !row.closed && row.source && !row.acceptance && !row.snapshot?.tracking && /* @__PURE__ */ React5.createElement(
+    ), !held && !row.run && !row.closed && row.source && !row.acceptance && !row.snapshot?.tracking && !row.snapshot?.report_worker && /* @__PURE__ */ React5.createElement(
       Button,
       {
         onClick: () => confirm(
@@ -2137,7 +2151,7 @@ function CardSheet({ card }) {
         )
       },
       "Request reassessment"
-    ), !held && !row.run && !row.closed && row.snapshot && !row.snapshot.tracking && /* @__PURE__ */ React5.createElement(
+    ), !held && !row.run && !row.closed && row.snapshot && !row.snapshot.tracking && !row.snapshot.report_worker && /* @__PURE__ */ React5.createElement(
       "select",
       {
         "aria-label": "Return to step",
@@ -2293,10 +2307,10 @@ var description = {
   ProjectManager: "Discuss team settings, prompts and pipelines in chat. Has no scheduled turn.",
   Technician: "Checks system health, recovers stalled work and calls the Repair Service when needed.",
   RepairService: "Investigates failures and records local fixes for this installation.",
-  Developer: "Implements the linked task and publishes the change for review.",
+  Developer: "Publishes a change for review or sends a report to the Architect.",
   Reviewer: "Checks the change and requests corrections or sends it for approval.",
   Merger: "Merges approved changes in dependency order.",
-  Architect: "Maintains the project plan, orders objectives and opens follow-up issues.",
+  Architect: "Orders objectives, discusses reports with you and updates the project plan.",
   QA: "Tests the integrated result against the plan before you decide whether to close it.",
   Custom: "Define the work in this Worker\u2019s prompt and assign it to a pipeline or schedule."
 };
@@ -2633,7 +2647,7 @@ function PipelineEdit({ model }) {
           value: steps[i],
           options: workers.filter((name) => d.cfg.workers[name].role === role),
           onChange: (value) => update({ steps: steps.map((name, j) => i === j ? value : name) }),
-          note: i === 0 ? "Enable a matching schedule for this Architect in Schedules." : "Verification runs on demand, even if the separate QA schedule is off."
+          note: i === 0 ? "This Architect also reviews reports on demand. Enable a matching schedule for regular planning." : "Verification runs on demand, even if the separate QA schedule is off."
         }
       ))
     );
@@ -2648,7 +2662,7 @@ function PipelineEdit({ model }) {
     keyField,
     /* @__PURE__ */ React6.createElement(References, { draft: d }),
     /* @__PURE__ */ React6.createElement("h3", null, "Worker sequence"),
-    /* @__PURE__ */ React6.createElement("p", null, "Work goes from top to bottom. Add Workers in Team. The Merger handles", " ", /* @__PURE__ */ React6.createElement(Doc, { topic: "approval" }, "approved deliveries"), "."),
+    /* @__PURE__ */ React6.createElement("p", null, "Work goes from top to bottom. Add Workers in Team. The Merger handles", " ", /* @__PURE__ */ React6.createElement(Doc, { topic: "approval" }, "approved deliveries"), ". A Developer\u2019s", " ", /* @__PURE__ */ React6.createElement(Doc, { topic: "reports" }, "report without a PR"), " goes directly to the Architect."),
     steps.map((s, i) => /* @__PURE__ */ React6.createElement("div", { className: "gl-row", key: i }, /* @__PURE__ */ React6.createElement("span", null, i + 1), /* @__PURE__ */ React6.createElement(
       "select",
       {
@@ -2825,7 +2839,8 @@ function Pipelines() {
         "Edit"
       )
     },
-    /* @__PURE__ */ React6.createElement("div", { className: "gl-flow" }, (p.tracking ? [p.steps[0], "Tracking", p.steps[1], "Your approval"] : [...p.steps, "Your approval", p.delivery]).map((x, i) => /* @__PURE__ */ React6.createElement(React6.Fragment, { key: i }, i > 0 && /* @__PURE__ */ React6.createElement(Icon, { name: "arrow" }), /* @__PURE__ */ React6.createElement("span", { style: { borderBottomColor: paint(x) } }, x))))
+    /* @__PURE__ */ React6.createElement("div", { className: "gl-flow" }, (p.tracking ? [p.steps[0], "Tracking", p.steps[1], "Your approval"] : [...p.steps, "Your approval", p.delivery]).map((x, i) => /* @__PURE__ */ React6.createElement(React6.Fragment, { key: i }, i > 0 && /* @__PURE__ */ React6.createElement(Icon, { name: "arrow" }), /* @__PURE__ */ React6.createElement("span", { style: { borderBottomColor: paint(x) } }, x)))),
+    !p.tracking && p.steps.some((s) => cfg.workers[s]?.role === "Developer") && /* @__PURE__ */ React6.createElement("p", null, "A ", /* @__PURE__ */ React6.createElement(Doc, { topic: "reports" }, "report without a pull request"), " goes directly from the Developer to the Architect for discussion and your decision on the plan.")
   )), /* @__PURE__ */ React6.createElement(Routes, { model }), draft && /* @__PURE__ */ React6.createElement(PipelineEdit, { model }));
 }
 function Cron({ value, onChange, error }) {

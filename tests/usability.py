@@ -26,7 +26,7 @@ from galere.service import Service
 from galere.store import Error, Store
 
 from .browser_engine import add_browser_options, browser_target, drag_text, launch
-from .fake import project, webapp_request
+from .fake import project, reply_evidence, webapp_request
 from .local_git import local_git
 from .test_github import key
 
@@ -103,11 +103,14 @@ class BrowserHome:
         run = self.pending.pop(0)
         self.now += 14
         Log(self.store, run).write("reply", "Result for " + run["worker"])
+        raw = json.dumps(dict(status=status, request=run["request"], **fields))
+        error, metrics = reply_evidence(self.store, run, self.service.github, raw)
+        assert not error, error
         complete(
             self.store,
             run["request"],
-            json.dumps(dict(status=status, request=run["request"], **fields)),
-            metrics={"tokens": 312},
+            raw,
+            metrics={"tokens": 312, **metrics},
         )
         assert self.engine.collect(run["request"])
         self.engine.sample()

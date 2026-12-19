@@ -25,6 +25,7 @@ from . import (
     logs,
     profiles,
     prompts,
+    reports,
     roadmap,
     runs,
     staff,
@@ -276,6 +277,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
     if not run:
         return
     apps = apps or Apps()
+    report_stage = run["config"].get("report_stage")
     raw, metrics, error = None, {}, ""
     log = logs.Log(store, run)
     stopped = False
@@ -324,6 +326,16 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log.write("progress", "Preparing the Worker workspace")
             checkout = prepare(store, run, grants)
             check()
+            if report_stage:
+                log.write(
+                    "progress",
+                    "Checking the signed report"
+                    + (" and current operator decision" if report_stage == "apply" else ""),
+                )
+                cfg = run["context"]["project"]
+                manager = Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg)
+                original = reports.before_turn(manager, run)
+                check()
             if run["config"]["role"] == "Merger" and run["purpose"] != "dialogue":
                 with store.transaction(read=True) as tx:
                     row = tx.card(run["card"], run["project"])
@@ -334,6 +346,21 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log.write("progress", "Opening the Codex session")
             raw, metrics = codex.execute(store, run, checkout, log, check, duration)
         raw = logs.redact(raw, grants.values())
+        if (
+            run["context"].get("source")
+            and run["config"]["role"] == "Developer"
+            and run["purpose"] != "dialogue"
+        ):
+            log.write("progress", "Checking the returned delivery links or signed issue report")
+            reports.check_developer(GitHub(run["context"]["project"], grants, apps.client), run, raw)
+        if report_stage:
+            log.write(
+                "progress",
+                "Checking the proposal on the original issue"
+                if report_stage == "review"
+                else "Checking approved plans and the latest decision before closing the report issue",
+            )
+            metrics["report_proof"] = reports.verify_reply(manager, run, raw, original=original, check=check)
         if run["context"].get("verification") and run["purpose"] != "dialogue":
             log.write("progress", "Checking the QA publication, required tasks and integrated revisions")
             cfg = run["context"]["project"]

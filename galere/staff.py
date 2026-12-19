@@ -113,10 +113,10 @@ COMMANDS = {
         "dependencies": "card and dependencies (complete array of prerequisite card IDs, including [] to remove).",
         "retry": "card. Release a Worker block after confirming resolution or tracking the dependency.",
         "priority": "card and priority integer.",
-        "feedback": "card, evidence (operator feedback permalink), optional worker in snapshot.",
+        "feedback": "card, evidence (operator feedback permalink), optional worker in snapshot. For report_decision send corrections, rejection or questions to the Architect.",
         "question": "card, title and url to a project question for the operator.",
         "resolve": "card with an answered question.",
-        "confirm": "card. Check current operator PR approvals or supply comment (operator issue comment permalink agreeing to close).",
+        "confirm": "card. Check current operator PR approvals or supply comment (operator issue comment permalink agreeing to close). For report_decision supply the new comment approving the latest Architect proposal.",
         "close": "card and peers (array of ALL same-issue PR URLs for other participating installation labels). Verify landing first.",
     },
     "ProjectManager": {

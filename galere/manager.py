@@ -2,35 +2,14 @@
 
 from __future__ import annotations
 
-import hashlib
 import re
 
-from . import cards, roadmap
+from . import cards, reports, roadmap
 from .config import UMBRELLA
-from .github import LINK, canonical, reference
+from .github import InvalidAgreement, actor, canonical, deliveries, digest, edited, labels, reference
 from .store import Error
 
 URLS = re.compile(r"https://github\.com/[\w-]+/[\w.-]+/(?:issues|pull)/[1-9]\d*")
-
-
-class InvalidAgreement(Error):
-    """A verified external fact no longer supports delivery."""
-
-
-def digest(item):
-    return hashlib.sha256((item.get("body") or "").encode("utf-8")).hexdigest()
-
-
-def actor(item):
-    return (item.get("user") or {}).get("login", "").casefold()
-
-
-def labels(issue):
-    return {i["name"].casefold() for i in issue["labels"]}
-
-
-def edited(item):
-    return item.get("updated_at") or item.get("submitted_at") or item.get("created_at") or ""
 
 
 def message(item):
@@ -56,19 +35,6 @@ def evidence(items, url, operator):
 
 def linked(body, url):
     return url.casefold() in {s.casefold() for s in URLS.findall(body or "")}
-
-
-def deliveries(cfg, refs):
-    result = []
-    for key, value in refs.items():
-        if key in {"question", "feedback"}:
-            continue
-        match = LINK.fullmatch(value)
-        if match and match[2] == "pull":
-            url = canonical(cfg, value, "pull")
-            if url not in result:
-                result.append(url)
-    return result
 
 
 class Manager:
@@ -99,6 +65,7 @@ class Manager:
         ]
         with self.store.transaction(read=True) as tx:
             table = cards.board(tx, self.project)
+        reports.reconcile(self, table)
         if any(cards.tracking(row) for row in table.values()):
             roadmap.reconcile(self, table)
         with self.store.transaction(read=True) as tx:
@@ -119,6 +86,7 @@ class Manager:
                     dependencies=r["dependencies"],
                     priority=r["effective"],
                     tracking=cards.tracking(r),
+                    discussion=cards.reporting(r),
                     parents=r["parents"],
                 )
                 for i, r in table.items()
@@ -237,6 +205,10 @@ class Manager:
             pull = self.gh.pull(url)
             comments += pull["reviews"] + pull["comments_log"]
         item = evidence(comments, data["evidence"], self.operator)
+        if cards.reporting(row):
+            if row["phase"] != "report_decision":
+                raise Error("Wait for the Architect’s latest proposal on the issue.")
+            reports.decision(self, row, issue, item["html_url"])
         marker = item["html_url"] + "@" + str(item.get("updated_at", ""))
         with self.store.transaction("GitHubManager") as tx:
             key = "feedback-" + row["id"]
@@ -244,11 +216,20 @@ class Manager:
             if marker in seen:
                 return "already routed"
             current = tx.card(row["id"], self.project)
-            if current["generation"] != row["generation"] or current["links"] != row["links"]:
+            if (
+                current["generation"] != row["generation"]
+                or current["links"] != row["links"]
+                or current["phase"] != row["phase"]
+            ):
                 raise Error("Card changed while reading feedback")
-            cards.command(tx, self.project, row["id"], "route", data)
-            refs = {**row["links"], "feedback": item["html_url"]}
-            cards.command(tx, self.project, row["id"], "edit", {"links": refs})
+            if cards.reporting(row):
+                if current["hold"] or tx.one("SELECT 1 FROM runs WHERE card=? AND handled=0", row["id"]):
+                    raise Error("The card is held or busy.")
+                cards.discuss(tx, current, feedback=item["html_url"])
+            else:
+                cards.command(tx, self.project, row["id"], "route", data)
+                refs = {**row["links"], "feedback": item["html_url"]}
+                cards.command(tx, self.project, row["id"], "edit", {"links": refs})
             tx.set_option(key, seen + [marker])
         return "routed"
 
@@ -356,7 +337,7 @@ class Manager:
 
     def confirm(self, data):
         row = self.card(data["card"])
-        if row["phase"] != "approval":
+        if row["phase"] not in {"approval", "report_decision"}:
             raise Error("Wait for the independent review")
         issue = self.gh.issue(row["source"])
         urls = deliveries(self.cfg, row["links"])
@@ -365,7 +346,11 @@ class Manager:
         accepted = {"comment": data.get("comment"), "operator": self.operator, "pulls": {}}
         if decision:
             accepted["digest"] = digest(decision)
-        if not urls:
+        if row["phase"] == "report_decision":
+            accepted = reports.decision(self, row, issue, data.get("comment"))
+        elif not urls:
+            if not cards.tracking(row) and self._authors(row, "Developer"):
+                raise Error("Wait for the Architect to propose a plan for this report.")
             if not decision:
                 raise Error("A report needs the operator's agreement on the issue")
             accepted["report"] = self._report(row, issue, decision)

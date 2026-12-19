@@ -35,10 +35,10 @@ const description = {
   ProjectManager: 'Discuss team settings, prompts and pipelines in chat. Has no scheduled turn.',
   Technician: 'Checks system health, recovers stalled work and calls the Repair Service when needed.',
   RepairService: 'Investigates failures and records local fixes for this installation.',
-  Developer: 'Implements the linked task and publishes the change for review.',
+  Developer: 'Publishes a change for review or sends a report to the Architect.',
   Reviewer: 'Checks the change and requests corrections or sends it for approval.',
   Merger: 'Merges approved changes in dependency order.',
-  Architect: 'Maintains the project plan, orders objectives and opens follow-up issues.',
+  Architect: 'Orders objectives, discusses reports with you and updates the project plan.',
   QA: 'Tests the integrated result against the plan before you decide whether to close it.',
   Custom: 'Define the work in this Worker’s prompt and assign it to a pipeline or schedule.',
 }
@@ -490,7 +490,7 @@ function PipelineEdit({ model }) {
             onChange={(value) => update({ steps: steps.map((name, j) => (i === j ? value : name)) })}
             note={
               i === 0
-                ? 'Enable a matching schedule for this Architect in Schedules.'
+                ? 'This Architect also reviews reports on demand. Enable a matching schedule for regular planning.'
                 : 'Verification runs on demand, even if the separate QA schedule is off.'
             }
           />
@@ -513,7 +513,8 @@ function PipelineEdit({ model }) {
       <h3>Worker sequence</h3>
       <p>
         Work goes from top to bottom. Add Workers in Team. The Merger handles{' '}
-        <Doc topic="approval">approved deliveries</Doc>.
+        <Doc topic="approval">approved deliveries</Doc>. A Developer’s{' '}
+        <Doc topic="reports">report without a PR</Doc> goes directly to the Architect.
       </p>
       {steps.map((s, i) => (
         <div className="gl-row" key={i}>
@@ -737,6 +738,12 @@ export function Pipelines() {
               </React.Fragment>
             ))}
           </div>
+          {!p.tracking && p.steps.some((s) => cfg.workers[s]?.role === 'Developer') && (
+            <p>
+              A <Doc topic="reports">report without a pull request</Doc> goes directly from the Developer to
+              the Architect for discussion and your decision on the plan.
+            </p>
+          )}
         </Panel>
       ))}
       <Routes model={model} />

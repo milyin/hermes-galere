@@ -170,7 +170,7 @@ class Tx:
     def notice(self, key, kind, title, *, project="", card=None, url=None):
         self.execute(
             """INSERT INTO notices VALUES(?,?,?,?,?,?,?,NULL)
-            ON CONFLICT(id) DO UPDATE SET title=excluded.title,url=excluded.url,
+            ON CONFLICT(id) DO UPDATE SET kind=excluded.kind,title=excluded.title,url=excluded.url,
             created=CASE WHEN resolved IS NULL THEN created ELSE excluded.created END,resolved=NULL""",
             key,
             project,

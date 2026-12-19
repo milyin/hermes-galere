@@ -37,18 +37,18 @@ The core accepts a short title, integer priority, pipeline name and an opaque ma
 |---|---|
 | `card.create`, `card.edit`, `card.dependencies` | Create or update a card, its links and prerequisites. Keep its assigned external task URL. Changing the selected pipeline affects the next capture. |
 | `card.track` | Convert a labeled open issue on an idle, unheld card without agreement. Preserve the history, archive the prior report link and clear the old approval request. Start a new tracking generation. |
-| Valid step result | Advance one step. The final work step enters `approval`. The Reviewer must explicitly return `approved`. |
+| Valid step result | Advance one step. The final ordinary work step enters `approval`. A GitHub Developer report without a PR enters [report review](#report-discussions). The Reviewer must explicitly return `approved`. |
 | `changes_requested` | Clear agreement and return to the first Developer step, or the first step if there is no Developer. |
 | `blocked` | Save the reason. A `question` link raises an operator request. The Manager derives dependencies from the source discussion. |
 | `card.retry`, `card.route` | Retry an interrupted step or choose a named work step in the captured sequence. Routing clears agreement. The Manager may release a Worker block. Operational stalls belong to the Technician. |
 | `card.take`, `say`, `discard`, `card.release` | Hold the card, queue or withdraw operator input for a session, then return it explicitly. An in-flight automatic answer is held. A conversation cannot advance the card. |
 | `card.park`, `card.unpark` | Keep the card and session association, stop work and delete checkouts. Unparking recreates checkouts on demand. |
-| `card.restart` | Cancel old work, increment the generation, clear sessions, messages, retries and acceptance, request cleanup and start at step one. Keep history, links and dependencies. |
+| `card.restart` | Cancel old work, increment the generation, clear sessions, messages, retries and acceptance, request cleanup and start at step one. Keep history and dependencies. A report discussion or umbrella restarts with just its task link. Ordinary work retains its links. |
 | `card.delete` | Cancel, release the external source, remove dependency edges, notices and session bindings, clear links and retire the record. Statistics retain a deleted-card marker. |
-| Acceptance | For GitHub cards the Manager verifies agreement on GitHub. For generic cards the operator can use `card.accept`. Code enters `delivery` and a report enters `verify` directly. |
+| Acceptance | For GitHub cards the Manager verifies agreement on GitHub. For generic cards the operator can use `card.accept`. Code enters `delivery`. A local report can enter `verify` directly. A GitHub plan decision enters `report_apply`. |
 | Merger success | Enter `verify`. An invalidated approval before integration returns to `approval`. |
-| Closure | The Manager verifies delivery and closes the source and card. Generic cards use `card.close`. Release checkouts. |
-| Reopened issue | A new eligible intake reuses the closed card, selects the current label route and restarts it. Its history and links remain. Old sessions and agreement do not carry over. |
+| Closure | The Manager verifies merged code or integrated QA and closes its source and card. The Architect closes report discussions. Generic cards use `card.close`. Release checkouts. |
+| Reopened issue | A new eligible intake reuses the closed card, selects the current label route and restarts it. Its history remains. Old sessions and agreement do not carry over. |
 
 **Dependency gates.** Work can start once every prerequisite is reviewed and awaiting approval, in delivery, in verification or closed. A held prerequisite cannot satisfy the gate. Integration and closure require closed prerequisites. A new dependency never kills an active Worker. The next transition can retain a successful result and still show a dependency wait. Resource pressure leaves an eligible card ready for a later pulse.
 
@@ -72,7 +72,7 @@ Return one JSON object. Here is a normal development result.
 }
 ```
 
-- Copy the request ID exactly. A Reviewer uses `approved` for success. Other card steps use `ready`. All card steps may return `blocked` or `changes_requested`. Scheduled Workers use `ready` or `blocked`. A direct operator conversation uses ordinary text.
+- Copy the request ID exactly. A Reviewer uses `approved` for success. Other card steps use `ready`. All card steps may return `blocked`. Ordinary steps and report application may return `changes_requested`. Scheduled Workers use `ready` or `blocked`. A direct operator conversation uses ordinary text.
 - Omit `links` to preserve the map. A supplied map replaces it completely and must retain the original `task`. Use up to 64 entries with values of 1–2,048 characters. The GitHub convention uses `delivery`, `delivery-2` and so on for PRs, `report` for an issue comment and `question` for an operator request. The Manager attaches the operator's comment as `feedback` when routing a reply to a Worker. A question or feedback link to a previous PR does not count as a current delivery.
 - A block requires a short `reason`. Optional `memory` and `reason` strings accept at most 4,096 characters each. The complete response is limited to 64,000 characters. Include no credentials.
 - Missing, malformed and misaddressed card replies trigger a resend request to the same Worker. The default allows two resends. Exhaustion stalls the card for the Technician. The Worker checks the session, workspace and publications first. It returns an existing result with the new request ID or finishes any missing work. If the first attempt failed before work began, it starts the assigned step. The Worker must verify any uncertain write before repeating it. Scheduled jobs skip missed starts and never build a backlog.
@@ -81,13 +81,23 @@ Return one JSON object. Here is a normal development result.
 
 Use an ordinary full issue URL in every PR body. The signature is `Worker version+revision, harness, model, effort`. For example, `Developer 0.1.0+01933b6a, codex, example-model, high`. This is visible attribution. The adapter separately checks the actual GitHub account, matching invocation settings and revision evidence.
 
-A Reviewer signs a review or comment identifying the full PR head SHA. Put the exact attribution on its own line. For a report the Reviewer signs a separate issue comment containing the report permalink. Editing the report requires current review and agreement. The Manager interprets operator intent. It supplies a permalink to a clear issue comment, or uses the operator's current approvals on all PR heads. The adapter checks authorship, stores the evidence and rechecks it before handoff. Natural language still requires model judgment. A mechanical change to an approved head needs a signed Merger comment containing both full SHAs. The Manager checks merged target branches, later requests for changes and any participating peer deliveries before closing. A lost closure acknowledgement causes a fresh read.
+A Reviewer signs a review or comment identifying the full PR head SHA. Put the exact attribution on its own line. For a Developer report without a PR follow the discussion protocol below. The Manager interprets operator intent. It supplies a permalink to a clear issue comment, or uses the operator's current approvals on all PR heads. The adapter checks authorship, stores the evidence and rechecks it before handoff. Natural language still requires model judgment. A mechanical change to an approved head needs a signed Merger comment containing both full SHAs. The Manager checks merged target branches, later requests for changes and any participating peer deliveries before closing. A lost closure acknowledgement causes a fresh read.
+
+### Report discussions
+
+- **Intake.** A GitHub Developer returning `ready` must identify the PR or return the permalink to its signed issue comment under `report`. With no current PR this starts `report_review`. The card keeps the original pipeline and selects its captured planning Architect. The supervisor validates the originating publication. The next pulse also adopts idle, unapproved Developer reports left at ordinary review or approval by an older installation. Holds, identity, generation and sessions survive.
+- **Review.** The Architect reads the task, report and discussion. It posts a short signed explanation on that issue and returns `ready` with the task, report and new `proposal` comment permalink. The comment cites the full report URL and includes one plain `Umbrella: https://github.com/acme/widget/issues/41` line per affected plan or `Umbrella: new` for each approved creation being proposed. The card enters `report_decision` with a notice linking to the proposal. This wait consumes no Worker slot and cannot satisfy a downstream dependency.
+- **Discussion.** The Manager uses `feedback` with `evidence` for a revision and `confirm` with `comment` for final approval. Both require the latest operator reply on this issue, posted after the current proposal. The Manager interprets intent. The adapter verifies the author, discussion order, timestamps and content of the signed report and proposal. A revision returns to `report_review` on the same thread. An edited or missing publication invalidates a decision. A held card cannot advance.
+- **Application.** `report_apply` passes the approved scope and `approval` link to the same Architect. The supervisor rechecks consent before launch and before closure. A Worker that finds consent unclear returns `changes_requested` to reopen discussion. A successful answer supplies all original links and a signed plan comment for each approved umbrella as `plan`, `plan-2` and so on. Each open umbrella must have a valid tracking plan citing the exact report and approval. Newly created umbrellas carry both labels. The supervisor verifies plans, prerequisite closure and applicable peer deliveries. It closes the original issue using the Architect’s App and reads back the result. The local card closes only with verified publication evidence. Earlier GitHub writes can survive an interrupted turn. Retries check for existing results.
+- **Planning.** Scheduled assessments receive pending report sources separately and leave those conclusions undecided. Galère serializes Architect turns per project. Report reviews contribute no Worker memory. The Manager recognizes a verified update from a completed application on the specific plan comment. Closing the report leaves the umbrella eligible for normal assessment and eventual independent QA.
+
+See [operator examples](CARDS.md#decide-what-to-do-with-a-report) and the [discussion replay](scenarios/report-discussion.yaml).
 
 ### Planning and final verification
 
 The GitHub adapter reserves `umbrella`. Both this label and the installation intake label must exist. On intake the pair selects the tracking pipeline ahead of any custom route. One scheduled Architect invocation can assess all the active objectives and rank them together. A tracking card waits without a checkout or Worker slot. Its ordered members inherit the highest applicable plan priority and the earliest position at that priority. Membership adds no dependency edges. A held or closed plan contributes no priority.
 
-The Architect keeps a single signed plan comment on each issue. For an installation using `galere`, the following example illustrates the [publication instructions](../galere/prompts/planning.md).
+The Architect keeps a single signed plan comment on each issue. For an installation using `galere`, the following example illustrates the [publication instructions](../galere/prompts/plan_format.md).
 
 ```text
 Galère plan / galere
@@ -98,7 +108,7 @@ Keep migration time below the agreed limit. The benchmark exposed a regression.
 - [x] https://github.com/acme/widget/issues/41 Measure the current migration
 - [ ] https://github.com/acme/widget/issues/42 Reduce the number of copies
 
-Architect 0.1.5+01933b6a, codex, example-model, high
+Architect 0.1.6+01933b6a, codex, example-model, high
 ```
 
 The Manager matches the exact first line, App account and attribution of a completed Architect pass for this project. The Architect assigns distinct priorities from 1 through 9999, highest first. A new tie or an absent or malformed publication after a successful pass triggers reassessment. Checklist URLs identify required issues in configured repositories. Each must be unique. For a planned source, `scan` returns `plan_priority` and the one-based `position` before intake. Ordering these results protects the next dispatch while a large set of issues is still arriving.

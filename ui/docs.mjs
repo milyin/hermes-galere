@@ -31,6 +31,7 @@ export const topics = {
   priority: 'cards/#priority-and-dependencies',
   status: 'cards/#understand-a-cards-status',
   approval: 'cards/#approval-and-delivery',
+  reports: 'cards/#decide-what-to-do-with-a-report',
   workspace: 'cards/#sessions-and-workspaces',
   conversation: 'cards/#talk-to-a-worker',
   restart: 'cards/#retry-park-restart-or-delete',

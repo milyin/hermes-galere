@@ -23,7 +23,7 @@ def scenarios(w):
     forge.issues[ISSUE]["title"] = "Ship the next release"
     manager.intake({"issue": ISSUE})
     home.engine.dispatch()
-    home.finish(links={"task": ISSUE, "report": ISSUE + "#issuecomment-99"})
+    home.finish(links={"task": ISSUE, "delivery": ISSUE.replace("issues", "pull")})
     home.engine.dispatch()
     home.finish("approved")
     forge.label(ISSUE, "umbrella")
@@ -94,6 +94,79 @@ def scenarios(w):
     w.nav("Schedules")
     w.contains("an idle queue can trigger")
     w.audit("planning-schedules")
+    report_flow(w, manager, forge, first)
+
+
+def report_flow(w, manager, forge, source):
+    home = w.home
+    home.engine.dispatch()
+    (developer,) = home.pending
+    assert developer["context"]["links"]["task"] == source
+    card = developer["card"]
+    notes = forge.issues[source]["comments_log"]
+    report = source + "#issuecomment-1"
+    notes.append(item("example[bot]", report, "Benchmark results\n" + signature(developer)))
+    home.finish(links={"task": source, "report": report})
+    home.service.operator("card.take", {"card": card, "project": manager.project})
+    w.click("Refresh")
+    w.nav("Cards")
+    w.click("Open card Remove duplicate allocations")
+    w.contains("let the Architect review the report")
+    assert w.link("Read report").fragment == "issuecomment-1"
+    w.audit("held-report")
+    w.click("Return to workflow")
+    w.has("Architect review")
+    w.close()
+    home.engine.dispatch()
+    (architect,) = home.pending
+    assert architect["config"]["report_stage"] == "review"
+    proposal = source + "#issuecomment-2"
+    notes.append(
+        item(
+            "example[bot]",
+            proposal,
+            f"Keep compatibility. {report}\nUmbrella: {ISSUE}\n" + signature(architect),
+        )
+    )
+    home.finish(links={"task": source, "report": report, "proposal": proposal})
+    w.click("Refresh")
+    w.nav("Overview")
+    w.contains("Reply on the issue")
+    assert w.link("Read proposal and reply").fragment == "issuecomment-2"
+    w.audit("report-overview")
+    w.click("View card")
+    w.has("Needs plan decision")
+    w.contains("Reply on the original issue as @operator")
+    assert w.link("How report decisions work").fragment == "decide-what-to-do-with-a-report"
+    expect(w.root.get_by_role("combobox", name="Return to step")).to_have_count(0)
+    w.audit("report-decision")
+    w.page.set_viewport_size({"width": 360, "height": 740})
+    w.audit("report-decision-phone")
+    w.close()
+    w.page.set_viewport_size({"width": 1280, "height": 860})
+    w.click("Awaiting approval 1")
+    w.has("Needs plan decision")
+    consent = source + "#issuecomment-3"
+    notes.append(item("operator", consent, "I approve that plan."))
+    manager.confirm({"card": card, "comment": consent})
+    w.click("Refresh")
+    w.click("Reset filters")
+    w.click("Open card Remove duplicate allocations")
+    w.contains("You approved the proposal.")
+    w.audit("report-apply")
+    w.close()
+    home.engine.dispatch()
+    (architect,) = home.pending
+    assert architect["config"]["report_stage"] == "apply"
+    plan = forge.issues[ISSUE]["comments_log"][0]
+    plan["body"] += f"\n{report}\n{consent}"
+    home.finish(links={**architect["context"]["links"], "plan": plan["html_url"]})
+    w.click("Refresh")
+    w.field("Card status").select_option("closed")
+    w.click("Open card Remove duplicate allocations")
+    w.contains("closed this investigation")
+    assert w.link("Read updated plan").fragment == "issuecomment-42"
+    w.audit("report-complete")
 
 
 if __name__ == "__main__":

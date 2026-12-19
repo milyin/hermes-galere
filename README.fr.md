@@ -12,7 +12,7 @@ Les profils Hermes appelés [Staff](docs/TEAM.md#staff) organisent le travail. L
 
 ## Installation
 
-La version 0.1.5 utilise le gestionnaire de plugins et l’interface web d’Hermes. Prévoyez Hermes 1.0.5 ou une version ultérieure, Git, GitHub CLI (`gh`) et Codex CLI. Les essais ont été effectués sous Linux avec WSL2. La vérification sous macOS reste à faire. La publication au catalogue de Nous Research dépend d’une revue distincte.
+La version 0.1.6 utilise le gestionnaire de plugins et l’interface web d’Hermes. Prévoyez Hermes 1.0.5 ou une version ultérieure, Git, GitHub CLI (`gh`) et Codex CLI. Les essais ont été effectués sous Linux avec WSL2. La vérification sous macOS reste à faire. La publication au catalogue de Nous Research dépend d’une revue distincte.
 
 Avec le profil par défaut d’Hermes, installez Galère directement depuis GitHub et ouvrez l’interface web.
 
@@ -32,6 +32,8 @@ Si Hermes propose de modifier les réglages, appuyez sur Entrée pour passer cet
 5. Vérifiez l’équipe, les tâches planifiées et les tickets portant l’étiquette. Pour démarrer, ouvrez **Overview → Start automation** et [suivez une première modification simple](docs/SETUP.md#5-follow-the-first-delivery). Consultez **Logs** pour [suivre les opérations](docs/SCHEDULES.md#diagnostic-log).
 
 Pour un objectif à long terme, appliquez les deux étiquettes au [ticket de suivi](docs/CARDS.md#umbrella-issues). Dans **Overview → Project direction**, consultez les priorités et le plan de l’Architecte. Le plan est réévalué chaque jour et en fonction des résultats. Après vérification du projet intégré par QA, vous décidez de la clôture. Pour une tâche ordinaire, seule l’étiquette de sélection est nécessaire.
+
+Si le Développeur remet un rapport sans pull request, l’Architecte l’examine et propose la suite à donner dans le ticket d’origine. [Répondez dans ce ticket](docs/CARDS.md#decide-what-to-do-with-a-report) pour demander des modifications ou approuver le plan. Après votre accord, l’Architecte consigne la décision dans les tickets de suivi concernés et clôt l’étude.
 
 ## Du ticket à la pull request
 

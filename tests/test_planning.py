@@ -209,8 +209,10 @@ def test_convert_old_approved_breakdown_without_losing_history(tmp_path):
     lab.forge.open()
     parent = lab.tool("intake", issue=ISSUE)
     lab.engine.tick()
-    lab.act("Developer", links={"task": ISSUE, "report": PLAN})
+    lab.act("Developer", links={"task": ISSUE, "delivery": ISSUE.replace("issues/1", "pull/3")})
     lab.act("Reviewer", "approved")
+    # Simulate the legacy card saved before report routing existed.
+    lab.operator("card.edit", card=parent, links={"task": ISSUE, "report": PLAN})
     with pytest.raises(Error, match="umbrella"):
         lab.operator("card.track", card=parent)
     lab.forge.label(ISSUE, "umbrella")
@@ -227,7 +229,7 @@ def test_convert_old_approved_breakdown_without_losing_history(tmp_path):
     assert lab.active("Architect")
 
 
-def test_investigation_exposes_new_gap_empty_board_does_not_repeat(tmp_path):
+def test_reviewed_delivery_wakes_planner_empty_board_does_not_repeat(tmp_path):
     lab = Lab(tmp_path, schedules=PLAN_JOB)
     parent = objective(lab)
     publish(lab)
@@ -239,7 +241,7 @@ def test_investigation_exposes_new_gap_empty_board_does_not_repeat(tmp_path):
     lab.forge.open(CHILD)
     child = lab.tool("intake", issue=CHILD)
     lab.engine.tick()
-    lab.act("Developer", links={"task": CHILD, "report": CHILD + "#issuecomment-4"})
+    lab.act("Developer", links={"task": CHILD, "delivery": CHILD.replace("issues", "pull")})
     lab.act("Reviewer", "approved")
     assert lab.board()[child]["phase"] == "approval"
     lab.engine.tick()

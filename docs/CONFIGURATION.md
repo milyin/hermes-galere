@@ -1,6 +1,6 @@
 # Configuration reference
 
-Galère 0.1.5 stores each project in its own local Git repository. The versioned document is `project.json`. Use **Settings → Project → Edit JSON** to inspect it. **Back to form** validates your edits and updates the draft. **Save to Git** commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.
+Galère 0.1.6 stores each project in its own local Git repository. The versioned document is `project.json`. Use **Settings → Project → Edit JSON** to inspect it. **Back to form** validates your edits and updates the draft. **Save to Git** commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.
 
 ## Minimal project
 

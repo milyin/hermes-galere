@@ -31,7 +31,9 @@ GALERE_TEST_SYSTEMD=1 python -m pytest -q tests/test_recovery.py
 
 ### Project planning
 
-Run `python -m pytest -q tests/test_planning.py tests/test_delivery.py` for the focused checks. The [planning tests](../tests/test_planning.py) replay an empty queue, an investigation that found a regression, two competing objectives, an earlier breakdown awaiting approval and changes during QA. They check actual dispatch order and count invocations after repeated scans. The [process tests](../tests/test_delivery.py) use real Git, gh and Codex with a local GitHub origin and scripted model replies. The Architect publishes a plan, QA independently checks the target checkout, and the Manager waits for synthetic operator agreement before closing. No real repository or account is used.
+Run `python -m pytest -q tests/test_planning.py tests/test_reports.py tests/test_delivery.py` for the focused checks. The [planning tests](../tests/test_planning.py) replay an empty queue, a reviewed delivery, two competing objectives, an earlier breakdown awaiting approval and changes during QA. They check actual dispatch order and count invocations after repeated scans. The [process tests](../tests/test_delivery.py) use real Git, gh and Codex with a local GitHub origin and scripted model replies. The Architect publishes a plan, QA independently checks the target checkout, and the Manager waits for synthetic operator agreement before closing. No real repository or account is used.
+
+The [discussion tests](../tests/test_reports.py) exercise a held card from an older release, repeated corrections, concurrent planning, edited messages, stale consent, multiple umbrellas and lost closure responses. The process test for this route uses independent simulated GitHub identities. It checks every write and confirms that the same real Codex thread handles review, revision and application.
 
 The [browser scenario](../tests/planning_browser.py) starts with an existing breakdown. It checks conversion, logs, priority ordering, planning settings, keyboard accessibility and navigation from an objective to its tasks at desktop and phone widths.
 
@@ -157,6 +159,7 @@ The local server validates the App signature, short lifetime and scoped reposito
 | [Malformed review](scenarios/malformed-review.yaml) | A broken reply treated as a verdict or a second full review in place of a correction. Based on [a Reviewer returning invalid JSON](https://github.com/milyin/hermes-kanban-workflow/issues/119). |
 | [Overlapping schedule](scenarios/overlapping-schedule.yaml) | A skip counted as a failure, an unwanted catch-up run or reuse of the previous scheduled session. Based on [item 9 of a deployment report](https://github.com/milyin/hermes-kanban-workflow/issues/54). |
 | [Delayed intake](scenarios/delayed-intake.yaml) | A healthy Manager skipped because the next Hermes check entered Galère just over a minute late. The case also checks repeat wake-ups, a genuine missed occurrence and an overlapping turn. |
+| [Report discussion](scenarios/report-discussion.yaml) | A report goes to the Architect. The operator corrects the proposal and approves a revision after a gateway restart. The approved update closes only the investigation. |
 | [Umbrella tracking](scenarios/umbrella-tracking.yaml) | A reviewed breakdown mistaken for completion of a project goal. The same card becomes a plan. The second task to enter the system starts first because the Architect ranked it higher. |
 
 The first two are constructed examples. The next three use selected observations from the earlier workflow. The delayed intake case uses the relative check times and skipped occurrence from Galère 0.1.3. It replaces the project and identities and simulates the subsequent checks.

@@ -6,7 +6,8 @@ from pathlib import Path
 
 import httpx
 
-from galere import cards, prompts, runs
+from galere import cards, prompts, reports, runs
+from galere.manager import InvalidAgreement, Manager
 from galere.projects import History
 from galere.scheduler import Scheduler, complete
 from galere.service import Service
@@ -41,6 +42,19 @@ def project(**overrides):
 
 def item(user, url, body="", **attrs):
     return {"user": {"login": user}, "html_url": url, "body": body, **attrs}
+
+
+def reply_evidence(store, run, gh, raw):
+    """Run the same publication checks as the supervisor against the local forge."""
+    if not run["config"].get("report_stage"):
+        return "", {}
+    manager = Manager(store, run["project"], gh, run["context"]["project"])
+    try:
+        return "", {"report_proof": reports.verify_reply(manager, run, raw)}
+    except InvalidAgreement as exc:
+        return str(exc), {"approval_invalidated": True}
+    except Error as exc:
+        return str(exc), {}
 
 
 class Forge:
@@ -210,7 +224,8 @@ class Lab:
         if raw is None:
             raw = encode(dict(status=status, request=request, **data))
         self.completed[request] = raw
-        complete(self.store, request, raw)
+        error, metrics = reply_evidence(self.store, run, self.forge, raw)
+        complete(self.store, request, raw, error=error, metrics=metrics)
         return run
 
     def active(self, worker):

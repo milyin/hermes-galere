@@ -15,7 +15,7 @@ In the [restart case](gateway-restart.yaml), the following steps open a card, fi
 The second step is an assertion. It cannot start a Developer. If Galère dispatches twice, the case fails before the simulated Worker can answer.
 
 - Use one document per scenario. The filename matches its unique `id`. Use plain YAML with JSON-compatible values. Reject duplicate keys, executable tags and unknown fields. Resolve references in memory. Treat origin references as citations and never fetch them during a run.
-- Each entry in `cases` runs the whole scenario in its own empty environment. With no entries, run once. A whole value like `$case.available_mib` takes the named parameter's type. No expressions, interpolation or arbitrary commands.
+- Each entry in `cases` runs the whole scenario in its own empty environment. With no entries, run once. A whole value like `$case.available_mib` takes the named parameter's type. No expressions or arbitrary commands. Only the fixture’s fixed link tokens expand in comment text.
 - `at` is elapsed virtual time in seconds, with optional fractional seconds. Times cannot decrease. At the same instant, preserve file order. A check reads the current state without advancing time or consuming a record.
 - `send` delivers an external input with optional `with` fields. `expect` counts matching records. Omit `match` to count all. Supplied fields require exact typed equality, including list order. Require `count` even for zero.
 - `as` binds exactly one observed record for later steps. `$dev.session` uses that record's session. Reject duplicate, forward or missing references. Reserve `case` for parameters. A reply is addressed to one still-pending request. Only explicit redelivery can reuse a completed request.
@@ -45,11 +45,14 @@ Fixtures start on 5 January 2026 at 00:00 UTC. Defaults are one project, one Wor
 | `worker.redeliver` | Deliver the saved completion again with the same identity, without running a Worker. |
 | `github.open`, `github.approve` | A person opens an issue or approves a specific PR revision under the supplied account. |
 | `github.label`, `operator.track` | Apply a source label and explicitly convert an existing card through the operator API. |
+| `github.comment` | Post `text` at a positive comment `number` on `issue`. Supply a live `request` for a signed Worker comment or `actor` for an operator or collaborator. In comment text, `{A}` expands to issue A and `{I#1}` to the first comment on I. Named result links accept the same identifiers without braces. |
 | `github.plan` | A scheduled Architect publishes a signed tracking comment with a priority and an ordered array of child issue references. |
 | `github.publish`, `github.report`, `github.merge` | The Worker with the referenced request acts in the simulated repository under the identity it actually received. Check that the request is live and its actor, links and revision fit the action. Record all attempts, including duplicates. |
 | `staff.reply` | Supply scripted model responses to the active Manager turn. Require the registered tools to execute and check their returns. |
 
 The Manager scripts read the synthetic issue, reviews, PRs and existing cards through their normal interfaces. `intake` requests a card for I using the same source identity on both passes. Accept a reported duplicate or a reference to the existing card. `inspect` reads the collaborator's approval and makes no authorization request. `confirm` references the operator's approval of P at h1 and submits the Manager's confirmation. `close` verifies the landing and submits closure through the ordinary external and card interfaces. A missing source record or tool error fails the script. The test scripts supply the Manager's interpretation explicitly.
+
+The [report discussion](report-discussion.yaml) uses `revise` to pass the latest operator correction to the same Architect and `approve_plan` to confirm the final proposal. The scenario runner sends these judgments through the real Staff tool. The replay verifies session continuity, each issue’s state and the absence of a code review or merge.
 
 ### Observation vocabulary
 

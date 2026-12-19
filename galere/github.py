@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import re
 import time
@@ -39,6 +40,43 @@ def reference(cfg, link, kind=None):
 def canonical(cfg, link, kind):
     repo, _, number = reference(cfg, link, kind)
     return f"https://github.com/{repo['name']}/{kind}/{number}"
+
+
+class InvalidAgreement(Error):
+    """A verified external fact no longer supports delivery."""
+
+
+def digest(item):
+    return hashlib.sha256((item.get("body") or "").encode("utf-8")).hexdigest()
+
+
+def actor(item):
+    return (item.get("user") or {}).get("login", "").casefold()
+
+
+def labels(issue):
+    return {i["name"].casefold() for i in issue["labels"]}
+
+
+def edited(item):
+    return item.get("updated_at") or item.get("submitted_at") or item.get("created_at") or ""
+
+
+def pull_links(refs):
+    for key, value in refs.items():
+        if key in {"question", "feedback"}:
+            continue
+        match = LINK.fullmatch(value)
+        if match and match[2] == "pull":
+            yield value
+
+
+def deliveries(cfg, refs):
+    return list(dict.fromkeys(canonical(cfg, value, "pull") for value in pull_links(refs)))
+
+
+def report_only(refs):
+    return bool(refs.get("report")) and not any(pull_links(refs))
 
 
 def _b64(raw):

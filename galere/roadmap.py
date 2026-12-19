@@ -90,8 +90,11 @@ def current(manager, row, issue):
     with manager.store.transaction(read=True) as tx:
         authors = tx.all(
             """SELECT DISTINCT json_extract(config,'$.signature') signature,
-                json_extract(config,?) identity FROM runs WHERE project=? AND worker=?
-                AND job IS NOT NULL AND json_extract(config,'$.role')='Architect'
+                json_extract(config,?) identity, proof.value AS publication
+                FROM runs LEFT JOIN json_each(metrics,'$.report_proof.plans') AS proof
+                WHERE project=? AND ((worker=? AND job IS NOT NULL) OR
+                     (json_extract(config,'$.report_stage')='apply' AND result='ready' AND proof.value IS NOT NULL))
+                AND json_extract(config,'$.role')='Architect'
                 AND state='finished' AND result IN ('ready','blocked')""",
             '$.identity."' + repo + '"',
             manager.project,
@@ -103,7 +106,12 @@ def current(manager, row, issue):
         if not lines or lines[0] != marker(cfg["label"]):
             continue
         actor = (comment.get("user") or {}).get("login", "").casefold()
-        if any(a["signature"] in lines and (a["identity"] or "").casefold() == actor for a in authors):
+        if any(
+            a["signature"] in lines
+            and (a["identity"] or "").casefold() == actor
+            and (a["publication"] is None or a["publication"] == comment["html_url"])
+            for a in authors
+        ):
             notes.append(comment)
     if not notes:
         return {}

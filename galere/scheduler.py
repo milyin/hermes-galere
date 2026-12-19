@@ -10,6 +10,7 @@ from croniter import croniter
 
 from . import cards
 from .config import STAFF, selected_app, settings
+from .github import report_only
 from .store import Error, encode
 
 
@@ -59,10 +60,11 @@ def planning_context(tx, project, name, trigger):
     rows = sorted(
         cards.board(tx, project).values(), key=lambda r: (-r["effective"], r["position"], r["created"])
     )
-    plans, held = [], []
+    plans, held, pending = [], [], []
     recent = tx.all(
         """SELECT c.links, max(e.seq) AS last_seen FROM events e JOIN cards c ON c.id=e.card
         WHERE e.project=? AND e.seq>? AND c.deleted IS NULL AND c.source IS NOT NULL AND c.hold=''
+        AND (c.phase='closed' OR json_extract(c.snapshot,'$.report_worker') IS NULL)
         AND e.kind IN ('card.close','result.applied','plan.reconsider')
         GROUP BY e.card ORDER BY last_seen DESC LIMIT 40""",
         project,
@@ -70,6 +72,10 @@ def planning_context(tx, project, name, trigger):
     )
     for row in rows:
         if not row["source"] or row["closed"]:
+            continue
+        if cards.reporting(row):
+            pending.append(dict(task=row["source"], report=row["links"]["report"]))
+            held.append(row["source"])
             continue
         if row["hold"] or (cards.tracking(row) and row["snapshot"]["steps"][0] != name):
             held.append(row["source"])
@@ -93,6 +99,30 @@ def planning_context(tx, project, name, trigger):
             for item in recent
         ],
         leave_unchanged=held,
+        pending_reports=pending,
+    )
+
+
+def adopt_reports(tx):
+    """Keep the original generation, holds and sessions on upgrades from ordinary review."""
+    for row in tx.all(
+        """SELECT * FROM cards c WHERE c.source IS NOT NULL AND c.deleted IS NULL
+        AND c.phase IN ('work','approval') AND c.step>0 AND c.acceptance IS NULL
+        AND json_type(c.links,'$.report')='text' AND c.snapshot IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM runs WHERE card=c.id AND handled=0)
+        AND EXISTS (SELECT 1 FROM runs WHERE card=c.id AND generation=c.generation
+                    AND result='ready' AND state='finished' AND json_extract(config,'$.role')='Developer')
+        AND EXISTS (SELECT 1 FROM projects WHERE id=c.project AND removed IS NULL)"""
+    ):
+        if not cards.tracking(row) and not cards.reporting(row) and report_only(row["links"]):
+            cards.discuss(tx, row, reason="This report needs an Architect proposal and your decision.")
+
+
+def planning_busy(tx, project):
+    return tx.one(
+        """SELECT 1 FROM runs WHERE project=? AND handled=0
+                     AND json_extract(config,'$.role')='Architect'""",
+        project,
     )
 
 
@@ -228,8 +258,21 @@ class Scheduler:
                 context["planning"] = planning_context(tx, project, name, trigger)
                 agent["trigger"] = trigger
         if card:
+            context["source"] = card["source"]
+            if card["purpose"] == "resend" and card["reason"]:
+                context["previous_error"] = card["reason"]
             if cards.tracking(card):
                 context["verification"] = cards.plan(tx, card)
+            if cards.reporting(card) and not message:
+                agent["report_stage"] = "apply" if card["phase"] == "report_apply" else "review"
+                context["report_reason"] = card["reason"]
+                context["leave_unchanged"] = [
+                    r["source"]
+                    for r in tx.all(
+                        "SELECT source FROM cards WHERE project=? AND source IS NOT NULL AND hold!=''",
+                        project,
+                    )
+                ]
             context["evidence"] = card["acceptance"]
             context["dependencies"] = [
                 d["links"]
@@ -320,29 +363,35 @@ class Scheduler:
             for card, message, override in candidates:
                 if tx.one("SELECT id FROM cleanup WHERE card=?", card["id"]):
                     continue
-                snap = card["snapshot"] or cfg["pipelines"].get(card["pipeline"])
+                snap = card["snapshot"] or cards.snapshot(card, cfg)
                 name = override or (cards.worker_for(card, snap) if snap else None)
                 if message and name not in cfg["workers"]:
                     tx.execute("DELETE FROM messages WHERE id=?", message["id"])
                     tx.event("session.unavailable", project, card=card["id"], worker=name)
                     continue
-                if not override and (
-                    not snap
-                    or (
-                        snap.get("tracking")
-                        and (
-                            card["step"] != 1
-                            or not cards.plan(tx, card).get("candidate")
-                            or [cfg["workers"].get(n, {}).get("role") for n in snap["steps"]]
-                            != ["Architect", "QA"]
+                if cfg["workers"].get(name, {}).get("role") == "Architect" and planning_busy(tx, project):
+                    continue
+                if cards.reporting(card):
+                    invalid = cfg["workers"].get(name, {}).get("role") != "Architect"
+                else:
+                    invalid = (
+                        not snap
+                        or (
+                            snap.get("tracking")
+                            and (
+                                card["step"] != 1
+                                or not cards.plan(tx, card).get("candidate")
+                                or [cfg["workers"].get(n, {}).get("role") for n in snap["steps"]]
+                                != ["Architect", "QA"]
+                            )
                         )
+                        or any(
+                            n not in cfg["workers"] or cfg["workers"][n]["role"] == "Merger"
+                            for n in snap["steps"]
+                        )
+                        or cfg["workers"].get(snap["delivery"], {}).get("role") != "Merger"
                     )
-                    or any(
-                        n not in cfg["workers"] or cfg["workers"][n]["role"] == "Merger"
-                        for n in snap["steps"]
-                    )
-                    or cfg["workers"].get(snap["delivery"], {}).get("role") != "Merger"
-                ):
+                if not override and invalid:
                     reason = f"Unavailable Worker or incompatible pipeline at step {card['step'] + 1}"
                     cards.change(tx, card, phase="invalid", reason=reason)
                     tx.event("pipeline.invalid", project, card=card["id"], worker=name)
@@ -362,6 +411,8 @@ class Scheduler:
         planning = proj and proj["config"]["workers"].get(agent, {}).get("role") == "Architect"
         if proj and proj["paused"]:
             reason = "paused"
+        if not reason and planning and planning_busy(tx, project):
+            reason = "running"
         if not reason and tx.one(
             """SELECT id FROM runs WHERE project=? AND handled=0
                                     AND (job=? OR ((kind='staff' OR ?) AND worker=?))""",
@@ -458,16 +509,17 @@ class Scheduler:
                 if not job or slots(tx, key) >= cfg["slots"] or refusal(metrics, settings(tx)):
                     continue
                 name, spec = job
-                if tx.one(
-                    "SELECT 1 FROM runs WHERE project=? AND worker=? AND handled=0", key, spec["agent"]
-                ):
+                if planning_busy(tx, key):
                     continue
                 if tx.one("SELECT 1 FROM occurrences WHERE project=? AND job=? AND at=?", key, name, tx.at):
                     continue
                 rows = cards.board(tx, key).values()
                 # Do not take the last available slots from a pending handoff,
                 # a final check, or an operator already waiting for a reply.
-                urgent = sum(r["eligible"] and (r["phase"] == "delivery" or cards.tracking(r)) for r in rows)
+                urgent = sum(
+                    r["eligible"] and (r["phase"] == "delivery" or cards.tracking(r) or cards.reporting(r))
+                    for r in rows
+                )
                 urgent += tx.one(
                     """SELECT COUNT(DISTINCT m.card) AS total FROM messages m
                     JOIN sessions s ON s.id=m.session WHERE s.project=?""",
@@ -544,6 +596,9 @@ class Scheduler:
             elif row and cards.tracking(row) and reply["metrics"].get("reassess"):
                 cards.reconsider(tx, row, reason)
                 outcome, reason = "reassess", ""
+            elif row and cards.reporting(row) and reply["metrics"].get("approval_invalidated"):
+                cards.discuss(tx, row, reason=reason)
+                outcome, reason = "approval_invalidated", ""
             elif row and row["phase"] == "delivery" and reply["metrics"].get("approval_invalidated"):
                 outcome = "approval_invalidated"
                 cards.change(
@@ -552,16 +607,23 @@ class Scheduler:
                 cards.ask_approval(tx, row)
                 tx.event("approval.invalidated", project, card=card, run=key, reason=reason)
             else:
-                result = None
+                result, proof, investigation = None, reply["metrics"].get("report_proof"), False
                 if not reason:
                     try:
                         result = cards.decode(reply["raw"], run)
+                        if row and row["source"] and result["status"] == "ready":
+                            refs = result.get("links", row["links"])
+                            if run["config"]["role"] == "Developer" and not cards.tracking(row):
+                                investigation = report_only(refs)
+                            if cards.reporting(row) and not proof:
+                                raise Error("Missing verified Architect publication")
                     except Error as exc:
+                        result = None
                         reason = str(exc)
                 if result:
                     outcome = result["status"]
                     if row:
-                        cards.transition(tx, row, run, result)
+                        cards.transition(tx, row, run, result, investigation=investigation, proof=proof)
                     if "planning" in run["context"] and outcome == "ready":
                         tx.set_option(
                             "planning-assessed-" + project,
@@ -572,7 +634,8 @@ class Scheduler:
                                 ],
                             ),
                         )
-                    memory = result.get("memory")
+                    if not run["config"].get("report_stage"):
+                        memory = result.get("memory")
                     tx.event(
                         "result.applied",
                         project,
@@ -655,6 +718,8 @@ class Scheduler:
                 with self.store.transaction() as tx:
                     incident(tx, run, "Cannot verify Worker ownership")
             self.collect(run["request"])
+        with self.store.transaction() as tx:
+            adopt_reports(tx)
 
     def health(self):
         with self.store.transaction() as tx:

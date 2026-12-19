@@ -72,7 +72,9 @@ def summary(tx, project="", staff=None):
         "project": current,
         "profiles": tx.all("SELECT * FROM profiles ORDER BY role"),
         "cards": list(cards.board(tx, selected).values()) if selected else [],
-        "notices": tx.all("SELECT * FROM notices WHERE resolved IS NULL ORDER BY created DESC"),
+        "notices": tx.all("""SELECT * FROM notices WHERE resolved IS NULL AND (kind!='proposal' OR
+                            EXISTS(SELECT 1 FROM cards WHERE id=notices.card AND hold=''))
+                            ORDER BY created DESC"""),
         "active": [
             run_view(r) for r in tx.all(f"SELECT {RUN_FIELDS} FROM runs WHERE handled=0 ORDER BY start")
         ],

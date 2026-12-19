@@ -40,7 +40,7 @@ Create the required `umbrella` label, save project settings and check **Pipeline
 
 1. Choose **New card**, or open a card and choose **Edit**. A new card can start as soon as the project is active and capacity is available.
 2. Enter a recognizable title. Set the pipeline and priority. Use `task` for the main source and distinct names such as `design` for other links. A configured GitHub issue used as the task binds the card to that issue. Keep its original task URL.
-3. Select any prerequisites and save. Check the links and next step on the card. Links are locked during a turn and after acceptance.
+3. Select any prerequisites and save. Check the links and next step on the card. Links are locked during a turn, throughout a report discussion and after acceptance.
 
 Manual changes to GitHub cards can be reconciled on the next Manager check. Keep lasting changes in the issue discussion as well. A manual card without a GitHub issue uses local approval controls. It still gives Workers access to the project.
 
@@ -69,6 +69,9 @@ Work on 42 can start when 37 reaches approval. This lets the team build a stack 
 | Blocked | Read the reason and answer any linked question at its source. Correct the cause before retrying. |
 | Stalled or Invalid pipeline | Inspect **History**. Restore missing Workers or let the [Technician](TEAM.md#technician) investigate. |
 | Operator control | Finish the conversation and choose **Return to workflow**. |
+| Architect review | Wait for the Architect’s comment on the report. Open the session to follow the review. |
+| Needs plan decision | [Reply to the latest proposal](#decide-what-to-do-with-a-report) in a new issue comment. |
+| Plan update | The Architect checks the decision, updates the listed plans and closes the investigation. |
 | Needs approval | Check the latest work on GitHub and explicitly approve or request changes. |
 | Merge queued | Check prerequisites, available slots and the Merger’s run. |
 | Verifying | The Manager checks delivery, participating installations and closure. |
@@ -77,13 +80,32 @@ Work on 42 can start when 37 reaches approval. This lets the team build a stack 
 
 A notice in **Overview** calls for attention. Clearing a notice only dismisses that reminder. Record decisions at their source.
 
+## Decide what to do with a report
+
+An investigation can finish with measurements, an audit or an explanation. When the Developer publishes a report without a PR, the Architect reviews the evidence and comments on the **original GitHub issue**. You decide what to do with the findings. The card skips the code review and merge steps.
+
+1. Open **Overview → Needs your decision → Read proposal and reply**. On the card, **Read report** opens the underlying evidence. The proposal should explain the problem, its impact, what is already underway, what would change and which [umbrella plans](#umbrella-issues) are affected.
+2. **Post a new comment on that issue** from the configured operator account. Use ordinary language. Ask a question, reject the direction or propose a correction. The GitHub Manager forwards your reply to the same Architect. Give the Manager time to check GitHub, or choose **Schedules → intake → Run now**.
+3. Read the Architect’s new comment. Continue the discussion there until you agree. Explicitly approve the latest proposal. A reaction, private chat or agreement with the measurements alone leaves the plan undecided.
+4. The Architect records the approved decision in each affected umbrella, creating one if agreed. Each updated plan links to the report and your approval. Once Galère verifies these updates, the Architect closes the investigation. The card links to the updated plans. Follow-up tasks and the umbrellas have their own completion checks.
+
+For example, a benchmark shows a slowdown for large inputs. The Architect suggests changing the public API.
+
+- **Correction** — “Keep the public API. Can we recover the performance internally?”
+- **Rejection** — “I don’t want to pursue this optimization. Propose how to record the limitation.”
+- **Approval after revision** — “I approve your revised plan to optimize internally and keep the API. Update the release plan and close this investigation.”
+
+If you decide against new work, approve the proposal to record that conclusion. While you are deciding, the card uses no Worker slot. Scheduled planning leaves this report aside. A PR accompanied by measurements still follows [code review and delivery](#approval-and-delivery).
+
+**Upgrading with an open report?** The next scheduler check moves unapproved Developer reports into Architect review, preserving the existing card, history and any hold. On a card under **Operator control**, choose **Return to workflow** when ready. Earlier work already published on GitHub stays in place. A restart clears the report links from the new execution and retains the original task and GitHub discussion.
+
 ## Approval and delivery
 
 For a GitHub card, follow the links in **Task and results**. Check the target branches, actual changes, tests and review. A PR’s **head** is the latest commit on its source branch. Check that the signed Reviewer assessment covers that commit.
 
 - **Accept code.** Approve every current PR head from the configured operator account, or write a clear issue comment accepting the specific work for closure. For coordinated PRs, name the whole set. Each PR body must include the same full issue URL. Avoid closing keywords such as `Fixes #42` that could close the issue early.
 - **Request changes.** Leave a clear comment on GitHub. Name the intended Worker if needed. The Manager can route new operator feedback back to a step. Review the new revision before accepting it.
-- **Accept a report.** Read the report and its separate review on the issue. Explicitly accept the report for closure in an issue comment. The card goes to verification without a merge.
+- **Review a report without a PR.** [Discuss the next steps with the Architect](#decide-what-to-do-with-a-report) and approve the final plan on the original issue.
 
 **Which revision does your approval cover?** A GitHub PR approval identifies a specific commit. For an issue comment, the Manager interprets your intent and records the reviewed heads it finds when it checks the comment. A commit mentioned in text is not an enforced restriction. Use PR approvals when you need to bind your decision to particular commits.
 

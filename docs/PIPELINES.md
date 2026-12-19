@@ -2,6 +2,8 @@
 
 A **pipeline** is the ordered list of Workers assigned to a card, plus the Merger for approved code. Start with `standard`, which runs Developer → Reviewer and waits for your approval. To add an extra test only for some issues, create a second pipeline and select it with a label.
 
+When a Developer returns only a [report](CARDS.md#decide-what-to-do-with-a-report) on a GitHub issue, Galère sends it directly to the Architect named in the planning pipeline. This skips any remaining code steps. The Architect reviews the report, discusses the plan with you on the issue and applies the final decision. This branch is part of every Developer step. If a PR accompanies the report, the configured sequence continues.
+
 ## Choose a model and instructions
 
 Open **Team → Edit** beside the agent you want to configure. Changes apply on the next turn. Project settings go into the project’s local Git history. Changes to **Installation Staff** apply across all projects.

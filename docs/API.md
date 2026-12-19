@@ -1,6 +1,6 @@
 # Galère interfaces
 
-Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.5.
+Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.6.
 
 | Goal | Start here |
 |---|---|
@@ -147,7 +147,7 @@ Supply `project` and, except when creating, `card`. Use IDs from `overview` and 
 | `say`, `discard` | For a controlled card, queue `text` for a `session` ID or discard a queued `message` ID. `session` is different from the individual `run` ID used for log reads. |
 | `card.park`, `card.unpark` | Release checkouts while reserving the issue, or return to eligibility with clean checkouts and any retained thread history. |
 | `card.terminate`, `card.retry` | Request cancellation of the active turn, or retry a blocked or interrupted step after resolving the cause. |
-| `card.route`, `card.repair` | Return to a `worker` in the saved sequence, or replace an interrupted pipeline with `pipeline` and optional `worker`. This clears earlier acceptance. |
+| `card.route`, `card.repair` | Return to a `worker` in the saved sequence, or replace an interrupted pipeline with `pipeline` and optional `worker`. This clears ordinary acceptance. A report discussion stays with the Architect. Repair can restore that assignment without bypassing the decision. |
 | `card.question` | `title` and optional `url`. Raise a local operator question. |
 | `card.accept`, `card.close` | Local cards only. After review, choose `delivery: true` for a Merger or `false` for a report. Close after verification. GitHub-linked cards require approval and closure through the external process. |
 | `card.restart`, `card.delete` | Discard local sessions and checkouts. Restart takes the current assigned pipeline from the beginning. Delete releases the issue for fresh intake. Neither undoes a published change. |
@@ -167,6 +167,8 @@ The registered `galere_staff` tool resolves the active Hermes profile. Start wit
 ```
 
 On success the decoded tool result contains `ok: true` and `result`. Help includes `role`, `project`, `actions` with field descriptions and `first_read`. The Project Manager starts with `configuration`. The GitHub Manager starts with `scan` during an authorized pass. Shared Staff start with `health`. Use only the returned commands and full IDs. A failure returns `ok: false` and `error`. A GitHub Manager conversation outside an authorized pass cannot initiate a repository scan.
+
+A [Developer report without a PR](CONTRACTS.md#report-discussions) uses card phases `report_review`, `report_decision` and `report_apply`. The captured branch is `snapshot.report_worker`. Its links include `report`, `proposal`, optional `feedback`, final `approval` and verified `plan` links after closure. The link map is locked during this discussion. The `proposal` notice opens the latest Architect comment. For a card at `report_decision`, supply the operator’s latest issue reply to `feedback` as `evidence` or to `confirm` as `comment`. The Architect handles revision and closure. `card.route` and local acceptance are unavailable.
 
 Tracking cards expose an ordered `plan.children` list of source links and `plan.remaining` from the last signed checklist. The `plan` object is empty until a matching plan is read. Members expose `parents` (card IDs), `position` and `effective`. A `scan` reconciles plans. `card.route` on a tracking card requests reassessment and invalidates the current closure decision. [Planning and evidence](CARDS.md#umbrella-issues) explain the contract.
 

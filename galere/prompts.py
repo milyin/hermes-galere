@@ -22,9 +22,10 @@ def signature(run):
 def worker(run, memory, directories):
     cfg, ctx = run["config"], run["context"]
     p = ctx["project"]
+    stage = cfg.get("report_stage")
     blocks = [
         base("common"),
-        base(cfg["role"]),
+        "" if stage else base(cfg["role"]),
         base("github"),
         "Repositories and token variable names\n" + encode(directories),
         f"Operator @{p['operator']} · intake label {p['label']}",
@@ -39,10 +40,17 @@ def worker(run, memory, directories):
         return "\n\n".join(blocks)
     blocks += [p["instructions"], cfg["prompt"], cfg["cron_prompt"]]
     if "planning" in ctx:
+        blocks.extend([base("planning"), "Planning context\n" + encode(ctx["planning"])])
+    if stage:
+        blocks += [
+            base("report_" + stage),
+            "Leave these held issues unchanged\n" + encode(ctx["leave_unchanged"]),
+            "Reason to revisit\n" + ctx["report_reason"] if ctx.get("report_reason") else "",
+        ]
+    if "planning" in ctx or stage == "apply":
         blocks.extend(
             [
-                base("planning"),
-                "Planning context\n" + encode(ctx["planning"]),
+                base("plan_format"),
                 "Exact first line of your signed plan comment\n" + marker(p["label"]),
             ]
         )
@@ -61,6 +69,8 @@ def worker(run, memory, directories):
     if ctx.get("evidence"):
         blocks.append("Operator agreement\n" + encode(ctx["evidence"]))
     if run["purpose"] == "resend":
+        if ctx.get("previous_error"):
+            blocks.append("Reason the previous reply could not be accepted\n" + ctx["previous_error"])
         blocks.append(
             "The previous turn may have failed before any work began, stopped partway through, or "
             "lost its reply. Check this session, the current workspace and existing publications first. "
@@ -71,7 +81,7 @@ def worker(run, memory, directories):
         )
     verdicts = (
         "ready or blocked"
-        if not run["card"]
+        if not run["card"] or stage == "review"
         else "approved, changes_requested or blocked"
         if cfg["role"] == "Reviewer"
         else "ready, changes_requested or blocked"
@@ -84,12 +94,19 @@ def worker(run, memory, directories):
         + verdicts
         + ". Include a short reason when blocked. "
         + (
-            "Omit links to preserve them or supply the complete updated map including task. "
+            "Supply the complete link map. Add every required publication link when ready. "
+            if stage
+            else "Omit links to preserve them or supply the complete updated map including task. "
             if run["card"]
             else "This is a scheduled pass. Omit links. Include a short reason summarizing the result. "
         )
-        + "Optional memory stores one short reusable project fact in project Git. "
-        "Never include credentials. Format\n" + encode(example)
+        + (
+            "Omit memory for this discussion. "
+            if stage
+            else "Optional memory stores one short reusable project fact in project Git. "
+        )
+        + "Never include credentials. Format\n"
+        + encode(example)
     )
     return "\n\n".join(b for b in blocks if b)
 

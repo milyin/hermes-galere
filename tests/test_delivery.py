@@ -12,6 +12,7 @@ import httpx
 import pytest
 
 from galere import github, logs, prompts, runtime, workspace
+from galere.config import default_workers
 from galere.github import GitHub
 
 from .fake import ISSUE, PR, Lab, item
@@ -77,6 +78,40 @@ class Script:
         self.store = store
         self.commands = {}
         self.results = []
+        self.discussion = False
+        self.links = {}
+
+    def report_command(self, run, signature):
+        refs = run["context"]["links"].copy()
+        stage = run["config"].get("report_stage")
+        n = len(self.api.forge.issues[ISSUE]["comments_log"]) + 1
+        issue = "1"
+        if stage == "apply":
+            issue = "11"
+            note = (
+                f"Galère plan / build\nPriority: 876\nStatus: tracking\n"
+                f"Decision {refs['approval']} on {refs['report']}. Preserve API."
+            )
+            refs["plan"] = ISSUE + "1#issuecomment-1"
+        elif stage == "review":
+            note = f"Finding {refs['report']}\nUmbrella: {ISSUE}1\nKeep compatibility. Approve this plan?"
+            refs["proposal"] = ISSUE + f"#issuecomment-{n}"
+        else:
+            assert run["worker"] == "Developer"
+            note = "Measured a regression in the current release."
+            refs["report"] = ISSUE + f"#issuecomment-{n}"
+        self.links[run["request"]] = refs
+        return 'GH_ENTERPRISE_TOKEN="$GH_TOKEN" ' + shlex.join(
+            [
+                "gh",
+                "api",
+                f"repos/demo/project/issues/{issue}/comments",
+                "--method",
+                "POST",
+                "-f",
+                "body=" + note + "\n" + signature,
+            ]
+        )
 
     def __call__(self, body):
         with self.store.transaction(read=True) as tx:
@@ -86,7 +121,11 @@ class Script:
         if request not in self.commands:
             signature = prompts.signature(run)
             assert signature in str(body["input"]) and request in str(body["input"])
-            command = gh_command(role, signature, self.api.head)
+            command = (
+                self.report_command(run, signature)
+                if self.discussion
+                else gh_command(role, signature, self.api.head)
+            )
             self.commands[request] = command
             return dict(
                 id="fc_" + request,
@@ -100,6 +139,8 @@ class Script:
         self.results.append(output)
         if "code 0" not in output or (role == "Merger" and "true" not in output):
             return json.dumps(dict(status="blocked", request=request, reason="gh command failed"))
+        if self.discussion:
+            return json.dumps(dict(status="ready", request=request, links=self.links[request]))
         if role == "Architect":
             return json.dumps(dict(status="ready", request=request, reason="Checked all requirements."))
         if role == "QA":
@@ -145,6 +186,8 @@ def worker_origin(tmp_path, monkeypatch, **config):
                 client = http
 
                 def grants(self, cfg, worker):
+                    if script.discussion and worker == "Architect":
+                        return {"demo/project": "fixture-architect"}
                     return {"demo/project": "fixture-grant"}
 
             def checkout(store, run, grants):
@@ -260,3 +303,78 @@ def test_real_gh_architect_and_independent_check(tmp_path, monkeypatch):
         assert lab.board()[card]["closed"] and api.forge.issues[ISSUE]["state"] == "closed"
         assert not api.unexpected and len(calls) == 4
         assert [x[0] for x in api.requests if x[0] != "GET"] == ["POST", "POST", "PATCH"]
+
+
+def test_real_gh_report_revision_and_architect_close(tmp_path, monkeypatch):
+    workers = {k: v.model_dump() for k, v in default_workers().items()}
+    workers["Architect"]["app"] = "planner"
+    apps = dict(
+        default=dict(id=1, installation=1, slug="example"),
+        planner=dict(id=2, installation=2, slug="architect"),
+    )
+    with worker_origin(tmp_path, monkeypatch, workers=workers, apps=apps) as (
+        lab,
+        api,
+        script,
+        calls,
+        auth,
+        checkout,
+    ):
+        script.discussion = True
+        api.forge.open(ISSUE + "1")
+        api.forge.label(ISSUE + "1", "umbrella")
+        card = lab.tool("intake", issue=ISSUE)
+        root = lab.tool("intake", issue=ISSUE + "1")
+        threads = set()
+        for stage in (None, "review", "review", "apply"):
+            run = lab.engine.reserve_next(lab.project)
+            assert run["worker"] == ("Architect" if stage else "Developer") and run["card"] == card
+            assert run["config"].get("report_stage") == stage
+            runtime.supervise(lab.store, run["id"], apps=auth, prepare=checkout)
+            assert lab.engine.collect(run["request"])
+            with lab.store.transaction(read=True) as tx:
+                result = tx.run(run["id"])
+                assert result["result"] == "ready", (
+                    logs.transcript(lab.store, result),
+                    script.results,
+                    api.unexpected,
+                )
+                if stage:
+                    threads.add(tx.one("SELECT thread FROM sessions WHERE id=?", run["session"])["thread"])
+            if stage != "review":
+                continue
+            assert lab.board()[card]["phase"] == "report_decision"
+            assert lab.engine.reserve_next(lab.project) is None
+            assert api.forge.issues[ISSUE]["state"] == "open"
+            assert not api.forge.issues[ISSUE + "1"]["comments_log"]
+            comments = api.forge.issues[ISSUE]["comments_log"]
+            n = len(comments) + 1
+            url = ISSUE + f"#issuecomment-{n}"
+            comments.append(
+                item(
+                    "operator",
+                    url,
+                    "Preserve the API." if n == 3 else "I approve the revised plan.",
+                    created_at=f"2026-01-01T04:0{n}:00Z",
+                )
+            )
+            if n == 3:
+                lab.tool("feedback", card=card, evidence=url)
+            else:
+                lab.tool("confirm", card=card, comment=url)
+        assert len(threads) == 1 and None not in threads
+        lab.tool("scan")
+        assert lab.board()[card]["closed"] and lab.board()[root]["plan"]["priority"] == 876
+        assert (
+            api.forge.issues[ISSUE]["state"] == "closed" and api.forge.issues[ISSUE + "1"]["state"] == "open"
+        )
+        assert not api.merged and not api.unexpected
+        assert [
+            (verb, path.split("/project/")[-1], actor) for verb, path, actor in api.requests if verb != "GET"
+        ] == [
+            ("POST", "issues/1/comments", "example[bot]"),
+            ("POST", "issues/1/comments", "architect[bot]"),
+            ("POST", "issues/1/comments", "architect[bot]"),
+            ("POST", "issues/11/comments", "architect[bot]"),
+            ("PATCH", "issues/1", "architect[bot]"),
+        ]

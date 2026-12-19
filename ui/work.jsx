@@ -41,6 +41,8 @@ const activityNames = {
   'plan.evidence': 'New planning evidence',
   'plan.verification': 'Integrated result ready for QA',
   'plan.triggered': 'Architect pass requested',
+  'report.review': 'Report sent to the Architect',
+  'report.proposed': 'Architect proposal ready for your decision',
   'card.edit': 'Card edited',
   'card.dependencies': 'Prerequisites updated',
   'card.take': 'Operator took control',
@@ -53,7 +55,7 @@ const activityNames = {
   'card.retry': 'Retry requested',
   'card.route': 'Card returned to a Worker',
   'card.repair': 'Pipeline repaired',
-  'card.accept': 'Delivery accepted',
+  'card.accept': 'Operator approval recorded',
   'card.close': 'Card closed',
   'card.question': 'Question for the operator',
   'session.input': 'Message queued',
@@ -248,6 +250,7 @@ function Runs({ runs }) {
 }
 const currentCard = (r) => !r.closed && r.hold !== 'parked'
 const blockedCard = (r) => currentCard(r) && r.blocked && !r.hold
+const needsApproval = (r) => ['approval', 'report_decision'].includes(r.state)
 function Intake() {
   const { state, project, go, live } = useApp()
   const p = project.config
@@ -421,7 +424,7 @@ export function Overview() {
   const metrics = [
     ['Open cards', cards.filter(currentCard).length, 'Cards', 'Current'],
     ['Worker slots', project.used + ' / ' + p.slots, 'Stats'],
-    ['Awaiting approval', cards.filter((c) => c.state === 'approval').length, 'Cards', 'approval'],
+    ['Awaiting approval', cards.filter(needsApproval).length, 'Cards', 'approval'],
     ['Blocked or waiting', cards.filter(blockedCard).length, 'Cards', 'Blocked or waiting'],
   ]
   return (
@@ -468,14 +471,19 @@ export function Overview() {
                     {other?.name || 'Installation'} · {n.kind}
                   </span>
                   <h4>{n.title}</h4>
+                  {n.kind === 'proposal' && (
+                    <p>Reply on the issue to approve the plan, ask a question or suggest changes.</p>
+                  )}
                   <div className="gl-row">
                     {n.url && (
                       <Link url={n.url}>
-                        {n.kind === 'approval'
-                          ? 'Review delivery'
-                          : n.kind === 'question'
-                            ? 'Open question'
-                            : 'Open source'}
+                        {n.kind === 'proposal'
+                          ? 'Read proposal and reply'
+                          : n.kind === 'approval'
+                            ? 'Review delivery'
+                            : n.kind === 'question'
+                              ? 'Open question'
+                              : 'Open source'}
                       </Link>
                     )}
                     {n.card && (
@@ -564,12 +572,19 @@ function Pipeline({ row }) {
   const { project } = useApp()
   const snap = row.snapshot || project.config.pipelines[row.pipeline]
   if (!snap) return <Tag value="invalid" />
-  const stages = [...snap.steps, 'Approval', ...(snap.tracking ? [] : [snap.delivery])]
+  const stages = snap.report_worker
+    ? ['Report', snap.report_worker, 'Your decision', 'Plan update']
+    : [...snap.steps, 'Approval', ...(snap.tracking ? [] : [snap.delivery])]
+  const progress = snap.report_worker
+    ? row.acceptance
+      ? 3
+      : row.phase === 'report_decision'
+        ? 2
+        : 1
+    : row.step + (row.acceptance ? 1 : 0) + (['verify', 'closed'].includes(row.phase) ? 1 : 0)
   return (
     <div className="gl-progress" title={row.pipeline + ' · ' + stages.join(' → ')}>
       {stages.map((step, i) => {
-        const progress =
-          row.step + (row.acceptance ? 1 : 0) + (['verify', 'closed'].includes(row.phase) ? 1 : 0)
         return (
           <i
             key={i}
@@ -580,15 +595,17 @@ function Pipeline({ row }) {
       <small>
         {row.phase === 'closed'
           ? 'Complete'
-          : row.phase === 'verify'
-            ? 'Verification'
-            : row.phase === 'approval'
-              ? 'Operator'
-              : row.phase === 'invalid'
-                ? row.pipeline
-                : row.acceptance
-                  ? snap.delivery
-                  : snap.steps[row.step] || row.pipeline}
+          : snap.report_worker
+            ? stages[progress]
+            : row.phase === 'verify'
+              ? 'Verification'
+              : row.phase === 'approval'
+                ? 'Operator'
+                : row.phase === 'invalid'
+                  ? row.pipeline
+                  : row.acceptance
+                    ? snap.delivery
+                    : snap.steps[row.step] || row.pipeline}
       </small>
     </div>
   )
@@ -605,7 +622,9 @@ export function Cards() {
           ? currentCard(r)
           : filter === 'Blocked or waiting'
             ? blockedCard(r)
-            : filter === 'All' || r.state === filter) &&
+            : filter === 'approval'
+              ? needsApproval(r)
+              : filter === 'All' || r.state === filter) &&
         (r.title + ' ' + r.id + ' ' + Object.values(r.links).join(' '))
           .toLowerCase()
           .includes(query.toLowerCase()),
@@ -792,7 +811,7 @@ export function CardEditor({ row }) {
     },
   })
   const latest = state.cards.find((c) => c.id === row?.id) || row
-  const locked = !!(latest?.run || latest?.acceptance)
+  const locked = !!(latest?.run || latest?.acceptance || latest?.snapshot?.report_worker)
   const reference = refs
     .find(([key]) => key.trim() === 'task')?.[1]
     .trim()
@@ -933,7 +952,13 @@ export function CardEditor({ row }) {
             scan.
           </p>
         )}
-        {locked && <p>Links are locked during a turn and after approval.</p>}
+        {locked && (
+          <p>
+            {latest?.snapshot?.report_worker
+              ? 'The report and its discussion links are kept with the card. Reply on the issue to change the proposal.'
+              : 'Links are locked during a turn and after approval.'}
+          </p>
+        )}
       </div>
       {refs.map(([name, url], i) => {
         const fixed = locked || !!(row?.source && name === 'task' && url === row.source)
@@ -1026,7 +1051,16 @@ function NextAction({ row, queued }) {
   const { project, state, live } = useApp()
   const owner = state.projects.find((p) => p.id === row.project)
   const step = row.snapshot?.steps[row.step] || row.pipeline
+  const report = row.snapshot?.report_worker
   let description = {
+    report_review:
+      'The Architect will review the report and propose what to change in the project plan. Wait for a comment on the issue.',
+    report_decision:
+      'Reply on the original issue as @' +
+      project.config.operator +
+      '. Approve the proposed plan, reject it or explain what to change. The Architect will answer questions and revise the proposal there. Final approval authorizes the plan updates and closes this investigation once they are recorded.',
+    report_apply:
+      'You approved the proposal. The Architect will record your decision in the listed umbrellas and close this investigation after checking the updates.',
     tracking:
       'The Architect will compare the goal with the integrated result and update the plan. This card uses no Worker slot while tracking.',
     parked:
@@ -1034,17 +1068,23 @@ function NextAction({ row, queued }) {
     controlled:
       row.run || queued
         ? 'Wait for this turn and any queued messages to finish. Open a session to check the conversation.'
-        : 'Automation is frozen. Open a session to talk to a Worker or return the card to the workflow.',
+        : report
+          ? 'Automation is frozen. Return the card to the workflow to ' +
+            (row.phase === 'report_review'
+              ? 'let the Architect review the report and propose a plan.'
+              : 'resume the Architect’s discussion of this report.')
+          : 'Automation is frozen. Open a session to talk to a Worker or return the card to the workflow.',
     invalid:
       'The saved steps no longer match the team. Restore the missing Worker, or choose a valid pipeline and restart.',
     stalled:
       'Automatic retries stopped. Inspect the last run before retrying this step. The Technician can help recover stalled work.',
-    closed:
-      'Work is complete and local working directories are released. Restart only if you intend to run this card again.',
+    closed: report
+      ? 'The Architect recorded your decision in the linked plans and closed this investigation. Each umbrella stays open for its own verification.'
+      : 'Work is complete and local working directories are released. Restart only if you intend to run this card again.',
     blocked:
       'Review the reason and any linked question. Resolve it at the source, then retry the step if necessary.',
     waiting:
-      row.phase === 'delivery'
+      row.phase === 'delivery' || report
         ? 'Delivery waits until every prerequisite is closed.'
         : 'Check the waiting prerequisites below. Work can build on them once they reach approval.',
     approval: row.snapshot?.tracking
@@ -1054,7 +1094,13 @@ function NextAction({ row, queued }) {
           project.config.operator +
           '. The GitHub Manager checks for that decision.'
         : 'Review the linked result. Accept a report to skip merging or authorize delivery to send this card to its Merger.',
-    running: 'A turn is in progress. View the session to follow the work without interrupting it.',
+    running: report
+      ? 'The Architect is ' +
+        (row.phase === 'report_apply'
+          ? 'updating the approved plans.'
+          : 'reviewing the report and discussion.') +
+        ' Follow the session below.'
+      : 'A turn is in progress. View the session to follow the work without interrupting it.',
     verify: row.source
       ? 'The GitHub Manager will check delivery and your approval before closing this card.'
       : 'Check the linked result and close this card when satisfied.',
@@ -1074,7 +1120,27 @@ function NextAction({ row, queued }) {
         )}
         {row.state === 'waiting' && <Doc topic="priority">How dependencies work</Doc>}
         {row.state === 'tracking' && <Doc topic="planning">Planning and independent QA</Doc>}
+        {report && <Doc topic="reports">How report decisions work</Doc>}
       </div>
+      {report && (
+        <div className="gl-row">
+          <Link url={row.links.report}>Read report</Link>
+          {row.links.proposal && (
+            <Link url={row.links.proposal}>
+              {row.state === 'report_decision' ? 'Read proposal and reply' : 'Read proposal'}
+            </Link>
+          )}
+          {row.links.approval && <Link url={row.links.approval}>Your approval</Link>}
+          {row.closed &&
+            Object.entries(row.links)
+              .filter(([name]) => name.startsWith('plan'))
+              .map(([name, url]) => (
+                <Link key={name} url={url}>
+                  Read updated {name.replace('-', ' ')}
+                </Link>
+              ))}
+        </div>
+      )}
       {row.waiting.length > 0 && row.state !== 'waiting' && !row.closed && (
         <p>Some prerequisites are still unresolved. Check them below before delivery or closure.</p>
       )}
@@ -1147,7 +1213,10 @@ export function CardSheet({ card }) {
                 'Restart card',
                 'Stop work and start again at the first step of ' +
                   row.pipeline +
-                  ' with its latest configuration. This clears approval, queued messages, operator control, sessions and checkouts. GitHub changes and card links stay in place.',
+                  ' with its latest configuration. This clears approval, queued messages, operator control, sessions and checkouts. ' +
+                  (row.snapshot?.report_worker
+                    ? 'Only the task link stays on this card. The GitHub discussion stays on the issue.'
+                    : 'GitHub changes and card links stay in place.'),
                 'restart',
               )
             }
@@ -1177,7 +1246,11 @@ export function CardSheet({ card }) {
       <Pipeline row={row} />
       {row.snapshot && (
         <p>
-          {row.snapshot.steps.join(' → ')} → Operator{!row.snapshot.tracking && ' → ' + row.snapshot.delivery}{' '}
+          {row.snapshot.report_worker
+            ? 'Report → ' + row.snapshot.report_worker + ' review → Your decision → Plan update'
+            : row.snapshot.steps.join(' → ') +
+              ' → Operator' +
+              (row.snapshot.tracking ? '' : ' → ' + row.snapshot.delivery)}{' '}
           · execution {row.generation}
         </p>
       )}
@@ -1283,19 +1356,25 @@ export function CardSheet({ card }) {
             Close card
           </Button>
         )}
-        {!held && !row.run && !row.closed && row.source && !row.acceptance && !row.snapshot?.tracking && (
-          <Button
-            onClick={() =>
-              confirm(
-                'Track as umbrella',
-                'Add the umbrella label on GitHub first. This converts the existing card to a project plan, clears the previous approval request and releases checkouts. Run history is kept.',
-                'track',
-              )
-            }
-          >
-            Track as umbrella
-          </Button>
-        )}
+        {!held &&
+          !row.run &&
+          !row.closed &&
+          row.source &&
+          !row.acceptance &&
+          !row.snapshot?.tracking &&
+          !row.snapshot?.report_worker && (
+            <Button
+              onClick={() =>
+                confirm(
+                  'Track as umbrella',
+                  'Add the umbrella label on GitHub first. This converts the existing card to a project plan, clears the previous approval request and releases checkouts. Run history is kept.',
+                  'track',
+                )
+              }
+            >
+              Track as umbrella
+            </Button>
+          )}
         {!held && !row.run && !row.closed && row.snapshot?.tracking && (
           <Button
             onClick={() =>
@@ -1309,26 +1388,31 @@ export function CardSheet({ card }) {
             Request reassessment
           </Button>
         )}
-        {!held && !row.run && !row.closed && row.snapshot && !row.snapshot.tracking && (
-          <select
-            aria-label="Return to step"
-            value=""
-            onChange={(e) => {
-              const worker = e.target.value
-              if (worker)
-                ask(
-                  'Return to ' + worker,
-                  'Send the card back to the first occurrence of this Worker. This clears any previous delivery approval.',
-                  () => send('route', { worker }),
-                )
-            }}
-          >
-            <option value="">Return to step…</option>
-            {[...new Set(row.snapshot.steps)].map((x, i) => (
-              <option key={i}>{x}</option>
-            ))}
-          </select>
-        )}
+        {!held &&
+          !row.run &&
+          !row.closed &&
+          row.snapshot &&
+          !row.snapshot.tracking &&
+          !row.snapshot.report_worker && (
+            <select
+              aria-label="Return to step"
+              value=""
+              onChange={(e) => {
+                const worker = e.target.value
+                if (worker)
+                  ask(
+                    'Return to ' + worker,
+                    'Send the card back to the first occurrence of this Worker. This clears any previous delivery approval.',
+                    () => send('route', { worker }),
+                  )
+              }}
+            >
+              <option value="">Return to step…</option>
+              {[...new Set(row.snapshot.steps)].map((x, i) => (
+                <option key={i}>{x}</option>
+              ))}
+            </select>
+          )}
       </div>
       <Panel
         name="Sessions and runs"

@@ -1,0 +1,73 @@
+version: 1
+id: report-discussion
+fixture: github
+origin:
+  kind: adapted
+  reference: "A completed benchmark with an open question about the project plan, 19 December 2026"
+  note: Route the report directly to the Architect. Keep consent tied to the latest revision through a gateway restart.
+
+steps:
+  - {at: 0, send: github.open, with: {issue: I, author: operator, label: build}}
+  - {at: 0, send: github.open, with: {issue: A, author: operator, label: build}}
+  - {at: 0, send: github.label, with: {issue: A, label: umbrella}}
+  - {at: 60, expect: staff.request, match: {worker: GitHubManager}, count: 1, as: intake}
+  - {at: 61, send: staff.reply, with: {request: $intake.request, script: intake}}
+  - {at: 61, expect: worker.request, match: {worker: Developer}, count: 1, as: dev}
+  - {at: 62, send: github.comment, with: {issue: I, number: 1, request: $dev.request, text: "The large case regressed."}}
+  - {at: 63, send: worker.reply, with: {request: $dev.request, result: ready, links: {task: I, report: "I#1"}}}
+  - {at: 63, expect: cards, match: {phase: report_review}, count: 1}
+  - {at: 63, expect: worker.request, match: {worker: Architect}, count: 1, as: architect}
+  - at: 64
+    send: github.comment
+    with:
+      issue: I
+      number: 2
+      request: $architect.request
+      text: |
+        Assessment of {I#1}. Change the public API to fix the large case. Approve this direction?
+        Umbrella: {A}
+  - {at: 65, send: worker.reply, with: {request: $architect.request, result: ready, links: {task: I, report: "I#1", proposal: "I#2"}}}
+  - {at: 65, expect: cards, match: {phase: report_decision, eligible: false}, count: 1}
+  - {at: 65, expect: slots, match: {used: 0}, count: 1}
+  - {at: 66, send: github.comment, with: {issue: I, number: 3, actor: operator, text: "Keep API compatibility."}}
+  - {at: 120, expect: staff.request, match: {at: 120}, count: 1, as: feedback}
+  - {at: 121, send: staff.reply, with: {request: $feedback.request, script: revise}}
+  - {at: 121, expect: active, match: {worker: Architect, session: $architect.session}, count: 1, as: revise}
+  - {at: 122, send: gateway.crash}
+  - {at: 124, send: gateway.start}
+  - {at: 124, expect: worker.attach, match: {run: $revise.run, session: $architect.session}, count: 1}
+  - at: 125
+    send: github.comment
+    with:
+      issue: I
+      number: 4
+      request: $revise.request
+      text: |
+        Updated assessment of {I#1}. Optimize internally and keep the API. Approve this plan?
+        Umbrella: {A}
+  - {at: 126, send: worker.reply, with: {request: $revise.request, result: ready, links: {task: I, report: "I#1", proposal: "I#4"}}}
+  - {at: 127, expect: github.issues, match: {issue: I, closed: false}, count: 1}
+  - {at: 128, send: github.comment, with: {issue: I, number: 5, actor: operator, text: "I approve that revised plan."}}
+  - {at: 180, expect: staff.request, match: {at: 180}, count: 1, as: consent}
+  - {at: 181, send: staff.reply, with: {request: $consent.request, script: approve_plan}}
+  - {at: 181, expect: active, match: {worker: Architect, session: $architect.session}, count: 1, as: apply}
+  - {at: 181, expect: cards, match: {phase: report_apply}, count: 1}
+  - {at: 181, expect: github.writes, match: {action: close}, count: 0}
+  - at: 182
+    send: github.comment
+    with:
+      issue: A
+      number: 6
+      request: $apply.request
+      text: |
+        Galère plan / build
+        Priority: 880
+        Status: tracking
+
+        The operator accepted internal optimization in {I#5} after the measurement in {I#1}.
+  - {at: 183, send: worker.reply, with: {request: $apply.request, result: ready, links: {task: I, report: "I#1", proposal: "I#4", approval: "I#5", plan: "A#6"}}}
+  - {at: 184, expect: github.writes, match: {action: close}, count: 1}
+  - {at: 184, expect: cards, match: {closed: true}, count: 1}
+  - {at: 184, expect: github.issues, match: {issue: A, closed: false}, count: 1}
+  - {at: 184, expect: worker.request, match: {worker: Reviewer}, count: 0}
+  - {at: 184, expect: worker.request, match: {worker: Merger}, count: 0}

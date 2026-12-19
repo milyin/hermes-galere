@@ -8,7 +8,7 @@
 
 ## Install
 
-Galère 0.1.5 uses the native Hermes plugin installer and the Hermes WebApp. It targets Linux and macOS with **Hermes 1.0.5 or later**, Git, GitHub CLI (`gh`) and Codex CLI. Linux has been exercised in WSL2. macOS verification is pending. This is a source release candidate. Catalog review is separate.
+Galère 0.1.6 uses the native Hermes plugin installer and the Hermes WebApp. It targets Linux and macOS with **Hermes 1.0.5 or later**, Git, GitHub CLI (`gh`) and Codex CLI. Linux has been exercised in WSL2. macOS verification is pending. This is a source release candidate. Catalog review is separate.
 
 Use the default Hermes profile to install Galère directly from GitHub and open the WebApp.
 
@@ -37,6 +37,8 @@ Suppose you label an issue asking for a way to correct a mistyped model name dur
 2. The **Developer** reproduces the problem, fixes the installer and opens a signed PR with test results.
 3. The **Reviewer** checks that exact revision in a separate workspace. They deliberately mistype the model name, correct it and check the earlier answers. A failed check sends the card back to the Developer.
 4. You approve the PR or explicitly accept the work in the issue. The **Merger** checks prerequisites, prepares the integration locally and lands the approved work. The Manager verifies delivery before closing the issue.
+
+If the Developer publishes a report without a PR, the **Architect** reviews it and proposes a course of action on the original issue. [Reply there](docs/CARDS.md#decide-what-to-do-with-a-report) to revise or approve the plan. After approval, the Architect records the decision in the relevant umbrellas and closes the investigation.
 
 Use **Cards** to follow a session, take control and talk to the Worker. Return it to the workflow when you are ready. **Stats** aligns card and schedule timelines with slot use and machine health. The **Technician** handles stalled work and calls the **Repair Service** for problems it cannot fix.
 

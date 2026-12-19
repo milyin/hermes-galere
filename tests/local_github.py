@@ -62,7 +62,11 @@ class API:
         self.requests = []
         self.unexpected = []
         self.merged = []
-        self.tokens = {"fixture-grant": "example[bot]", "fixture-manager": "manager[bot]"}
+        self.tokens = {
+            "fixture-grant": "example[bot]",
+            "fixture-manager": "manager[bot]",
+            "fixture-architect": "architect[bot]",
+        }
         self.rotate_key()
         self.permissions = dict(issues="write", contents="write", pull_requests="write")
         self.issued = 0
@@ -184,12 +188,21 @@ class API:
             )
             self.forge.pulls[PR] = pr
             return pr
-        if token == "fixture-grant" and method == "POST" and route == "issues/1/comments":
-            n = len(issue["comments_log"]) + 1
+        if (
+            token in {"fixture-grant", "fixture-architect"}
+            and method == "POST"
+            and route in {"issues/1/comments", "issues/11/comments"}
+        ):
+            target = ISSUE + "1" if route == "issues/11/comments" else ISSUE
+            comments = self.forge.issues[target]["comments_log"]
+            n = len(comments) + 1
             note = item(
-                actor, f"{ISSUE}#issuecomment-{n}", body["body"], updated_at=f"2026-01-01T04:0{n}:00Z"
+                actor,
+                f"{target}#issuecomment-{n}",
+                body["body"],
+                updated_at=f"2026-01-01T04:{n if target == ISSUE else n + 10:02d}:00Z",
             )
-            issue["comments_log"].append(note)
+            comments.append(note)
             return note
         if token == "fixture-grant" and method == "POST" and route == "issues/2/comments":
             assert self.head in body["body"]
@@ -204,7 +217,11 @@ class API:
             pr.update(merged=True, state="closed")
             self.merged.append(self.head)
             return dict(sha=self.head, merged=True)
-        if (token == "fixture-manager" or self.issued) and method == "PATCH" and route == "issues/1":
+        if (
+            (token in {"fixture-manager", "fixture-architect"} or self.issued)
+            and method == "PATCH"
+            and route == "issues/1"
+        ):
             assert (self.merged or issue["comments_log"][-1]["user"]["login"] == "operator") and body == {
                 "state": "closed"
             }
