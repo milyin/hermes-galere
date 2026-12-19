@@ -1,11 +1,12 @@
 # Galère interfaces
 
-Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.0.
+Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.1.
 
 | Goal | Start here |
 |---|---|
 | Import or rotate a private key | [WebApp or terminal import](SETUP.md#3-import-the-private-key) in the default Hermes profile |
 | Inspect the current project without changing it | [Read the overview](#first-read) |
+| Verify the active plugin, API and tab | [Installation checks](#installation-checks) |
 | Check a schedule or project draft locally | [Read actions](#read-actions) |
 | Check GitHub access or update a project | [Operator actions](#operator-actions) |
 | Look up a Staff member’s commands | [Staff tool](#staff-tool) |
@@ -39,6 +40,24 @@ Send JSON to `POST /view` or `POST /action`. The top-level object must contain a
 - An invalid request envelope returns HTTP 422 with `detail`. Use JSON numbers for IDs supplied by GitHub and real booleans for switches. Internal Galère IDs are strings.
 - If the connection fails during a change, reread the state before repeating the request. Creating a project, queueing a message and running a schedule can have effects even if the reply is lost.
 - Responses can include private links, code, transcripts and prompts. Keep them out of public logs. Never include a key in an action, project document, chat or Staff call.
+
+### Installation checks
+
+From 0.1.1, the `overview` value and `GET /status` include two build identifiers. `build` was captured when the WebApp API loaded. `installed_build` comes from the current dashboard manifest on disk. Two releases can have the same version string and different build identifiers.
+
+The WebApp compares these with the identifier compiled into its own bundle before running any checks. It also sends that identifier as the optional top-level `build` field on requests. Existing clients can omit it. A mismatch on `/action` or `/github-key` returns `ok: false` with `error` and `recovery` before running the operation. Read requests remain available so the client can check again.
+
+| `recovery` | What the client should do |
+|---|---|
+| `incomplete` | Wait for file replacement to finish. If it persists, verify the installation. |
+| `reload` | Preserve unsaved input and tell the operator to reload the tab. |
+| `restart` | Wait for the gateway to reload the plugin. If needed, arrange a gateway restart with the operator. |
+
+Check the result body even on HTTP 200. Preserve the draft during recovery and leave it to the operator to retry a write. An API predating these fields calls for [the same gateway check](SETUP.md#verify-an-update) before sending new commands.
+
+When the mounted HTTP API is older, the WebApp can reach the reloaded plugin with the authenticated Hermes RPC `plugin.galere.webapp`. The `route` parameter accepts `status`, `view`, `action` or `github-key`. The read-only `status` result contains `version`, `build` and `installed_build`. The other three routes take the corresponding HTTP envelope in `body` with a required `build` and return the same response as the HTTP handler. The WebApp checks a read-only `overview` over this connection before using it. It never retries a write on another connection.
+
+In the default profile, `hermes galere-check [--expect COMMIT] [--require-http]` verifies the runtime files and queries both the gateway RPC and `GET /status`. It exits nonzero if it cannot verify the running plugin or the requested commit. When only the mounted HTTP API is older, the WebApp can continue through the gateway. The command reports this and exits zero unless `--require-http` was supplied. Use that flag in scripts that call HTTP endpoints directly. The command never starts a gateway, opens a conversation or probes GitHub. It cannot inspect an open browser tab.
 
 ## Read actions
 
@@ -124,7 +143,7 @@ Supply `project` and, except when creating, `card`. Use IDs from `overview` and 
 
 Use **Import .pem** or `hermes galere-import-key --help`. Only the interactive terminal accepts a path. For a pipe, give `--app-id` and send the PEM contents on standard input. `--replace` explicitly permits replacing that App’s key across all projects. A failed or cancelled import exits with a nonzero status. Declining a replacement leaves the current key unchanged. `hermes galere-pulse` is an internal scheduler entry point and can launch work.
 
-The WebApp sends `POST /github-key` with exactly `app_id` (decimal ID), `pem` (one unencrypted RSA PEM up to 64 KiB) and `replace` (boolean) as JSON. Use localhost or HTTPS and the default profile. Start with `replace: false`. `ok: true, saved: false` requires operator confirmation before replacement. Only `saved: true` confirms the store read back the imported value. `ok: false` returns an error. Never persist the request, filename or path. [Verify access](SETUP.md#review-the-connection) separately.
+The WebApp sends `POST /github-key` with `app_id` (decimal ID), `pem` (one unencrypted RSA PEM up to 64 KiB), `replace` (boolean) and the optional `build` as JSON. Use localhost or HTTPS and the default profile. Start with `replace: false`. `ok: true, saved: false` requires operator confirmation before replacement. Only `saved: true` confirms the store read back the imported value. `ok: false` returns an error. Never persist the request, filename or path. [Verify access](SETUP.md#review-the-connection) separately.
 
 ## Staff tool
 

@@ -33,12 +33,12 @@ Use the Markdown files in [docs](../docs/README.md). Write for a reader with a p
 - Use one first-level title. Use descriptive section headings as stable link targets. Link to other sources using relative Markdown paths, for example `[Worker memory](PIPELINES.md#worker-memory)`.
 - Register a new page in [the navigation](../site/content.mjs). The numbered sections of [the setup guide](SETUP.md) become separate pages with the original heading IDs.
 - When changing a term in Hermes, update [WebApp documentation links](../ui/docs.mjs) and rebuild the shipped plugin with `npm run build --prefix ui`. Test that opening help preserves the current form.
-- Keep the [0.1.0 help links](../site/help-0.1.0.txt) working for installed copies. Keep the existing heading or give the old link an alias. When shipping new links, add a separate `site/help-VERSION.txt` for that release. The site tests check each list.
+- Keep the [0.1.0 help links](../site/help-0.1.0.txt) and [0.1.1 help links](../site/help-0.1.1.txt) working for installed copies. Keep the existing heading or give the old link an alias. When shipping new links, add a separate `site/help-VERSION.txt` for that release. The site tests check each list.
 - Run the site tests again. Check links to third-party services separately. Regenerate product images only with [the simulated gallery](TESTING.md#operator-tasks-and-accessibility).
 
 ## Main site and PR previews
 
-[The Pages workflow](../.github/workflows/pages.yml) publishes the build from `main` to the root of `gh-pages`. GitHub Pages serves that branch from `/`. The build files stay out of the source branch.
+[The Pages workflow](../.github/workflows/pages.yml) publishes the build from `main` to the root of `gh-pages`. GitHub Pages serves that branch from `/`. The build files stay out of the source branch. This workflow also checks the committed WebApp bundle and runs a separate [installation and upgrade test](TESTING.md#live-installs-and-upgrades) against a pinned Hermes checkout.
 
 Each same-repository pull request gets its own directory, for example `/hermes-galere/pr-preview/pr-42/`. The workflow posts the link on the PR. Additional commits replace that preview. Closing the PR removes it. Publishing the main site preserves other previews. Fork and Dependabot pull requests run the read-only build checks and cannot publish to this repository.
 

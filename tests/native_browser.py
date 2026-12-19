@@ -4,7 +4,7 @@ import re
 from urllib.parse import parse_qs, urlparse
 
 from playwright.sync_api import TimeoutError as BrowserTimeout
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 from .browser_engine import drag_text, launch
 
@@ -26,20 +26,72 @@ def check_text_selection(page, wizard):
     print("PASS Hermes command palette enabled text selection without losing the draft")
 
 
-def check(native, engine, github, check_answer=None):
-    response = native.command("webapp", "--no-open", "--skip-build")
+def webapp_context(native, browser):
+    """Use a fresh browser profile. Block any request outside this disposable gateway."""
     origin = f"http://127.0.0.1:{native.port}"
-    match = re.search(re.escape(origin) + r"/[^\s]+", response)
-    assert match, "Hermes did not return a local WebApp URL"
+    context = browser.new_context(viewport=dict(width=1480, height=1000), service_workers="block")
+    context.route(
+        "**/*",
+        lambda r: r.continue_() if r.request.url.startswith((origin + "/", "data:", "blob:")) else r.abort(),
+    )
+    return context
+
+
+def open_galere(native, page, *, reload=False):
+    """Use the real launch handoff and the same component toggle as a first-time operator."""
+    if reload:
+        page.reload(wait_until="domcontentloaded")
+    else:
+        response = native.command("webapp", "--no-open", "--skip-build")
+        origin = f"http://127.0.0.1:{native.port}"
+        match = re.search(re.escape(origin) + r"/[^\s]+", response)
+        assert match, "Hermes did not return a local WebApp URL"
+        # Hermes onboarding can appear after the sidebar has rendered. Dismiss
+        # only blocking prompts, not the similarly named optional sidebar offer.
+        later = page.get_by_text("I'll choose a provider later", exact=True).filter(visible=True).first
+        decline = page.get_by_role("dialog").get_by_role("button", name="No thanks", exact=True).first
+        for option in (later, decline):
+            page.add_locator_handler(option, lambda button: button.click(), times=1)
+        try:
+            page.goto(match.group(0), wait_until="domcontentloaded")
+        except Exception:
+            # Browser errors here can contain a private launch URL.
+            raise AssertionError("Hermes WebApp navigation failed") from None
+    market = page.get_by_text("Hermes Market", exact=True).first
+    market.wait_for(timeout=30000)
+    page.keyboard.press("Escape")
+    entry = page.get_by_text("Galère", exact=True).filter(visible=True).first
+    try:
+        entry.wait_for(timeout=3500)
+    except BrowserTimeout:
+        market.click(timeout=30000)
+        # Market title-cases this as "GalèRe" on some releases. A substring
+        # also matches hidden agent subtitles such as "Galère GitHubManager".
+        page.get_by_text(re.compile(r"^Gal[eè]re$", re.I)).filter(visible=True).first.click()
+        switch = page.get_by_role("switch", name="Desktop: Galère")
+        if switch.get_attribute("aria-checked") != "true":
+            assert not reload, "The update turned off Galère's Desktop component in the existing browser"
+            switch.click()
+            print("Enabled Desktop for Galère in Hermes Market", flush=True)
+        page.keyboard.press("Escape")
+        entry.wait_for()
+    app = page.locator(".gl-root")
+    if not app.is_visible():
+        entry.click(timeout=30000)
+        try:
+            app.wait_for(timeout=5000)
+        except BrowserTimeout:
+            # A direct reload can resolve the shell route before the contribution loads.
+            page.get_by_text("Settings", exact=True).first.click()
+            entry.click()
+            app.wait_for(timeout=15000)
+    return app
+
+
+def check(native, engine, github, check_answer=None, *, upgrade=None):
     with sync_playwright() as pw:
         browser = launch(pw, engine)
-        context = browser.new_context(viewport=dict(width=1480, height=1000))
-        context.route(
-            "**/*",
-            lambda r: (
-                r.continue_() if r.request.url.startswith((origin + "/", "data:", "blob:")) else r.abort()
-            ),
-        )
+        context = webapp_context(native, browser)
         # Exercise Hermes' external-link bridge without reaching a real registration.
         docs = "https://milyin.github.io/hermes-galere/docs/"
         context.route(
@@ -59,34 +111,7 @@ def check(native, engine, github, check_answer=None):
         failures = []
         page.on("pageerror", lambda e: failures.append(str(e)[:150]))
         try:
-            page.goto(match.group(0))
-            page.get_by_text("Hermes Market", exact=True).first.wait_for(timeout=30000)
-            skip = page.get_by_text("I'll choose a provider later", exact=True).first
-            try:
-                skip.wait_for(timeout=8000)
-                skip.click()
-            except BrowserTimeout:
-                pass
-            decline = page.get_by_role("button", name="No thanks", exact=True).first
-            try:
-                decline.wait_for(timeout=4000)
-                decline.click()
-            except BrowserTimeout:
-                pass
-            page.wait_for_timeout(800)
-            page.keyboard.press("Escape")
-            page.wait_for_timeout(500)
-            plugin = page.get_by_text("Galère", exact=True).first
-            if not plugin.is_visible():
-                page.get_by_text("Hermes Market", exact=True).first.click()
-                page.get_by_text("GalèRe", exact=True).first.click()
-                switch = page.get_by_role("switch", name="Desktop: Galère")
-                if switch.get_attribute("aria-checked") != "true":
-                    switch.click()
-                page.wait_for_timeout(1000)
-                page.keyboard.press("Escape")
-            plugin.click()
-            app = page.locator(".gl-root")
+            app = open_galere(native, page)
 
             def has(text):
                 return app.get_by_text(text, exact=True).filter(visible=True).first.wait_for()
@@ -99,7 +124,41 @@ def check(native, engine, github, check_answer=None):
             def button(name):
                 app.get_by_role("button", name=name, exact=True).last.click()
 
-            has("Port test")
+            def project_ready():
+                has("Port test")
+                # Only after the shell has connected. A remote-rendering notice
+                # can otherwise cover the lower-right controls after a reload.
+                rendering = (
+                    page.get_by_role("region", name="Notifications")
+                    .get_by_role("status")
+                    .filter(has_text="Software rendering active")
+                )
+                if rendering.is_visible():
+                    try:
+                        rendering.get_by_role("button", name="Dismiss notification").click(timeout=3000)
+                    except BrowserTimeout:
+                        if rendering.is_visible():
+                            raise
+
+            project_ready()
+            if upgrade:
+                button("New card")
+                draft = app.get_by_label("Title", exact=True)
+                draft.fill("Keep these unsaved words")
+                upgrade()
+                visible = app.get_by_role("dialog").get_by_role("alert")
+                expect(visible).to_contain_text("Reload the tab", timeout=30000)
+                expect(draft).to_have_value("Keep these unsaved words")
+                expect(draft).not_to_be_editable()
+                draft.select_text()
+                assert draft.evaluate("el => el.value.slice(el.selectionStart, el.selectionEnd)") == (
+                    "Keep these unsaved words"
+                )
+                page.once("dialog", lambda dialog: dialog.accept())  # Leave after copying the draft.
+                app = open_galere(native, page, reload=True)
+                project_ready()
+                expect(app.get_by_role("alert")).to_have_count(0)
+                print("PASS open tab protected an unsaved card across a live update")
             if check_answer:
                 nav("Cards")
                 button("Open card Session check")

@@ -30,12 +30,28 @@ def _parser(parser):
     parser.set_defaults(func=_pulse)
 
 
+def _webapp(params, **kwargs):
+    # Keep FastAPI out of CLI and Staff startup. RPC handlers run in the
+    # requesting profile on a Hermes worker thread.
+    from .galere.api import webapp_rpc
+
+    return webapp_rpc(params)
+
+
 def register(ctx):
+    from .galere.activation import check_command, check_parser
     from .galere.keys import import_command, import_parser
     from .galere.staff import context, register_tool
 
+    ctx.register_rpc("webapp", _webapp)
     register_tool(ctx)
     ctx.register_hook("pre_llm_call", context)
+    ctx.register_cli_command(
+        name="galere-check",
+        help="Verify the running Galère installation after an update",
+        setup_fn=check_parser,
+        handler_fn=check_command,
+    )
     ctx.register_cli_command(
         name="galere-import-key",
         help="Save a GitHub App .pem for Galère in the default Hermes profile",

@@ -19,6 +19,7 @@ Test from a new install, a returning operator, a managed profile and an installa
 | Task and entry point | Risk found in the initial walk-through | Observable pass condition |
 |---|---|---|
 | Install and open Galère | Generic settings invite a secret before the App exists. A sidebar entry can be missing. | Installer and first page tell the operator which profile to use, what to skip, how to enable Desktop and where to check prerequisites. |
+| Update or reinstall on a running gateway | A successful install can leave the WebApp showing ten dashes and an unknown command. An automatic reload can lose a draft. | The table displays all five results. When the plugin cannot verify a matching build, it gives a recovery step, preserves draft text for copying and blocks writes. The operator can [check the installation](SETUP.md#verify-an-update) from a terminal. |
 | Understand a term without leaving setup | Staff, Workers and the gateway sound like three accounts to create. | Omit role names until the operator configures a team. Open contextual [documentation](README.md) in another tab, then continue with the same draft. No form values travel in the link. |
 | Copy interface text for a support request | Dragging can activate a button or link. Leaving a form to change preferences can lose the draft. | Enable selection from the command palette with the form open, copy the exact text and continue editing. Dragging over a label leaves its control unchanged. |
 | Meet the prerequisites | A tool can be installed but unusable. An imported key can belong to a suspended or limited App. | Distinguish presence from configuration. Show the next action. Refuse connection when required checks fail, leave optional prompts advisory and allow one working App among several. Test missing and revoked permissions at submission. |
@@ -35,6 +36,12 @@ Test from a new install, a returning operator, a managed profile and an installa
 | Diagnose Activity and Stats | Hover-only chart readings, markers and unexplained totals hinder diagnosis. | Trace an event to a session, identify refusal or skip reasons, inspect usage and time range by keyboard and recover from empty filters. |
 | Set up backup, edit settings and repair | Raw edits and polling can silently erase drafts. Local, remote and shared changes look alike. | Safely switch form and JSON, retain stale edits, separate project and shared controls, identify sync direction and review local repair proposals. Explain removal before confirmation. |
 | Use CLI, scoped API, Staff help and documentation | Generic errors and terse option names provide little recovery guidance. | Help works without secrets. Invalid input gets a field or action and a correction. Role boundaries hold. Examples and on-screen terms agree in all three introductions. |
+
+## Update regression on 19 December 2026
+
+A returning operator installed the new WebApp while Hermes still had an earlier HTTP API loaded. A new browser showed the same failure. The [live upgrade test](TESTING.md#live-installs-and-upgrades) reproduces the failure with the earlier releases, then installs the candidate on the same gateway. The test checks the actual results, the enabled **Set up GitHub App** button and the disabled project actions while a key is missing.
+
+The [operator walk](../tests/usability.py) includes an unavailable gateway update, incomplete installation, stale browser, incomplete check results and an update with a draft open. It checks recovery on a narrow screen, keyboard access and copying the draft. The same project tasks run separately with an older dashboard and a working gateway connection. These are automated observations. Comprehension still needs a human walkthrough.
 
 ## Results on 18 December 2026
 

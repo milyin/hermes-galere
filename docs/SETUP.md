@@ -10,9 +10,9 @@ Use trusted projects only. Agents can run repository code with the gateway user�
 
 ## 1. Install Galère and open the WebApp
 
-Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.1.0 uses GitHub.com and Codex CLI. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
+Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.1.1 uses GitHub.com and Codex CLI. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
 
-Use [Hermes Agent](https://github.com/NousResearch/hermes-agent) 1.0.5 or later. Check that you can chat in the default profile. Review the source and permissions when Hermes asks. If Galère is already installed, run just the second command.
+Use [Hermes Agent](https://github.com/NousResearch/hermes-agent) 1.0.5 or later. Check that you can chat in the default profile. Review the source and permissions when Hermes asks. If Galère is already installed, use the second command to open it. For a newer release, follow [Verify an update](#verify-an-update).
 
 ```sh
 hermes plugins install milyin/hermes-galere --enable
@@ -22,13 +22,13 @@ hermes webapp
 <details>
 <summary>Install from a local checkout or Git bundle</summary>
 
-If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.1.0.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
+If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.1.1.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
 
 Hermes asks you to review a source installation. The public catalog uses separate, maintainer-reviewed pins. See [catalog preparation](CATALOG.md).
 
 </details>
 
-In **Hermes Market**, open Galère. Check that the Agent component is enabled, then turn on the **Desktop** component if needed. In a browser the component is still called Desktop. The Galère sidebar entry opens the WebApp without requiring Electron.
+Open **Galère** in the sidebar. If the entry is missing, go to **Hermes Market → Galère**, check that **Agent** is enabled and turn on **Desktop**. This switch also enables the browser interface. You can use it without Electron.
 
 <details>
 <summary>Open a remote or headless gateway</summary>
@@ -328,14 +328,38 @@ This restores project settings and Worker memory. Local cards, histories, holds,
 
 **Overview → Pause project** stops new work on one project and lets active turns finish. Leave the scheduler enabled until outstanding turns have been collected. **Settings → Installation → Disable scheduler** removes the installation-wide cron job and managed script. It does not terminate running Workers. **Settings → Project → Remove project** stops the project's work, removes its checkouts, local configuration Git and managed project profiles and retires its cards. Verify the backup first. Remote code and backups stay in place. The shared Technician and Repair Service remain available on the installation.
 
-For a normal source update, review the new version and use the same source you installed from. A local file installation follows the original checkout's committed branch. Keep that checkout available. Run these commands in the default profile.
+### Verify an update
+
+1. Save any edits in the WebApp. In the default profile on the gateway machine, run `hermes plugins update galere`. This follows the original source. For a local installation, keep the original checkout available and commit changes there first. If you already installed the intended revision with `hermes plugins install milyin/hermes-galere --enable --force`, go to step 2.
+2. Reload the Galère tab. If you have no projects, wait for **Prerequisites**. Otherwise open **Settings → Installation**. Choose **Check again**. Each of the five rows should show a result. **No key** is expected until you import a GitHub App key.
+3. Check what Hermes is actually running.
 
 ```sh
-hermes plugins update galere
-hermes plugins doctor galere
+hermes galere-check
 ```
 
-Restart your Hermes gateway after a plugin replacement and reload the WebApp. Check your projects and last pulse. Removing the plugin code through `hermes plugins remove galere` preserves its local plugin data on the verified Hermes version. First disable the scheduler if the plugin is leaving the machine.
+Compare the build printed by the command with **Settings → Installation → Verify a Galère update** in this tab. The command checks files and running code without changing project data or restarting Hermes.
+
+| What the check reports | What to do |
+|---|---|
+| Everything matches | Continue in Galère. |
+| The WebApp uses the gateway directly | Continue in Galère. Hermes still serves an older copy of the HTTP API. Only clients calling that API directly need a gateway restart to get the update. |
+| Different gateway build or no Galère check on the gateway | Check that Galère is enabled. If the warning persists, restart the gateway when safe and check again. |
+| Incomplete or inconsistent files | Check the source and preserve any local edits before reinstalling. For an unmodified GitHub install, repeat the `--force` command above and reload the tab. |
+
+If a restart is necessary, wait until you can interrupt other Hermes work. Run `hermes gateway restart`, reopen Galère and check again. For a self-managed foreground gateway, stop and start it the same way you normally do.
+
+To confirm a particular Git revision, supply `--expect` followed by the first 7 to 40 hexadecimal digits of the intended commit. A matching installation alone cannot tell you whether the upstream branch has newer commits.
+
+If the source was pinned with `--ref`, Hermes can retain that commit even after `--force`. To move a deliberate GitHub pin, review the new commit first, then include `--ref` and its full 40-character SHA on the install command. Check the result with `hermes galere-check --expect` followed by that SHA. Leave `--ref` off ordinary first installs to follow upstream updates.
+
+Scripts using the [HTTP API](API.md#installation-checks) can run `hermes galere-check --require-http` to fail if that API is still old.
+
+If `hermes galere-check` itself is unknown, check the installed source and version with `hermes plugins list` and `hermes plugins doctor galere`. The check is available from Galère 0.1.1 in the default in-process plugin mode. A successful Plugin Doctor run checks code in a separate process. The live gateway can still have an earlier API loaded.
+
+### Remove the plugin
+
+Disable the scheduler first. Removing the plugin code through `hermes plugins remove galere` preserves its local plugin data on the verified Hermes version.
 
 ### Review a local repair
 
@@ -364,6 +388,8 @@ To switch back, disable scheduling, remove the local component in Hermes and rei
 | Symptom | What to check |
 |---|---|
 | No sidebar entry | Enable both components in Hermes Market, reload the browser and check the plugin diagnostics. Start in the default Hermes profile. |
+| Blank prerequisite checks or “Unknown operator command” after an update | [Verify the running version](#verify-an-update). A new tab can still reach an old gateway. Keep your project and key in place. |
+| Finish updating Galère | Copy any unsaved edits. Follow the message to reload the tab or restart the gateway when safe. After the gateway is available, choose **Check again**. |
 | Can’t select interface text to copy | Turn on **Allow text selection** in **Galère → Settings → Developer settings** or **Hermes Settings → Plugins → Galère**. With a form open, press **Ctrl+K** or **⌘K** and choose **Toggle Galère text selection** to keep your draft. Drag across the text, then press **Ctrl+C** or **⌘C**. Hermes remembers the choice for all Galère projects in this browser. |
 | Reloading the Galère page shows a chat | Hermes 1.0.5 can restore the page before it has loaded plugin routes. In the Hermes sidebar, open **Settings**, then **Galère**. |
 | Connect a project is disabled | Open [Prerequisites](#prerequisites). Check every required row and the App’s installation permissions. A backup-only App needs Issues and Pull requests read and write access for a project. Choose **Check again** after a change. |

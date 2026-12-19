@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
+import { host, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
 import { Brand, Button, Context, Doc, Icon, Message, Problem, Sheet, kinds, useInvalidFocus } from './common'
 import { Activation, AppSetup, Wizard } from './setup'
 import { usePrerequisites, Welcome } from './prerequisites'
@@ -10,6 +10,15 @@ import { Stats } from './stats'
 import styles from './styles.css'
 
 const pages = { Overview, Cards, Team, Pipelines, Schedules, Activity, Stats, Settings }
+
+// GALERE_BUILD is stamped into the installed bundle by build.mjs. Pre-0.1.1
+// routers have no build identity and may not know the new action names.
+function recoveryFor(overview) {
+  if (!overview?.build) return 'restart'
+  if (!overview.installed_build) return 'incomplete'
+  if (overview.build !== overview.installed_build) return 'restart'
+  return overview.build !== GALERE_BUILD ? 'reload' : ''
+}
 
 const sheets = {
   wizard: Wizard,
@@ -51,6 +60,12 @@ function App({ ctx, selection }) {
   const [revision, reload] = useState(0)
   const [notice, announce] = useState()
   const [unreachable, warn] = useState('')
+  const [recovery, setRecovery] = useState('')
+  const blocked = useRef(false)
+  const update = useCallback((reason) => {
+    blocked.current = !!reason
+    setRecovery(reason)
+  }, [])
   const [confirmation, confirm] = useState()
   const drafts = useRef(new Set())
   const writing = useRef(false)
@@ -58,21 +73,53 @@ function App({ ctx, selection }) {
   const frame = useRef()
   const root = useRef()
   const focusInvalid = useInvalidFocus(root, pending)
+  // A CLI install can reload the plugin while the gateway keeps the old
+  // dashboard routes. Negotiate on the read-only overview before any action.
+  // Never resend a write or change transport on an authorization/network error.
+  const direct = useRef(false)
+  const send = useCallback(
+    async (route, payload) => {
+      const body = { ...payload, build: GALERE_BUILD }
+      const gateway = () => host.request('plugin.galere.webapp', { route, body }, 120000)
+      if (direct.current) return gateway()
+      const reply = await ctx.rest('/' + route, { method: 'POST', body, timeoutMs: 120000 })
+      if (
+        route === 'view' &&
+        body.action === 'overview' &&
+        reply?.ok &&
+        recoveryFor(reply.value) === 'restart'
+      ) {
+        try {
+          const live = await gateway()
+          if (live?.ok && live.value?.build && live.value.build === live.value.installed_build) {
+            direct.current = true
+            return live
+          }
+        } catch {
+          // Both parts may still be loading. Show the actionable recovery screen.
+        }
+      }
+      return reply
+    },
+    [ctx],
+  )
   const call = useCallback(
     async (route, action, data) => {
+      if (route === 'action' && blocked.current) throw new Error('Finish the Galère update before continuing.')
       let res
       try {
-        res = await ctx.rest('/' + route, { method: 'POST', body: { action, data }, timeoutMs: 120000 })
+        res = await send(route, { action, data })
       } catch {
         throw new Error('No response from Galère. Check the Hermes connection and refresh before retrying.')
       }
+      if (res?.recovery) update(res.recovery)
       if (!res?.ok)
         throw Object.assign(new Error(res?.error || 'Hermes could not reach Galère. Refresh and retry.'), {
           fields: res?.fields,
         })
       return res.value
     },
-    [ctx],
+    [send, update],
   )
   const setup = usePrerequisites(call)
   const read = (action, data = {}) => call('view', action, data)
@@ -80,7 +127,7 @@ function App({ ctx, selection }) {
   const fail = (e, retry) => announce({ error: true, text: e.message || String(e), retry })
   const retryRead = () => {
     announce()
-    if (root.current?.querySelector('.gl-checklist') && !setup.checking) setup.retry()
+    if (!blocked.current && root.current?.querySelector('.gl-checklist') && !setup.checking) setup.retry()
     reload((n) => n + 1)
   }
   // A previous save must never look like confirmation of a new, unsaved draft.
@@ -97,6 +144,11 @@ function App({ ctx, selection }) {
       const data = await read('overview', { project })
       if (seq.current === n) {
         warn('')
+        const reason = recoveryFor(data)
+        const wasBlocked = blocked.current
+        update(reason)
+        if (reason) return
+        if (wasBlocked) announce()
         setState(data)
       }
     } catch (e) {
@@ -110,13 +162,23 @@ function App({ ctx, selection }) {
     // one is outstanding would mark every response older than five seconds stale.
     let active = true
     let timer
+    let polling = false
     const poll = async () => {
+      if (!active || polling) return
+      clearTimeout(timer)
+      polling = true
       await refresh()
+      polling = false
       if (active) timer = setTimeout(poll, 5000)
     }
+    const resume = () => {
+      if (document.visibilityState === 'visible') poll()
+    }
+    document.addEventListener('visibilitychange', resume)
     poll()
     return () => {
       active = false
+      document.removeEventListener('visibilitychange', resume)
       ++seq.current
       clearTimeout(timer)
     }
@@ -128,7 +190,7 @@ function App({ ctx, selection }) {
   }, [notice])
   const ask = (name, note, work, tone = 'danger') => confirm({ name, note, work, tone })
   const guard = (work) => {
-    if (writing.current) return
+    if (writing.current || blocked.current) return
     if (drafts.current.size)
       ask('Discard changes', 'You’ll lose your unsaved changes. Cancel to continue editing.', work)
     else work()
@@ -166,7 +228,7 @@ function App({ ctx, selection }) {
     setStack((s) => s.slice(0, -1))
   }
   const perform = async (fn, onError) => {
-    if (writing.current) return
+    if (writing.current || blocked.current) return
     writing.current = true
     busy(true)
     announce()
@@ -236,6 +298,9 @@ function App({ ctx, selection }) {
     guard,
     focusInvalid,
     notice,
+    recovery,
+    update,
+    send,
     live,
     status,
     revision,
@@ -247,7 +312,7 @@ function App({ ctx, selection }) {
     open,
     close,
     perform,
-    pending,
+    pending: pending || !!recovery,
     act,
     ask,
     fail,
@@ -311,7 +376,7 @@ function App({ ctx, selection }) {
                     aria-label="Project"
                     className="gl-project"
                     value={current.id}
-                    disabled={pending}
+                    disabled={pending || !!recovery}
                     onChange={(e) => {
                       const id = e.target.value
                       guard(() => select(id))
@@ -383,7 +448,7 @@ function App({ ctx, selection }) {
             </main>
           </div>
         ) : (
-          !unreachable && (
+          !unreachable && !recovery && (
             <div role="status" className="gl-empty">
               Connecting to Hermes…
             </div>

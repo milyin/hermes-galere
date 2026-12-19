@@ -12,7 +12,7 @@ Les profils Hermes appelés [Staff](docs/TEAM.md#staff) organisent le travail. L
 
 ## Installation
 
-La version 0.1.0 utilise le gestionnaire de plugins et l’interface web d’Hermes. Prévoyez Hermes 1.0.5 ou une version ultérieure, Git, GitHub CLI (`gh`) et Codex CLI. Les essais ont été effectués sous Linux avec WSL2. La vérification sous macOS reste à faire. La publication au catalogue de Nous Research dépend d’une revue distincte.
+La version 0.1.1 utilise le gestionnaire de plugins et l’interface web d’Hermes. Prévoyez Hermes 1.0.5 ou une version ultérieure, Git, GitHub CLI (`gh`) et Codex CLI. Les essais ont été effectués sous Linux avec WSL2. La vérification sous macOS reste à faire. La publication au catalogue de Nous Research dépend d’une revue distincte.
 
 Avec le profil par défaut d’Hermes, installez Galère directement depuis GitHub et ouvrez l’interface web.
 
@@ -21,7 +21,9 @@ hermes plugins install milyin/hermes-galere --enable
 hermes webapp
 ```
 
-Si Hermes propose de modifier les réglages, appuyez sur Entrée pour passer cette étape. Laissez **GitHub keys** tel quel. Ouvrez **Galère** dans l’interface web. Si Galère n’apparaît pas dans la barre latérale, activez son composant **Desktop** dans Hermes Market.
+Si Hermes propose de modifier les réglages, appuyez sur Entrée pour passer cette étape. Laissez **GitHub keys** tel quel. Ouvrez **Galère** dans l’interface web. Si Galère n’apparaît pas dans la barre latérale, activez **Hermes Market → Galère → Desktop**. Ce réglage s’applique aussi au navigateur.
+
+**Galère est déjà installée ?** Dans le profil par défaut, lancez `hermes plugins update galere`, rechargez la page de Galère puis lancez `hermes galere-check`. Si le tableau reste vide ou si Hermes signale une commande inconnue, consultez le [guide de vérification des mises à jour](docs/SETUP.md#verify-an-update).
 
 1. Consultez le tableau [Prerequisites](docs/SETUP.md#prerequisites). Corrigez les problèmes signalés pour Git, GitHub CLI ou Codex sur la machine qui exécute Hermes. Relancez la vérification avec **Check again**.
 2. Choisissez **Set up GitHub App**. L’application publie au nom du robot et vous approuvez avec votre compte personnel. Utilisez le [formulaire GitHub prérempli](docs/SETUP.md#register-the-bot) ou une application existante. Saisissez son numéro **App ID** et installez-la sur le dépôt.

@@ -48,6 +48,7 @@ export const topics = {
   peers: 'projects/#two-installations-on-the-same-repository',
   backup: 'backup/',
   maintenance: 'maintenance/',
+  update: 'maintenance/#verify-an-update',
   repair: 'maintenance/#review-a-local-repair',
   troubleshooting: 'troubleshooting/',
   config: 'configuration/',

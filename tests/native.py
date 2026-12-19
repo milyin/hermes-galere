@@ -35,6 +35,21 @@ def until(probe, *, seconds=90):
     raise AssertionError("Native test timed out waiting for " + probe.__name__)
 
 
+def prepare_launcher(root, hermes, env):
+    """Provision a managed Hermes launcher's dependencies only in the new disposable home."""
+    for key, name in (("HERMES_HOME", "agent"), ("HOME", "home")):
+        if Path(env[key]).resolve() != root.resolve() / name:
+            raise RuntimeError("The test launcher needs its own isolated home.")
+    client = dict(env=env, cwd=root, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    probe = subprocess.run([hermes, "--help"], **client, timeout=90)
+    if not probe.returncode:
+        return
+    if "no dependency environment is committed" not in probe.stderr + probe.stdout:
+        raise RuntimeError("Cannot start Hermes with an empty HOME. Check the --hermes executable.")
+    print("Preparing the Hermes runtime in the disposable test home", flush=True)
+    subprocess.run([hermes, "pm", "repair"], **client, check=True, timeout=300)
+
+
 def isolated(root, hermes, systemd=False):
     """Only subprocesses in this disposable test use the external doubles."""
     folder = root / "bin"
@@ -62,6 +77,7 @@ def isolated(root, hermes, systemd=False):
         if os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
             env["DBUS_SESSION_BUS_ADDRESS"] = os.environ["DBUS_SESSION_BUS_ADDRESS"]
     (folder / "hermes").symlink_to(hermes)
+    prepare_launcher(root, hermes, env)
     os.environ.clear()
     os.environ.update(env)
     os.chdir(root)
@@ -92,7 +108,7 @@ class Native:
         )
         if result.returncode:
             (self.root / "command.log").write_text(result.stdout + "\n" + result.stderr)
-            raise RuntimeError(f"Hermes command {args[0]} {args[1]} exited {result.returncode}")
+            raise RuntimeError(f"Hermes command {args[0]} exited {result.returncode}")
         return result.stdout
 
     def start(self):
@@ -153,7 +169,30 @@ class Native:
             print("Gateway stopped", self.gateway.pid)
 
 
-def fixture_clone(root, source):
+def commit_fixture(work, message):
+    """Give each instrumented build its own identity without importing it into this process."""
+    digest = subprocess.check_output(
+        [sys.executable, "-c", "from galere.activation import file_build; print(file_build()[1])"],
+        cwd=work,
+        text=True,
+    ).strip()
+    manifest = work / "dashboard/manifest.json"
+    data = json.loads(manifest.read_text())
+    bundle = work / "desktop/plugin.js"
+    header, source = bundle.read_text().split("\n", 1)
+    assert header == f'const GALERE_BUILD = "{data["build"]}";'
+    bundle.write_text(f'const GALERE_BUILD = "{digest}";\n' + source)
+    manifest.write_text(json.dumps({**data, "build": digest}, indent=2) + "\n")
+    subprocess.run(["git", "add", "__init__.py", "galere", "desktop", "dashboard"], cwd=work, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=Tester", "-c", "user.email=test@example.org", "commit", "-qm", message],
+        cwd=work,
+        check=True,
+    )
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=work, text=True).strip()
+
+
+def fixture_clone(root, source, live_upgrade):
     """Redirect the external HTTP and Git transports in an unshared test build only.
 
     The native launcher, cron script and supervisor are unmodified. Hermes can
@@ -182,34 +221,24 @@ def fixture_clone(root, source):
         )
     )
     shutil.copyfile(source / "tests/native_external.py", work / "galere/fixture_external.py")
-    subprocess.run(
-        ["git", "add", "__init__.py", "galere/fixture_external.py", "galere/github.py"], cwd=work, check=True
-    )
-    subprocess.run(
-        [
-            "git",
-            "-c",
-            "user.name=Tester",
-            "-c",
-            "user.email=test@example.org",
-            "commit",
-            "-qm",
-            "Inject loopback services into disposable test build",
-        ],
-        cwd=work,
-        check=True,
-    )
+    first = commit_fixture(work, "Inject loopback services into disposable test build")
+    if live_upgrade:
+        # A Python-only update on the same release number must still be detected.
+        with entry.open("a") as out:
+            out.write("\n# Second disposable build\n")
+        commit_fixture(work, "Change only Python while the gateway is running")
     subprocess.run(["git", "clone", "-q", "--bare", "--no-hardlinks", str(work), str(local)], check=True)
-    return local
+    return local, first
 
 
-def run(root, source, hermes, browser=None, dist=None, systemd=False):
+def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgrade=False):
     agent, home = isolated(root, hermes, systemd)
     if dist:
         os.environ["HERMES_WEBAPP_DIST"] = str(dist)
-    local = fixture_clone(root, source)
+    local, first = fixture_clone(root, source, live_upgrade)
     native = Native(root, hermes, systemd)
-    native.command("plugins", "install", local.as_uri(), "--enable", "--yes-deps")
+    pin = ["--ref", first] if live_upgrade else []
+    native.command("plugins", "install", local.as_uri(), "--enable", "--yes-deps", *pin)
     if browser:
         native.command("config", "set", "webapp.enabled", "true")
     package = agent / "plugins/galere"
@@ -230,6 +259,9 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
     store, _ = host.installation()
     assert store.root == agent / "plugin-data/galere"
     app = Service(store)
+    # Other builds can saturate the runner during a 100 ms CPU sample.
+    # Test CPU admission separately with a controlled probe. Keep disk and memory limits.
+    app.operator("settings", dict(settings=dict(cpu_percent=0)))
     # Seed the first project before the local GitHub and model servers start.
     # The browser connects a second one through the public creation endpoint.
     project_id = app.projects.create(
@@ -315,7 +347,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
     def manager(action, data):
         tools.extend([dict(action="help"), dict(action="scan"), dict(action=action, data=data)])
         key = app.operator("run", dict(project=project_id, job="intake"))
-        assert key
+        assert key, state("SELECT outcome,reason FROM occurrences WHERE job='intake' ORDER BY due DESC")
         successful(state("SELECT * FROM runs WHERE id=?", key))
         assert not tools and not errors
         print("Manager completed", action)
@@ -524,9 +556,32 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
                     )
                     assert state("SELECT hold FROM cards WHERE id=?", test_card)["hold"] == "controlled"
 
+                def upgrade():
+                    native.command("galere-check", "--expect", first, "--require-http")
+                    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=local, text=True).strip()
+                    assert head != first
+                    # A successful forced reinstall of a pinned source can keep
+                    # the original commit. A consistency check alone cannot tell.
+                    force = ("plugins", "install", local.as_uri(), "--enable", "--force")
+                    native.command(*force, timeout=180)
+                    mismatch = subprocess.run(
+                        [hermes, "galere-check", "--expect", head],
+                        capture_output=True,
+                        text=True,
+                        timeout=90,
+                    )
+                    assert mismatch.returncode and "expected commit" in mismatch.stdout + mismatch.stderr
+                    print("PASS detected the unchanged pin after a successful forced reinstall")
+                    native.command(*force, "--ref", head, timeout=180)
+                    print(native.command("galere-check", "--expect", head).strip())
+
                 # The wizard connects a second project and checks its intake label.
-                check(native, browser, api, check_answer)
+                check(native, browser, api, check_answer, upgrade=upgrade if live_upgrade else None)
                 assert json.loads(credentials.get(host.KEYS)) == {"1": api.app_secret()}
+                for log in [root / "gateway.log", *(agent / "logs").rglob("*.log")]:
+                    contents = log.read_bytes()
+                    assert api.app_secret().encode() not in contents
+                    assert api.app_pem().splitlines()[1] not in contents
                 resumed = state("SELECT phase,hold FROM cards WHERE id=?", test_card)
                 assert resumed == {"phase": "blocked", "hold": ""}
                 assert len(calls) == 11 and api.issued >= 13 and not api.unexpected
@@ -535,6 +590,23 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False):
                 print("PASS operator conversation in the same Worker thread with explicit release")
             app.operator("scheduler", dict(enabled=False))
             assert not (agent / "scripts" / (host.PULSE + ".py")).exists()
+            # A forced reinstall must keep live project data, including its
+            # history and the Hermes credentials used by the next run.
+            project_row = "SELECT revision,paused,config FROM projects WHERE id=? AND removed IS NULL"
+            before = state(project_row, project_id)
+            assert before
+            native.command("plugins", "install", local.as_uri(), "--enable", "--force", timeout=180)
+            assert state(project_row, project_id) == before
+            assert History(store, project_id).document() == before["config"]
+            assert state("SELECT phase FROM cards WHERE id=?", card)["phase"] == "closed"
+            assert state("SELECT count(*) AS n FROM profiles WHERE managed=1")["n"] == 4
+            assert history.memory("Architect").strip() == memory
+            assert api.app_secret() in (agent / ".env").read_text()
+            settings = native.command("plugins", "config", "galere")
+            assert ": set" in settings and api.app_secret() not in settings
+            if browser:
+                native.command("galere-check")
+            print("PASS forced reinstall kept the project, Git history, cards, profiles, memory and App key")
             app.operator("remove", dict(project=project_id))
             assert not state("SELECT name FROM profiles WHERE project=?", project_id)
             print("Project removed. Installation profiles retained.")
@@ -559,6 +631,9 @@ def main():
     add_browser_options(parser, required=False)
     parser.add_argument("--webapp-dist", type=Path)
     parser.add_argument(
+        "--live-upgrade", action="store_true", help="Replace the plugin before the browser and key tests"
+    )
+    parser.add_argument(
         "--systemd", action="store_true", help="Use a disposable systemd user service with KillMode=mixed"
     )
     parser.add_argument("--keep", action="store_true", help="Keep the private disposable home for diagnosis")
@@ -566,11 +641,21 @@ def main():
     if not args.hermes:
         parser.error("Add hermes to PATH or use --hermes")
     target = browser_target(parser, args)
+    if args.live_upgrade and not target:
+        parser.error("--live-upgrade requires a browser")
     source = Path(__file__).resolve().parents[1]
     root = Path(tempfile.mkdtemp(prefix="galere-native-")).resolve()
     print("Test root", root)
     try:
-        run(root, source, str(args.hermes.absolute()), target, args.webapp_dist, args.systemd)
+        run(
+            root,
+            source,
+            str(args.hermes.absolute()),
+            target,
+            args.webapp_dist,
+            args.systemd,
+            args.live_upgrade,
+        )
     finally:
         if not args.keep:
             shutil.rmtree(root)

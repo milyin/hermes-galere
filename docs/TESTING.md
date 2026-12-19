@@ -17,10 +17,11 @@ python -m tests.replay docs/scenarios/gateway-restart.yaml
 python -m pytest -q
 ruff check .
 ruff format --check .
-(cd ui && npm ci --ignore-scripts && npm audit && npm run build)
+(cd ui && npm ci --ignore-scripts && npm audit && npm test)
 node --check desktop/plugin.js
-git diff --exit-code -- desktop/plugin.js
 ```
+
+After changing the WebApp, Python plugin, prompts or `plugin.yaml`, run `npm run build --prefix ui` and commit **both** `desktop/plugin.js` and `dashboard/manifest.json`. The same build identifier connects the tab, installed files, live gateway and API. `npm test --prefix ui` checks reproducibility without rewriting the files.
 
 Git is needed even for the deterministic tests. Put `codex` and `gh` on PATH to exercise the real process adapters. Pytest reports skips when those executables are unavailable. The tests use temporary homes and scripted responses. The optional Linux scope check needs a functioning systemd user manager.
 
@@ -47,6 +48,7 @@ python -m tests.layout --firefox
 ```
 
 - [Browser tasks](../tests/usability.py) drive the committed desktop bundle with Playwright, React, the [test host](../ui/test-host.mjs) and the real FastAPI router. SQLite and project Git run in a temporary directory. HTTP requests to GitHub use a strict local transport. Backups use the [loopback Git origin](../tests/local_git.py). The model, credentials, clock, profile provisioning and scheduler switch are fixtures. The browser aborts outside requests. A delayed response checks that the page waits for a slow gateway and accepts its reply before polling again. Add `--screenshots test-results/walk` to keep a PNG of each checkpoint.
+- Run the browser tasks again with `--stale-dashboard`. The test host now answers only the initial read through an older HTTP API. The WebApp must use the current gateway handler for the rest of the workflow, including key import, project setup, card edits and recovery.
 - [Prerequisite tests](../tests/test_prerequisites.py) check local tools, saved App identities and the server-side rules for creating and restoring projects. The browser walk starts with no keys. It tests a suspended installation, a backup-only App, optional prompts, permission changes during setup and a late success arriving after a newer failure.
 - At each checkpoint inspect WCAG A/AA rule violations reported by [axe-core](https://github.com/dequelabs/axe-core), unexpected page or dialog overflow, JavaScript exceptions and console warnings. The walk checks keyboard focus and actual actions as well as layout. Inspect the screenshots visually. An automated pass cannot demonstrate that a human understands the instructions.
 - [Layout](../tests/layout.py) tries long names and URLs on all eight pages at widths of 320, 640 and 840 CSS pixels. It also checks the navigation bar at 92 widths from 320 to 1,200 pixels, including either side of the layout changes. It tabs through the controls, checks that the focused element is visible and exercises the connection dialog in a 320 × 320 window.
@@ -62,7 +64,40 @@ Use an installed Hermes CLI with this plugin’s runtime dependencies available.
 python -m tests.terminal --hermes "$(command -v hermes)"
 ```
 
-The [terminal walk](../tests/terminal.py) checks the real optional settings prompt at 80 columns, both help commands, recovery from a mistyped App ID and path, hidden file entry, successful import, cancellation, declined replacement and masked settings. Use a disposable test account. The test generates its own RSA files.
+The [terminal walk](../tests/terminal.py) checks the real optional settings prompt at 80 columns, all three help commands, a verification attempt with no running gateway, recovery from a mistyped App ID and path, hidden file entry, successful import, cancellation, declined replacement and masked settings. Use a disposable test account. The test generates its own RSA files.
+
+### Live installs and upgrades
+
+The [upgrade test](../tests/upgrade.py) runs the actual Hermes CLI, gateway and WebApp with the unmodified plugin. It checks both the response and the rendered page. A successful install, HTTP 200 or Plugin Doctor pass alone cannot establish that the gateway has loaded the new code.
+
+Use Linux with a working `hermes`, `git`, `gh` and `codex` on PATH, the browser test dependencies above and the matching Hermes WebApp build described [below](#installed-hermes-and-browser). Use a full Git checkout with the candidate committed. This test takes its plugin from **HEAD**. In each disposable home the signed-out GitHub App row must say **No key**. Codex points to a loopback provider that must receive zero model turns.
+
+```sh
+python -m tests.upgrade --hermes "$(command -v hermes)" \
+  --webapp-dist /absolute/path/to/hermes-agent/apps/desktop/dist-webapp \
+  --chrome /absolute/path/to/chrome --case repair \
+  --screenshots test-results/upgrade
+```
+
+Omit `--case` to run all five scenarios. Substitute `--firefox` for the Chromium option to use Playwright Firefox. Use `--systemd` to run the test gateway in its own temporary user service. The runner checks the actual gateway PID and start time.
+
+| Case | What it exercises |
+|---|---|
+| `fresh` | Start an empty gateway, install with `--enable`, open Galère, then reinstall the same revision with `--force`. |
+| `force` | Open an older release, then replace it with `plugins install … --enable --force`. |
+| `update` | Open an older release and run `hermes plugins update galere` against the moving local Git branch. |
+| `unopened` | Replace the earlier release before the first visit to Galère. |
+| `repair` | Open `605920f`, force-install `37de479`, observe the original failed checks on Hermes 1.0.7, then force-install the candidate without restarting Hermes. A host that already refreshes the old API can pass the intermediate step with healthy checks. |
+
+The optional `--screenshots` directory contains only Galère's Prerequisites panel. In `repair`, compare `repair-before.png` with `repair-live.png` to see the [change on the running gateway](VERIFICATION.md#installation-regression-on-19-december-2026).
+
+Use `--base COMMIT` to choose a different earlier build for `force`, `update` or `unopened`. The first two cases expect that release’s empty project screen. The default origin is a private local Git repository. The test allows only file transport for Git. A managed Hermes launcher can download its own runtime dependencies into the disposable home using `hermes pm repair`. It runs only there. No operator credentials, saved projects or running services are used.
+
+The runner reloads the tab and opens a new browser profile. It waits for the automatic check and the result of **Check again**, verifies `ok`, matches the build to disk and checks all five rows. It rejects missing rows, placeholder dashes, duplicate requests, an unexpected error, premature project creation or a missing key setup action. If Hermes still serves the old HTTP API, the test verifies that the two checks used the updated gateway RPC. It runs `hermes galere-check --expect` with the target SHA and checks that its report agrees with the browser. Only after these pass does it restart the test gateway, repeat the WebApp checks and require `hermes galere-check --require-http` to pass.
+
+The [CI job](../.github/workflows/pages.yml) runs `fresh` and `repair` on pushes to main and pull requests with a pinned Hermes checkout. The fast browser walk separately exercises recovery when the API is old, the browser is old, the result is incomplete or an open form contains unsaved text.
+
+For a **public release check**, first review and check out the current public commit. Add `--published` with `--case fresh`, `force` or `repair`. This explicitly downloads and runs the candidate from GitHub using `milyin/hermes-galere`. Any earlier builds come from local history to avoid setting a persistent `--ref` pin. It checks public HEAD against local HEAD and verifies the installed commit. This mode needs network access and is outside the deterministic suite.
 
 ### Installed Hermes and browser
 
@@ -83,6 +118,10 @@ The runner clears inherited account settings, starts local model endpoints, inst
 In that private clone only, [the fixture](../tests/native_external.py) redirects the GitHub HTTP client and Git clone URL to loopback servers. The checked-in plugin has no switch for substituting an origin. The interactive Project Manager changes the active configuration in Git through the registered tool. The Technician reads health data. The test stops and starts the actual gateway while a Codex request is open and again after the response is ready. It checks the original PID, thread, slot count, offline result, review gate, operator approval, one merge and closure.
 
 The Technician also escalates a synthetic incident and the Repair Service prepares a local checkout. After delivery, two manual runs of the Architect schedule and one of the QA schedule check fresh threads, checkout cleanup and role-specific memory. Browser mode verifies the same-thread operator conversation, explicit release, card controls, navigation, statistics and a narrow viewport. The Prerequisites table tests Git, GitHub CLI, Codex and the imported App using the installed plugin. App setup opens the GitHub registration link in a separate tab. Playwright intercepts it before any external request and verifies the owner, privacy and permissions. Back in the wizard, the test rejects an invalid file, cancels a key replacement, confirms a second attempt and verifies access with the new key. The second project connects with a verified grant. The test then reduces its permissions and checks the warning at activation, a schedule edit, pause and removal. The entire exercise uses temporary credentials. The local GitHub fixture reports permission metadata and implements only the operations needed by these tests.
+
+With a browser, add `--live-upgrade` to replace the plugin while the gateway is running, while an unsaved card is open. The browser checks that the operator can still copy the draft, reloads the tab, then takes control of a Worker. The two test builds differ only in a Python comment and their generated identifiers. This scenario starts with a deliberate pin. It verifies that `--expect` detects when `--force` retains the old revision, then moves the pin explicitly with `--ref`. This exercises an update that keeps the same version number, the existing project and previously saved credentials. Both builds redirect external services to loopback. The disposable installation disables only the CPU threshold so unrelated builds cannot skip test jobs. The deterministic scenarios exercise resource limits with a controlled probe.
+
+Before removing the first project the runner force-installs the same plugin again. It checks that the original project, pause setting, Git revision, closed card, managed profiles, Worker memory and GitHub App key are intact.
 
 ### How GitHub is simulated
 

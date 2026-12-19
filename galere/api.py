@@ -1,4 +1,4 @@
-"""All routes run under Hermes' authenticated, profile-aware plugin mount."""
+"""One implementation shared by Hermes' profile-aware dashboard and plugin RPC."""
 
 import json
 
@@ -6,6 +6,7 @@ from fastapi import APIRouter, Body, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from . import VERSION, host
+from .activation import LOADED_BUILD, RESTART, installed_build
 from .config import InvalidFields
 from .keys import MAX_PEM, import_key
 from .store import Error
@@ -13,28 +14,70 @@ from .store import Error
 router = APIRouter()
 
 
-@router.post("/github-key")
-async def github_key(request: Request):
+def _update_required(client):
+    """Block writes during a replacement, including between two overview polls."""
+    installed = installed_build()
+    if not installed:
+        return dict(ok=False, recovery="incomplete", error="Finish installing Galère and reload the tab.")
+    if installed != LOADED_BUILD:
+        return dict(ok=False, recovery="restart", error="Galère has been updated. " + RESTART)
+    if client is not None and client != LOADED_BUILD:
+        return dict(ok=False, recovery="reload", error="Reload this tab to use the updated Galère.")
+    return None
+
+
+def _save_key(data):
     """Keep the secret out of project actions, validation echoes, events and owner requests."""
     try:
-        if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
-            raise Error("Choose a GitHub App .pem file.")
-        raw = bytearray()
-        async for chunk in request.stream():
-            if len(raw) + len(chunk) > MAX_PEM * 2:
-                raise Error("Choose a GitHub App .pem file up to 64 KiB.")
-            raw.extend(chunk)
-        data = json.loads(raw)
-        if not isinstance(data, dict) or set(data) != {"app_id", "pem", "replace"}:
+        if not isinstance(data, dict) or set(data) - {"build"} != {"app_id", "pem", "replace"}:
             raise Error("Supply an App ID and the contents of a .pem file.")
-        saved = await run_in_threadpool(
-            import_key, data["app_id"], data["pem"].encode("ascii"), replace=data["replace"]
-        )
+        if problem := _update_required(data.get("build")):
+            return problem
+        if not isinstance(data["pem"], str) or len(data["pem"]) > MAX_PEM:
+            raise Error("Choose a GitHub App .pem file up to 64 KiB.")
+        saved = import_key(data["app_id"], data["pem"].encode("ascii"), replace=data["replace"])
         return {"ok": True, "saved": saved}
     except Error as exc:
         return {"ok": False, "error": str(exc)}
     except Exception:
         return {"ok": False, "error": "Could not import the key. Check the file and default profile."}
+
+
+@router.post("/github-key")
+async def github_key(request: Request):
+    if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
+        return dict(ok=False, error="Choose a GitHub App .pem file.")
+    try:
+        raw = bytearray()
+        async for chunk in request.stream():
+            if len(raw) + len(chunk) > MAX_PEM * 2:
+                return dict(ok=False, error="Choose a GitHub App .pem file up to 64 KiB.")
+            raw.extend(chunk)
+        return await run_in_threadpool(_save_key, json.loads(raw))
+    except Exception:
+        return dict(ok=False, error="Could not import the key. Check the file and default profile.")
+
+
+def webapp_rpc(params):
+    """Only the public WebApp routes. Never let a transport echo inputs on error."""
+    if not isinstance(params, dict):
+        return dict(ok=False, error="Supply a Galère WebApp request.")
+    route = params.get("route")
+    if route == "status":
+        return dict(version=VERSION, build=LOADED_BUILD, installed_build=installed_build())
+    body = params.get("body")
+    if not isinstance(body, dict) or not body.get("build"):
+        return dict(ok=False, error="Reload Galère before continuing.", recovery="reload")
+    if route == "github-key":
+        return _save_key(body)
+    if route not in ("view", "action"):
+        return dict(ok=False, error="Unknown Galère WebApp request.")
+    try:
+        return _call(body, write=route == "action")
+    except HTTPException as exc:
+        return dict(ok=False, error=exc.detail)
+    except Exception:
+        return dict(ok=False, error="Galère could not finish this request. Check the gateway status.")
 
 
 @router.get("/status")
@@ -44,6 +87,8 @@ def status():
         with store.transaction(read=True) as tx:
             return dict(
                 version=VERSION,
+                build=LOADED_BUILD,
+                installed_build=installed_build(),
                 staff=staff,
                 cron=tx.option("cron", {}),
                 projects=tx.all("SELECT id,paused FROM projects WHERE removed IS NULL"),
@@ -90,6 +135,8 @@ def _call(envelope, *, write):
     data = envelope.get("data", {})
     if not isinstance(data, dict):
         raise HTTPException(422, "Supply data as an object, or omit it when there are no parameters.")
+    if write and (problem := _update_required(envelope.get("build"))):
+        return problem
     try:
         _check_data(action, data)
         store, staff = host.installation()
@@ -103,6 +150,8 @@ def _call(envelope, *, write):
                 _wake(app)
         else:
             result = app.read(action, data, staff)
+            if action == "overview":
+                result.update(build=LOADED_BUILD, installed_build=installed_build())
         return {"ok": True, "value": result}
     except InvalidFields as exc:
         return {"ok": False, "error": str(exc)[:600], "fields": exc.fields}

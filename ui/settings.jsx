@@ -106,6 +106,13 @@ export function Settings() {
       {section === 'Installation' && (
         <>
           <Prerequisites />
+          <Help title="Verify a Galère update">
+            <p>
+              This tab loaded Galère {state.version}, build <code>{state.build}</code>. Compare it with the
+              build reported by <code>hermes galere-check</code> on the gateway machine.{' '}
+              <Doc topic="update">How to verify an update</Doc>
+            </p>
+          </Help>
           <Scheduler />
           <Limits />
         </>

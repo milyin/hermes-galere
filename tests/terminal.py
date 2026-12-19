@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 
 import pexpect
 
+from .native import prepare_launcher
 from .test_github import key
 
 
@@ -32,6 +33,8 @@ def run(root, hermes):
         AWS_EC2_METADATA_DISABLED="true",
         HERMES_DISABLE_LAZY_INSTALLS="1",
     )
+
+    prepare_launcher(root, hermes, env)
 
     def start(*args):
         return pexpect.spawn(
@@ -68,6 +71,7 @@ def run(root, hermes):
     print("PASS optional editor explains how to skip and where to import")
 
     for command, phrase in [
+        ("galere-check", "--expect COMMIT"),
         ("galere-import-key", "--app-id 123456 < app.pem"),
         ("galere-pulse", "Internal scheduler command"),
     ]:
@@ -84,6 +88,11 @@ def run(root, hermes):
         if command == "galere-import-key":
             assert "https://milyin.github.io/hermes-galere/docs/keys/" in result.stdout
     print("PASS help is available before supplying any key")
+    with start("galere-check") as check:
+        check.expect_exact("No ready gateway")
+        check.expect_exact("hermes gateway status")
+        done(check, False)
+    print("PASS installation check reports an offline gateway without starting it")
 
     name = "example local key.pem"
     app_key = key()[1]

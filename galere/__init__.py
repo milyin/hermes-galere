@@ -1,3 +1,3 @@
 """Galère, an installation-scoped workflow engine for Hermes."""
 
-VERSION = "0.1.0"
+VERSION = "0.1.1"

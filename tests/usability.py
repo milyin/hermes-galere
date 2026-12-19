@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import base64
 import json
 import re
@@ -36,8 +37,9 @@ TOOLS = dict.fromkeys(["git", "gh", "codex"], True)
 class BrowserHome:
     """Exercise the real API, SQLite and Git. No credentials, processes or outside traffic."""
 
-    def __init__(self, path, stack):
+    def __init__(self, path, stack, stale_dashboard=False):
         self.path = path
+        self.stale_dashboard = stale_dashboard
         self.now = 1767571200
         self.store = Store(path / "plugin-data/galere", now=lambda: self.now)
         self.actions = []
@@ -159,15 +161,27 @@ class BrowserHome:
         return httpx.Response(200, json=value)
 
     async def call(self, route, body):
+        rpc = route.startswith("/rpc/")
+        if rpc:
+            route = route.removeprefix("/rpc")
         assert route in {"/action", "/view", "/github-key"}
         action = body.get("action", route)
+        if self.stale_dashboard and not rpc:
+            assert route == "/view" and action == "overview", "Call sent to stale dashboard"
+        if rpc and not self.stale_dashboard:
+            raise AssertionError("Unexpected fallback to gateway")
         if route == "/action":
             self.actions.append(action)
         if self.offline or (self.failure and action == self.failure):
             return dict(ok=False, error="Test connection lost. Try again.")
+        if rpc:
+            return await asyncio.to_thread(api.webapp_rpc, dict(route=route[1:], body=body))
         response = await webapp_request(self.api, route, json=body)
         assert response.status_code == 200
-        return response.json()
+        result = response.json()
+        if self.stale_dashboard:
+            del result["value"]["build"], result["value"]["installed_build"]
+        return result
 
     def create(self, **kw):
         cfg = project(**kw)
@@ -179,8 +193,9 @@ class BrowserHome:
 
 
 class Walk:
-    def __init__(self, context, fixture, script, shots=None):
+    def __init__(self, context, fixture, script, shots=None, *, updating=False):
         self.page = p = context.new_page()
+        self.script = script
         self.shots = shots
         self.home = fixture
         self.errors = []
@@ -203,7 +218,7 @@ class Walk:
         p.add_script_tag(path=str(ROOT / "ui/node_modules/axe-core/axe.min.js"))
         p.add_script_tag(content=script)
         self.root = p.locator(".gl-root")
-        self.root.locator(".gl-body").wait_for()
+        self.root.locator(".gl-update" if updating else ".gl-body").wait_for()
 
     def button(self, name):
         return self.root.get_by_role("button", name=name, exact=True).last
@@ -255,15 +270,98 @@ class Walk:
         assert not self.errors, self.errors
 
 
-def browser(stack, pw, target, path, shots=None, width=1280):
+def browser(stack, pw, target, path, shots=None, width=1280, *, stale_dashboard=False):
     script = subprocess.check_output(["node", str(ROOT / "ui/test-host.mjs")], text=True)
     b = launch(pw, target)
     stack.callback(b.close)
     context = b.new_context(
         viewport=dict(width=width, height=860), timezone_id="Europe/Paris", locale="en-US"
     )
-    home = BrowserHome(path, stack)
+    home = BrowserHome(path, stack, stale_dashboard)
     return Walk(context, home, script, shots)
+
+
+def mixed_installation(w):
+    """Reproduce a new tab with an earlier mounted API, then a stale tab with a draft."""
+    mode = "legacy"
+    call = w.home.call
+    actions = []
+
+    async def simulate(route, body):
+        if route.startswith("/rpc/"):
+            return dict(ok=False, error="Gateway has not reloaded the plugin yet")
+        response = await call(route, body)
+        if body.get("action") == "overview":
+            value = response["value"]
+            if mode == "legacy":
+                del value["build"], value["installed_build"]
+            elif mode == "incomplete":
+                value["installed_build"] = None
+            elif mode == "gateway":
+                value["installed_build"] = "aaaaaaaaaaaaaaaa"
+            elif mode == "browser":
+                value["build"] = value["installed_build"] = "bbbbbbbbbbbbbbbb"
+        elif route == "/action":
+            actions.append(body["action"])
+            if mode == "partial":
+                del response["value"]["checks"]["git"]
+        return response
+
+    with patch.object(w.home, "call", simulate):
+        tab = Walk(w.page.context, w.home, w.script, w.shots, updating=True)
+    try:
+        tab.contains("hermes gateway restart")
+        expect(tab.root.get_by_role("table")).to_have_count(0)
+        assert not actions, "Older APIs must never receive the new command"
+        tab.audit("update-legacy")
+        tab.page.set_viewport_size(dict(width=320, height=440))
+        mode = "gateway"
+        tab.click("Check again")
+        tab.contains("hermes gateway restart")
+        tab.audit("update-gateway-phone")
+        mode = "incomplete"
+        tab.click("Check again")
+        tab.has("hermes galere-check")
+        tab.audit("update-incomplete-phone")
+        mode = "browser"
+        tab.click("Check again")
+        tab.contains("Reload the tab to continue.")
+        assert not actions
+        tab.audit("update-browser-phone")
+        mode = "partial"
+        tab.click("Check again")
+        tab.contains("Some check results are missing")
+        expect(tab.button("Connect a project")).to_be_disabled()
+        mode = "current"
+        tab.click("Check again")
+        tab.has("No key")
+        assert actions == ["check_prerequisites", "check_prerequisites"]
+        tab.page.set_viewport_size(dict(width=1280, height=860))
+        tab.click("Set up GitHub App")
+        tab.field("App owner").select_option("org")
+        tab.field("Organization name").fill("keep-my-draft")
+        mode = "browser"
+        tab.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        dialog = tab.root.get_by_role("dialog")
+        expect(dialog.get_by_role("alert")).to_contain_text("Copy any unsaved edits")
+        expect(tab.root.get_by_role("alert")).to_have_count(1)
+        draft = tab.field("Organization name")
+        expect(draft).to_be_enabled()
+        expect(draft).not_to_be_editable()
+        draft.select_text()
+        assert draft.evaluate("el => el.value.slice(el.selectionStart, el.selectionEnd)") == "keep-my-draft"
+        expect(tab.button("Continue to access")).to_have_attribute("aria-disabled", "true")
+        tab.button("Continue to access").dispatch_event("click")
+        expect(draft).to_have_value("keep-my-draft")
+        tab.audit("update-with-draft")
+        mode = "current"
+        dialog.get_by_role("button", name="Check again").click()
+        expect(dialog.get_by_role("alert")).to_have_count(0)
+        expect(tab.field("Organization name")).to_have_value("keep-my-draft")
+        expect(tab.button("Continue to access")).to_be_enabled()
+        w.failures.extend(tab.failures)
+    finally:
+        tab.page.close()
 
 
 def text_selection(w):
@@ -611,6 +709,10 @@ def settings(w):
     w.click("Discard edits")
     expect(w.field("Project name")).to_have_value("Remote change")
     w.click("Installation")
+    w.root.get_by_text("Verify a Galère update", exact=True).click()
+    w.has(api.LOADED_BUILD)
+    w.has("hermes galere-check")
+    assert w.link("How to verify an update").fragment == "verify-an-update"
     w.audit("installation")
     w.field("CPU limit (%)").fill("101")
     w.click("Save installation settings")
@@ -1215,13 +1317,14 @@ def backup_and_restore(w, folder):
 def run_browser_tasks(tasks, description):
     parser = argparse.ArgumentParser(description=description)
     add_browser_options(parser, required=True)
+    parser.add_argument("--stale-dashboard", action="store_true", help="Require the live gateway RPC path")
     parser.add_argument("--screenshots", type=Path, help="Optional output directory for fixture images")
     args = parser.parse_args()
     target = browser_target(parser, args)
     if args.screenshots:
         args.screenshots.mkdir(exist_ok=True, parents=True)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
-        w = browser(stack, pw, target, Path(tmp), args.screenshots)
+        w = browser(stack, pw, target, Path(tmp), args.screenshots, stale_dashboard=args.stale_dashboard)
         try:
             tasks(w)
             assert not w.failures, w.failures
@@ -1233,6 +1336,8 @@ def run_browser_tasks(tasks, description):
 
 
 def scenarios(w):
+    if not w.home.stale_dashboard:
+        mixed_installation(w)
     prerequisites(w)
     text_selection(w)
     connect(w)

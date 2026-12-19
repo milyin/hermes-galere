@@ -6,7 +6,7 @@ The source installation is usable independently of the catalog. A catalog entry 
 
 1. Read the [catalog admission policy](https://github.com/NousResearch/hermes-agent/blob/main/plugin-catalog/README.md#admission-policy) and [submission guide](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/developer-guide/plugins/catalog-submission.md). The implementation targets the interfaces in [Hermes v1.0.5](https://github.com/NousResearch/hermes-agent/tree/e84079c39520fd83a678a41cbeaab2c01dc4c114). Review the latest policy and supported versions when publishing.
 2. Run the [test suite and the installed-plugin exercise](TESTING.md). Check the intended platforms. macOS remains a target awaiting a native test. Confirm the runtime and installation disclosures in all three introductions. Decide on distribution terms before a public release. The repository currently makes no explicit license grant.
-3. Rebuild the desktop component and compare it with the checked-in source bundle. Commit the reviewed files, including screenshots. Check that the release tree has no credentials, test environments or private reports. Use the same version in `plugin.yaml` and `galere/__init__.py`. Give updates a new version.
+3. Use the same new version in `plugin.yaml` and `galere/__init__.py`. Run `npm run build --prefix ui` and commit both `desktop/plugin.js` and `dashboard/manifest.json` along with the reviewed files and screenshots. Run `npm test --prefix ui` and the [live upgrade test](TESTING.md#live-installs-and-upgrades) on the candidate commit. Check that the release tree has no credentials, test environments or private reports.
 4. Run the validation commands below from the root of a clean checkout at the exact revision intended for submission. Use a disposable Hermes home for tests. The Python entry generator needs PyYAML.
 
 ```sh
@@ -26,8 +26,8 @@ Galère manages projects through its own card engine, configurable Worker pipeli
 
 | Surface | Use |
 |---|---|
-| `plugin.yaml` and `__init__.py` | Register one tool, `galere_staff`, the `pre_llm_call` Staff context hook, the operator command `galere-import-key` and the internal `galere-pulse` CLI dispatch command. No middleware, provider or additional messaging platform. |
-| `desktop/plugin.js` | Readable browser bundle built from `ui/` with esbuild. Uses Hermes SDK contributions and scoped REST. React and the SDK come from the host. No runtime download of UI code. |
+| `plugin.yaml` and `__init__.py` | Register one tool, `galere_staff`, the `pre_llm_call` Staff context hook, the `webapp` plugin RPC, the operator commands `galere-import-key` and `galere-check` and internal scheduler command `galere-pulse`. |
+| `desktop/plugin.js` | Readable browser bundle built from `ui/` with esbuild. Uses Hermes SDK contributions and scoped REST. When Hermes still serves an older dashboard, the [authenticated gateway RPC](HERMES.md#how-an-update-reaches-a-running-webapp) reaches the same handlers in the updated plugin. React and the SDK come from the host. No runtime download of UI code. |
 | `dashboard/` | Python API on the authenticated Hermes plugin mount. No separate public server. Private Unix sockets carry GitHub Manager requests during authorized passes. |
 | Credentials | The default profile can import an RSA PEM through the authenticated WebApp or `hermes galere-import-key`. The importer saves the encoded key by App ID via the Hermes secret store. It discards the file path. Galère reads `GALERE_GITHUB_KEYS` to sign GitHub App assertions. Temporary tokens for configured repositories go to Git, `gh` and the respective Worker environment. Hermes and Codex handle their own model credentials. |
 | Dependencies | Hermes supplies the Python runtime libraries. Test-only packages are listed in `requirements-dev.txt`. The operator supplies compatible `hermes`, `codex`, `git` and `gh` executables on the gateway PATH. No external binary installer is included. |

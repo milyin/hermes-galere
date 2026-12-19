@@ -38,7 +38,13 @@ const { outputFiles } = await build({
         build.onResolve({ filter: /^@hermes\/plugin-sdk$/ }, () => ({ path: 'sdk', namespace: 'test' }))
         build.onLoad({ filter: /.*/, namespace: 'test' }, () => ({
           contents: `
-            export const host = {newChat: name => window.lastChat = name}
+            export const host = {
+              newChat: name => window.lastChat = name,
+              request: (method, params) => {
+                if (method !== 'plugin.galere.webapp') throw new Error('Unexpected gateway method')
+                return window.galereCall('/rpc/' + params.route, params.body)
+              }
+            }
             export const ROUTES_AREA = 'routes', SIDEBAR_NAV_AREA = 'nav', PALETTE_AREA = 'palette'
             export const ToggleRow = () => null
           `,

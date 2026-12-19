@@ -1,8 +1,41 @@
-# Galère 0.1.0 verification
+# Galère 0.1.1 verification
 
-Tested on 17–18 December 2026 in disposable Linux homes. See [Setup](SETUP.md) for the first repository, [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
+Use [Verify an update](SETUP.md#verify-an-update) to check your own installation. The following results come from isolated test homes on Linux under WSL2. See [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
 
-## What ran
+## Installation regression on 19 December 2026
+
+On Hermes 1.0.7 we opened Galère at `605920f`, then installed `37de479` with `--enable --force`. Plugin Doctor passed. The new browser requested `check_prerequisites` and the old HTTP API returned `ok: false` with “Unknown operator command” inside HTTP 200. The Firefox capture below shows what the operator saw.
+
+![Before the fix, all five rows contained dashes and the page reported an unknown operator command.](images/upgrade-before.png)
+
+The [upgrade test](TESTING.md#live-installs-and-upgrades) installed 0.1.1 over that state. It checked the gateway process identity before and after the install. All five rows displayed a result on opening the page and again after **Check again**. Both the reloaded tab and a fresh browser used the updated gateway plugin. The missing App key disabled **Connect a project** and **Restore backup** while keeping **Set up GitHub App** available. No request reached the model. The second Firefox capture shows the same gateway before any restart.
+
+![After the fix, all five rows show results and the remaining task is to set up a GitHub App.](images/upgrade-after.png)
+
+The standalone HTTP API still served the old code at this point. `hermes galere-check` explained why the WebApp could continue. `hermes galere-check --require-http` failed until the test restarted the gateway, then passed.
+
+| Check | Result |
+|---|---|
+| Hermes 1.0.7 and Chromium | Passed first install, same-revision reinstall, forced upgrade, ordinary update, replacement before the first visit and recovery from the reported failure. A separate clean build of Hermes passed the first install and incident replay used in CI. |
+| Hermes 1.0.7 and Firefox | All five installation scenarios passed using a temporary systemd user service. The browser got complete results both before and after each deliberate restart. |
+| Hermes 1.0.5 and Chromium | Fresh install, reinstall, forced upgrade, fresh browser and restart passed using the release's own CLI, gateway and renderer. |
+| Open browser during a same-version update | The old tab showed a reload notice and preserved the GitHub App form input for copying. A reload restored the working table on the same gateway. |
+| Negative control | Removing the gateway method from a disposable build caused the test to fail before the first check completed. |
+| Populated installation | After a live upgrade, the WebApp preserved an open card draft and rotated a test App key through the updated gateway. Reinstalling preserved the project, Git history, cards, profiles, memory and replacement key. |
+| Verification command | Checked matching installations and a stale HTTP API on running gateways. Tests rejected a wrong target commit, partial file replacement and inconsistent build identifiers. An offline gateway stayed offline. |
+| Python | 219 tests passed on Python 3.11.17 and 219 on Python 3.14.9. |
+| Browser tasks | Chromium and Firefox each passed 100 primary checkpoints, 95 with a stale dashboard and 36 layout checkpoints. All five gallery captures passed in Chromium. |
+| Scenario replay and recovery | Eight scenarios each produced two equal traces on both interpreters. Seven recovery tests passed with the systemd user manager enabled. |
+| Documentation | Six build and link tests passed. Chromium and Firefox passed the responsive layout, help, PR navigation, clipboard and search checks. |
+| Terminal and plugin validation | The 80-column installer and terminal checks passed. Hermes Plugin Doctor and validation passed, including the SDK surface check. |
+
+These tests use generated credentials and local services. [Deployment limits](#limits-and-checks-for-a-real-deployment) still apply.
+
+## Earlier verification for Galère 0.1.0
+
+The following installation and process results were recorded on 17–18 December 2026 in disposable Linux homes. Those installation runs did not exercise an already loaded HTTP API across a live update.
+
+### What ran
 
 | Check | Result |
 |---|---|

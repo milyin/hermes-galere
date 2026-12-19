@@ -253,7 +253,37 @@ export function Problem({ children }) {
   ) : null
 }
 export function Message() {
-  const { notice, announce } = useApp()
+  const { notice, announce, recovery, state, retryRead } = useApp()
+  if (recovery)
+    return (
+      <div className={'gl-update' + (state ? '' : ' gl-update-start')} role="alert">
+        <div className="gl-stack">
+          {!state && <Brand />}
+          <strong>Finish updating Galère</strong>
+          {recovery === 'reload' ? (
+            <p>This tab is using the previous version. Reload the tab to continue.</p>
+          ) : recovery === 'incomplete' ? (
+            <p>
+              Wait for the installation to finish. If this message stays, check the installed files with{' '}
+              <code>hermes galere-check</code>.
+            </p>
+          ) : (
+            <p>
+              The Hermes gateway is still serving an older Galère API. If it stays on this version, wait
+              until it’s safe to interrupt other work. Run <code>hermes gateway restart</code> on the
+              gateway machine, then reload this tab.
+            </p>
+          )}
+          {state && <p>Changes are paused. Copy any unsaved edits before reloading.</p>}
+          <div className="gl-row">
+            <button type="button" className="gl-btn" onClick={retryRead}>
+              Check again
+            </button>
+            <Doc topic="update">How to verify an update</Doc>
+          </div>
+        </div>
+      </div>
+    )
   if (!notice) return null
   return (
     <div
@@ -317,7 +347,7 @@ export function useInvalidFocus(root, pending) {
   return () => move((n) => n + 1)
 }
 export function ImportKey({ appId, onSaved, imported = false }) {
-  const { ctx, state, perform, ask } = useApp()
+  const { send, state, perform, ask, update } = useApp()
   const picker = useRef()
   const [issue, setIssue] = useState('')
   const [saved, setSaved] = useState('')
@@ -345,14 +375,12 @@ export function ImportKey({ appId, onSaved, imported = false }) {
         try {
           // Send only the file contents to the dedicated credential route. Never put
           // the key, filename or local path in the project document or WebApp state.
-          reply = await ctx.rest('/github-key', {
-            method: 'POST',
-            body: { app_id: id, pem: await file.text(), replace },
-          })
+          reply = await send('github-key', { app_id: id, pem: await file.text(), replace })
         } catch {
           throw new Error('Key import failed. Check the file and your connection to Hermes.')
         }
         checking(false)
+        if (reply?.recovery) update(reply.recovery)
         if (!reply?.ok) throw new Error(reply?.error || 'Hermes could not import this key.')
         if (!reply.saved) {
           ask(
@@ -437,10 +465,13 @@ export function Empty({ children }) {
 export const validId = (value) => /^[1-9][0-9]*$/.test(value) && Number.isSafeInteger(Number(value))
 export function Input({ value, onChange, label: caption, note, error, options, rows, type, ...props }) {
   const id = useId()
-  const { pending } = useApp()
+  const { pending, recovery } = useApp()
+  // Keep draft text focusable and copyable while the gateway catches up.
+  const copyOnly = !!recovery && !options
   const bind = {
     ...props,
-    disabled: pending || props.disabled,
+    disabled: (pending && !copyOnly) || props.disabled,
+    readOnly: copyOnly || props.readOnly,
     id,
     value: value ?? '',
     'aria-invalid': error ? true : undefined,
@@ -505,7 +536,7 @@ export function Pairs({ items }) {
 }
 export function Sheet({ name, close, children, footer, wide = false }) {
   const ref = useRef()
-  const { pending } = useApp()
+  const { pending, recovery } = useApp()
   useLayoutEffect(() => {
     const previous = document.activeElement
     const dialog = ref.current
@@ -581,7 +612,9 @@ export function Sheet({ name, close, children, footer, wide = false }) {
           <Button tone="ghost" aria-label="Close" icon="close" onClick={close} />
         </div>
         <Message />
-        <div className="gl-sheet-body">{children}</div>
+        <div className="gl-sheet-body" tabIndex={recovery ? 0 : undefined}>
+          {children}
+        </div>
         {footer && <footer>{footer}</footer>}
       </section>
     </div>

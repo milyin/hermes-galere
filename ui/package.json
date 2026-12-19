@@ -2,7 +2,8 @@
   "name": "galere-webapp",
   "private": true,
   "scripts": {
-    "build": "esbuild main.jsx --bundle --platform=browser --target=es2022 --format=esm --external:react --external:@hermes/plugin-sdk --loader:.css=text --outfile=../desktop/plugin.js"
+    "build": "node build.mjs",
+    "test": "node build.mjs --check"
   },
   "devDependencies": {
     "axe-core": "4.14.1",

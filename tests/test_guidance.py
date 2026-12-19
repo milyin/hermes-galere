@@ -79,6 +79,70 @@ def test_missing_values_and_unknown_commands_have_corrections(browser):
     assert not bad["ok"] and "docs/API.md" in bad["error"]
 
 
+@pytest.mark.parametrize(
+    "disk,tab,reason",
+    [
+        (api.LOADED_BUILD, "old-browser", "reload"),
+        ("new-files", api.LOADED_BUILD, "restart"),
+        (None, api.LOADED_BUILD, "incomplete"),
+    ],
+)
+def test_installation_mismatch_explains_recovery_before_writes(browser, monkeypatch, disk, tab, reason):
+    client, lab = browser
+    monkeypatch.setattr(api, "installed_build", lambda: disk)
+    overview = client("/view", json={"action": "overview", "build": tab}).json()["value"]
+    status = client("/status").json()
+    assert status["build"] == overview["build"] == api.LOADED_BUILD
+    assert status["installed_build"] == overview["installed_build"] == disk
+    assert not overview["project"]["paused"]
+    monkeypatch.setattr(api, "import_key", lambda *a, **k: pytest.fail("A key must not be stored"))
+    for path, body in [
+        ("/action", dict(action="pause", data=dict(project=lab.project))),
+        ("/github-key", dict(app_id=1, replace=False, pem="private-test-input")),
+    ]:
+        result = client(path, json={**body, "build": tab}).json()
+        assert result["ok"] is False and result["recovery"] == reason
+        assert "private-test-input" not in str(result)
+        assert api.webapp_rpc(dict(route=path[1:], body={**body, "build": tab})) == result
+    assert not lab.service.read("overview", {})["project"]["paused"]
+
+
+@pytest.mark.parametrize("extra", [{}, {"build": api.LOADED_BUILD}])
+def test_current_webapp_and_existing_api_clients_can_write(browser, extra):
+    client, lab = browser
+    result = client("/action", json=dict(action="pause", data=dict(project=lab.project), **extra)).json()
+    assert result["ok"] is True
+    assert lab.service.read("overview", {})["project"]["paused"]
+
+
+def test_gateway_connection_uses_the_same_checks_and_state_as_http(browser, monkeypatch):
+    client, lab = browser
+    status = api.webapp_rpc(dict(route="status"))
+    assert status["build"] == status["installed_build"] == api.LOADED_BUILD
+    assert status["version"] == client("/status").json()["version"]
+    body = dict(action="pause", data=dict(project=lab.project))
+    for bad in (None, {}, dict(route="action", body=body), dict(route="action", body=[])):
+        assert api.webapp_rpc(bad)["ok"] is False
+    body["build"] = api.LOADED_BUILD
+    assert not api.webapp_rpc(dict(route="unrelated", body=body))["ok"]
+    assert not api.webapp_rpc(dict(route="action", body={**body, "data": []}))["ok"]
+    assert not lab.service.read("overview", {})["project"]["paused"]
+    assert api.webapp_rpc(dict(route="action", body=body))["ok"]
+    assert client("/view", json={"action": "overview"}).json()["value"]["project"]["paused"]
+    overview = dict(route="view", body=dict(action="overview", build=api.LOADED_BUILD))
+    assert api.webapp_rpc(overview)["value"]["project"]["paused"]
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("private-test-input")
+
+    monkeypatch.setattr(api, "import_key", broken)
+    monkeypatch.setattr(api, "_call", broken)
+    key = dict(app_id=1, replace=False, pem="private-test-input", build=api.LOADED_BUILD)
+    for request in (overview, dict(route="github-key", body=key)):
+        result = api.webapp_rpc(request)
+        assert result["ok"] is False and "private-test-input" not in str(result)
+
+
 def test_cron_preview_is_utc_and_has_no_side_effects(browser):
     client, lab = browser
     before = lab.service.read("overview", {})

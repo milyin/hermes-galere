@@ -17,6 +17,16 @@ export function usePrerequisites(call) {
       try {
         const report = await call('action', 'check_prerequisites', id ? { app_id: Number(id) } : {})
         if (n !== request.current) return
+        if (
+          !Array.isArray(report?.apps) ||
+          typeof report.ready !== 'boolean' ||
+          typeof report.can_restore !== 'boolean' ||
+          ['git', 'gh', 'codex', 'github', 'approval'].some((key) => {
+            const row = report.checks?.[key]
+            return typeof row?.available !== 'boolean' || typeof row.configured !== 'boolean'
+          })
+        )
+          throw new Error('Some check results are missing. Run hermes galere-check on the gateway machine.')
         set({ report })
         return report
       } catch (e) {

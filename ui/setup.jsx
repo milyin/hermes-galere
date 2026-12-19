@@ -261,7 +261,7 @@ export function AppSetup({
   initialOwner = '',
   organization = false,
 }) {
-  const { setup, perform, pending, close, focusInvalid } = useApp()
+  const { setup, perform, pending, recovery, close, focusInvalid } = useApp()
   const formId = useId()
   const [known] = useState(() => setup.report?.apps || [])
   const [existing, choose] = useState(() => !!setup.report?.checks.github.available)
@@ -361,7 +361,7 @@ export function AppSetup({
           next()
         }}
       >
-        <fieldset className="gl-fields gl-registration" disabled={pending}>
+        <fieldset className="gl-fields gl-registration" disabled={pending && !recovery}>
           <h3 ref={heading} tabIndex={-1} className="gl-step-title">
             {step ? 'Give App ' + id + ' access to your repository' : 'Choose a GitHub App'}
           </h3>
@@ -495,7 +495,7 @@ const fieldFor = {
   'apps.default.installation': 'install',
 }
 export function Wizard({ restore = false, checked = false }) {
-  const { setup, write, perform, pending, open, close, select, focusInvalid } = useApp()
+  const { setup, write, perform, pending, recovery, open, close, select, focusInvalid } = useApp()
   const formId = useId()
   const [values, set] = useState(initial)
   const [step, advance] = useState(0)
@@ -695,7 +695,7 @@ export function Wizard({ restore = false, checked = false }) {
               next()
             }}
           >
-            <fieldset className="gl-fields" disabled={pending}>
+            <fieldset className="gl-fields" disabled={pending && !recovery}>
               <h3 ref={heading} tabIndex={-1} className="gl-step-title">
                 {titles[step]}
               </h3>

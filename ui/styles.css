@@ -717,6 +717,34 @@
   background: color-mix(in srgb, var(--danger) 7%, var(--paper));
   border-left: 3px solid var(--danger);
 }
+.gl-update {
+  background: var(--paper);
+  border-bottom: 1px solid var(--edge);
+  padding: 14px 20px;
+  max-height: 36vh;
+  overflow: auto;
+  flex-shrink: 0;
+  user-select: text;
+}
+.gl-root .gl-update code {
+  user-select: all;
+  color: var(--ink);
+}
+.gl-update-start {
+  margin: auto;
+  width: min(100%, 520px);
+  max-height: 100%;
+  padding: clamp(16px, 5cqw, 32px);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.gl-update-start strong {
+  margin-top: 12px;
+  font-size: 21px;
+}
+.gl-root .gl-update-start p {
+  font-size: 14px;
+}
 .gl-invalid {
   color: var(--danger);
   font-weight: 550;
@@ -1418,7 +1446,9 @@
 
 /* Read alerts once in the topmost dialog. Keep the underlying page still. */
 .gl-root:has(.gl-overlay) > .gl-message,
-.gl-overlay[inert] .gl-message {
+.gl-overlay[inert] .gl-message,
+.gl-root:has(.gl-overlay) > .gl-update,
+.gl-overlay[inert] .gl-update {
   display: none;
 }
 .gl-message button[aria-label='Dismiss'] {
