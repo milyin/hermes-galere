@@ -163,6 +163,96 @@ def test_upgrade_keeps_held_card_sessions_and_release(tmp_path):
     assert not lab.service.read("overview", {})["notices"]
 
 
+@pytest.mark.parametrize("reset", ["restart", "recreate"])
+def test_fresh_discussion_cannot_reuse_old_consent_with_the_same_signatures(tmp_path, reset):
+    from galere.workspace import clean
+
+    lab = Lab(tmp_path)
+    key = start(lab)
+    propose(lab)
+    old_consent = reply(lab)
+    lab.tool("confirm", card=key, comment=old_consent)
+    assert lab.board()[key]["phase"] == "report_apply"
+    if reset == "restart":
+        lab.operator("card.restart", card=key)
+    else:
+        lab.operator("card.delete", card=key)
+        key = lab.tool("intake", issue=ISSUE)
+    clean(lab.store)
+    lab.engine.tick()
+    # The Developer rechecks the same evidence. The proposal and consent still
+    # belong to the previous discussion even if both signatures match.
+    lab.act("Developer", links=dict(task=ISSUE, report=REPORT))
+    lab.act("Architect", links=dict(task=ISSUE, report=REPORT, proposal=PROPOSAL))
+    assert lab.board()[key]["phase"] == "report_review"
+    assert not lab.service.read("overview", {})["notices"]
+    with pytest.raises(Error):
+        lab.tool("confirm", card=key, comment=old_consent)
+    propose(lab, n=4)
+    with pytest.raises(Error):
+        lab.tool("confirm", card=key, comment=old_consent)
+    approve(lab, key, n=5)
+    assert lab.board()[key]["phase"] == "report_apply"
+
+
+def test_recover_a_newly_published_proposal_after_a_lost_reply_and_reboot(tmp_path):
+    lab = Lab(tmp_path)
+    key = start(lab)
+    first = lab.active("Architect")
+    comment(
+        lab,
+        PROPOSAL,
+        "example[bot]",
+        f"Recheck {REPORT}. Approve?\nUmbrella: {ROOT}\n" + prompts.signature(first),
+        2,
+    )
+    consent = reply(lab)
+    lab.reply(first["request"], raw="")
+    lab.boot()
+    lab.engine.tick()
+    resumed = lab.active("Architect")
+    assert resumed["purpose"] == "resend" and resumed["session"] == first["session"]
+    lab.act("Architect", links=dict(task=ISSUE, report=REPORT, proposal=PROPOSAL))
+    assert lab.board()[key]["phase"] == "report_decision"
+    lab.tool("confirm", card=key, comment=consent)
+    assert lab.board()[key]["phase"] == "report_apply"
+    assert len(lab.forge.issues[ISSUE]["comments_log"]) == 3
+
+
+def test_edited_report_during_review_requires_a_new_proposal(tmp_path):
+    lab = Lab(tmp_path)
+    key = start(lab)
+    note = lab.forge.issues[ISSUE]["comments_log"][0]
+    note["body"] = "New evidence\n" + note["body"]
+    propose(lab)
+    assert lab.board()[key]["phase"] == "report_review"
+    assert not lab.service.read("overview", {})["notices"]
+    obsolete = reply(lab)
+    propose(lab, n=4)
+    assert lab.board()[key]["phase"] == "report_decision"
+    with pytest.raises(Error, match="latest Architect"):
+        lab.tool("confirm", card=key, comment=obsolete)
+
+
+def test_upgrade_preserves_a_pending_proposal_without_requiring_republication(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    key = start(lab)
+    original = lab.active("Architect")
+    propose(lab)
+    monkeypatch.setattr(prompts, "VERSION", "next")
+    lab.boot()
+    lab.engine.tick()
+    lab.tool("scan")
+    assert lab.board()[key]["phase"] == "report_decision" and not lab.pending
+    decision = approve(lab, key)
+    apply_run = lab.active("Architect")
+    assert apply_run["session"] == original["session"]
+    assert apply_run["config"]["signature"] != original["config"]["signature"]
+    record(lab, decision)
+    apply(lab)
+    assert lab.board()[key]["closed"] and lab.forge.issues[ROOT]["state"] == "open"
+
+
 def test_pending_conclusions_excluded_from_periodic_planning(tmp_path):
     lab = Lab(tmp_path, schedules=PLAN_JOB, slots=3)
     card = start(lab)
@@ -264,7 +354,8 @@ def test_changed_after_approval_reopens_discussion(tmp_path, change):
     elif change == "correction":
         reply(lab, 8, text="Stop and revise.")
     else:
-        notes[["report", "proposal", "decision"].index(change)]["body"] += " updated"
+        changed = notes[["report", "proposal", "decision"].index(change)]
+        changed["body"] = "Updated findings\n" + changed["body"]
     with pytest.raises(Error):
         reports.before_turn(Manager(lab.store, lab.project, lab.forge), lab.active("Architect"))
     apply(lab)
@@ -431,4 +522,6 @@ def test_reviewer_and_qa_cannot_impersonate_report_author(tmp_path):
     with pytest.raises(Error, match="signed Developer"):
         reports.before_turn(Manager(lab.store, lab.project, lab.forge), lab.active("Architect"))
     propose(lab)
-    assert lab.board()[card]["phase"] == "report_review"
+    assert lab.board()[card]["phase"] == "report_review" and not lab.pending
+    assert not lab.service.read("overview", {})["notices"]
+    assert lab.forge.issues[ISSUE]["state"] == "open"

@@ -63,7 +63,7 @@ Workers are named coding agents. Galère starts Codex, the program that runs eac
 | Architect | Maintains [umbrella issues](CARDS.md#umbrella-issues), ranks goals and tasks, checks what landed and [discusses reports with you](CARDS.md#decide-what-to-do-with-a-report). | On reports, daily and when evidence or work availability changes |
 | QA Engineer | Verifies integrated results against each objective and reports gaps. | On an Architect verification request. The separate `qa` schedule starts off |
 
-A **harness** is the program Galère uses to start and resume a Worker. Galère 0.1.7 supports Codex CLI. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.
+A **harness** is the program Galère uses to start and resume a Worker. Galère 0.1.8 supports Codex CLI. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.
 
 A Worker keeps a [session and workspace](CARDS.md#sessions-and-workspaces) for each active card. A scheduled Worker starts a new session each time. [Worker memory](PIPELINES.md#worker-memory) carries notes between tasks in the same project.
 

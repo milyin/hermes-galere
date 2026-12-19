@@ -26,7 +26,7 @@ from galere.service import Service
 from galere.store import Error, Store
 
 from .browser_engine import add_browser_options, browser_target, drag_text, launch
-from .fake import project, reply_evidence, webapp_request
+from .fake import begin_report, project, reply_evidence, webapp_request
 from .local_git import local_git
 from .test_github import key
 
@@ -95,6 +95,8 @@ class BrowserHome:
         claimed = runs.claim(self.store, r["id"], 42, self.now)
         assert claimed
         if claimed["kind"] == "worker":
+            if not begin_report(self.store, claimed, self.service.github):
+                return
             runs.identify(self.store, claimed, "fixture-model", thread="test-thread-" + claimed["session"])
         Log(self.store, claimed).write("start", "Working on the test task")
         self.pending.append(claimed)

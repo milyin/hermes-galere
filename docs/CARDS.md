@@ -105,7 +105,9 @@ For example, a benchmark shows a slowdown for large inputs. The Architect sugges
 
 If you decide against new work, approve the proposal to record that conclusion. While you are deciding, the card uses no Worker slot. Scheduled planning leaves this report aside. A PR accompanied by measurements still follows [code review and delivery](#approval-and-delivery).
 
-**Upgrading with an open report?** The next scheduler check moves unapproved Developer reports into Architect review, preserving the existing card, history and any hold. On a card under **Operator control**, choose **Return to workflow** when ready. Earlier work already published on GitHub stays in place. A restart clears the report links from the new execution and retains the original task and GitHub discussion.
+**Upgrading with an open report?** The next scheduler check moves unapproved Developer reports into Architect review, preserving the existing card, history and any hold. If you already have a proposal, you can still respond to it. On a card under **Operator control**, choose **Return to workflow** when ready.
+
+**Starting over?** Restarting the card keeps the original issue and its public discussion. The Developer rechecks earlier findings against the current code. Even if the findings are unchanged, the Architect must post a fresh proposal and you decide again. A routine retry after a connection loss can recover the proposal already posted for that review.
 
 ## Approval and delivery
 

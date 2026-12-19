@@ -196,7 +196,23 @@ def preflight(manager, run):
 def before_turn(manager, run):
     row, issue = preflight(manager, run)
     if run["config"]["report_stage"] == "review":
-        return _version(_note(issue, row["links"]["report"]))
+        report = _version(_note(issue, row["links"]["report"]))
+        # A signature can be identical across card generations. Remember which
+        # comments already existed before the first attempt, using GitHub links
+        # rather than comparing the gateway clock with the forge's clock.
+        with manager.store.transaction("supervisor") as tx:
+            active = tx.run(run["id"])
+            if active["cancel"] or active["handled"]:
+                raise Error("This review was cancelled or superseded.")
+            key = "proposal-" + row["id"]
+            snapshot = tx.option(key)
+            if not snapshot or snapshot.get("report") != report or "existing" not in snapshot:
+                snapshot = {"report": report, "existing": [c["html_url"] for c in issue["comments_log"]]}
+                tx.set_option(key, snapshot)
+            # A resend can recover an answer published after this snapshot.
+            # A new discussion or restart clears it. Successful review replaces
+            # it with the proof used for the operator decision.
+            return snapshot
 
 
 def _check_plans(manager, row, run, refs):
@@ -268,8 +284,12 @@ def verify_reply(manager, run, raw, *, original=None, check=lambda: None):
             proof = _publication(manager, row, issue, run, refs)
         except InvalidAgreement as exc:
             raise Error(str(exc)) from exc
-        if original and proof["report"] != original:
+        if not original or proof["report"] != original["report"]:
             raise InvalidAgreement("The report changed while the Architect was reviewing it.")
+        if refs["proposal"] in original["existing"]:
+            raise Error(
+                "Publish a new proposal on the original issue for this review. The previous discussion is over."
+            )
         proposal = _note(issue, refs["proposal"])
         for key in ("proposal", "feedback"):
             previous = _note(issue, row["links"].get(key))

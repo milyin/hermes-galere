@@ -44,13 +44,30 @@ def item(user, url, body="", **attrs):
     return {"user": {"login": user}, "html_url": url, "body": body, **attrs}
 
 
+def begin_report(store, run, gh):
+    """Run supervisor preflight before opening a simulated Architect session."""
+    if not run["config"].get("report_stage") or run["purpose"] == "dialogue":
+        return True
+    manager = Manager(store, run["project"], gh, run["context"]["project"])
+    try:
+        run["original"] = reports.before_turn(manager, run)
+        return True
+    except Error as exc:
+        # A supervisor failure is collected on the next pulse. Throwing here
+        # would instead simulate a launcher failure and retry in a tight loop.
+        metrics = {"approval_invalidated": True} if isinstance(exc, InvalidAgreement) else {}
+        complete(store, run["request"], error=str(exc), metrics=metrics)
+        return False
+
+
 def reply_evidence(store, run, gh, raw):
     """Run the same publication checks as the supervisor against the local forge."""
-    if not run["config"].get("report_stage"):
+    if not run["config"].get("report_stage") or run["purpose"] == "dialogue":
         return "", {}
     manager = Manager(store, run["project"], gh, run["context"]["project"])
     try:
-        return "", {"report_proof": reports.verify_reply(manager, run, raw)}
+        proof = reports.verify_reply(manager, run, raw, original=run.get("original"))
+        return "", {"report_proof": proof}
     except InvalidAgreement as exc:
         return str(exc), {"approval_invalidated": True}
     except Error as exc:
@@ -185,6 +202,8 @@ class Lab:
         run = runs.claim(self.store, r["id"], 42, self.now())
         assert run and r["request"] not in self.pending
         self.seen.add(run["id"])
+        if not begin_report(self.store, run, self.forge):
+            return
         self.pending[run["request"]] = run
         if run["kind"] == "worker":
             runs.identify(
