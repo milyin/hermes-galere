@@ -126,7 +126,7 @@
 </tr>
 <tr>
 <td>The WebApp uses the gateway directly</td>
-<td>Continue in Galère. Hermes still serves an older copy of the HTTP API. Only clients calling that API directly need a gateway restart to get the update.</td>
+<td>Continue in Galère. If you also use scripts that call Galère over HTTP, <a href="/hermes-galere/docs/maintenance/#refresh-the-http-api">refresh the API</a>.</td>
 </tr>
 <tr>
 <td>Different gateway build or no Galère check on the gateway</td>
@@ -141,8 +141,12 @@
 <p>If a restart is necessary, wait until you can interrupt other Hermes work. Run <code>hermes gateway restart</code>, reopen Galère and check again. For a self-managed foreground gateway, stop and start it the same way you normally do.</p>
 <p>To confirm a particular Git revision, supply <code>--expect</code> followed by the first 7 to 40 hexadecimal digits of the intended commit. A matching installation alone cannot tell you whether the upstream branch has newer commits.</p>
 <p>If the source was pinned with <code>--ref</code>, Hermes can retain that commit even after <code>--force</code>. To move a deliberate GitHub pin, review the new commit first, then include <code>--ref</code> and its full 40-character SHA on the install command. Check the result with <code>hermes galere-check --expect</code> followed by that SHA. Leave <code>--ref</code> off ordinary first installs to follow upstream updates.</p>
-<p>Scripts using the <a href="/hermes-galere/docs/api/#installation-checks">HTTP API</a> can run <code>hermes galere-check --require-http</code> to fail if that API is still old.</p>
 <p>If <code>hermes galere-check</code> itself is unknown, check the installed source and version with <code>hermes plugins list</code> and <code>hermes plugins doctor galere</code>. The check is available from Galère 0.1.1 in the default in-process plugin mode. A successful Plugin Doctor run checks code in a separate process. The live gateway can still have an earlier API loaded.</p>
+<h2 id="refresh-the-http-api">Refresh the HTTP API<a class="permalink" href="#refresh-the-http-api" aria-label="Link to Refresh the HTTP API">#</a></h2>
+<p>The WebApp can continue through the gateway while the HTTP API catches up. For a script that calls the <a href="/hermes-galere/docs/api/#installation-checks">HTTP API</a> directly, run <code>hermes galere-check --require-http</code> before sending commands. If it reports an older API, run this in the default profile.</p>
+<pre><code class="language-sh">hermes galere-check --refresh-http
+</code></pre>
+<p>This asks Hermes to reload Galère only if the running gateway already matches the installed build and the HTTP API is behind. Hermes rescans plugins during activation. Galère checks both connections again before reporting success. Follow progress under <strong>Settings → Installation → Verify a Galère update → View API reloads</strong>. If your Hermes version cannot reload the API, arrange a gateway restart when other work can be interrupted and repeat the check.</p>
 <h2 id="remove-the-plugin">Remove the plugin<a class="permalink" href="#remove-the-plugin" aria-label="Link to Remove the plugin">#</a></h2>
 <p>Disable the scheduler first. Removing the plugin code through <code>hermes plugins remove galere</code> preserves its local plugin data on the verified Hermes version.</p>
 <h2 id="review-a-local-repair">Review a local repair<a class="permalink" href="#review-a-local-repair" aria-label="Link to Review a local repair">#</a></h2>
@@ -164,7 +168,7 @@ hermes plugins install &quot;file://$candidate&quot; --enable --yes-deps
           <a href="/hermes-galere/docs/backup/"><span>Previous</span>Backup and restore</a><a href="/hermes-galere/docs/troubleshooting/"><span>Next</span>Troubleshooting</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#verify-an-update">Verify an update</a><a class="h2" href="#remove-the-plugin">Remove the plugin</a><a class="h2" href="#review-a-local-repair">Review a local repair</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#verify-an-update">Verify an update</a><a class="h2" href="#refresh-the-http-api">Refresh the HTTP API</a><a class="h2" href="#remove-the-plugin">Remove the plugin</a><a class="h2" href="#review-a-local-repair">Review a local repair</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">

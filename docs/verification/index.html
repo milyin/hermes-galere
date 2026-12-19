@@ -126,12 +126,16 @@
 <td>A simulated busy profile kept its original turn. After collection, the scheduler refreshed it before dispatch. The check command distinguished a stale profile from a current default gateway. Tests also rejected a mixed source copy during repair and writes from an older in-memory build.</td>
 </tr>
 <tr>
+<td><a href="/hermes-galere/docs/maintenance/#refresh-the-http-api">Standalone HTTP API</a></td>
+<td>On Hermes 1.0.7 we reproduced the earlier HTTP 200 error. The updated WebApp recovered through the gateway. The strict check failed until <code>hermes galere-check --refresh-http</code> reloaded Galère. A new browser then passed both checks over HTTP on the same gateway process.</td>
+</tr>
+<tr>
 <td>Automated checks</td>
-<td>Python 3.14 passed 251 tests. Nine replay cases produced identical traces on both runs. Seven process recovery checks passed with the systemd user manager enabled.</td>
+<td>Python 3.14 passed 263 tests. Nine replay cases produced identical traces on both runs. Seven process recovery checks passed with the systemd user manager enabled.</td>
 </tr>
 <tr>
 <td>WebApp and terminal</td>
-<td>Chromium and Firefox each passed 108 primary checkpoints, 103 with a stale dashboard and 38 layout checks. All five gallery captures passed in Chromium. The 80-column terminal walk covered setup, help, an offline gateway and key import and rotation.</td>
+<td>Chromium and Firefox each passed 109 primary checkpoints, 104 with a stale dashboard and 38 layout checks. All five gallery captures passed in Chromium. The 80-column terminal walk covered setup, help, an offline gateway and key import and rotation.</td>
 </tr>
 </tbody>
 </table></div>
