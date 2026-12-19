@@ -10,7 +10,7 @@ Use [Verify an update](SETUP.md#verify-an-update) to check your own installation
 | Ordering and scheduling | Two competing plans reordered real dispatch without interrupting active work. A one-slot project delivered its approved change first. The last delivery triggered a fresh assessment and repeated unchanged scans started no more work. |
 | [Integrated verification](CONTRACTS.md#planning-and-final-verification) | Real Codex, Git and gh processes used a scripted model and a local HTTPS GitHub fixture. The Architect published a plan. QA checked a separate checkout and posted a report. A later simulated operator decision allowed closure. Separate tests withheld or invalidated approval after a target, plan, task or requirement changed. |
 | WebApp and documentation | Nine planning checkpoints passed in Chromium and Firefox, including card conversion, ordered work, mobile navigation, settings and logs. On narrow or short screens the navigation now scrolls with the page to keep controls visible. The documentation browser check passed with the planning screenshot, PR preview links and search. |
-| Automated checks | Python 3.14 passed 287 tests. Ten replay cases each produced two equal traces, including the [29-step umbrella scenario](scenarios/umbrella-tracking.yaml). Seven recovery tests passed with the systemd user manager enabled. |
+| Automated checks | Python 3.11 and 3.14 each passed 288 tests. Ten replay cases each produced two equal traces, including the [29-step umbrella scenario](scenarios/umbrella-tracking.yaml). Seven recovery tests passed with the systemd user manager enabled. |
 
 ## Repository checks, startup and updates on 19 December 2026
 

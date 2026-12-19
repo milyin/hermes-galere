@@ -103,6 +103,12 @@ class Manager:
             roadmap.reconcile(self, table)
         with self.store.transaction(read=True) as tx:
             table = cards.board(tx, self.project)
+            order = cards.planned_order(table.values())
+            for item in issues:
+                if entries := order.get(canonical(self.cfg, item["url"], "issues")):
+                    rank, position, _ = entries[0]
+                    item.update(plan_priority=-rank, position=position)
+            issues.sort(key=lambda i: (-i.get("plan_priority", 0), i.get("position", 0)))
             live = [
                 dict(
                     id=i,

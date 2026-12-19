@@ -208,7 +208,9 @@ class Scenario:
         scan = self.call("scan")
         assert any(i["url"] == ISSUE for i in scan["issues"])
         if script == "reconcile":
-            for entry in scan["issues"]:
+            # Also exercise a Manager responding out of order. Dispatch must
+            # use the published plan even when a lower-ranked card exists first.
+            for entry in reversed(scan["issues"]):
                 self.call("intake", issue=entry["url"])
             return
         if script == "intake":

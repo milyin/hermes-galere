@@ -177,6 +177,33 @@ def test_authenticated_source_only_and_priority_recovery(tmp_path):
     assert lab.board()[parent]["effective"] == 800
 
 
+def test_manager_sees_planned_work_in_dispatch_order_before_intake(tmp_path):
+    lab = Lab(tmp_path, schedules=PLAN_JOB)
+    parent = objective(lab)
+    other = objective(lab, ISSUE + "5")
+    lab.engine.tick()
+    run = lab.active("Architect")
+    assessment(lab, run, children=[SECOND, CHILD])
+    shared = ISSUE + "6"
+    assessment(lab, run, source=ISSUE + "5", children=[CHILD, shared], priority=700)
+    lab.act("Architect")
+    # GitHub's list order can be the opposite of the desired intake order.
+    for url in (shared, CHILD, SECOND):
+        lab.forge.open(url, author="example[bot]")
+    scan = lab.tool("scan")
+    assert [i["url"] for i in scan["issues"][:3]] == [SECOND, CHILD, shared]
+    assert set(lab.board()) == {parent, other}
+    for entry in scan["issues"][:3]:
+        key = lab.tool("intake", issue=entry["url"])
+        row = lab.board()[key]
+        assert (entry["plan_priority"], entry["position"]) == (row["effective"], row["position"])
+        if entry["url"] == CHILD:
+            assert row["parents"] == [parent, other]
+    assert set(row["parents"]) == {other}
+    lab.forge.issues[SECOND]["html_url"] = SECOND.replace("demo/project", "Demo/Project")
+    assert lab.tool("scan")["issues"][0]["position"] == 1
+
+
 def test_convert_old_approved_breakdown_without_losing_history(tmp_path):
     lab = Lab(tmp_path, schedules=PLAN_JOB)
     lab.forge.open()

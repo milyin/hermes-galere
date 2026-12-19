@@ -28,27 +28,33 @@ def priority_ties(rows):
     return [sorted(urls) for urls in priorities.values() if len(urls) > 1]
 
 
+def planned_order(rows):
+    """Rank even sources not yet admitted, so intake and dispatch use the same order."""
+    memberships = defaultdict(list)
+    for parent in rows:
+        if parent["phase"] == "closed" or parent["hold"]:
+            continue
+        assessment = parent.get("plan", {})
+        for i, url in enumerate(assessment.get("children", []), 1):
+            memberships[url].append((-assessment["priority"], i, parent["id"]))
+    return {url: sorted(entries) for url, entries in memberships.items()}
+
+
 def _priorities(tx, rows):
     """A plan orders its members without making them prerequisites or blocking planning."""
-    by_source = {r["source"]: r for r in rows.values() if r["source"]}
     for row in rows.values():
         row.update(dependencies=[], waiting=[], effective=row["priority"], position=0, parents=[], run=None)
         if tracking(row):
             row["plan"] = plan(tx, row)
             row["effective"] = row["plan"].get("priority", row["priority"])
-    for parent in rows.values():
-        if parent["phase"] == "closed" or parent["hold"]:
+    order = planned_order(rows.values())
+    for member in rows.values():
+        if not (entries := order.get(member["source"])):
             continue
-        for i, url in enumerate(parent.get("plan", {}).get("children", []), 1):
-            member = by_source.get(url)
-            if not member or member is parent:
-                continue
-            if not tracking(member) and (
-                not member["parents"]
-                or (parent["effective"], -i) > (member["effective"], -member["position"])
-            ):
-                member.update(effective=parent["effective"], position=i)
-            member["parents"].append(parent["id"])
+        member["parents"] = [key for _, _, key in entries]
+        if not tracking(member):
+            rank, position, _ = entries[0]
+            member.update(effective=-rank, position=position)
 
 
 def links(raw):

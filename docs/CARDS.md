@@ -24,6 +24,8 @@ Use an **umbrella issue** for a goal that needs several deliveries or repeated i
 
 The Architect can maintain several umbrellas. Each has an outcome, a rationale for its priority, an ordered checklist of required work and evidence against each criterion. It reuses existing issues where possible and creates follow-ups for gaps. It can start independent work while other changes await your approval. For example, a completed benchmark showing slower writes calls for an investigation and another measurement. It leaves the performance requirement open.
 
+The GitHub Manager sees incoming issues in plan order, even when GitHub returns the newest ones first. The scheduler uses the same order for eligible cards. A task awaiting your decision, a held card or a missing prerequisite can let the next independent task start first.
+
 ### When can I close a goal?
 
 The Architect requests independent QA after the required work has landed and the evidence supports every criterion. Galère checks closure of the required issues and the exact target commits. QA tests the integrated result in a separate workspace and publishes a signed report. Gaps send the goal back to the Architect. New evidence or a changed target can invalidate an earlier assessment.
