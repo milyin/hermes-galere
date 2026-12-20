@@ -30,10 +30,11 @@ def webapp_context(native, browser):
     """Use a fresh browser profile. Block any request outside this disposable gateway."""
     origin = f"http://127.0.0.1:{native.port}"
     context = browser.new_context(viewport=dict(width=1480, height=1000), service_workers="block")
-    context.route(
-        "**/*",
-        lambda r: r.continue_() if r.request.url.startswith((origin + "/", "data:", "blob:")) else r.abort(),
-    )
+    # Only intercept requests that must be refused. A catch-all route also
+    # parks the gateway's own requests in the synchronous Python client while
+    # plugins install/update runs, causing artificial sidebar and RPC timeouts.
+    outside = re.compile(r"^(?!(?:" + re.escape(origin) + r"/|data:|blob:))")
+    context.route(outside, lambda route: route.abort())
     return context
 
 
