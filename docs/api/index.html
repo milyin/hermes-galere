@@ -302,7 +302,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>configure</code></td>
-<td><code>project</code>, current <code>revision</code> and complete <code>config</code>. Changes to the access requirements must pass a new repository check. Commits and returns the revision. Refresh and reconcile a stale draft before resubmitting. Preserve route order and unrelated fields. For a single pipeline rename, include <code>rename_pipeline: {&quot;from&quot;:&quot;standard&quot;,&quot;to&quot;:&quot;build&quot;}</code>. This also updates queued cards and future restarts while preserving active snapshots.</td>
+<td><code>project</code>, current <code>revision</code> and complete <code>config</code>. Changes to the access requirements must pass a new repository check. Commits and returns the revision. Refresh and reconcile a stale draft before resubmitting. Preserve route order and unrelated fields. For a single pipeline rename, include <code>rename_pipeline: {&quot;from&quot;:&quot;standard&quot;,&quot;to&quot;:&quot;build&quot;}</code>. For a combined edit, use <code>rename_pipelines: {&quot;standard&quot;:&quot;build&quot;,&quot;Report&quot;:&quot;analysis&quot;}</code> instead. Each source must be removed, and each target must be a distinct new name with the same input type. Both forms update queued cards and future restarts while preserving active snapshots.</td>
 </tr>
 <tr>
 <td><code>memory</code></td>

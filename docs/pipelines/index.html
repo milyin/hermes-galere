@@ -124,7 +124,48 @@
 <p><strong>Umbrella.</strong> When every required subtask is closed or deleted, the Architect checks the original goal on the integrated project. An empty list triggers that check immediately. The Architect can add or reuse tasks and return <code>more_work</code>, or publish evidence and request independent review with <code>ready</code>. The Reviewer checks every acceptance criterion, including requirements that span several child umbrellas. A gap sends the card back to the Architect. Your final decision applies to the reviewed goal and revisions. See <a href="/hermes-galere/docs/cards/#umbrella-issues">umbrella issues</a>.</p>
 <p>The separate <a href="/hermes-galere/docs/schedules/#scheduler-and-schedules">project-wide Architect job</a> coordinates priorities, dependencies and integration checks. Turning that job off leaves individual umbrella cards running.</p>
 <h2 id="results-and-destinations">Results and destinations<a class="permalink" href="#results-and-destinations" aria-label="Link to Results and destinations">#</a></h2>
-<p>Select a step in the diagram or choose <strong>Edit pipeline → Step to edit</strong>. Follow the incoming routes and inspect each possible result. Expand <strong>View draft routes</strong> to check your changes before saving.</p>
+<p>Select a pipeline name at the top. Each row shows a step, its possible results and where the card goes next. Follow the arrows from <strong>Start</strong>. A bent arrow leads to an earlier step or repeats the current one. <strong>Open</strong> follows a handoff to another pipeline.</p>
+<p><a href="/hermes-galere/docs/images/pipeline.png"><img src="/hermes-galere/docs/images/pipeline.png" alt="The standard pipeline with an editable destination beside every result, including report and blocked" width="1280" height="860" loading="lazy"></a></p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>To change the workflow</th>
+<th>In the diagram</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Redirect a result</td>
+<td>Choose a destination next to that result. You can also send the same card to another compatible pipeline.</td>
+</tr>
+<tr>
+<td>Insert a step</td>
+<td>Choose <strong>+ Step</strong> on a branch. Only that branch changes. The new step sends <code>ready</code> to the previous destination. If the branch had no destination, choose where <code>ready</code> should go.</td>
+</tr>
+<tr>
+<td>Start somewhere else</td>
+<td>Choose <strong>+ First step</strong> to insert a step before the current entry. Use <strong>Entry step</strong> to start at an existing step.</td>
+</tr>
+<tr>
+<td>Change a Worker, instructions or prerequisites</td>
+<td>Select the step’s title. Change the fields that open in that row. <strong>Done</strong> collapses the fields.</td>
+</tr>
+<tr>
+<td>Remove a step</td>
+<td>Select its title, then <strong>Remove step</strong>. Check the incoming routes, choose their new destination and select <strong>Remove from pipeline</strong>.</td>
+</tr>
+<tr>
+<td>Add or remove a branch</td>
+<td>Choose <strong>+ Result</strong> on a Worker step. Select an existing result or define a new one. To remove an optional branch, select its result name and choose <strong>Remove result</strong>.</td>
+</tr>
+<tr>
+<td>Rename or copy a pipeline</td>
+<td>Select the pencil beside its name, or choose <strong>Copy</strong>. <strong>New pipeline</strong> starts with a copy of the default task pipeline.</td>
+</tr>
+</tbody>
+</table></div>
+<p>All pipelines, <strong>Results</strong> and <strong>Issue routing</strong> share one draft. Switch between them freely. <strong>Undo</strong> and <strong>Redo</strong> apply across the whole draft. <strong>Save changes</strong> checks everything and records one revision in project Git. <strong>Discard</strong> drops the unsaved changes. If someone changes a schedule, model or Worker prompt, your draft stays open and the next save keeps both edits. If the pipelines, routing, results, Worker names or roles change, Galère stops the save. Keep a note of your changes and choose <strong>Reload</strong> to review the saved version before reapplying them.</p>
+<h3 id="step-types">Step types<a class="permalink" href="#step-types" aria-label="Link to Step types">#</a></h3>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -151,12 +192,12 @@
 </tr>
 </tbody>
 </table></div>
-<p><strong>Results</strong> holds the project vocabulary. Each Worker step chooses a subset. Add a result to a step with <strong>Available result → Add result</strong>, then choose its destination. A result can go to another step, repeat a step, transfer the card to another compatible pipeline or wait for resolution. A transfer preserves the source, dependencies, priority, history and existing sessions. Only verified closure completes the card.</p>
+<p>Changing the step type replaces its list of results. Check every new destination before saving. A transfer preserves the source, dependencies, priority, history and existing sessions. Only verified closure completes the card.</p>
+<p><strong>Results</strong> holds the project vocabulary. Each Worker step uses a subset. Select a result in the diagram to see its meaning and configure the evidence for that step. <strong>Change shared definition</strong> updates the instructions and requirements everywhere this result is used. <strong>Results</strong> shows which steps use each definition. Remove those uses before deleting a custom definition.</p>
 <ul>
-<li><strong>Required fields</strong> apply wherever a Worker returns this result. <strong>Extra fields</strong> apply only at the selected step. Enter comma-separated names such as <code>reason, links.benchmark</code>. The editor also shows fields the assignment requires. For a built-in result, <strong>Always required</strong> lists the evidence you must keep. You can add fields.</li>
+<li><strong>Required fields</strong> apply wherever a Worker returns this result. <strong>Extra fields</strong> apply only at the selected step. Enter comma-separated names such as <code>reason, links.benchmark</code>. The editor also shows fields the assignment requires. For a built-in result, <strong>Always required</strong> lists the evidence you must keep. You can add fields. <strong>Restore built-in definition</strong> resets the shared instructions and fields. Extra fields on individual steps stay in place.</li>
 <li><strong>Blocked</strong> means the assignment is unfinished. Every Worker step has a <code>blocked</code> route and requires a reason. You can change its destination. The default destination waits for resolution, then retries the same step. An investigation with published findings is finished and can return <code>report</code>. A missing reply or temporary shortage of machine resources is handled automatically.</li>
-<li><strong>Dependencies</strong> controls when other cards can build on work at this step and when this card must wait for prerequisites to close. A specific dependency can still require closure. <a href="/hermes-galere/docs/cards/#priority-and-dependencies">See how stacking works</a>.</li>
-<li>To move a step, change the destinations that lead to it and the destination it leads to. To remove it, redirect incoming results first and choose another entry if necessary.</li>
+<li><strong>Stacking</strong> lets dependent cards start before this card closes. A specific dependency can still require closure. <a href="/hermes-galere/docs/cards/#priority-and-dependencies">See how stacking works</a>.</li>
 </ul>
 <p>Galère checks for missing destinations, unreachable steps, incompatible inputs, unknown references and loops that can run indefinitely without a Worker or event. When a step has an error, the editor selects it and explains the problem. Choose a different Worker to review a delivery, propose a plan for a report or check an assessment. Workers may share a GitHub App. Galère also checks the evidence required before approval, integration and closure. An accepted code review cannot authorize merging. An approved report cannot close an umbrella. See the <a href="/hermes-galere/docs/contracts/#built-in-operations">operation contracts</a>.</p>
 <h2 id="choose-a-model-and-instructions">Choose a model and instructions<a class="permalink" href="#choose-a-model-and-instructions" aria-label="Link to Choose a model and instructions">#</a></h2>
@@ -175,14 +216,14 @@
 <p>Suppose only changes to a hot path need a benchmark before review. Give the Developer a way to request one. The benchmark can run alongside other work, so choose a repeatable test that tolerates concurrent jobs.</p>
 <ol>
 <li>Choose <strong>Team → Add Worker</strong>. Name it <code>Tester</code>, choose <strong>Custom</strong>, and add a prompt such as “Fetch the exact revision in the linked PR. Run the benchmark in CONTRIBUTING.md and post the comparison on the PR. Keep all existing links.” Choose <strong>Save changes</strong>.</li>
-<li>In <strong>Pipelines → Results → New result</strong>, name the result <code>needs_benchmark</code>. For <strong>When to return it</strong>, enter “The change touches a hot path. Publish the proposed delivery and explain why it needs a benchmark before review.” Set <strong>Required fields</strong> to <code>links.delivery, reason</code>. Choose <strong>Save result</strong>.</li>
-<li>Edit <code>standard</code>. Select <code>develop</code> and choose <code>ready</code> under <strong>Insert after result</strong>. Choose <strong>Add step</strong>. Name it <code>measure</code>, select <code>Tester</code> and check that <code>ready</code> goes to <code>review</code>. Keep <code>blocked</code> set to wait for resolution. Add <code>decline</code> and send it to <code>develop</code> if you want the Tester to request fixes. Explain the threshold in <strong>Step instructions</strong>.</li>
-<li>Return to <code>develop</code>. Set <strong>Destination for ready</strong> back to <code>review</code>. Add <code>needs_benchmark</code> and set its destination to <code>measure</code>. This makes the benchmark conditional. Keep <code>report</code> routed to <code>Report</code>.</li>
-<li><a href="/hermes-galere/docs/pipelines/#test-a-reply">Test a reply</a> for both <code>ready</code> and <code>needs_benchmark</code>. Save changes. The diagram should show two ways to reach <code>review</code>.</li>
+<li>Open <strong>Pipelines → standard</strong>. On the Developer step <code>develop</code>, choose <strong>+ Result → New result</strong>. Name it <code>needs_benchmark</code>. In <strong>When to return it</strong>, enter “The change touches a hot path. Publish the proposed delivery and explain why it needs a benchmark before review.” Set <strong>Required fields</strong> to <code>links.delivery, reason</code>.</li>
+<li>Choose <code>review</code> as the destination of <code>needs_benchmark</code>, then choose <strong>+ Step</strong> on that same branch. Name the inserted step <code>measure</code> and choose <code>Tester</code> as its Worker. Its <code>ready</code> result now leads to <code>review</code>. Add the threshold in <strong>Step instructions</strong>. Keep <code>blocked</code> set to wait for resolution.</li>
+<li>To let the Tester request fixes, choose <strong>+ Result</strong> on <code>measure</code>, select <code>decline</code>, choose <strong>Add result</strong> and send it to <code>develop</code>.</li>
+<li><a href="/hermes-galere/docs/pipelines/#test-a-reply">Test a reply</a> on <code>develop</code>. Expect <code>ready</code> to go straight to <code>review</code>, <code>needs_benchmark</code> to go to <code>measure</code> and <code>report</code> to transfer to <code>Report</code>. Choose <strong>Save changes</strong>.</li>
 </ol>
-<p>To undo this change, remove the <code>needs_benchmark</code> result from <code>develop</code>, remove the unused <code>measure</code> step and save. You can delete an unused custom result in <strong>Results</strong>.</p>
+<p>To undo this setup after saving, select <code>needs_benchmark</code> on <code>develop</code> and choose <strong>Remove result</strong>. Remove the unused <code>measure</code> step. Delete the unused custom definition in <strong>Results</strong> if you no longer need it, then save.</p>
 <h2 id="test-a-reply">Test a reply<a class="permalink" href="#test-a-reply" aria-label="Link to Test a reply">#</a></h2>
-<p>In the pipeline editor, select a Worker step. Choose <strong>Test reply</strong>, then a <strong>Sample result</strong>. Inspect the example and choose <strong>Check reply</strong>. For the testing step above, use this reply at <code>develop</code>.</p>
+<p>Choose <strong>Test reply</strong> beside a Worker in the diagram, then choose a <strong>Sample result</strong>. Inspect the example and choose <strong>Check reply</strong>. For the testing step above, use this reply at <code>develop</code>.</p>
 <pre><code class="language-json">{
   &quot;request&quot;: &quot;preview&quot;,
   &quot;status&quot;: &quot;needs_benchmark&quot;,
@@ -197,7 +238,7 @@
 <p><a href="/hermes-galere/docs/images/test-reply.png"><img src="/hermes-galere/docs/images/test-reply.png" alt="A sample needs_benchmark reply in the pipeline editor routes the card to measure" width="1280" height="860" loading="lazy"></a></p>
 <p>The preview checks the draft and the JSON Schema. It runs locally without starting a Worker, creating a card or contacting GitHub. A live run separately verifies publications, target revisions and operator decisions. Expand <strong>JSON Schema for this step</strong> for the exact contract. See <strong>Stats → Replies</strong> for validation errors from real runs.</p>
 <h2 id="route-issues-by-label">Route issues by label<a class="permalink" href="#route-issues-by-label" aria-label="Link to Route issues by label">#</a></h2>
-<p>In <strong>Pipelines → Issue routing</strong>, select the default task pipeline and the umbrella pipeline. For a separate route for a class of issues, copy an existing pipeline, name and save the copy, then choose <strong>Add rule</strong>. Enter a label such as <code>release</code> and select that copy. Choose <strong>Save routing</strong>.</p>
+<p>In <strong>Pipelines → Issue routing</strong>, select the default task pipeline and the umbrella pipeline. For a separate route for a class of issues, copy an existing task pipeline and name the copy. Open <strong>Issue routing</strong> and choose <strong>Add rule</strong>. Enter a label such as <code>release</code>, select that copy and choose <strong>Save changes</strong>. The rule and its pipeline can be saved together.</p>
 <p>Apply the <a href="/hermes-galere/docs/cards/#intake-label">intake label</a> and any routing labels before the Manager scans a new issue. The reserved <code>umbrella</code> label takes precedence. Otherwise the first matching rule wins. With no match, Galère uses the default. Removing a label after intake leaves the existing card in its pipeline.</p>
 <h2 id="change-a-running-pipeline">Change a running pipeline<a class="permalink" href="#change-a-running-pipeline" aria-label="Link to Change a running pipeline">#</a></h2>
 <p>When a card starts, Galère captures its entry pipeline, all reachable transfers, their steps and the result definitions. This copy is the <strong>snapshot</strong>. Open the card to see its current route, the original route, the captured revision and the results that led here. A retry stays on the same captured step. The next invocation still uses the named Worker’s current model, effort and prompt settings.</p>
@@ -216,7 +257,7 @@
           <a href="/hermes-galere/docs/delivery/"><span>Previous</span>Follow a delivery</a><a href="/hermes-galere/docs/schedules/"><span>Next</span>Schedules and Stats</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#follow-the-three-supplied-pipelines">Follow the three supplied pipelines</a><a class="h2" href="#results-and-destinations">Results and destinations</a><a class="h2" href="#choose-a-model-and-instructions">Choose a model and instructions</a><a class="h2" href="#add-a-testing-step">Add a testing step</a><a class="h2" href="#test-a-reply">Test a reply</a><a class="h2" href="#route-issues-by-label">Route issues by label</a><a class="h2" href="#change-a-running-pipeline">Change a running pipeline</a><a class="h2" href="#worker-memory">Worker memory</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#follow-the-three-supplied-pipelines">Follow the three supplied pipelines</a><a class="h2" href="#results-and-destinations">Results and destinations</a><a class="h3" href="#step-types">Step types</a><a class="h2" href="#choose-a-model-and-instructions">Choose a model and instructions</a><a class="h2" href="#add-a-testing-step">Add a testing step</a><a class="h2" href="#test-a-reply">Test a reply</a><a class="h2" href="#route-issues-by-label">Route issues by label</a><a class="h2" href="#change-a-running-pipeline">Change a running pipeline</a><a class="h2" href="#worker-memory">Worker memory</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
