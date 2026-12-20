@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict, deque
 
-from . import loops, protocol, steps
+from . import forum, loops, protocol, steps
 from . import pipelines as flow
 from .store import Error, encode
 
@@ -534,7 +534,7 @@ def change(tx, row, **fields):
     if "phase" in fields and row["phase"] not in {"invalid", "stalled"}:
         tx.clear("incident-" + row["id"])
     if row["phase"] != "blocked":
-        tx.clear("question-" + row["id"])
+        forum.resolved(tx, "worker-question-" + row["id"], "The Worker block has cleared.")
 
 
 def cleanup(tx, row):
@@ -703,10 +703,13 @@ def advance(tx, row, result, *, links=None, reason="", run=None):
         refs = links or row["links"]
         change(tx, row, phase="blocked", links=refs, reason=reason, failures=0, purpose="task")
         if refs.get("question"):
-            tx.notice(
-                "question-" + row["id"],
-                "question",
-                reason[:500],
+            forum.automatic(
+                tx,
+                "worker-question-" + row["id"],
+                "Worker question · " + row["title"],
+                reason or "A Worker needs your input on the linked discussion.",
+                forum.OPERATOR,
+                include=["GitHubManager"],
                 project=row["project"],
                 card=row["id"],
                 url=refs["question"],
@@ -892,7 +895,7 @@ def command(tx, project, card, action, data=None, *, intake_labels=None):
     active = tx.one("SELECT * FROM runs WHERE card=? AND handled=0", card)
     if active and action in {"park", "restart", "delete", "terminate"}:
         tx.execute("UPDATE runs SET cancel=? WHERE id=?", action, active["id"])
-    elif active and action not in {"take", "edit", "dependencies", "question"}:
+    elif active and action not in {"take", "edit", "dependencies"}:
         raise Error("Wait for the current turn to finish first")
     if row["hold"] and action not in {
         "edit",
@@ -1097,18 +1100,6 @@ def command(tx, project, card, action, data=None, *, intake_labels=None):
         if current(row).get("operation") != "close":
             raise Error("Complete the verification steps before closure.")
         advance(tx, row, "closed")
-    elif action == "question":
-        title = data.get("title")
-        if not isinstance(title, str) or not title.strip():
-            raise Error("Supply the question for the operator")
-        tx.notice(
-            "question-" + card,
-            "question",
-            title[:500],
-            project=project,
-            card=card,
-            url=data.get("url") or next(iter(row["links"].values())),
-        )
     else:
         raise Error("Unknown card command")
     tx.event(

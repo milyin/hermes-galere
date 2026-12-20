@@ -256,8 +256,6 @@ class Walk:
             "Pipelines": "Workflow",
             "Schedules": "Workflow",
             "workflow.yaml": "Workflow",
-            "Runs": "Activity",
-            "Stats": "Activity",
             "General": "Project",
             "GitHub access": "Project",
             "Backup": "Project",
@@ -1063,19 +1061,19 @@ def schedules(w):
     w.dialog("Run weekly").wait_for()
     w.audit("manual-run")
     w.click("Run weekly")
-    w.has("Run started · follow it in Activity → Runs")
+    w.has("Run started · follow it in Runs")
     assert w.home.pending[0]["worker"] == "Tester"
     w.home.now += 2
     w.click("Run now · weekly")
     w.click("Run weekly")
-    w.has("Run skipped · see Activity → Runs for the reason")
+    w.has("Run skipped · see Runs for the reason")
     assert len(w.home.pending) == 1
     w.audit("skipped")
     w.home.finish()
     w.home.metrics["disk_mib"] = 45
     w.click("Run now · weekly")
     w.click("Run weekly")
-    w.has("Run skipped · see Activity → Runs for the reason")
+    w.has("Run skipped · see Runs for the reason")
     assert not w.home.pending
     w.home.metrics["disk_mib"] = 65536
     w.click("Run history · weekly")
@@ -1091,8 +1089,8 @@ def schedules(w):
     expect(w.root.locator(".gl-history-table tbody tr")).to_have_count(2)
     w.click("Event journal")
     w.field("Filter activity").fill("Tester")
-    w.tab("Stats")
-    w.tab("Runs")
+    w.nav("Stats")
+    w.nav("Runs")
     expect(w.field("Filter activity")).to_have_value("Tester")
     w.click("Clear filter")
     w.click("Runs and skips")
@@ -1333,13 +1331,15 @@ def narrow(w):
         "Cards",
         "Pipelines",
         "Schedules",
-        "Activity",
+        "Runs",
+        "Forum",
         "Overview",
     ]:
         w.nav(section)
         w.audit(section + "-phone")
         assert w.root.locator(".gl-nav").evaluate("(el)=>el.scrollWidth<=el.clientWidth+1")
-        if section == "Activity":
+        if section == "Runs":
+            w.click("Runs and skips")
             rows = w.root.get_by_role("region", name="Run history")
             rows.wait_for()
             assert rows.evaluate("e => e.scrollWidth <= e.clientWidth+1")

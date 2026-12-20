@@ -33,11 +33,15 @@ def test_card_notice_lifecycle_and_deduplication(tmp_path):
     def notices():
         return lab.service.read("overview", {})["notices"]
 
-    assert notices()[0]["url"] == question
-    lab.tool("question", card=key, title="Which version?", url=question)
-    assert len(notices()) == 1 and notices()[0]["title"] == "Which version?"
-    lab.tool("retry", card=key)
     assert not notices()
+    (topic,) = lab.tool("forum.list", card=key)["rows"]
+    thread = lab.tool("forum.read", topic=topic["id"])
+    assert thread["url"] == question and thread["posts"][0]["body"] == "Choose a version"
+    lab.tool("forum.reply", topic=topic["id"], body="@Operator Which version?")
+    assert len(lab.tool("forum.list", card=key)["rows"]) == 1
+    lab.tool("retry", card=key)
+    assert not notices() and not lab.tool("forum.list", card=key)["rows"]
+    assert lab.tool("forum.read", topic=topic["id"])["closed"] is not None
     lab.engine.tick()
     pull = "https://github.com/demo/project/pull/42"
     lab.forge.publish(lab.active("Developer"), url=pull)
@@ -173,11 +177,15 @@ def test_repair_candidate_isolated_tested_and_retained(tmp_path):
     assert "Test synthetic fixture 12345." in Path(proposal["patch"]).read_text()
     assert Path(proposal["patch"]).read_text().endswith("Explicit Markdown line break  \n")
     subprocess.run(["git", "apply", "--check", "--reverse", proposal["patch"]], cwd=path, check=True)
-    assert lab.service.read("overview", {})["notices"][0]["kind"] == "repair"
+    (topic,) = lab.service.read("overview", {})["forum"]["rows"]
+    assert topic["repair"] == record["id"] and topic["author"] == "RepairService"
     tool("retain", id=record["id"], assessment="Recheck if the problem comes back")
     latest = tool("repairs")[0]
     assert latest["status"] == "retained" and len(latest["history"]) == 2
     assert latest["history"][-1]["build"] == activation.LOADED_BUILD
+    done = lab.service.read("overview", {})["forum"]
+    assert not done["open"] and done["rows"][0]["closed"]
+    assert done["rows"][0]["repair"] == record["id"] and done["unread"] == 1
     assert not lab.service.read("overview", {})["notices"]
 
 
@@ -238,7 +246,8 @@ def test_replacement_during_repair_rolls_back_the_whole_record(tmp_path, monkeyp
             return (
                 tx.all("SELECT * FROM repairs"),
                 tx.all("SELECT * FROM events WHERE kind LIKE 'repair.%'"),
-                tx.all("SELECT * FROM notices WHERE kind='repair'"),
+                tx.all("SELECT * FROM forum_topics"),
+                tx.all("SELECT * FROM forum_posts"),
             )
 
     before = notebook()
@@ -306,17 +315,22 @@ def test_diagnostics_and_escalation(tmp_path):
     assert lab.active("Technician") and lab.board()[card]["phase"] == "stalled"
     info = lab.service.staff(tech, "health", {})
     assert "Invalid JSON" in info["failures"][0]["message"]
-    lab.service.staff(tech, "escalate", {"reason": "Repeated malformed output"})
+    key = lab.active("Technician")["context"]["forum"]["topic"]
+    assert lab.service.staff(tech, "forum.read", {"topic": key})["card"] == card
+    lab.service.staff(tech, "forum.reply", {"topic": key, "body": "@RepairService Repeated malformed output"})
     lab.act("Technician")
     lab.engine.tick()
     assert lab.active("RepairService")
-    lab.service.staff(repair, "intervention", {"title": "Choose a model"})
+    assert len(lab.service.staff(repair, "forum.read", {"topic": key})["posts"]) == 2
+    lab.service.staff(repair, "forum.reply", {"topic": key, "body": "@Operator Choose a model"})
     lab.act("RepairService")
     overview = lab.service.read("overview", {})
-    note = overview["notices"][0]
-    assert note["kind"] == "repair"
-    lab.operator("resolve", id=note["id"])
-    assert not lab.service.read("overview", {})["notices"]
+    assert overview["forum"]["unread"] == 1 and not overview["notices"]
+    topic = lab.service.read("forum.read", {"topic": key})
+    assert topic["participants"] == ["Operator", "RepairService", "Technician"]
+    assert topic["posts"][-1]["body"] == "@Operator Choose a model"
+    lab.operator("forum.close", topic=key)
+    assert not lab.service.read("overview", {})["forum"]["rows"]
 
 
 def test_profile_switch_uses_owner_store_for_webapp(tmp_path, monkeypatch):

@@ -436,28 +436,41 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             print("PASS interactive Project Manager updated shared settings in Git without a scheduled turn")
             # Run the real CLI, including Staff tools and the owner profile.
             tools.extend(
-                [dict(action="health"), dict(action="escalate", data=dict(reason="Fixture incident"))]
+                [
+                    dict(action="health"),
+                    dict(
+                        action="forum.create",
+                        data=dict(title="Fixture incident", body="@RepairService Investigate this fixture."),
+                    ),
+                ]
             )
             with store.transaction() as tx:
-                tech = app.engine()._reserve(
-                    tx, "", "Technician", job="triage-technician", due=tx.at, prompt="test"
-                )
+                tech = app.engine()._reserve(tx, "", "Technician", job="technician", due=tx.at, prompt="test")
             native.command("-p", "default", host.PULSE, "--run", tech["id"])
             successful(tech)
             assert not tools and not errors
             app.engine().reconcile()
+            topic = state("SELECT id FROM forum_topics WHERE title='Fixture incident'")["id"]
             tools.extend(
                 [
+                    dict(action="forum.read", data=dict(topic=topic)),
                     dict(action="health"),
                     dict(action="repairs"),
                     dict(action="prepare", data=dict(title="Fixture investigation")),
+                    dict(
+                        action="forum.reply", data=dict(topic=topic, body="@Operator Ready for inspection.")
+                    ),
                 ]
             )
-            app.engine().triage()
+            app.engine().deliver_forum()
             repair = state("SELECT * FROM runs WHERE worker='RepairService'")
             successful(repair)
             assert not tools and not errors
             app.engine().reconcile()
+            thread = app.read("forum.read", {"topic": topic})
+            assert thread["posts"][-1]["author"] == "RepairService"
+            assert thread["posts"][0]["deliveries"][0]["state"] == "finished"
+            app.operator("forum.close", dict(topic=topic))
             entry = state("SELECT details FROM repairs WHERE title='Fixture investigation'")
             candidate = Path(entry["details"]["path"])
             assert candidate.is_relative_to(store.root / "repairs")
@@ -549,6 +562,41 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             pulse()
             assert state("SELECT phase FROM cards WHERE id=?", card)["phase"] == "approval"
             assert not state("SELECT id FROM runs WHERE worker='Merger'")
+            manager(
+                "forum.create",
+                {
+                    "card": card,
+                    "title": "Check release target",
+                    "body": "@Operator Which branch is expected?",
+                },
+            )
+            app.engine().reconcile()
+            question = state("SELECT id FROM forum_topics WHERE title='Check release target'")["id"]
+            tools.extend(
+                [
+                    dict(action="help"),
+                    dict(action="forum.read", data={"topic": question}),
+                    dict(
+                        action="forum.close",
+                        data={"topic": question, "body": "Understood. Awaiting approval."},
+                    ),
+                ]
+            )
+            app.operator(
+                "forum.reply",
+                {"topic": question, "body": "@GitHubManager The expected branch is main."},
+            )
+            app.engine().deliver_forum(question)
+            answer = state("SELECT * FROM runs WHERE json_extract(config,'$.topic')=?", question)
+            successful(answer)
+            assert not tools and not errors
+            app.engine().reconcile()
+            posts = app.read("forum.read", {"topic": question})["posts"]
+            assert [p["author"] for p in posts] == ["GitHubManager", "Operator", "GitHubManager"]
+            assert posts[-1]["closing"] and posts[1]["deliveries"][0]["state"] == "finished"
+            assert state("SELECT phase FROM cards WHERE id=?", card)["phase"] == "approval"
+            assert not state("SELECT id FROM runs WHERE worker='Merger'")
+            print("PASS GitHub Manager received a Forum answer without changing approval or merging")
             api.forge.approve(head=api.head)
             manager("confirm", {"card": card})
             pulse()
@@ -565,8 +613,8 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             )
             assert len(calls) == 6 and len(script.results) == 3
             traffic = str(calls) + str(dialogs)
-            # Six runs plus the fresh scoped grant required before activation.
-            assert api.issued == 7 and api.app_secret() not in traffic
+            # Six delivery runs, two Manager discussion turns and the verification before activation.
+            assert api.issued == 9 and api.app_secret() not in traffic
             assert pem.name not in traffic and api.app_pem().decode().splitlines()[1] not in traffic
             assert not (workspace.directory(store, dev)).exists()
             print("PASS one delivery via installed profiles, Codex, gh and a local HTTPS origin")
@@ -584,7 +632,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             assert replacement in scheduled[2][2]
             history = History(store, project_id)
             assert history.memory("Architect").strip() == history.memory("Reviewer").strip() == memory
-            assert len(calls) == 9 and api.issued == 10
+            assert len(calls) == 9 and api.issued == 12
             print("PASS separate fresh scheduled threads, cleanup and per-Worker project memory")
             if browser:
                 from .native_browser import check
@@ -644,7 +692,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
                     assert api.app_pem().splitlines()[1] not in contents
                 resumed = state("SELECT phase,hold FROM cards WHERE id=?", test_card)
                 assert resumed == {"phase": "blocked", "hold": ""}
-                assert len(calls) == 11 and api.issued >= 13 and not api.unexpected
+                assert len(calls) == 11 and api.issued >= 15 and not api.unexpected
                 assert state("SELECT count(*) AS n FROM projects WHERE removed is NULL")["n"] == 1
                 assert state("SELECT count(*) AS n FROM profiles WHERE managed=1")["n"] == 4
                 print("PASS operator conversation in the same Worker thread with explicit release")
@@ -657,6 +705,10 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             assert before
             native.command("plugins", "install", local.as_uri(), "--enable", "--force", timeout=180)
             assert state(project_row, project_id) == before
+            archived = app.read("forum.read", {"topic": topic})
+            assert archived["closed"] is not None
+            assert archived["posts"][0]["deliveries"][0]["run"] == repair["id"]
+            assert archived["posts"][1]["body"] == "@Operator Ready for inspection."
             assert History(store, project_id).document() == before["config"]
             assert state("SELECT phase FROM cards WHERE id=?", card)["phase"] == "closed"
             assert state("SELECT count(*) AS n FROM profiles WHERE managed=1")["n"] == 4
@@ -666,7 +718,9 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             assert ": set" in settings and api.app_secret() not in settings
             if browser:
                 native.command("galere-check")
-            print("PASS forced reinstall kept the project, Git history, cards, profiles, memory and App key")
+            print(
+                "PASS forced reinstall kept the project, Git history, cards, Forum posts, profiles, memory and App key"
+            )
             app.operator("remove", dict(project=project_id))
             assert not state("SELECT name FROM profiles WHERE project=?", project_id)
             print("Project removed. Installation profiles retained.")

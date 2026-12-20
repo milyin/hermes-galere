@@ -51,6 +51,7 @@ def context(**kwargs):
         parts = [
             role_text,
             config["staff"][role]["prompt"],
+            base("forum"),
             "Use galere_staff with action help. If deferred, use tool_search to discover galere_staff.",
         ]
         if project:
@@ -102,20 +103,24 @@ def handle(args, resolver):
 COMMON = {
     "help": "No data. Lists the current role and actions. Each call has {action, data}.",
     "cards": "List cards and their status. Use full card IDs in later calls. Installation Staff supply project.",
-    "history": "Recent Activity. Optional card and project.",
+    "history": "Recent events. Optional card and project.",
+    "forum.members": "Names to @mention and available projects. Supply a project for its managers.",
+    "forum.list": "Your topics. Optional status (open, closed, all), unread, project, card, query, limit or before.",
+    "forum.read": "topic ID. Read the latest messages. Optional limit or before for earlier messages.",
+    "forum.create": "title, body with @mentions or mentions array of names. Optional project, card, run, repair, url. Returns the topic ID.",
+    "forum.reply": "topic ID, body, optional mentions. An @mention invites and alerts that person. On an installation topic, provide invite_project to invite a manager.",
+    "forum.close": "topic ID, optional final body and through (latest message number). Ends discussion only.",
     "configuration": "Read the current project settings and revision. Installation Staff supply project.",
 }
 COMMANDS = {
     "GitHubManager": {
-        "scan": "List eligible sources and tracked cards. Always scan first.",
+        "scan": "List eligible sources and tracked cards. Scan first when reconciling GitHub.",
         "inspect": "Supply card ID or issue URL to read fresh discussions and reviews.",
         "intake": "issue URL, optional priority integer and authorization (operator comment permalink for external issues).",
         "dependencies": "card, dependencies (all prerequisite IDs) and optional require_closed (subset that must close before work, e.g. for an integrated baseline). Use [] to clear either list.",
         "retry": "card. Release a Worker block once resolved or gated. For work requiring a merge, set require_closed before retrying. Never repeat an unchanged blocked attempt.",
         "priority": "card and priority integer.",
         "feedback": "card, evidence (operator feedback permalink), optional worker in snapshot. For report_decision send corrections, rejection or questions to the Architect.",
-        "question": "card, title and url to a project question for the operator.",
-        "resolve": "card with an answered question.",
         "confirm": "card. Check current operator PR approvals or supply comment (operator issue comment permalink agreeing to close). For report_decision supply the new comment approving the latest Architect proposal.",
         "close": "card and peers (array of ALL same-issue PR URLs for other participating installation labels). Verify landing first.",
     },
@@ -128,7 +133,6 @@ COMMANDS = {
         "terminate": "run ID of a verified unresponsive invocation.",
         "repair": "project, card, pipeline name and optional worker. Select an existing valid pipeline.",
         "retry": "project and card. Resume a stalled step after addressing its cause.",
-        "escalate": "reason, optionally run. Refer to Repair Service only.",
     },
     "RepairService": {
         "health": "Inspect incidents, failed cards, current runs and samples.",
@@ -136,14 +140,12 @@ COMMANDS = {
         "prepare": "title, optional project. Make a separate local candidate checkout.",
         "propose": "id, diagnosis, test, before, after and rollback. Record verified evidence and propose the local patch.",
         "retain": "id and assessment of an earlier fix for this version.",
-        "intervention": "title describing required operator action and optional project.",
     },
 }
 
 
 def execute(service, staff, action, data):
-    from . import cards, views
-    from .scheduler import incident
+    from . import cards, forum, views
 
     role = staff["role"]
     if role == "RepairService":
@@ -160,14 +162,41 @@ def execute(service, staff, action, data):
     if staff["project"] and data.get("project", project) != project:
         raise Error("This profile is assigned to another project")
     if action == "help":
+        # A mention is a targeted request, even for roles that normally start
+        # with a repository scan or a review of installation health.
+        with service.store.transaction(read=True) as tx:
+            request = tx.one(
+                """SELECT m.topic FROM runs r JOIN forum_members m
+                     ON m.topic=json_extract(r.config,'$.topic') AND m.member=r.worker
+                   WHERE r.handled=0 AND r.kind='staff' AND r.project=? AND r.worker=?""",
+                staff["project"],
+                role,
+            )
         return {
             "role": role,
             "project": project,
             "actions": allowed,
-            "first_read": {
-                "action": {"GitHubManager": "scan", "ProjectManager": "configuration"}.get(role, "health")
-            },
+            "first_read": (
+                {"action": "forum.read", "data": request}
+                if request
+                else {
+                    "action": {"GitHubManager": "scan", "ProjectManager": "configuration"}.get(role, "health")
+                }
+            ),
         }
+    if action.startswith("forum."):
+        # Keep the registration check and participation check in the same transaction.
+        with service.store.transaction(role, read=action in {"forum.list", "forum.members"}) as tx:
+            if not tx.one(
+                "SELECT 1 FROM profiles WHERE name=? AND role=? AND project=? AND managed=1",
+                staff["name"],
+                role,
+                staff["project"],
+            ):
+                raise Error("This profile is no longer registered")
+            if action in forum.READS:
+                return forum.read(tx, action, data, staff)
+            return forum.write(tx, action, data, staff)
     with service.store.transaction(role, read=True) as tx:
         if action == "health":
             return views.health(tx)
@@ -213,15 +242,6 @@ def execute(service, staff, action, data):
                 raise Error("Choose an active project invocation")
             tx.execute("UPDATE runs SET cancel='terminate' WHERE id=?", run["id"])
             tx.event("run.terminate", run["project"], card=run["card"], run=run["id"])
-        elif action == "escalate":
-            incident(
-                tx, tx.run(data["run"]) if data.get("run") else None, str(data["reason"])[:500], repair=True
-            )
-        elif action == "intervention":
-            tx.notice("repair-service", "repair", data["title"][:500], project=project)
-        elif action == "resolve":
-            tx.card(data["card"], project)
-            tx.clear("question-" + data["card"])
         else:
             if action == "priority":
                 action, data = "edit", {"card": data["card"], "priority": data["priority"]}

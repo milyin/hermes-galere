@@ -1305,7 +1305,9 @@ def test_scheduled_corrections_preserve_thread_and_budget(tmp_path, monkeypatch,
         run = tx.run(run_id)
         assert run["handled"] and run["metrics"]["tokens"] == 33
         assert not tx.one("SELECT * FROM sessions WHERE id=?", run["session"])
-        assert bool(tx.option("triage-technician")) == (final != "good")
+        assert bool(tx.one("SELECT 1 FROM forum_deliveries WHERE member='Technician' AND run IS NULL")) == (
+            final != "good"
+        )
     stats = lab.service.read("stats", {})["validation"]
     assert [r["attempt"] for r in reversed(stats)] == ([1, 2] if final == "good" else [1, 2, 3])
     assert {r["outcome"] for r in stats} == ({"ready"} if final == "good" else {"failed"})

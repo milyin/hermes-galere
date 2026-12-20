@@ -38,7 +38,7 @@ Build the deterministic runner alongside the real engine. Run [issue to delivery
 | GitHub | One App and distinct Apps, signed work, author checks, label intake, operator approval for reports and code, stacked work, coordinated repositories, mechanical integration and rework. Exercise a lost acknowledgement without a duplicate publication. |
 | Sessions and scheduling | Observe, take control, return to workflow, park, unpark, delete and restart. Demonstrate gateway recovery during a turn and after offline completion. Verify skipped cron occurrences, bounded retries and repair after repeated misses. |
 | Configuration and repair | Use the WebApp to edit the team, prompts, schedules and pipelines. Verify Git backup, an upstream conflict, per-Worker project memory, project pause and reinstall, and a local repair proposal that leaves catalog code untouched. |
-| WebApp and operations | Exercise all pages in a browser. Check action links and clearing of operator requests, timeline lanes, refusal markers, per-project and combined Stats, cleanup by age and disk budget, and continued work after closing the browser. |
+| WebApp and operations | Exercise all pages in a browser. Check the Forum handoff, invitation and closure rules, access across two projects, action links, timeline lanes, refusal markers, per-project and combined Stats, cleanup by age and disk budget, and continued work after closing the browser. |
 
 ### 4. Check the package that users would install
 

@@ -289,14 +289,14 @@ def scenarios(w):
     w.click("Refresh")
     w.has("Test configuration")
     expect(w.root.locator(".gl-nav button")).to_have_text(
-        ["Overview", "Cards", "Activity", "Workflow", "Project"]
+        ["Overview", "Cards", "Runs", "Stats", "Forum", "Workflow", "Project"]
     )
     expect(w.root.locator(".gl-global button")).to_have_text(["Service", "Settings"])
     workflow(w, history)
     repeat_saves(w, history)
     merge(w, history)
-    w.nav("Activity")
-    expect(w.root.get_by_role("tab")).to_have_text(["Runs", "Stats"])
+    w.nav("Runs")
+    expect(w.root.get_by_role("tab")).to_have_count(0)
     w.field("Trigger").select_option("template")
     w.contains("Template merge")
     w.has("Repair Service")

@@ -26,7 +26,7 @@ Choose **Overview → Start automation**. Check the repository, branch, operator
 
 The [GitHub Manager](TEAM.md#github-manager) checks for work every ten minutes by default. To request a check now, open **Workflow → Schedules**, find `intake` and choose **Run now**. If a check is running, let it finish.
 
-Open **Cards**. Look for one card with a link to your issue. If you [can’t find the card](WEBAPP.md#where-is-my-task), look at **Activity → Runs** for the last Manager run and [check intake](SETUP.md#9-troubleshooting).
+Open **Cards**. Look for one card with a link to your issue. If you [can’t find the card](WEBAPP.md#where-is-my-task), look at **Runs** for the last Manager run and [check intake](SETUP.md#9-troubleshooting).
 
 ## 3. Check the work
 
@@ -48,7 +48,7 @@ The Manager checks your agreement, the Merger integrates the PR, and a later Man
 
 ## 5. Verify the result and pause
 
-Check the link on `main`, the merged PR, the closed issue and the closed card. In **Activity → Stats**, inspect the Developer, Reviewer and Merger runs on the card’s timeline.
+Check the link on `main`, the merged PR, the closed issue and the closed card. In **Stats**, inspect the Developer, Reviewer and Merger runs on the card’s timeline.
 
 Choose **Overview → Pause project** to stop new work. Let any active runs finish. Closing the browser alone leaves the project active. If you want to undo the example, use the repository’s normal revert process. Restarting a card cannot undo a merge.
 

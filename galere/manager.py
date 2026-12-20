@@ -82,6 +82,16 @@ class Manager:
         with self.store.transaction(read=True) as tx:
             table = cards.board(tx, self.project)
             order = cards.planned_order(table.values())
+            # Point the Manager back to its own conversation on a later pass.
+            # Do not expose other participants' threads or copy local messages to GitHub.
+            topics = {}
+            for item in tx.all(
+                """SELECT t.id,t.card FROM forum_topics t JOIN forum_members m ON m.topic=t.id
+                   WHERE m.member='GitHubManager' AND t.project=? AND t.closed IS NULL
+                     AND t.card IS NOT NULL ORDER BY t.latest DESC""",
+                self.project,
+            ):
+                topics.setdefault(item["card"], []).append(item["id"])
             for item in issues:
                 if entries := order.get(canonical(self.cfg, item["url"], "issues")):
                     rank, position, _ = entries[0]
@@ -104,6 +114,7 @@ class Manager:
                     priority=r["effective"],
                     tracking=cards.tracking(r),
                     discussion=cards.reporting(r),
+                    topics=topics.get(i, []),
                     parents=r["parents"],
                 )
                 for i, r in table.items()

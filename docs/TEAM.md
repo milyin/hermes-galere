@@ -33,23 +33,23 @@ The **App ID** identifies the bot registration. An **installation** grants it pe
 
 ## Staff
 
-Staff are Hermes profiles with access to Galère’s administrative tools. Galère creates them when you start automation, or you can create project profiles in **Workflow → Team** and shared profiles in **Service → Installation**. Use **Chat** beside a profile to talk to it.
+Staff are Hermes profiles with access to Galère’s administrative tools. Galère creates them when you start automation, or you can create project profiles in **Workflow → Team** and shared profiles in **Service → Installation**. Use **New topic** beside a profile to start a shared [Forum discussion](FORUM.md). Use **Chat** for a direct Hermes conversation, including checking model access before enabling automation.
 
 ### GitHub Manager
 
-One per project. Checks the project’s repositories, turns eligible issues into cards, reconciles dependencies, routes your replies, verifies your approval and checks the result before closing the issue. This profile handles administration. Workers decide how to implement, review and integrate changes.
+One per project. Checks the project’s repositories, turns eligible issues into cards, reconciles dependencies, routes your replies, verifies your approval and checks the result before closing the issue. This profile handles administration. Workers decide how to implement, review and integrate changes. The Manager asks you about discrepancies in a card-linked Forum topic.
 
 ### Project Manager
 
-One per project. Helps you adjust the team, prompts, schedules and pipelines in chat. Ask for a proposal or explicitly request a change. It has no scheduled job. Asking it to apply an intake label can start work.
+One per project. Helps you adjust the team, prompts, schedules and pipelines through chat or Forum. Ask for a proposal or explicitly request a change. It has no scheduled job. Asking it to apply an intake label can start work.
 
 ### Technician
 
-Shared by all projects. Investigates stalled work and broken pipelines. It can stop an unresponsive run, repair an invalid pipeline and request a repair. You can also enable periodic checks in **Service → Installation**.
+Shared by all projects. Investigates stalled work and broken pipelines. It can stop an unresponsive run, repair an invalid pipeline and mention `@RepairService` in Forum with a description of a problem it cannot resolve. You can also enable periodic checks in **Service → Installation**.
 
 ### Repair Service
 
-Shared by all projects. Investigates faults in Galère and can prepare a patch in a separate local checkout. You decide whether to install it. You can also ask this profile to [suggest a template conflict resolution](CONFIGURATION.md#merge-a-template-update). That request produces text for review without installing a patch or saving configuration. [Inspect a repair and plan a rollback](SETUP.md#review-a-local-repair).
+Shared by all projects. Investigates faults in Galère and can prepare a patch in a separate local checkout. It can mention `@Operator` in Forum and link the repair record. You decide whether to install it. You can also ask this profile to [suggest a template conflict resolution](CONFIGURATION.md#merge-a-template-update). That request produces text for review without installing a patch or saving configuration. [Inspect a repair and plan a rollback](SETUP.md#review-a-local-repair).
 
 ## Workers
 
@@ -62,7 +62,7 @@ Workers are named coding agents. Galère starts Codex, the program that runs eac
 | Merger | Checks prerequisites, prepares integration locally and merges approved PRs. | After your approval, for code changes |
 | Architect | Maintains [umbrella issues](CARDS.md#umbrella-issues), ranks goals, checks for regressions and partial merges, assesses completed task lists and [discusses reports with you](CARDS.md#decide-what-to-do-with-a-report). | On reports, on individual goals and in a daily project-wide review with optional earlier checks |
 
-A **harness** is the program Galère uses to start and resume a Worker. Galère 0.5.0 supports Codex CLI. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.
+A **harness** is the program Galère uses to start and resume a Worker. Galère 0.6.0 supports Codex CLI. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.
 
 A Worker keeps a [session and workspace](CARDS.md#sessions-and-workspaces) for each active card. A scheduled Worker starts a new session each time. [Worker memory](PIPELINES.md#worker-memory) carries notes between tasks in the same project.
 

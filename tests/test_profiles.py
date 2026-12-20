@@ -84,7 +84,7 @@ def test_scheduler_refreshes_after_replies_before_triage(managed, monkeypatch):
     scheduler = Mock()
     scheduler.reconcile.side_effect = reconcile
     scheduler.timers.side_effect = lambda checked_at: events.append("timers")
-    scheduler.triage.side_effect = lambda: events.append("repair")
+    scheduler.deliver_forum.side_effect = lambda: events.append("repair")
 
     def refresh(*args):
         events.append("refresh")

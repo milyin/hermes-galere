@@ -42,7 +42,7 @@ def request(service, data):
         if not tx.one("SELECT name FROM profiles WHERE role=? AND project='' AND managed=1", ROLE):
             raise Error("Create the Repair Service profile in Service → Installation first.")
         if tx.one("SELECT id FROM runs WHERE worker=? AND handled=0", ROLE):
-            raise Error("Repair Service is busy. Check Activity → Runs and try again after it finishes.")
+            raise Error("Repair Service is busy. Check Runs and try again after it finishes.")
         if tx.project(data["project"])["revision"] != current["revision"]:
             raise Error("Configuration changed. Merge the new revision first.")
         if engine._admit(tx, None, metrics, job="template-merge", staff=True):

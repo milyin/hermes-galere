@@ -1,6 +1,7 @@
 """One implementation shared by Hermes' profile-aware dashboard and plugin RPC."""
 
 import json
+import sqlite3
 
 from fastapi import APIRouter, Body, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
@@ -100,7 +101,20 @@ def status():
 def _check_data(action, data):
     # Reject misshapen fields before a lookup, GitHub call or state change. In
     # particular, a nonempty string such as "false" must never authorize delivery.
-    for name in ("project", "card", "run", "id", "message", "session", "worker", "revision", "job", "role"):
+    for name in (
+        "project",
+        "card",
+        "run",
+        "id",
+        "message",
+        "session",
+        "worker",
+        "revision",
+        "job",
+        "role",
+        "topic",
+        "invite_project",
+    ):
         if name in data and not isinstance(data[name], str):
             if name == "card" and data[name] is None and action in ("activity", "card.create"):
                 continue
@@ -150,6 +164,16 @@ def _call(envelope, *, write):
                     result = app.operator(action, data)
                 if operation:
                     operation.outcome(result)
+                if action in ("forum.create", "forum.reply"):
+                    diagnostics.step("Notify available Forum participants")
+                    try:
+                        _deliver(app, result)
+                    except (Error, OSError, sqlite3.Error):
+                        # A delivery attempt is best effort. Never ask the
+                        # operator to send a message which is already saved.
+                        if operation:
+                            operation.item["state"] = "attention"
+                        diagnostics.step("Message saved. Check delivery on the next scheduler pass.")
                 if action.startswith("card.") or action in ("say", "resume", "remove"):
                     diagnostics.step("Reconcile runs and dispatch eligible work")
                     _wake(app)
@@ -194,6 +218,14 @@ def _call(envelope, *, write):
         return {"ok": False, "error": "Check the installation's local files and available storage."}
 
 
+def _deliver(app, topic):
+    # A committed message survives a busy profile or a disabled scheduler.
+    with app.store.transaction(read=True) as tx:
+        enabled = tx.option("cron", {}).get("enabled")
+    if enabled and not host.paused(app.store):
+        app.engine().deliver_forum(topic)
+
+
 def _wake(app):
     """Apply lifecycle changes immediately. Only an enabled owner starts new work."""
     from .workspace import clean
@@ -207,7 +239,7 @@ def _wake(app):
         scheduler.dispatch()
 
 
-@router.post("/view", summary="Read Galère data, including overview, cards, activity and statistics")
+@router.post("/view", summary="Read Galère data, including overview, cards, Forum, runs and statistics")
 def view(envelope: object = Body(...)):
     return _call(envelope, write=False)
 

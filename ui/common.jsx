@@ -12,6 +12,14 @@ export const roles = {
 export const label = (name) => (Object.hasOwn(roles, name) ? roles[name] : name)
 export const copy = (obj) => JSON.parse(JSON.stringify(obj))
 export const id = (value) => (value ? value.slice(0, 7) : '—')
+export function projectName(state, key) {
+  if (!key) return 'Installation'
+  const project = state.projects.find((p) => p.id === key)
+  if (!project) return 'Removed project · ' + id(key)
+  return state.projects.some((p) => p.id !== key && p.name === project.name)
+    ? project.name + ' · ' + id(key)
+    : project.name
+}
 export const format = (at, full = false) =>
   at
     ? new Date(at * 1000).toLocaleString(
@@ -81,12 +89,12 @@ export const names = {
   RepairService: 'red',
 }
 export const paint = (name) => 'var(--gl-' + (Object.hasOwn(names, name) ? names[name] : 'teal') + ')'
-export const kinds = ['Overview', 'Cards', 'Activity', 'Workflow', 'Project']
+export const kinds = ['Overview', 'Cards', 'Runs', 'Stats', 'Forum', 'Workflow', 'Project']
 
 export function skipReason(reason) {
   const reasons = {
     paused: 'The project was paused.',
-    running: 'A previous turn was still running. Check Activity.',
+    running: 'A previous turn was still running. Check Runs.',
     missed: 'The scheduler missed this time. Check gateway status in Service → Installation.',
     slots: 'All Worker slots were in use. Wait for a slot or review the project limit.',
     memory: 'Available memory was below the installation minimum.',
@@ -105,7 +113,9 @@ const shapes = {
   Workflow: 'M4 5h6v6H4zM14 13h6v6h-6zM10 8h7v5M7 11v5h7',
   Pipelines: 'M4 5h6v6H4zM14 13h6v6h-6zM10 8h7v5M7 11v5h7',
   Schedules: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18M12 7v5l4 2',
-  Activity: 'M2 12h5l3-8 4 16 3-8h5',
+  Runs: 'M2 12h5l3-8 4 16 3-8h5',
+  Forum:
+    'M4 3h12a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H9l-5 4v-4H3V4a1 1 0 0 1 1-1z M20 7h1v12h-2v3l-5-3h-4 M7 7h6M7 10h4',
   Stats: 'M4 3v18h17M8 6h7M12 11h8M8 16h10',
   Settings: 'M3 6h5m5 0h8M3 12h11m5 0h2M3 18h3m5 0h10 M8 4h5v4H8z M14 10h5v4h-5z M6 16h5v4H6z',
   plus: 'M12 5v14M5 12h14',
@@ -248,9 +258,9 @@ export function RunLink({ run, card, children = 'View run log' }) {
     </Button>
   )
 }
-export function Help({ title, children }) {
+export function Help({ title, children, expanded }) {
   return (
-    <details className="gl-help">
+    <details className="gl-help" open={expanded || undefined}>
       <summary>{title}</summary>
       <div className="gl-stack">{children}</div>
     </details>
@@ -561,6 +571,18 @@ export function Pairs({ items }) {
     </dl>
   )
 }
+export function revealFocus(event) {
+  // When the first line was already visible, Firefox can leave the rest
+  // of a multi-line link or input below the edge after a keyboard Tab.
+  const field = event.target
+  const area = event.currentTarget
+  if (field === area || !area.contains(field) || !field.matches(':focus-visible')) return
+  const box = field.getBoundingClientRect()
+  const panel = area.getBoundingClientRect()
+  if (box.height <= panel.height && (box.top < panel.top || box.bottom > panel.bottom))
+    field.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+}
+
 export function Sheet({ name, close, children, footer, wide = false, inspecting = false, quiet = false }) {
   const ref = useRef()
   const { pending, recovery } = useApp()
@@ -645,20 +667,7 @@ export function Sheet({ name, close, children, footer, wide = false, inspecting 
           )}
         </div>
         {!inspecting && <Message quiet={quiet} />}
-        <div
-          className="gl-sheet-body"
-          tabIndex={recovery ? 0 : undefined}
-          onFocus={(event) => {
-            // Firefox can leave most of a tall input below the visible panel
-            // when only its first line was visible before a keyboard Tab.
-            const field = event.target
-            if (field === event.currentTarget || !field.matches(':focus-visible')) return
-            const box = field.getBoundingClientRect()
-            const panel = event.currentTarget.getBoundingClientRect()
-            if (box.height <= panel.height && (box.top < panel.top || box.bottom > panel.bottom))
-              field.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
-          }}
-        >
+        <div className="gl-sheet-body" tabIndex={recovery ? 0 : undefined} onFocus={revealFocus}>
           {children}
         </div>
         {footer && <footer>{footer}</footer>}

@@ -474,7 +474,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             manager = Manager(store, run["project"], gh, run["context"]["project"])
             with channel.serve(store, run, manager) as calls:
                 raw, metrics = _staff(store, run, log, check)
-            if not calls["reads"]:
+            if not calls["reads"] and "forum" not in run["context"]:
                 raise Error(
                     "GitHub Manager did not read any sources. "
                     + (calls["last_error"] or "Check the profile's model and tool support.")
@@ -614,7 +614,8 @@ def pulse(store):
                 scheduler.sample()
                 scheduler.timers(checked_at=checked_at)
                 scheduler.health()
-                scheduler.triage()
+                diagnostics.step("Deliver outstanding Forum mentions")
+                scheduler.deliver_forum()
                 diagnostics.step("Dispatch eligible work and prune old logs")
                 scheduler.dispatch()
                 logs.prune(store)

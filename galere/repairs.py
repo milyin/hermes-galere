@@ -7,7 +7,7 @@ import subprocess
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
-from . import VERSION, activation, host
+from . import VERSION, activation, forum, host
 from .projects import public
 from .store import Error, encode
 
@@ -207,13 +207,20 @@ def repair(store, action, data):
                 key,
             )
             if status == "proposed":
-                tx.notice(
+                forum.automatic(
+                    tx,
                     "proposal-" + key,
-                    "repair",
                     "Review local patch · " + record["title"],
+                    "I've prepared a local patch for review. Open the repair record for the test results "
+                    "and rollback instructions. The installed code is unchanged.\n\n" + details["diagnosis"],
+                    forum.OPERATOR,
+                    author="RepairService",
                     project=record["project"],
+                    repair=key,
                 )
             else:
-                tx.clear("proposal-" + key)
+                forum.resolved(
+                    tx, "proposal-" + key, "The patch was retained for reference. See the repair record."
+                )
             tx.event("repair." + status, record["project"], repair=key, version=VERSION)
         return details

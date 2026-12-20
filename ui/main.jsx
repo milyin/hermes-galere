@@ -1,16 +1,31 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { host, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
-import { Brand, Button, Context, Doc, Icon, Message, Problem, Sheet, kinds, useInvalidFocus } from './common'
+import {
+  Brand,
+  Button,
+  Context,
+  Doc,
+  Icon,
+  Message,
+  Problem,
+  Sheet,
+  kinds,
+  projectName,
+  revealFocus,
+  useInvalidFocus,
+} from './common'
 import { Activation, AppSetup, Wizard } from './setup'
 import { usePrerequisites, Welcome } from './prerequisites'
 import { CardEditor, CardSheet, Cards, Overview, Session } from './work'
-import { Activity } from './activity'
+import { Runs } from './runs'
+import { Stats } from './stats'
+import { Forum } from './forum'
 import { Workflow } from './pipeline-editor'
 import { DeveloperSettings, ProjectPage, Service, Settings } from './settings'
 import { Diagnostics, operationName, traceId } from './diagnostics'
 import styles from './styles.css'
 
-const pages = { Overview, Cards, Activity, Workflow, Project: ProjectPage, Service, Settings }
+const pages = { Overview, Cards, Runs, Stats, Forum, Workflow, Project: ProjectPage, Service, Settings }
 
 // GALERE_BUILD is stamped into the installed bundle by build.mjs. Pre-0.1.1
 // routers have no build identity and may not know the new action names.
@@ -82,6 +97,7 @@ function App({ ctx, selection }) {
   const [confirmation, confirm] = useState()
   const drafts = useRef(new Set())
   const pipelineSelection = useRef(new Map())
+  const runFilters = useRef(new Map())
   const writing = useRef(false)
   const seq = useRef(0)
   const frame = useRef()
@@ -117,7 +133,7 @@ function App({ ctx, selection }) {
   // Track only the label and timing. Never retain the key, filename or request body.
   const send = useCallback(
     async (route, payload, trace) => {
-      if (route === 'view') return transport(route, payload)
+      if (route === 'view' || payload.action === 'forum.seen') return transport(route, payload)
       trace ||= traceId()
       const action = route === 'github-key' ? route : payload.action
       const role = action === 'profile' ? payload.data?.role : ''
@@ -307,13 +323,11 @@ function App({ ctx, selection }) {
   const act = (action, data = {}, then, onError) =>
     perform(async () => {
       const trace = traceId()
-      const reply = await write(action, { project: state.project?.id, ...data }, trace)
+      const reply = await write(action, { project: state.project?.id || '', ...data }, trace)
       then?.(reply)
       const messages = {
         check_tools: 'Codex ready · ' + reply?.model,
-        run: reply
-          ? 'Run started · follow it in Activity → Runs'
-          : 'Run skipped · see Activity → Runs for the reason',
+        run: reply ? 'Run started · follow it in Runs' : 'Run skipped · see Runs for the reason',
         sync: reply || 'Configuration synchronized',
         configure: 'Saved to project Git',
         say: 'Message queued · the card stays under your control',
@@ -322,7 +336,10 @@ function App({ ctx, selection }) {
         scheduler: data.enabled ? 'Scheduler enabled' : 'Scheduler disabled',
         memory: 'Memory saved to project Git',
         discard: 'Queued message removed',
-        resolve: 'Marked as handled',
+        'forum.create': 'Topic opened',
+        'forum.reply': 'Reply posted',
+        'forum.close': 'Topic closed',
+        'forum.join': 'You joined the topic',
         'card.create': 'Card created',
         'card.edit': 'Card updated',
         'card.park': 'Card parked',
@@ -365,6 +382,7 @@ function App({ ctx, selection }) {
     project: current,
     destination,
     pipelineSelection,
+    runFilters,
     drafts,
     guard,
     focusInvalid,
@@ -450,7 +468,7 @@ function App({ ctx, selection }) {
           </Problem>
         )}
         {state ? (
-          <div className="gl-frame" ref={frame}>
+          <div className="gl-frame" ref={frame} onFocus={revealFocus}>
             <div className="gl-head">
               <Brand />
               {current && (
@@ -468,9 +486,7 @@ function App({ ctx, selection }) {
                   >
                     {state.projects.map((x) => (
                       <option key={x.id} value={x.id}>
-                        {x.name}
-                        {state.projects.some((p) => p.id !== x.id && p.name === x.name) &&
-                          ' · ' + x.id.slice(0, 7)}
+                        {projectName(state, x.id)}
                       </option>
                     ))}
                   </select>
@@ -525,7 +541,7 @@ function App({ ctx, selection }) {
             </div>
             <nav className="gl-nav" aria-label="Galère">
               {kinds
-                .filter((k) => current || k === 'Overview')
+                .filter((k) => current || k === 'Overview' || k === 'Forum')
                 .map((k) => (
                   <button
                     key={k}
@@ -535,6 +551,14 @@ function App({ ctx, selection }) {
                   >
                     <Icon name={k} />
                     <span>{k}</span>
+                    {k === 'Forum' && state.forum.unread > 0 && (
+                      <span className="gl-nav-count">
+                        {state.forum.unread}
+                        <i className="gl-sr">
+                          {state.forum.unread === 1 ? ' unread topic' : ' unread topics'}
+                        </i>
+                      </span>
+                    )}
                     {k === 'Overview' && state.notices.length > 0 && (
                       <span className="gl-nav-count">
                         {state.notices.length}
@@ -549,7 +573,7 @@ function App({ ctx, selection }) {
             <main className="gl-body" key={visit + '-' + page + current?.id}>
               {project && current?.id !== project ? (
                 <p role="status">Opening project…</p>
-              ) : !current && kinds.includes(page) ? (
+              ) : !current && kinds.includes(page) && page !== 'Forum' ? (
                 <Welcome />
               ) : (
                 <Page />

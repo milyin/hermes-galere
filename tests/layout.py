@@ -156,6 +156,7 @@ def layout(w):
         "Service",
         "Project",
         "Runs",
+        "Forum",
         "Pipelines",
         "workflow.yaml",
         "project.yaml",

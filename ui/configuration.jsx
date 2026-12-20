@@ -31,7 +31,7 @@ export { validName }
 
 const description = {
   GitHubManager: 'Checks issues, comments and approvals. Creates cards and keeps them aligned with GitHub.',
-  ProjectManager: 'Discuss team settings, prompts and pipelines in chat. Has no scheduled turn.',
+  ProjectManager: 'Helps with team settings, prompts and pipelines on request. Has no scheduled turn.',
   Technician: 'Checks system health, recovers stalled work and calls the Repair Service when needed.',
   RepairService: 'Investigates failures and records local fixes for this installation.',
   Developer: 'Publishes a change for review or sends a report to the Architect.',
@@ -409,7 +409,7 @@ function MemoryEdit({ text, name, close }) {
 }
 
 export function Team({ workflow, installation = false }) {
-  const { state, project, act, fail } = useApp()
+  const { state, project, act, fail, go } = useApp()
   const model = useConfig(workflow)
   const { cfg, edit, draft } = model
   const [memory, view] = useState()
@@ -451,6 +451,16 @@ export function Team({ workflow, installation = false }) {
           {!staff && Object.hasOwn(project.config.workers, name) && (
             <Button tone="small" aria-label={'Memory · ' + label(name)} onClick={() => view(name)}>
               Memory
+            </Button>
+          )}
+          {staff && profile && (
+            <Button
+              tone="small"
+              icon="Forum"
+              aria-label={'New Forum topic for ' + label(name)}
+              onClick={() => go('Forum', { create: true, to: name, project: global ? '' : project.id })}
+            >
+              New topic
             </Button>
           )}
           {staff &&
@@ -537,8 +547,9 @@ export function Team({ workflow, installation = false }) {
         name="Project Staff"
         sub={
           <>
-            Starting automation creates these Hermes profiles. Create one now to chat before starting. Check
-            each profile’s <Doc topic="profiles">model access</Doc> in Hermes.
+            Starting automation creates these Hermes profiles. Use <Doc topic="forum">Forum</Doc> for shared
+            questions or Chat for a direct conversation. Check each profile’s{' '}
+            <Doc topic="profiles">model access</Doc> in Hermes.
           </>
         }
       >
@@ -802,7 +813,7 @@ export function Schedules({ workflow }) {
               <Button
                 tone="small ghost"
                 aria-label={'Run history · ' + name}
-                onClick={() => go('Activity', { job: name })}
+                onClick={() => go('Runs', { job: name })}
               >
                 History
               </Button>
@@ -839,7 +850,7 @@ export function Schedules({ workflow }) {
         })}
       </Panel>
       <div className="gl-row">
-        <Button tone="ghost" onClick={() => go('Activity')}>
+        <Button tone="ghost" onClick={() => go('Runs')}>
           View all runs and skips
         </Button>
       </div>

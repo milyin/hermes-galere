@@ -346,7 +346,7 @@ function Timeline({ stats, projects, list }) {
       ) : (
         <Panel
           name="Timeline"
-          sub="Each row is a card or scheduled job. Select a block for details, a lane for nearby events or Events to search all runs."
+          sub="Each row is a card, scheduled job or Staff task. Select a block for details, a lane for nearby events or Events to search all runs."
         >
           {!stats.timeline.length && (
             <div className="gl-line">

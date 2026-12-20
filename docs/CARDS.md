@@ -106,7 +106,7 @@ The card shows **waiting for closure** and uses no Worker slot. Work resumes aut
 | Parked | Choose **Unpark** to allow work again. |
 | Closed | Check the final result at its source. The card keeps its history. |
 
-A notice in **Overview** calls for attention. Clearing a notice only dismisses that reminder. Record decisions at their source.
+Use **Forum → New topic** on a card to ask Staff for help. Existing conversations are listed on the card. [Reply in Forum](FORUM.md#answer-a-question) to coordinate with the Manager. A Worker’s linked question stays on the external issue. Record delivery and plan decisions there or on the relevant pull request.
 
 ## Decide what to do with a report
 

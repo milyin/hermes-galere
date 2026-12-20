@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from . import VERSION, cards, diagnostics, host, pipelines
+from . import VERSION, cards, diagnostics, forum, host, pipelines
 from .config import settings
 from .scheduler import slots
 from .store import Error
@@ -98,6 +98,7 @@ def summary(tx, project="", staff=None, *, compact=False):
         "profiles": tx.all("SELECT * FROM profiles ORDER BY role"),
         "cards": rows,
         **({"workflows": shared} if compact else {}),
+        "forum": forum.summary(tx),
         "notices": tx.all("""SELECT * FROM notices WHERE resolved IS NULL AND (kind!='proposal' OR
                             EXISTS(SELECT 1 FROM cards WHERE id=notices.card AND hold=''))
                             ORDER BY created DESC"""),
@@ -120,6 +121,7 @@ def detail(tx, card):
     row = tx.card(card)
     return {
         "card": cards.board(tx, row["project"])[card],
+        "topics": forum.listing(tx, {"card": card, "status": "all", "limit": 5}),
         "events": activity(tx, row["project"], card, limit=500),
         "sessions": tx.all(
             "SELECT * FROM sessions WHERE card=? AND generation=? ORDER BY created DESC",

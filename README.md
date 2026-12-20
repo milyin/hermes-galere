@@ -8,7 +8,7 @@
 
 ## Install
 
-Galère 0.5.0 uses the native Hermes plugin installer and the Hermes WebApp. It targets Linux and macOS with **Hermes 1.0.5 or later**, Git, GitHub CLI (`gh`) and Codex CLI. Linux has been exercised in WSL2. macOS verification is pending. This is a source release candidate. Catalog review is separate.
+Galère 0.6.0 uses the native Hermes plugin installer and the Hermes WebApp. It targets Linux and macOS with **Hermes 1.0.5 or later**, Git, GitHub CLI (`gh`) and Codex CLI. Linux has been exercised in WSL2. macOS verification is pending. This is a source release candidate. Catalog review is separate.
 
 Use the default Hermes profile to install Galère directly from GitHub and open the WebApp.
 
@@ -31,7 +31,9 @@ For a long-term goal, put **both** labels on the issue. Find it under **Overview
 
 In [**Workflow**](docs/PIPELINES.md), use [**Operations**](docs/PIPELINES.md#edit-a-worker-step) to choose a Worker and write its prompt and reply options. Switch to **Pipelines** to connect steps and choose what happens next. `develop` handles deliveries, `report` handles investigations and `umbrella` handles goals. You can [route selected changes to a Tester](docs/PIPELINES.md#add-a-testing-step) and try a sample reply without running a Worker.
 
-**Workflow → workflow.yaml** lets you reuse the team, operations, pipelines and schedules across projects. **Project → project.yaml** holds repositories, identities and project limits. Both files share the [visual and YAML editors](docs/CONFIGURATION.md). Check **Activity → Runs** for each turn or skipped start.
+**Workflow → workflow.yaml** lets you reuse the team, operations, pipelines and schedules across projects. **Project → project.yaml** holds repositories, identities and project limits. Both files share the [visual and YAML editors](docs/CONFIGURATION.md). Check **Runs** for each turn or skipped start.
+
+Open [**Forum**](docs/FORUM.md) to ask [Staff](docs/TEAM.md#staff) about a card or answer a question from the GitHub Manager. Mention `@Technician` to request help with a stalled run. **Stats** shows when agents worked and what they used. Delivery approvals stay on GitHub.
 
 ## What happens to an issue
 

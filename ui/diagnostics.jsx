@@ -30,7 +30,10 @@ const names = {
   pulse: 'Scheduler check',
   say: 'Queuing the message',
   discard: 'Removing the queued message',
-  resolve: 'Updating the reminder',
+  'forum.create': 'Opening a Forum topic',
+  'forum.reply': 'Posting a Forum reply',
+  'forum.join': 'Joining a Forum topic',
+  'forum.close': 'Closing a Forum topic',
 }
 export const operationName = (action, role) => {
   if (role && action === 'profile') return 'Preparing ' + label(role)
@@ -160,8 +163,7 @@ export function Diagnostics({ filter, trace, entry }) {
           Latest first · local time · Galère {state.version} · build <code>{state.build}</code>
         </p>
         <p>
-          Refreshes automatically. Open a run in Activity for agent output.{' '}
-          <Doc topic="logs">Using these logs</Doc>
+          Refreshes automatically. Go to Runs for agent output. <Doc topic="logs">Using these logs</Doc>
         </p>
       </div>
       {offline && (

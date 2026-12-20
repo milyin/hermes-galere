@@ -163,7 +163,15 @@ def staff(run):
 
         return prompt(ctx["merge"]["case"])
     project = ctx.get("project")
-    blocks = [base(cfg["role"]), cfg["prompt"], cfg["cron_prompt"]]
+    blocks = [base(cfg["role"]), cfg["prompt"], cfg["cron_prompt"], base("forum")]
+    if case := ctx.get("forum"):
+        blocks.append(
+            f"You were mentioned on Forum topic {case['topic']}. "
+            "This turn is for this discussion only. After help, call forum.read with this topic ID. "
+            "If already closed, stop. Check relevant evidence and answer in this same topic with "
+            "forum.reply or forum.close. A chat summary alone does not reach the participants. "
+            "If a decision is needed, explain the options and mention the responsible participant."
+        )
     if project:
         blocks.append(
             "Project\n"

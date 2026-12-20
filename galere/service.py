@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shutil
 
-from . import cards, channel, diagnostics, documents, host, merge_help, prerequisites, staff, views
+from . import cards, channel, diagnostics, documents, forum, host, merge_help, prerequisites, staff, views
 from .config import STAFF, InvalidFields, Project, Settings, Worker, schedule_preview, settings
 from .github import LINK, Apps, GitHub, access_scope, canonical, require_access
 from .manager import Manager
@@ -120,6 +120,8 @@ class Service:
         if action == "documents":
             return documents.edit(self.store, data)
         with self.store.transaction(read=True) as tx:
+            if action in forum.READS:
+                return forum.read(tx, action, data)
             if action == "merge_proposal":
                 return merge_help.result(tx, data)
             if action == "overview":
@@ -176,11 +178,14 @@ class Service:
             if action == "template":
                 return documents.initial(data["config"], data.get("workflow"))[0]
         raise Error(
-            "Unknown view. Try overview, detail, session, activity, runs, diagnostics, stats, memory, documents, template, preview or schedule_preview."
+            "Unknown view. Try overview, detail, session, forum.list, activity, runs, diagnostics, stats, memory, documents, template, preview or schedule_preview."
         )
 
     def operator(self, action, data):
         p = data.get("project", "")
+        if action in forum.WRITES:
+            with self.store.transaction("operator") as tx:
+                return forum.write(tx, action, data)
         if action == "request_merge":
             return merge_help.request(self, data)
         if action == "create":
@@ -287,14 +292,6 @@ class Service:
             if host.paused(self.store):
                 raise Error("Hermes is paused. Resume it before starting new work.")
             return self.engine().now(p, data["job"])
-        if action == "resolve":
-            with self.store.transaction("operator") as tx:
-                note = tx.one("SELECT * FROM notices WHERE id=?", data["id"])
-                if not note or note["kind"] not in ("repair", "question"):
-                    raise Error("Resolve this decision at its source")
-                tx.clear(note["id"])
-                tx.event("notice.resolved", note["project"], card=note["card"], notice=note["id"])
-            return True
         if action == "discard":
             with self.store.transaction("operator") as tx:
                 row = tx.card(data["card"], p)
@@ -391,6 +388,7 @@ class Service:
                 cards.command(tx, project, row["id"], "delete")
             tx.execute("DELETE FROM schedules WHERE project=?", project)
             tx.execute("DELETE FROM notices WHERE project=?", project)
+            forum.retire(tx, project)
             tx.execute("UPDATE projects SET removed=? WHERE id=?", tx.at, project)
             tx.event("project.removed", project)
         folder = History(self.store, project).path.parent

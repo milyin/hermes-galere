@@ -1127,7 +1127,7 @@ function StartupProgress({ attempt, review }) {
           ? 'Step ' + (index + 1) + ' of ' + steps.length + ' · ' + steps[index]
           : failed
             ? index + ' of ' + steps.length + ' steps completed.'
-            : 'All ' + steps.length + ' steps completed. Follow new runs in Activity.'}
+            : 'All ' + steps.length + ' steps completed. Track progress in Runs.'}
       </p>
       {failed && (
         <>
@@ -1273,8 +1273,8 @@ export function Activation({ project, created = false, restore = false }) {
           <>
             <Button onClick={close}>{done ? 'Done' : current?.paused ? 'Keep paused' : 'Close'}</Button>
             {done ? (
-              <Button tone="primary" onClick={() => go('Activity')}>
-                View activity
+              <Button tone="primary" onClick={() => go('Runs')}>
+                View runs
               </Button>
             ) : (
               !!current?.paused && (

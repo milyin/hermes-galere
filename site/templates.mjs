@@ -181,6 +181,13 @@ export function homepage(options) {
       'Talk to a Worker',
     ],
     [
+      'forum',
+      'Forum',
+      'Ask Staff about a card and follow a handoff through to its resolution.',
+      'forum/',
+      'Start a discussion',
+    ],
+    [
       'stats',
       'Stats',
       'Compare work, waits and missed starts on a shared timeline.',

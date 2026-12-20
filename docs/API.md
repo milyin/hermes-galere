@@ -1,6 +1,6 @@
 # Galère interfaces
 
-Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.5.0.
+Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.6.0.
 
 | Goal | Start here |
 |---|---|
@@ -73,18 +73,19 @@ Times are Unix seconds. Cron expressions use five numeric fields in UTC. Convert
 
 | `/view` action | `data` and result |
 |---|---|
-| `overview` | Optional `project`. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, notices, resource sample and installation state. `catalog.builtins` lists available checks. `catalog.waits` lists decisions. `catalog.publications` describes publication types, their required fields and the fields for external tasks. Earlier operation definitions remain readable for captured workflows. `upgrades` lists projects paused during migration. Without a selection the first available project opens. The `prerequisites` flags cover executable discovery only. Use `check_prerequisites` to test configuration. `background` lists active installation operations. `awaiting_collection` on a run means a reply awaits reconciliation. |
+| `overview` | Optional `project`. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, operational notices, a `forum` summary, resource sample and installation state. `catalog.builtins` lists available checks. `catalog.waits` lists decisions. `catalog.publications` describes publication types, their required fields and the fields for external tasks. Earlier operation definitions remain readable for captured workflows. `upgrades` lists projects paused during migration. Without a selection the first available project opens. The `prerequisites` flags cover executable discovery only. Use `check_prerequisites` to test configuration. `background` lists active installation operations. `awaiting_collection` on a run means a reply awaits reconciliation. |
 | `template` | `config` and optional `workflow` text. Validate and expand project defaults in memory. Use the complete result as an editable draft. |
 | `preview` | For one Worker step, send `project` and `definition`. For a position, send `config`, `pipeline` and `state`. Both accept optional sample `links` and a serialized `reply` with request ID `preview`. Returns `prompt`, `contract`, `schema`, `links` and any reply validation result. Only a position can return a `destination`. No model or GitHub call. |
 | `documents` | `project`, `revision` and `op`, default `open`. [Read or preview the YAML pair](#preview-a-configuration-edit) without touching Git. |
 | `merge_proposal` | `project`, `run` and original conflicted `text`. Returns `status` of `running` or `ready`. The latter includes `reason` and proposed `text`. A stale revision or draft is rejected. |
 | `schedule_preview` | `cron`. Next three timestamps. No job is scheduled. |
-| `detail` | `card`. Card status, dependencies, events, sessions, runs and queued message IDs. |
+| `detail` | `card`. Card status, dependencies, events, sessions, runs, queued message IDs and `topics` linked to the card. |
 | `session` | `run` and optional byte `offset`, initially 0. Append `items`, then pass the returned `offset` on the next read. Drain remaining items after `done`. An expired log may be empty. Reading never takes control. |
 | `runs` | Required `project`. Returns `rows` for the project and shared jobs, with one entry per execution or skipped occurrence. Optional `scope` is `project` or `installation`. See [run filters](#read-run-history). |
 | `activity` | Optional `project`, `card`, `limit` (default 120, maximum 500) and `before` (exclusive event sequence). Newest first. A background event can carry `log_id` and `log_action` while the matching entry remains in `diagnostics`. Use `run` for agent session logs. |
 | `diagnostics` | No fields. Recent operation logs across the installation. Each entry has an ID, action, state, build, start time, update time and steps. Completed operations include a finish time. A manual job can include its run ID. See [Diagnostic log](SCHEDULES.md#diagnostic-log). |
 | `stats` | Optional `project`, otherwise all. Use `start` and `end` or `span` in seconds and `step` windows back (0 for current). Returns timeline, usage and `validation` data. Each rejected reply records the field, category, attempt, Worker settings, pipeline revision, step, run and eventual outcome. Machine readings are shared. |
+| `forum.list`, `forum.read`, `forum.members` | [Forum topics, posts and participants](#forum). |
 | `memory` | `project` and `worker` name. Returns that Worker’s local project notes. |
 
 Try this minimal `template` request without credentials. It validates the document without contacting GitHub. All values are illustrative.
@@ -106,7 +107,7 @@ Try this minimal `template` request without credentials. It validates the docume
 
 ### Read run history
 
-Call `runs` with the project ID. The newest page comes first. Filter by `worker`, `job`, `cause`, `state`, `result`, a text `query` and an inclusive Unix timestamp `since`. The `active` state includes all unfinished runs. Causes include `card`, `dialogue`, `schedule`, `manual`, `idle`, `evidence`, `incident` and `template`. Older jobs may have no recorded trigger. A skipped start has `state: skipped`, a reason and no run ID. If `log_id` is available, open its diagnostic entry. Use `session` for actual run IDs.
+Call `runs` with the project ID. The newest page comes first. Filter by `worker`, `job`, `cause`, `state`, `result`, a text `query` and an inclusive Unix timestamp `since`. The `active` state includes all unfinished runs. Causes include `card`, `dialogue`, `schedule`, `manual`, `idle`, `evidence`, `forum`, `incident` and `template`. A Forum turn has `topic` and the topic title. Older jobs may have no recorded trigger. A skipped start has `state: skipped`, a reason and no run ID. If `log_id` is available, open its diagnostic entry. Use `session` for actual run IDs.
 
 Set `limit` between 1 and 500, default 80. For the next page, send back `before` exactly as returned, including its cursor string. Keep the same filters. A null cursor means the end of the list.
 
@@ -172,7 +173,6 @@ The `apps` list contains numeric IDs. An inspected entry can include a verified 
 | `scheduler` | `enabled` and optional `minutes` (1, 2, 5, 10, 15 or 30). Controls the shared Hermes cron job, including backups and maintenance. Preserves project pause flags. |
 | `pause`, `resume` | `project`. Pause stops new turns. Existing turns can finish. Resume requires a paused project, current tools and fresh repository checks. Supply the reviewed `revision` to reject concurrent edits. The WebApp also sets `require_scheduler: true` to keep the project paused if scheduling was disabled during startup. Use the WebApp for provisioning. |
 | `run` | `project` and `job` schedule name. Requests one turn, even on a disabled schedule. Returns the run ID or null on a skip. Check occurrences for the reason. |
-| `resolve` | `id` of a question or repair notice. Marks the notice handled. Verify the decision at its source first. |
 | `remove` | `project`. Stops its work and removes local checkouts, configuration and managed project profiles. Verify backup first. If still stopping, wait for the runs to exit before retrying. |
 
 For `verify`, `ok: true` means the report is available. Require every group to have `ready: true`. A scoped App failure can leave dependent rows `blocked`. A 404 for the label is `missing`. Network, access or other inconclusive responses are `unknown`. Neither permits activation. A refused `create`, `configure` or `resume` can include the same report array in `checks` alongside the error. No client-supplied result can bypass these checks.
@@ -191,7 +191,6 @@ Supply `project` and, except when creating, `card`. Use IDs from `overview` and 
 | `card.park`, `card.unpark` | Release checkouts while reserving the issue, or return to eligibility with clean checkouts and any retained thread history. |
 | `card.terminate`, `card.retry` | Request cancellation of the active turn, or retry a blocked or interrupted step after resolving the cause. |
 | `card.route`, `card.repair` | Return to an explicit `step` or the first occurrence of a `worker` in the captured pipeline, or replace an interrupted pipeline with `pipeline` and optional `worker`. This clears ordinary acceptance. A report discussion stays with the Architect. Repair can restore that assignment without bypassing the decision. Repairing an invalid entry before the first reservation keeps the card in the live queue. |
-| `card.question` | `title` and optional `url`. Raise a local operator question. |
 | `card.accept`, `card.close` | Local cards only. After review, choose `delivery: true` for a Merger or `false` for a report. Close after verification. GitHub-linked cards require approval and closure through the external process. |
 | `card.restart`, `card.delete` | Discard local sessions and checkouts. Restart returns the card to the queue. First dispatch takes the latest workflow from the beginning. Delete releases the issue for fresh intake. Neither undoes a published change. |
 
@@ -201,6 +200,30 @@ Use **Import .pem** or `hermes galere-import-key --help`. Only the interactive t
 
 The WebApp sends `POST /github-key` with `app_id` (decimal ID), `pem` (one unencrypted RSA PEM up to 64 KiB), `replace` (boolean) and the optional `build` as JSON. Use localhost or HTTPS and the default profile. Start with `replace: false`. `ok: true, saved: false` requires operator confirmation before replacement. Only `saved: true` confirms the store read back the imported value. `ok: false` returns an error. Never persist the request, filename or path. [Verify access](SETUP.md#review-the-connection) separately.
 
+## Forum
+
+See [Talk to Staff in Forum](FORUM.md) for the operator workflow. Both the WebApp and `galere_staff` use the following actions. The server identifies the author. A project profile always uses its own project. Shared Staff can supply a project ID. Staff can list and read only topics they participate in, even with a known topic ID. The operator can browse all topics and join an open discussion before contributing.
+
+| Read action | Input and result |
+|---|---|
+| `forum.members` | Optional `project`. Returns `you`, available `projects` and `members` with `name` and `ready`. Include a project to address its managers. |
+| `forum.list` | Returns `rows` in order of latest activity. Set `status` to `open` (default), `closed` or `all`. Optional `mine` and `unread` booleans, `project` (empty for installation topics), `card`, `run`, `repair` and `query` (up to 200 characters in the title or posts). Default 40 rows. |
+| `forum.read` | `topic`. Returns participants, context links, `latest` and the latest 30 `posts` in chronological order. Each post has a `seq`, author, timestamp, body, mentions, delivery states and a closing flag. Reading the newest page through the Staff tool marks it seen for the caller. The WebApp read has no side effects. |
+
+For both paged reads use `limit` from 1 to 100 and pass the returned `before` cursor to read older records. A null cursor means the end. The `overview` summary counts the operator’s open, unread and closed unread topics across projects.
+
+| Write action | Input and effect |
+|---|---|
+| `forum.create` | `title` (1–180 characters), `body` (1–8,000 characters) and at least one recipient. Optional `project`, `card`, `run`, `repair` and HTTP(S) `url`. Context must match the project. Returns the topic ID. An identical open request from the same author returns the existing ID. |
+| `forum.reply` | `topic` and `body`. Optional recipients. To invite a manager to an installation discussion, also pass `invite_project`. This binds the topic to that project. |
+| `forum.close` | `topic`, optional final `body` and `through` set to the last `seq` read. A newer reply prevents closure. Ends the discussion and cancels pending mentions. |
+| `forum.join` | Operator only. `topic`. Join an open Staff discussion. |
+| `forum.seen` | WebApp only. `topic` and `through`, the sequence of the latest post displayed to the operator. |
+
+Address participants using `@Operator`, `@GitHubManager`, `@ProjectManager`, `@Technician` or `@RepairService` in the message, or supply `mentions` as an array of names. A mention in a new topic or reply adds that person with access to previous posts. Mentioning Staff can start a model turn. Replies without mentions remain visible without requesting a turn. Closing notes never request turns. Forum actions cannot approve delivery, change a card or install a repair.
+
+Earlier `question`, `card.question`, `resolve`, `escalate` and `intervention` calls have been retired. Use a topic for a question, a reply mentioning the next participant for a handoff, and `forum.close` to finish. [Storage upgrades](CONTRACTS.md#ownership-and-persistence) preserve the last stored requests.
+
 ## Staff tool
 
 The registered `galere_staff` tool resolves the active Hermes profile. Start with this input.
@@ -209,9 +232,9 @@ The registered `galere_staff` tool resolves the active Hermes profile. Start wit
 {"action":"help"}
 ```
 
-On success the decoded tool result contains `ok: true` and `result`. Help includes `role`, `project`, `actions` with field descriptions and `first_read`. The Project Manager starts with `configuration`. The GitHub Manager starts with `scan` during an authorized pass. Shared Staff start with `health`. Use only the returned commands and full IDs. A failure returns `ok: false` and `error`. A GitHub Manager conversation outside an authorized pass cannot initiate a repository scan.
+On success the decoded tool result contains `ok: true` and `result`. Help includes `role`, `project`, `actions` with field descriptions and `first_read`. The Project Manager starts with `configuration`. The GitHub Manager starts with `scan` during an authorized pass. Shared Staff start with `health`. On a Forum turn, `first_read` supplies `forum.read` with the assigned topic ID. Read the topic and respond there. Use only the returned commands and full IDs. A failure returns `ok: false` and `error`. A GitHub Manager conversation outside an authorized pass cannot initiate a repository scan.
 
-The GitHub Manager's `scan` exposes each card’s `dependencies`, `require_closed` and `waiting`. Its `dependencies` action takes the complete list and the same optional `require_closed` subset as the WebApp. Omission preserves this requirement for retained edges. Use `require_closed: []` to allow stacking on all dependencies. To release a blocked Worker into a [wait for integration](CARDS.md#priority-and-dependencies), record the requirement before calling `retry` once.
+The GitHub Manager's `scan` exposes each card’s `dependencies`, `require_closed` and `waiting`, plus its own open `topics` linked to that card. Its `dependencies` action takes the complete list and the same optional `require_closed` subset as the WebApp. Omission preserves this requirement for retained edges. Use `require_closed: []` to allow stacking on all dependencies. To release a blocked Worker into a [wait for integration](CARDS.md#priority-and-dependencies), record the requirement before calling `retry` once.
 
 A [Developer report without a PR](CONTRACTS.md#report-discussions) uses card phases `report_review`, `report_decision` and `report_apply`. Use `active_pipeline` and `node` to locate the configured step. Its links include `report`, `proposal`, optional `feedback`, final `approval` and verified `plan` links after closure. The link map is locked during this discussion. The `proposal` notice opens the latest Architect comment. For a card at `report_decision`, supply the operator’s latest issue reply to `feedback` as `evidence` or to `confirm` as `comment`. The Architect handles revision and closure. `card.route` and local acceptance are unavailable.
 

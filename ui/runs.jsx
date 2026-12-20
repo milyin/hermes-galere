@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import {
   Button,
   Doc,
@@ -7,7 +7,6 @@ import {
   Input,
   LogLink,
   Panel,
-  Tabs,
   Tag,
   age,
   format,
@@ -18,41 +17,42 @@ import {
   useApp,
   useQuery,
 } from './common'
-import { Stats } from './stats'
 import { Events } from './work'
 
-export function Activity() {
-  const { destination } = useApp()
-  const [section, show] = useState(destination === 'Stats' ? 'Stats' : 'Runs')
-  const [journal, setJournal] = useState(destination === 'Events')
-  // Keep the search and page while comparing a run with its events or stats.
-  // Mount only the active view so the others don't poll in the background.
-  const filters = useState({ job: destination?.job || '' })
-  const pages = useState([])
-  const eventFilter = useState('')
-  const eventLimit = useState(80)
+export function Runs() {
+  const { destination, project, runFilters } = useApp()
+  const previous = !destination && runFilters.current.get(project.id)
+  const [journal, setJournal] = useState(previous?.journal || destination === 'Events')
+  const filters = useState(previous?.filters || { job: destination?.job || '' })
+  const pages = useState(previous?.pages || [])
+  const eventFilter = useState(previous?.eventFilter || '')
+  const eventLimit = useState(previous?.eventLimit || 80)
+  // Preserve a project's search across a trip to Stats or a Forum conversation.
+  useEffect(() => {
+    runFilters.current.set(project.id, {
+      journal,
+      filters: filters[0],
+      pages: pages[0],
+      eventFilter: eventFilter[0],
+      eventLimit: eventLimit[0],
+    })
+  }, [project.id, journal, filters[0], pages[0], eventFilter[0], eventLimit[0]])
   return (
-    <Tabs items={['Runs', 'Stats']} label="Activity" selected={section} choose={show}>
-      {section === 'Stats' ? (
-        <Stats />
+    <>
+      <div className="gl-switch" role="group" aria-label="Run history view">
+        <button aria-pressed={!journal} onClick={() => setJournal(false)}>
+          Runs and skips
+        </button>
+        <button aria-pressed={journal} onClick={() => setJournal(true)}>
+          Event journal
+        </button>
+      </div>
+      {journal ? (
+        <Events search={eventFilter} windowSize={eventLimit} />
       ) : (
-        <>
-          <div className="gl-switch" role="group" aria-label="Run history view">
-            <button aria-pressed={!journal} onClick={() => setJournal(false)}>
-              Runs and skips
-            </button>
-            <button aria-pressed={journal} onClick={() => setJournal(true)}>
-              Event journal
-            </button>
-          </div>
-          {journal ? (
-            <Events search={eventFilter} windowSize={eventLimit} />
-          ) : (
-            <Runs search={filters} pagination={pages} />
-          )}
-        </>
+        <RunHistory search={filters} pagination={pages} />
       )}
-    </Tabs>
+    </>
   )
 }
 
@@ -64,11 +64,12 @@ const causes = {
   idle: 'Idle queue',
   evidence: 'New evidence',
   incident: 'Incident',
+  forum: 'Forum mention',
   template: 'Template merge',
   job: 'Earlier job',
 }
 
-function Runs({ search: [filters, set], pagination: [pages, page] }) {
+function RunHistory({ search: [filters, set], pagination: [pages, page] }) {
   const { project, state, go, showLogs, open } = useApp()
   const before = pages.at(-1)
   const result = useQuery(
@@ -205,7 +206,11 @@ function Runs({ search: [filters, set], pagination: [pages, page] }) {
                         </small>
                       </td>
                       <td>
-                        {card ? (
+                        {r.topic ? (
+                          <button className="gl-text-btn" onClick={() => go('Forum', { topic: r.topic })}>
+                            {r.title || 'Open topic'}
+                          </button>
+                        ) : card ? (
                           <button className="gl-text-btn" onClick={() => open('card', { card })}>
                             {r.title}
                           </button>

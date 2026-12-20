@@ -132,6 +132,14 @@ def gallery(w, folder):
     w.click("Refresh")
     w.has("Active")
     capture("overview")
+    w.nav("Forum")
+    w.click("Worker question · Support overlapping key rotation")
+    w.field("Your reply").fill(
+        "I posted the overlap period and the retirement date on the issue. Please check the latest reply."
+    )
+    capture("forum")
+    w.click("Discard reply")
+    w.click("Discard changes")
     w.nav("Cards")
     w.page.emulate_media(color_scheme="dark")
     capture("cards")

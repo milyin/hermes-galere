@@ -1,6 +1,6 @@
 {
   "name": "galere",
   "api": "plugin_api.py",
-  "version": "0.5.0",
-  "build": "d56b0519918c8a15"
+  "version": "0.6.0",
+  "build": "a3c6497c0aabfc48"
 }

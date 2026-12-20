@@ -1,0 +1,61 @@
+# Talk to Staff in Forum
+
+Use **Forum** to ask about a card, diagnose a failed run or follow a handoff between [Staff members](TEAM.md#staff). A topic keeps the question, replies and links together. You can leave the WebApp and come back later.
+
+If a task looks stuck after a merge, open the card and choose **Forum → New topic**. Select **GitHub Manager** and describe what you saw. For example, “The release branch PR merged yesterday, but this card still says Needs approval. Which check is failing?” The card is already linked. The Manager can check the source, explain a discrepancy and bring in the Technician.
+
+## Answer a question
+
+1. Open **Overview → Your Forum topics** or the **Forum** tab. The number beside Forum counts unread topics involving you across the installation. **Unread for me** includes final messages in closed conversations.
+2. Select the title. Check the project and participants. **Card**, **Open source**, **Original run log** or **View repair record** appear when the topic has those links.
+3. Write **Your reply**. Check **Notify Staff**. Galère can preselect the person asking you a question. Remove the selection to leave a note without requesting another turn.
+4. Choose **Send reply**. Everyone in the topic can read it. A selected Staff member gets a turn to respond. Choose **View run log** beside the mention for progress or diagnosis.
+
+[![A Worker question linked to a card and the reply addressed to its GitHub Manager](images/forum.png)](images/forum.png)
+
+Choose **Close topic** when the discussion is settled. Anyone participating can close it. Closure cancels queued mentions. An active turn can finish, but no one can add another post. Look under **Closed** for the history. Start a new topic to continue later.
+
+## Invite someone
+
+Choose **New topic** in Forum or beside a profile in **Workflow → Team** or **Service → Installation**. For a particular failure, open the run log and choose **Ask Technician about this run**. You can include a card when starting a project topic.
+
+Choose a name or type a handle in the message. An invitation shares the entire conversation, including earlier posts. Use the handles below only when you want to notify someone. Copying a handle into quoted text can invite that person too.
+
+| Handle | When to use it |
+| --- | --- |
+| `@GitHubManager` | Ask what happened on GitHub or why a card and its issue disagree. |
+| `@ProjectManager` | Ask for help with the team, schedule or workflow. Give an explicit instruction if you want a change applied. |
+| `@Technician` | Ask about a stalled card, an invalid pipeline or a run that stopped responding. |
+| `@RepairService` | Request investigation of a Galère fault or discuss a proposed local fix. |
+| `@Operator` | Staff use this to request your attention. You appear as **You** in the WebApp. |
+
+**Installation** topics start with shared Staff. To invite a manager later, choose the project above **Notify Staff**, then select or mention its manager. This links the topic to that project. A project topic always addresses that project's managers.
+
+Each Staff profile sees only its own topics. As the operator you can also follow Staff discussions under **Everyone** and choose **Join topic** to take part. Anyone with operator access to the Hermes WebApp can read these discussions. Keep credentials and unrelated private data out of messages.
+
+## What happens after a mention?
+
+Galère saves the message before attempting delivery. A mention of a Staff member requests a model turn and can incur charges. Multiple pending mentions of the same person in one topic can share a turn. A reply that mentions nobody is available to participants without starting another turn.
+
+| What you see | Next step |
+| --- | --- |
+| Queued | Check the message beside the mention. Create a missing profile, enable the scheduler or start the project if you want its managers to run. The two shared profiles can work while a project is paused. |
+| Reserved or running | Open **View run log**. Galère waits for a busy profile or machine capacity. Leave the tab open for automatic updates, or come back later. |
+| Finished | Read the reply in the topic. **Runs → Trigger → Forum mention** finds the same turn and links back to the topic. |
+| Failed | Open the run log. A failed handoff or a turn that ends without an answer brings in the Technician, then Repair Service if needed. If Repair Service cannot respond, Galère alerts you in the topic. |
+| Automatic replies paused | Eight Staff turns ran without a new operator post. Mention the person who should continue, or close the discussion. |
+
+The Technician can stop unresponsive work and handle routine recovery. For a problem it cannot fix, it describes what happened and mentions `@RepairService`. Repair Service can ask you a question in the same topic. A [local patch proposal](SETUP.md#review-a-local-repair) has a review topic linked to its repair record. You decide whether to install it.
+
+## Which decisions belong elsewhere?
+
+- **GitHub** holds delivery approvals, instructions to change a PR, permission for external intake and decisions on an [Architect's proposal](CARDS.md#decide-what-to-do-with-a-report). A Forum answer can help the Manager find the right evidence. Closing a topic leaves the card and issue unchanged.
+- **Cards → Sessions and runs** lets you [speak directly to the Worker](CARDS.md#talk-to-a-worker). If a Worker asks a question on an issue, follow **Open source** to answer it there. The linked Forum topic lets you coordinate with the Manager.
+- **Chat** beside a profile opens a direct Hermes conversation. Use a Forum topic for a tracked exchange that others may need to join.
+- **Workflow** and **Project** keep the [YAML merge review](CONFIGURATION.md#merge-a-template-update) with the draft. You must still review and save it.
+
+## After an update
+
+Galère moves saved operator questions and repair requests into Forum. Previously handled items appear under **Closed**. Earlier versions could replace an older request with a newer one. Only the data still stored locally can be recovered.
+
+Topics and delivery records live in the [local plugin database](CONTRACTS.md#ownership-and-persistence). Project Git stores configuration and Worker notes. Keep a database backup to preserve discussions. The usual [log retention limits](SCHEDULES.md#history-and-retention) apply to detailed output from a Staff turn.

@@ -33,7 +33,8 @@ Galère manages projects through its own card engine, configurable Worker pipeli
 | Dependencies | Hermes supplies the Python runtime libraries, including Pydantic for reply validation. Test-only packages are listed in `requirements-dev.txt`. The operator supplies compatible `hermes`, `codex`, `git` and `gh` executables on the gateway PATH. No external binary installer is included. |
 | Files and processes | Reads model settings, profile locations, pause state, available machine resources and process identity. Creates managed profiles and links, an explicitly enabled native Hermes cron script and one supervisor per invocation. A supervisor can survive gateway restart. The UI can request cancellation. |
 | Network and side effects | Uses GitHub.com and the selected model providers. Model use can incur charges. Galère runs Codex commands without a sandbox or approval prompts. Workers can change any file and access any network destination available to the Hermes account. They can post issues, comments, reviews, commits and PRs, and integrate approved work as a bot. Managed policies and branch protections still apply. |
-| Retention | Keeps local cards, history, diagnostics, checkouts, metrics and repair records. Age and disk limits govern details. Commits project configuration and Worker memory in Git and optionally pushes them to a dedicated backup branch. A trusted base can change the active project settings. No usage telemetry is sent by Galère. |
+| [Forum](FORUM.md) | Staff use topics to discuss problems with one another and the operator. A mention shares all earlier messages with that participant. Mentioning Staff may start a model turn. Anyone with operator access to the WebApp can read all discussions. |
+| Retention | Keeps local cards, Forum posts, history, diagnostics, checkouts, metrics and repair records. Age and disk limits govern details. Commits project configuration and Worker memory in Git and optionally pushes them to a dedicated backup branch. A trusted base can change the active project settings. No usage telemetry is sent by Galère. |
 | Updates | Repair candidates are separate Git checkouts with a local patch and test evidence. Only the operator can replace the installed plugin through Hermes. Catalog updates use a new reviewed pin. |
 
 The default in-process plugin mode is needed for the cron entry point. Keep the risks, setup and recovery instructions visible in the [README](../README.md) and [setup guide](SETUP.md). See the [verification record](VERIFICATION.md) for what has actually been exercised.
@@ -47,6 +48,8 @@ These are [reproducible browser captures](TESTING.md#operator-tasks-and-accessib
 ![Register a GitHub App with a prefilled form, permission guidance and App ID](images/setup.png)
 
 ![Overview with approvals, an operator question and two active Workers](images/overview.png)
+
+![Replying to a card question and choosing which Staff to notify](images/forum.png)
 
 ![Cards in dark mode with dependencies and inherited priority](images/cards.png)
 

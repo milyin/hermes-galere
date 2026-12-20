@@ -20,6 +20,7 @@ const navigation = {
   'Run a project': [
     ['webapp', 'WebApp tour', 'WEBAPP'],
     ['cards', 'Cards and approvals', 'CARDS'],
+    ['forum', 'Forum and Staff messages', 'FORUM'],
     ['delivery', 'Follow a delivery', 5],
     ['pipelines', 'Team and pipelines', 'PIPELINES'],
     ['schedules', 'Schedules and Stats', 'SCHEDULES'],

@@ -40,6 +40,7 @@ _STRUCTURED = {
     "context",
     "details",
     "metrics",
+    "mentions",
     "acceptance",
     "payload",
     "history",
@@ -145,7 +146,8 @@ WORKFLOWS = """CREATE TABLE IF NOT EXISTS workflows (
 
 
 class Tx:
-    def __init__(self, conn, at, actor):
+    def __init__(self, conn, at, actor, ident=None):
+        self.ident = ident or (lambda: secrets.token_hex(10))
         self.conn = conn
         self.at = at
         self.actor = actor
@@ -279,13 +281,13 @@ class Store:
         self.ident = new_id or (lambda: secrets.token_hex(10))
         conn = self.connect()
         try:
-            if conn.execute("PRAGMA user_version").fetchone()["user_version"] != 3:
+            if conn.execute("PRAGMA user_version").fetchone()["user_version"] != 4:
                 # First launch can race another profile or the cron dispatcher.
                 # Re-read under the same lock as the migration.
                 with conn:
                     conn.execute("BEGIN IMMEDIATE")
                     version = conn.execute("PRAGMA user_version").fetchone()["user_version"]
-                    if version > 3:
+                    if version > 4:
                         raise Error(NEWER_DATABASE)
                     if version == 0:
                         for statement in SCHEMA.split(";"):
@@ -301,7 +303,11 @@ class Store:
                     conn.execute(
                         "CREATE INDEX IF NOT EXISTS card_workflow ON cards(project,json_extract(snapshot, '$.revision'))"
                     )
-                    conn.execute("PRAGMA user_version=3")
+                    if version < 4:
+                        from . import forum
+
+                        forum.migrate(Tx(conn, self.now(), "upgrade", self.ident))
+                    conn.execute("PRAGMA user_version=4")
                 self.path.chmod(0o600)
         finally:
             conn.close()
@@ -318,6 +324,6 @@ class Store:
         try:
             with conn:
                 conn.execute("BEGIN" if read else "BEGIN IMMEDIATE")
-                yield Tx(conn, self.now() if at is None else at, actor)
+                yield Tx(conn, self.now() if at is None else at, actor, self.ident)
         finally:
             conn.close()

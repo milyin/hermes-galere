@@ -68,7 +68,9 @@ export function Settings() {
 
 export function Service() {
   const { state, destination, guard } = useApp()
-  const [section, show] = useState(destination === 'Repairs' ? 'Repairs' : 'Installation')
+  const [section, show] = useState(
+    destination === 'Repairs' || destination?.repair ? 'Repairs' : 'Installation',
+  )
   return (
     <Tabs
       items={['Installation', 'Repairs']}
@@ -1195,7 +1197,10 @@ function Limits() {
 }
 
 function Repairs() {
-  const { state } = useApp()
+  const { state, go, destination } = useApp()
+  const records = [...state.repairs].sort(
+    (a, b) => Number(b.id === destination?.repair) - Number(a.id === destination?.repair),
+  )
   return (
     <Panel
       name="Repair notebook"
@@ -1214,9 +1219,12 @@ function Repairs() {
         </div>
       </div>
       {!state.repairs.length && <Empty>No local repairs recorded.</Empty>}
-      {state.repairs.map((x) => (
+      {records.map((x) => (
         <div key={x.id} className="gl-pad gl-rule">
-          <Help title={x.title + ' · ' + title(x.status) + ' · ' + format(x.created, true)}>
+          <Help
+            expanded={x.id === destination?.repair}
+            title={x.title + ' · ' + title(x.status) + ' · ' + format(x.created, true)}
+          >
             <p>
               {state.projects.find((p) => p.id === x.project)?.name || 'Installation'} · Galère {x.version}
             </p>
@@ -1226,6 +1234,17 @@ function Repairs() {
                 String(v),
               ])}
             />
+            <div className="gl-row">
+              <Button tone="small" onClick={() => go('Forum', { repair: x.id })}>
+                Related topics
+              </Button>
+              <Button
+                tone="small"
+                onClick={() => go('Forum', { create: true, repair: x.id, project: x.project })}
+              >
+                Ask Repair Service
+              </Button>
+            </div>
             {x.history?.map((row, i) => (
               <p key={i}>
                 {format(row.at, true)} · {row.version} · {row.status} {row.assessment}

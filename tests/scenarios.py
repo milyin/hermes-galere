@@ -18,6 +18,8 @@ DIRECTORY = Path(__file__).resolve().parents[1] / "docs" / "scenarios"
 SCHEMA = json.loads((DIRECTORY / "scenario.schema.json").read_text())
 INPUTS = {
     "operator.create": "",
+    "operator.reply": "topic body",
+    "staff.post": "request body title? card? close?",
     "operator.workflow": " ".join(field + "?" for field in documents.WORKFLOW),
     "operator.track": "card",
     "host.memory": "available_mib",
@@ -55,6 +57,8 @@ FIELDS = {
     "samples": "at available_mib cpu_percent disk_mib",
     "occurrences": "job at outcome reason",
     "github.issues": "issue closed",
+    "forum.topics": "id title card closed posts participants unread",
+    "forum.posts": "topic at seq author body mentions closing",
 }
 SYMBOLS = {"I": ISSUE, "P": PR, "h1": HEAD, "A": ISSUE + "1", "B": ISSUE + "2"}
 REFERENCE = re.compile(r"^\$([a-z][a-z0-9_-]*)\.([a-z][a-z0-9_]*)$")
@@ -117,7 +121,8 @@ def visit(obj, resolve):
 def validate(data, params):
     jsonschema.Draft7Validator(SCHEMA).validate(data)
     require(
-        data["fixture"] in ("card", "scheduled", "github", "polled-intake", "planning"), "Unknown fixture"
+        data["fixture"] in ("card", "scheduled", "github", "polled-intake", "planning", "forum"),
+        "Unknown fixture",
     )
     require(len(data["steps"]) < 5000, "Too many steps")
     last = -1
@@ -134,7 +139,7 @@ def validate(data, params):
             op = step["send"]
             require(op in INPUTS, "Unknown input " + op)
             if op.startswith(("github.", "staff.")):
-                require(data["fixture"] in ("github", "planning"), "Wrong fixture")
+                require(data["fixture"] in ("github", "planning", "forum"), "Wrong fixture")
             if op in ("operator.track", "github.plan"):
                 require(data["fixture"] == "planning", "Wrong fixture")
             payload = step.get("with", {})
@@ -143,6 +148,11 @@ def validate(data, params):
                 {f for f in fields if not f.endswith("?")} <= set(payload) <= {f.rstrip("?") for f in fields},
                 "Wrong fields for " + op,
             )
+            if op in ("operator.reply", "staff.post"):
+                require(data["fixture"] == "forum", "Wrong fixture")
+                require(isinstance(payload["body"], str), "Post a text message")
+                require(type(payload.get("close", False)) is bool, "Use a boolean for close")
+                require("card" not in payload or "title" in payload, "Attach a card to a new topic")
             if op == "operator.workflow":
                 require(payload, "Supply the workflow.yaml fields to change")
             if op == "worker.reply":
@@ -227,7 +237,7 @@ class Scenario:
         settings = {}
         if data["fixture"] == "scheduled":
             settings = dict(slots=2, schedules=dict(plan=dict(agent="Architect", cron="* * * * *")))
-        if data["fixture"] == "github":
+        if data["fixture"] in ("github", "forum"):
             settings = dict(schedules=dict(intake=dict(agent="GitHubManager", cron="* * * * *")))
         if data["fixture"] == "planning":
             settings = dict(
@@ -243,7 +253,15 @@ class Scenario:
         self.lab = Lab(path, **settings)
         self.online = True
         self.tape = []
-        staff.register_tool(self, lambda: (self.lab.service, self.lab.profile))
+        if data["fixture"] == "forum":
+            with self.lab.store.transaction() as tx:
+                for role in ("Technician", "RepairService", "ProjectManager"):
+                    project_id = self.lab.project if role == "ProjectManager" else ""
+                    tx.execute(
+                        "INSERT INTO profiles VALUES(?,?,?,1)", "galere-" + role.lower(), role, project_id
+                    )
+        self.speaker = self.lab.profile
+        staff.register_tool(self, lambda: (self.lab.service, self.speaker))
 
     def register_tool(self, **kw):
         assert kw["name"] == kw["schema"]["name"] == "galere_staff"
@@ -255,7 +273,29 @@ class Scenario:
         assert reply["ok"], reply
         return reply["result"]
 
+    def post(self, run, args):
+        # The request, never a field from the scenario, selects the current
+        # managed profile. Invoke the registered tool and follow its instructions.
+        with self.lab.store.transaction(read=True) as tx:
+            self.speaker = tx.one(
+                "SELECT * FROM profiles WHERE role=? AND project=? AND managed=1",
+                run["worker"],
+                run["project"],
+            )
+        first = self.call("help")["first_read"]
+        data = self.call(first["action"], **first.get("data", {}))
+        if "title" in args:
+            require(first["action"] == "scan" and not args.get("close"), "Open a topic during a scan")
+            self.call("forum.create", **{k: args[k] for k in ("body", "title", "card") if k in args})
+        else:
+            require(first["action"] == "forum.read", "Reply during a Forum turn")
+            assert data["id"] == run["context"]["forum"]["topic"]
+            self.call(
+                "forum.close" if args.get("close") else "forum.reply", topic=data["id"], body=args["body"]
+            )
+
     def staff_script(self, script):
+        self.speaker = self.lab.profile
         scan = self.call("scan")
         assert any(i["url"] == ISSUE for i in scan["issues"])
         if script == "reconcile":
@@ -321,7 +361,7 @@ class Scenario:
         if req and op != "worker.redeliver":
             require(req in lab.pending, "No pending request " + str(req))
             run = lab.pending[req]
-            require(run["kind"] == ("staff" if op == "staff.reply" else "worker"), "Wrong actor")
+            require(run["kind"] == ("staff" if op.startswith("staff.") else "worker"), "Wrong actor")
         if op == "gateway.crash":
             require(self.online, "Gateway already offline")
             lab.engine = lab.service = None
@@ -334,6 +374,10 @@ class Scenario:
         elif op == "operator.create":
             require(self.online, "Cannot reach operator API")
             lab.create()
+        elif op == "operator.reply":
+            require(self.online, "Cannot reach operator API")
+            lab.operator("forum.reply", **args)
+            lab.engine.deliver_forum(args["topic"])
         elif op == "operator.workflow":
             require(self.online, "Cannot reach operator API")
             with lab.store.transaction(read=True) as tx:
@@ -365,7 +409,11 @@ class Scenario:
             lab.metrics["available_mib"] = args["available_mib"]
         elif op == "health.sample":
             lab.engine.sample()
+        elif op == "staff.post":
+            self.post(run, args)
+            lab.reply(req)
         elif op == "staff.reply":
+            require(run["worker"] == "GitHubManager", "Only the Manager performs scans")
             self.staff_script(args["script"])
             lab.reply(req)
         elif op == "github.open":
@@ -416,9 +464,11 @@ class Scenario:
             "worker.reply",
             "worker.redeliver",
             "staff.reply",
+            "staff.post",
         }:
             lab.engine.tick(
-                timers=op == "scheduler.wake" and self.data["fixture"] in ("polled-intake", "planning")
+                timers=op == "scheduler.wake"
+                and self.data["fixture"] in ("polled-intake", "planning", "forum")
             )
 
     def observations(self, op):
@@ -444,6 +494,17 @@ class Scenario:
                 {**i, "links": [aliases.get(k, k) for k in i.get("links", [])]}
                 for i in lab.trace
                 if i["operation"] == op
+            ]
+        if op in ("forum.topics", "forum.posts"):
+            if self.data["fixture"] != "forum":
+                return []
+            rows = lab.service.read("forum.list", {"status": "all"})["rows"]
+            if op == "forum.topics":
+                return [dict(r, closed=r["closed"] is not None, unread=bool(r["unread"])) for r in rows]
+            return [
+                normalize(dict(post, closing=bool(post["closing"])))
+                for r in rows
+                for post in lab.service.read("forum.read", {"topic": r["id"]})["posts"]
             ]
         if op == "cards":
             return [dict(row, captured=bool(row["snapshot"])) for row in lab.board().values()]

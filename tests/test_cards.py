@@ -264,9 +264,13 @@ def test_deleted_worker_remains_available_until_explicit_technician_repair(tmp_p
     lab.service.staff(tech, "terminate", {"run": lab.active("Tester")["id"]})
     lab.engine.reconcile()
     assert lab.board()[card]["phase"] == "stalled"
-    lab.service.staff(tech, "escalate", {"reason": "Needs a local fix"})
+    topic = lab.service.staff(
+        tech,
+        "forum.create",
+        {"title": "Recovery", "body": "Needs a local fix", "mentions": ["RepairService"]},
+    )
     with lab.store.transaction(read=True) as tx:
-        assert tx.option("triage-repair")["reason"] == "Needs a local fix"
+        assert tx.one("SELECT body FROM forum_posts WHERE topic=?", topic)["body"] == "Needs a local fix"
 
 
 def test_retries_stop_and_no_cross_invocation_reply(tmp_path):
@@ -282,7 +286,7 @@ def test_retries_stop_and_no_cross_invocation_reply(tmp_path):
         lab.act("Developer", raw='{"request":"stale","status":"ready"}')
     assert lab.board()[card]["phase"] == "stalled" and not lab.pending
     with lab.store.transaction(read=True) as tx:
-        assert tx.option("triage-technician")
+        assert tx.one("SELECT 1 FROM forum_deliveries WHERE member='Technician' AND run IS NULL")
         assert len(tx.all("SELECT * FROM runs")) == 3
 
 
@@ -347,7 +351,7 @@ def test_mixed_misses_and_pause(tmp_path):
     lab.t = 60
     lab.engine.tick()
     with lab.store.transaction(read=True) as tx:
-        assert tx.option("triage-repair")
+        assert tx.one("SELECT 1 FROM forum_deliveries WHERE member='RepairService' AND run IS NULL")
         assert len(tx.all("SELECT * FROM occurrences WHERE outcome='skipped'")) == 2
     lab.operator("pause")
     lab.metrics["available_mib"] = 2048
@@ -375,7 +379,7 @@ def test_staff_obey_machine_limits_without_consuming_project_slots(tmp_path):
         lab.engine.tick()
     assert len(lab.pending) == 1
     with lab.store.transaction(read=True) as tx:
-        assert tx.option("triage-repair")
+        assert tx.one("SELECT 1 FROM forum_deliveries WHERE member='RepairService' AND run IS NULL")
         assert len(tx.all("SELECT * FROM occurrences WHERE reason='memory'")) == 2
     lab.metrics["available_mib"] = 8192
     lab.t = 125
@@ -386,7 +390,7 @@ def test_staff_obey_machine_limits_without_consuming_project_slots(tmp_path):
     assert lab.active("GitHubManager") and len(lab.pending) == 3
     with lab.store.transaction(read=True) as tx:
         assert slots(tx, lab.project) == 1 and slots(tx, "") == 0
-        assert not tx.option("triage-repair")
+        assert not tx.one("SELECT 1 FROM forum_deliveries WHERE member='RepairService' AND run IS NULL")
 
 
 def test_only_project_or_worker_schedules():
@@ -450,7 +454,7 @@ def test_closed_card_releases_read_only_fixtures_without_changing_active_work(tm
         assert original.read_text() == "shared data"
         with lab.store.transaction(read=True) as tx:
             assert not tx.all("SELECT * FROM cleanup")
-            assert not tx.option("triage-technician")
+            assert not tx.one("SELECT 1 FROM forum_deliveries WHERE member='Technician' AND run IS NULL")
             assert tx.one("SELECT 1 FROM events WHERE kind='workspace.cleaned' AND card=?", card)
     finally:
         live.chmod(0o755)
@@ -481,7 +485,7 @@ def test_cleanup_failure_does_not_hold_other_cards(tmp_path, monkeypatch):
     lab.engine.tick()
     assert lab.active("Developer")["card"] == b
     with lab.store.transaction(read=True) as tx:
-        assert tx.option("triage-technician")
+        assert tx.one("SELECT 1 FROM forum_deliveries WHERE member='Technician' AND run IS NULL")
         assert len(tx.all("SELECT 1 FROM events WHERE kind='workspace.cleanup_failed'")) == 1
     workspace.clean(lab.store)
     with lab.store.transaction(read=True) as tx:

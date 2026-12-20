@@ -1,8 +1,20 @@
-# Galère 0.5.0 verification
+# Galère 0.6.0 verification
 
 Use [Verify an update](SETUP.md#verify-an-update) to check your own installation. The following results come from isolated test homes on Linux under WSL2. See [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
 
+## Forum and navigation on 20 December 2026
+
+The [46-step Forum scenario](scenarios/forum-handoff.yaml) starts with a reviewed pull request. The GitHub Manager asks a question, gets the operator’s reply and invites the Technician. A restart occurs before delivery. The Technician brings in Repair Service. Seven posts stay in one discussion. The card still waits for approval on GitHub after the conversation closes. A later source approval allows exactly one merge.
+
+The [Forum tests](../tests/test_forum.py) used two projects and four Staff roles. An uninvited profile could not read or change a topic, even with its ID. Concurrent scheduler calls claimed each mention once. A new request during a turn survived restart. A failed or silent response reached the next participant. The eighth automatic turn triggered the limit before a ninth could start. Concurrent migration preserved earlier requests, links and closure states.
+
+The [installed-plugin run](../tests/native.py) used the Hermes CLI, gateway, managed profiles and WebApp with simulated model responses and GitHub. Repair Service received the Technician’s request, prepared a separate checkout and replied to the operator. The browser opened the archived topic, followed the delivery log and returned to the discussion. A forced reinstall kept the messages and run references. A separate [upgrade](../tests/upgrade.py) from 0.5.0 reached the new gateway from an existing tab and a fresh browser while Hermes still had an older HTTP reader. After restart the new HTTP API served the checks directly.
+
+The [browser walkthrough](../tests/forum_browser.py) covers reply drafts, invitations, visible unread counts, closure during a reply, project selection and the repair record. **Runs**, **Stats** and **Forum** open directly from the main navigation. Switching between Runs and Stats preserves the run filter. Chromium and Firefox passed the Forum and keyboard navigation checks, including a 320-pixel layout. Python 3.11 and 3.14 each passed 580 tests. All 16 simulation cases produced matching traces on repeated runs. All seven systemd recovery checks passed.
+
 ## Shorter pipelines on 20 December 2026
+
+This section records version 0.5.0.
 
 A [report replay](../tests/test_reports.py) sent one card through `develop → propose → decision → apply → close`. The proposal quoted an old list of possible changes. The final update was a signed comment in French. Galère followed the Architect’s result and checked the supplied publication. The test rejected wrong authors, missing updates and withdrawn approvals in separate cases.
 

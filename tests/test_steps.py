@@ -480,7 +480,14 @@ def test_loop_stops_before_another_turn_and_retry_is_explicit(tmp_path, limit):
     with lab.store.transaction(read=True) as tx:
         events = tx.all("SELECT * FROM events WHERE kind='pipeline.loop'")
         assert len(events) == 1 and events[0]["details"]["limit"] == limit
-        assert tx.option("triage-technician")["run"] == events[0]["run"]
+        assert (
+            tx.one(
+                """SELECT t.run FROM forum_topics t JOIN forum_members m ON m.topic=t.id
+                    WHERE m.member='Technician' AND t.card=?""",
+                card,
+            )["run"]
+            == events[0]["run"]
+        )
     assert any(
         n["card"] == card and "loop" in n["title"] for n in lab.service.read("overview", {})["notices"]
     )

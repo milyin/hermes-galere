@@ -26,6 +26,7 @@ import {
   id,
   label,
   paint,
+  projectName,
   states,
   skipReason,
   title,
@@ -33,6 +34,7 @@ import {
   useQuery,
 } from './common'
 import { operationName } from './diagnostics'
+import { Topics } from './forum'
 import {
   boundPipe,
   publishes,
@@ -257,7 +259,7 @@ export function Events({ search: [filter, set], windowSize: [limit, more] }) {
   )
 }
 function Runs({ runs }) {
-  const { state, open } = useApp()
+  const { state, open, go } = useApp()
   return runs.map((r) => {
     const card = state.cards.find((c) => c.id === r.card)
     return (
@@ -267,7 +269,13 @@ function Runs({ runs }) {
           {label(r.worker)}
         </div>
         <div className="gl-grow gl-truncate">
-          {card?.title || r.job || id(r.card)}
+          {r.config?.topic ? (
+            <button className="gl-text-btn" onClick={() => go('Forum', { topic: r.config.topic })}>
+              Forum topic · {id(r.config.topic)}
+            </button>
+          ) : (
+            card?.title || r.job || id(r.card)
+          )}
           <p>
             {format(r.start)} · {age((r.finish || state.now) - r.start)} ·{' '}
             {r.awaiting_collection ? 'Reply received · awaiting scheduler' : r.result || r.state}
@@ -496,14 +504,14 @@ function Objectives() {
   )
 }
 export function Overview() {
-  const { state, project, act, open, go, select, ask, live } = useApp()
+  const { state, project, act, open, go, select, live } = useApp()
   const cards = state.cards
   const p = project.config
   const active = state.active.filter((r) => !r.project || r.project === project.id)
   const background = (state.background || []).filter((x) => !x.project || x.project === project.id)
   const metrics = [
     ['Open cards', cards.filter(currentCard).length, 'Cards', 'Current'],
-    ['Worker slots', project.used + ' / ' + p.slots, 'Activity', 'Stats'],
+    ['Worker slots', project.used + ' / ' + p.slots, 'Stats'],
     ['Awaiting approval', cards.filter(needsApproval).length, 'Cards', 'approval'],
     ['Blocked or waiting', cards.filter(blockedCard).length, 'Cards', 'Blocked or waiting'],
   ]
@@ -539,6 +547,19 @@ export function Overview() {
           </button>
         ))}
       </div>
+      {state.forum.rows.length > 0 && (
+        <Panel
+          name="Your Forum topics"
+          sub="Open or unread across all projects"
+          action={
+            <Button tone="small" onClick={() => go('Forum', { mine: true })}>
+              View in Forum · {state.forum.open + state.forum.closed_unread}
+            </Button>
+          }
+        >
+          <Topics rows={state.forum.rows} compact />
+        </Panel>
+      )}
       <Objectives />
       <div className="gl-two">
         <Panel name="Needs your decision" sub="Across all projects">
@@ -548,7 +569,7 @@ export function Overview() {
               <div className="gl-line" key={n.id}>
                 <div className="gl-grow">
                   <span className="gl-eyebrow">
-                    {other?.name || 'Installation'} · {n.kind}
+                    {projectName(state, n.project)} · {n.kind}
                   </span>
                   <h4>{n.title}</h4>
                   {n.kind === 'proposal' && (
@@ -561,9 +582,7 @@ export function Overview() {
                           ? 'Read proposal and reply'
                           : n.kind === 'approval'
                             ? 'Review result'
-                            : n.kind === 'question'
-                              ? 'Open question'
-                              : 'Open source'}
+                            : 'Open source'}
                       </Link>
                     )}
                     {n.card && (
@@ -577,28 +596,8 @@ export function Overview() {
                         View card
                       </button>
                     )}
-                    {n.kind === 'repair' && (
-                      <button className="gl-text-btn" onClick={() => go('Service', 'Repairs')}>
-                        Repair notes
-                      </button>
-                    )}
                   </div>
                 </div>
-                {['repair', 'question'].includes(n.kind) && (
-                  <Button
-                    tone="small"
-                    onClick={() =>
-                      ask(
-                        'Mark as handled',
-                        'This clears the reminder in Galère. Answer any question at its source. Card status, merge approval and installed code stay unchanged.',
-                        () => act('resolve', { id: n.id }),
-                        'primary',
-                      )
-                    }
-                  >
-                    Mark as handled
-                  </Button>
-                )}
               </div>
             )
           })}
@@ -612,7 +611,7 @@ export function Overview() {
         <Panel
           name="In progress"
           action={
-            <button className="gl-text-btn" onClick={() => go('Activity', 'Stats')}>
+            <button className="gl-text-btn" onClick={() => go('Stats')}>
               Timeline →
             </button>
           }
@@ -637,7 +636,7 @@ export function Overview() {
       <Panel
         name="Latest activity"
         action={
-          <button className="gl-text-btn" onClick={() => go('Activity', 'Events')}>
+          <button className="gl-text-btn" onClick={() => go('Runs', 'Events')}>
             View all →
           </button>
         }
@@ -1411,7 +1410,7 @@ function NextAction({ row, queued }) {
   )
 }
 export function CardSheet({ card }) {
-  const { state, open, close, act, ask } = useApp()
+  const { state, open, close, act, ask, go } = useApp()
   const data = useQuery('detail', { card }, 3500)
   if (!data) return <Sheet name="Loading card" close={close} />
   const row = data.card
@@ -1670,6 +1669,28 @@ export function CardSheet({ card }) {
         )}
       </div>
       <Panel
+        name="Forum"
+        sub="Discuss this card with Staff. Keep delivery approvals on GitHub."
+        action={
+          <Button
+            tone="small"
+            icon="plus"
+            onClick={() => go('Forum', { create: true, card, project: row.project })}
+          >
+            New topic
+          </Button>
+        }
+      >
+        <Topics rows={data.topics.rows} compact />
+        {data.topics.before && (
+          <div className="gl-line">
+            <Button tone="small" onClick={() => go('Forum', { card })}>
+              All topics for this card
+            </Button>
+          </div>
+        )}
+      </Panel>
+      <Panel
         name="Sessions and runs"
         sub={
           row.closed || row.hold === 'parked' ? (
@@ -1783,10 +1804,12 @@ export function Session({ run, card, info }) {
                     ? 'Operator chat'
                     : meta.card
                       ? 'Card · ' + (meta.purpose === 'resend' ? 'Retry' : 'Pipeline')
-                      : cfg.trigger || 'Job',
+                      : cfg.topic
+                        ? 'Forum mention'
+                        : cfg.trigger || 'Job',
                 ],
-                ['Scheduled job', meta.job],
-                ['Due', meta.due && format(meta.due, true)],
+                ['Scheduled job', !cfg.topic && meta.job],
+                ['Due', !cfg.topic && meta.due && format(meta.due, true)],
                 ['Pipeline', cfg.pipeline],
                 ['Position', cfg.step],
                 ['Operation', cfg.definition || cfg.assignment || cfg.template_file],
@@ -1874,12 +1897,41 @@ export function Session({ run, card, info }) {
       {disconnected && (
         <p role="status">Connection lost. Retrying in four seconds. Check Hermes if this continues.</p>
       )}
-      {!card && (
-        <p>
-          Scheduled runs start a new session each time. This view is read-only.{' '}
+      {meta?.config?.topic ? (
+        <div className="gl-row">
+          <Button onClick={() => go('Forum', { topic: meta.config.topic })}>Open Forum topic</Button>
           <Doc topic="retention">How long logs are kept</Doc>
-        </p>
+        </div>
+      ) : (
+        !card && (
+          <p>
+            Scheduled runs start a new session each time. This view is read-only.{' '}
+            <Doc topic="retention">How long logs are kept</Doc>
+          </p>
+        )
       )}
+      {meta &&
+        !cfg?.topic &&
+        !text.trim() &&
+        (!meta.project || state.projects.some((p) => p.id === meta.project)) && (
+          <div className="gl-row">
+            <Button
+              tone="small"
+              icon="Forum"
+              onClick={() =>
+                go('Forum', {
+                  create: true,
+                  to: 'Technician',
+                  run: meta.id,
+                  card: row?.id,
+                  project: meta.project,
+                })
+              }
+            >
+              Ask Technician about this run
+            </Button>
+          </div>
+        )}
       {row && (!session || row.closed || row.hold === 'parked') && (
         <p>
           {row.hold === 'parked'

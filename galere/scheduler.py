@@ -8,10 +8,11 @@ from datetime import datetime, timezone
 import psutil
 from croniter import croniter
 
-from . import cards, logs, loops, merge_help, migration, protocol, runs
+from . import cards, forum, logs, loops, merge_help, migration, protocol, runs
 from . import pipelines as flow
 from . import steps as library
 from .config import STAFF, can_assign, selected_app, settings
+from .forum import incident
 from .store import Error, encode
 
 
@@ -234,19 +235,6 @@ def complete(store, request, raw=None, *, error="", metrics=None, at=None, obser
         )
 
 
-def incident(tx, run, title, *, repair=False):
-    key = "triage-" + ("repair" if repair else "technician")
-    if not tx.option(key):
-        tx.set_option(key, {"run": run["id"] if run else None, "reason": title, "at": tx.at})
-        tx.event(
-            "health.escalated",
-            run["project"] if run else "",
-            run=run["id"] if run else None,
-            target="RepairService" if repair else "Technician",
-            reason=title,
-        )
-
-
 class Scheduler:
     def __init__(self, store, transport, *, probe=None, memory=None):
         self.store = store
@@ -276,6 +264,7 @@ class Scheduler:
         message=None,
         trigger="schedule",
         merge=None,
+        conversation=None,
     ):
         ident = self.store.ident
         cfg = tx.project(project)["config"] if project else settings(tx)
@@ -301,6 +290,9 @@ class Scheduler:
         )
         if job:
             agent["trigger"] = trigger
+        if conversation:
+            context["forum"] = conversation
+            agent["topic"] = conversation["topic"]
         if merge:
             agent["template_project"] = merge["project"]
             agent["template_file"] = merge["case"]["file"]
@@ -499,7 +491,7 @@ class Scheduler:
                     reason = f"Unavailable Worker or incompatible pipeline at step {card['step'] + 1}"
                     cards.change(tx, card, phase="invalid", reason=reason)
                     tx.event("pipeline.invalid", project, card=card["id"], worker=name)
-                    incident(tx, None, reason)
+                    incident(tx, {"project": project, "card": card["id"]}, reason)
                     continue
                 if not override and (repeat := loops.repeated(tx, card)):
                     reason, source_run = repeat
@@ -511,7 +503,7 @@ class Scheduler:
                         project=project,
                         card=card["id"],
                     )
-                    incident(tx, {"project": project, "id": source_run}, reason)
+                    incident(tx, {"project": project, "id": source_run, "card": card["id"]}, reason)
                     continue
                 if self._admit(tx, proj, metrics, card=card):
                     return None
@@ -702,6 +694,8 @@ class Scheduler:
             outcome, state = None, "finished"
             if run["cancel"] or (card and (not row or row["generation"] != run["generation"])):
                 reason, state = run["cancel"] or "superseded", "cancelled"
+                if reason == "terminate" and "forum" in run["context"]:
+                    forum.finish_turn(tx, run, reason)
                 if reason == "terminate" and row and row["generation"] == run["generation"]:
                     cards.change(tx, row, phase="stalled", reason="Terminated by Technician")
             elif run["kind"] == "staff":
@@ -710,15 +704,23 @@ class Scheduler:
                         merge_help.record(tx, run, reply["raw"])
                     except Error as exc:
                         reason = str(exc)
-                outcome = "error" if reason else "ready"
-                if reason and "merge" in run["context"]:
+                if "forum" in run["context"]:
+                    reason = forum.finish_turn(tx, run, reason)
+                elif reason and "merge" in run["context"]:
                     tx.event("template.failed", run["context"]["merge"]["project"], run=key, reason=reason)
                 elif reason and run["worker"] == "RepairService":
-                    tx.notice(
-                        "repair-service", "repair", "Repair Service failed. Check its profile and model."
+                    forum.automatic(
+                        tx,
+                        "failed-repair-" + key,
+                        "Repair Service failed",
+                        "Check the Repair Service profile and model, then inspect the run log.",
+                        forum.OPERATOR,
+                        run=key,
+                        include=["RepairService"],
                     )
                 elif reason:
                     incident(tx, run, reason, repair=run["worker"] == "Technician")
+                outcome = "error" if reason else "ready"
             elif run["purpose"] == "dialogue":
                 outcome = "dialogue"
             elif row and row["hold"]:
@@ -1001,23 +1003,37 @@ class Scheduler:
             ):
                 incident(tx, run, "Run exceeded its expected duration", repair=run["worker"] == "Technician")
 
-    def triage(self):
-        for role, key in [("RepairService", "triage-repair"), ("Technician", "triage-technician")]:
-            with self.store.transaction(read=True) as tx:
-                if not tx.option(key):
+    def deliver_forum(self, topic=None):
+        """One turn per available profile. Claim the posts and reserve its run atomically."""
+        with self.store.transaction(read=True) as tx:
+            if not forum.pending(tx, topic):
+                return
+        metrics = self.probe()
+        launches = []
+        with self.store.transaction() as tx:
+            selected = set()
+            for case in forum.pending(tx, topic):
+                project, role = case["project"], case["member"]
+                if (project, role) in selected:
                     continue
-            metrics = self.probe()
-            with self.store.transaction() as tx:
-                case = tx.option(key)
-                if (
-                    not case
-                    or tx.one("SELECT id FROM runs WHERE worker=? AND handled=0", role)
-                    or not tx.one("SELECT name FROM profiles WHERE role=? AND managed=1", role)
-                    or self._admit(tx, None, metrics, job=key, staff=True)
+                # A loop stop can remove other recipients in the same topic.
+                if not tx.one(
+                    "SELECT 1 FROM forum_deliveries WHERE post=? AND member=? AND run IS NULL",
+                    case["last"],
+                    role,
                 ):
                     continue
-                tx.set_option(key, None)
-                run = self._reserve(tx, "", role, job=key, due=tx.at, prompt=encode(case))
+                proj = tx.project(project) if project else None
+                # These are independent Stats lanes. A project may also have
+                # a schedule literally called "forum".
+                job = "Forum · " + role
+                if self._admit(tx, proj, metrics, job=job, staff=True) or not forum.can_start(tx, case):
+                    continue
+                run = self._reserve(tx, project, role, job=job, due=tx.at, trigger="forum", conversation=case)
+                forum.claim(tx, case, run)
+                selected.add((project, role))
+                launches.append(run)
+        for run in launches:
             self.launch(run)
 
     def dispatch(self):
@@ -1034,5 +1050,5 @@ class Scheduler:
         if timers:
             self.timers()
             self.health()
-            self.triage()
+            self.deliver_forum()
         self.dispatch()

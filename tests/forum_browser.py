@@ -1,0 +1,251 @@
+"""Exercise a real WebApp discussion with deterministic, profile-bound Staff calls."""
+
+import re
+from pathlib import Path
+
+from playwright.sync_api import expect
+
+from .usability import run_browser_tasks
+
+
+def scenarios(w):
+    home = w.home
+    app = home.service
+    w.nav("Forum")
+    w.contains("No open topics")
+    assert w.link("How mentions work").path.endswith("/docs/forum/")
+    w.click("New topic")
+    w.field("Topic title").fill("Why did this turn stop?")
+    w.field("Message").fill("@Technician Please check the latest run.")
+    w.contains("Create this profile in Service")
+    w.audit("unavailable")
+    w.nav("Settings")
+    w.dialog("Discard changes").wait_for()
+    w.click("Cancel")
+    expect(w.field("Topic title")).to_have_value("Why did this turn stop?")
+    w.click("Create topic")
+    w.contains("Create this profile in Service")
+    w.has("Close topic")
+    w.contains("queued")
+    w.click("Close topic")
+    w.dialog("Close topic").wait_for()
+    w.click("Close topic")
+    w.contains("This conversation is read-only.")
+    w.click("← Forum topics")
+    w.click("Closed")
+    w.has("Why did this turn stop?")
+    w.audit("archive")
+
+    project = home.create(name="Portside")
+    app.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    profiles = {}
+    for member in ("Technician", "RepairService", "GitHubManager", "ProjectManager"):
+        scope = project if member.endswith("Manager") else ""
+        name = home.provision(None, member, scope)
+        profiles[member] = dict(role=member, name=name, project=scope)
+
+    def call(member, action, **data):
+        return app.staff(profiles[member], "forum." + action, data)
+
+    card = app.operator(
+        "card.create",
+        dict(
+            project=project,
+            title="Update release notes",
+            links={"task": "https://github.com/demo/project/issues/7"},
+        ),
+    )
+    source = "https://github.com/demo/project/issues/7#issuecomment-42"
+    title = "Which branch should receive the backport?"
+    key = call(
+        "GitHubManager",
+        "create",
+        title=title,
+        card=card,
+        url=source,
+        body="@Operator The change is on main. Do you still want the release branch updated?",
+    )
+    w.click("Refresh")
+    w.nav("Overview")
+    w.has("Your Forum topics")
+    w.has(title)
+    w.audit("overview")
+    w.click("Card " + card[:7])
+    w.dialog("Card " + card[:7]).wait_for()
+    w.click("Open topic")
+    w.has("Close topic")
+    assert w.link("Open source").fragment == "issuecomment-42"
+    expect(w.root.get_by_role("button", name=re.compile("^GitHub Manager.*Issues"))).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    w.field("Your reply").fill("Please check the release branch, too.")
+    home.now += 3
+    call("GitHubManager", "reply", topic=key, body="I found the release tracking issue.")
+    w.click("Refresh")
+    w.contains("I found the release tracking issue")
+    expect(w.field("Your reply")).to_have_value("Please check the release branch, too.")
+    w.audit("answer")
+    w.click("Send reply")
+    w.has("Reply posted")
+    assert [a["worker"] for a in home.pending] == ["GitHubManager"]
+    assert call("GitHubManager", "read", topic=key)["posts"][-1]["author"] == "Operator"
+    call("GitHubManager", "reply", topic=key, body="The change is ready for review on the release branch.")
+    home.finish()
+    w.click("Refresh")
+    w.contains("The change is ready for review")
+    w.has("finished")
+    w.click("View run log")
+    w.has("Open Forum topic")
+    w.click("Open Forum topic")
+    w.has("Close topic")
+    w.click("← Forum topics")
+    w.field("Search topics").fill("release tracking")
+    w.has(title)
+    w.audit("inbox")
+    w.click(title)
+    w.click("Close topic")
+    w.dialog("Close topic").wait_for()
+    call("GitHubManager", "reply", topic=key, body="There is one more thing to check.")
+    w.click("Close topic")
+    w.contains("A new reply arrived")
+    w.click("Refresh")
+    w.contains("one more thing")
+    w.click("Close topic")
+    w.dialog("Close topic").wait_for()
+    w.click("Close topic")
+    w.contains("This conversation is read-only.")
+    assert call("GitHubManager", "read", topic=key)["closed"] is not None
+    w.nav("Runs")
+    w.field("Trigger").select_option("forum")
+    w.has("Forum mention")
+    w.click(title)
+    w.contains("This conversation is read-only.")
+    w.nav("Stats")
+    w.nav("Runs")
+    expect(w.field("Trigger")).to_have_value("forum")
+
+    case = call(
+        "Technician", "create", title="Intermittent timeout", body="@RepairService Check the connection."
+    )
+    w.nav("Forum")
+    w.click("Intermittent timeout")
+    w.has("Join topic")
+    expect(w.button("Close topic")).to_have_count(0)
+    w.click("Join topic")
+    w.field("Your reply").fill("@ProjectManager Please check my schedule.")
+    w.contains("Select a project to mention its managers")
+    expect(w.button("Send reply")).to_be_disabled()
+    w.field("Your reply").fill("Please include the logs.")
+    w.root.get_by_role("button", name=re.compile("^Repair Service.*Galère")).click()
+    w.click("Send reply")
+    w.root.locator(".gl-forum-post").filter(has_text="Please include the logs").wait_for()
+    assert "Operator" in call("Technician", "read", topic=case)["participants"]
+    assert [a["worker"] for a in home.pending] == ["RepairService"]
+    call("RepairService", "reply", topic=case, body="@Operator I will check.")
+    home.finish()
+    w.click("Refresh")
+    w.contains("I will check")
+    w.field("Invite a project manager (optional)").select_option(project)
+    w.field("Your reply").fill("@ProjectManager Please check my schedule.")
+    # Selecting a project alone should not wake any other participants.
+    w.audit("invite-manager")
+    w.click("Send reply")
+    w.has("Reply posted")
+    w.root.locator(".gl-forum-post").filter(has_text="Please check my schedule.").wait_for()
+    assert [a["worker"] for a in home.pending] == ["ProjectManager"]
+    assert call("ProjectManager", "read", topic=case)["project"] == project
+    call("ProjectManager", "close", topic=case, body="The schedule is correct.")
+    home.finish()
+    w.click("Refresh")
+    w.contains("The schedule is correct.")
+    w.nav("Team")
+    w.click("New Forum topic for GitHub Manager")
+    w.field("Topic title").wait_for()
+    expect(w.root.get_by_role("button", name=re.compile("^GitHub Manager.*Issues"))).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    expect(w.field("Project")).to_have_value(project)
+    w.nav("Forum")
+    w.click("← Forum topics")
+    w.click("New topic")
+    w.field("Topic title").fill("Reschedule the weekly scan")
+    w.field("Link a card (optional)").select_option(card)
+    w.root.get_by_role("button", name=re.compile("^Project Manager.*configuration")).click()
+    w.field("Message").fill("How often does this check run?")
+    w.audit("new-topic")
+    w.page.set_viewport_size(dict(width=320, height=720))
+    w.page.emulate_media(color_scheme="dark", reduced_motion="reduce")
+    w.audit("new-topic-phone")
+    w.click("Create topic")
+    w.has("Close topic")
+    w.audit("conversation-phone")
+    assert len(home.pending) == 1
+    pm = home.pending[0]
+    assert pm["worker"] == "ProjectManager" and pm["project"] == project
+    topic = pm["context"]["forum"]["topic"]
+    assert call("ProjectManager", "read", topic=topic)["card"] == card
+    call("ProjectManager", "close", topic=topic, body="The scan is scheduled every 10 minutes.")
+    home.finish()
+    w.click("Refresh")
+    w.contains("This conversation is read-only.")
+    w.click("← Forum topics")
+    w.audit("inbox-phone")
+
+    # Project context in the Forum can differ from the current card board.
+    home.now += 1
+    other = home.create(name="Portside")
+    other_card = app.operator(
+        "card.create", dict(project=other, title="Backport", links={"task": "work:stable"})
+    )
+    w.click("Refresh")
+    w.click("New topic")
+    w.field("Project").select_option(other)
+    expect(w.field("Project").locator("option:checked")).to_have_text("Portside · " + other[:7])
+    picker = w.field("Link a card (optional)")
+    picker.select_option(other_card)
+    expect(picker.locator("option")).to_have_count(2)
+    w.field("Project").select_option(project)
+    expect(picker).to_have_value("")
+    picker.select_option(card)
+    w.click("Cancel")
+
+    # The patch itself stays in a disposable checkout. A review topic
+    # should lead to the right record and keep the original discussion.
+    repair = profiles["RepairService"]
+    candidate = app.staff(repair, "prepare", {"title": "Missing test instruction", "project": project})
+    prompt = Path(candidate["path"]) / "galere/prompts/Reviewer.md"
+    prompt.write_text(prompt.read_text() + "\nRun the fixture tests.\n")
+    app.staff(
+        repair,
+        "propose",
+        {
+            "id": candidate["id"],
+            "diagnosis": "The instruction was absent.",
+            "test": "Read the fixture prompt.",
+            "before": "Instruction absent.",
+            "after": "Instruction present.",
+            "rollback": "Reinstall the original revision.",
+        },
+    )
+    w.click("Refresh")
+    review = "Review local patch · Missing test instruction"
+    w.click(review)
+    w.click("View repair record")
+    w.has("Reinstall the original revision.")
+    w.audit("review-repair")
+    w.click("Ask Repair Service")
+    w.field("Topic title").wait_for()
+    expect(w.root.get_by_role("button", name=re.compile("^Repair Service.*Galère"))).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    w.click("Cancel")
+    w.click(review)
+    w.click("View repair record")
+    w.click("Related topics")
+    w.has(review)
+    assert not home.errors
+
+
+if __name__ == "__main__":
+    run_browser_tasks(scenarios, __doc__)

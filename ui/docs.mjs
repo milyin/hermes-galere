@@ -11,6 +11,7 @@ export const topics = {
   app: 'team/#github-app',
   accounts: 'team/#accounts-at-a-glance',
   staff: 'team/#staff',
+  forum: 'forum/',
   workers: 'team/#workers',
   manager: 'team/#github-manager',
   technician: 'team/#technician',

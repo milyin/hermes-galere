@@ -27,7 +27,7 @@ The operator manages Galère through the Hermes WebApp. Staff are Hermes profile
 | Staff member | Responsibility |
 |---|---|
 | GitHub Manager | Reconcile a project's repositories, turn eligible issues into cards, maintain dependencies, recognize operator decisions and record closure. The Manager preserves the scope set in the linked sources. |
-| Project Manager | Help the operator configure the team, prompts, pipelines, schedules and labels in a Hermes profile conversation. May use project knowledge and execution history. Has no scheduled job in the first release. |
+| Project Manager | Help the operator configure the team, prompts, pipelines, schedules and labels in Forum or a Hermes profile conversation. May use project knowledge and execution history. Has no scheduled job in the first release. |
 | Technician | Recover stalled runs, terminate them if necessary and repair invalid card pipelines. Escalate only to the Repair Service. |
 | Repair Service | Use the strongest configured model to diagnose installation problems, prepare and test a local fix, retain the knowledge to reuse it and ask the operator for intervention when required. |
 
@@ -98,12 +98,12 @@ Skip a scheduled occurrence if its previous run is active or the new run cannot 
 
 **Workflow** combines Team, Operations, Pipelines and Schedules in `workflow.yaml`. **Project** keeps repositories, identity mappings, limits, labels, project guidance and backup in `project.yaml`. Each set of forms shares a draft with its exact YAML tab. Each file has an independent installed template and a last accepted base in project Git. A local three-way merge can be reviewed or discarded. Conflict markers prevent saving. Repair Service can suggest replacements for conflict blocks. Only an explicit save activates them.
 
-Apply project instructions over the base prompts. Keep GitHub conventions in the project layer. Each invocation records its prompt version, harness, model, effort and identity. **Activity → Runs** lists actual turns and skipped occurrences, with detailed events in the journal. **Activity → Stats** summarizes time windows. **Service** controls installation and repairs. **Settings** holds browser preferences shared across projects.
+Apply project instructions over the base prompts. Keep GitHub conventions in the project layer. Each invocation records its prompt version, harness, model, effort and identity. **Runs** lists actual turns and skipped occurrences, with detailed events in the journal. **Stats** summarizes time windows. **Service** controls installation and repairs. **Settings** holds browser preferences shared across projects.
 
 | Location | Contents |
 |---|---|
 | Project Git | Automatically committed configuration and memory for each project and Worker pair. |
-| Local plugin data | Cards, execution records, statistics, Staff memory and repair records. |
+| Local plugin data | Cards, execution records, statistics, Forum topics, Staff memory and repair records. |
 | Hermes secret management | Credentials required by the plugin. Project Git contains references only. |
 | Harness | Conversation history and session identifiers used to resume work. |
 
@@ -120,9 +120,11 @@ A routine plugin update preserves local data. The Repair Service owns each repai
 
 ## WebApp
 
-**Overview** collects decisions awaiting the operator, including delivery approvals, project questions and installation interventions. Each entry points to its source and clears when resolved. **Cards** is the working table, with pipeline progress, editing, dependencies, session access and lifecycle controls. **Team**, **Pipelines**, **Schedules** and **Settings** configure the project. **Activity** records individual events.
+**Overview** shows project progress, outstanding decisions and operator conversations. **Cards** is the working table, with pipeline progress, editing, dependencies, session access and lifecycle controls. **Runs** includes the event journal. **Workflow** and **Project** edit project configuration.
 
-**Stats** opens on a project timeline and can include all projects grouped by project. Time runs horizontally. Each card and each cron job has one lane. Blocks show actual agent runs. Waiting periods, skipped jobs and refused launches have distinct markings. Align slot usage and machine health with the same time axis, including periods with no Workers. Show missing measurements as gaps. Selecting a run reveals its outcome and historical configuration.
+**Forum** is the local communication channel between Staff and the operator. Each topic has participants, ordered messages and optional links to a project, card, run, source or repair. A Staff profile can create a topic and can only see topics it participates in. A mention adds a participant and requests attention. The operator can follow all topics and join one. A participant can close the conversation. The Technician describes incidents to the Repair Service here. The GitHub Manager asks administrative questions here. Delivery decisions still require source evidence.
+
+**Stats** opens on a project timeline and can include all projects grouped by project. Time runs horizontally. Each card and each cron job has one lane. Forum turns have their own lanes by Staff role. Blocks show actual agent runs. Waiting periods, skipped jobs and refused launches have distinct markings. Align slot usage and machine health with the same time axis, including periods with no Workers. Show missing measurements as gaps. Selecting a run reveals its outcome and historical configuration.
 
 Other views cover resource pressure, agent usage and cost where reported, time working versus waiting, review iterations, retries and missed schedules. Keep card history until explicit deletion and retain execution summaries and aggregate statistics indefinitely. Detailed logs and fine-grained resource measurements default to 30 days. Configurable installation-wide age and disk limits remove the oldest details first.
 

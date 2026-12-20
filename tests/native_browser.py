@@ -149,7 +149,6 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
                     "Pipelines": "Workflow",
                     "Schedules": "Workflow",
                     "workflow.yaml": "Workflow",
-                    "Stats": "Activity",
                     "project.yaml": "Project",
                 }.get(name)
                 if parent:
@@ -279,7 +278,16 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             print("PASS switch between workflow and project YAML, validate and save comments")
             nav("Schedules")
             has("New schedule")
-            nav("Activity")
+            nav("Forum")
+            button("Closed")
+            button("Fixture incident")
+            has("@Operator Ready for inspection.")
+            app.get_by_text("This conversation is read-only.", exact=False).first.wait_for()
+            button("View run log")
+            button("Open Forum topic")
+            has("Fixture incident")
+            print("PASS real WebApp follows the Technician handoff, reply, linked run and archived topic")
+            nav("Runs")
             app.locator(".gl-history-table tbody tr").first.wait_for()
             button("Event journal")
             app.locator(".gl-event").first.wait_for()
@@ -515,7 +523,8 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
                 "Stats",
                 "Pipelines",
                 "Schedules",
-                "Activity",
+                "Runs",
+                "Forum",
                 "Overview",
             ):
                 nav(tab)

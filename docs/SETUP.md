@@ -10,7 +10,7 @@ Use trusted projects only. Agents can run repository code with the gateway user�
 
 ## 1. Install Galère and open the WebApp
 
-Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.5.0 uses GitHub.com and Codex CLI. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
+Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.6.0 uses GitHub.com and Codex CLI. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
 
 Use [Hermes Agent](https://github.com/NousResearch/hermes-agent) 1.0.5 or later. Check that you can chat in the default profile. Review the source and permissions when Hermes asks. If Galère is already installed, use the second command to open it. For a newer release, follow [Verify an update](#verify-an-update).
 
@@ -22,7 +22,7 @@ hermes webapp
 <details>
 <summary>Install from a local checkout or Git bundle</summary>
 
-If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.5.0.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
+If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.6.0.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
 
 Hermes asks you to review a source installation. The public catalog uses separate, maintainer-reviewed pins. See [catalog preparation](CATALOG.md).
 
@@ -246,7 +246,7 @@ The startup checklist shows which step is running. You can open **View diagnosti
 [![Startup in progress. Galère is preparing the Technician and the remaining steps are waiting.](images/starting.png)](images/starting.png)
 
 - **Startup stopped** shows the failed step. Follow its link, fix the cause and choose **Retry startup**. A missing or unverified label blocks startup. Prepared profiles remain available. If the scheduler was enabled, it stays on for other projects. Check the project status before retrying after a connection loss.
-- **Automation started** confirms activation. Choose **View activity** to follow the first run, or **Done** to return to Overview. **Logs** keeps recent checks available after you close the dialog.
+- **Automation started** confirms activation. Choose **View runs** to follow the first run, or **Done** to return to Overview. **Logs** keeps recent checks available after you close the dialog.
 
 **Scheduler active** means the gateway checked in recently. Open **Service → Installation** for the last check and affected projects. **Enable scheduler** alone preserves all project pauses. Unpaused projects can dispatch work when scheduling resumes. Closing your browser leaves automation running.
 
@@ -256,11 +256,11 @@ For a complete exercise, [follow your first issue](FIRST-ISSUE.md). For question
 
 Start with a small, testable issue that you write as the configured operator. For example, document a missing command in the repository README and check that it works in a clean checkout. State the expected evidence. Apply the intake label.
 
-1. Wait for the next Manager pass or select **Workflow → Schedules → intake → Run now**. **Activity** records intake. **Cards** shows a single card for the issue. If a Manager pass is already running, the next occurrence is skipped.
+1. Wait for the next Manager pass or select **Workflow → Schedules → intake → Run now**. **Runs** records intake. **Cards** shows a single card for the issue. If a Manager pass is already running, the next occurrence is skipped.
 2. The Developer works from the issue, publishes a branch and signed PR and checks the published revision. The Reviewer checks it in a separate checkout. Open the card to follow each invocation and its transcript. Requested changes return to development.
 3. When **Overview** asks for approval, review the PR, its base branch, automated checks and the independent review. Approve the current PR head from the operator account to tie your approval to that commit. For several PRs, approve each current head. You can also explicitly accept the complete set in an [issue comment](CARDS.md#approval-and-delivery). Give change requests on GitHub if more work is needed.
 4. On the next Manager pass the operator's agreement is checked. The Merger waits for unresolved prerequisites. It checks the integration locally before pushing. The Manager verifies delivery and closes the issue on a later pass.
-5. Check the merged revision in GitHub and the closed card under **Cards**. **Activity → Stats** shows the Developer, Reviewer, scheduling and merge records, including time spent waiting for approval.
+5. Check the merged revision in GitHub and the closed card under **Cards**. **Stats** shows the Developer, Reviewer, scheduling and merge records, including time spent waiting for approval.
 
 **Did you receive a report without a PR?** Wait for the Architect’s proposed next steps. [Discuss the plan on the original issue](CARDS.md#decide-what-to-do-with-a-report). Your final approval authorizes the Architect to update the affected umbrellas and close that investigation.
 
@@ -282,7 +282,7 @@ Use **Workflow → Team** for named Workers, their role, harness, model, reasoni
 
 In [**Workflow**](PIPELINES.md), open **Operations** to review each Worker’s prompt, choices and evidence requirements. Open **Pipelines** to follow the routes. `develop` takes a delivery through development, review, your decision and integration. A `report` result transfers the card to `report` for discussion. The `umbrella` label selects the objective pipeline before any other routing rule. The first matching rule wins for ordinary tasks. Use distinct labels for routing and intake. The first dispatch captures the routes, Worker settings and prompts for the whole card. Waiting cards still pick up changes. See [when workflow edits apply](PIPELINES.md#change-a-running-pipeline).
 
-In **Workflow → Schedules**, use a preset or enter five numeric cron fields in UTC. Check the preview of the next three times in your local time zone. For example, `0 8 * * 1-5` runs at 08:00 UTC on weekdays. Customize the Architect’s instructions, choose when to revisit plans or add other Worker jobs. Choose **Apply to draft** and **Save changes**. **Run now** works on disabled schedules when the project is active. Each Worker consumes one project slot. Staff use their own Hermes processes. Read skip reasons under **Activity → Runs**. Skipped occurrences create no backlog. Keep the one-minute Hermes scheduler enabled for dispatch, result collection, maintenance and sync.
+In **Workflow → Schedules**, use a preset or enter five numeric cron fields in UTC. Check the preview of the next three times in your local time zone. For example, `0 8 * * 1-5` runs at 08:00 UTC on weekdays. Customize the Architect’s instructions, choose when to revisit plans or add other Worker jobs. Choose **Apply to draft** and **Save changes**. **Run now** works on disabled schedules when the project is active. Each Worker consumes one project slot. Staff use their own Hermes processes. Read skip reasons under **Runs**. Skipped occurrences create no backlog. Keep the one-minute Hermes scheduler enabled for dispatch, result collection, maintenance and sync.
 
 ### Several repositories or Apps
 
@@ -365,7 +365,7 @@ hermes galere-check --refresh-staff
 
 This requests a plugin reload for each outdated, idle managed profile, then checks the response from that profile. It leaves other profiles and project settings alone.
 
-If work was running during the update, check **Overview → In progress** and **View log**. A running turn can finish on the earlier build. **Reply received** means Galère is waiting for the next scheduler check to apply its result. Follow **Activity → Runs** to confirm the next step. Avoid retrying a turn just because you reloaded the WebApp. Use [the scheduler log](SCHEDULES.md#diagnostic-log) if results stop arriving.
+If work was running during the update, check **Overview → In progress** and **View log**. A running turn can finish on the earlier build. **Reply received** means Galère is waiting for the next scheduler check to apply its result. Follow **Runs** to confirm the next step. Avoid retrying a turn just because you reloaded the WebApp. Use [the scheduler log](SCHEDULES.md#diagnostic-log) if results stop arriving.
 
 | What the check reports | What to do |
 |---|---|
@@ -384,6 +384,8 @@ If the source was pinned with `--ref`, Hermes can retain that commit even after 
 If `hermes galere-check` itself is unknown, check the installed source and version with `hermes plugins list` and `hermes plugins doctor galere`. The check is available from Galère 0.1.1 in the default in-process plugin mode. A successful Plugin Doctor run checks code in a separate process. The live gateway can still have an earlier API loaded.
 
 ### Which workflow will my existing cards use?
+
+Version 0.6.0 moves saved questions and repair requests to [Forum](FORUM.md#after-an-update). Open **Runs** and **Stats** directly in the main navigation. Keep an offline backup before upgrading. Earlier builds reject the new SQLite schema.
 
 Updating the plugin leaves your project’s `workflow.yaml` in place. To adopt the shorter pipelines supplied with 0.5.0, open **Workflow → workflow.yaml**, choose **Merge**, review the changes and **Save changes**. If the file contains custom routes, [resolve any conflicts](CONFIGURATION.md#merge-a-template-update) before saving. In **Workflow → Pipelines**, the supplied `report` route now goes from `propose` straight to `decision`. Open the `propose` operation to see which comment link the Architect must return.
 
@@ -407,7 +409,7 @@ Disable the scheduler first. Removing the plugin code through `hermes plugins re
 
 ### Review a local repair
 
-The Technician can stop unresponsive project invocations and calls the Repair Service when it cannot recover. Review **Service → Repairs** for the diagnosis, candidate path, test command, failing and passing observations and rollback plan. The Repair Service works in its own local Git checkout. Test observations are reported by the model. Review the diff and reproduce its test before adopting it.
+The Technician can stop unresponsive project invocations. When it cannot restore progress, it describes the problem in [Forum](FORUM.md) and mentions `@RepairService`. Open the topic to follow the investigation or answer a request addressed to you. Review **Service → Repairs** for the diagnosis, candidate path, test command, failing and passing observations and rollback plan. The Repair Service works in its own local Git checkout. Test observations are reported by the model. Review the diff and reproduce its test before adopting it.
 
 After an update, the Repair Service checks earlier fixes against the installed build. It keeps records for future use and clears review requests for fixes the update covers. A proposed replacement must be based on the installed build. If the plugin changes while a record is being saved, follow [Verify an update](#verify-an-update) to refresh the running profiles before retrying.
 
@@ -454,11 +456,12 @@ To switch back, disable scheduling, remove the local component in Hermes and rei
 | No progress after a group of tasks | Open [Project direction](CARDS.md#umbrella-issues). Check outstanding links, holds and dependencies on the umbrella card. Its assessment runs without a schedule. For a project-wide review inspect the planning log, schedule and optional triggers. |
 | Configuration upgrade paused | Back up the local configuration directory. Inspect the reported file under `projects/<id>/configuration/` (for older projects, `project.json`) in the [plugin data directory](CONTRACTS.md#ownership-and-persistence). Reconcile local changes with the active Git revision or restore that file from the matching backup. Preserve any Worker notes. Reopen Galère, confirm the upgrade notice cleared and review the paused project before starting it. |
 | Waiting for GitHub | Open the card’s run log. Galère keeps the answer and retries verification automatically. Check access and connectivity if it persists. |
-| A Worker keeps returning invalid replies | Open **Activity → Stats → Replies**. Inspect the field and the correction in **View log**, then try a sample in [Test reply](PIPELINES.md#test-a-reply). A running card keeps its captured contract. |
-| Manager sees no task | Check open state, exact repository, intake label and external authorization. Read **Activity → Runs** and the last Manager run. Test the managed profile's model access. |
+| A Worker keeps returning invalid replies | Open **Stats → Replies**. Inspect the field and the correction in **View log**, then try a sample in [Test reply](PIPELINES.md#test-a-reply). A running card keeps its captured contract. |
+| Manager sees no task | Check open state, exact repository, intake label and external authorization. Read **Runs** and the last Manager run. Test the managed profile's model access. |
 | Waiting for delivery | Check the operator account, current PR heads, signed review comments, outstanding dependencies and peer labels. The issue URL must be present in each PR body. |
 | A run stalled | Inspect its session and events. Check resource floors, access, model reasoning support, approvals and the checkout. Retry keeps the original workflow. To use edited settings, restart the card after preserving unpublished work or have the Technician repair it. |
-| Project is active but no Worker starts | Check the project slot count and **Activity → Stats** for CPU, memory or disk refusal markers. Also check operator holds, missing Workers and the project's next due Manager pass. |
-| Frequent missed runs | Check **Activity → Runs** for overlap, slow invocations and resource pressure. Adjust intervals or project slots before increasing the alert threshold. |
+| Project is active but no Worker starts | Check the project slot count and **Stats** for CPU, memory or disk refusal markers. Also check operator holds, missing Workers and the project's next due Manager pass. |
+| Staff have not answered a Forum message | Check the selected recipients and the status beside each mention. [Check delivery](FORUM.md#what-happens-after-a-mention) and open the linked run log. |
+| Frequent missed runs | Check **Runs** for overlap, slow invocations and resource pressure. Adjust intervals or project slots before increasing the alert threshold. |
 
 Use the [WebApp API and Staff reference](API.md) for request formats, [the contracts](CONTRACTS.md) to interpret recorded states and [the test guide](TESTING.md) to reproduce an incident without real credentials. Redact private links, transcripts, local paths and customer material before sharing a report.

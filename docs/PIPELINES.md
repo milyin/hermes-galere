@@ -8,7 +8,7 @@ Open **Workflow**. All five tabs edit [one Git file](CONFIGURATION.md#edit-and-s
 - **Schedules** defines [recurring work](SCHEDULES.md#set-a-schedule).
 - **workflow.yaml** shows the file behind the other four tabs. Use it to compare, copy or [merge an updated template](CONFIGURATION.md#merge-a-template-update).
 
-Open **Cards** to follow a particular task. **Activity → Runs** shows what actually ran.
+Open **Cards** to follow a particular task. **Runs** shows what actually ran.
 
 ## Follow the three supplied pipelines
 
@@ -127,13 +127,13 @@ Expect `measure`. Remove `reason` and try again. The error should point to `/rea
 
 [![A sample needs_benchmark reply in the pipeline editor routes the card to measure](images/test-reply.png)](images/test-reply.png)
 
-The preview checks the draft and the JSON Schema. It runs locally without starting a Worker, creating a card or contacting GitHub. A live run separately verifies publications, target revisions and operator decisions. Expand **JSON Schema for this step** for the exact contract. See **Activity → Stats → Replies** for validation errors from real runs.
+The preview checks the draft and the JSON Schema. It runs locally without starting a Worker, creating a card or contacting GitHub. A live run separately verifies publications, target revisions and operator decisions. Expand **JSON Schema for this step** for the exact contract. See **Stats → Replies** for validation errors from real runs.
 
 ## Stop repeated work
 
 In **Workflow → Pipelines → Issue routing & limits**, set **Maximum visits to the same Worker step** (1–100, default 3). If development and review keep sending the card back to one another, Galère pauses it before a fourth development turn and alerts the Technician. Each position has its own count. Changing pipelines or restarting the gateway keeps the counts. A new operator decision or a wait for unfinished subtasks starts a fresh count. Repeated reads of one approval and pauses on a prerequisite keep the count. During umbrella review, a change to the integrated target detected by the Manager starts a new assessment budget. Reply corrections have their own [retry limit](CONFIGURATION.md#installation-settings).
 
-Open the stalled card. Compare the route in **Activity** with the last replies. **Retry step** starts a fresh count on the captured workflow. If you fixed the workflow itself, use [Restart card](CARDS.md#retry-park-restart-or-delete) to capture the corrected version.
+Open the stalled card. Compare the route in **Runs** with the last replies. **Retry step** starts a fresh count on the captured workflow. If you fixed the workflow itself, use [Restart card](CARDS.md#retry-park-restart-or-delete) to capture the corrected version.
 
 ## Route issues by label
 
