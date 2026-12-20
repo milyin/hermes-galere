@@ -146,7 +146,17 @@ def check_page(native, page, build, label, shots, *, reload=False):
         try:
             with page.expect_response(request_for("view", "overview"), timeout=60000) as initial:
                 app = open_galere(native, page, reload=reload)
-            mounted = value(initial.value)
+            response = initial.value
+            if response.status == 200 and response.json() == {
+                "ok": False,
+                "error": "This data needs a newer Galère. Restore the matching plugin version.",
+            }:
+                # The stale mount cannot open the migrated SQLite database.
+                # Require the verified gateway to serve the overview and both checks.
+                mounted = {}
+                print("Observed the old HTTP reader after the database upgrade", flush=True)
+            else:
+                mounted = value(response)
             return verify_setup(native, app, page, build, label, shots, mounted, http, rpc)
         finally:
             page.remove_listener("response", collect)

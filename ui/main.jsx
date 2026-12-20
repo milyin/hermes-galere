@@ -14,6 +14,16 @@ const pages = { Overview, Cards, Activity, Workflow, Project: ProjectPage, Servi
 
 // GALERE_BUILD is stamped into the installed bundle by build.mjs. Pre-0.1.1
 // routers have no build identity and may not know the new action names.
+// After SQLite migration a previous HTTP mount can fail before supplying
+// its build. Only negotiate this known response on the read-only overview.
+function staleOverview(reply) {
+  if (reply?.ok) return recoveryFor(reply.value) === 'restart'
+  return (
+    reply?.ok === false &&
+    reply.error === 'This data needs a newer Galère. Restore the matching plugin version.'
+  )
+}
+
 function recoveryFor(overview) {
   if (!overview?.build) return 'restart'
   if (!overview.installed_build) return 'incomplete'
@@ -89,12 +99,7 @@ function App({ ctx, selection }) {
       const gateway = () => host.request('plugin.galere.webapp', { route, body }, timeoutMs)
       if (direct.current) return gateway()
       const reply = await ctx.rest('/' + route, { method: 'POST', body, timeoutMs })
-      if (
-        route === 'view' &&
-        body.action === 'overview' &&
-        reply?.ok &&
-        recoveryFor(reply.value) === 'restart'
-      ) {
+      if (route === 'view' && body.action === 'overview' && staleOverview(reply)) {
         try {
           const live = await gateway()
           if (live?.ok && live.value?.build && live.value.build === live.value.installed_build) {

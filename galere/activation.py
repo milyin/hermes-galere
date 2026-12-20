@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from . import VERSION
+from .store import NEWER_DATABASE, Error
 
 ROOT = Path(__file__).resolve().parents[1]
 RESTART = "Run hermes gateway restart, then reload the Galère tab."
@@ -157,6 +158,20 @@ def _probe(attachment):
         timeout=10,
         trust_env=False,
     )
+    if (
+        response.status_code == 400
+        and response.json() == {"detail": NEWER_DATABASE}
+        and matches(plugin, LOADED_BUILD)
+    ):
+        # An older mount opens SQLite before returning its build. A genuine
+        # downgrade must still fail, even if both loaded builds are identical.
+        from . import host
+
+        try:
+            host.installation()
+        except Error as exc:
+            raise SystemExit(str(exc)) from exc
+        return plugin, {"older_reader": True}
     response.raise_for_status()
     return plugin, response.json()
 
@@ -169,7 +184,7 @@ def _running(*, refresh_http=False):
         refresh_http
         and matches(plugin, LOADED_BUILD)
         and isinstance(http, dict)
-        and http.get("version")
+        and (http.get("version") or http.get("older_reader"))
         and not matches(http, LOADED_BUILD)
     ):
         if http.get("installed_build") not in (None, LOADED_BUILD):
@@ -286,7 +301,7 @@ def check_command(args):
 
     if not matches(plugin, disk):
         raise SystemExit("The gateway is running a different Galère build. " + RESTART)
-    if not http.get("version"):
+    if not (http.get("version") or http.get("older_reader")):
         raise SystemExit("Open Galère in hermes webapp and run this check again.")
     if not matches(http, disk):
         notice = "The standalone HTTP API is older. For direct HTTP access, run hermes galere-check --refresh-http."

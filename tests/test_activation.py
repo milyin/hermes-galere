@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 from galere import VERSION, activation, diagnostics, host, profiles
-from galere.store import Store
+from galere.store import NEWER_DATABASE, Error, Store
 
 BUILD = activation.LOADED_BUILD
 
@@ -237,6 +237,34 @@ def reload_api(tmp_path, monkeypatch):
     return SimpleNamespace(
         store=store, rpc=rpc, states=states, replies=replies, get=get, post=post, logs=logs
     )
+
+
+def test_database_migration_can_refresh_an_older_http_reader(reload_api):
+    reload_api.get.side_effect = [
+        httpx.Response(
+            400, json={"detail": NEWER_DATABASE}, request=httpx.Request("GET", "http://localhost")
+        ),
+        httpx.Response(200, json=CURRENT, request=httpx.Request("GET", "http://localhost")),
+    ]
+    check("--refresh-http", "--require-http")
+    reload_api.post.assert_called_once()
+    assert reload_api.get.call_count == 2
+
+
+@pytest.mark.parametrize("case", ["downgrade", "unrelated", "authorization", "old-gateway"])
+def test_schema_recovery_refuses_unrelated_failures_and_a_real_downgrade(reload_api, monkeypatch, case):
+    if case == "downgrade":
+        monkeypatch.setattr(host, "installation", Mock(side_effect=Error(NEWER_DATABASE)))
+    if case == "old-gateway":
+        reload_api.rpc.return_value = {"version": "0.1.0"}
+    reload_api.get.return_value = httpx.Response(
+        403 if case == "authorization" else 400,
+        json={"detail": "another failure" if case == "unrelated" else NEWER_DATABASE},
+        request=httpx.Request("GET", "http://localhost"),
+    )
+    with pytest.raises(SystemExit, match="needs a newer" if case == "downgrade" else "Cannot reach"):
+        check("--refresh-http")
+    reload_api.post.assert_not_called()
 
 
 def test_refresh_http_remounts_only_galere_and_checks_both_clients_again(reload_api, capsys, tmp_path):

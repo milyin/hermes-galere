@@ -127,7 +127,7 @@ Return one JSON object. Here is a normal development result.
 
 ## GitHub evidence
 
-Use an ordinary full issue URL in every PR body. The signature is `Worker version+revision, harness, model, effort`. For example, `Developer 0.1.0+01933b6a, codex, example-model, high`. This is visible attribution. The adapter separately checks the actual GitHub account, matching invocation settings and revision evidence.
+Use an ordinary full issue URL in every PR body. The signature is `Worker version+revision, harness, model, effort`. For example, `Developer 0.1.0+01933b6a, codex, example-model, high`. The version identifies the bundled prompts, and the revision identifies the project settings captured for that card. Both remain stable across a plugin update. A new card takes the updated versions at dispatch. The adapter separately checks the actual GitHub account, matching invocation settings and revision evidence.
 
 A Reviewer signs a review or comment identifying the full PR head SHA. Put the exact attribution on its own line. For a Developer report without a PR follow the discussion protocol below. The Manager interprets operator intent. It supplies a permalink to a clear issue comment, or uses the operator's current approvals on all PR heads. The adapter checks authorship, stores the evidence and rechecks it before handoff. Natural language still requires model judgment. A mechanical change to an approved head needs a signed Merger comment containing both full SHAs. The Manager checks merged target branches, later requests for changes and any participating peer deliveries before closing. A lost closure acknowledgement causes a fresh read.
 

@@ -268,10 +268,15 @@ def test_upgrade_preserves_a_pending_proposal_without_requiring_republication(tm
     decision = approve(lab, key)
     apply_run = lab.active("Architect")
     assert apply_run["session"] == original["session"]
-    assert apply_run["config"]["signature"] != original["config"]["signature"]
+    # The signature identifies the saved instructions throughout this discussion.
+    assert apply_run["config"]["signature"] == original["config"]["signature"]
     record(lab, decision)
     apply(lab)
     assert lab.board()[key]["closed"] and lab.forge.issues[ROOT]["state"] == "open"
+    fresh = lab.create()
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == fresh
+    assert lab.active("Developer")["config"]["signature"].startswith("Developer next+")
 
 
 def test_pending_conclusions_excluded_from_periodic_planning(tmp_path):

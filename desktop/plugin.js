@@ -1,4 +1,4 @@
-const GALERE_BUILD = "2f54ece47bf73170";
+const GALERE_BUILD = "0847af6af1d2cbe2";
 // main.jsx
 import React17, { useCallback as useCallback2, useEffect as useEffect13, useRef as useRef10, useState as useState16, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -6462,6 +6462,10 @@ var styles_default = ".gl-root {\n  --bg: light-dark(#f6f7f8, #17191c);\n  --pap
 
 // main.jsx
 var pages2 = { Overview, Cards, Activity, Workflow, Project: ProjectPage, Service, Settings };
+function staleOverview(reply) {
+  if (reply?.ok) return recoveryFor(reply.value) === "restart";
+  return reply?.ok === false && reply.error === "This data needs a newer Gal\xE8re. Restore the matching plugin version.";
+}
 function recoveryFor(overview) {
   if (!overview?.build) return "restart";
   if (!overview.installed_build) return "incomplete";
@@ -6529,7 +6533,7 @@ function App({ ctx, selection }) {
       const gateway = () => host2.request("plugin.galere.webapp", { route, body }, timeoutMs);
       if (direct.current) return gateway();
       const reply = await ctx.rest("/" + route, { method: "POST", body, timeoutMs });
-      if (route === "view" && body.action === "overview" && reply?.ok && recoveryFor(reply.value) === "restart") {
+      if (route === "view" && body.action === "overview" && staleOverview(reply)) {
         try {
           const live2 = await gateway();
           if (live2?.ok && live2.value?.build && live2.value.build === live2.value.installed_build) {

@@ -61,18 +61,17 @@ def open_galere(native, page, *, reload=False):
         # reloading a tab. Dismiss only these two non-error environment tips.
         def dismiss_tip(button):
             try:
-                button.click(timeout=1300)
+                # The host can render these behind the reconnect overlay, or
+                # shift their position while the tab reloads. Target only the
+                # named host tip here. All Galère actions use real pointer input.
+                button.dispatch_event("click", timeout=2000)
             except BrowserTimeout:
                 # A temporary toast can expire or move behind another one
                 # while its entrance animation is still running.
                 if button.is_visible():
                     raise
 
-        notices = (
-            page.locator("body:not(:has(.onboarding-v2:visible))")
-            .get_by_role("region", name="Notifications")
-            .locator("[role=status][aria-live=polite]")
-        )
+        notices = page.get_by_role("region", name="Notifications").locator("[role=status][aria-live=polite]")
         for message in ("Software rendering active", "Update ready"):
             button = (
                 notices.filter(has_text=message)

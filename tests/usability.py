@@ -397,6 +397,33 @@ def mixed_installation(w):
         tab.page.close()
 
 
+def migrated_reader(w):
+    # Once the gateway opens the new database, the old HTTP reader cannot
+    # return an overview at all. Never send a write to that reader.
+    from galere.store import NEWER_DATABASE
+
+    requests = []
+
+    async def simulate(route, body):
+        action = body["action"]
+        requests.append((route, action))
+        if route == "/view" and action == "overview":
+            return dict(ok=False, error=NEWER_DATABASE)
+        assert route.startswith("/rpc/")
+        return await asyncio.to_thread(api.webapp_rpc, dict(route=route.split("/")[-1], body=body))
+
+    with patch.object(w.home, "call", simulate):
+        tab = Walk(w.page.context, w.home, w.script, w.shots)
+    try:
+        tab.has("No key")
+        assert requests[:2] == [("/view", "overview"), ("/rpc/view", "overview")]
+        assert [x for x in requests if x[1] != "overview"] == [("/rpc/action", "check_prerequisites")]
+        tab.audit("upgrade-older-reader")
+        w.failures.extend(tab.failures)
+    finally:
+        tab.page.close()
+
+
 def text_selection(w):
     title = w.root.get_by_role("heading", name="Connect your first repository")
     assert not drag_text(title, "your first")
@@ -1580,6 +1607,7 @@ def run_browser_tasks(tasks, description):
 def scenarios(w):
     if not w.home.stale_dashboard:
         mixed_installation(w)
+        migrated_reader(w)
     prerequisites(w)
     text_selection(w)
     connect(w)

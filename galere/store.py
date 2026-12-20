@@ -18,6 +18,10 @@ from pathlib import Path
 # in permanent history. Nested operations restore the enclosing log on exit.
 event_log = ContextVar("galere_event_log", default=None)
 
+# Also the exact response of older HTTP mounts when the current gateway
+# has upgraded this profile. Keep it recognizable by the activation probe.
+NEWER_DATABASE = "This data needs a newer Galère. Restore the matching plugin version."
+
 
 class Error(ValueError):
     """User-facing refusal. No mutation was committed."""
@@ -282,7 +286,7 @@ class Store:
                     conn.execute("BEGIN IMMEDIATE")
                     version = conn.execute("PRAGMA user_version").fetchone()["user_version"]
                     if version > 3:
-                        raise Error("This data needs a newer Galère. Restore the matching plugin version.")
+                        raise Error(NEWER_DATABASE)
                     if version == 0:
                         for statement in SCHEMA.split(";"):
                             if statement.strip():
