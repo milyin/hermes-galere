@@ -8,7 +8,7 @@ from pathlib import Path
 import jsonschema
 import yaml
 
-from galere import prompts, staff, views
+from galere import documents, prompts, staff, views
 from galere.config import Project
 from galere.scheduler import complete, slots
 
@@ -18,6 +18,7 @@ DIRECTORY = Path(__file__).resolve().parents[1] / "docs" / "scenarios"
 SCHEMA = json.loads((DIRECTORY / "scenario.schema.json").read_text())
 INPUTS = {
     "operator.create": "",
+    "operator.workflow": " ".join(field + "?" for field in documents.WORKFLOW),
     "operator.track": "card",
     "host.memory": "available_mib",
     "health.sample": "",
@@ -37,16 +38,17 @@ INPUTS = {
     "staff.reply": "request script",
 }
 FIELDS = {
-    "worker.request": "at request worker run session purpose links",
+    "worker.request": "at request worker run session purpose links model choices",
     "staff.request": "at request worker run",
     "worker.attach": "at run session",
     "github.writes": "at actor action url head",
     "admission.refused": "at reason available_mib floor_mib disk_mib cpu_percent",
     "result.applied": "at worker run result request",
     "result.invalid": "at worker run pipeline step field attempt category",
+    "pipeline.captured": "at card generation pipeline step revision version",
     "pipeline.transition": "at pipeline step result destination state generation",
     "pipeline.loop": "at pipeline step generation limit path",
-    "cards": "id closed blocked eligible state phase pipeline active_pipeline node priority effective position dependencies require_closed waiting",
+    "cards": "id closed blocked eligible captured state phase pipeline active_pipeline node priority effective position dependencies require_closed waiting",
     "active": "worker run session request",
     "slots": "used",
     "timeline": "kind run at start finish available_mib",
@@ -141,6 +143,8 @@ def validate(data, params):
                 {f for f in fields if not f.endswith("?")} <= set(payload) <= {f.rstrip("?") for f in fields},
                 "Wrong fields for " + op,
             )
+            if op == "operator.workflow":
+                require(payload, "Supply the workflow.yaml fields to change")
             if op == "worker.reply":
                 require(("raw" in payload) != ("result" in payload), "Supply raw or result")
                 require("raw" not in payload or isinstance(payload["raw"], str), "raw must be text")
@@ -330,6 +334,14 @@ class Scenario:
         elif op == "operator.create":
             require(self.online, "Cannot reach operator API")
             lab.create()
+        elif op == "operator.workflow":
+            require(self.online, "Cannot reach operator API")
+            with lab.store.transaction(read=True) as tx:
+                current = tx.project(lab.project)
+            pair = documents.separate(current["config"])
+            updated = overlay(pair["workflow"], args)
+            config = documents.runtime(pair["project"], updated)
+            lab.operator("configure", revision=current["revision"], config=config)
         elif op == "operator.track":
             require(self.online, "Cannot reach operator API")
             lab.operator("card.track", card=args["card"])
@@ -434,7 +446,7 @@ class Scenario:
                 if i["operation"] == op
             ]
         if op == "cards":
-            return list(lab.board().values())
+            return [dict(row, captured=bool(row["snapshot"])) for row in lab.board().values()]
         with lab.store.transaction(read=True) as tx:
             if op == "active":
                 return tx.all(

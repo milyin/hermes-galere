@@ -247,6 +247,8 @@ class Lab:
             session=run["session"],
             purpose=run["purpose"],
             links=list(run["context"]["links"].values()),
+            model=run["config"]["model"],
+            choices=sorted(run["context"].get("contract", {})),
             prompt=text,
         )
 

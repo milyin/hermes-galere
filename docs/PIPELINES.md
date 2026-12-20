@@ -153,7 +153,7 @@ Apply the [intake label](CARDS.md#intake-label) and any routing labels before th
 
 An empty model selection continues to mean the harness default. Specify a model ID to keep that choice explicit. After a Worker rename, existing cards can still use the old name and memory. That name uses the repository’s default App if its override was removed.
 
-**Example.** A Developer is working on A while B waits. You change the Reviewer’s instructions and rename `accept` to `approved`. A’s Reviewer still receives the old instructions and returns `accept`, even if review begins tomorrow. B uses the new instructions and returns `approved`.
+**Example.** A Developer is working on A while B waits. You change the Reviewer’s instructions and rename `accept` to `approved`. A’s Reviewer still receives the old instructions and returns `accept`, even if review begins tomorrow. B uses the new instructions and returns `approved`. [Replay a change during development](scenarios/workflow-at-dispatch.yaml) to see how this works with one slot and a gateway restart.
 
 Expand **Current route → Instructions** to inspect the saved role, model, operation and choices. **Open project pipeline** opens the latest editable version if available. A retry, handoff, gateway restart or operator conversation keeps the saved workflow. To start over, preserve unpublished work and choose [Restart card](CARDS.md#retry-park-restart-or-delete). This returns the card to the queue and clears its sessions and approval. The next reservation captures the workflow then in force.
 

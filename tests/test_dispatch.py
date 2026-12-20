@@ -340,6 +340,25 @@ def test_unstarted_operator_route_survives_edits_without_pin(tmp_path):
     assert lab.active("Reviewer")["config"]["model"] == "review-v2"
 
 
+def test_technician_repair_before_admission_keeps_a_card_on_the_live_queue(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    with lab.store.transaction() as tx:
+        cards.change(tx, tx.card(card), phase="invalid", reason="Incompatible entry")
+        tx.execute("INSERT INTO profiles VALUES('tech','Technician','',1)")
+        tech = tx.one("SELECT * FROM profiles WHERE role='Technician'")
+    lab.service.staff(
+        tech, "repair", dict(project=lab.project, card=card, pipeline="develop", worker="Reviewer")
+    )
+    row = lab.board()[card]
+    assert not row["snapshot"] and not snapshots(lab)
+    assert row["phase"] == "work" and row["node"] == "review"
+    revision = change(lab, lambda cfg: cfg["workers"]["Reviewer"].update(prompt="Check the latest revision."))
+    lab.engine.tick()
+    assert lab.active("Reviewer")["config"]["version"] == revision
+    assert "Check the latest revision." in lab.trace[-1]["prompt"]
+
+
 def test_waiting_card_readdresses_a_first_operator_gate(tmp_path):
     lab = Lab(tmp_path)
     card = lab.create()

@@ -39,10 +39,13 @@ Fixtures start on 5 January 2026 at 00:00 UTC. Defaults are one project, one Wor
 
 Use the optional `project` block to run the fixture with your own Workers, shared `steps`, `pipelines` and `loop_limit`. The runner merges nested fields into the fixture before project validation. A list replaces the original list. Quote `"on"` in YAML so it is read as the name of the routes field. See [conditional testing](conditional-testing.yaml) for the Developer’s `needs_benchmark` choice, the Tester step and a missing-field correction. The [rework loop](rework-loop.yaml) follows repeated development and review through a gateway restart and checks the automatic pause before another turn. Do not copy real operator names, keys or repository details into a fixture.
 
+To test a change made during work, send `operator.workflow` with the changed `workflow.yaml` fields. Galère saves the merged configuration through the operator API and Git. The [workflow at dispatch replay](workflow-at-dispatch.yaml) starts two cards in a single slot, changes the review model and adds a new result. After a gateway restart, the first card keeps its original review. Only the second card can return `missing_evidence`.
+
 ### Input vocabulary
 
 | Input | Meaning |
 |---|---|
+| `operator.workflow` | Merge the supplied fields into the current workflow. Use `operations` for definitions and a matching `"on"` destination at every use of a new result. |
 | `host.memory`, `health.sample`, `scheduler.wake` | Change the probe's `available_mib`, request a periodic measurement, or notify the scheduler. Only Galère can decide admission. |
 | `gateway.crash`, `gateway.start` | Drop the running gateway without graceful cleanup, or boot a fresh instance. The simulated harness keeps its own time and result storage. |
 | `worker.reply` | Deliver either `raw` bytes unchanged or a fixture-encoded valid result for the specified request. A reply can include replacement links and a `reason`. Exercise a missing field by leaving it out. Omitted links keep the current links. `blocked` includes a synthetic diagnostic. |
@@ -64,8 +67,8 @@ The [integrated baseline](integrated-baseline.yaml) uses `stack` to admit A with
 
 | Scope | Observations |
 |---|---|
-| All events through the current step | `worker.request` (request, Worker, run, session, purpose and links), `worker.attach` (successful recovery of a live run), `staff.request` (one scheduled Staff turn), `admission.refused` (exact reading and threshold), `result.applied` (committed result), `result.invalid` (reply validation error), `pipeline.transition` (source, result and destination), `github.writes` (App write attempts by action). |
-| Current views | `cards` (one row per card, including the `active_pipeline` and current `node`), `active` (current Worker runs), `slots` (one row per project), `timeline` (Stats entries), `samples` (resource history), `occurrences` (schedule history by job and due time) and `github.issues` (repository state). |
+| All events through the current step | `worker.request` (request, Worker, run, model, session, purpose, links and alphabetically sorted `choices`), `worker.attach` (successful recovery of a live run), `staff.request` (one scheduled Staff turn), `admission.refused` (exact reading and threshold), `result.applied` (committed result), `result.invalid` (reply validation error), `pipeline.captured` (card, generation, pipeline, first step and revision at reservation), `pipeline.transition` (source, result and destination), `github.writes` (App write attempts by action). |
+| Current views | `cards` (one row per card, including `captured`, `active_pipeline` and the current `node`), `active` (current Worker runs), `slots` (one row per project), `timeline` (Stats entries), `samples` (resource history), `occurrences` (schedule history by job and due time) and `github.issues` (repository state). |
 
 Every event has an `at` timestamp. `worker.request` counts distinct outgoing prompts, including repeated submissions, and excludes attaching a viewer. The fixture distinguishes a task prompt from a request to resend a result. Galère requests a resend for missing or malformed replies. `timeline` reads actual run start and finish times in elapsed seconds. A refusal has its own timestamp and consumes no runtime.
 

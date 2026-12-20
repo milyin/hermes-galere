@@ -840,6 +840,49 @@ def reconsider(tx, row, reason):
     tx.event("plan.reconsider", row["project"], card=row["id"], reason=reason)
 
 
+def _repair(tx, row, cfg, name):
+    """Return a workflow to route, or restore a protected review in place."""
+    if row["phase"] not in {"invalid", "stalled"}:
+        raise Error("Only interrupted pipelines can be repaired")
+    if name not in cfg["pipelines"]:
+        raise Error("Select a valid replacement pipeline")
+    snap = row["snapshot"]
+    kind = category(row)
+    if kind != "report" and cfg["pipelines"][name].get("input", "task") != kind:
+        raise Error("Repair requires a compatible destination pipeline.")
+    if not snap:
+        # Repairing an invalid entry before admission still leaves the card
+        # on the live queue. Changes before the first reservation must apply.
+        pending = queued(cfg, name, labels=(row["selection"] or {}).get("labels"), manual=True)
+        change(tx, row, **pending, failures=0, reason="")
+        return live_position(row, cfg)
+
+    project = row["project"]
+    updated = flow.prepare(cfg, flow.capture(cfg, name), project, tx.project(project)["revision"])
+    if kind == "task":
+        change(tx, row, pipeline=name, snapshot=updated, selection=None)
+        return updated
+
+    # A report or umbrella must retain its evidence and approval requirements.
+    active = snap["active"]
+    compatible = [key for key, pipe in updated["pipelines"].items() if pipe.get("input") == kind]
+    if not compatible:
+        raise Error("Repair requires a compatible destination pipeline.")
+    if active not in compatible:
+        active = compatible[0]
+    required = steps.protections(flow.step(snap))
+    choices = flow.definition(updated, active)["states"]
+    step = next((k for k, s in choices.items() if s.get("worker") and steps.protections(s) == required), None)
+    if not step:
+        raise Error("Repair requires a compatible step.")
+    updated.update(active=active, state=step)
+    change(
+        tx, row, snapshot=updated, phase=flow.phase(updated), step=flow.number(updated), failures=0, reason=""
+    )
+    tx.event("card.repair", project, card=row["id"], worker=current(row).get("worker"), phase=row["phase"])
+    return None
+
+
 def command(tx, project, card, action, data=None, *, intake_labels=None):
     """One path for operator and Staff actions. Caller enforces actor capabilities."""
     data = data or {}
@@ -983,57 +1026,19 @@ def command(tx, project, card, action, data=None, *, intake_labels=None):
             raise Error("This step is not waiting for a retry")
         change(tx, row, phase=flow.phase(live_position(row, cfg)), failures=0, reason="")
     elif action in {"route", "repair"}:
-        snap = live_position(row, cfg)
         if action == "repair":
-            if row["phase"] not in {"invalid", "stalled"}:
-                raise Error("Only interrupted pipelines can be repaired")
-            name = data.get("pipeline", row["pipeline"])
-            if name not in cfg["pipelines"]:
-                raise Error("Select a valid replacement pipeline")
-            updated = flow.prepare(cfg, flow.capture(cfg, name), project, tx.project(project)["revision"])
-            if reporting(row) or tracking(row):
-                old = flow.step(snap)
-                active = snap["active"]
-                if active not in updated["pipelines"]:
-                    active = next(
-                        (k for k, p in updated["pipelines"].items() if p.get("input") == category(row)), None
-                    )
-                if not active:
-                    raise Error("Repair requires a compatible destination pipeline.")
-                choices = flow.definition(updated, active)["states"]
-                step = next(
-                    (
-                        k
-                        for k, s in choices.items()
-                        if s.get("worker") and steps.protections(s) == steps.protections(old)
-                    ),
-                    None,
-                )
-                if not step:
-                    raise Error("Repair requires a compatible step.")
-                updated.update(active=active, state=step)
-                change(
-                    tx,
-                    row,
-                    snapshot=updated,
-                    phase=flow.phase(updated),
-                    step=flow.number(updated),
-                    failures=0,
-                    reason="",
-                )
-                tx.event(
-                    "card.repair", project, card=card, worker=current(row).get("worker"), phase=row["phase"]
-                )
+            snap = _repair(tx, row, cfg, data.get("pipeline", row["pipeline"]))
+            if snap is None:
                 return card
-            change(tx, row, pipeline=name, snapshot=updated, selection=None)
-            snap = updated
+        else:
+            snap = live_position(row, cfg)
         if not snap:
             raise Error("Select an existing pipeline")
         if reporting(row):
             raise Error("Discuss the plan on the original task. The Architect handles revisions.")
         worker = data.get("worker")
         explicit = data.get("step")
-        if not worker and not explicit and "wait" in current(row):
+        if action == "route" and not worker and not explicit and "wait" in current(row):
             advance(tx, row, "revise")
         elif tracking(row):
             reconsider(tx, row, "Requested a new assessment")

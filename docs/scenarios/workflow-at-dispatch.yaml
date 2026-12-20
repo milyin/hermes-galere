@@ -1,0 +1,61 @@
+version: 1
+id: workflow-at-dispatch
+fixture: card
+origin:
+  kind: constructed
+  note: Change the review model and replies while one card is running and another is waiting for its slot.
+project:
+  workers:
+    Reviewer: {model: original}
+
+steps:
+  - {at: 0, send: operator.create}
+  - {at: 0, expect: worker.request, match: {worker: Developer}, count: 1, as: first}
+  - {at: 1, send: operator.create}
+  - {at: 1, expect: cards, match: {captured: false, eligible: true}, count: 1}
+  - {at: 1, expect: pipeline.captured, count: 1}
+
+  # The same operation will now offer a fourth choice on new executions.
+  - at: 2
+    send: operator.workflow
+    with:
+      workers:
+        Reviewer: {model: revised}
+      operations:
+        review:
+          choices:
+            missing_evidence:
+              prompt: Explain which test results the operator needs to provide.
+              require: [reason]
+      pipelines:
+        develop:
+          states:
+            review:
+              "on":
+                missing_evidence: {wait: resolution}
+
+  - {at: 3, send: gateway.crash}
+  - {at: 4, send: gateway.start}
+  - {at: 4, expect: pipeline.captured, count: 1}
+  - {at: 5, send: worker.reply, with: {request: $first.request, result: ready}}
+  - at: 5
+    expect: worker.request
+    match: {worker: Reviewer, model: original, choices: [accept, blocked, decline]}
+    count: 1
+    as: first_review
+  - {at: 6, send: worker.reply, with: {request: $first_review.request, result: accept}}
+  - {at: 6, expect: cards, match: {phase: approval}, count: 1}
+  - {at: 6, expect: pipeline.captured, match: {at: 6, pipeline: develop}, count: 1}
+  - {at: 6, expect: worker.request, match: {at: 6, worker: Developer}, count: 1, as: second}
+  - {at: 7, send: worker.reply, with: {request: $second.request, result: ready}}
+  - at: 7
+    expect: worker.request
+    match: {worker: Reviewer, model: revised, choices: [accept, blocked, decline, missing_evidence]}
+    count: 1
+    as: second_review
+  - at: 8
+    send: worker.reply
+    with: {request: $second_review.request, result: missing_evidence, reason: Missing platform log}
+  - {at: 8, expect: cards, match: {phase: blocked, captured: true}, count: 1}
+  - {at: 8, expect: pipeline.captured, count: 2}
+  - {at: 8, expect: slots, match: {used: 0}, count: 1}

@@ -383,6 +383,12 @@ If the source was pinned with `--ref`, Hermes can retain that commit even after 
 
 If `hermes galere-check` itself is unknown, check the installed source and version with `hermes plugins list` and `hermes plugins doctor galere`. The check is available from Galère 0.1.1 in the default in-process plugin mode. A successful Plugin Doctor run checks code in a separate process. The live gateway can still have an earlier API loaded.
 
+### Which workflow will my existing cards use?
+
+Open a card and look for **Waiting to start** or **Captured pipeline**. Each waiting card takes the latest definition when it [gets its first slot](PIPELINES.md#change-a-running-pipeline). Older releases saved the selected pipeline name without the original issue labels. Those tasks keep their selected name. To follow future changes to the project default, choose **Edit → Pipeline → Project default**. Unstarted umbrellas follow the umbrella rule.
+
+For a card that had already started before 0.4.0, Galère keeps its existing route and fills in any missing Worker settings from the project as it was at upgrade. A later edit to that project has no effect on the saved instructions. Use **Restart card** only when you want to start over with fresh sessions.
+
 ### Refresh the HTTP API
 
 The WebApp can continue through the gateway while the HTTP API catches up. For a script that calls the [HTTP API](API.md#installation-checks) directly, run `hermes galere-check --require-http` before sending commands. If it reports an older API, run this in the default profile.
