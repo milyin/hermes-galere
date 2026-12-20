@@ -17,7 +17,7 @@ Use an **umbrella issue** for a goal that needs several deliveries or repeated i
 
 1. [Create two labels](SETUP.md#enter-repository-details) in each participating repository. Apply **both** the intake label and `umbrella` to the open goal before the next scan. The intake label selects this installation. The reserved `umbrella` label selects the [umbrella pipeline](PIPELINES.md#follow-the-three-supplied-pipelines) ahead of other routing rules.
 2. Open **Overview → Project direction**. Follow **Read plan** for the strategy, evidence and next decisions. Open the card to see required issues in execution order and inspect their current status. **Waiting for subtasks** uses no Worker slot. The ordinary tasks can proceed independently.
-3. Use **Latest planning log** to see how the Architect assessed the project. The [planning schedule](SCHEDULES.md#scheduler-and-schedules) also responds to changes. For a project-wide review choose **Schedules → plan → Run now**. The next GitHub Manager scan applies the published priorities. Check that the Architect’s plan has been read before diagnosing a delay.
+3. Use **Latest planning log** to see how the Architect assessed the project. The [planning schedule](SCHEDULES.md#scheduler-and-schedules) also responds to changes. For a project-wide review choose **Schedules → plan → Run now**. Galère records verified changes to waiting plans before it starts another assessment. The GitHub Manager’s next scan picks up new issues and checks for external edits.
 4. Put lasting direction in a GitHub comment from your operator account. Use **Request reassessment** on the card to withdraw an existing closure decision and ask for another assessment. The card’s own assessment works even when the scheduled job is off.
 
 ![An umbrella on the project overview with a link to the plan and the latest planning log](images/planning.png)
@@ -25,6 +25,18 @@ Use an **umbrella issue** for a goal that needs several deliveries or repeated i
 The Architect can maintain several umbrellas. Each has an outcome, a rationale for its priority, an ordered checklist of required work and evidence against each criterion. It reuses existing issues where possible and creates follow-ups for gaps. It can start independent work while other changes await your approval. For example, a completed benchmark showing slower writes calls for an investigation and another measurement. It leaves the performance requirement open.
 
 The GitHub Manager sees incoming issues in plan order, even when GitHub returns the newest ones first. The scheduler uses the same order for eligible cards. A task awaiting your decision, a held card or a missing prerequisite can let the next independent task start first.
+
+### Why a required issue has no card
+
+Open the umbrella in **Overview → Project direction**. Follow the links under **Required work in priority order**. Listing an issue in a plan makes it part of the goal. The [intake label](#intake-label) still determines whether this project may start it.
+
+| Status | What to do |
+| --- | --- |
+| **Not selected** | If you want this project to handle the issue, add the displayed intake label on GitHub. Otherwise you can resolve it elsewhere. The goal waits for it in either case. |
+| **Awaiting intake** | Check the label and any required operator authorization. Wait for the next [GitHub Manager scan](SCHEDULES.md#scheduler-and-schedules). If automatic checks are off, run the Manager from **Schedules**. |
+| **Lookup failed** | Verify the issue URL and the GitHub App’s [repository access](SETUP.md#several-repositories-or-apps). An unavailable issue keeps the parent waiting. |
+
+If an item is no longer required, explain the change on the umbrella so the Architect can revise the plan. Removing the label after a card exists does not cancel the assignment.
 
 ### When can I close a goal?
 

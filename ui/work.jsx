@@ -365,6 +365,51 @@ function ProjectStatus() {
 const priorityOrder = (a, b) =>
   b.effective - a.effective || a.position - b.position || a.created - b.created || a.id.localeCompare(b.id)
 
+function SubtaskIntake({ row, summary = false }) {
+  const { project } = useApp()
+  const statuses = Object.values(row.subtasks || {})
+  const unselected = statuses.filter((s) => s === 'not selected').length
+  const failures = statuses.filter((s) => s === 'lookup failed').length
+  const pending = statuses.includes('awaiting intake')
+  if (row.closed || !(unselected || failures || pending)) return null
+  if (summary)
+    return (
+      <>
+        {unselected > 0 && <span> · {unselected} missing the intake label</span>}
+        {failures > 0 && <span> · {failures} could not be checked</span>}
+      </>
+    )
+  return (
+    <>
+      {unselected > 0 && (
+        <p>
+          <strong>Not selected</strong> means the issue is part of the plan and has no card. To start work
+          here, open the issue and add <code>{project.config.label}</code>. Skip the label if you’ll handle it
+          elsewhere. The goal waits until this task is resolved.{' '}
+          <Doc topic="intake">How to select issues</Doc>
+        </p>
+      )}
+      {pending && (
+        <p>
+          <strong>Awaiting intake</strong> means the issue has no card yet. Check its labels and any required
+          authorization.{' '}
+          {hasIntake(project.config)
+            ? 'The GitHub Manager checks eligibility on each scan.'
+            : 'Automatic GitHub checks are off.'}{' '}
+          <Doc topic="scheduler">Check the schedule</Doc>
+        </p>
+      )}
+      {failures > 0 && (
+        <p>
+          <strong>Lookup failed</strong> means GitHub could not confirm the issue’s status. Check the link and
+          repository access. This goal waits until the status is known.{' '}
+          <Doc topic="repositories">Check repository access</Doc>
+        </p>
+      )}
+    </>
+  )
+}
+
 function Objectives() {
   const { state, project, go, open } = useApp()
   const objectives = state.cards.filter((r) => currentCard(r) && isGoal(r)).sort(priorityOrder)
@@ -407,6 +452,7 @@ function Objectives() {
               {r.plan?.url ? (
                 <>
                   Priority {r.effective} · {r.unfinished.length} of {r.plan.children.length} open
+                  <SubtaskIntake row={r} summary />
                   {' · '}
                   <Link url={r.plan.url}>Read plan</Link>
                 </>
@@ -1381,6 +1427,7 @@ export function CardSheet({ card }) {
             Each item shows its current card status. Check the latest <Doc topic="planning">plan</Doc> after
             reassessment.
           </p>
+          <SubtaskIntake row={row} />
           <ol className="gl-stack">
             {row.plan.children.map((url) => {
               const child = state.cards.find((r) => r.source === url)
@@ -1395,7 +1442,7 @@ export function CardSheet({ card }) {
                     </>
                   ) : (
                     <>
-                      <Link url={url} /> <Tag>{row.subtasks[url]}</Tag>
+                      <Link url={url} /> <Tag>{title(row.subtasks[url] || 'awaiting intake')}</Tag>
                     </>
                   )}
                 </li>

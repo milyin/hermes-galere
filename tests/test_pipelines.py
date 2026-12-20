@@ -348,6 +348,27 @@ def test_reopened_or_new_member_invalidates_goal_review(tmp_path):
     assert lab.active("Architect")["context"]["assessment"]["subtasks"][SECOND] == "closed"
 
 
+def test_missing_intake_label_is_visible_only_before_admission(tmp_path):
+    lab, card, note, _ = candidate(tmp_path)
+    approve(lab, card)
+    lab.forge.open(SECOND, label="backlog")
+    note["body"] = note["body"].replace("Status: verify", "Status: tracking\n- [ ] " + SECOND)
+    lab.tool("scan")
+    assert lab.board()[card]["subtasks"][SECOND] == "not selected"
+    assert lab.board()[card]["unfinished"] == [SECOND]
+    lab.engine.tick(timers=False)
+    assert not lab.pending
+    lab.forge.label(SECOND, "Build")
+    lab.tool("scan")
+    assert lab.board()[card]["subtasks"][SECOND] == "awaiting intake"
+    member = lab.tool("intake", issue=SECOND)
+    lab.forge.issues[SECOND]["labels"] = []
+    lab.tool("scan")
+    assert lab.board()[card]["subtasks"][SECOND] == "work"
+    lab.engine.tick(timers=False)
+    assert lab.active("Developer")["card"] == member
+
+
 def test_membership_cycle_cannot_deadlock_an_existing_graph(tmp_path):
     lab = Lab(tmp_path)
     first = objective(lab)

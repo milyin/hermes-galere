@@ -10,7 +10,7 @@ import hashlib
 import re
 
 from . import cards
-from .github import GitHubResponseError, Unavailable, actor, canonical, digest, edited, reference
+from .github import GitHubResponseError, Unavailable, actor, canonical, digest, edited, labels, reference
 from .store import Error, encode
 
 
@@ -164,6 +164,10 @@ def outcomes(manager, plan):
             else:
                 if record["state"] == "closed":
                     external[url] = states[url] = "closed"
+                elif "labels" in record and manager.cfg["label"].casefold() not in labels(record):
+                    # The intake label matters only before a card exists. A
+                    # required issue can intentionally remain unselected.
+                    external[url] = states[url] = "not selected"
     if external:
         plan["external"] = external
     return states

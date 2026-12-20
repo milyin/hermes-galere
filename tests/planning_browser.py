@@ -205,6 +205,26 @@ def report_flow(w, manager, forge, source):
     w.field("Card status").select_option("closed")
     w.click("Open card Remove duplicate allocations")
     w.contains("PreviousArchitect recorded your decision")
+    w.close()
+    waiting, selected, unavailable = ISSUE + "3", ISSUE + "4", ISSUE + "5"
+    forge.open(waiting, label="backlog")
+    forge.open(selected)
+    plan["body"] += (
+        f"\n- [ ] {waiting} Optional rollout\n- [ ] {selected} New work\n- [ ] {unavailable} Pending check"
+    )
+    manager.scan()
+    w.click("Refresh")
+    w.nav("Overview")
+    w.contains("1 missing the intake label")
+    w.contains("1 could not be checked")
+    w.click("Ship the next release")
+    w.contains("open the issue and add build")
+    assert w.link("How to select issues").fragment == "intake-label"
+    w.contains("Awaiting intake")
+    w.contains("Lookup failed")
+    w.audit("required-issues")
+    w.page.set_viewport_size({"width": 320, "height": 720})
+    w.audit("required-issues-phone")
 
 
 if __name__ == "__main__":
