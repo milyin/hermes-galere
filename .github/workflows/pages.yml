@@ -56,7 +56,7 @@ jobs:
         run: |
           gh --version
           python -m pytest -q tests/test_scenarios.py tests/test_cards.py tests/test_reports.py tests/test_planning.py tests/test_pipelines.py \
-            tests/test_manager.py tests/test_delivery.py
+            tests/test_steps.py tests/test_manager.py tests/test_delivery.py
       - name: Edit pipelines and check live card routing in the WebApp simulator
         working-directory: plugin
         run: |

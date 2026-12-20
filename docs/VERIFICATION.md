@@ -10,6 +10,12 @@ The [rework replay](scenarios/rework-loop.yaml) reached the configured visit lim
 
 The [documentation walkthrough](../tests/gallery.py) built the [testing branch](PIPELINES.md#add-a-testing-step) in the WebApp. It checked the published reply example, the missing reason and the ordinary path to review against a temporary project. Screenshots in the guide use fictional projects and accounts.
 
+Python 3.11 and 3.14 each passed 480 tests. All seven systemd recovery checks passed, and the 14 simulation cases produced identical traces on two runs. The 12 [editor tests](../ui/pipeline-draft.test.mjs) and six [site tests](SITE.md) passed. Chromium and Firefox each passed the 29 pipeline checkpoints, including a draft with a missing route, a second edit during a refresh and recovery from a paused loop.
+
+The [upgrade test](../tests/upgrade.py) updated an active Hermes 1.0.7 gateway from 0.2.0. It verified the installed build and all four prerequisites in the existing browser, a new browser and after restarting the gateway. In a separate [installed-plugin run](../tests/native.py), a Developer kept its session and slot across a gateway restart. Hermes collected the offline result once, then completed review, approval and delivery against a local GitHub simulator.
+
+In the [installed WebApp](../tests/native_browser.py), the operator created a Worker step, previewed the rendered prompt and inserted it into a copy of the development pipeline. A test reply followed the selected branch. The operator saved the draft, left the page and reopened the pipeline. Removing the position restored the destination. After saving that change, the operator could delete the unused step.
+
 ## Configurable pipelines on 20 December 2026
 
 This section records version 0.2.0.
