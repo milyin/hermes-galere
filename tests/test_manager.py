@@ -340,6 +340,69 @@ def test_coordinated_repositories_and_mechanical_change(tmp_path):
     assert lab.board()[card]["closed"] and not lab.service.read("overview", {})["notices"]
 
 
+@pytest.mark.parametrize(
+    "problem", [None, "missing_mapping", "dismissed", "replacement_review", "other_revision", "wrong_target"]
+)
+def test_verify_landing_when_recorded_approval_moves_to_adjusted_head(tmp_path, problem):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    run = agreement(lab, card)
+    before = lab.board()[card]
+    pull = lab.forge.pulls[PR]
+    review = pull["reviews"][0]
+    assert before["acceptance"]["pulls"][PR]["approval"] == review["html_url"]
+    assert before["acceptance"]["pulls"][PR]["head"] == HEAD
+    lab.forge.merge(run)
+    adjusted = "b" * 40
+    pull["head"]["sha"] = adjusted
+    review["commit_id"] = adjusted
+    if problem != "missing_mapping":
+        pull["comments_log"].append(
+            item(
+                run["config"]["identity"]["demo/project"],
+                PR + "#issuecomment-44",
+                f"Mechanically integrated {HEAD} as {adjusted}\n" + prompts.signature(run),
+            )
+        )
+    if problem == "dismissed":
+        review["state"] = "DISMISSED"
+    if problem == "replacement_review":
+        pull["reviews"].clear()
+        pull["reviews"].append(
+            item("operator", PR + "#pullrequestreview-2", state="APPROVED", commit_id=adjusted)
+        )
+    if problem == "other_revision":
+        review["commit_id"] = "c" * 40
+    if problem == "wrong_target":
+        pull["base"]["ref"] = "not-main"
+    lab.act("Merger")
+    if problem:
+        messages = {
+            "missing_mapping": "signed Merger publication",
+            "dismissed": "operator's approval",
+            "replacement_review": "configured operator",
+            "other_revision": "operator's approval",
+            "wrong_target": "must land on its configured target",
+        }
+        with pytest.raises(Error, match=messages[problem]):
+            lab.tool("close", card=card)
+        assert lab.forge.issues[ISSUE]["state"] == "open" and not lab.board()[card]["closed"]
+    else:
+        # The source may already have been closed manually. Verification should
+        # complete the original saved route without running Merger again.
+        lab.forge.issues[ISSUE]["state"] = "closed"
+        assert lab.tool("close", card=card) == card
+        after = lab.board()[card]
+        assert after["closed"] and after["generation"] == before["generation"]
+        assert after["snapshot"]["revision"] == before["snapshot"]["revision"]
+        assert not lab.pending
+    assert [r["action"] for r in lab.trace if r["operation"] == "github.writes"] == [
+        "publish",
+        "report",
+        "merge",
+    ]
+
+
 @pytest.mark.parametrize("by_comment", [False, True])
 def test_late_request_for_changes_prevents_closure(tmp_path, by_comment):
     lab = Lab(tmp_path)
