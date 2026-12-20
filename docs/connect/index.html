@@ -177,7 +177,7 @@ gh api repos/acme/widget/labels -X POST -f name=umbrella -f color=6554C0 -f desc
 <ol>
 <li>Choose <strong>Create project → Keep paused</strong> to customize it first. Galère rechecks the tools and the selected repository access before saving. If a check fails, keep the dialog open, fix the problem and retry with your existing answers.</li>
 <li>In <strong>Team</strong>, review the Workers' models and reasoning settings. A blank model uses the Codex or Hermes profile default. Add build and test commands, repository conventions and project boundaries under <strong>Settings → Project → Project instructions</strong>. Role-specific prompt overrides belong in <strong>Team → Edit</strong>. Put the task itself in the issue.</li>
-<li>Check <strong>Schedules</strong>. The GitHub Manager's <code>intake</code> pass runs every ten minutes in UTC. The Architect runs daily at 08:00 UTC and <a href="/hermes-galere/docs/schedules/#scheduler-and-schedules">reacts to new evidence</a>. It can create issues and label them for work. Review the project direction and costs before enabling automation. Scheduled QA and Technician checks start disabled. Independent QA of an umbrella runs through its pipeline. The Project Manager is interactive. One Worker slot is allocated to the project by default.</li>
+<li>Check <strong>Schedules</strong>. The GitHub Manager's <code>intake</code> pass runs every ten minutes in UTC. The Architect runs daily at 08:00 UTC and <a href="/hermes-galere/docs/schedules/#scheduler-and-schedules">reacts to new evidence</a>. It can create issues and label them for work. Review the project direction and costs before enabling automation. The Technician schedule starts disabled. The Reviewer independently checks the whole goal on each umbrella card. The Project Manager is interactive. One Worker slot is allocated to the project by default.</li>
 </ol>
 <h2 id="give-staff-access-to-models">Give Staff access to models<a class="permalink" href="#give-staff-access-to-models" aria-label="Link to Give Staff access to models">#</a></h2>
 <p>If your provider needs per-profile setup, prepare Staff while the project stays paused. Otherwise you can let Galère create the profiles at startup.</p>
@@ -207,7 +207,7 @@ gh api repos/acme/widget/labels -X POST -f name=umbrella -f color=6554C0 -f desc
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.8 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.2.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

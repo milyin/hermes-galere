@@ -129,17 +129,18 @@
 <h2 id="what-needs-my-attention">What needs my attention?<a class="permalink" href="#what-needs-my-attention" aria-label="Link to What needs my attention?">#</a></h2>
 <p><strong>Needs your decision</strong> collects requests from <strong>all projects</strong>. Check the project name above the request. <strong>View card</strong> can switch the selected project.</p>
 <ul>
-<li>Choose <strong>Review delivery</strong> to inspect a proposed change. <a href="/hermes-galere/docs/cards/#approval-and-delivery">Approve or request changes</a> on GitHub with your operator account.</li>
+<li>Choose <strong>Review result</strong> to inspect a proposed change or read the <a href="/hermes-galere/docs/cards/#umbrella-issues">independent review of an umbrella goal</a>. <a href="/hermes-galere/docs/cards/#approval-and-delivery">Approve or request changes</a> on GitHub with your operator account.</li>
+<li>Choose <strong>Read proposal and reply</strong> to <a href="/hermes-galere/docs/cards/#decide-what-to-do-with-a-report">discuss an investigation</a>. Reply on the issue. Approving the plan lets the team apply it and close the investigation.</li>
 <li>Choose <strong>Open question</strong> and reply where it was asked. The GitHub Manager checks for your answer on its next scan.</li>
 <li>Choose <strong>Repair notes</strong> to review a <a href="/hermes-galere/docs/maintenance/#review-a-local-repair">local patch proposal</a>.</li>
 <li><strong>Mark as handled</strong> clears a reminder. You still need to answer the question or act on a repair separately.</li>
 </ul>
-<p><a href="/hermes-galere/docs/images/overview.png"><img src="/hermes-galere/docs/images/overview.png" alt="Overview of a simulated project showing pending decisions and two busy Worker slots" width="1280" height="1173" loading="lazy"></a></p>
+<p><a href="/hermes-galere/docs/images/overview.png"><img src="/hermes-galere/docs/images/overview.png" alt="Overview of a simulated project showing pending decisions and two busy Worker slots" width="1280" height="1194" loading="lazy"></a></p>
 <h2 id="where-is-my-task">Where is my task?<a class="permalink" href="#where-is-my-task" aria-label="Link to Where is my task?">#</a></h2>
 <ol>
-<li>In <strong>Overview</strong>, select <strong>Open cards</strong> for current work, <strong>Awaiting approval</strong> for deliveries or <strong>Blocked or waiting</strong> for tasks with an obstacle. <strong>Worker slots</strong> opens <strong>Stats</strong>.</li>
+<li>In <strong>Overview</strong>, select <strong>Open cards</strong> for current work, <strong>Awaiting approval</strong> for results or plans awaiting your decision, or <strong>Blocked or waiting</strong> for tasks with an obstacle. <strong>Worker slots</strong> opens <strong>Stats</strong>.</li>
 <li>On <strong>Cards</strong>, search for a title, card ID or issue URL. If the task is missing, choose <strong>All cards</strong> under <strong>Card status</strong> to include closed and parked work. <strong>Reset filters</strong> returns to open cards.</li>
-<li>Open a card. Check its <a href="/hermes-galere/docs/cards/#understand-a-cards-status">status</a>, links and prerequisites. Under <strong>Sessions and runs</strong>, choose <strong>View log</strong> to read an agent’s work. <a href="/hermes-galere/docs/cards/#talk-to-a-worker">Take control</a> only if you intend to hold the card and send a message.</li>
+<li>Open a card. Check its <a href="/hermes-galere/docs/cards/#understand-a-cards-status">status</a>, links and prerequisites. Expand <strong>Current route</strong> to see the <a href="/hermes-galere/docs/pipelines/#change-a-running-pipeline">captured pipeline</a>, the current step and each result. A transferred card also shows its original route. Under <strong>Sessions and runs</strong>, choose <strong>View log</strong> to read an agent’s work. <a href="/hermes-galere/docs/cards/#talk-to-a-worker">Take control</a> only if you intend to hold the card and send a message.</li>
 <li>If there is no card, check the <a href="/hermes-galere/docs/cards/#intake-label">issue’s label and author</a>. Open <strong>Schedules</strong> and look at the last <code>intake</code> check. A new check can take several minutes.</li>
 </ol>
 <p><a href="/hermes-galere/docs/images/cards.png"><img src="/hermes-galere/docs/images/cards.png" alt="Cards in a simulated project, including a task waiting on a prerequisite" width="1280" height="996" loading="lazy"></a></p>
@@ -148,6 +149,7 @@
 <li><strong>Activity</strong> shows recent decisions for the selected project and shared installation. <strong>Filter activity</strong> searches the loaded events. Try the card name or agent. Choose <strong>Show earlier events</strong> when available. Open a card title for its history. Choose <strong>Log</strong> beside a run to see its session or beside a background event to see the operation that produced it. The event stays visible when its diagnostic log expires.</li>
 <li><strong>Schedules</strong> shows when a job was due and whether it <a href="/hermes-galere/docs/schedules/#scheduler-and-schedules">ran or was skipped</a>. A manual run can use model credits and publish to GitHub.</li>
 <li><strong>Stats</strong> shows the <a href="/hermes-galere/docs/schedules/#activity-and-stats">timeline, events and usage</a>. Select <strong>All projects</strong> to compare busy periods. Machine readings apply to the whole gateway.</li>
+<li><strong>Stats → Replies</strong> lists invalid replies by Worker, model, step, field and attempt, including ones corrected on retry. Open the log for details. Use <a href="/hermes-galere/docs/pipelines/#test-a-reply">Test reply</a> on a sample to reproduce a validation problem without running an agent.</li>
 </ul>
 <h2 id="where-do-i-change-a-setting">Where do I change a setting?<a class="permalink" href="#where-do-i-change-a-setting" aria-label="Link to Where do I change a setting?">#</a></h2>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
@@ -165,6 +167,10 @@
 <tr>
 <td>Change who works on certain issues</td>
 <td><strong>Pipelines</strong> for <a href="/hermes-galere/docs/pipelines/#route-issues-by-label">steps and label rules</a></td>
+</tr>
+<tr>
+<td>Change what happens after a Worker returns a result</td>
+<td><strong>Pipelines → Results</strong> for the <a href="/hermes-galere/docs/pipelines/#results-and-destinations">vocabulary and required fields</a>, then <strong>Edit pipeline</strong> to set the destination</td>
 </tr>
 <tr>
 <td>Change how often GitHub is checked</td>
@@ -204,7 +210,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.1.8 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.2.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
