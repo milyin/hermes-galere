@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Galère interfaces · Galère</title>
-  <meta name="description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.4.0.">
+  <meta name="description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.5.0.">
   <meta name="theme-color" content="#105d55">
   
   <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/api/">
   <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/api/">
   <meta property="og:title" content="Galère interfaces">
-  <meta property="og:description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.4.0.">
+  <meta property="og:description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.5.0.">
   <meta property="og:site_name" content="Galère">
   <meta property="og:type" content="article">
   <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
@@ -91,7 +91,7 @@
       <main id="content" tabindex="-1">
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Reference</div>
         <article class=""><h1 id="galère-interfaces">Galère interfaces</h1>
-<p>Use <a href="/hermes-galere/docs/setup/">the WebApp</a> for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.4.0.</p>
+<p>Use <a href="/hermes-galere/docs/setup/">the WebApp</a> for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.5.0.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -198,7 +198,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <tbody>
 <tr>
 <td><code>overview</code></td>
-<td>Optional <code>project</code>. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, notices, resource sample and installation state. <code>catalog</code> describes the built-in checks, waits, required inputs and outcomes. <code>upgrades</code> lists projects paused during migration. Without a selection the first available project opens. The <code>prerequisites</code> flags cover executable discovery only. Use <code>check_prerequisites</code> to test configuration. <code>background</code> lists active installation operations. <code>awaiting_collection</code> on a run means a reply awaits reconciliation.</td>
+<td>Optional <code>project</code>. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, notices, resource sample and installation state. <code>catalog.builtins</code> lists available checks. <code>catalog.waits</code> lists decisions. <code>catalog.publications</code> describes publication types, their required fields and the fields for external tasks. Earlier operation definitions remain readable for captured workflows. <code>upgrades</code> lists projects paused during migration. Without a selection the first available project opens. The <code>prerequisites</code> flags cover executable discovery only. Use <code>check_prerequisites</code> to test configuration. <code>background</code> lists active installation operations. <code>awaiting_collection</code> on a run means a reply awaits reconciliation.</td>
 </tr>
 <tr>
 <td><code>template</code></td>
@@ -308,7 +308,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <p>To preview an unused step, pass <code>project</code> and a single <code>definition</code> with <code>worker</code>, <code>prompt</code> and <code>choices</code> to <code>preview</code>. To test a placement, supply the whole <code>config</code> with <code>pipeline: &quot;develop&quot;</code> and <code>state: &quot;develop&quot;</code>. The response includes the rendered step <code>prompt</code>, <code>contract</code> and JSON <code>schema</code>. Copy the sample task from the returned <code>links</code>. Send the same draft with <code>reply</code> set to the serialized string below.</p>
 <pre><code class="language-json">{&quot;request&quot;:&quot;preview&quot;,&quot;status&quot;:&quot;report&quot;,&quot;links&quot;:{&quot;task&quot;:&quot;work:example&quot;,&quot;report&quot;:&quot;work:example#findings&quot;}}
 </code></pre>
-<p>The placement returns <code>destination: {&quot;to&quot;:&quot;check_report&quot;}</code>. At runtime the check’s <code>verified</code> outcome transfers the card to <code>report</code>. A standalone step has no destination. An invalid reply returns a field error in the read result. An invalid graph fails the request. This checks only the <a href="/hermes-galere/docs/contracts/#worker-protocol">local contract</a>.</p>
+<p>The placement returns <code>destination: {&quot;pipeline&quot;:&quot;report&quot;}</code>. At runtime Galère verifies the signed publication before transferring the same card. A standalone step has no destination. An invalid reply returns a field error in the read result. An invalid graph fails the request. This checks only the <a href="/hermes-galere/docs/contracts/#worker-protocol">local contract</a>.</p>
 <h2 id="operator-actions">Operator actions<a class="permalink" href="#operator-actions" aria-label="Link to Operator actions">#</a></h2>
 <p>Use <code>POST /action</code>. Review the selected project and side effects before sending a write. Unlike a WebApp dialog, these operations have no second confirmation. Card commands, <code>say</code>, <code>resume</code> and <code>remove</code> can also trigger reconciliation and dispatch when scheduling is enabled.</p>
 <h3 id="connections-and-configuration">Connections and configuration<a class="permalink" href="#connections-and-configuration" aria-label="Link to Connections and configuration">#</a></h3>
@@ -477,7 +477,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.4.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.5.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
