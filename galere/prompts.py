@@ -87,7 +87,7 @@ def worker(run, memory, directories):
         blocks.extend(
             [
                 instruction("plan_format"),
-                "Exact first line of your signed plan comment\n" + marker(p["label"]),
+                "First line for synchronizing a checklist and priority\n" + marker(p["label"]),
             ]
         )
     if "verification" in ctx:

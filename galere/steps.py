@@ -71,6 +71,9 @@ def check_definition(name, definition, workers):
         if not isinstance(key, str) or not NAME.fullmatch(key):
             raise ValueError(f"{path} · Start each choice name with a letter and use up to 48 characters.")
         check_choice(choice, f"{path} / {key}")
+    kinds = set(outputs(definition).values())
+    if len(kinds) > 1 and not kinds <= {"delivery", "report"}:
+        raise ValueError(f"{path} · Use separate operations for these publications.")
 
 
 def check_choice(choice, path):
@@ -82,6 +85,10 @@ def check_choice(choice, path):
     fields(choice.get("require", []), path)
     if "publish" in choice and (not isinstance(choice["publish"], str) or choice["publish"] not in OUTPUTS):
         raise ValueError(f"{path} · Choose a known publication or omit publish.")
+    if choice.get("publish") == "report" and any(
+        re.fullmatch(r"links\.delivery(?:-\d+)?", field) for field in choice.get("require", [])
+    ):
+        raise ValueError(f"{path} · A report cannot require a delivery.")
 
 
 # A publication adds one administrative contract to a choice. The names of

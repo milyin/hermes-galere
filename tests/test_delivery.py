@@ -29,10 +29,9 @@ def gh_command(role, signature, head, *, objective=False):
 
     if role == "Architect" or objective:
         note = (
-            f"Galère plan / build\nPriority: 900\nStatus: verify\n"
-            f"- [x] {ISSUE}1 Completed work\nTarget: demo/project@{head}"
+            f"Galère plan / build\nPriority: 900\nThe requested file landed.\n- [x] {ISSUE}1 Completed work"
             if role == "Architect"
-            else f"Checked {ISSUE}#issuecomment-1 against {head}. The expected file is present."
+            else "I checked the integrated branch. The expected file is present."
         )
         return f'cd demo--project && test "$(git rev-parse HEAD)" = {head} && ' + call(
             "issues/1/comments", "--method", "POST", "-f", "body=" + note + "\n" + signature
@@ -90,13 +89,14 @@ class Script:
         issue = "1"
         if stage == "apply":
             issue = "11"
-            note = (
-                f"Galère plan / build\nPriority: 876\nStatus: tracking\n"
-                f"Decision {refs['approval']} on {refs['report']}. Preserve API."
-            )
+            note = "Galère plan / build\nPriority: 876\nWe agreed to keep the public API stable."
             refs["plan"] = ISSUE + "1#issuecomment-1"
         elif stage == "review":
-            note = f"Finding {refs['report']}\nUmbrella: {ISSUE}1\nKeep compatibility. Approve this plan?"
+            note = (
+                "I suggest changing the API to address the regression. Can I update the release plan?"
+                if n == 2
+                else "I can optimize this internally and preserve the API. Do you approve?"
+            )
             refs["proposal"] = ISSUE + f"#issuecomment-{n}"
         else:
             assert run["worker"] == "Developer"
@@ -317,6 +317,7 @@ def test_real_gh_architect_and_independent_check(tmp_path, monkeypatch):
             lab.engine.tick(timers=False)
         row = lab.board()[card]
         assert row["phase"] == "approval" and row["effective"] == 900
+        assert row["plan"]["targets"] == {"demo/project": api.head}
         assert api.forge.issues[ISSUE]["state"] == "open" and not active
         assert not api.merged and not api.unexpected
         decision = item(
@@ -369,6 +370,10 @@ def test_real_gh_report_revision_and_architect_close(tmp_path, monkeypatch):
                 )
                 if stage:
                     threads.add(tx.one("SELECT thread FROM sessions WHERE id=?", run["session"])["thread"])
+                assert (
+                    result["metrics"]["published"]
+                    == {None: "report", "review": "proposal", "apply": "plan"}[stage]
+                )
             if stage != "review":
                 continue
             assert lab.board()[card]["phase"] == "report_decision"

@@ -623,11 +623,6 @@ def _node(key, state, registry, kind):
                 raise ValueError(
                     f"{key} / {result} · Give this publication a destination or remove it to wait."
                 )
-            if publication == "report" and any(
-                re.fullmatch(r"links\.delivery(?:-\d+)?", field)
-                for field in step["choices"][result].get("require", [])
-            ):
-                raise ValueError(f"{key} / {result} · A report cannot require a delivery.")
         return
     action = state.get("operation", state.get("wait"))
     if KINDS.get(action, kind) != kind:
@@ -757,7 +752,7 @@ def _evidence_paths(pipes, edges, registry, workers):
         if "worker" in s:
             if "checks" in s and steps.outputs(s):
                 raise ValueError(f"{name} / {state} · Remove the old publication check before using publish.")
-            if steps.protections(s) and len(set(steps.publications(s).values())) > 1:
+            if "checks" in s and len(steps.protections(s)) > 1:
                 raise ValueError(f"{name} / {state} · Use separate operations for these publications.")
             if steps.has(s, "integration") != (workers[s["worker"]].role == "Merger"):
                 raise ValueError(

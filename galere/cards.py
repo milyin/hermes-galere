@@ -1165,7 +1165,7 @@ def transition(tx, row, run, result, *, proof=None, assessment=None, check=None)
         advance(tx, row, status, reason=check["reason"], run=run["id"])
         advance(tx, row, check["outcome"], reason=check["reason"], run=run["id"])
         return
-    if status in run["config"].get("report_results", []) and not row["source"]:
+    if publication == "report" and not row["source"]:
         raise protocol.InvalidReply("/links/task", "A report discussion needs an external task.")
     if assessment:
         assessment = dict(assessment)
@@ -1174,10 +1174,6 @@ def transition(tx, row, run, result, *, proof=None, assessment=None, check=None)
         tx.set_option("plan-" + row["id"], assessment)
         # A cycle introduced by a publication rolls back the assessment.
         board(tx, row["project"])
-        if "publications" in node and checked == "incomplete":
-            change(tx, row, links=refs)
-            wait_again(tx, row, problem)
-            return
     if publication == "proposal" and proof:
         refs = {**row["links"], "proposal": refs["proposal"]}
         refs.pop("question", None)
@@ -1189,6 +1185,10 @@ def transition(tx, row, run, result, *, proof=None, assessment=None, check=None)
     if node["on"][status].get("wait") == "resolution" and reporting(row):
         refs = {**row["links"], **({"question": refs["question"]} if refs.get("question") else {})}
     advance(tx, row, status, links=refs, reason=result.get("reason", ""), run=run["id"])
+    # Follow the configured outcome even when the publication adds more
+    # tasks. Only an independent goal review needs all tasks to be finished.
+    if assessment and checked == "incomplete" and steps.has(current(row), "findings"):
+        wait_again(tx, row, problem)
     if "checks" in node and check and operation in steps.PUBLICATIONS:
         if current(row).get("operation") != operation:
             raise Error("The evidence check changed during the Worker turn.")

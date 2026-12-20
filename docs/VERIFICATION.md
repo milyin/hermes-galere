@@ -8,7 +8,11 @@ A [report replay](../tests/test_reports.py) sent one card through `develop → p
 
 The [umbrella tests](../tests/test_planning.py) completed an independent review without requiring the participants to copy commit IDs into their comments. A change to the goal or integrated revision during assessment returned the card to the Architect. An invalid replacement checklist preserved the last valid task list until the next correction.
 
-The [template upgrade test](../tests/test_documents.py) saved the shorter routes while a Developer was working. The running card kept the original checks. A queued card picked up the replacement operations at dispatch. A second merge produced the same file. All 14 [editor tests](../ui/pipeline-draft.test.mjs) passed.
+The [template upgrade test](../tests/test_documents.py) saved the shorter routes while a Developer was working. The running card kept the original checks. A queued card picked up the replacement operations at dispatch. A second merge produced the same file. All 14 [editor tests](../ui/pipeline-draft.test.mjs) passed. A [custom umbrella path](../tests/test_planning.py) inserted a summary operation between `more_work` and the subtask wait. The Architect ran that operation before the card began waiting.
+
+The [process tests](../tests/test_delivery.py) ran the real Codex, Git and GitHub CLI programs with a local GitHub simulator and scripted model replies. The Architect revised a plain-language proposal, recorded the decision in the approved plan and closed the investigation under its own GitHub App. The independent Reviewer verified the actual checkout without copying commit IDs into the comment.
+
+Both Chromium and Firefox completed the pipeline, planning, document and operator walkthroughs. The [installed-plugin run](../tests/native.py) retained a Developer’s session and slot across a gateway restart, collected one offline result, then completed review, approval and delivery. A [live upgrade](../tests/upgrade.py) from 0.4.0 passed in the existing tab, a new browser and after restart. A separate recovery test reproduced an old HTTP handler and verified its replacement on the same gateway.
 
 ## Project and workflow editors on 20 December 2026
 

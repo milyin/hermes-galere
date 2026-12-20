@@ -112,7 +112,7 @@ def planning_context(tx, project, name, trigger):
 
 
 def operation_path(snap, status):
-    """Tell the supervisor which external checks may follow this Worker reply."""
+    """Compatibility for cards that captured separate validation steps."""
     path = []
     target = flow.destination(snap, status)
     while "operation" in flow.step(target):
@@ -333,7 +333,6 @@ class Scheduler:
                 step=snap["state"],
                 graph_revision=snap["revision"],
                 attempt=card["failures"] + 1,
-                report_results=flow.report_results(snap),
             )
             context["contract"] = protocol.contract(snap, external=bool(card["source"]))
             if "step" in state:
@@ -344,7 +343,9 @@ class Scheduler:
             else:
                 agent["assignment"] = state.get("assignment", "task")
                 context["assignment_prompt"] = state.get("prompt", "")
-            context["operations"] = {status: operation_path(snap, status) for status in state["on"]}
+            if "publications" not in state:
+                agent["report_results"] = flow.report_results(snap)
+                context["operations"] = {status: operation_path(snap, status) for status in state["on"]}
             context["reason"] = card["reason"]
             if library.has(state, "assessment"):
                 context["assessment"] = dict(plan=cards.plan(tx, card), subtasks=card.get("subtasks", {}))

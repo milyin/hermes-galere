@@ -67,7 +67,7 @@ The supplied pipelines use two checks and three operator decisions. Each has fix
 
 ### Worker publications
 
-**Workflow → Operations → GitHub publication** sets `publish` on a choice. Omit it for an ordinary reply. The value describes the output independently of the choice name and destination. The same definition supplies the required links in the prompt, JSON Schema and preview.
+**Workflow → Operations → GitHub publication** sets `publish` on a choice. Omit it for an ordinary reply. The value describes the output independently of the choice name and destination. The same definition supplies the required links in the prompt, JSON Schema and preview. A Worker can offer several choices for the same publication, or both a delivery and an investigation report. Use separate operations for publications with different duties, such as a proposal and its application after approval.
 
 | `publish` | Input | Worker responsibility | Automatically required on GitHub |
 | --- | --- | --- | --- |

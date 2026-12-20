@@ -348,6 +348,31 @@ def test_plain_language_assessment_is_bound_to_the_actual_integrated_revisions(t
     assert lab.board()[parent]["closed"] and lab.forge.issues[ISSUE]["state"] == "closed"
 
 
+def test_new_tasks_follow_the_configured_route_before_the_subtask_wait(tmp_path):
+    cfg = Project.parse(project())
+    cfg["steps"]["summarize"] = {
+        "worker": "Architect",
+        "prompt": "Explain the new work to the team. {{choices}}",
+        "choices": {"sent": {"prompt": "The team has the summary."}},
+    }
+    states = cfg["pipelines"]["umbrella"]["states"]
+    states["assess"]["on"]["more_work"] = {"to": "summarize"}
+    states["summarize"] = {"step": "summarize", "on": {"sent": {"to": "tasks"}}}
+    lab = Lab(tmp_path, **cfg)
+    parent = objective(lab)
+    lab.forge.open(CHILD)
+    lab.engine.tick()
+    run = lab.active("Architect")
+    assert "operations" not in run["context"]
+    assessment(lab, run)
+    lab.act("Architect", "more_work", links=dict(task=ISSUE, plan=PLAN))
+    assert lab.active("Architect")["config"]["definition"] == "summarize"
+    lab.act("Architect", "sent")
+    assert not lab.pending
+    assert lab.board()[parent]["unfinished"] == [CHILD]
+    assert lab.board()[parent]["node"] == "tasks"
+
+
 def test_empty_list_assesses_once_and_more_work_waits_for_closure(tmp_path):
     lab = Lab(tmp_path, schedules={})
     parent = objective(lab)

@@ -130,6 +130,10 @@ def test_only_the_approved_operation_can_hold_an_integration_grant():
         ({"choices": {"accept": {"prompt": "  "}}}, "choice prompt"),
         ({"choices": {"ready": {"prompt": "Act", "to": "somewhere"}}}, "destinations"),
         ({"choices": {"next": {"prompt": "Act", "publish": "unknown"}}}, "known publication"),
+        (
+            {"choices": {"publish": {"prompt": "Act", "publish": "report", "require": ["links.delivery"]}}},
+            "report cannot require a delivery",
+        ),
         ({"choices": {"next": {"prompt": "Follow up.", "require": ["url"]}}}, "unique named links"),
         (
             {"choices": {"next": {"prompt": "Find.", "require": ["links.item", "links.item"]}}},

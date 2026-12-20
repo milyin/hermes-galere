@@ -111,6 +111,7 @@ def test_architect_owns_the_meaning_and_coverage_of_the_update(tmp_path, old_syn
     lab = Lab(tmp_path)
     card = start(lab)
     run = lab.active("Architect")
+    assert "operations" not in run["context"] and "report_results" not in run["config"]
     body = "Keep the current scope. May I record that decision and close the investigation?"
     if old_syntax:
         # A discussion can quote old instructions, other reports or rejected

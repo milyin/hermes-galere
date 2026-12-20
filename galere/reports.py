@@ -282,13 +282,11 @@ def verify_reply(manager, run, raw, *, original=None, check=lambda: None):
                 raise Error("Publish a new proposal after the last exchange on the issue.")
         return proof
 
-    path = run["context"].get("operations", {}).get(result["status"], [])
     direct = "publications" in run["config"]
-    if direct:
-        if path != ["close"]:
-            raise Error("The plan update must lead to the close operation.")
-    elif not path or path[0] != "verify_plans":
-        return {"plans": {}, "closed": False}
+    if not direct:
+        path = run["context"].get("operations", {}).get(result["status"], [])
+        if not path or path[0] != "verify_plans":
+            return {"plans": {}, "closed": False}
     try:
         plans, lists = _check_plans(manager, row, run, refs)
     except GitHubResponseError as exc:
