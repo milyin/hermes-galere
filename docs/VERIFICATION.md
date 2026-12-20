@@ -14,6 +14,8 @@ The [process tests](../tests/test_delivery.py) ran the real Codex, Git and GitHu
 
 Both Chromium and Firefox completed the pipeline, planning, document and operator walkthroughs. The [installed-plugin run](../tests/native.py) retained a Developer’s session and slot across a gateway restart, collected one offline result, then completed review, approval and delivery. A [live upgrade](../tests/upgrade.py) from 0.4.0 passed in the existing tab, a new browser and after restart. A separate recovery test reproduced an old HTTP handler and verified its replacement on the same gateway.
 
+Python 3.11 and 3.14 each passed 546 tests. All seven systemd recovery checks passed, and the 15 [simulation cases](TESTING.md) produced identical traces on two runs. Both browsers verified that removing the publication requirement from a draft proposal removed `links.proposal` from the required fields. Undo restored the requirement. No live repository was used in those tests.
+
 ## Project and workflow editors on 20 December 2026
 
 This section records version 0.4.0.
