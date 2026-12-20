@@ -67,8 +67,8 @@ def planning_context(tx, project, name, trigger):
     recent = tx.all(
         """SELECT c.links, max(e.seq) AS last_seen FROM events e JOIN cards c ON c.id=e.card
         WHERE e.project=? AND e.seq>? AND c.deleted IS NULL AND c.source IS NOT NULL AND c.hold=''
-        AND (c.phase='closed' OR coalesce(json_extract(c.snapshot,'$.active'),'')='' OR
-            coalesce(json_extract(c.snapshot,'$.pipelines.' || json_extract(c.snapshot,'$.active') || '.input'),'task')!='report')
+        AND (c.phase='closed' OR coalesce(json_extract(c.snapshot,'$.input'),
+            json_extract(c.snapshot,'$.pipelines.' || json_extract(c.snapshot,'$.active') || '.input'),'task')!='report')
         AND e.kind IN ('card.close','result.applied','plan.reconsider')
         GROUP BY e.card ORDER BY last_seen DESC LIMIT 40""",
         project,
@@ -281,11 +281,15 @@ class Scheduler:
         cfg = tx.project(project)["config"] if project else settings(tx)
         staff = name in STAFF
         kind = "staff" if staff else "worker"
-        agent = cfg["staff" if staff else "workers"][name].copy()
+        snap = (card and card["snapshot"]) or {}
+        workers = snap.get("workers", cfg.get("workers", {}))
+        agent = (cfg["staff"] if staff else workers)[name].copy()
         agent.setdefault("role", name)
         agent.setdefault("harness", "hermes")
         agent["cron_prompt"] = prompt
-        agent["version"] = tx.project(project)["revision"] if project else "installation"
+        agent["version"] = snap.get("version") or (
+            tx.project(project)["revision"] if project else "installation"
+        )
         agent["identity"] = (
             {r["name"]: selected_app(cfg, r, name)["slug"] + "[bot]" for r in cfg.get("repositories", [])}
             if not staff or name == "GitHubManager"
@@ -293,7 +297,7 @@ class Scheduler:
         )
         context = dict(
             links=card["links"] if card else {},
-            roles={k: v["role"] for k, v in cfg.get("workers", {}).items()},
+            roles={k: v["role"] for k, v in workers.items()},
         )
         if job:
             agent["trigger"] = trigger
@@ -308,7 +312,12 @@ class Scheduler:
                 k: cfg[k]
                 for k in ("name", "repositories", "apps", "operator", "label", "peers", "instructions")
             }
-            context["project"]["workers"] = {name: {"app": agent.get("app")}}
+            context["project"]["workers"] = {name: {"app": cfg["workers"].get(name, {}).get("app")}}
+            if "workers" in snap:
+                context["project"]["instructions"] = snap["instructions"]
+                context["base_prompts"] = snap["base_prompts"]
+                if "prompt_version" in snap:
+                    agent["prompt_version"] = snap["prompt_version"]
             if name == "GitHubManager":
                 for key in ("default_pipeline", "routes", "external_issues", "umbrella_pipeline"):
                     context["project"][key] = cfg[key]
@@ -460,13 +469,14 @@ class Scheduler:
             for card, message, override in candidates:
                 if tx.one("SELECT id FROM cleanup WHERE card=?", card["id"]):
                     continue
-                snap = card["snapshot"] or cards.snapshot(card, cfg)
-                name = override or (cards.worker_for(card, snap) if snap else None)
-                if message and name not in cfg["workers"]:
+                snap = cards.live_position(card, cfg)
+                state = flow.step(snap) if snap else {}
+                name = override or state.get("worker")
+                workers = (snap or {}).get("workers", cfg["workers"])
+                if message and name not in workers:
                     tx.execute("DELETE FROM messages WHERE id=?", message["id"])
                     tx.event("session.unavailable", project, card=card["id"], worker=name)
                     continue
-                state = flow.step(snap) if snap else {}
                 access = (
                     "apply"
                     if library.has(state, "verify_plans")
@@ -479,7 +489,7 @@ class Scheduler:
                 if not override and planning_busy(tx, project, access):
                     continue
                 invalid = (
-                    not can_assign(cfg["workers"].get(name), state)
+                    not can_assign(workers.get(name), state)
                     or (library.has(state, "verify_delivery", "verify_plans") and not card["acceptance"])
                     or (
                         library.has(state, "check_goal", "check_findings")
@@ -507,7 +517,7 @@ class Scheduler:
                 if self._admit(tx, proj, metrics, card=card):
                     return None
                 if not card["snapshot"]:
-                    cards.change(tx, card, snapshot=snap, phase=flow.phase(snap))
+                    cards.bind(tx, card, proj)
                 return self._reserve(tx, project, name, card=card, message=message)
         return None
 

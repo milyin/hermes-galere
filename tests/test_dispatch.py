@@ -1,0 +1,425 @@
+"""A card owns a complete workflow starting with its first admitted job."""
+
+from copy import deepcopy
+
+import pytest
+
+from galere import cards, prompts, workspace
+from galere import pipelines as flow
+from galere.projects import History
+from galere.store import Error, encode
+
+from .fake import ISSUE, Lab, legacy_document
+from .test_cards import change
+from .test_planning import objective
+from .test_projects import config
+
+
+def snapshots(lab):
+    with lab.store.transaction(read=True) as tx:
+        return tx.all("SELECT revision, payload FROM workflows WHERE project=?", lab.project)
+
+
+def test_one_shared_definition_distinct_positions_and_compact_board(tmp_path):
+    lab = Lab(tmp_path, slots=3)
+    ids = [lab.create(title=f"Task {n}") for n in range(3)]
+    assert not snapshots(lab)
+    lab.engine.tick()
+    assert len(lab.pending) == 3 and len(snapshots(lab)) == 1
+    pending = {run["card"]: run for run in lab.pending.values()}
+    lab.reply(pending[ids[0]]["request"])
+    lab.engine.tick()
+    lab.boot()
+    full = lab.service.read("overview", {"project": lab.project})
+    compact = lab.service.read("overview", {"project": lab.project, "compact": True})
+    assert len(compact["workflows"]) == 1
+    assert len(encode(compact)) < len(encode(full))
+    assert {row["node"] for row in full["cards"]} == {"develop", "review"}
+    for row, item in zip(full["cards"], compact["cards"]):
+        snap = row["snapshot"]
+        assert {**compact["workflows"][snap["revision"]], **item["snapshot"]} == snap
+        assert set(snap["pipelines"]) == {"develop", "report"}
+        assert set(snap["workers"]) == {"Developer", "Reviewer", "Merger", "Architect"}
+        assert "assess" not in snap["steps"]
+        assert "github" in snap["base_prompts"] and "common" in snap["base_prompts"]
+        assert not any(key in snap for key in ("apps", "repositories", "settings", "links"))
+        assert all("app" not in w for w in snap["workers"].values())
+    assert all("steps" not in row["snapshot"] for row in lab.tool("cards"))
+    with lab.store.transaction(read=True) as tx:
+        stored = [row["snapshot"] for row in tx.execute("SELECT snapshot FROM cards")]
+        assert len(stored) == 3
+        assert all(len(encode(s)) < 350 and "workers" not in s for s in stored)
+        assert len(tx.all("SELECT seq FROM events WHERE kind='pipeline.captured'")) == 3
+
+
+def test_release_only_after_the_last_card_drops_a_shared_definition(tmp_path):
+    lab = Lab(tmp_path, slots=2)
+    first, second = lab.create(title="First"), lab.create(title="Second")
+    lab.engine.tick()
+    assert len(snapshots(lab)) == 1
+    lab.operator("card.delete", card=first)
+    assert len(snapshots(lab)) == 1
+    assert lab.board()[second]["snapshot"]["workers"]["Reviewer"]
+    lab.operator("card.restart", card=second)
+    assert not snapshots(lab)
+    assert not lab.board()[second]["snapshot"]
+
+
+def test_pressure_restart_and_park_do_not_eagerly_prepare_and_versions_follow_actual_start(
+    tmp_path, monkeypatch
+):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.operator("card.park", card=card)
+    lab.operator("card.unpark", card=card)
+    lab.operator("card.restart", card=card)
+    assert not snapshots(lab)
+    lab.metrics["available_mib"] = 0
+    workspace.clean(lab.store)
+
+    def unexpected(*args):
+        raise AssertionError("A refused reservation must not prepare a workflow")
+
+    with monkeypatch.context() as m:
+        m.setattr(flow, "capture", unexpected)
+        lab.engine.tick()
+    assert not lab.board()[card]["snapshot"] and not snapshots(lab)
+
+    def update(cfg):
+        cfg["workers"]["Developer"].update(model="specific-model", prompt="New role.", effort="low")
+        cfg["steps"]["develop"]["prompt"] = "Revised step. {{choices}}"
+        cfg["steps"]["develop"]["choices"]["ready"]["prompt"] = "Revised result."
+        cfg["instructions"] = "Latest project instructions."
+
+    revision = change(lab, update)
+    lab.metrics["available_mib"] = 8192
+    lab.engine.tick()
+    run = lab.active("Developer")
+    assert run["config"]["version"] == revision
+    assert run["config"]["model"] == "specific-model"
+    assert run["config"]["effort"] == "low"
+    text = lab.trace[-1]["prompt"]
+    for field in ("New role.", "Revised step.", "Revised result.", "Latest project instructions."):
+        assert field in text
+    assert lab.board()[card]["snapshot"]["version"] == revision
+
+
+def test_only_the_card_waiting_for_a_slot_receives_the_edited_review_contract(tmp_path):
+    lab = Lab(tmp_path, slots=1)
+    first = lab.create(title="A", priority=10)
+    second = lab.create(title="B")
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == first
+    assert lab.board()[second]["eligible"] and not lab.board()[second]["snapshot"]
+
+    def revise(cfg):
+        choices = cfg["steps"]["review"]["choices"]
+        choices["approved"] = choices.pop("accept")
+        choices["approved"]["prompt"] = "Check that the additional test is present."
+        routes = cfg["pipelines"]["develop"]["states"]["review"]["on"]
+        routes["approved"] = routes.pop("accept")
+        cfg["workers"]["Reviewer"]["prompt"] = "Use the revised review checklist."
+
+    new = change(lab, revise)
+    lab.act("Developer")
+    earlier = lab.active("Reviewer")
+    assert earlier["card"] == first and earlier["config"]["version"] != new
+    assert "accept" in earlier["context"]["contract"] and "approved" not in earlier["context"]["contract"]
+    assert "revised review checklist" not in lab.trace[-1]["prompt"]
+    lab.act("Reviewer", "accept")
+    assert lab.board()[first]["phase"] == "approval"
+    assert lab.active("Developer")["card"] == second
+    lab.act("Developer")
+    later = lab.active("Reviewer")
+    assert later["card"] == second and later["config"]["version"] == new
+    assert "approved" in later["context"]["contract"] and "accept" not in later["context"]["contract"]
+    assert "revised review checklist" in lab.trace[-1]["prompt"]
+    assert "additional test is present" in lab.trace[-1]["prompt"]
+    lab.act("Reviewer", "approved")
+    assert lab.board()[second]["phase"] == "approval"
+
+
+def test_new_label_rules_apply_until_admission_and_respect_explicit_pipeline(tmp_path):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    lab.forge.label(ISSUE, "Priority")
+    automatic = lab.tool("intake", issue=ISSUE)
+    fixed = lab.create(pipeline="develop")
+    default = lab.create()
+    lab.operator("card.park", card=automatic)
+    lab.forge.issues[ISSUE]["labels"] = []  # intake is still valid
+
+    def update(cfg):
+        for name in ("urgent", "normal"):
+            cfg["pipelines"][name] = deepcopy(cfg["pipelines"]["develop"])
+        cfg["default_pipeline"] = "normal"
+        cfg["routes"] = {"priority": "urgent"}
+
+    change(lab, update)
+    table = lab.board()
+    assert [table[i]["pipeline"] for i in [automatic, fixed, default]] == ["urgent", "develop", "normal"]
+    assert all(not row["snapshot"] for row in table.values())
+    lab.operator("card.unpark", card=automatic)
+    workspace.clean(lab.store)
+    lab.engine.tick()
+    assert lab.active("Developer")["config"]["pipeline"] == "urgent"
+    change(lab, lambda cfg: cfg["routes"].clear())
+    assert lab.board()[automatic]["snapshot"]["origin"] == "urgent"
+    lab.operator("card.restart", card=automatic)
+    assert lab.board()[automatic]["pipeline"] == "normal" and not lab.board()[automatic]["snapshot"]
+
+
+def test_unfinished_umbrella_and_local_checks_do_not_freeze_a_waiting_card(tmp_path):
+    lab = Lab(tmp_path)
+    goal = objective(lab)
+    with pytest.raises(Error, match="umbrella pipeline"):
+        lab.operator("card.edit", card=goal, pipeline="develop")
+    child = lab.create(links={"task": ISSUE + "2"})
+    with lab.store.transaction() as tx:
+        tx.set_option("plan-" + goal, dict(children=[ISSUE + "2"], priority=1))
+    lab.engine.tick()
+    assert lab.board()[goal]["unfinished"] == [ISSUE + "2"]
+    assert not lab.board()[goal]["snapshot"]
+    lab.operator("card.delete", card=child)
+    lab.engine.reconcile()
+    lab.metrics["cpu_percent"] = 100
+    lab.engine.tick()
+    row = lab.board()[goal]
+    assert row["node"] == "assess" and not row["snapshot"]
+
+    def update(cfg):
+        cfg["steps"]["assess"]["prompt"] = "New assessment instructions. {{choices}}"
+        cfg["workers"]["Architect"]["model"] = "latest-architect"
+
+    change(lab, update)
+    lab.metrics["cpu_percent"] = 0
+    lab.engine.tick()
+    assert lab.active("Architect")["config"]["model"] == "latest-architect"
+    assert "New assessment instructions." in lab.trace[-1]["prompt"]
+    assert lab.board()[goal]["snapshot"]["active"] == "umbrella"
+
+
+def test_failed_reservation_rolls_back_binding_and_later_edits_apply(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    card = lab.create()
+
+    def abort(*args, **kwargs):
+        raise RuntimeError("interrupted reservation")
+
+    with monkeypatch.context() as m:
+        m.setattr(lab.engine, "_reserve", abort)
+        with pytest.raises(RuntimeError, match="interrupted"):
+            lab.engine.reserve_next(lab.project)
+    assert not lab.board()[card]["snapshot"] and not snapshots(lab)
+    change(lab, lambda cfg: cfg["workers"]["Developer"].update(prompt="Use the new instructions."))
+    lab.engine.tick()
+    assert "Use the new instructions." in lab.trace[-1]["prompt"]
+    events = lab.service.read("detail", dict(card=card))["events"]
+    assert sum(e["kind"] == "pipeline.captured" for e in events) == 1
+
+
+def test_retired_pipeline_and_workers_remain_available_for_dialogue_retries_and_return(tmp_path, monkeypatch):
+    lab = Lab(tmp_path, instructions="Original instructions.")
+    change(lab, lambda cfg: cfg["workers"]["Developer"].update(model="specific-model"))
+    card = lab.create()
+    lab.engine.tick()
+    original = lab.active("Developer")
+    version = original["config"]["version"]
+
+    def replace(cfg):
+        cfg["pipelines"]["new"] = cfg["pipelines"].pop("develop")
+        cfg["default_pipeline"] = "new"
+        cfg["workers"]["Coder"] = cfg["workers"].pop("Developer")
+        cfg["steps"]["develop"]["worker"] = "Coder"
+        cfg["instructions"] = "Unrelated project instructions."
+
+    change(lab, replace)
+    lab.operator("card.take", card=card)
+    lab.operator("say", card=card, session=original["session"], text="What happened?")
+    lab.act("Developer")
+    chat = lab.active("Developer")
+    assert chat["purpose"] == "dialogue"
+    assert chat["config"]["version"] == version and chat["config"]["model"] == "specific-model"
+    assert chat["session"] == original["session"]
+    lab.act("Developer", raw="Looking into it.")
+    lab.operator("card.release", card=card)
+    lab.boot()
+    original_signature = prompts.signature(original)
+    monkeypatch.setattr(prompts, "base", lambda role: "Unrelated package update.")
+    monkeypatch.setattr(prompts, "VERSION", "42.0")
+    lab.engine.tick()
+    resumed = lab.active("Developer")
+    assert resumed["purpose"] == "resend" and resumed["config"]["pipeline"] == "develop"
+    assert "Original instructions." in lab.trace[-1]["prompt"]
+    assert original_signature in lab.trace[-1]["prompt"]
+    assert "Unrelated" not in lab.trace[-1]["prompt"]
+    lab.act("Developer")
+    assert lab.active("Reviewer")["config"]["version"] == version
+    lab.act("Reviewer", "decline")
+    assert lab.active("Developer")["session"] == original["session"]
+    lab.operator("card.restart", card=card)
+    lab.engine.reconcile()
+    workspace.clean(lab.store)
+    lab.engine.tick()
+    assert lab.active("Coder")["config"]["pipeline"] == "new"
+
+
+def test_access_and_memory_follow_current_project_while_worker_instructions_do_not(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.tick()
+
+    def configure(cfg):
+        cfg["apps"]["reviews"] = dict(id=2, installation=3, slug="audit")
+        cfg["workers"]["Reviewer"].update(prompt="Ignore for this card.", app="reviews")
+        cfg["operator"] = "pat"
+
+    # This fixture has no external installations. Verification is tested separately.
+    monkeypatch.setattr(lab.service.projects, "verify", None)
+    revision = change(lab, configure)
+    lab.service.projects.remember(lab.project, "Reviewer", "Recent note for the review.")
+    lab.act("Developer")
+    review = lab.active("Reviewer")
+    assert review["config"]["version"] != revision
+    assert review["config"]["identity"] == {"demo/project": "audit[bot]"}
+    assert review["context"]["project"]["workers"]["Reviewer"]["app"] == "reviews"
+    prompt = lab.trace[-1]["prompt"]
+    assert "Operator @pat" in prompt and "Recent note for the review." in prompt
+    assert "Ignore for this card." not in prompt
+    assert "reviews" not in lab.board()[card]["snapshot"]["workers"]["Reviewer"]
+
+
+def test_rehearse_upgrade_with_mixed_generations_and_archived_edges(tmp_path):
+    lab = Lab(tmp_path)
+    current = lab.create(priority=9)
+    lab.engine.tick()
+    active = lab.active("Developer")
+    goal = objective(lab)
+    archived = lab.create()
+    other = lab.create()
+    record = config(lab)
+    old = record["config"]
+    rev = legacy_document(History(lab.store, lab.project), old)
+    with lab.store.transaction() as tx:
+        # Simulate the last release. Old checkouts included active V3 graphs,
+        # eagerly captured goals and closed pre-graph cards with old edges.
+        tx.execute("UPDATE projects SET revision=? WHERE id=?", rev, lab.project)
+        tx.execute("DELETE FROM options WHERE name=?", "yaml-" + lab.project)
+        tx.execute("UPDATE cards SET selection=NULL")
+        cards.change(tx, tx.card(current), snapshot=flow.capture(old, "develop"))
+        cards.change(tx, tx.card(goal), snapshot=flow.capture(old, "umbrella"))
+        cards.change(
+            tx, tx.card(archived), phase="closed", snapshot={"steps": ["Developer"], "delivery": "Merger"}
+        )
+        tx.execute("INSERT INTO dependencies VALUES(?,?)", archived, other)
+        tx.execute("DELETE FROM workflows")
+        tx.execute("ALTER TABLE cards DROP COLUMN selection")
+        tx.execute("DROP TABLE workflows")
+        tx.execute("PRAGMA user_version=2")
+    lab.boot()
+    rows = lab.board()
+    assert rows[goal]["phase"] == "tracking" and not rows[goal]["snapshot"]
+    assert rows[archived]["closed"] and rows[archived]["dependencies"] == [other]
+    assert not rows[other]["snapshot"]
+    assert rows[current]["snapshot"]["version"] == rev
+    assert rows[current]["run"] == active["id"]
+    assert len(snapshots(lab)) == 1
+    lab.boot()
+    assert lab.board() == rows
+    lab.act("Developer")
+    assert lab.active("Reviewer")["card"] == current
+
+
+def test_unstarted_operator_route_survives_edits_without_pin(tmp_path):
+    lab = Lab(tmp_path)
+    key = lab.create()
+    lab.operator("card.route", card=key, step="review")
+    assert lab.board()[key]["node"] == "review" and not lab.board()[key]["snapshot"]
+    change(lab, lambda cfg: cfg["workers"]["Reviewer"].update(model="review-v2"))
+    lab.engine.tick()
+    assert lab.active("Reviewer")["config"]["model"] == "review-v2"
+
+
+def test_waiting_card_readdresses_a_first_operator_gate(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+
+    def reverse(cfg):
+        cfg["pipelines"]["develop"]["entry"] = "decision"
+
+    change(lab, reverse)
+    assert lab.board()[card]["phase"] == "approval" and not lab.board()[card]["snapshot"]
+    lab.operator("card.accept", card=card)
+    assert lab.board()[card]["snapshot"] and lab.board()[card]["acceptance"]
+    lab.operator("card.close", card=card)
+    assert lab.board()[card]["closed"]
+
+
+def test_explicit_choice_of_current_route_and_return_to_intake_rules(tmp_path):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    lab.forge.label(ISSUE, "Fast")
+    card = lab.tool("intake", issue=ISSUE)
+    lab.operator("card.edit", card=card, pipeline="develop")
+
+    def add(cfg):
+        cfg["pipelines"]["urgent"] = deepcopy(cfg["pipelines"]["develop"])
+        cfg["routes"]["fast"] = "urgent"
+
+    change(lab, add)
+    selected = lab.board()[card]
+    assert selected["selection"]["manual"] and selected["pipeline"] == "develop"
+    assert selected["automatic_pipeline"] == "urgent"
+    lab.operator("card.edit", card=card, pipeline="")
+    assert lab.board()[card]["pipeline"] == "urgent"
+    lab.engine.tick()
+    assert lab.active("Developer")["config"]["pipeline"] == "urgent"
+    lab.operator("card.edit", card=card, pipeline="develop")
+    assert lab.board()[card]["snapshot"]["active"] == "urgent"
+    lab.operator("card.restart", card=card)
+    assert lab.board()[card]["pipeline"] == "develop"
+    assert not lab.board()[card]["snapshot"]
+
+
+def test_new_subtask_before_slot_available_requires_wait_again(tmp_path):
+    lab = Lab(tmp_path)
+    lab.metrics["available_mib"] = 0
+    key = objective(lab)
+    lab.engine.tick()
+    assert lab.board()[key]["node"] == "assess"
+    child = lab.create(links={"task": ISSUE + "2"})
+    with lab.store.transaction() as tx:
+        tx.set_option("plan-" + key, dict(children=[ISSUE + "2"], priority=1))
+    lab.metrics["available_mib"] = 8192
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == child
+    assert lab.board()[key]["phase"] == "tracking"
+    assert not lab.board()[key]["snapshot"]
+
+
+def test_new_dependency_after_initial_gate_still_requires_closure(tmp_path):
+    lab = Lab(tmp_path)
+    first = lab.create()
+    lab.engine.tick()
+    lab.act("Developer")
+    lab.act("Reviewer", "accept")
+    assert lab.board()[first]["phase"] == "approval"
+
+    def add_gate(cfg):
+        pipe = cfg["pipelines"]["develop"]
+        pipe["states"]["precheck"] = flow.operation("prerequisites", satisfied="develop")
+        pipe["entry"] = "precheck"
+
+    change(lab, add_gate)
+    other = lab.create()
+    lab.metrics["disk_mib"] = 0
+    lab.engine.tick()
+    assert lab.board()[other]["node"] == "develop"
+    lab.operator("card.dependencies", card=other, dependencies=[first])
+    lab.metrics["disk_mib"] = 32768
+    lab.engine.tick()
+    assert not lab.pending and not lab.board()[other]["snapshot"]
+    lab.operator("card.accept", card=first)
+    lab.operator("card.close", card=first)
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == other

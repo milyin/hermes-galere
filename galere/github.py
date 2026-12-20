@@ -425,10 +425,12 @@ def assignments(cfg, repo, *, captured=()):
     _workflow_duties(cfg, duties)
     for snapshot in captured:
         _workflow_duties(snapshot, duties)
+        for name, worker in snapshot.get("workers", {}).items():
+            duties.setdefault(name, set()).add(worker["role"])
     for job in cfg.get("schedules", {}).values():
         if job.get("assignment") == "plan":
             duties.setdefault(job["agent"], set()).add("Architect")
-    for name in ("GitHubManager", "ProjectManager", *cfg["workers"]):
+    for name in dict.fromkeys(("GitHubManager", "ProjectManager", *cfg["workers"], *duties)):
         app = selected_app(cfg, repo, name)
         key = app["id"], app["installation"], app["slug"]
         role = cfg["workers"].get(name, {}).get("role", name)

@@ -14,7 +14,7 @@ import {
   requirements,
   resolve,
   placement,
-  linked,
+  setChoice,
   references,
   stepError,
   sequenceOf,
@@ -195,23 +195,39 @@ test('raw spaces and trailing commas never change requirements or add an edit on
   assert.deepEqual(def.choices.done.require, ['reason', ' links.report ', ''])
 })
 
-test('links to shared definitions lock their choices until all uses are removed and saved', () => {
+test('edit choices across every use, keep renamed routes and require new destinations', () => {
   const d = draftFor(cfg)
-  assert.equal(linked(d, cfg, 'measure'), false)
   duplicate(d, 'build', 'fast')
+  const normal = d.pipelines.build.states.begin
+  const fast = d.pipelines.fast.states.begin
+  fast.on.done = { to: 'begin' }
+  d.steps.build.choices.done.name = 'published'
+  d.steps.build.name = 'implement'
+  setChoice(d, 'build', 'blocked', null)
+  setChoice(d, 'build', 'escalate', { name: 'escalate', prompt: 'Outside scope.' })
   assert.deepEqual(
     references(d, 'step', 'build').map((r) => r.label),
     ['build / begin', 'fast / begin'],
   )
-  for (const name of ['build', 'fast']) {
-    const next = placement('begin', 'step', 'measure', d)
-    next.on.ready = { to: 'finish' }
-    d.pipelines[name].states.begin = next
-  }
-  assert.equal(linked(d, cfg, 'measure'), true)
-  assert.equal(linked(d, cfg, 'build'), true)
+  assert.deepEqual(normal.on.escalate, {})
+  assert.deepEqual(fast.on.escalate, {})
+  assert.equal(validate(d).pipe, 'build')
+  normal.on.escalate = { wait: 'resolution' }
+  assert.equal(validate(d).pipe, 'fast')
+  fast.on.escalate = { to: 'finish' }
+  assert.equal(validate(d), undefined)
   const { config } = materialize(d, cfg)
-  assert.equal(linked(draftFor(config), config, 'build'), false)
+  const a = config.pipelines.build.states.begin
+  const b = config.pipelines.fast.states.begin
+  assert.equal(a.step, 'implement')
+  assert.equal(b.step, 'implement')
+  assert.deepEqual(a.on.published, { to: 'finish' })
+  assert.deepEqual(b.on.published, { to: 'begin' })
+  assert.deepEqual(Object.keys(config.steps.implement.choices), Object.keys(a.on))
+  assert.deepEqual(Object.keys(a.on), Object.keys(b.on))
+  assert.equal(a.on.blocked, undefined)
+  assert.equal(b.on.blocked, undefined)
+  assert.deepEqual(config.steps.findings, cfg.steps.findings)
 })
 
 test('a cloned step keeps matching outcomes only, even after an unsaved rename', () => {

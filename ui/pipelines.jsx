@@ -13,7 +13,7 @@ export function boundPipe(p, steps) {
 export const definition = (row, cfg) =>
   row.snapshot
     ? boundPipe(row.snapshot.pipelines?.[row.snapshot.active], row.snapshot.steps)
-    : boundPipe(cfg.pipelines[row.pipeline], cfg.steps)
+    : boundPipe(cfg.pipelines[row.active_pipeline || row.pipeline], cfg.steps)
 const legacy = {
   propose: 'check_proposal',
   apply: 'verify_plans',
@@ -30,21 +30,22 @@ export const currentNode = (row, cfg) => {
   return p?.states?.[row.node || p.entry]
 }
 export const isGoal = (row) =>
-  row?.snapshot?.tracking || inputOf(row?.snapshot?.pipelines?.[row.snapshot.active]) === 'objective'
+  (!row?.snapshot && row?.selection?.input === 'objective') ||
+  row?.snapshot?.tracking ||
+  inputOf(row?.snapshot?.pipelines?.[row.snapshot.active]) === 'objective'
 export const isReport = (row) =>
   !!row?.snapshot?.report_worker || inputOf(row?.snapshot?.pipelines?.[row.snapshot.active]) === 'report'
 
 const rekey = (map, original, name) =>
   Object.fromEntries(Object.entries(map).map(([k, v]) => [k === original ? name : k, v]))
-export function refactorWorker(cfg, old, name, agent, keep) {
-  if (!keep) cfg.workers = rekey(cfg.workers, old, name)
+export function refactorWorker(cfg, old, name, agent) {
+  cfg.workers = rekey(cfg.workers, old, name)
   cfg.workers[name] = agent
   for (const node of Object.values(cfg.steps)) if (node.worker === old) node.worker = name
   for (const job of Object.values(cfg.schedules)) if (job.agent === old) job.agent = name
   for (const repo of [...cfg.repositories, cfg.backup].filter(Boolean)) {
     if (!Object.hasOwn(repo.identities, old)) continue
-    if (keep) repo.identities[name] = repo.identities[old]
-    else repo.identities = rekey(repo.identities, old, name)
+    repo.identities = rekey(repo.identities, old, name)
   }
 }
 export const where = (r, id) =>
@@ -65,7 +66,7 @@ export function stepTitle(node, catalog) {
   )
 }
 
-export function Diagram({ pipe, steps, signals, active, past = [], name }) {
+export function Diagram({ pipe, steps, workers, signals, active, past = [], name }) {
   const {
     state: { catalog },
   } = useApp()
@@ -74,6 +75,7 @@ export function Diagram({ pipe, steps, signals, active, past = [], name }) {
     <ol className="gl-map" aria-label={name + ' steps'}>
       {sequence.map((id, i) => {
         const s = resolve(pipe, pipe.states[id], steps)
+        const agent = workers?.[s.worker]
         const done = past.filter((e) => e.step === id)
         const now = active === id
         const info = catalog.checks[s.wait || s.operation]
@@ -108,7 +110,7 @@ export function Diagram({ pipe, steps, signals, active, past = [], name }) {
                 {s.stackable && ' · Stacking allowed'}
                 {s.requires_closed && ' · Needs closed prerequisites'}
               </small>
-              {(info || s.prompt) && (
+              {(info || s.prompt || agent) && (
                 <details>
                   <summary>{info ? 'Inputs and identity' : 'Instructions'}</summary>
                   {info && (
@@ -116,7 +118,26 @@ export function Diagram({ pipe, steps, signals, active, past = [], name }) {
                       {info.inputs} <b>{info.actor}</b>
                     </p>
                   )}
-                  {s.prompt && <p className="gl-map-copy">{s.prompt}</p>}
+                  {agent && (
+                    <>
+                      <p>
+                        <b>{agent.role}</b> · {agent.harness} · {agent.model || 'Harness default'} ·{' '}
+                        {agent.effort}
+                      </p>
+                      <p className="gl-map-copy">
+                        <b>Role prompt</b>
+                        <br />
+                        {agent.prompt}
+                      </p>
+                    </>
+                  )}
+                  {s.prompt && (
+                    <p className="gl-map-copy">
+                      <b>Operation prompt</b>
+                      <br />
+                      {s.prompt}
+                    </p>
+                  )}
                   {s.choices &&
                     Object.entries(s.choices).map(([k, choice]) => (
                       <p className="gl-map-copy" key={k}>

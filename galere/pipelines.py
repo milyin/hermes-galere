@@ -865,6 +865,31 @@ def capture(cfg, name):
     }
 
 
+def prepare(cfg, snap, project, version):
+    """Freeze the reachable graph and its Worker instructions, never access grants."""
+    from . import prompts
+
+    names = {worker for key in snap["pipelines"] for worker in workers(definition(snap, key))}
+    team = {}
+    for name in sorted(names):
+        worker = cfg["workers"].get(name)
+        if worker:  # Older interrupted cards can reference an already missing Worker.
+            team[name] = {key: worker[key] for key in ("role", "model", "effort", "harness")}
+            team[name]["prompt"] = steps.role_prompt(worker)
+    body = {
+        **snap,
+        "workers": team,
+        "instructions": cfg["instructions"],
+        "base_prompts": prompts.card_bases(snap),
+        "prompt_version": prompts.VERSION,
+    }
+    # The cursor and Git revision are individual to each card. Identical
+    # instructions can be shared across edits to schedules or project settings.
+    content = {k: v for k, v in body.items() if k not in {"active", "state", "revision"}}
+    rev = hashlib.sha256(encode(content).encode()).hexdigest()[:24]
+    return {**body, "prepared": project, "version": version, "revision": rev}
+
+
 def definition(snap, name=None):
     raw = snap["pipelines"][name or snap["active"]]
     if "steps" not in snap:

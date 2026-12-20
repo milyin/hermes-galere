@@ -91,9 +91,18 @@ export const references = (d, kind, key) =>
       .filter(([, n]) => n[kind] === key)
       .map(([step, n]) => ({ pipe, step, label: display(p) + ' / ' + display(n) })),
   )
-export const linked = (d, cfg, key) =>
-  references(d, 'step', key).length > 0 ||
-  Object.values(cfg.pipelines).some((p) => Object.values(p.states).some((n) => n.step === key))
+// Choice IDs are stable while editing. A rename keeps each placement's
+// destination. A new choice always needs an explicit route at every use.
+export function setChoice(d, id, key, choice) {
+  const choices = d.steps[id].choices
+  if (choice) choices[key] = choice
+  else delete choices[key]
+  for (const { pipe, step } of references(d, 'step', id)) {
+    const routes = d.pipelines[pipe].states[step].on
+    if (!choice) delete routes[key]
+    else if (!Object.hasOwn(routes, key)) routes[key] = {}
+  }
+}
 export const choiceLabel = (d, n, k) => (n.step ? display(d.steps[n.step].choices[k]) : k)
 export const incoming = (pipe, step) =>
   entries(pipe.states).flatMap(([s, n]) =>

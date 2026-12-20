@@ -22,7 +22,7 @@ import os
 
 home = Path(__file__).resolve().parent.parent
 env = {k: os.environ[k] for k in ("PATH","HOME","TMPDIR","LANG","LC_ALL","USER","LOGNAME",
-       "XDG_RUNTIME_DIR","DBUS_SESSION_BUS_ADDRESS","CODEX_HOME") if k in os.environ}
+       "XDG_RUNTIME_DIR","DBUS_SESSION_BUS_ADDRESS","CODEX_HOME","HERMES_DISABLE_LAZY_INSTALLS") if k in os.environ}
 env["HERMES_HOME"] = str(home)
 subprocess.run(["hermes", "-p", "default", "galere-pulse"], env=env,
                stdin=subprocess.DEVNULL, check=True, timeout=100)
@@ -85,6 +85,8 @@ def environment(home, *, worker=False):
     env = {k: os.environ[k] for k in names if k in os.environ}
     if not worker:
         env["HERMES_HOME"] = str(home)
+        if os.environ.get("HERMES_DISABLE_LAZY_INSTALLS", "").strip().lower() in {"1", "true", "yes"}:
+            env["HERMES_DISABLE_LAZY_INSTALLS"] = "1"
     return env
 
 
@@ -116,7 +118,12 @@ def hermes(store, *args, profile="default", allow_failure=False, timeout=60):
             text=True,
             errors="replace",
         )
-    except (OSError, subprocess.TimeoutExpired) as exc:
+    except subprocess.TimeoutExpired as exc:
+        command = " ".join(args[:2]) if args[0] == "profile" else args[0]
+        raise Error(
+            f"Hermes {command} did not finish in {timeout} seconds. Check the Hermes logs for {profile} before retrying."
+        ) from exc
+    except OSError as exc:
         raise Error(f"Could not run Hermes {args[0]}. Check the gateway PATH and logs.") from exc
     if proc.returncode and not allow_failure:
         raise Error(f"Hermes {args[0]} {args[1]} failed for {profile}. Check the Hermes logs.")
@@ -242,6 +249,8 @@ def provision(store, role, project=""):
                 "--no-credentials",
                 "--description",
                 "Galère " + role,
+                # Hermes may spend 120s preparing default plugins for a fresh profile.
+                timeout=150,
             )
             with store.transaction("operator") as tx:
                 tx.execute("INSERT INTO profiles VALUES(?,?,?,0)", name, role, project)

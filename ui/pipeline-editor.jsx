@@ -228,9 +228,10 @@ export function Workflow() {
   }
   const stored = Object.hasOwn(cfg.pipelines, pipe)
   const refs = uses(d, pipe)
-  const openCount = stored ? cards.filter((r) => !r.closed && r.pipeline === pipe).length : 0
-  const deleteHint = openCount
-    ? 'Reassign open cards or rename the pipeline to keep them.'
+  const assigned = stored ? cards.filter((r) => !r.closed && r.pipeline === pipe) : []
+  const openCount = assigned.length
+  const deleteHint = assigned.some((r) => !r.snapshot && r.selection?.manual)
+    ? 'Reassign waiting cards that explicitly use this pipeline, or rename it.'
     : refs.length
       ? 'Change incoming routes before deleting'
       : ''
@@ -388,7 +389,7 @@ export function Workflow() {
                       <div className="gl-delete gl-line">
                         <p className="gl-grow">
                           Remove {display(p)} from this draft? Its operations stay available in Operations.
-                          Completed cards keep their captured routes.
+                          Cards that already started keep their routes and Worker settings.
                         </p>
                         <Button tone="small" onClick={() => show({})}>
                           Keep pipeline
@@ -424,8 +425,8 @@ export function Workflow() {
                 )}
               </div>
               <p>
-                Save changes to project Git when you’re ready. Started cards keep their{' '}
-                <Doc topic="snapshot">captured steps</Doc>.
+                Waiting cards use the latest saved workflow when they start. Started cards keep their{' '}
+                <Doc topic="snapshot">captured workflow</Doc>.
               </p>
             </>
           )}

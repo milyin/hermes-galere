@@ -52,6 +52,7 @@ const activityNames = {
   'plan.evidence': 'New planning evidence',
   'plan.verification': 'Integrated result ready for review',
   'plan.cycle': 'Circular subtask link rejected',
+  'pipeline.captured': 'Workflow captured',
   'pipeline.transition': 'Pipeline advanced',
   'pipeline.loop': 'Repeated route paused',
   'pipeline.preflight': 'Evidence changed before a turn',
@@ -672,7 +673,30 @@ function Pipeline({ row }) {
 function Captured({ row, events }) {
   const { project, go } = useApp()
   const snapshot = row.snapshot
-  if (!snapshot) return null
+  if (!snapshot)
+    return row.closed ? null : (
+      <div className="gl-stack">
+        <p>
+          <b>Waiting to start</b> · Galère will capture the latest saved <Doc topic="snapshot">workflow</Doc>{' '}
+          when this card starts.
+          {row.selection?.manual
+            ? ' This card uses the selected pipeline.'
+            : row.selection?.labels?.length
+              ? ' Routing follows the current rules for the original intake labels.'
+              : ' This card follows the project default.'}
+        </p>
+        <details className="gl-graph-details">
+          <summary>{row.active_pipeline || row.pipeline} · Preview</summary>
+          <Diagram
+            name={row.active_pipeline || row.pipeline}
+            pipe={project.config.pipelines[row.active_pipeline || row.pipeline]}
+            steps={project.config.steps}
+            workers={project.config.workers}
+            active={row.node}
+          />
+        </details>
+      </div>
+    )
   if (!snapshot.pipelines)
     return (
       <p>
@@ -709,6 +733,12 @@ function Captured({ row, events }) {
           </Button>
         )}
       </p>
+      {snapshot.instructions && (
+        <details className="gl-graph-details">
+          <summary>Project instructions</summary>
+          <p className="gl-map-copy">{snapshot.instructions}</p>
+        </details>
+      )}
       {visible.map((name) => (
         <details className="gl-graph-details" key={name}>
           <summary>
@@ -725,6 +755,7 @@ function Captured({ row, events }) {
             name={name}
             pipe={snapshot.pipelines[name]}
             steps={snapshot.steps}
+            workers={snapshot.workers}
             signals={snapshot.signals}
             active={name === current && !row.closed ? row.node : undefined}
             past={path.filter((e) => e.pipeline === name)}
@@ -905,16 +936,17 @@ export function Cards() {
 
 export function CardEditor({ row }) {
   const { project, close, act, state, open, focusInvalid } = useApp()
-  const [base] = useState(
-    () =>
-      row || {
-        title: '',
-        priority: 0,
-        links: { task: '' },
-        pipeline: project.config.default_pipeline,
-        dependencies: [],
-        require_closed: [],
-      },
+  const [base] = useState(() =>
+    row
+      ? { ...row, pipeline: row.selection?.manual === false ? '' : row.pipeline }
+      : {
+          title: '',
+          priority: 0,
+          links: { task: '' },
+          pipeline: '',
+          dependencies: [],
+          require_closed: [],
+        },
   )
   const [data, set] = useState(base)
   const [refs, edit] = useState(Object.entries(base.links))
@@ -1002,6 +1034,12 @@ export function CardEditor({ row }) {
   const pipelines = Object.keys(project.config.pipelines).filter(
     (key) => inputOf(project.config.pipelines[key]) === (isGoal(row) ? 'objective' : 'task'),
   )
+  const automatic = latest?.automatic_pipeline || project.config.default_pipeline
+  const method = isGoal(row)
+    ? 'Umbrella rule'
+    : row?.selection?.labels?.length
+      ? 'Intake rules'
+      : 'Project default'
   return (
     <Sheet
       name={row ? 'Edit card' : 'New card'}
@@ -1044,21 +1082,26 @@ export function CardEditor({ row }) {
         <Input
           label="Pipeline"
           note={
-            row?.snapshot ? (
-              <>
-                Changes apply on <Doc topic="snapshot">restart</Doc>.
-              </>
-            ) : (
-              <>
-                The <Doc topic="pipeline">pipeline definition</Doc> is fixed when work begins.
-              </>
-            )
+            <>
+              {data.pipeline ? 'Keep this pipeline name. ' : 'Follow current routing rules. '}
+              {row?.snapshot ? (
+                <>
+                  Changes apply on <Doc topic="snapshot">restart</Doc>.
+                </>
+              ) : (
+                <>
+                  Galère captures the latest <Doc topic="pipeline">workflow</Doc> when work starts.
+                </>
+              )}
+            </>
           }
-          options={
-            pipelines.includes(data.pipeline)
-              ? pipelines
-              : [[data.pipeline, data.pipeline + ' · removed'], ...pipelines]
-          }
+          options={[
+            ['', method + ' · ' + automatic],
+            ...(data.pipeline && !pipelines.includes(data.pipeline)
+              ? [[data.pipeline, data.pipeline + ' · removed']]
+              : []),
+            ...pipelines,
+          ]}
           {...bind('pipeline')}
         />
       </div>
@@ -1238,7 +1281,9 @@ function NextAction({ row, queued }) {
         assessor +
         ' checks the whole goal.'
       : 'The list is complete. Assessment starts automatically on the next scheduler pass and uses no Worker slot while waiting.',
-    prerequisites: 'Approval is recorded. Work will continue when the last prerequisite closes.',
+    prerequisites:
+      (row.acceptance ? 'Approval is recorded. ' : '') +
+      'Work will continue when the last prerequisite closes.',
     targets: 'The integrated revisions are being checked against the assessment.',
     parked:
       'The card keeps its issue and available harness history. Unpark to rebuild clean workspaces when work resumes.',
@@ -1252,7 +1297,7 @@ function NextAction({ row, queued }) {
               : 'resume the discussion of this report.')
           : 'Automation is frozen. Open a session to talk to a Worker or return the card to the workflow.',
     invalid:
-      'The saved steps no longer match the team. Restore the missing Worker, or choose a valid pipeline and restart.',
+      'This step cannot run. Check its evidence and Worker instructions. The Technician can repair the route, or you can select a valid pipeline and restart.',
     stalled: row.loop ? (
       <>
         Inspect the repeated route and latest replies. After resolving the cause, choose Retry step to reset
@@ -1260,7 +1305,7 @@ function NextAction({ row, queued }) {
         <Doc topic="loops">Visit limits</Doc>
       </>
     ) : (
-      'Automatic retries stopped. Inspect the last run before retrying this step. The Technician can help recover stalled work.'
+      'Automatic retries stopped. Inspect the last run. Retry keeps the saved workflow. Restart to pick up changed Worker settings, or have the Technician repair this card.'
     ),
     closed: report
       ? 'After ' +
@@ -1417,9 +1462,11 @@ export function CardSheet({ card }) {
             onClick={() =>
               confirm(
                 'Restart card',
-                'Stop work and start again at the first step of ' +
-                  row.pipeline +
-                  ' with its latest configuration. This clears approval, queued messages, operator control, sessions and checkouts. ' +
+                'Stop work and return this card to the queue. ' +
+                  (row.selection?.manual === false
+                    ? 'Current routing selects ' + row.automatic_pipeline + '. '
+                    : 'The card will use ' + row.pipeline + '. ') +
+                  'Galère captures the workflow when work starts. Restart clears approval, queued messages, operator control, sessions and checkouts. ' +
                   (row.source
                     ? 'Only the task link stays on the card. GitHub history is preserved.'
                     : 'The card keeps its links.'),

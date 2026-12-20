@@ -1804,8 +1804,8 @@
   font-weight: 550;
   padding: 4px 0;
 }
-.gl-map-copy {
-  white-space: pre-wrap;
+.gl-root .gl-map li.current details p {
+  color: var(--ink);
 }
 .gl-map-links {
   gap: 7px 12px;
@@ -2531,22 +2531,6 @@
 }
 .gl-choice .gl-row:has(.gl-field) {
   align-items: end;
-}
-.gl-choice-lock {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px 18px;
-}
-.gl-choice-lock p {
-  flex: 1 1 350px;
-}
-.gl-root .gl-choice input:disabled {
-  background: var(--bg);
-  color: var(--dim);
-  -webkit-text-fill-color: currentColor;
-  border-style: dashed;
-  opacity: 1;
 }
 .gl-choice .gl-row .gl-btn.dangerText {
   min-height: 36px;

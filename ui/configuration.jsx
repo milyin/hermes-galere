@@ -144,7 +144,7 @@ function useEditMap(model) {
     const cfg = copy(d.cfg)
     if (remove) delete cfg[d.key][d.original]
     else if (d.key === 'workers' && d.existing && name !== d.original)
-      refactorWorker(cfg, d.original, name, d.value, pinned.length > 0)
+      refactorWorker(cfg, d.original, name, d.value)
     else cfg[d.key] = { ...cfg[d.key], [name]: d.value }
     save(cfg, model.close, d.revision, showFields)
   }
@@ -183,7 +183,7 @@ function EditActions({ model, commit, allowDelete = true }) {
   const { draft: d, dismiss } = model
   const warning = {
     workers:
-      'First remove this Worker from operations, schedules and repository identities. In-progress cards still reference the Worker and may need a restart. Its saved memory remains in project Git.',
+      'Started cards keep this Worker’s settings. Future cards and schedules will no longer use this name. Its saved memory remains in project Git.',
     schedules: 'Stop future scheduled turns. This leaves any current run and its history in place.',
   }[d.key]
   return (
@@ -229,7 +229,7 @@ function AgentForm({ model }) {
     <Sheet
       name={d.existing ? label(d.name) : 'Add Worker'}
       close={model.dismiss}
-      footer={<EditActions model={model} commit={save} allowDelete={!isStaff && !pinned.length} />}
+      footer={<EditActions model={model} commit={save} allowDelete={!isStaff} />}
     >
       <div className={d.installation ? 'gl-callout' : 'gl-stack'}>
         {d.installation ? 'Shared across every project. ' : ''}
@@ -243,17 +243,9 @@ function AgentForm({ model }) {
             <strong>
               {pinned.length} open {pinned.length === 1 ? 'card uses' : 'cards use'} {d.original}.
             </strong>{' '}
-            {renaming ? (
-              <>
-                New assignments will use {d.name.trim() || 'the new name'}. Galère will keep {d.original} and
-                its App assignments for open cards. You can remove this Worker after those cards close.
-              </>
-            ) : (
-              <>
-                Keep the role while these cards are open. Rename the Worker to give future assignments a
-                different role.
-              </>
-            )}
+            These cards keep their original role, model and prompts. Waiting cards use the new settings at
+            first dispatch.
+            {renaming && ' After a rename the original Worker uses the repository’s default GitHub App.'}
           </div>
         )}
         {!isStaff && (
@@ -270,7 +262,6 @@ function AgentForm({ model }) {
                   : {}),
               })
             }}
-            disabled={!!pinned.length && !renaming}
             options={['Developer', 'Reviewer', 'Merger', 'Architect', 'Custom']}
           />
         )}
@@ -535,7 +526,8 @@ export function Team({ workflow, installation = false }) {
         sub={
           <>
             A Worker keeps one <Doc topic="workspace">workspace</Doc> per card.{' '}
-            <Doc topic="memory">Memory</Doc> carries project notes across runs. Changes take effect next turn.
+            <Doc topic="memory">Memory</Doc> changes take effect next turn. Worker settings apply to new
+            starts and scheduled runs.
           </>
         }
       >

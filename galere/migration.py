@@ -241,3 +241,41 @@ def old_reply(raw, run):
     ):
         reply["status"] = "report"
     return reply
+
+
+def prepare_cards(tx, project, cfg, version, *, legacy=False):
+    """Distinguish old eager snapshots from cards that have actually started."""
+    for row in tx.all(
+        """SELECT * FROM cards WHERE project=? AND deleted IS NULL
+                         AND phase!='closed' AND snapshot IS NOT NULL""",
+        project,
+    ):
+        snap = row["snapshot"]
+        if "prepared" in snap:
+            continue
+        if (
+            # Pre-graph cards lack reliable run history. Only the initial
+            # umbrella wait is unambiguously still at intake in that format.
+            (not legacy or row["phase"] == "tracking")
+            and row["phase"] in {"tracking", "prerequisites", "work", "approval"}
+            and not row["acceptance"]
+            and not cards.reporting(row)
+            and row["pipeline"] in cfg["pipelines"]
+            and not tx.one(
+                "SELECT 1 FROM runs WHERE card=? AND generation=? LIMIT 1", row["id"], row["generation"]
+            )
+        ):
+            # Older releases captured an umbrella on intake and ordinary
+            # cards on restart, even if they had never had a turn.
+            if cards.tracking(row):
+                cards.change(tx, row, **cards.queued(cfg, cfg["umbrella_pipeline"], labels=[]))
+            else:
+                cards.change(tx, row, **cards.queued(cfg, row["pipeline"]))
+            continue
+        ready = flow.prepare(cfg, snap, project, version)
+        visits = tx.option("visits-" + row["id"])
+        if visits and visits.get("identity") == [row["generation"], snap["revision"]]:
+            visits["identity"] = [row["generation"], ready["revision"]]
+            tx.set_option("visits-" + row["id"], visits)
+        cards.change(tx, row, snapshot=ready)
+    cards.reselect(tx, project, cfg)

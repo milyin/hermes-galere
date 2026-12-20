@@ -285,6 +285,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
     script = Script(store)
     scheduled = []
     memory = "Use make check-fixture for this particular project."
+    replacement = "Apply these instructions to newly dispatched cards."
 
     def worker(request):
         if not entered.is_set():
@@ -299,9 +300,11 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             if live["purpose"] == "dialogue":
                 assert "Explain your result" in str(request["input"])
                 return "I checked the same workspace and reproduced the problem."
+            assert replacement in str(request["input"])
             return json.dumps(
                 dict(request=live["request"], status="blocked", reason="Waiting for operator input.")
             )
+        assert replacement not in str(request["input"])
         return script(request)
 
     tools = []
@@ -499,6 +502,23 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             thread = state("SELECT thread FROM sessions WHERE id=?", dev["session"])["thread"]
             assert dev["owner"] and thread
             print("Gateway cron dispatched Developer", dev["id"])
+            if browser:
+                test_card = app.operator(
+                    "card.create",
+                    dict(project=project_id, title="Session check", links={"task": "work:session-test"}),
+                )
+                app.operator("card.park", dict(project=project_id, card=test_card))
+                assert not state("SELECT snapshot FROM cards WHERE id=?", test_card)["snapshot"]
+            current = state("SELECT revision,config FROM projects WHERE id=?", project_id)
+            for name in ("Developer", "Reviewer"):
+                current["config"]["workers"][name]["prompt"] = replacement
+            revision = app.operator("configure", dict(project=project_id, **current))
+            assert revision != dev["config"]["version"]
+            assert (
+                state("SELECT snapshot FROM cards WHERE id=?", card)["snapshot"]["version"]
+                == dev["config"]["version"]
+            )
+            print("Changed the team prompts during the Developer's turn")
             if systemd:
                 cgroup = Path(f"/proc/{dev['owner']}/cgroup").read_text()
                 assert "galere-" + dev["id"] + ".scope" in cgroup, cgroup
@@ -523,6 +543,8 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             assert current["finish"] == offline["finish"] and current["result"] == "ready"
             print("Offline result collected once")
             review = state("SELECT * FROM runs WHERE worker='Reviewer'")
+            assert review["config"]["version"] == dev["config"]["version"]
+            assert review["config"]["graph_revision"] == dev["config"]["graph_revision"]
             successful(review)
             pulse()
             assert state("SELECT phase FROM cards WHERE id=?", card)["phase"] == "approval"
@@ -559,6 +581,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             assert all(x[1] for x in scheduled) and len({x[1] for x in scheduled}) == 3
             assert [memory in x[2] for x in scheduled] == [False, True, False]
             assert "Reviewer test" in scheduled[2][2] and "Plan test" in scheduled[0][2]
+            assert replacement in scheduled[2][2]
             history = History(store, project_id)
             assert history.memory("Architect").strip() == history.memory("Reviewer").strip() == memory
             assert len(calls) == 9 and api.issued == 10
@@ -566,13 +589,12 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             if browser:
                 from .native_browser import check
 
-                test_card = app.operator(
-                    "card.create",
-                    dict(project=project_id, title="Session check", links={"task": "work:session-test"}),
-                )
+                app.operator("card.unpark", dict(project=project_id, card=test_card))
                 pulse()
                 initial = state("SELECT * FROM runs WHERE card=?", test_card)
+                assert initial["config"]["version"] == revision
                 successful(initial)
+                print("PASS a waiting card picked up the edit while an active card kept its workflow")
                 pulse()
                 initial_thread = state("SELECT thread FROM sessions WHERE id=?", initial["session"])["thread"]
                 assert initial_thread

@@ -172,7 +172,15 @@ def execute(service, staff, action, data):
         if action == "health":
             return views.health(tx)
         if action == "cards":
-            return list(cards.board(tx, project).values())
+            rows = list(cards.board(tx, project).values())
+            # Staff can inspect the configuration separately. Do not copy
+            # every Worker's prompt into every administrative card response.
+            for row in rows:
+                snap = row["snapshot"]
+                if snap and "prepared" in snap:
+                    row["worker"] = cards.current(row).get("worker")
+                    row["snapshot"] = tx.position(snap)
+            return rows
         if action == "configuration":
             p = tx.project(project)
             return {"config": p["config"], "revision": p["revision"]}

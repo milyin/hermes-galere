@@ -31,6 +31,7 @@ def encode(data):
 _STRUCTURED = {
     "config",
     "snapshot",
+    "selection",
     "links",
     "context",
     "details",
@@ -63,7 +64,7 @@ CREATE TABLE IF NOT EXISTS profiles (
 CREATE TABLE IF NOT EXISTS cards (
     id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects,
     title TEXT NOT NULL, source TEXT, links TEXT NOT NULL,
-    priority INTEGER NOT NULL, pipeline TEXT NOT NULL, snapshot TEXT,
+    priority INTEGER NOT NULL, pipeline TEXT NOT NULL, snapshot TEXT, selection TEXT,
     step INTEGER DEFAULT 0, generation INTEGER NOT NULL DEFAULT 1,
     phase TEXT NOT NULL, hold TEXT NOT NULL DEFAULT '', reason TEXT DEFAULT '',
     acceptance TEXT, failures INTEGER NOT NULL DEFAULT 0, purpose TEXT NOT NULL DEFAULT 'task',
@@ -131,20 +132,82 @@ CREATE TABLE IF NOT EXISTS cleanup (
 """
 
 
+WORKFLOWS = """CREATE TABLE IF NOT EXISTS workflows (
+    project TEXT NOT NULL REFERENCES projects,
+    revision TEXT NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY(project,revision)
+)"""
+
+
 class Tx:
     def __init__(self, conn, at, actor):
         self.conn = conn
         self.at = at
         self.actor = actor
+        self.workflows = {}
 
     def execute(self, query, *params):
         return self.conn.execute(query, params)
 
+    def _expand(self, row):
+        # A card owns its cursor. All cards on the same prepared definition
+        # share immutable instructions, including across pipeline handoffs.
+        snap = row and row.get("snapshot")
+        if snap and "prepared" in snap and "pipelines" not in snap:
+            key = (snap["prepared"], snap["revision"])
+            if key not in self.workflows:
+                saved = self.execute(
+                    "SELECT payload FROM workflows WHERE project=? AND revision=?", *key
+                ).fetchone()
+                if not saved:
+                    raise Error("Missing prepared workflow. Restore the Galère database backup.")
+                self.workflows[key] = saved["payload"]
+            snap.pop("input", None)  # SQL projection for the planning query
+            row["snapshot"] = {**self.workflows[key], **snap}
+        return row
+
+    @staticmethod
+    def position(snapshot):
+        return {k: snapshot[k] for k in ("prepared", "revision", "version", "origin", "active", "state")}
+
+    def cursor(self, snapshot):
+        """Store only the mutable position and version reference on each card."""
+        if not snapshot or "prepared" not in snapshot:
+            return snapshot
+        key = (snapshot["prepared"], snapshot["revision"])
+        cursor = self.position(snapshot)
+        if key not in self.workflows:
+            body = {k: v for k, v in snapshot.items() if k not in cursor}
+            self.execute("INSERT OR IGNORE INTO workflows VALUES (?,?,?)", *key, encode(body))
+            self.workflows[key] = body
+        cursor["input"] = snapshot["pipelines"][snapshot["active"]].get("input", "task")
+        return cursor
+
+    def release(self, previous, current):
+        """Forget a definition when deletion, restart or repair drops the last reference."""
+        if (
+            not previous
+            or "prepared" not in previous
+            or previous["revision"] == (current or {}).get("revision")
+        ):
+            return
+        key = (previous["prepared"], previous["revision"])
+        removed = self.execute(
+            """DELETE FROM workflows WHERE project=? AND revision=?
+               AND NOT EXISTS (SELECT 1 FROM cards WHERE project=? AND
+                   json_extract(snapshot, '$.revision')=?)""",
+            *key,
+            *key,
+        )
+        if removed.rowcount:
+            self.workflows.pop(key, None)
+
     def one(self, query, *params):
-        return self.execute(query, *params).fetchone()
+        return self._expand(self.execute(query, *params).fetchone())
 
     def all(self, query, *params):
-        return self.execute(query, *params).fetchall()
+        return [self._expand(row) for row in self.execute(query, *params)]
 
     def option(self, name, default=None):
         row = self.one("SELECT settings FROM options WHERE name=?", name)
@@ -212,13 +275,13 @@ class Store:
         self.ident = new_id or (lambda: secrets.token_hex(10))
         conn = self.connect()
         try:
-            if conn.execute("PRAGMA user_version").fetchone()["user_version"] != 2:
+            if conn.execute("PRAGMA user_version").fetchone()["user_version"] != 3:
                 # First launch can race another profile or the cron dispatcher.
                 # Re-read under the same lock as the migration.
                 with conn:
                     conn.execute("BEGIN IMMEDIATE")
                     version = conn.execute("PRAGMA user_version").fetchone()["user_version"]
-                    if version > 2:
+                    if version > 3:
                         raise Error("This data needs a newer Galère. Restore the matching plugin version.")
                     if version == 0:
                         for statement in SCHEMA.split(";"):
@@ -226,7 +289,15 @@ class Store:
                                 conn.execute(statement)
                     if version == 1:
                         conn.execute("ALTER TABLE runs ADD COLUMN owner_key TEXT")
-                    conn.execute("PRAGMA user_version=2")
+                    if version in (1, 2) and "selection" not in {
+                        r["name"] for r in conn.execute("PRAGMA table_info(cards)")
+                    }:
+                        conn.execute("ALTER TABLE cards ADD COLUMN selection TEXT")
+                    conn.execute(WORKFLOWS)
+                    conn.execute(
+                        "CREATE INDEX IF NOT EXISTS card_workflow ON cards(project,json_extract(snapshot, '$.revision'))"
+                    )
+                    conn.execute("PRAGMA user_version=3")
                 self.path.chmod(0o600)
         finally:
             conn.close()

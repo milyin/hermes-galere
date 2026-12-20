@@ -1,4 +1,4 @@
-# Galère 0.2 contracts
+# Galère 0.4 contracts
 
 [Operator setup](SETUP.md) · [Design](../DESIGN.md) · [Regression tests](TESTING.md)
 
@@ -11,7 +11,7 @@ A Galère installation belongs to one default Hermes home. It uses `plugin_data_
 | Project ID | Local project. Restoring from a backup creates a new paused project. |
 | Card ID | One administrative record. The GitHub adapter reserves one canonical issue URL per project until deletion. |
 | Generation | Pipeline execution on that card. Starts at 1. Restart or explicit conversion to an umbrella increments it. |
-| Snapshot | Origin, active pipeline, cursor, revision, reachable definitions and results. Captured on first dispatch or restart, and at intake for an umbrella or an entry without a Worker. A Technician can explicitly repair a broken snapshot. |
+| Snapshot | Origin, active pipeline, cursor, revision and complete reachable workflow. Created with the first reservation, or on acceptance of an initial operator decision. A Technician can explicitly repair an interrupted snapshot. |
 | Session ID | One card, generation, Worker and harness. Codex stores the associated thread. Scheduled Workers get a new session each time. |
 | Run ID | A reservation and its result. A new supervisor can verify a stored reply on the same run after a provider outage. |
 | Request ID | Correlates a reservation with the expected reply. Card resends get a new request ID. Scheduled corrections reuse the request. |
@@ -21,7 +21,7 @@ A Galère installation belongs to one default Hermes home. It uses `plugin_data_
 
 SQLite serializes changes with short transactions. A partial unique index allows one uncollected run per card. A reservation counts against slots before process launch. A supervisor must successfully claim the reservation before running tools. The first terminal result is durable in `completions`. Collection applies the corresponding transition, marks the run handled and removes the completion together. A delayed or duplicate reply cannot advance a card a second time. External publication still requires read-back on retry.
 
-**Storage versions.** `galere.sqlite3` uses SQLite `user_version` 2. A new store creates the current tables. Version 1 upgrades in one write transaction by adding a nullable process identity to existing runs. Newer unknown versions are refused. Project documents have their own `version: 2` and strict typed fields in [config.py](../galere/config.py). Keep a consistent data snapshot with its matching code before downgrading.
+**Storage versions.** `galere.sqlite3` uses SQLite `user_version` 3. Version 1 upgrades add a nullable process identity to existing runs. Version 2 upgrades add queue selection data and a table of shared workflows. Both changes run under a write transaction. Galère refuses newer unknown versions. The runtime project format has its own `version: 3` and strict typed fields in [config.py](../galere/config.py). Keep a consistent data backup with its matching code before downgrading.
 
 - `GALERE_GITHUB_KEYS` belongs to the default Hermes profile. The authenticated `POST /github-key` route and `hermes galere-import-key` import a single RSA PEM per App ID. Replacing a different key requires confirmation. Neither the file path nor the key enters project actions, Staff requests, Git or SQLite.
 - `projects/<id>/configuration` contains `project.yaml`, `workflow.yaml`, their last accepted templates under `.galere/templates/` and Worker notes under `memory/`. The Git branch `galere-active` is local. The optional backup branch is push-only during operation. The configured base branch supplies reviewed upstream changes. Restore explicitly reads the backup. A merge error leaves the last working document active.
@@ -43,9 +43,13 @@ Each `on` value has exactly one destination. Use `{"to":"review"}`, `{"pipeline"
 
 The validator checks names, reference targets, reachability, input compatibility and cycles of immediate operations. It traces the evidence needed on every path to integration, plan application, independent goal review and closure. An assessment and its independent review require different Workers. The same App may serve both. A configured result never grants repository permissions by itself.
 
-An active project can change wording and Worker bindings of a linked definition. To change the choice names or required fields, clone the step and replace it in selected pipelines. Removing a definition requires a previously saved revision with no uses. These constraints cover WebApp, Staff, raw configuration and Git sync.
+The editor can rename a shared operation or choice and update all placements in the same revision. Every choice needs a destination at every use. Removing the last use and the operation together is valid. These rules cover WebApp, Staff, raw configuration and Git sync.
 
-When starting, the engine captures all reachable pipelines, their referenced steps and `loop_limit` under a content revision. Version 2 snapshots keep their inline instructions, assignment and results. A transition updates only the cursor. `pipeline.transition` records the generation, active pipeline, step, revision, result and destination. The board projects the cursor into a phase for presentation. Editing project Git changes future captures. At each dispatch Galère still resolves the current named Worker’s settings.
+A queued card stores a routing selection and a provisional position. Saving configuration re-evaluates automatic routes using the labels recorded at intake. Explicit selections keep their name. Scripted waits can advance while capacity is unavailable. Their position is still a preview. Restart discards the previous snapshot and queues a fresh generation.
+
+The transaction reserving the first turn captures the reachable pipelines, their operations, all referenced Workers, project instructions, bundled Worker prompts and `loop_limit`. If a custom flow begins with a verified decision, acceptance fixes the workflow before consuming the decision. SQL stores one immutable definition per project and content revision. The card stores a reference, Git version and individual position. Each transition updates that position. Existing version 2 graphs keep their inline instructions, assignment and results.
+
+`pipeline.captured` records the chosen revision. `pipeline.transition` records the generation, active pipeline, step, revision, result and destination. The board projects the position into a phase for presentation. Editing project Git changes future captures. Retrying, resuming, transferring or taking control retains the original Worker settings. `card.repair` can explicitly replace an interrupted graph.
 
 The visit counter persists across gateway restarts and transfers. It counts each pipeline position separately. The default allows three automatic visits. Before a fourth dispatch, the scheduler sets `stalled`, emits `pipeline.loop` with the recent route and requests Technician triage. Reply corrections have a separate budget. New decisions, a wait for unfinished subtasks, a newly observed integrated revision during umbrella review or an explicit retry can start another count. A hold on another card and repeated reads of the same approval do not reset it.
 
@@ -85,7 +89,7 @@ The core accepts a short title, integer priority, pipeline name and an opaque ma
 | `card.retry`, `card.route` | Retry an interrupted step or choose a named work step in the captured pipeline. Routing clears agreement. The Manager may release a Worker block. Operational stalls belong to the Technician. |
 | `card.take`, `say`, `discard`, `card.release` | Hold the card, queue or withdraw operator input for a session, then return it explicitly. An in-flight automatic answer is held. A conversation cannot advance the card. |
 | `card.park`, `card.unpark` | Keep the card and session association, stop work and delete checkouts. Unparking recreates checkouts on demand. |
-| `card.restart` | Cancel old work, increment the generation, clear sessions, messages, retries and acceptance, request cleanup and start at the current entry of the selected pipeline. Keep history and dependencies. A report discussion or umbrella restarts with just its task link. Ordinary work retains its links. |
+| `card.restart` | Cancel old work, increment the generation, clear sessions, messages, retries and acceptance, request cleanup and return to the queue. Keep history and dependencies. An external card restarts with just its task link. A local card retains its links. |
 | `card.delete` | Cancel, release the external source, remove dependency edges, notices and session bindings, clear links and retire the record. Statistics retain a deleted-card marker. |
 | Acceptance | For GitHub cards the Manager verifies agreement on GitHub. For generic cards the operator can use `card.accept`. Code enters `delivery`. A local report can enter `verify` directly. A GitHub plan decision enters `report_apply`. |
 | Merger success | Enter `verify`. An invalidated approval before integration returns to `approval`. |
@@ -96,7 +100,7 @@ The core accepts a short title, integer priority, pipeline name and an opaque ma
 
 ## Worker protocol
 
-The supervisor resolves the current Worker settings, exchanges short-lived App credentials and prepares checkouts. It starts Codex through the local app-server protocol. A card prompt combines common instructions, GitHub conventions, project and Worker overrides, the rendered step, memory, links, the captured reply contract and the request ID. Scheduled runs use the configured job and role. Workers have no Galère card tool. The project discussion contains the actual task and findings.
+The scheduler reads the saved Worker settings for a card and current settings for a schedule. The supervisor uses current repository assignments, exchanges short-lived App credentials and prepares checkouts. It starts Codex through the local app-server protocol. A card prompt combines common instructions, GitHub conventions, project and Worker overrides, the rendered step, memory, links, the captured reply contract and the request ID. Scheduled runs use the configured job and role. Workers have no Galère card tool. The project discussion contains the actual task and findings.
 
 The [Codex app server](https://developers.openai.com/codex/app-server/) receives `sandbox: "danger-full-access"` and `approvalPolicy: "never"` for `thread/start` and `thread/resume`. The supervisor checks the effective permissions before sending work. It also supplies `sandboxPolicy: {"type":"dangerFullAccess"}` and `approvalPolicy: "never"` on `turn/start`, including operator conversations. These values apply to Galère sessions only. The setup probe requests the same access in a temporary thread and sends no turn. A managed policy can prevent Codex from granting the request. Unexpected requests for interactive input interrupt the run.
 

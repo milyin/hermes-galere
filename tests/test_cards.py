@@ -210,7 +210,7 @@ def test_park_reuses_history_restart_clears_all_sessions(tmp_path):
         assert len(tx.all("SELECT * FROM runs WHERE card=?", card)) == 4
 
 
-def test_pipeline_snapshot_current_worker_settings_and_restart(tmp_path):
+def test_pipeline_includes_worker_settings_and_restart_uses_latest(tmp_path):
     lab = Lab(tmp_path)
     card = lab.create()
     lab.engine.tick()
@@ -223,16 +223,19 @@ def test_pipeline_snapshot_current_worker_settings_and_restart(tmp_path):
     change(lab, customize)
     lab.act("Developer")
     r = lab.active("Reviewer")
-    assert r["config"]["model"] == "test-model"
-    assert "Fresh instructions." in lab.trace[-1]["prompt"]
+    assert r["config"]["model"] == "test"
+    assert "Fresh instructions." not in lab.trace[-1]["prompt"]
     lab.operator("card.restart", card=card)
     lab.engine.reconcile()
     workspace.clean(lab.store)
     lab.engine.tick()
     assert lab.active("Tester")["card"] == card
+    lab.act("Tester")
+    assert lab.active("Reviewer")["config"]["model"] == "test-model"
+    assert "Fresh instructions." in lab.trace[-1]["prompt"]
 
 
-def test_deleted_worker_and_technician_repair(tmp_path):
+def test_deleted_worker_remains_available_until_explicit_technician_repair(tmp_path):
     lab = Lab(tmp_path)
     card = lab.create()
     lab.engine.tick()
@@ -245,7 +248,10 @@ def test_deleted_worker_and_technician_repair(tmp_path):
 
     change(lab, remove)
     lab.act("Developer")
-    assert lab.board()[card]["phase"] == "invalid" and not lab.pending
+    assert lab.active("Reviewer")["card"] == card
+    lab.operator("card.terminate", card=card)
+    lab.engine.reconcile()
+    assert lab.board()[card]["phase"] == "stalled" and not lab.pending
     with lab.store.transaction() as tx:
         tx.execute("INSERT INTO profiles VALUES('tech','Technician','',1)")
         tech = tx.one("SELECT * FROM profiles WHERE role='Technician'")
@@ -297,7 +303,7 @@ def test_retry_after_model_error_can_complete_a_review_that_never_started(tmp_pa
     lab.engine.tick(timers=False)
     retry = lab.active("Reviewer")
     assert retry["session"] == first["session"] and retry["purpose"] == "resend"
-    assert retry["config"]["model"] == "example-6.3-review"
+    assert retry["config"]["model"] == first["config"]["model"] == "test"
     prompt = next(x["prompt"] for x in lab.trace if x.get("request") == retry["request"])
     assert "starting the assigned step if it never ran" in prompt
     assert "never duplicate comments, reviews" in prompt

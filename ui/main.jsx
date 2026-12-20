@@ -84,9 +84,11 @@ function App({ ctx, selection }) {
   const transport = useCallback(
     async (route, payload) => {
       const body = { ...payload, build: GALERE_BUILD }
-      const gateway = () => host.request('plugin.galere.webapp', { route, body }, 120000)
+      // A fresh profile can spend up to two minutes installing Hermes defaults.
+      const timeoutMs = payload.action === 'profile' ? 210000 : 120000
+      const gateway = () => host.request('plugin.galere.webapp', { route, body }, timeoutMs)
       if (direct.current) return gateway()
-      const reply = await ctx.rest('/' + route, { method: 'POST', body, timeoutMs: 120000 })
+      const reply = await ctx.rest('/' + route, { method: 'POST', body, timeoutMs })
       if (
         route === 'view' &&
         body.action === 'overview' &&
@@ -190,7 +192,7 @@ function App({ ctx, selection }) {
         warn('Waiting for updated data from Hermes. Check your connection if this continues.')
     }, 5000)
     try {
-      const data = await read('overview', { project })
+      const data = await read('overview', { project, compact: true })
       if (seq.current === n) {
         warn('')
         const reason = recoveryFor(data)
@@ -199,6 +201,11 @@ function App({ ctx, selection }) {
         if (reason) return
         if (wasBlocked) announce()
         if (project && data.upgrades?.some((p) => p.id === project)) select('')
+        if (data.workflows)
+          for (const card of data.cards) {
+            const position = card.snapshot
+            if (position?.prepared) card.snapshot = { ...data.workflows[position.revision], ...position }
+          }
         setState(data)
       }
     } catch (e) {

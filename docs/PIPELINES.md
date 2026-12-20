@@ -32,13 +32,15 @@ In **Workflow → Operations**, search for an operation name or a Worker. In the
 
 1. Choose **New operation**, **Clone** on a similar operation, or select an existing one. Give a new operation a name such as `measure`. A clone starts unused. Existing routes keep their original operation until you explicitly replace it.
 2. Select a **Worker** from [Team](#choose-a-model-and-instructions). In **Operation prompt**, describe the task, scope and output. Place `{{choices}}` exactly once where the possible replies should appear. Write `\{{choices}}` to show a literal example. Galère inserts the choice instructions as plain text.
-3. For each choice, explain **when to select it** and **what to publish**. On an unused operation you can add, rename or remove choices. Enter required fields as a comma-separated list such as `reason, links.benchmark`. To keep the reason optional, omit `reason`. A route that waits for resolution always needs a reason.
+3. For each choice, explain **when to select it** and **what to publish**. You can add, rename or remove choices on any Worker operation. Enter required fields as a comma-separated list such as `reason, links.benchmark`. To keep the reason optional, omit `reason`. A route that waits for resolution always needs a reason.
 4. Choose **Preview prompt**. Select a pipeline position to see any fields its checks add for GitHub tasks. Choose **Operation alone** to review just the definition. At dispatch, Galère also supplies shared instructions, project notes, links, approval evidence where applicable and the JSON reply format.
-5. Choose **Save changes** or switch to **Pipelines** to place the operation in the same draft.
+5. Follow each **Choose a destination** link to connect new choices. For a new operation, switch to **Pipelines** and place it in the diagram. Choose **Save changes** when the routes are complete.
 
 [![Developer operation with its prompt, choices and link to the affected pipeline](images/step.png)](images/step.png)
 
-You can change a linked operation’s Worker, prompt and choice wording for all uses. The controls to add, delete or rename choices or change required fields stay visible and disabled while a pipeline uses that operation. To change the available choices, **Clone** the operation, edit the copy and replace the old operation in the intended pipelines. To delete a previously linked operation, remove every use, save, then select **Delete** in Operations. These safeguards apply to YAML, Staff edits and Git sync too. Started cards keep their [captured steps](#change-a-running-pipeline).
+**Edits affect every use listed above the prompt.** Renaming a choice preserves its destinations. Removing it removes that route from every use. Adding one leaves its destinations empty. Galère checks all affected pipelines before saving. For example, if `review` runs in two pipelines, both need a route for a new `inconclusive` reply. Each can choose a different destination.
+
+Use **Clone** when you want to change just one use. Replace the operation at that position with the copy. **Delete** becomes available when the last use is removed from your draft. You can save the removal and deletion together. Cards that have [started](#change-a-running-pipeline) retain the original instructions.
 
 ## Results and destinations
 
@@ -74,7 +76,7 @@ Galère rejects missing destinations, unreachable positions, incompatible inputs
 
 ## Choose a model and instructions
 
-Open **Workflow → Team** and choose **Edit** beside a project agent. Choose **Apply to draft** and **Save changes**. Future turns pick up the saved settings. For the shared Technician and Repair Service, use **Service → Installation → Installation Staff**.
+Open **Workflow → Team** and choose **Edit** beside a project agent. Choose **Apply to draft** and **Save changes**. Staff and scheduled work use the new settings on their next run. Card work uses the settings saved when the card starts. For the shared Technician and Repair Service, use **Service → Installation → Installation Staff**.
 
 - **Role** selects scheduled duties and the default goal. **Role prompt** describes what the Worker should achieve across assignments. Use **Use default role prompt** to restore the supplied goal. The Merger role is reserved for approved integration.
 - **Harness** runs a Worker. Use Codex CLI. For a Staff profile, set its **Hermes provider** to override the profile default.
@@ -82,7 +84,7 @@ Open **Workflow → Team** and choose **Edit** beside a project agent. Choose **
 - For a Staff member, **Prompt override** adds to the profile’s base instructions. For a Worker, **Operations → Operation prompt** defines what to do on that step. Keep task requirements in the issue. Galère generates the [result format](CONTRACTS.md#worker-protocol).
 - A Worker can use its own [GitHub App](SETUP.md#several-repositories-or-apps). A repository’s assignment for that agent takes precedence.
 
-If Codex cannot use a model, open the run log to check which model was selected. Correct the ID in **Team** or clear it for the default. Choose **Retry step** on the affected card. Only the provider can confirm account access for a specific model.
+If Codex cannot use a model, open the run log to check which model was selected. If the ID is wrong, correct it in **Team** or clear it for the default. Started cards keep the previous model selection. [Restart the card](CARDS.md#retry-park-restart-or-delete) to use the corrected workflow, or ask the Technician to repair a stalled card. **Retry step** uses the saved model again and is appropriate when you restored access to that model.
 
 Use **Project → General → Project instructions** for shared guidance, such as a test command or coding convention. Use **Scheduled prompt** for one recurring job. Keep credentials and private keys out of all prompts.
 
@@ -94,12 +96,12 @@ Suppose only changes to a hot path need a benchmark before review. Give the Deve
 
 1. In **Workflow → Team**, add a Worker named `Tester` with the **Custom** role. Give it your benchmark command and instructions for publishing results. Choose **Apply to draft**.
 2. In **Workflow → Operations**, choose **New operation**. Name it `measure`, choose `Tester` and enter “Measure the proposed revision. {{choices}}” in **Operation prompt**. Set **Prompt for ready** to “Publish results tied to the exact revision.” Keep `blocked` for a machine or data problem.
-3. Select `develop` in **Operations**, choose **Clone** and name the copy `conditional`. Choose **Add choice**. Name it `needs_benchmark`. Set its prompt to “The change touches a hot path. Publish the proposed delivery and explain why it needs a benchmark before review.” Set **Required fields** to `links.delivery, reason`.
-4. Switch to **Pipelines** and select `develop`. Select the Developer’s title at the start, choose `conditional` and select **Replace step**. The position keeps the name `develop`. Its old choices keep their destinations.
+3. Select `develop` in **Operations**. Check **Edits affect** and choose **Add choice**. Name it `needs_benchmark`. Set its prompt to “The change touches a hot path. Publish the proposed delivery and explain why it needs a benchmark before review.” Set **Required fields** to `links.delivery, reason`.
+4. Under **Choose a destination**, select **develop / develop**. This opens the new route in **Pipelines**. If the operation has other uses, connect those destinations too.
 5. Beside `needs_benchmark`, choose `review` as the destination, then **+ Step**. Choose `measure` with `ready` continuing to `review` and select **Insert step**. The `blocked` choice already waits for resolution. Check that the ordinary `ready` path still goes to `check_delivery`.
 6. [Test a reply](#test-a-reply) on `develop` and choose **Save changes**. The [offline scenario](scenarios/conditional-testing.yaml) demonstrates this route across a gateway restart.
 
-To remove the benchmark path, replace `conditional` with the original `develop` step, remove the `measure` position and save. Delete unused operations in **Operations** if you no longer need them.
+To remove the benchmark path, remove the `needs_benchmark` choice, remove the `measure` position and save. Delete unused operations in **Operations** if you no longer need them.
 
 ## Test a reply
 
@@ -137,11 +139,23 @@ Apply the [intake label](CARDS.md#intake-label) and any routing labels before th
 
 ## Change a running pipeline
 
-When a card starts, Galère captures its entry pipeline, all reachable transfers, their step prompts, choice definitions, destinations and loop limit. This copy is the **snapshot**. Open the card to see its current route, the original route, the captured revision and the results that led here. A retry stays on the same captured step. The next invocation still uses the named Worker’s current model, effort and prompt settings. **Open project pipeline** takes you from the card to the editable version when it is available. That version may have changed since this card started.
+**A waiting card follows your edits until its first Worker starts.** Open a card and expand **Preview** to see what would run now. You can still change its route, prompts and models while it waits for a slot, machine resources, a prerequisite or an umbrella’s subtasks. A parked card that has never run stays in this group.
 
-- For future work, edit and save the project definition. Renaming a pipeline in the editor updates references and future restarts. Earlier executions keep their original names. A pipeline assigned to open cards can be renamed. To delete it, first move those cards to a compatible starting pipeline and remove incoming routing rules and transfers.
-- To use the latest definition for a started card, preserve unpublished work, choose its entry pipeline, then choose [Restart card](CARDS.md#retry-park-restart-or-delete). This resets sessions and approval. A transferred card starts again at the original entry.
-- Renaming a Worker in **Team** updates future assignments. If open cards still need the old Worker, Galère retains it and its App assignments. Its memory stays under the old name. Remove the old Worker after those cards close. If a Git edit removed a needed Worker, restore it or have the Technician repair the card.
+- **Automatic selection** uses the latest routing rules with the labels recorded at intake. A new manual card follows the project default unless you choose a specific pipeline.
+- **Choosing a pipeline by name** keeps that choice and takes the newest definition when work begins. Reassign waiting cards that explicitly name a pipeline before removing it, or rename it in the diagram. Remove incoming rules and transfers before deletion.
+
+**The first reservation captures the workflow.** This saved copy is the card’s **snapshot**. For a custom pipeline that starts with your decision, accepting that decision also fixes the workflow. A failed reservation leaves the card waiting.
+
+| Stays with this execution | Checked again for each turn |
+| --- | --- |
+| Entry pipeline and all reachable transfers, operations, choice prompts, required fields, destinations and visit limit | Task links, new feedback, approval evidence, prerequisites, project slots and machine limits |
+| Worker names, roles, harnesses, selected models, reasoning effort and role prompts, plus common and project instructions | Worker memory, current repository and App assignments, account access and short-lived credentials |
+
+An empty model selection continues to mean the harness default. Specify a model ID to keep that choice explicit. After a Worker rename, existing cards can still use the old name and memory. That name uses the repository’s default App if its override was removed.
+
+**Example.** A Developer is working on A while B waits. You change the Reviewer’s instructions and rename `accept` to `approved`. A’s Reviewer still receives the old instructions and returns `accept`, even if review begins tomorrow. B uses the new instructions and returns `approved`.
+
+Expand **Current route → Instructions** to inspect the saved role, model, operation and choices. **Open project pipeline** opens the latest editable version if available. A retry, handoff, gateway restart or operator conversation keeps the saved workflow. To start over, preserve unpublished work and choose [Restart card](CARDS.md#retry-park-restart-or-delete). This returns the card to the queue and clears its sessions and approval. The next reservation captures the workflow then in force.
 
 ## Worker memory
 

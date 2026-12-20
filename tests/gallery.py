@@ -155,7 +155,7 @@ def gallery(w, folder):
 
 def pipeline_guide(w, folder):
     """Follow the public guide, including its exact sample reply."""
-    from .pipeline_browser import library, pipelines
+    from .pipeline_browser import library
 
     def capture(name, height=None):
         frame = w.root.locator(".gl-frame")
@@ -189,18 +189,13 @@ def pipeline_guide(w, folder):
     w.field("Operation prompt").fill("Measure the proposed revision. {{choices}}")
     w.field("Prompt for ready").fill("Publish results tied to the exact revision.")
     w.click("Operation develop Developer")
-    w.click("Clone operation develop")
-    w.field("Operation name").fill("conditional")
     w.click("Add choice")
     w.field("Choice name").fill("needs_benchmark")
     w.field("Prompt for needs_benchmark").fill(
         "The change touches a hot path. Publish the proposed delivery and explain why it needs a benchmark before review."
     )
     w.field("Required fields").fill("links.delivery, reason")
-    pipelines(w)
-    w.click("Developer develop step")
-    w.field("Choose operation").select_option(label="conditional · Developer")
-    w.click("Replace step")
+    w.click("Route needs_benchmark in develop / develop")
     w.field("Destination for needs_benchmark on develop").select_option(label="review")
     w.click("Insert step after develop · needs_benchmark")
     w.field("Choose operation").select_option(label="measure · Tester")
@@ -226,7 +221,7 @@ def pipeline_guide(w, folder):
     w.button("Save changes").wait_for(state="hidden")
     assert (
         w.home.overview()["project"]["config"]["pipelines"]["develop"]["states"]["develop"]["step"]
-        == "conditional"
+        == "develop"
     )
 
 

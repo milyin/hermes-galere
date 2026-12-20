@@ -24,27 +24,122 @@ def category(row):
     snap = row.get("snapshot") or {}
     if "active" in snap:
         return flow.definition(snap).get("input", "task")
+    if not snap:
+        return (row.get("selection") or {}).get("input", "task")
     # Read-only historical rows may have a pre-upgrade snapshot.
     return "objective" if snap.get("tracking") else "report" if snap.get("report_worker") else "task"
 
 
 def current(row):
     snap = row.get("snapshot") or {}
-    return flow.step(snap) if "active" in snap else {}
+    return flow.step(snap) if "active" in snap else row.get("selection") or {}
 
 
-def initial_step(row, cfg):
-    pipeline = cfg["pipelines"].get(row["pipeline"], {})
-    return steps.bind(pipeline.get("states", {}).get(pipeline.get("entry"), {}), cfg.get("steps", {}))
+def route(cfg, labels, kind):
+    if kind == "objective":
+        return cfg["umbrella_pipeline"]
+    return next(
+        (name for label, name in cfg["routes"].items() if label.casefold() in labels),
+        cfg["default_pipeline"],
+    )
 
 
-def snapshot(row, cfg):
-    if row["pipeline"] in cfg["pipelines"]:
-        return flow.capture(cfg, row["pipeline"])
+def queued(cfg, name, *, labels=None, manual=False, target=None, position=None):
+    """Project a live queue position without copying the graph or its instructions."""
+    if name not in cfg["pipelines"]:
+        raise Error(f"Pipeline {name} has waiting cards. Reassign them or rename it in Pipelines.")
+    spec = cfg["pipelines"][name]
+    pos = position or dict(
+        active=name, state=target or spec["entry"], pipelines=cfg["pipelines"], steps=cfg["steps"]
+    )
+    selection = {"input": spec.get("input", "task"), "active": pos["active"], "state": pos["state"]}
+    selection["labels"] = sorted(labels or ())
+    selection["manual"] = labels is None or manual
+    if target:
+        selection["target"] = target
+    node = flow.step(pos)
+    for key in ("operation", "wait"):
+        if key in node:
+            selection[key] = node[key]
+    return dict(
+        pipeline=name, selection=selection, phase=flow.phase(pos), step=flow.number(pos), snapshot=None
+    )
 
 
-def worker_for(row, snap):
-    return flow.step(snap).get("worker")
+def live_position(row, cfg):
+    """The queue reads current settings. A started card owns its definition."""
+    if row["snapshot"]:
+        return row["snapshot"]
+    name = row["pipeline"]
+    if name not in cfg["pipelines"]:
+        return None
+    if "steps" not in cfg:  # inline graph while a pre-upgrade turn finishes
+        return flow.capture(cfg, name)
+    selected = row["selection"] or {}
+    return dict(
+        origin=name,
+        active=selected.get("active", name),
+        state=selected.get("state", cfg["pipelines"][name]["entry"]),
+        pipelines=cfg["pipelines"],
+        steps=cfg["steps"],
+        revision=None,
+    )
+
+
+def bind(tx, row, project):
+    snap = flow.capture(project["config"], row["pipeline"])
+    if selected := row["selection"]:
+        snap.update(active=selected["active"], state=selected["state"])
+    ready = flow.prepare(project["config"], snap, row["project"], project["revision"])
+    change(tx, row, snapshot=ready, phase=flow.phase(ready), step=flow.number(ready))
+    tx.event(
+        "pipeline.captured",
+        row["project"],
+        card=row["id"],
+        generation=row["generation"],
+        pipeline=ready["active"],
+        step=ready["state"],
+        revision=ready["revision"],
+        version=ready["version"],
+    )
+
+
+def reselect(tx, project, cfg):
+    """Activate a workflow and update every unstarted card in the same transaction."""
+    for row in tx.all(
+        """SELECT * FROM cards WHERE project=? AND deleted IS NULL
+                         AND phase!='closed' AND snapshot IS NULL""",
+        project,
+    ):
+        selected = row["selection"] or {}
+        labels = selected.get("labels")
+        kind = selected.get("input", "task")
+        manual = selected.get("manual", True)
+        name = row["pipeline"] if manual else route(cfg, labels, kind)
+        target = selected.get("target")
+        if target and name in cfg["pipelines"]:
+            state = cfg["pipelines"][name]["states"].get(target)
+            if (
+                not state
+                or "step" not in state
+                or steps.has(
+                    steps.placement(cfg["pipelines"], name, state, cfg["steps"]),
+                    "verify_delivery",
+                    "verify_plans",
+                )
+            ):
+                raise Error(
+                    f"Reassign the waiting card {row['title']} before removing its chosen step {target}."
+                )
+        fields = queued(cfg, name, labels=labels, manual=manual, target=target)
+        if selected and fields["selection"]["input"] != kind:
+            raise Error(f"Keep the input type of {name} or reassign its waiting cards.")
+        if row["phase"] in {"invalid", "stalled", "blocked"}:
+            fields.pop("phase")
+        if any(row[key] != value for key, value in fields.items()):
+            change(tx, row, **fields)
+            if "wait" in current(row) and row["phase"] == "approval":
+                ask_approval(tx, row)
 
 
 def plan(tx, row):
@@ -251,9 +346,12 @@ def board(tx, project):
         child, parent = rows[edge["card"]], rows[edge["prerequisite"]]
         child["dependencies"].append(parent["id"])
         children[child["id"]].add(parent["id"])
-        state = current(child) if child["snapshot"] else initial_step(child, cfg)
+        view = live_position(child, cfg)
+        # Archived cards can still have pre-graph positions.
+        state = flow.step(view) if view and "active" in view else {}
         can_stack = (
             not state.get("requires_closed")
+            and (child["snapshot"] or not (child["selection"] or {}).get("passed_prerequisites"))
             and state.get("operation")
             not in {"prerequisites", "verify_delivery", "verify_objective", "close"}
             and parent["id"] not in child["require_closed"]
@@ -296,8 +394,13 @@ def board(tx, project):
         row["closed"] = row["phase"] == "closed"
         row["blocked"] = row["phase"] == "blocked" or bool(row["waiting"])
         snap = row.get("snapshot") or {}
-        row["active_pipeline"] = snap.get("active", row["pipeline"])
-        row["node"] = snap.get("state")
+        cursor = snap or row.get("selection") or {}
+        row["active_pipeline"] = cursor.get("active", row["pipeline"])
+        row["node"] = cursor.get("state")
+        selection = row.get("selection") or {}
+        row["automatic_pipeline"] = route(
+            cfg, selection.get("labels", ()), "objective" if tracking(row) else "task"
+        )
         if row["phase"] == "stalled":
             visits = loops.read(tx, row)
             if visits.get("paused"):
@@ -346,7 +449,7 @@ def dependencies(tx, row, targets, *, require_closed=...):
     board(tx, row["project"])  # reject the entire transaction on a cycle
 
 
-def create(tx, ident, project, data, *, source=None):
+def create(tx, ident, project, data, *, source=None, labels=None):
     cfg = tx.project(project)["config"]
     if source:
         existing = tx.one("SELECT id FROM cards WHERE project=? AND source=?", project, source)
@@ -364,14 +467,15 @@ def create(tx, ident, project, data, *, source=None):
         raise Error("An umbrella needs an external source.")
     if spec.get("input") == "report":
         raise Error("A report discussion needs an incoming task and report.")
-    initial = flow.capture(cfg, pipeline)
-    freeze = "worker" not in flow.step(initial) or spec.get("input") == "objective"
+    if not data.get("pipeline"):
+        labels = []
+    initial = queued(cfg, pipeline, labels=labels)
     if source:
         tx.execute("DELETE FROM options WHERE name=?", tombstone(project, source))
     card = ident()
     tx.execute(
-        """INSERT INTO cards(id,project,title,source,links,priority,pipeline,phase,snapshot,created,changed)
-                  VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+        """INSERT INTO cards(id,project,title,source,links,priority,pipeline,phase,selection,step,created,changed)
+                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
         card,
         project,
         title,
@@ -379,8 +483,9 @@ def create(tx, ident, project, data, *, source=None):
         encode(refs),
         priority,
         pipeline,
-        flow.phase(initial),
-        encode(initial) if freeze else None,
+        initial["phase"],
+        encode(initial["selection"]),
+        initial["step"],
         tx.at,
         tx.at,
     )
@@ -389,7 +494,7 @@ def create(tx, ident, project, data, *, source=None):
             tx, tx.card(card), data.get("dependencies", []), require_closed=data.get("require_closed", [])
         )
     tx.event("card.created", project, card=card, pipeline=pipeline, priority=priority)
-    if freeze and "wait" in flow.step(initial):
+    if "wait" in initial["selection"]:
         ask_approval(tx, tx.card(card))
     return card
 
@@ -405,6 +510,7 @@ def change(tx, row, **fields):
             "title",
             "source",
             "snapshot",
+            "selection",
             "acceptance",
             "purpose",
             "reason",
@@ -415,8 +521,13 @@ def change(tx, row, **fields):
         }:
             raise RuntimeError("Unknown card field")
     clause = ",".join(key + "=?" for key in fields)
-    values = [encode(v) if isinstance(v, dict) else v for v in fields.values()]
+    values = [
+        encode(tx.cursor(v) if key == "snapshot" else v) if isinstance(v, dict) else v
+        for key, v in fields.items()
+    ]
     tx.execute("UPDATE cards SET " + clause + ",changed=? WHERE id=?", *values, tx.at, row["id"])
+    if "snapshot" in fields:
+        tx.release(row["snapshot"], fields["snapshot"])
     row.update(fields)
     if "phase" in fields and row["phase"] not in {"approval", "report_decision"}:
         tx.clear("approval-" + row["id"])
@@ -438,36 +549,34 @@ def finish(tx, row):
     cleanup(tx, row)
 
 
-def _reset(tx, row, snapshot):
+def _reset(tx, row, pending):
     loops.reset(tx, row["id"])
     tx.execute("DELETE FROM sessions WHERE card=?", row["id"])
     tx.execute("DELETE FROM messages WHERE card=?", row["id"])
     cleanup(tx, row)
     tx.execute("DELETE FROM options WHERE name IN (?,?)", "plan-" + row["id"], "review-" + row["id"])
     tx.execute("DELETE FROM options WHERE name=?", "proposal-" + row["id"])
-    if snapshot and flow.definition(snapshot).get("input") == "objective" and not row["source"]:
+    if pending and pending["selection"]["input"] == "objective" and not row["source"]:
         raise Error("An umbrella needs an external source.")
     change(
         tx,
         row,
-        phase=flow.phase(snapshot) if snapshot else "work",
+        **(pending or dict(phase="work", step=0, snapshot=None, selection=None)),
         links={"task": row["source"]} if row["source"] else row["links"],
-        step=0,
         generation=row["generation"] + 1,
         hold="",
         reason="",
         failures=0,
         purpose="task",
         acceptance=None,
-        snapshot=snapshot,
     )
 
 
 def track(tx, row, pipeline):
     """Adopt a former task as an objective without losing its history."""
     cfg = tx.project(row["project"])["config"]
-    spec = flow.capture(cfg, pipeline)
-    if flow.definition(spec).get("input") != "objective" or not row["source"] or tracking(row):
+    spec = queued(cfg, pipeline, labels=[])
+    if spec["selection"]["input"] != "objective" or not row["source"] or tracking(row):
         raise Error("Choose an existing task and an objective pipeline.")
     if (
         row["hold"]
@@ -483,7 +592,6 @@ def track(tx, row, pipeline):
         previous=row["pipeline"],
         report=row["links"].get("report"),
     )
-    change(tx, row, pipeline=pipeline)
     _reset(tx, row, spec)
     return row["id"]
 
@@ -492,6 +600,25 @@ def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None):
     """Expose the current state to existing board, notice and recovery consumers."""
     previous = current(row)
     state = flow.step(snap)
+    if not row["snapshot"]:
+        # Automatic gates may advance while all slots are occupied. Until
+        # admission their result is a preview under the current settings.
+        cfg = tx.project(row["project"])["config"]
+        selected = row["selection"] or {}
+        pending = queued(
+            cfg,
+            row["pipeline"],
+            labels=selected.get("labels"),
+            manual=selected.get("manual", True),
+            target=selected.get("target"),
+            position=snap,
+        )
+        if previous.get("operation") == "prerequisites" or previous.get("passed_prerequisites"):
+            pending["selection"]["passed_prerequisites"] = True
+        change(tx, row, **pending, reason=reason, acceptance=None)
+        if "wait" in state:
+            ask_approval(tx, row)
+        return
     phase = flow.phase(snap)
     refs = dict(row["links"] if links is None else links)
     if steps.has(state, "targets", "check_tasks"):
@@ -542,7 +669,7 @@ def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None):
 
 def advance(tx, row, result, *, links=None, reason="", run=None):
     """The single routing rule for Workers, operations and verified events."""
-    snap = row["snapshot"]
+    snap = live_position(row, tx.project(row["project"])["config"])
     new = flow.destination(snap, result)
     route = flow.step(snap)["on"][result]
     if "wait" in flow.step(snap) and result == "revise":
@@ -609,13 +736,9 @@ def settle(tx, project, *, updating_plans=False):
     for row in board(tx, project).values():
         if row["closed"] or row["hold"] or row["run"] or row["phase"] in {"invalid", "stalled", "blocked"}:
             continue
-        if not row["snapshot"]:
-            # A queued card can acquire a non-Worker entry after a settings edit.
-            entry = initial_step(row, cfg)
-            if not entry or "worker" in entry:
-                continue
-            enter(tx, row, snapshot(row, cfg))
-        op = current(row).get("operation")
+        pos = live_position(row, cfg)
+        node = flow.step(pos) if pos else {}
+        op = node.get("operation")
         if op == "subtasks" and row["unfinished"]:
             loops.reset(tx, row["id"])
         if (
@@ -623,8 +746,8 @@ def settle(tx, project, *, updating_plans=False):
             and row["unfinished"]
             and (
                 op in {"targets", "verify_objective", "close"}
-                or steps.has(current(row), "targets", "check_tasks", "check_goal", "check_findings")
-                or "wait" in current(row)
+                or steps.has(node, "targets", "check_tasks", "check_goal", "check_findings")
+                or "wait" in node
             )
         ):
             wait_again(tx, row, "A required task is still outstanding.")
@@ -685,7 +808,7 @@ def discuss(tx, row, *, feedback=None, reason=""):
 
 
 def wait_again(tx, row, reason):
-    snap = row["snapshot"]
+    snap = live_position(row, tx.project(row["project"])["config"])
     pipeline = flow.definition(snap)
     target = flow.state_for(pipeline, operation="subtasks") or pipeline["entry"]
     view = plan(tx, row)
@@ -703,7 +826,7 @@ def reconsider(tx, row, reason):
     plan_data = plan(tx, row)
     plan_data.pop("candidate", None)
     tx.set_option("plan-" + row["id"], plan_data)
-    snap = row["snapshot"]
+    snap = live_position(row, tx.project(row["project"])["config"])
     step = current(row)
     if step.get("wait") == "objective" or step.get("operation") in {"targets", "verify_objective", "close"}:
         advance(tx, row, "stale", reason=reason)
@@ -717,7 +840,7 @@ def reconsider(tx, row, reason):
     tx.event("plan.reconsider", row["project"], card=row["id"], reason=reason)
 
 
-def command(tx, project, card, action, data=None):
+def command(tx, project, card, action, data=None, *, intake_labels=None):
     """One path for operator and Staff actions. Caller enforces actor capabilities."""
     data = data or {}
     row = tx.card(card, project)
@@ -744,7 +867,11 @@ def command(tx, project, card, action, data=None):
         title = data.get("title", row["title"])
         priority = data.get("priority", row["priority"])
         _fields(title, priority)
-        pipeline = data.get("pipeline", row["pipeline"])
+        selected = row["selection"] or {}
+        labels = selected.get("labels", [])
+        kind = "objective" if tracking(row) else "task"
+        manual = bool(data["pipeline"]) if "pipeline" in data else selected.get("manual", True)
+        pipeline = data.get("pipeline", row["pipeline"]) or route(cfg, labels, kind)
         if pipeline != row["pipeline"] and pipeline not in cfg["pipelines"]:
             raise Error("Unknown pipeline")
         if pipeline != row["pipeline"] and cfg["pipelines"][pipeline].get("input") == "report":
@@ -763,7 +890,22 @@ def command(tx, project, card, action, data=None):
             raise Error("Keep the report and its discussion links. Restart to begin a new investigation.")
         if refs != row["links"] and (active or row["acceptance"]):
             raise Error("Cannot replace links during a turn or after acceptance")
-        change(tx, row, title=title, priority=priority, pipeline=pipeline, links=refs)
+        fields = {}
+        if "pipeline" in data and (
+            pipeline != row["pipeline"] or manual != selected.get("manual", True) or selected.get("target")
+        ):
+            if not row["snapshot"] and row["phase"] != "closed":
+                if cfg["pipelines"][pipeline].get("input", "task") != kind:
+                    raise Error("Choose an umbrella pipeline to keep this card’s goal and required tasks.")
+                fields = queued(cfg, pipeline, labels=labels, manual=manual)
+            else:
+                fields = {
+                    "pipeline": pipeline,
+                    "selection": {"labels": labels, "manual": manual, "input": kind},
+                }
+        change(tx, row, title=title, priority=priority, links=refs, **fields)
+        if fields and row["phase"] == "approval" and not row["snapshot"]:
+            ask_approval(tx, row)
         if "dependencies" in data or "require_closed" in data:
             targets = data.get("dependencies")
             if "dependencies" not in data:
@@ -802,11 +944,22 @@ def command(tx, project, card, action, data=None):
             raise Error("This card is not parked")
         change(tx, row, hold="")
     elif action == "restart":
-        if row["pipeline"] not in cfg["pipelines"]:
+        selected = row["selection"] or {}
+        labels = selected.get("labels") if intake_labels is None else intake_labels
+        name = row["pipeline"]
+        kind = (
+            cfg["pipelines"][name].get("input", "task")
+            if intake_labels is not None
+            else selected.get("input", "task")
+        )
+        manual = intake_labels is None and selected.get("manual", True)
+        if not manual:
+            name = route(cfg, labels, kind)
+        if name not in cfg["pipelines"]:
             raise Error("Select an existing pipeline before restarting")
-        if cfg["pipelines"][row["pipeline"]].get("input") == "report":
+        if cfg["pipelines"][name].get("input") == "report":
             raise Error("Choose an original entry pipeline before restarting a report.")
-        _reset(tx, row, snapshot(row, cfg))
+        _reset(tx, row, queued(cfg, name, labels=labels, manual=manual))
         tx.execute("UPDATE notices SET resolved=? WHERE card=? AND resolved IS NULL", tx.at, card)
         if "wait" in current(row):
             ask_approval(tx, row)
@@ -828,18 +981,16 @@ def command(tx, project, card, action, data=None):
     elif action == "retry":
         if row["phase"] not in {"blocked", "stalled", "invalid"}:
             raise Error("This step is not waiting for a retry")
-        change(
-            tx, row, phase=flow.phase(row["snapshot"]) if row["snapshot"] else "work", failures=0, reason=""
-        )
+        change(tx, row, phase=flow.phase(live_position(row, cfg)), failures=0, reason="")
     elif action in {"route", "repair"}:
-        snap = row["snapshot"] or snapshot(row, cfg)
+        snap = live_position(row, cfg)
         if action == "repair":
             if row["phase"] not in {"invalid", "stalled"}:
                 raise Error("Only interrupted pipelines can be repaired")
             name = data.get("pipeline", row["pipeline"])
             if name not in cfg["pipelines"]:
                 raise Error("Select a valid replacement pipeline")
-            updated = flow.capture(cfg, name)
+            updated = flow.prepare(cfg, flow.capture(cfg, name), project, tx.project(project)["revision"])
             if reporting(row) or tracking(row):
                 old = flow.step(snap)
                 active = snap["active"]
@@ -874,7 +1025,7 @@ def command(tx, project, card, action, data=None):
                     "card.repair", project, card=card, worker=current(row).get("worker"), phase=row["phase"]
                 )
                 return card
-            change(tx, row, pipeline=name, snapshot=updated)
+            change(tx, row, pipeline=name, snapshot=updated, selection=None)
             snap = updated
         if not snap:
             raise Error("Select an existing pipeline")
@@ -896,7 +1047,23 @@ def command(tx, project, card, action, data=None):
                 or steps.has(spec["states"][state], "verify_delivery", "verify_plans")
             ):
                 raise Error("Choose a step in this card's pipeline")
-            enter(tx, row, {**snap, "state": state})
+            if row["snapshot"]:
+                enter(tx, row, {**snap, "state": state})
+            else:
+                change(
+                    tx,
+                    row,
+                    **queued(
+                        cfg,
+                        snap["active"],
+                        labels=(row["selection"] or {}).get("labels"),
+                        manual=True,
+                        target=state if worker or explicit else None,
+                    ),
+                    reason="",
+                )
+                if "wait" in current(row):
+                    ask_approval(tx, row)
     elif action == "accept":
         state = current(row)
         proof = data.get("evidence")
@@ -908,6 +1075,9 @@ def command(tx, project, card, action, data=None):
                 raise Error("Verify the latest proposal before agreement.")
             refs["approval"] = proof["comment"]
         local = state["wait"] == "delivery" and not data.get("delivery")
+        if not row["snapshot"]:
+            # An operator decision can be the first irreversible action in a custom flow.
+            bind(tx, row, tx.project(project))
         loops.decision(tx, row, proof)
         change(tx, row, acceptance=proof)
         advance(tx, row, "approve_local" if local else "approve", links=refs)

@@ -271,19 +271,15 @@ def _pair(files):
     return roots, values
 
 
-def parse(files, previous=None):
-    return _validate(*_pair(files), previous)
+def parse(files):
+    return _validate(*_pair(files))
 
 
-def _validate(roots, values, previous=None):
+def _validate(roots, values):
     from .config import InvalidFields, Project
-    from .steps import check_edit
 
     try:
-        cfg = Project.parse(runtime(**values))
-        if previous is not None:
-            check_edit(previous, cfg)
-        return cfg
+        return Project.parse(runtime(**values))
     except InvalidFields as exc:
         raise InvalidFields({k: _location(roots, k, v) for k, v in exc.fields.items()}) from None
     except Error as exc:
@@ -466,7 +462,7 @@ def edit(store, data):
             raise Error("Could not display this configuration as YAML. Review the draft.")
         return {"files": files}
     if op == "validate":
-        return {"config": parse(files, current["config"])}
+        return {"config": parse(files)}
     name = data.get("file")
     label = file_name(name)
     text = checked(files[name])

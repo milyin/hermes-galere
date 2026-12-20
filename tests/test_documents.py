@@ -122,7 +122,7 @@ def test_bad_files_never_replace_saved_pair(tmp_path, file, value, why):
     assert config(lab) == row and h.files() == pair and not h.git("status", "--short")
 
 
-def test_locked_outcomes_and_cross_file_validation(tmp_path):
+def test_atomic_outcome_changes_and_cross_file_validation(tmp_path):
     lab = Lab(tmp_path)
     before = config(lab)
     files = edit(lab)["files"]
@@ -137,18 +137,19 @@ def test_locked_outcomes_and_cross_file_validation(tmp_path):
                 "project": files["project"].replace("worker_apps: {}", "worker_apps: {Stranger: default}"),
             },
         )
-    bad = (
-        files["workflow"]
-        .replace("ready:", "deliver:", 1)
-        .replace("        on:\n          ready:", "        on:\n          deliver:", 1)
-    )
-    with pytest.raises(Error, match="Choices are in use"):
+    bad = files["workflow"].replace("ready:", "deliver:", 1)
+    with pytest.raises(Error, match="workflow.yaml"):
         edit(lab, "validate", files={**files, "workflow": bad})
-    with pytest.raises(Error, match="Choices are in use"):
+    with pytest.raises(Error, match="workflow.yaml"):
         save(lab, {**files, "workflow": bad})
     with pytest.raises(Error, match="project.yaml · Line .*slots"):
         edit(lab, "validate", files={**files, "project": files["project"].replace("slots: 1", "slots: 999")})
     assert config(lab) == before
+    files["workflow"] = bad.replace("        on:\n          ready:", "        on:\n          deliver:", 1)
+    preview = edit(lab, "validate", files=files)["config"]
+    save(lab, files)
+    assert "deliver" in preview["steps"]["develop"]["choices"]
+    assert config(lab)["config"] == preview
 
 
 def new_templates(monkeypatch, changes):

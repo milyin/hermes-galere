@@ -107,7 +107,9 @@ def test_renamed_graph_dispatch_and_custom_tester_branch(tmp_path):
 
 
 def test_captured_handoff_and_restart_with_current_settings(tmp_path):
-    lab = Lab(tmp_path, **named())
+    spec = named()
+    spec["workers"]["Planner"]["model"] = "original-model"
+    lab = Lab(tmp_path, **spec)
     card = intake(lab)
     before = lab.board()[card]
     saved = before["snapshot"]
@@ -126,8 +128,8 @@ def test_captured_handoff_and_restart_with_current_settings(tmp_path):
     assert row["active_pipeline"] == "research" and row["pipeline"] == "ship"
     assert row["snapshot"]["revision"] == saved["revision"]
     assert all(before[k] == row[k] for k in ("generation", "source", "priority", "dependencies"))
-    assert lab.active("Planner")["config"]["model"] == "other-model"
-    assert "Use the new briefing style." in lab.trace[-1]["prompt"]
+    assert lab.active("Planner")["config"]["model"] == saved["workers"]["Planner"]["model"]
+    assert "Use the new briefing style." not in lab.trace[-1]["prompt"]
     assert "Use this for fresh work." not in lab.trace[-1]["prompt"]
     propose(lab, worker="Planner")
     assert lab.board()[card]["node"] == "decision"
@@ -818,6 +820,9 @@ def test_replacing_entry_name_preserves_run_history_and_points_future_restarts_t
     lab.act("Developer", "blocked")
     assert lab.active("Developer")["config"]["pipeline"] == "build"
     lab.operator("card.restart", card=active)
+    assert lab.board()[active]["snapshot"] is None
+    workspace.clean(lab.store)
+    lab.act("Developer", "blocked")
     assert lab.board()[active]["snapshot"]["origin"] == "build"
     assert lab.board()[active]["generation"] > worker["generation"]
 
@@ -856,7 +861,8 @@ def test_save_related_diagrams_in_one_revision_with_multiple_renames_and_a_copy(
     assert lab.tool("configuration")["revision"] == edit["revision"]
     lab.operator("configure", **edit, rename_pipelines=names)
     assert lab.board()[active]["snapshot"] == previous and lab.board()[active]["pipeline"] == "build"
-    assert lab.board()[goal]["pipeline"] == "goal" and lab.board()[goal]["active_pipeline"] == "umbrella"
+    assert lab.board()[goal]["pipeline"] == lab.board()[goal]["active_pipeline"] == "goal"
+    assert lab.board()[goal]["snapshot"] is None
     assert lab.board()[queued]["pipeline"] == "build" and not lab.board()[queued]["snapshot"]
     assert lab.tool("configuration")["config"] == cfg
     with pytest.raises(Error, match="Settings changed"):
@@ -1007,10 +1013,11 @@ def test_new_operation_entry_uses_no_slot_and_does_not_invalidate_a_queued_card(
     lab.engine.tick()
     row = lab.board()[queued]
     assert row["node"] == "develop" and row["phase"] == "work"
-    assert row["snapshot"]["pipelines"]["ship"]["entry"] == "checkOne"
+    assert row["snapshot"] is None
     assert len(lab.pending) == 1
     lab.act("Builder", "blocked", reason="Waiting for integration")
     assert lab.active("Builder")["card"] == queued
+    assert lab.board()[queued]["snapshot"]["pipelines"]["ship"]["entry"] == "checkOne"
 
 
 def test_stale_manager_cannot_admit_an_issue_against_changed_authentication_settings(tmp_path):

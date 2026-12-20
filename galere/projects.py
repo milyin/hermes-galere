@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 
-from . import diagnostics, documents, host, migration, pipelines, steps
+from . import cards, diagnostics, documents, host, migration, pipelines, steps
 from .config import App, BackupSource, Project
 from .safe_text import public
 from .scheduler import set_jobs
@@ -292,8 +292,8 @@ class Projects:
             with self.store.transaction("upgrade") as tx:
                 if tx.project(project)["revision"] != previous["revision"]:
                     raise Error("Settings changed during upgrade. Retry the upgrade.")
-                # V2 cards already carry a complete captured graph and their
-                # runs have a concrete reply contract. Preserve both verbatim.
+                # V2+ cards already own the graph. Keep it and any running
+                # turn's reply contract intact through the upgrade.
                 if old.get("version", 1) == 1:
                     migration.migrate_cards(tx, project, old, cfg)
                 # Change the next starting point, never the active cursor or historical graph.
@@ -309,6 +309,9 @@ class Projects:
                         project,
                         source,
                     )
+                migration.prepare_cards(
+                    tx, project, cfg, previous["revision"], legacy=old.get("version", 1) == 1
+                )
                 tx.execute(
                     "UPDATE projects SET config=?,revision=? WHERE id=?", encode(cfg), revision, project
                 )
@@ -355,30 +358,6 @@ class Projects:
 
     def _activate(self, project, cfg, rev, actor, renames=None):
         with self.store.transaction(actor) as tx:
-            previous = tx.project(project)["config"]["pipelines"]
-            # A card may have arrived after Git validation. Check its next
-            # start in the same transaction that activates the config. Only
-            # an explicit local rename can move it to a different pipeline.
-            affected = {
-                name
-                for name, old in previous.items()
-                if name not in (renames or {})
-                and (
-                    name not in cfg["pipelines"]
-                    or old.get("input", "task") != cfg["pipelines"][name].get("input", "task")
-                )
-            }
-            if affected:
-                for row in tx.all(
-                    """SELECT DISTINCT pipeline FROM cards WHERE project=?
-                         AND deleted IS NULL AND phase!='closed'""",
-                    project,
-                ):
-                    if row["pipeline"] in affected:
-                        raise Error(
-                            f"Pipeline {row['pipeline']} still has open cards. "
-                            "Keep its input type and rename it in Pipelines, or reassign those cards first."
-                        )
             # Sources and destinations are disjoint, so no card can move twice.
             for previous, name in (renames or {}).items():
                 # This column chooses the next start. Captured state, events
@@ -396,6 +375,10 @@ class Projects:
                     pipeline=name,
                     cards=changed,
                 )
+            # Re-evaluate the live queue under the same lock as admission. A
+            # published graph need only be complete in itself. Active cards
+            # can still finish steps, Workers and pipelines that no longer exist.
+            cards.reselect(tx, project, cfg)
             tx.execute("UPDATE projects SET config=?,revision=? WHERE id=?", encode(cfg), rev, project)
             set_jobs(tx, project, cfg["schedules"])
             tx.event("config.updated", project, revision=rev)
@@ -422,7 +405,6 @@ class Projects:
                 self._require_migrated(tx, saved)
                 if saved["revision"] != revision:
                     raise Error("Settings changed while you were editing. Reload before saving.")
-                steps.check_edit(saved["config"], cfg)
                 old = saved["config"]["pipelines"]
                 new = cfg["pipelines"]
                 if rename_pipeline is not None:
@@ -585,7 +567,6 @@ class Projects:
                     merged = history.document()
                     if merged["backup"] != backup or merged["apps"] != cfg["apps"]:
                         raise Error("Change App or backup settings locally before merging")
-                    steps.check_edit(cfg, merged)
                     rev = history.normalized_revision(merged)
                     if rev != before:
                         if self.verify:

@@ -55,7 +55,7 @@ Create the required `umbrella` label, save project settings and check **Pipeline
 ## Create or edit a card
 
 1. Choose **New card**, or open a card and choose **Edit**. A new card can start as soon as the project is active and capacity is available.
-2. Enter a recognizable title. Set the pipeline and priority. Use `task` for the main source and distinct names such as `design` for other links. A configured GitHub issue used as the task binds the card to that issue. Keep its original task URL.
+2. Enter a recognizable title and priority. In **Pipeline**, keep **Project default** or **Intake rules** to follow changes while waiting. Choose a specific name to keep that pipeline. Its definition can still change until work starts. Use `task` for the main source and distinct names such as `design` for other links. A configured GitHub issue used as the task binds the card to that issue. Keep its original task URL.
 3. Select any prerequisites and save. Check the links and next step on the card. Links are locked during a turn, throughout a report discussion and after acceptance.
 
 Manual changes to GitHub cards can be reconciled on the next Manager check. Keep lasting changes in the issue discussion as well. A manual card without a GitHub issue uses local approval controls. It still gives Workers access to the project.
@@ -162,10 +162,10 @@ A scheduled run starts a fresh session. Previous sessions and scheduled runs can
 
 | Your goal | Action | Result |
 | --- | --- | --- |
-| Repeat an interrupted step | **Retry step** | Clears the failure count and tries that step again. Fix the cause first. |
+| Repeat an interrupted step | **Retry step** | Clears the failure count and tries the saved step and Worker settings again. Fix the cause first. |
 | Ask for another pass | **Return to step** | Goes to the selected step in the captured pipeline and clears approval. |
 | Free disk space and keep the issue reserved | **Park** | Stops work, drops queued messages and removes checkouts. **Unpark** rebuilds clean checkouts on demand and can reuse retained Codex history. |
-| Start the card from step one | **Restart card** | Captures the current version of the selected pipeline. Clears approval, holds, messages, session associations and checkouts. Keeps links, prerequisites and history. |
+| Start the card from step one | **Restart card** | Returns to the queue. Captures the [latest workflow](PIPELINES.md#change-a-running-pipeline) when work starts. Clears approval, holds, messages, session associations and checkouts. Keeps the source, prerequisites and history. |
 | Release the issue entirely | **Delete** | Removes the card from use, clears dependency links and releases its issue. An open eligible issue may immediately get a new card. Historical statistics retain a deletion marker. |
 
 For a project-wide break, [pause the project](SETUP.md#8-maintenance-and-repair). This lets active work finish.

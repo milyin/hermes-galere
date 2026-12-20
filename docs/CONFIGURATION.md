@@ -156,7 +156,7 @@ pipelines:
 
 Use `check` for a [built-in check](CONTRACTS.md#built-in-operations) and `wait` for a built-in wait. Positions can specify `stackable` and `requires_closed`. A check can add input requirements for this placement, such as a delivery link for a GitHub task.
 
-To change an outcome or its required fields while an operation is in use, [clone the operation](PIPELINES.md#edit-a-worker-step) and select the new definition in the diagram. To delete a definition, save the pipelines without it first. To rename a pipeline with open cards, use the visual editor so Galère can update their next starting point.
+You can [edit choices on a shared operation](PIPELINES.md#edit-a-worker-step). When adding or renaming a choice in YAML, update `on` at every use. The visual editor keeps renamed destinations and links to missing ones. Remove the last use of an operation before deleting its definition. You can do both in the same save. To rename a pipeline with explicitly assigned waiting cards, use the visual editor so Galère can update their next starting point.
 
 ### Upgrading
 
@@ -164,7 +164,7 @@ On first use after upgrading to Galère 0.4, Galère converts `project.json` int
 
 For older projects, inline instructions become reusable Worker operations. Unused custom results remain choice presets. Publication checks become visible positions. `standard` becomes `develop` and `Report` becomes `report` unless the destination name is already in use.
 
-Open cards with a captured graph keep their original steps and names until restart. Cards without a captured graph use the saved settings at first dispatch. Review the [pipeline guide](PIPELINES.md) before restarting a card with existing publications. The [operator API](API.md#connections-and-configuration) still accepts its expanded version 3 configuration object.
+Started cards retain their original routes and positions. During the upgrade, Galère fills in the Worker settings and prompts that earlier versions read from the project at each turn. Existing run records stay unchanged. Cards that have yet to run, including waiting umbrellas, capture the workflow at first dispatch. Older cards without a record of intake labels keep their existing pipeline name. You can change that choice in **Cards → Edit**. Review the [pipeline guide](PIPELINES.md) before restarting a card with existing publications. The [operator API](API.md#connections-and-configuration) still accepts its expanded version 3 configuration object.
 
 ## Installation settings
 

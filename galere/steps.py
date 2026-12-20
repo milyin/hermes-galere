@@ -6,7 +6,6 @@ import re
 
 from . import documents
 from .step_templates import SLOT
-from .store import Error
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,47}")
 FIELD = re.compile(r"reason|links\.[A-Za-z][A-Za-z0-9_-]{0,63}")
@@ -35,37 +34,6 @@ def render(template, contract):
     before, after = PLACEHOLDER.split(template, maxsplit=1)
     choices = "Choose one result\n" + "\n".join(parts)
     return before.replace("\\" + SLOT, SLOT) + choices + after.replace("\\" + SLOT, SLOT)
-
-
-def uses(cfg):
-    names = {}
-    for pipeline, spec in cfg["pipelines"].items():
-        for key, placement in spec["states"].items():
-            if "step" in placement:
-                names.setdefault(placement["step"], []).append(f"{pipeline} / {key}")
-    return names
-
-
-def interface(step):
-    """Wording can change without altering a step's outcomes."""
-    return {key: sorted(v.get("require", [])) for key, v in step["choices"].items()}
-
-
-def check_edit(previous, new):
-    # The WebApp, YAML, Staff and upstream sync must agree. Checking
-    # references in the new graph alone would allow an edit plus a mass
-    # rewrite of routes to bypass the published choices.
-    for name, paths in uses(previous).items():
-        if name not in new["steps"]:
-            raise Error(
-                f"Operation {name} · In use by {', '.join(paths[:5])}. "
-                "Save the pipelines without this operation before deleting it."
-            )
-        if interface(previous["steps"][name]) != interface(new["steps"][name]):
-            raise Error(
-                f"Operation {name} · Choices are in use by {', '.join(paths[:5])}. "
-                "Clone this operation, edit its choices and select the copy in the affected pipelines."
-            )
 
 
 def fields(required, path):

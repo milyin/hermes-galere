@@ -13,9 +13,29 @@ def base(role):
     return (DIRECTORY / (role + ".md")).read_text(encoding="utf-8").strip()
 
 
+def card_bases(snap):
+    """Keep bundled instructions stable across an upgrade during a card."""
+    names = {"common", "github", "plan_format"}
+    if "steps" not in snap:
+        names.update(
+            {
+                "Developer",
+                "Reviewer",
+                "Architect",
+                "Merger",
+                "Custom",
+                "report_apply",
+                "report_review",
+                "assessment",
+                "verification",
+            }
+        )
+    return {name: base(name) for name in sorted(names)}
+
+
 def signature(run):
     cfg = run["config"]
-    rev = VERSION + "+" + cfg["version"][:8]
+    rev = cfg.get("prompt_version", VERSION) + "+" + cfg["version"][:8]
     return f"{run['worker']} {rev}, {cfg['harness']}, {cfg['model'] or 'default'}, {cfg['effort']}"
 
 
@@ -25,10 +45,14 @@ def worker(run, memory, directories):
     stage = cfg.get("report_stage")
     template = ctx.get("step_prompt")
     role = pipelines.ASSIGNMENT_ROLES.get(cfg.get("assignment"), cfg["role"])
+
+    def instruction(key):
+        return ctx.get("base_prompts", {}).get(key) or base(key)
+
     blocks = [
-        base("common"),
-        "" if template or stage or "assessment" in ctx or "verification" in ctx else base(role),
-        base("github"),
+        instruction("common"),
+        "" if template or stage or "assessment" in ctx or "verification" in ctx else instruction(role),
+        instruction("github"),
         "Repositories and token variable names\n" + encode(directories),
         f"Operator @{p['operator']} · intake label {p['label']}",
         "Attribution\n" + signature(run),
@@ -42,10 +66,10 @@ def worker(run, memory, directories):
         return "\n\n".join(blocks)
     blocks += [p["instructions"], "Role prompt\n" + steps.role_prompt(cfg), cfg["cron_prompt"]]
     if "planning" in ctx:
-        blocks.extend([base("planning"), "Planning context\n" + encode(ctx["planning"])])
+        blocks.extend([instruction("planning"), "Planning context\n" + encode(ctx["planning"])])
     if stage:
         blocks += [
-            "" if template else base("report_" + stage),
+            "" if template else instruction("report_" + stage),
             "Leave these held issues unchanged\n" + encode(ctx["leave_unchanged"]),
             "Reason to revisit\n" + ctx["report_reason"] if ctx.get("report_reason") else "",
         ]
@@ -56,18 +80,20 @@ def worker(run, memory, directories):
     if ctx.get("reason") and not stage:
         blocks.append("Prior findings or operator feedback\n" + ctx["reason"])
     if "assessment" in ctx:
-        blocks.extend(["" if template else base("assessment"), "Task outcomes\n" + encode(ctx["assessment"])])
+        blocks.extend(
+            ["" if template else instruction("assessment"), "Task outcomes\n" + encode(ctx["assessment"])]
+        )
     if "planning" in ctx or "assessment" in ctx or stage == "apply":
         blocks.extend(
             [
-                base("plan_format"),
+                instruction("plan_format"),
                 "Exact first line of your signed plan comment\n" + marker(p["label"]),
             ]
         )
     if "verification" in ctx:
         blocks.extend(
             [
-                "" if template else base("verification"),
+                "" if template else instruction("verification"),
                 "Integrated targets and required tasks\n" + encode(ctx["verification"]),
             ]
         )

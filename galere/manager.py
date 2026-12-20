@@ -163,12 +163,7 @@ class Manager:
                 for k in ("operator", "label", "external_issues", "apps", "repositories")
             ):
                 raise Error("Intake settings changed during this scan. Retry with a fresh Manager run.")
-            pipeline = next(
-                (name for label, name in cfg["routes"].items() if label.casefold() in tags),
-                cfg["default_pipeline"],
-            )
-            if UMBRELLA in tags:
-                pipeline = roadmap.pipeline(cfg)
+            pipeline = cards.route(cfg, tags, "objective" if UMBRELLA in tags else "task")
             if prev:
                 # The issue was reopened and selected for intake again. Keep one
                 # card, but never reuse a closed generation's sessions or approval.
@@ -187,7 +182,7 @@ class Manager:
                         "priority": data.get("priority", row["priority"]),
                     },
                 )
-                return cards.command(tx, self.project, card, "restart")
+                return cards.command(tx, self.project, card, "restart", intake_labels=tags)
             created = cards.create(
                 tx,
                 self.store.ident,
@@ -199,6 +194,7 @@ class Manager:
                     "priority": data.get("priority", 0),
                 },
                 source=url,
+                labels=tags,
             )
         if UMBRELLA in tags:
             roadmap._sync(self, self.card(created), issue, {})
@@ -290,7 +286,10 @@ class Manager:
     @staticmethod
     def _assigned(row, action):
         check = {"develop": "check_delivery", "review": "check_review"}[action]
-        return any(steps.has(s, check) for s in flow.definition(row["snapshot"])["states"].values())
+        snap = row["snapshot"] or row.get("preview")
+        if not snap:
+            raise Error("The pipeline changed. Read the card again before verifying it.")
+        return any(steps.has(s, check) for s in flow.definition(snap)["states"].values())
 
     def _signed(self, row, role, repo, items, *, head=None):
         return self._find_signed(self._authors(row, role), role, repo, items, head=head)
@@ -446,7 +445,12 @@ class Manager:
         return relevant[-1]["html_url"]
 
     def confirm(self, data):
-        row = self.card(data["card"])
+        with self.store.transaction(read=True) as tx:
+            row = tx.card(data["card"], self.project)
+            if not row["snapshot"]:
+                current = tx.project(self.project)
+                revision = current["revision"]
+                row["preview"] = cards.live_position(row, current["config"])
         if row["phase"] not in {"approval", "report_decision"}:
             raise Error("Wait for the independent review")
         issue = self.gh.issue(row["source"])
@@ -481,6 +485,13 @@ class Manager:
                 current["generation"] != row["generation"]
                 or current["links"] != row["links"]
                 or current["snapshot"] != row["snapshot"]
+                or (
+                    not row["snapshot"]
+                    and (
+                        current["selection"] != row["selection"]
+                        or tx.project(self.project)["revision"] != revision
+                    )
+                )
             ):
                 raise Error("Card changed during verification")
             cards.command(

@@ -6,7 +6,8 @@ import {
   display,
   entries,
   fresh,
-  linked,
+  setChoice,
+  routeName,
   materialize,
   nameError,
   nameHelp,
@@ -135,7 +136,7 @@ function Index({ kind, id }) {
   )
 }
 
-function Uses({ refs, kind, lock }) {
+function Uses({ refs, kind }) {
   const { show } = useDesigner()
   return (
     <div className="gl-uses">
@@ -156,11 +157,7 @@ function Uses({ refs, kind, lock }) {
           ))}
         </>
       ) : (
-        <p>
-          {lock
-            ? 'Save the pipelines without this operation to unlock it.'
-            : 'Unused. Select this operation in Pipelines to put it to work.'}
-        </p>
+        <p>Unused. Select this operation in Pipelines to put it to work.</p>
       )}
     </div>
   )
@@ -318,24 +315,21 @@ function Preview({ id, refs }) {
   )
 }
 
-function Choices({ id, lock, refs, create, full }) {
-  const { d, cfg, action, catalog, problem } = useDesigner()
+function Choices({ id, refs }) {
+  const { d, cfg, action, catalog, problem, show } = useDesigner()
   const choices = d.steps[id].choices
   const assign = (key, parts) => action((x) => Object.assign(x.steps[id].choices[key], parts))
   const presets = entries(cfg.choice_presets || {})
   const [preset, pick] = useState('')
   const limit = entries(choices).length >= 64
-  const lockReason = refs.length
-    ? 'A pipeline uses this operation.'
-    : 'Save the pipelines without this operation to unlock its choices.'
   const add = () => {
     const choice = fresh(choices, preset || 'choice')
     action(
       (x) => {
-        x.steps[id].choices[choice] = {
+        setChoice(x, id, choice, {
           name: choice,
           ...(preset ? copy(cfg.choice_presets[preset]) : { prompt: '' }),
-        }
+        })
       },
       { page: 'steps', kind: 'step', id },
       '[data-choice="' + choice + '"] input',
@@ -350,34 +344,28 @@ function Choices({ id, lock, refs, create, full }) {
         {presets.length > 0 && (
           <Input
             label="Start from"
-            disabled={lock || limit}
+            disabled={limit}
             value={preset}
             onChange={pick}
             options={[['', 'Blank choice'], ...presets.map(([k]) => [k, k])]}
           />
         )}
-        <Button tone="small gl-add-choice" icon="plus" disabled={lock || limit} onClick={add}>
+        <Button tone="small gl-add-choice" icon="plus" disabled={limit} onClick={add}>
           Add choice
         </Button>
       </div>
-      {lock ? (
-        <div className="gl-choice-lock">
-          <p>
-            <b>Choice names and required fields are locked.</b> {lockReason} You can still edit the prompt for
-            each choice. To add, remove or rename choices, clone the operation and replace it in the pipelines
-            you want to change. <Doc topic="results">Choice guide</Doc>
-          </p>
-          <Button tone="small" disabled={full} onClick={() => create(id)}>
-            Clone to edit choices
-          </Button>
-        </div>
-      ) : (
+      <p>
+        Name each choice and explain when to return it. For required fields, use <code>reason</code> or named
+        links such as <code>links.report</code>. Separate them with commas.{' '}
+        <Doc topic="results">Choice guide</Doc>
+      </p>
+      {!!refs.length && (
         <p>
-          Give each choice a name and instructions for when to use it. For required fields, use reason or
-          named links such as links.report. Separate them with commas. <Doc topic="results">Choice guide</Doc>
+          Renaming keeps each destination. Removing a choice removes its routes from all uses above. New
+          choices need a destination in each pipeline. Clone the operation to change just one use.
         </p>
       )}
-      {!lock && limit && <small>This operation has the maximum of 64 choices.</small>}
+      {limit && <small>This operation has the maximum of 64 choices.</small>}
       {entries(choices).map(([k, choice]) => {
         const context = refs.flatMap(({ label, pipe, step }) => {
           const p = d.pipelines[pipe]
@@ -386,6 +374,7 @@ function Choices({ id, lock, refs, create, full }) {
           )
           return fields.length ? [label + ' also needs ' + fields.join(', ')] : []
         })
+        const missing = refs.filter(({ pipe, step }) => !routeName(d.pipelines[pipe].states[step].on[k]))
         const issue = problem?.id === id && problem.choice === k ? problem : null
         const label = display(choice)
         return (
@@ -393,7 +382,6 @@ function Choices({ id, lock, refs, create, full }) {
             <div className="gl-row">
               <Input
                 label="Choice name"
-                disabled={lock}
                 value={choice.name}
                 maxLength={48}
                 error={nameError(choices, k, 'choice')}
@@ -401,20 +389,19 @@ function Choices({ id, lock, refs, create, full }) {
               />
               <Input
                 label="Required fields"
-                disabled={lock}
-                value={choice.require?.join(lock ? ', ' : ',') || ''}
+                value={choice.require?.join(',') || ''}
                 error={issue?.field === 'require' ? issue.message : null}
-                placeholder={lock ? 'None' : 'Optional'}
+                placeholder="Optional"
                 onChange={(v) => assign(k, { require: v ? v.split(',') : [] })}
               />
               <Button
                 tone="small dangerText"
-                disabled={lock || entries(choices).length === 1}
+                disabled={entries(choices).length === 1}
                 aria-label={'Remove choice ' + label}
                 onClick={() =>
                   action(
                     (x) => {
-                      delete x.steps[id].choices[k]
+                      setChoice(x, id, k, null)
                     },
                     { page: 'steps', kind: 'step', id },
                     '.gl-choices .gl-add-choice',
@@ -425,6 +412,26 @@ function Choices({ id, lock, refs, create, full }) {
               </Button>
             </div>
             {context.length > 0 && <small>{context.join(' · ')}</small>}
+            {!!missing.length && (
+              <div className="gl-uses" role="status">
+                <b>Choose a destination</b>
+                {missing.map(({ pipe, step, label: where }) => (
+                  <Button
+                    key={pipe + '.' + step}
+                    tone="small"
+                    aria-label={'Route ' + label + ' in ' + where}
+                    onClick={() =>
+                      show(
+                        { pipe, step, result: k, editor: 'step' },
+                        '[data-node="' + step + '"] [data-route="' + k + '"] select',
+                      )
+                    }
+                  >
+                    {where}
+                  </Button>
+                ))}
+              </div>
+            )}
             <Input
               label={'Prompt for ' + label}
               value={choice.prompt}
@@ -445,7 +452,7 @@ function WorkerStep({ id, kind, refs, create, full }) {
   const { d, cfg, view, action, problem } = useDesigner()
   const [preview, toggle] = useState(false)
   const s = d.steps[id]
-  const lock = linked(d, cfg, id)
+  const lock = refs.length > 0
   const set = (props) => action((x) => Object.assign(x.steps[id], props))
   const slots = countSlots(s.prompt)
   const issue = problem?.id === id ? problem : null
@@ -477,7 +484,7 @@ function WorkerStep({ id, kind, refs, create, full }) {
           <Button
             tone="small dangerText"
             disabled={lock}
-            title={lock ? 'Remove this operation from all pipelines and save first' : 'Remove from the draft'}
+            title={lock ? 'Remove this operation from all pipelines first' : 'Remove from the draft'}
             aria-label={'Delete operation ' + name}
             onClick={remove}
           >
@@ -486,23 +493,21 @@ function WorkerStep({ id, kind, refs, create, full }) {
         </div>
       </div>
       <div className="gl-pad gl-stack">
-        <Uses refs={refs} kind={kind} lock={lock} />
+        <Uses refs={refs} kind={kind} />
         {issue && !issue.field && (
           <div className="gl-design-error" tabIndex={-1}>
             <Problem>{issue.message}</Problem>
           </div>
         )}
         <div className="gl-form">
-          {(!lock || !Object.hasOwn(cfg.steps, id)) && (
-            <Input
-              label="Operation name"
-              maxLength={48}
-              value={s.name}
-              error={nameError(d.steps, id, 'step', cfg.steps)}
-              note={nameHelp}
-              onChange={(name) => set({ name })}
-            />
-          )}
+          <Input
+            label="Operation name"
+            maxLength={48}
+            value={s.name}
+            error={nameError(d.steps, id, 'step', cfg.steps)}
+            note={nameHelp}
+            onChange={(name) => set({ name })}
+          />
           <Input
             label="Worker"
             options={Object.keys(cfg.workers)}
@@ -541,7 +546,7 @@ function WorkerStep({ id, kind, refs, create, full }) {
           )}
         </div>
         {preview && <Preview id={id} refs={refs} />}
-        <Choices id={id} lock={lock} refs={refs} create={create} full={full} />
+        <Choices id={id} refs={refs} />
       </div>
     </>
   )

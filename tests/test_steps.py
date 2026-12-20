@@ -167,7 +167,7 @@ def test_reuse_one_step_different_routes_and_required_fields(tmp_path):
     assert list(lab.board()[card]["snapshot"]["steps"]).count("write") == 1
 
 
-def test_locked_step_changes_are_shared_only_by_future_cards(tmp_path):
+def test_edited_steps_and_worker_settings_apply_only_at_first_dispatch(tmp_path):
     cfg = defaults()
     cfg["pipelines"]["urgent"] = deepcopy(cfg["pipelines"]["develop"])
     lab = Lab(tmp_path, **cfg)
@@ -185,9 +185,9 @@ def test_locked_step_changes_are_shared_only_by_future_cards(tmp_path):
     lab.operator("configure", **edit)
     lab.act("Developer")
     old = lab.active("Reviewer")
-    assert "Role prompt\nPrioritize backwards compatibility." in lab.trace[-1]["prompt"]
-    assert steps.ROLE_PROMPTS["Reviewer"] not in lab.trace[-1]["prompt"]
-    assert old["config"]["effort"] == "low"
+    assert "Prioritize backwards compatibility." not in lab.trace[-1]["prompt"]
+    assert steps.ROLE_PROMPTS["Reviewer"] in lab.trace[-1]["prompt"]
+    assert old["config"]["effort"] == pinned["workers"]["Reviewer"]["effort"] == "high"
     assert pinned["steps"]["review"]["prompt"] == old["context"]["step_prompt"]
     assert "Test the failure path." not in lab.trace[-1]["prompt"]
     assert lab.board()[first]["snapshot"]["loop_limit"] == 3
@@ -195,6 +195,7 @@ def test_locked_step_changes_are_shared_only_by_future_cards(tmp_path):
     lab.act("Developer")
     new = lab.active("Reviewer")
     assert new["card"] == second and new["config"]["pipeline"] == "urgent"
+    assert new["config"]["effort"] == "low"
     assert "Test the failure path." in lab.trace[-1]["prompt"]
     assert "Role prompt\nPrioritize backwards compatibility." in lab.trace[-1]["prompt"]
     assert lab.board()[second]["snapshot"]["loop_limit"] == 9
@@ -202,7 +203,7 @@ def test_locked_step_changes_are_shared_only_by_future_cards(tmp_path):
 
 @pytest.mark.parametrize("kind", ["add", "remove", "rename", "fields", "delete"])
 @pytest.mark.parametrize("actor", ["operator", "ProjectManager"])
-def test_locked_choices_apply_to_all_write_interfaces(tmp_path, kind, actor):
+def test_atomic_choice_and_route_edits_apply_to_all_write_interfaces(tmp_path, kind, actor):
     lab = Lab(tmp_path)
     edit = lab.tool("configuration")
     cfg = edit["config"]
@@ -221,35 +222,37 @@ def test_locked_choices_apply_to_all_write_interfaces(tmp_path, kind, actor):
     else:
         cfg["steps"]["audit"] = cfg["steps"].pop("review")
         node["step"] = "audit"
-    # This is a valid new document. The edit is forbidden against the old revision.
+    # The complete graph validates against its own operations, including every route.
     Project.parse(cfg)
     if actor == "ProjectManager":
         with lab.store.transaction() as tx:
             tx.execute("INSERT INTO profiles VALUES(?,?,?,1)", "pm", actor, lab.project)
         profile = {"name": "pm", "project": lab.project, "role": actor}
-    with pytest.raises(Error, match="Operation review .*develop / review"):
-        if actor == "operator":
-            lab.operator("configure", **edit)
-        else:
-            lab.service.staff(profile, "configure", edit)
-    assert History(lab.store, lab.project).git("rev-parse", "HEAD") == edit["revision"]
-    assert config(lab)["revision"] == edit["revision"]
+    if actor == "operator":
+        lab.operator("configure", **edit)
+    else:
+        lab.service.staff(profile, "configure", edit)
+    history = History(lab.store, lab.project)
+    assert history.git("rev-parse", "HEAD") != edit["revision"]
+    assert config(lab)["config"] == history.document() == cfg
 
 
-def test_git_sync_enforces_choice_lock_and_rolls_back(tmp_path):
+def test_git_sync_allows_compatible_changes_and_rolls_back_incomplete_routes(tmp_path):
     lab, seed, _ = setup(tmp_path)
     assert not lab.operator("sync")
     git(seed, "pull", "--ff-only", "origin", "galere/active")
     baseline = config(lab)
     registry = deepcopy(baseline["config"]["steps"])
-    registry["review"]["choices"]["accept"]["require"] = ["reason"]
+    registry["review"]["choices"]["escalate"] = {"prompt": "Missing destination"}
     upstream(seed, key="steps", value=registry)
     message = lab.operator("sync")
-    assert "Operation review" in message and "Clone" in message
+    assert "review" in message and "escalate" in message
     local = History(lab.store, lab.project)
     assert local.git("rev-parse", "HEAD") == baseline["revision"] and local.document() == baseline["config"]
     assert local.git("status", "--short") == ""
-    registry["review"]["choices"]["accept"].pop("require")
+    git(seed, "revert", "--no-edit", "HEAD")
+    registry["review"]["choices"].pop("escalate")
+    registry["review"]["choices"]["accept"]["require"] = ["reason"]
     registry["review"]["choices"]["accept"]["prompt"] = "Check version compatibility."
     upstream(seed, key="steps", value=registry)
     assert not lab.operator("sync") and config(lab)["config"]["steps"] == registry
@@ -615,7 +618,10 @@ def test_upgrade_v2_while_working_keeps_original_graph_until_restart(tmp_path):
     assert cfg["config"] == history.document()
     assert cfg["config"]["routes"] == {"small": "develop"}
     board = lab.board()
-    assert board[card]["snapshot"] == snap and not board[queued]["snapshot"]
+    stored = board[card]["snapshot"]
+    assert all(stored[k] == v for k, v in snap.items() if k != "revision")
+    assert stored["version"] == rev and "Reviewer" in stored["workers"]
+    assert not board[queued]["snapshot"]
     assert board[card]["pipeline"] == board[queued]["pipeline"] == "develop"
     assert board[card]["active_pipeline"] == "standard"
     lab.boot()
@@ -630,6 +636,8 @@ def test_upgrade_v2_while_working_keeps_original_graph_until_restart(tmp_path):
     assert second["config"]["pipeline"] == "develop" and "assignment" not in second["config"]
     lab.operator("card.restart", card=card)
     workspace.clean(lab.store)
+    assert lab.board()[card]["snapshot"] is None
+    lab.act("Developer", "blocked")
     assert lab.board()[card]["snapshot"]["origin"] == "develop"
     assert lab.board()[card]["snapshot"]["steps"] == lab.board()[queued]["snapshot"]["steps"]
 
@@ -745,11 +753,11 @@ def test_removing_an_open_cards_pipeline_from_git_keeps_the_previous_settings(tm
     pipelines["priority"] = pipelines.pop("urgent")
     upstream(seed, key="pipelines", value=pipelines)
     message = lab.operator("sync")
-    assert "urgent still has open cards" in message
+    assert "urgent has waiting cards" in message
     local = History(lab.store, lab.project)
     assert local.git("rev-parse", "HEAD") == revision == config(lab)["revision"]
     assert local.git("status", "--short") == ""
-    with pytest.raises(Error, match="still has open cards"):
+    with pytest.raises(Error, match="has waiting cards"):
         lab.operator("configure", config=cfg, revision=revision)
     lab.operator("configure", config=cfg, revision=revision, rename_pipelines={"urgent": "priority"})
     lab.engine.tick(timers=False)

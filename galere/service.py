@@ -124,7 +124,9 @@ class Service:
                 return merge_help.result(tx, data)
             if action == "overview":
                 return {
-                    **views.summary(tx, data.get("project", ""), profile),
+                    **views.summary(
+                        tx, data.get("project", ""), profile, compact=data.get("compact") is True
+                    ),
                     "hermes_paused": host.paused(self.store),
                 }
             if action == "diagnostics":
@@ -315,8 +317,9 @@ class Service:
                 )
                 if not session or row["hold"] != "controlled":
                     raise Error("Take control before sending a message")
-                if session["worker"] not in tx.project(p)["config"]["workers"]:
-                    raise Error("This Worker is no longer configured")
+                team = (row["snapshot"] or {}).get("workers", tx.project(p)["config"]["workers"])
+                if session["worker"] not in team:
+                    raise Error("This session’s Worker is unavailable in the card’s current workflow.")
                 text = data["text"].strip()
                 if not 1 <= len(text) <= 32000:
                     raise Error("Supply a message of at most 32,000 characters")

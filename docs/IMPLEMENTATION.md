@@ -25,7 +25,7 @@ Use public Hermes interfaces. If a capability is unavailable, investigate suppor
 
 Write down and test the card commands and transitions, result format, persistent identities and migrations as they are implemented. Use an opaque work link in core tests. Keep GitHub interpretation in the project layer. Route WebApp and Staff mutations through the same transition checks.
 
-Preserve the distinction between a card, its current pipeline execution, an individual invocation and its harness session. A result must identify the invocation it answers. Retried requests and late replies cannot advance the card twice. Capture the pipeline at first start and on **Restart Card**. Resolve current Worker settings on each new invocation.
+Preserve the distinction between a card, its current pipeline execution, an individual invocation and its harness session. A result must identify the invocation it answers. Retried requests and late replies cannot advance the card twice. Reserve the first Worker run and capture the reachable pipeline, operations, prompts and Worker settings together. A leading operator acceptance can also fix the definition. **Restart Card** queues a new generation. Resolve live access, memory and evidence on each invocation.
 
 Build the deterministic runner alongside the real engine. Run [issue to delivery](scenarios/issue-to-delivery.yaml) through that engine, then verify the same interfaces with the native plugin and local substitutes for external services. A passing simulation establishes routing under the supplied agent decisions. It cannot establish prompt quality or live provider access.
 

@@ -80,6 +80,23 @@ def test_child_environment(tmp_path, monkeypatch):
     assert "never-forward" not in host.environment(tmp_path).values()
     assert host.environment(tmp_path)["HERMES_HOME"] == str(tmp_path)
     assert "HERMES_HOME" not in host.environment(tmp_path, worker=True)
+    monkeypatch.setenv("HERMES_DISABLE_LAZY_INSTALLS", "yes")
+    assert host.environment(tmp_path)["HERMES_DISABLE_LAZY_INSTALLS"] == "1"
+    assert "HERMES_DISABLE_LAZY_INSTALLS" not in host.environment(tmp_path, worker=True)
+
+
+def test_native_profile_waits_for_default_plugins_and_reports_a_real_timeout(tmp_path, monkeypatch):
+    s = Store(tmp_path / "plugin-data/galere")
+
+    def slow(args, **kw):
+        assert args[3:5] == ["profile", "create"] and kw["timeout"] > 120
+        raise host.subprocess.TimeoutExpired(args, kw["timeout"])
+
+    monkeypatch.setattr(host.subprocess, "run", slow)
+    with pytest.raises(Error, match=r"profile create did not finish in \d+ seconds"):
+        host.provision(s, "RepairService")
+    with s.transaction(read=True) as tx:
+        assert not tx.all("SELECT * FROM profiles")
 
 
 def test_asynchronous_supervision_respects_owner_stop(tmp_path):

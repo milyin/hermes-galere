@@ -39,7 +39,7 @@ def activity(tx, project="", card=None, limit=120, before=None):
     return rows
 
 
-def summary(tx, project="", staff=None):
+def summary(tx, project="", staff=None, *, compact=False):
     rows = tx.all("""SELECT id,config,revision,paused,created,last_sync,sync_message
         FROM projects WHERE removed IS NULL ORDER BY created,id""")
     upgrades, choices = [], []
@@ -72,6 +72,16 @@ def summary(tx, project="", staff=None):
         for p in choices
     ]
     current = next((p for p in choices if p["id"] == selected), None)
+    rows = list(cards.board(tx, selected).values()) if current else []
+    shared = {}
+    if compact:
+        # Keep the regular API self-contained. In the polling response, send
+        # each set of prepared instructions once, even for long-lived boards.
+        for row in rows:
+            snap = row["snapshot"]
+            if snap and "prepared" in snap:
+                row["snapshot"] = tx.position(snap)
+                shared[snap["revision"]] = tx.workflows[selected, snap["revision"]]
     return {
         "version": VERSION,
         "catalog": pipelines.catalog(),
@@ -86,7 +96,8 @@ def summary(tx, project="", staff=None):
         "upgrades": upgrades,
         "project": current,
         "profiles": tx.all("SELECT * FROM profiles ORDER BY role"),
-        "cards": list(cards.board(tx, selected).values()) if current else [],
+        "cards": rows,
+        **({"workflows": shared} if compact else {}),
         "notices": tx.all("""SELECT * FROM notices WHERE resolved IS NULL AND (kind!='proposal' OR
                             EXISTS(SELECT 1 FROM cards WHERE id=notices.card AND hold=''))
                             ORDER BY created DESC"""),

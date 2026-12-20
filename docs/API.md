@@ -126,7 +126,13 @@ See the [file format](CONFIGURATION.md) for YAML examples. The expanded version 
 
 ### Inspect a route
 
-For the selected project, first read `overview`. Each card exposes `pipeline` for the next start, `active_pipeline` for the current route and `node` for the step. The captured `snapshot` includes `origin`, `active`, `state`, `revision`, `pipelines`, `steps` and `loop_limit`. Version 2 snapshots keep their inline steps and `signals`. An unstarted card can have a null snapshot. Use `activity` to inspect `pipeline.transition` events for a specific generation. Each event identifies the previous step, result and destination. A `pipeline.loop` event records the position, limit and recent choices when a card stalls. The stalled card also exposes `loop` with `position`, `limit` and `path` until recovery.
+For the selected project, read `overview`. Each card exposes `pipeline` for the selected entry, `active_pipeline` for the current route and `node` for the step. The `selection` object describes queue routing. With `manual: false`, `automatic_pipeline` shows the result of applying current rules to the original `labels`. Earlier installations may lack that selection history.
+
+A waiting card has `snapshot: null`. At the first successful reservation Galère saves the reachable `pipelines`, `steps`, `loop_limit`, `workers`, `base_prompts` and project `instructions`. The snapshot also includes `origin`, `active`, `state`, a content `revision` and the configuration Git commit in `version`. Version 2 graphs keep their inline steps and `signals`. Older archived cards retain their original format. A pipeline starting with an operator decision captures its definition on acceptance if no Worker has run.
+
+For a smaller polling response, pass `compact: true` in the `overview` data. For each snapshot with a `prepared` field, combine `workflows[snapshot.revision]` with the fields on the snapshot. The default response and `detail` already include the full definition.
+
+Use `activity` to inspect `pipeline.captured` and `pipeline.transition` for a generation. Each transition identifies the previous step, result and destination. Before the first reservation, local checks can advance a preview with a null revision. A `pipeline.loop` event records the position, limit and recent choices when a card stalls. The stalled card also exposes `loop` with `position`, `limit` and `path` until recovery.
 
 To preview an unused step, pass `project` and a single `definition` with `worker`, `prompt` and `choices` to `preview`. To test a placement, supply the whole `config` with `pipeline: "develop"` and `state: "develop"`. The response includes the rendered step `prompt`, `contract` and JSON `schema`. Copy the sample task from the returned `links`. Send the same draft with `reply` set to the serialized string below.
 
@@ -177,9 +183,9 @@ Supply `project` and, except when creating, `card`. Use IDs from `overview` and 
 
 | Action | Additional fields and effect |
 |---|---|
-| `card.create` | `title` and `links` mapping names to context strings. Optional `priority` (integer −9999 to 9999), `pipeline`, `dependencies` (card IDs) and `require_closed` (a subset of those IDs). Returns the ID. A GitHub issue URL under `task` can return its existing card. |
+| `card.create` | `title` and `links` mapping names to context strings. Optional `priority` (integer −9999 to 9999), `pipeline`, `dependencies` (card IDs) and `require_closed` (a subset of those IDs). Omit `pipeline` for the current project default at first dispatch. A name selects that pipeline explicitly. Returns the ID. A GitHub issue URL under `task` can return its existing card. |
 | `card.track` | `project`, `card`. Convert an idle, open GitHub card with the `umbrella` label and no operator agreement into an umbrella card. Preserves its ID and history. Releases checkouts and withdraws the previous approval request. |
-| `card.edit`, `card.dependencies` | Edit supplied fields or replace `dependencies` with the complete list. An empty array clears prerequisites. Optional `require_closed` replaces the subset that must close before work starts. Cycles are refused. Keep the original issue link. An active snapshot stays fixed. |
+| `card.edit`, `card.dependencies` | Edit supplied fields or replace `dependencies` with the complete list. An empty array clears prerequisites. Optional `require_closed` replaces the subset that must close before work starts. Cycles are refused. Keep the original issue link. On edit, supply a pipeline name to select it or `""` to resume automatic routing. Omit `pipeline` to keep the selection unchanged. An active snapshot stays fixed. |
 | `card.take`, `card.release` | Hold for operator conversation, then explicitly return to automation after work and queued messages finish. |
 | `say`, `discard` | For a controlled card, queue `text` for a `session` ID or discard a queued `message` ID. `session` is different from the individual `run` ID used for log reads. |
 | `card.park`, `card.unpark` | Release checkouts while reserving the issue, or return to eligibility with clean checkouts and any retained thread history. |
@@ -187,7 +193,7 @@ Supply `project` and, except when creating, `card`. Use IDs from `overview` and 
 | `card.route`, `card.repair` | Return to an explicit `step` or the first occurrence of a `worker` in the captured pipeline, or replace an interrupted pipeline with `pipeline` and optional `worker`. This clears ordinary acceptance. A report discussion stays with the Architect. Repair can restore that assignment without bypassing the decision. |
 | `card.question` | `title` and optional `url`. Raise a local operator question. |
 | `card.accept`, `card.close` | Local cards only. After review, choose `delivery: true` for a Merger or `false` for a report. Close after verification. GitHub-linked cards require approval and closure through the external process. |
-| `card.restart`, `card.delete` | Discard local sessions and checkouts. Restart takes the current assigned pipeline from the beginning. Delete releases the issue for fresh intake. Neither undoes a published change. |
+| `card.restart`, `card.delete` | Discard local sessions and checkouts. Restart returns the card to the queue. First dispatch takes the latest workflow from the beginning. Delete releases the issue for fresh intake. Neither undoes a published change. |
 
 ## Key import and terminal
 
