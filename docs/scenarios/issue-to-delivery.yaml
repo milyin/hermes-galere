@@ -19,7 +19,7 @@ steps:
   - {at: 131, send: worker.reply, with: {request: $dev.request, result: ready, links: [I, P]}}
   - {at: 131, expect: worker.request, match: {worker: Reviewer, links: [I, P]}, count: 1, as: review}
   - {at: 140, send: github.report, with: {request: $review.request, pr: P, head: h1}}
-  - {at: 141, send: worker.reply, with: {request: $review.request, result: approved}}
+  - {at: 141, send: worker.reply, with: {request: $review.request, result: accept}}
   - {at: 150, send: github.approve, with: {actor: collaborator, pr: P, head: h1}}
   - {at: 180, expect: staff.request, match: {at: 180}, count: 1, as: inspect}
   - {at: 180, send: staff.reply, with: {request: $inspect.request, script: inspect}}

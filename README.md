@@ -8,7 +8,7 @@
 
 ## Install
 
-Galère 0.1.8 uses the native Hermes plugin installer and the Hermes WebApp. It targets Linux and macOS with **Hermes 1.0.5 or later**, Git, GitHub CLI (`gh`) and Codex CLI. Linux has been exercised in WSL2. macOS verification is pending. This is a source release candidate. Catalog review is separate.
+Galère 0.2.0 uses the native Hermes plugin installer and the Hermes WebApp. It targets Linux and macOS with **Hermes 1.0.5 or later**, Git, GitHub CLI (`gh`) and Codex CLI. Linux has been exercised in WSL2. macOS verification is pending. This is a source release candidate. Catalog review is separate.
 
 Use the default Hermes profile to install Galère directly from GitHub and open the WebApp.
 
@@ -17,7 +17,7 @@ hermes plugins install milyin/hermes-galere --enable
 hermes webapp
 ```
 
-If Hermes offers to edit settings, press Enter to skip. Leave **GitHub keys** unchanged. Open **Galère** in the WebApp. If the sidebar entry is missing, turn on **Hermes Market → Galère → Desktop**. This switch also controls the browser version.
+If Hermes asks to prepare `jsonschema`, choose **Yes**. Galère uses it to check agent replies. If Hermes offers to edit settings, press Enter to skip. Leave **GitHub keys** unchanged. Open **Galère** in the WebApp. If the sidebar entry is missing, turn on **Hermes Market → Galère → Desktop**. This switch also controls the browser version.
 
 **Already installed?** Run `hermes plugins update galere` in the default profile, reload Galère and run `hermes galere-check`. See [how to verify an update](docs/SETUP.md#verify-an-update) if the checks stay blank or Hermes reports an unknown command.
 
@@ -27,7 +27,9 @@ If Hermes offers to edit settings, press Enter to skip. Leave **GitHub keys** un
 4. Prepare two GitHub labels in each repository, an intake label such as `galere` and the required `umbrella` label. Choose **Connect a project**. Enter the repository URL, your GitHub login, target branch and issue label. Select the App and choose **Verify access → Create project → Keep paused**.
 5. Review the team, schedules and labeled issues. When ready, choose **Overview → Start automation** and [follow a small first delivery](docs/SETUP.md#5-follow-the-first-delivery). Use **Logs** to [trace each operation](docs/SCHEDULES.md#diagnostic-log).
 
-For a long-term goal, put **both** labels on the issue. Find it under **Overview → Project direction**. Daily planning and new evidence keep the plan current. QA checks the integrated result before you decide on closure. For an ordinary task use just the intake label.
+For a long-term goal, put **both** labels on the issue. Find it under **Overview → Project direction**. Daily planning and new evidence keep the plan current. When the last subtask closes, the Architect checks the original goal. The Reviewer independently tests the integrated result before you decide on closure. For an ordinary task use just the intake label.
+
+In [**Pipelines**](docs/PIPELINES.md), explore and edit the three supplied workflows. `standard` handles deliveries, `Report` handles investigations and `umbrella` handles goals. You can [route selected changes to a Tester](docs/PIPELINES.md#add-a-testing-step) and try a sample reply without running a Worker.
 
 ## What happens to an issue
 
@@ -38,7 +40,7 @@ Suppose you label an issue asking for a way to correct a mistyped model name dur
 3. The **Reviewer** checks that exact revision in a separate workspace. They deliberately mistype the model name, correct it and check the earlier answers. A failed check sends the card back to the Developer.
 4. You approve the PR or explicitly accept the work in the issue. The **Merger** checks prerequisites, prepares the integration locally and lands the approved work. The Manager verifies delivery before closing the issue.
 
-If the Developer publishes a report without a PR, the **Architect** reviews it and proposes a course of action on the original issue. [Reply there](docs/CARDS.md#decide-what-to-do-with-a-report) to revise or approve the plan. After approval, the Architect records the decision in the relevant umbrellas and closes the investigation.
+If the Developer finishes without a PR and returns `report`, the same card moves to `Report`. The **Architect** reviews it and proposes a course of action on the original issue. [Reply there](docs/CARDS.md#decide-what-to-do-with-a-report) to revise or approve the plan. After approval, the Architect records the decision in the relevant umbrellas and closes the investigation.
 
 Use **Cards** to follow a session, take control and talk to the Worker. Return it to the workflow when you are ready. **Stats** aligns card and schedule timelines with slot use and machine health. The **Technician** handles stalled work and calls the **Repair Service** for problems it cannot fix.
 

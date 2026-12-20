@@ -9,9 +9,10 @@ import jsonschema
 import yaml
 
 from galere import prompts, staff, views
+from galere.config import Project
 from galere.scheduler import complete, slots
 
-from .fake import HEAD, ISSUE, PR, Lab, item
+from .fake import HEAD, ISSUE, PR, Lab, item, project
 
 DIRECTORY = Path(__file__).resolve().parents[1] / "docs" / "scenarios"
 SCHEMA = json.loads((DIRECTORY / "scenario.schema.json").read_text())
@@ -23,7 +24,7 @@ INPUTS = {
     "scheduler.wake": "",
     "gateway.crash": "",
     "gateway.start": "",
-    "worker.reply": "request result? raw? links?",
+    "worker.reply": "request result? raw? links? reason?",
     "worker.redeliver": "request",
     "github.open": "issue author label",
     "github.label": "issue label",
@@ -42,7 +43,9 @@ FIELDS = {
     "github.writes": "at actor action url head",
     "admission.refused": "at reason available_mib floor_mib disk_mib cpu_percent",
     "result.applied": "at worker run result request",
-    "cards": "id closed blocked eligible state phase priority effective position dependencies require_closed waiting",
+    "result.invalid": "at worker run pipeline step field attempt category",
+    "pipeline.transition": "at pipeline step result destination state generation",
+    "cards": "id closed blocked eligible state phase pipeline active_pipeline node priority effective position dependencies require_closed waiting",
     "active": "worker run session request",
     "slots": "used",
     "timeline": "kind run at start finish available_mib",
@@ -140,6 +143,11 @@ def validate(data, params):
             if op == "worker.reply":
                 require(("raw" in payload) != ("result" in payload), "Supply raw or result")
                 require("raw" not in payload or isinstance(payload["raw"], str), "raw must be text")
+                require("reason" not in payload or isinstance(payload["reason"], str), "reason must be text")
+                require(
+                    "raw" not in payload or set(payload) == {"request", "raw"},
+                    "raw cannot include other fields",
+                )
                 require(
                     "links" not in payload or isinstance(payload["links"], (list, dict)),
                     "Use a link array or named links",
@@ -197,6 +205,13 @@ def equal(x, y):
     return x == y
 
 
+def overlay(defaults, overrides):
+    """Keep the original defaults unless a fixture explicitly changes a field."""
+    if not isinstance(defaults, dict) or not isinstance(overrides, dict):
+        return overrides
+    return {**defaults, **{key: overlay(defaults.get(key), value) for key, value in overrides.items()}}
+
+
 class Scenario:
     def __init__(self, path, data, params):
         validate(data, params)
@@ -218,6 +233,8 @@ class Scenario:
             )
         if data["fixture"] == "polled-intake":
             settings = dict(schedules=dict(intake=dict(agent="GitHubManager", cron="*/10 * * * *")))
+        if "project" in data:
+            settings = overlay(Project.parse(project(**settings)), data["project"])
         self.lab = Lab(path, **settings)
         self.online = True
         self.tape = []
@@ -317,8 +334,10 @@ class Scenario:
             lab.operator("card.track", card=args["card"])
         elif op == "worker.reply":
             result = args.get("result", "ready")
-            require(result in ("ready", "approved", "blocked", "changes_requested"), "Unknown result")
+            require("raw" in args or result in run["context"].get("contract", {}), "Unknown result")
             fields = {}
+            if "reason" in args:
+                fields["reason"] = args["reason"]
             if "links" in args:
                 refs = args["links"]
                 pairs = (

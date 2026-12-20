@@ -55,8 +55,14 @@ jobs:
         working-directory: plugin
         run: |
           gh --version
-          python -m pytest -q tests/test_scenarios.py tests/test_cards.py tests/test_reports.py tests/test_planning.py \
+          python -m pytest -q tests/test_scenarios.py tests/test_cards.py tests/test_reports.py tests/test_planning.py tests/test_pipelines.py \
             tests/test_manager.py tests/test_delivery.py
+      - name: Edit pipelines and check live card routing in the WebApp simulator
+        working-directory: plugin
+        run: |
+          npm ci --prefix ui --ignore-scripts
+          python -m tests.pipeline_browser --chrome "$(command -v google-chrome)"
+          python -m tests.planning_browser --chrome "$(command -v google-chrome)"
       - name: Build the pinned Hermes CLI and WebApp
         working-directory: hermes-agent
         run: |

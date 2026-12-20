@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from . import cards, reports, roadmap
+from . import pipelines as flow
 from .config import UMBRELLA
 from .github import InvalidAgreement, actor, canonical, deliveries, digest, edited, labels, reference
 from .store import Error
@@ -83,6 +84,10 @@ class Manager:
                     state=r["state"],
                     links=r["links"],
                     phase=r["phase"],
+                    pipeline=r["active_pipeline"],
+                    step=r["node"],
+                    event=cards.current(r).get("wait"),
+                    operation=cards.current(r).get("operation"),
                     dependencies=r["dependencies"],
                     require_closed=r["require_closed"],
                     waiting=r["waiting"],
@@ -149,13 +154,21 @@ class Manager:
             and self.cfg["external_issues"] != "allow"
         ):
             evidence(issue["comments_log"], data.get("authorization"), self.operator)
-        pipeline = next(
-            (name for label, name in self.cfg["routes"].items() if label.casefold() in tags),
-            self.cfg["default_pipeline"],
-        )
-        if UMBRELLA in tags:
-            pipeline = roadmap.pipeline(self.cfg)
         with self.store.transaction("GitHubManager") as tx:
+            # A Manager scan can straddle a settings edit. Pick the route under
+            # the same lock as creation, while respecting the original grants.
+            cfg = tx.project(self.project)["config"]
+            if any(
+                self.cfg[k] != cfg[k]
+                for k in ("operator", "label", "external_issues", "apps", "repositories")
+            ):
+                raise Error("Intake settings changed during this scan. Retry with a fresh Manager run.")
+            pipeline = next(
+                (name for label, name in cfg["routes"].items() if label.casefold() in tags),
+                cfg["default_pipeline"],
+            )
+            if UMBRELLA in tags:
+                pipeline = roadmap.pipeline(cfg)
             if prev:
                 # The issue was reopened and selected for intake again. Keep one
                 # card, but never reuse a closed generation's sessions or approval.
@@ -175,7 +188,7 @@ class Manager:
                     },
                 )
                 return cards.command(tx, self.project, card, "restart")
-            return cards.create(
+            created = cards.create(
                 tx,
                 self.store.ident,
                 self.project,
@@ -187,6 +200,9 @@ class Manager:
                 },
                 source=url,
             )
+        if UMBRELLA in tags:
+            roadmap._sync(self, self.card(created), issue, {})
+        return created
 
     def track(self, card):
         row = self.card(card)
@@ -228,6 +244,10 @@ class Manager:
                 if current["hold"] or tx.one("SELECT 1 FROM runs WHERE card=? AND handled=0", row["id"]):
                     raise Error("The card is held or busy.")
                 cards.discuss(tx, current, feedback=item["html_url"])
+            elif cards.tracking(row) and row["phase"] == "approval":
+                if current["hold"] or tx.one("SELECT 1 FROM runs WHERE card=? AND handled=0", row["id"]):
+                    raise Error("The card is held or busy.")
+                cards.advance(tx, current, "revise", links={**row["links"], "feedback": item["html_url"]})
             else:
                 cards.command(tx, self.project, row["id"], "route", data)
                 refs = {**row["links"], "feedback": item["html_url"]}
@@ -238,12 +258,29 @@ class Manager:
     def _authors(self, row, role):
         with self.store.transaction(read=True) as tx:
             runs = tx.all(
-                """SELECT config FROM runs WHERE card=? AND generation=? AND
-                         state='finished' AND result IN ('ready','approved') ORDER BY start DESC""",
+                """SELECT config,result FROM runs WHERE card=? AND generation=? AND
+                         state='finished' AND purpose!='dialogue' AND result NOT IN
+                         ('decline','changes_requested','blocked','stale','held','reassess','approval_invalidated')
+                         ORDER BY start DESC,rowid DESC""",
                 row["id"],
                 row["generation"],
             )
-        return [r["config"] for r in runs if r["config"]["role"] == role]
+        authors = []
+        for r in runs:
+            cfg = r["config"]
+            if r["result"] in cfg.get("report_results", []):
+                author = "Developer"
+            elif "assignment" in cfg:
+                author = flow.ASSIGNMENT_ROLES.get(cfg["assignment"])
+            else:
+                author = "Reviewer" if cfg["role"] == "QA" else cfg["role"]
+            if author == role:
+                authors.append(cfg)
+        return authors
+
+    @staticmethod
+    def _assigned(row, action):
+        return any(s.get("assignment") == action for s in flow.definition(row["snapshot"])["states"].values())
 
     def _signed(self, row, role, repo, items, *, head=None):
         authors = self._authors(row, role)
@@ -264,9 +301,9 @@ class Manager:
 
     def _check_publications(self, row, repo, pull):
         notes = pull["comments_log"] + pull["reviews"]
-        if self._authors(row, "Developer"):
+        if self._assigned(row, "develop") or self._authors(row, "Developer"):
             self._signed(row, "Developer", repo, [pull, *notes])
-        if self._authors(row, "Reviewer"):
+        if self._assigned(row, "review") or self._authors(row, "Reviewer"):
             self._signed(row, "Reviewer", repo, notes, head=pull["head"]["sha"])
 
     def _report(self, row, issue, decision):
@@ -283,18 +320,36 @@ class Manager:
             with self.store.transaction(read=True) as tx:
                 expected = cards.plan(tx, row)
             plan = roadmap.check(self, row, issue, expected)
-            self._signed(row, "QA", repo, [report])
+            self._signed(row, "Reviewer", repo, [report])
             if not roadmap.report_matches(plan, report):
-                raise InvalidAgreement("The QA report must identify this plan and all verified revisions.")
-            note = next(c for c in comments if c["html_url"] == plan["url"])
-            if edited(report) < edited(note) or not decision or edited(decision) < edited(report):
-                raise InvalidAgreement("Obtain a fresh QA report and explicit operator agreement.")
+                raise InvalidAgreement("The review must identify this plan and all verified revisions.")
+            if (
+                edited(report) < plan["assessed_at"]
+                or not decision
+                or edited(decision) < edited(report)
+                or (comments.index(decision) <= comments.index(report))
+            ):
+                raise InvalidAgreement("Obtain a fresh independent review and explicit operator agreement.")
+            with self.store.transaction(read=True) as tx:
+                actual = tx.option("review-" + row["id"])
+            if actual not in (
+                {**proof, "candidate": plan["candidate"]},
+                {"legacy": True, "url": url, "candidate": plan["candidate"]},
+            ):
+                raise InvalidAgreement("The independent review changed. Request another review.")
+            if any(
+                actor(c) == self.operator and edited(c) >= edited(decision)
+                for c in comments[comments.index(decision) + 1 :]
+            ):
+                raise InvalidAgreement("Read the latest operator comment before closing.")
             proof["plan"] = plan["candidate"]
         if row["acceptance"] and row["acceptance"].get("report") != proof:
             raise InvalidAgreement("The accepted report changed")
-        if self._authors(row, "Developer"):
+        if cards.tracking(row):
+            return proof
+        if self._assigned(row, "develop") or self._authors(row, "Developer"):
             self._signed(row, "Developer", repo, [report])
-        if self._authors(row, "Reviewer"):
+        if self._assigned(row, "review") or self._authors(row, "Reviewer"):
             review = self._signed(
                 row,
                 "Reviewer",
@@ -369,7 +424,11 @@ class Manager:
             }
         with self.store.transaction("GitHubManager") as tx:
             current = tx.card(row["id"], self.project)
-            if current["generation"] != row["generation"] or current["links"] != row["links"]:
+            if (
+                current["generation"] != row["generation"]
+                or current["links"] != row["links"]
+                or current["snapshot"] != row["snapshot"]
+            ):
                 raise Error("Card changed during verification")
             cards.command(
                 tx, self.project, row["id"], "accept", {"evidence": accepted, "delivery": bool(urls)}
@@ -437,8 +496,50 @@ class Manager:
         card = data["card"]
         with self.store.transaction(read=True) as tx:
             row = cards.board(tx, self.project).get(card)
-            if not row or row["phase"] != "verify" or row["hold"] or row["waiting"] or not row["acceptance"]:
+            if (
+                not row
+                or row["phase"] != "verify"
+                or row["hold"]
+                or row["waiting"]
+                or not row["acceptance"]
+                or cards.reporting(row)
+            ):
                 raise Error("Finish the approved pipeline and its prerequisites first")
+        operation = cards.current(row).get("operation")
+        if operation not in {"verify_delivery", "verify_objective", "close"}:
+            raise Error("Wait for the configured close operation.")
+        if row["unfinished"]:
+            self._outcome(
+                row,
+                "incomplete" if operation == "verify_objective" else "stale",
+                "A required task is still outstanding.",
+            )
+            raise Error("Wait for outstanding work before closing this objective.")
+        try:
+            issue = self._verify_landing(row)
+        except (InvalidAgreement, roadmap.Reassess) as exc:
+            self._outcome(row, "stale", str(exc))
+            raise
+        if not issue:
+            self._outcome(row, "pending", "Every accepted PR must land on its configured target.")
+            raise Error("Every accepted PR must land on its configured target")
+        if operation != "close":
+            row = self._outcome(row, "verified")
+            if cards.current(row).get("operation") != "close":
+                return card
+        if not self._peers_landed(issue, data.get("peers", [])):
+            self._outcome(row, "pending", "Waiting for other participating installations to land.")
+            raise Error("Waiting for other participating installations to land")
+        # No network access under a SQLite write lock. Check the same cursor
+        # on both sides of the idempotent close.
+        with self.store.transaction(read=True) as tx:
+            self._check_closing(tx, row)
+        self.gh.close(row["source"])
+        with self.store.transaction("GitHubManager") as tx:
+            self._check_closing(tx, row)
+            return cards.command(tx, self.project, card, "close")
+
+    def _verify_landing(self, row):
         issue = self.gh.issue(row["source"])
         approval = row["acceptance"]
         self._scope(row, issue, approval["pulls"])
@@ -452,36 +553,39 @@ class Manager:
                 or pull["base"]["ref"] != record["target"]
                 or not linked(pull["body"], row["source"])
             ):
-                raise Error("Every accepted PR must land on its configured target")
+                return None
             if pull["head"]["sha"] != record["head"]:
                 # Accept only a Merger's explicit record of mechanical integration.
                 repo = reference(self.cfg, url)[0]["name"]
                 notes = [c for c in pull["comments_log"] if record["head"] in (c.get("body") or "")]
-                self._signed(row, "Merger", repo, notes, head=pull["head"]["sha"])
+                try:
+                    self._signed(row, "Merger", repo, notes, head=pull["head"]["sha"])
+                except InvalidAgreement as exc:
+                    self._outcome(row, "pending", str(exc))
+                    raise Error(str(exc)) from exc
             self._approval(pull, decision, approved_head=record["head"])
             if not approval.get("comment"):
                 review = evidence(pull["reviews"], record["approval"], self.operator)
                 if review["commit_id"] != record["head"] or review["state"] != "APPROVED":
                     raise InvalidAgreement("Approval was withdrawn")
-        if not self._peers_landed(issue, data.get("peers", [])):
-            raise Error("Waiting for other participating installations to land")
-        # No network access under a SQLite write lock. Re-check operator intervention before and after the write.
-        self._check_closing(row)
-        self.gh.close(row["source"])
-        with self.store.transaction("GitHubManager") as tx:
-            if tx.card(card)["generation"] != row["generation"]:
-                raise Error("Card restarted while closing. Reconcile external state.")
-            return cards.command(tx, self.project, card, "close")
+        return issue
 
-    def _check_closing(self, row):
-        with self.store.transaction(read=True) as tx:
-            latest = cards.board(tx, self.project).get(row["id"])
-            if (
-                not latest
-                or latest["phase"] != "verify"
-                or latest["hold"]
-                or latest["waiting"]
-                or latest["generation"] != row["generation"]
-                or latest["acceptance"] != row["acceptance"]
-            ):
-                raise Error("Card changed during verification")
+    def _outcome(self, row, result, reason=""):
+        with self.store.transaction("GitHubManager") as tx:
+            latest = self._check_closing(tx, row)
+            cards.advance(tx, latest, result, reason=reason)
+            return latest
+
+    def _check_closing(self, tx, row):
+        latest = cards.board(tx, self.project).get(row["id"])
+        if (
+            not latest
+            or latest["phase"] != "verify"
+            or latest["hold"]
+            or latest["waiting"]
+            or latest["generation"] != row["generation"]
+            or latest["snapshot"] != row["snapshot"]
+            or latest["acceptance"] != row["acceptance"]
+        ):
+            raise Error("Card changed during verification")
+        return latest

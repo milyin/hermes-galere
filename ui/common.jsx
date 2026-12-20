@@ -8,7 +8,6 @@ export const roles = {
   ProjectManager: 'Project Manager',
   Technician: 'Technician',
   RepairService: 'Repair Service',
-  QA: 'QA Engineer',
 }
 export const label = (name) => (Object.hasOwn(roles, name) ? roles[name] : name)
 export const copy = (obj) => JSON.parse(JSON.stringify(obj))
@@ -34,7 +33,10 @@ export const count = (n) => new Intl.NumberFormat().format(n)
 export const title = (code) => code.replaceAll(/[._-]/g, ' ').replace(/^\w/, (l) => l.toUpperCase())
 export const tones = {
   running: 'good',
+  verifying: 'amber',
   tracking: 'blue',
+  prerequisites: 'amber',
+  targets: 'blue',
   work: 'blue',
   delivery: 'blue',
   waiting: 'amber',
@@ -54,10 +56,13 @@ export const tones = {
   skipped: 'amber',
 }
 export const states = {
-  tracking: 'Tracking',
+  verifying: 'Waiting for GitHub',
+  tracking: 'Waiting for subtasks',
+  prerequisites: 'Waiting for prerequisites',
+  targets: 'Checking targets',
   work: 'Ready',
   approval: 'Needs approval',
-  report_review: 'Architect review',
+  report_review: 'Report review',
   report_decision: 'Needs plan decision',
   report_apply: 'Plan update',
   delivery: 'Merge queued',
@@ -69,7 +74,6 @@ export const states = {
 export const names = {
   GitHubManager: 'indigo',
   Architect: 'teal',
-  QA: 'orange',
   Developer: 'blue',
   Reviewer: 'purple',
   Merger: 'green',
@@ -636,7 +640,20 @@ export function Sheet({ name, close, children, footer, wide = false, inspecting 
           )}
         </div>
         {!inspecting && <Message quiet={quiet} />}
-        <div className="gl-sheet-body" tabIndex={recovery ? 0 : undefined}>
+        <div
+          className="gl-sheet-body"
+          tabIndex={recovery ? 0 : undefined}
+          onFocus={(event) => {
+            // Firefox can leave most of a tall input below the visible panel
+            // when only its first line was visible before a keyboard Tab.
+            const field = event.target
+            if (field === event.currentTarget || !field.matches(':focus-visible')) return
+            const box = field.getBoundingClientRect()
+            const panel = event.currentTarget.getBoundingClientRect()
+            if (box.height <= panel.height && (box.top < panel.top || box.bottom > panel.bottom))
+              field.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+          }}
+        >
           {children}
         </div>
         {footer && <footer>{footer}</footer>}

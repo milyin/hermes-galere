@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from . import VERSION
+from . import VERSION, pipelines, protocol
 from .roadmap import marker
 from .store import encode
 
@@ -23,9 +23,10 @@ def worker(run, memory, directories):
     cfg, ctx = run["config"], run["context"]
     p = ctx["project"]
     stage = cfg.get("report_stage")
+    role = pipelines.ASSIGNMENT_ROLES.get(cfg.get("assignment"), cfg["role"])
     blocks = [
         base("common"),
-        "" if stage else base(cfg["role"]),
+        "" if stage or "assessment" in ctx or "verification" in ctx else base(role),
         base("github"),
         "Repositories and token variable names\n" + encode(directories),
         f"Operator @{p['operator']} · intake label {p['label']}",
@@ -47,7 +48,13 @@ def worker(run, memory, directories):
             "Leave these held issues unchanged\n" + encode(ctx["leave_unchanged"]),
             "Reason to revisit\n" + ctx["report_reason"] if ctx.get("report_reason") else "",
         ]
-    if "planning" in ctx or stage == "apply":
+    if ctx.get("assignment_prompt"):
+        blocks.append("Instructions for this step\n" + ctx["assignment_prompt"])
+    if ctx.get("reason") and not stage:
+        blocks.append("Prior findings or operator feedback\n" + ctx["reason"])
+    if "assessment" in ctx:
+        blocks.extend([base("assessment"), "Task outcomes\n" + encode(ctx["assessment"])])
+    if "planning" in ctx or "assessment" in ctx or stage == "apply":
         blocks.extend(
             [
                 base("plan_format"),
@@ -79,24 +86,32 @@ def worker(run, memory, directories):
             "work and never duplicate comments, reviews, commits, pull requests or merges. If you "
             "cannot tell whether a write succeeded, verify it before retrying or report blocked."
         )
-    verdicts = (
-        "ready or blocked"
-        if not run["card"] or stage == "review"
-        else "approved, changes_requested or blocked"
-        if cfg["role"] == "Reviewer"
-        else "ready, changes_requested or blocked"
+    allowed = ctx.get("contract", protocol.schedule())
+    preferred = next(
+        (k for k in ("ready", "accept") if k in allowed),
+        next((k for k in allowed if k != "blocked"), next(iter(allowed))),
     )
-    example = {"request": run["request"], "status": verdicts.split(",")[0].split()[0]}
+    example = {"request": run["request"], "status": preferred}
     if run["card"]:
-        example["links"] = ctx["links"]
+        example["links"] = dict(ctx["links"])
+    for field in allowed[preferred].get("require", []):
+        if field.startswith("links."):
+            example["links"].setdefault(field[6:], "<full publication URL>")
+        else:
+            example[field] = "<explanation>"
+    if run["card"] and cfg.get("pipeline"):
+        blocks.append(
+            f"Current step · {cfg['pipeline']} / {cfg['step']} · {pipelines.ASSIGNMENTS[cfg['assignment']]}"
+        )
     blocks.append(
         "Return a single JSON object without Markdown. Copy request exactly. Valid statuses are "
-        + verdicts
-        + ". Include a short reason when blocked. "
+        + ", ".join(allowed)
+        + ". Choose the result that describes the outcome, never the next Worker or destination. "
+        + "Only the results enabled below are valid for this assignment, even when broader instructions mention others.\n"
+        + encode(allowed)
+        + "\n"
         + (
-            "Supply the complete link map. Add every required publication link when ready. "
-            if stage
-            else "Omit links to preserve them or supply the complete updated map including task. "
+            "Omit links to preserve them or supply the complete updated map including task. "
             if run["card"]
             else "This is a scheduled pass. Omit links. Include a short reason summarizing the result. "
         )

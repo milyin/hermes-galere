@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from galere import cards, prompts, roadmap
+from galere import cards, prompts, roadmap, workspace
 from galere.config import Project
 from galere.store import Error
 
@@ -13,7 +13,7 @@ from .fake import HEAD, ISSUE, Lab, item, project
 CHILD = ISSUE + "1"
 SECOND = ISSUE + "2"
 PLAN = ISSUE + "#issuecomment-1"
-QA = ISSUE + "#issuecomment-2"
+REVIEW = ISSUE + "#issuecomment-2"
 DECISION = ISSUE + "#issuecomment-3"
 PLAN_JOB = {"plan": {"agent": "Architect", "cron": "0 8 * * *"}}
 
@@ -51,7 +51,10 @@ def publish(lab, **kw):
     lab.engine.tick()
     run = lab.active("Architect")
     note = assessment(lab, run, **kw)
-    lab.act("Architect", reason="Plan updated")
+    # Reconcile the global publication before the next dispatch.
+    assert run["job"] == "plan"
+    lab.reply(run["request"], reason="Plan updated")
+    lab.engine.reconcile()
     lab.tool("scan")
     return note
 
@@ -61,16 +64,19 @@ def candidate(tmp_path):
     parent = objective(lab)
     lab.forge.open(CHILD)
     lab.forge.issues[CHILD]["state"] = "closed"
-    note = publish(lab, verify=True)
-    lab.engine.tick()
-    qa = lab.active("QA")
-    assert qa["card"] == parent and qa["context"]["links"] == dict(task=ISSUE, plan=PLAN)
-    assert qa["context"]["verification"]["targets"] == lab.forge.targets
+    lab.engine.tick(timers=False)
+    architect = lab.active("Architect")
+    assert architect["card"] == parent and "assessment" in architect["context"]
+    note = assessment(lab, architect, verify=True)
+    lab.act("Architect", links=dict(task=ISSUE, plan=PLAN))
+    reviewer = lab.active("Reviewer")
+    assert reviewer["card"] == parent and reviewer["context"]["links"] == dict(task=ISSUE, plan=PLAN)
+    assert reviewer["context"]["verification"]["targets"] == lab.forge.targets
     assert "Independently verify the whole objective" in lab.trace[-1]["prompt"]
     report = item(
         "example[bot]",
-        QA,
-        f"Verified {PLAN} at {HEAD}\n" + prompts.signature(qa),
+        REVIEW,
+        f"Verified {PLAN} at {HEAD}\n" + prompts.signature(reviewer),
         updated_at="2026-01-01T04:10:00Z",
     )
     lab.forge.issues[ISSUE]["comments_log"].append(report)
@@ -78,7 +84,7 @@ def candidate(tmp_path):
 
 
 def approve(lab, parent):
-    lab.act("QA", links=dict(task=ISSUE, plan=PLAN, report=QA))
+    lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
     assert lab.board()[parent]["phase"] == "approval"
     decision = item("operator", DECISION, "Close this objective", updated_at="2026-01-01T05:00:00Z")
     lab.forge.issues[ISSUE]["comments_log"].append(decision)
@@ -91,7 +97,9 @@ def test_new_project_daily_plan_and_reserving_separate_label():
     parsed = Project.parse(config)
     assert parsed["schedules"]["plan"]["cron"] == "0 8 * * *"
     assert parsed["schedules"]["plan"]["enabled"]
-    assert parsed["pipelines"]["planning"]["steps"] == ["Architect", "QA"]
+    assert list(parsed["pipelines"]) == ["standard", "Report", "umbrella"]
+    assert parsed["pipelines"]["umbrella"]["states"]["review"]["worker"] == "Reviewer"
+    assert "QA" not in parsed["workers"] and "qa" not in parsed["schedules"]
     for fields in (
         {"label": "Umbrella"},
         {"routes": {"UMBRELLA": "standard"}},
@@ -102,7 +110,7 @@ def test_new_project_daily_plan_and_reserving_separate_label():
     # Loading a legacy project preserves any user-defined pipeline and schedule.
     old = project(pipelines={"standard": {}, "planning": {}, "planning2": {}})
     restored = Project.parse(old)
-    assert not restored["schedules"] and restored["pipelines"]["planning3"]["tracking"]
+    assert not restored["schedules"] and restored["pipelines"]["umbrella"]["input"] == "objective"
     assert Project.parse(restored) == restored
 
 
@@ -118,10 +126,12 @@ def test_batch_ordering_survives_restart_and_targets_are_never_blocking_edges(tm
     assert "Galère plan / build" in lab.trace[-1]["prompt"]
     sample = json.loads(lab.trace[-1]["prompt"].split("Format\n")[-1])
     assert "links" not in sample and cards.decode(json.dumps(sample), run)["status"] == "ready"
-    assert cards.decode(json.dumps(dict(sample, links={})), run) == sample
+    with pytest.raises(Error, match="unknown fields"):
+        cards.decode(json.dumps(dict(sample, links={})), run)
     assessment(lab, run, children=[SECOND, CHILD])
     assessment(lab, run, source=ISSUE + "5", children=[ISSUE + "6"], priority=700)
-    lab.act("Architect", links={}, memory="Plan uses the public contract.")
+    lab.reply(run["request"], memory="Plan uses the public contract.")
+    lab.engine.reconcile()
     lab.boot()
     lab.tool("scan")
     assert lab.board()[first]["phase"] == lab.board()[other]["phase"] == "tracking"
@@ -186,7 +196,8 @@ def test_manager_sees_planned_work_in_dispatch_order_before_intake(tmp_path):
     assessment(lab, run, children=[SECOND, CHILD])
     shared = ISSUE + "6"
     assessment(lab, run, source=ISSUE + "5", children=[CHILD, shared], priority=700)
-    lab.act("Architect")
+    lab.reply(run["request"])
+    lab.engine.reconcile()
     # GitHub's list order can be the opposite of the desired intake order.
     for url in (shared, CHILD, SECOND):
         lab.forge.open(url, author="example[bot]")
@@ -210,7 +221,7 @@ def test_convert_old_approved_breakdown_without_losing_history(tmp_path):
     parent = lab.tool("intake", issue=ISSUE)
     lab.engine.tick()
     lab.act("Developer", links={"task": ISSUE, "delivery": ISSUE.replace("issues/1", "pull/3")})
-    lab.act("Reviewer", "approved")
+    lab.act("Reviewer", "accept")
     # Simulate the legacy card saved before report routing existed.
     lab.operator("card.edit", card=parent, links={"task": ISSUE, "report": PLAN})
     with pytest.raises(Error, match="umbrella"):
@@ -225,8 +236,9 @@ def test_convert_old_approved_breakdown_without_losing_history(tmp_path):
     assert not lab.service.read("overview", {})["notices"]
     assert len(lab.service.read("detail", {"card": parent})["runs"]) == 2
     assert not lab.engine.reserve_next(lab.project)
-    lab.engine.tick()
-    assert lab.active("Architect")
+    workspace.clean(lab.store)
+    lab.engine.tick(timers=False)
+    assert lab.active("Architect")["card"] == parent
 
 
 def test_reviewed_delivery_wakes_planner_empty_board_does_not_repeat(tmp_path):
@@ -242,7 +254,7 @@ def test_reviewed_delivery_wakes_planner_empty_board_does_not_repeat(tmp_path):
     child = lab.tool("intake", issue=CHILD)
     lab.engine.tick()
     lab.act("Developer", links={"task": CHILD, "delivery": CHILD.replace("issues", "pull")})
-    lab.act("Reviewer", "approved")
+    lab.act("Reviewer", "accept")
     assert lab.board()[child]["phase"] == "approval"
     lab.engine.tick()
     review = lab.active("Architect")
@@ -268,45 +280,50 @@ def test_reviewed_delivery_wakes_planner_empty_board_does_not_repeat(tmp_path):
     assert lab.active("Architect")
 
 
-def test_tracking_waits_for_closed_tasks_and_real_integration(tmp_path):
-    lab = Lab(tmp_path, schedules=PLAN_JOB)
+def test_empty_list_assesses_once_and_more_work_waits_for_closure(tmp_path):
+    lab = Lab(tmp_path, schedules={})
     parent = objective(lab)
     lab.forge.open(CHILD)
-    publish(lab, verify=True)
-    assert lab.board()[parent]["phase"] == "tracking"
-    assert "still open" in lab.board()[parent]["reason"]
-    lab.forge.issues[CHILD]["state"] = "closed"
-    lab.tool("scan")
-    assert lab.board()[parent]["phase"] == "tracking"
-    lab.t += 320
-    publish(lab, verify=True, extra="Retested after closure.")
-    assert lab.board()[parent]["phase"] == "work"
+    lab.engine.tick()
+    run = lab.active("Architect")
+    assert run["card"] == parent
+    assessment(lab, run)
+    lab.act("Architect", "more_work", links=dict(task=ISSUE, plan=PLAN))
+    assert lab.board()[parent]["unfinished"] == [CHILD] and not lab.pending
+    task = lab.tool("intake", issue=CHILD)
+    lab.operator("card.park", card=task)
+    lab.engine.tick()
+    assert lab.board()[parent]["phase"] == "tracking" and not lab.pending
+    lab.operator("card.delete", card=task)
+    lab.engine.tick()
+    next_run = lab.active("Architect")
+    assert next_run["session"] == run["session"]
+    assert next_run["context"]["assessment"]["subtasks"] == {CHILD: "deleted"}
+    assessment(lab, next_run, verify=True)
+    lab.act("Architect", links=dict(task=ISSUE, plan=PLAN))
+    assert lab.active("Reviewer")["card"] == parent
 
 
-def test_qa_rejection_returns_to_planning_without_spinning(tmp_path):
+def test_reviewer_rejection_returns_to_same_card_for_assessment(tmp_path):
     lab, parent, note, _ = candidate(tmp_path)
     lab.act(
-        "QA",
-        "changes_requested",
-        links=dict(task=ISSUE, plan=PLAN, report=QA),
+        "Reviewer",
+        "decline",
+        links=dict(task=ISSUE, plan=PLAN, report=REVIEW),
         reason="Integration regressed",
     )
+    run = lab.active("Architect")
+    assert run["card"] == parent and run["context"]["links"]["report"] == REVIEW
+    assert "regressed" in run["context"]["reason"]
+    assert "planning" not in run["context"]
+    lab.forge.open(SECOND)
+    assessment(lab, run, children=[SECOND])
+    lab.act("Architect", "more_work", links=dict(task=ISSUE, plan=PLAN))
     lab.tool("scan")
-    assert lab.board()[parent]["phase"] == "tracking" and not lab.pending
-    lab.t += 360
-    lab.engine.tick()
-    objective = lab.active("Architect")["context"]["planning"]["objectives"][0]
-    assert objective["links"]["report"] == QA and "regressed" in objective["reason"]
-    lab.act("Architect")
-    lab.tool("scan")
-    assert lab.board()[parent]["phase"] == "tracking"
-    note["body"] += "\nFresh checks."
-    lab.tool("scan")
-    lab.engine.tick()
-    assert lab.active("QA")
+    assert not lab.pending and lab.board()[parent]["phase"] == "tracking"
 
 
-def test_final_agreement_must_follow_verified_qa_report(tmp_path):
+def test_final_agreement_must_follow_verified_review(tmp_path):
     lab, parent, _, report = candidate(tmp_path)
     decision = approve(lab, parent)
     with pytest.raises(Error, match="operator"):
@@ -354,46 +371,52 @@ def test_verification_rechecks_real_publication_before_exposing_approval(tmp_pat
 
     lab, parent, _, report = candidate(tmp_path)
     manager = Manager(lab.store, lab.project, lab.forge)
-    qa = lab.active("QA")
+    reviewer = lab.active("Reviewer")
     response = json.dumps(
-        dict(request=qa["request"], status="ready", links=dict(task=ISSUE, plan=PLAN, report=QA))
+        dict(request=reviewer["request"], status="accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
     )
-    roadmap.verify_reply(manager, qa, response)
+    roadmap.verify_reply(manager, reviewer, response)
     report["user"]["login"] = "outsider"
-    with pytest.raises(Error, match="current signed QA report"):
-        roadmap.verify_reply(manager, qa, response)
+    with pytest.raises(Error, match="current signed objective review"):
+        roadmap.verify_reply(manager, reviewer, response)
     report["user"]["login"] = "example[bot]"
     lab.forge.targets["demo/project"] = "2" * 40
     with pytest.raises(roadmap.Reassess) as changed:
-        roadmap.verify_reply(manager, qa, response)
+        roadmap.verify_reply(manager, reviewer, response)
     lab.pending.clear()
-    complete(lab.store, qa["request"], error=str(changed.value), metrics={"reassess": True})
-    lab.engine.tick()
-    assert lab.board()[parent]["phase"] == "tracking"
+    complete(lab.store, reviewer["request"], error=str(changed.value), metrics={"reassess": True})
+    lab.engine.tick(timers=False)
+    assert lab.board()[parent]["node"] == "assess"
     assert not lab.service.read("overview", {})["notices"]
 
 
-def test_false_verification_cannot_start_qa_or_self_trigger(tmp_path):
+def test_scheduled_verify_cannot_bypass_card_assessment(tmp_path):
     lab = Lab(tmp_path, schedules=PLAN_JOB)
     parent = objective(lab)
     lab.forge.open(CHILD)
-    note = publish(lab)
-    note["body"] = note["body"].replace("tracking", "verify")
+    note = publish(lab, verify=True)
+    assert lab.board()[parent]["phase"] == "tracking"
+    lab.engine.tick(timers=False)
+    assert not lab.pending
+    lab.forge.issues[CHILD]["state"] = "closed"
     lab.tool("scan")
+    lab.engine.tick(timers=False)
+    assert lab.active("Architect")["card"] == parent
+    assert "Reviewer" not in [r["worker"] for r in lab.pending.values()]
+    note["body"] = note["body"].replace("- [x]", "- [ ]")
+    lab.act("Architect", links=dict(task=ISSUE, plan=PLAN))
     assert "checklist" in lab.board()[parent]["reason"]
-    lab.t += 301
-    lab.engine.tick()
-    lab.act("Architect")
-    lab.t += 301
-    lab.tool("scan")
-    lab.engine.tick()
-    assert not lab.pending and lab.board()[parent]["phase"] == "tracking"
 
 
 def test_reactive_planning_honors_pause_pressure_overlap_and_job_toggle(tmp_path):
     lab = Lab(tmp_path, schedules={"plan": {**PLAN_JOB["plan"], "enabled": False}}, slots=2)
-    objective(lab)
+    first = objective(lab)
+    lab.forge.open(CHILD)
     lab.engine.tick()
+    assert lab.active("Architect")["card"] == first
+    run = lab.active("Architect")
+    assessment(lab, run)
+    lab.act("Architect", "more_work", links=dict(task=ISSUE, plan=PLAN))
     assert not lab.pending
     data = lab.tool("configuration")
     data["config"]["schedules"]["plan"]["enabled"] = True
@@ -414,7 +437,10 @@ def test_reactive_planning_honors_pause_pressure_overlap_and_job_toggle(tmp_path
     assert lab.active("Architect") == plan
     lab.t += 3
     assert lab.operator("run", job="plan") is None
-    lab.act("Architect")
+    assessment(lab, plan, source=SECOND, priority=800)
+    lab.reply(plan["request"])
+    lab.engine.reconcile()
+    lab.tool("scan")
     lab.t += 60
     lab.engine.tick()
     assert lab.active("Architect")["id"] != plan["id"]
@@ -464,7 +490,8 @@ def test_tied_priorities_are_returned_once_to_the_architect(tmp_path):
     run = lab.active("Architect")
     assessment(lab, run)
     note = assessment(lab, run, source=other)
-    lab.act("Architect")
+    lab.reply(run["request"])
+    lab.engine.reconcile()
     lab.tool("scan")
     lab.t += 320
     lab.engine.tick()
@@ -481,35 +508,36 @@ def test_tied_priorities_are_returned_once_to_the_architect(tmp_path):
     assert {r["effective"] for r in lab.board().values()} == {700, 900}
 
 
-def test_missing_publication_after_success_has_one_recovery_pass(tmp_path):
-    lab = Lab(tmp_path, schedules=PLAN_JOB)
+def test_missing_assessment_retries_with_feedback_and_budget(tmp_path):
+    lab = Lab(tmp_path)
     key = objective(lab)
-    lab.tool("scan")
-    assert not lab.board()[key]["reason"]
     lab.engine.tick()
-    lab.act("Architect")
-    lab.tool("scan")
-    assert "No signed plan" in lab.board()[key]["reason"]
-    lab.t += 301
+    first = lab.active("Architect")
+    for n in range(3):
+        assert lab.active("Architect")["session"] == first["session"]
+        lab.act("Architect")
+        assert "/links/plan" in lab.board()[key]["reason"]
+    assert not lab.pending and lab.board()[key]["phase"] == "stalled"
+    lab.operator("card.retry", card=key)
     lab.engine.tick()
-    lab.act("Architect")
-    lab.t += 301
-    lab.tool("scan")
-    lab.engine.tick()
-    assert not lab.pending
-    lab.operator("card.route", card=key)
-    publish(lab)
+    lab.forge.open(CHILD)
+    assessment(lab, lab.active("Architect"))
+    lab.act("Architect", "more_work", links=dict(task=ISSUE, plan=PLAN))
     assert not lab.board()[key]["reason"] and lab.board()[key]["effective"] == 900
 
 
-def test_uncompleted_closed_and_unchecked_items_cannot_pass_verification(tmp_path):
-    lab = Lab(tmp_path, schedules=PLAN_JOB)
+def test_closed_without_completion_counts_but_goal_still_requires_review(tmp_path):
+    lab = Lab(tmp_path)
     key = objective(lab)
     lab.forge.open(CHILD)
     lab.forge.issues[CHILD].update(state="closed", state_reason="not_planned")
-    note = publish(lab, verify=True)
-    assert "without completion" in lab.board()[key]["reason"]
-    lab.forge.issues[CHILD].update(state_reason="completed")
+    lab.engine.tick()
+    run = lab.active("Architect")
+    note = assessment(lab, run, verify=True)
     note["body"] += f"\n* [ ] {SECOND} Further work"
-    lab.tool("scan")
-    assert lab.board()[key]["phase"] == "tracking" and "checklist" in lab.board()[key]["reason"]
+    lab.act("Architect", links=dict(task=ISSUE, plan=PLAN))
+    assert "checklist" in lab.board()[key]["reason"]
+    assessment(lab, lab.active("Architect"), verify=True, extra="No change was needed.")
+    lab.act("Architect", links=dict(task=ISSUE, plan=PLAN))
+    assert lab.active("Reviewer")["card"] == key
+    assert lab.forge.issues[ISSUE]["state"] == "open"

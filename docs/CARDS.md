@@ -9,16 +9,16 @@ The **intake label** is the GitHub label that selects open issues for this insta
 - For your own issues or issues from the configured bots, apply the label when you are ready. Check issues already carrying it before you start the project.
 - For an outside issue, review it and add a comment from your operator account explicitly authorizing work. For example, “I authorize Galère to work on this issue.” The label is still required. **Settings → Project → Outside contributions** can relax the comment requirement. Only allow this for trusted contributors.
 - Removing the label after intake leaves the card active. **Park** it to stop work and reserve the issue. Closed issues cannot enter. If you reopen a closed issue with the label, the Manager can restart its closed card with fresh sessions.
-- To select a different sequence, add a separate [routing label](PIPELINES.md#route-issues-by-label). If several installations share a repository, check the [peer label rules](SETUP.md#two-installations-on-the-same-repository) before removing labels.
+- To select a different pipeline, add a separate [routing label](PIPELINES.md#route-issues-by-label). If several installations share a repository, check the [peer label rules](SETUP.md#two-installations-on-the-same-repository) before removing labels.
 
 ## Umbrella issues
 
 Use an **umbrella issue** for a goal that needs several deliveries or repeated investigation. For example, “Let existing customers migrate to the new storage format without losing data or slowing down writes.” Describe the users, constraints, success criteria and any priorities you want to set. The Architect determines the intermediate goals, technical priorities and sequence of work.
 
-1. [Create two labels](SETUP.md#enter-repository-details) in each participating repository. Apply **both** the intake label and `umbrella` to the open goal before the next scan. The intake label selects this installation. The reserved `umbrella` label selects its planning pipeline ahead of other routing rules.
-2. Open **Overview → Project direction**. Follow **Read plan** for the strategy, evidence and next decisions. Open the card to see required issues in execution order and inspect their current status. **Tracking** uses no Worker slot. The ordinary tasks can proceed independently.
-3. Use **Latest planning log** to see how the Architect assessed the project. The [planning schedule](SCHEDULES.md#scheduler-and-schedules) also responds to changes. For an immediate assessment choose **Schedules → plan → Run now**. The next GitHub Manager scan applies the published priorities. Check that the Architect’s plan has been read before diagnosing a delay.
-4. Put lasting direction in a GitHub comment from your operator account. Use **Request reassessment** on the card to withdraw an existing closure decision and ask for another assessment. If automatic planning is off, run it manually.
+1. [Create two labels](SETUP.md#enter-repository-details) in each participating repository. Apply **both** the intake label and `umbrella` to the open goal before the next scan. The intake label selects this installation. The reserved `umbrella` label selects the [umbrella pipeline](PIPELINES.md#follow-the-three-supplied-pipelines) ahead of other routing rules.
+2. Open **Overview → Project direction**. Follow **Read plan** for the strategy, evidence and next decisions. Open the card to see required issues in execution order and inspect their current status. **Waiting for subtasks** uses no Worker slot. The ordinary tasks can proceed independently.
+3. Use **Latest planning log** to see how the Architect assessed the project. The [planning schedule](SCHEDULES.md#scheduler-and-schedules) also responds to changes. For a project-wide review choose **Schedules → plan → Run now**. The next GitHub Manager scan applies the published priorities. Check that the Architect’s plan has been read before diagnosing a delay.
+4. Put lasting direction in a GitHub comment from your operator account. Use **Request reassessment** on the card to withdraw an existing closure decision and ask for another assessment. The card’s own assessment works even when the scheduled job is off.
 
 ![An umbrella on the project overview with a link to the plan and the latest planning log](images/planning.png)
 
@@ -28,13 +28,17 @@ The GitHub Manager sees incoming issues in plan order, even when GitHub returns 
 
 ### When can I close a goal?
 
-The Architect requests independent QA after the required work has landed and the evidence supports every criterion. Galère checks closure of the required issues and the exact target commits. QA tests the integrated result in a separate workspace and publishes a signed report. Gaps send the goal back to the Architect. New evidence or a changed target can invalidate an earlier assessment.
+Each umbrella has a goal and a list of required tasks. When the last member closes or is deleted, Galère assigns the Architect to check the goal, even if the list started empty. A blocked or parked task is still open. A failed lookup or a task awaiting intake also keeps the card waiting. Open the card to check which links still need attention.
 
-Review the **whole objective** and the QA report. Once satisfied, comment on the umbrella from your operator account, for example “I accept the integrated result in this QA report and agree to close this objective.” The GitHub Manager verifies the current plan, report, required tasks, target revisions and operator agreement again before closure. Approving a child PR or the initial breakdown only covers that work.
+The Architect checks what actually landed on the target branches. If more work is needed, it adds or reuses tasks and returns the card to the wait. When it believes the goal is met, it publishes evidence and requests a **separate Reviewer**. That Worker reads the original requirements, challenges the breakdown and tests the integrated revisions. A gap sends the card back to the Architect.
+
+For example, one release goal requires two adapters to share a public API. Give each adapter its own umbrella and reference the common library task from both. The library task runs once. Even after both adapters pass review, the release Reviewer must reject two incompatible APIs. The Architect plans the correction, then the whole release is assessed and reviewed again.
+
+Read the plan and the Reviewer’s findings. Once satisfied, comment on the umbrella from your operator account, for example “I accept the integrated result in this review and agree to close this objective.” The GitHub Manager verifies the current plan, review, required tasks, target revisions and operator agreement again before closure. Approving a child PR covers only that change. New tasks, changes to the goal or different targets can invalidate earlier evidence. A priority change alone preserves the review.
 
 ### Adopt a plan from an earlier version
 
-Create the required `umbrella` label, save project settings and check **Pipelines** for the planning pipeline. Existing schedules retain their settings. Under **Schedules**, enable **plan** and choose a daily time such as `0 8 * * *`. For an existing ordinary card, add `umbrella` on GitHub, then choose **Track as umbrella** on the idle card. This explicit conversion keeps the card ID and history, withdraws the old approval request and frees its checkouts. It requires an open issue without a current operator agreement or hold. Label changes alone leave an existing card's pipeline intact.
+Create the required `umbrella` label, save project settings and check **Pipelines** for `umbrella`. Existing plans migrate automatically. A pre-existing custom name is preserved. To enable project-wide reviews, choose **Schedules → plan** and a daily time such as `0 8 * * *`. For an existing ordinary card, add `umbrella` on GitHub, then choose **Track as umbrella** on the idle card. This explicit conversion keeps the card ID and history, withdraws the old approval request and frees its checkouts. It requires an open issue without a current operator agreement or hold. Label changes alone leave an existing card's pipeline intact.
 
 ## Create or edit a card
 
@@ -72,12 +76,15 @@ The card shows **waiting for closure** and uses no Worker slot. Work resumes aut
 | --- | --- |
 | Ready | Allow time for the scheduler. Check project pause, available slots and [machine limits](SCHEDULES.md#machine-limits) if the wait persists. |
 | Running | Open **View log** to follow the work. |
-| Tracking | Open the [umbrella plan](#umbrella-issues). Check the Architect's assessment and individual tasks. |
+| Waiting for subtasks | Open the [umbrella plan](#umbrella-issues). Check outstanding tasks and their status. |
+| Checking targets | Galère checks that the integrated revisions match the assessment before review. |
+| Waiting for prerequisites | Check which prerequisites still need to close. Your decision is recorded. |
+| Waiting for GitHub | A reply is saved. Check the log for the reason. Verification retries automatically without repeating the Worker’s turn. |
 | Waiting on a card | Check the listed prerequisites and any holds. |
 | Blocked | Read the reason and answer any linked question at its source. Correct the cause before retrying. |
 | Stalled or Invalid pipeline | Inspect **History**. Restore missing Workers or let the [Technician](TEAM.md#technician) investigate. |
 | Operator control | Finish the conversation and choose **Return to workflow**. |
-| Architect review | Wait for the Architect’s comment on the report. Open the session to follow the review. |
+| Report review | Wait for the Architect’s comment on the report. Open the session to follow the review. |
 | Needs plan decision | [Reply to the latest proposal](#decide-what-to-do-with-a-report) in a new issue comment. |
 | Plan update | The Architect checks the decision, updates the listed plans and closes the investigation. |
 | Needs approval | Check the latest work on GitHub and explicitly approve or request changes. |
@@ -90,7 +97,7 @@ A notice in **Overview** calls for attention. Clearing a notice only dismisses t
 
 ## Decide what to do with a report
 
-An investigation can finish with measurements, an audit or an explanation. When the Developer publishes a report without a PR, the Architect reviews the evidence and comments on the **original GitHub issue**. You decide what to do with the findings. The card skips the code review and merge steps.
+An investigation can finish with measurements, an audit or an explanation. In the supplied `standard` pipeline, the Developer publishes findings and returns `report` to transfer the same card to `Report`. The Architect reviews the evidence and comments on the **original GitHub issue**. You decide what to do with the findings. The card skips the code review and merge steps.
 
 1. Open **Overview → Needs your decision → Read proposal and reply**. On the card, **Read report** opens the underlying evidence. The proposal should explain the problem, its impact, what is already underway, what would change and which [umbrella plans](#umbrella-issues) are affected.
 2. **Post a new comment on that issue** from the configured operator account. Use ordinary language. Ask a question, reject the direction or propose a correction. The GitHub Manager forwards your reply to the same Architect. Give the Manager time to check GitHub, or choose **Schedules → intake → Run now**.
@@ -105,7 +112,7 @@ For example, a benchmark shows a slowdown for large inputs. The Architect sugges
 
 If you decide against new work, approve the proposal to record that conclusion. While you are deciding, the card uses no Worker slot. Scheduled planning leaves this report aside. A PR accompanied by measurements still follows [code review and delivery](#approval-and-delivery).
 
-**Upgrading with an open report?** The next scheduler check moves unapproved Developer reports into Architect review, preserving the existing card, history and any hold. If you already have a proposal, you can still respond to it. On a card under **Operator control**, choose **Return to workflow** when ready.
+**Upgrading with an open report?** The migration moves unapproved Developer reports into the report discussion, preserving the existing card, history and any hold. If you already have a proposal, you can still respond to it. On a card under **Operator control**, choose **Return to workflow** when ready.
 
 **Starting over?** Restarting the card keeps the original issue and its public discussion. The Developer rechecks earlier findings against the current code. Even if the findings are unchanged, the Architect must post a fresh proposal and you decide again. A routine retry after a connection loss can recover the proposal already posted for that review.
 
@@ -121,7 +128,7 @@ For a GitHub card, follow the links in **Task and results**. Check the target br
 
 The Manager checks evidence on subsequent passes. The Merger prepares related changes locally, follows dependency order and can make mechanical integration changes with a recorded explanation. Substantive changes go back for development. Branch rules still apply. The Manager checks what landed before closing. A partial failure across repositories can require follow-up work.
 
-For a **manual card without a GitHub issue**, choose **Authorize delivery** for code or **Accept report** for a report. Check the delivered result and use **Close card** after the prerequisites close.
+For a **manual card without a GitHub issue**, choose **Authorize delivery** for code or **Approve without delivery** for a result that needs no merge. Check the delivered result and use **Close card** after the prerequisites close.
 
 ## Sessions and workspaces
 
@@ -143,7 +150,7 @@ A scheduled run starts a fresh session. Previous sessions and scheduled runs can
 | Your goal | Action | Result |
 | --- | --- | --- |
 | Repeat an interrupted step | **Retry step** | Clears the failure count and tries that step again. Fix the cause first. |
-| Ask for another pass | **Return to step** | Goes back to that Worker’s first occurrence in this sequence and clears approval. |
+| Ask for another pass | **Return to step** | Goes to the selected step in the captured pipeline and clears approval. |
 | Free disk space and keep the issue reserved | **Park** | Stops work, drops queued messages and removes checkouts. **Unpark** rebuilds clean checkouts on demand and can reuse retained Codex history. |
 | Start the card from step one | **Restart card** | Captures the current version of the selected pipeline. Clears approval, holds, messages, session associations and checkouts. Keeps links, prerequisites and history. |
 | Release the issue entirely | **Delete** | Removes the card from use, clears dependency links and releases its issue. An open eligible issue may immediately get a new card. Historical statistics retain a deletion marker. |

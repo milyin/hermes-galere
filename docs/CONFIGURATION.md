@@ -1,6 +1,6 @@
 # Configuration reference
 
-Galère 0.1.8 stores each project in its own local Git repository. The versioned document is `project.json`. Use **Settings → Project → Edit JSON** to inspect it. **Back to form** validates your edits and updates the draft. **Save to Git** commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.
+Galère 0.2.0 stores each project in its own local Git repository. The versioned document is `project.json`. Use **Settings → Project → Edit JSON** to inspect it. **Back to form** validates your edits and updates the draft. **Save to Git** commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.
 
 ## Minimal project
 
@@ -27,7 +27,7 @@ Keys are case sensitive. Unknown fields are rejected. Keep the serialized projec
 
 | Field | Type and default | Meaning |
 | --- | --- | --- |
-| `version` | Integer `1` | Project document format. |
+| `version` | Integer `2` | Galère converts version 1 projects once and commits the result to project Git. |
 | `name` | Required string | Display name, 1–100 characters. |
 | `operator` | Required string | Personal GitHub username without `@`. |
 | `label` | Label, `galere` | [Intake label](CARDS.md#intake-label) on open issues. |
@@ -36,12 +36,14 @@ Keys are case sensitive. Unknown fields are rejected. Keep the serialized projec
 | `instructions` | Prompt, empty | Guidance shared by Workers. |
 | `apps` | Required map | 1–100 named App registrations and installations. |
 | `repositories` | Required list | 1–50 distinct work repositories. |
-| `workers` | Map of 1–100 Workers | Defaults to Developer, Reviewer, Merger, Architect and QA. |
+| `workers` | Map of 1–100 Workers | Defaults to Developer, Reviewer, Merger and Architect. |
 | `staff` | Map of two profiles | `GitHubManager` and `ProjectManager`. |
-| `pipelines` | Nonempty map | Defaults to `standard` for tasks and `planning` for [umbrella issues](CARDS.md#umbrella-issues). |
+| `pipelines` | Map of 1–64 pipelines | The defaults are `standard`, `Report` and `umbrella`. See [Pipelines](PIPELINES.md). |
+| `signals` | Map of 1–128 results | Custom results extend the supplied vocabulary. Each has a description and optional `require` list of `reason` or named links such as `links.report`. |
+| `umbrella_pipeline` | Name, `umbrella` | The GitHub adapter uses this pipeline for [umbrella issues](CARDS.md#umbrella-issues). |
 | `default_pipeline` | Name, `standard` | Used if no route matches. |
-| `routes` | Label to pipeline map, empty | The reserved `umbrella` label always selects planning. First matching label wins for ordinary tasks. Keep rule order when editing. |
-| `schedules` | Name to job map | Defaults to `intake` and `plan` on, `qa` off. |
+| `routes` | Label to pipeline map, empty | The reserved `umbrella` label selects the configured objective pipeline first. First matching label wins for ordinary tasks. Keep rule order when editing. |
+| `schedules` | Name to job map | Defaults to `intake` and `plan`, both enabled. |
 | `peers` | Label to target branch map, empty | [Other installations](SETUP.md#two-installations-on-the-same-repository) participating in closure. Use different labels. |
 | `backup` | Object or `null` | Optional [GitHub configuration backup](SETUP.md#7-back-up-or-restore-configuration). |
 
@@ -59,9 +61,25 @@ A backup uses the same fields. Its `branch` is the base to merge from. Its addit
 | --- | --- |
 | All agents | `model` defaults to the harness or profile default. `prompt` defaults to empty. `effort` accepts `none`, `minimal`, `low`, `medium`, `high` or `xhigh` and defaults to `high`. Check actual model support. |
 | Staff | `provider` defaults to the Hermes profile’s provider. Staff names are reserved. |
-| Worker | `harness` is `codex`. `role` is `Developer`, `Reviewer`, `Merger`, `Architect`, `QA` or `Custom`. New definitions default to `Custom`. `app` is an alias or `null`. |
-| Pipeline | `steps` holds 1–32 Worker names, initially `["Developer", "Reviewer"]`. `delivery` names a Worker with the Merger role, initially `Merger`. Only delivery can use a Merger. One pipeline must have `tracking: true` and exactly two steps, an Architect followed by QA. It verifies the integrated project without invoking a Merger. When loading an older document, Galère supplies this pipeline if absent and preserves existing schedule choices. |
-| Project job | Required `agent` identifies a Worker other than a Merger, or `GitHubManager`. Required `cron` uses [five numeric UTC fields](SCHEDULES.md#set-a-schedule). `prompt` defaults to empty. `enabled` defaults to `true` for a new job definition. |
+| Worker | `harness` is `codex`. `role` is `Developer`, `Reviewer`, `Merger`, `Architect` or `Custom`. New definitions default to `Custom`. `app` is an alias or `null`. |
+| Pipeline | `input` is `task` by default, `objective` for an umbrella, or `report` for a handoff. `entry` names the first step. `states` holds 1–64 named steps with outcomes in `on`. [Edit steps and results](PIPELINES.md). |
+| Project job | Required `agent` identifies a Worker other than a Merger, or `GitHubManager`. Required `cron` uses [five numeric UTC fields](SCHEDULES.md#set-a-schedule). `prompt` defaults to empty. `enabled` defaults to `true`. `assignment` selects `routine` or `plan`. If omitted on an Architect job, it defaults to `plan`. For `plan`, `on_idle` and `on_evidence` enable additional triggers. Both default to true. |
+
+A Worker state declares `worker` and can specify `assignment`, `prompt`, `stackable` and `requires_closed`. Other states use `operation` or `wait`. The keys under `on` are the only allowed results at that step. This fragment of the default `standard` pipeline routes findings to `Report`.
+
+```json
+{
+  "worker": "Developer",
+  "assignment": "develop",
+  "on": {
+    "ready": { "to": "review" },
+    "report": { "pipeline": "Report" },
+    "blocked": { "wait": "resolution" }
+  }
+}
+```
+
+An outcome can require additional fields, for example `{"to":"measure","require":["reason","links.delivery"]}`. Use [the operation reference](CONTRACTS.md#built-in-operations) to check the inputs and results of each built-in step.
 
 [Build a pipeline and route issues](PIPELINES.md) or [connect several repositories](SETUP.md#several-repositories-or-apps).
 

@@ -1,6 +1,19 @@
-# Galère 0.1.8 verification
+# Galère 0.2.0 verification
 
 Use [Verify an update](SETUP.md#verify-an-update) to check your own installation. The following results come from isolated test homes on Linux under WSL2. See [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
+
+## Configurable pipelines on 20 December 2026
+
+The [pipeline editor walkthrough](../tests/pipeline_browser.py) changed all three pipeline names and all four Worker names, added a benchmark result, moved the review step and changed the rework destination. Chromium and Firefox each exercised the real bundled UI, API and scheduler against a temporary project and a simulated GitHub installation. A bad draft selected the offending step. Reply preview, correction history, an in-flight rename, a blocker, a proposal and an independent goal review all followed the configured graph.
+
+| Check | Observation |
+| --- | --- |
+| [Shared subtasks and whole-goal review](../tests/test_pipelines.py) | A single shared task held two umbrellas open. After both passed, the parent Reviewer declined an incompatible integration. The parent required another assessment, independent review and a new operator decision after the repair. No project schedule was enabled. |
+| [Conditional testing](scenarios/conditional-testing.yaml) | A missing reason returned to the original session. The corrected reply started the Tester. Redelivery after a simulated gateway crash caused just one review request. |
+| [Partial cross-repository merge](../tests/test_delivery.py) | Real Git, Codex and GitHub CLI processes ran against loopback services. A scheduled Architect reproduced a version mismatch, recorded both revisions and opened one repair. A second fresh pass reused the issue. |
+| [Upgrade and recovery](../tests/test_pipelines.py) | The converted configuration kept disabled jobs off. Existing holds, sessions and valid decisions survived a second startup. A review in flight under the old protocol could still finish. A prolonged simulated provider outage released the slot and retained the reply for rechecking. |
+
+The tests prescribe model replies and operator decisions. They check routing, evidence and side effects. An independent reviewer can still miss a real integration problem. The earlier records below refer to the workflows and versions in use at their dates.
 
 ## Cleaning up a closed card on 19 December 2026
 

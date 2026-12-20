@@ -13,7 +13,7 @@ import httpx
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 
-from . import diagnostics, host
+from . import diagnostics, host, pipelines
 from .config import UMBRELLA, App, InvalidFields, Repository, selected_app
 from .keys import signing_key
 from .store import Error, encode
@@ -93,6 +93,10 @@ def jwt(app_id, secret, now):
     return (body + b"." + _b64(sig)).decode()
 
 
+class Unavailable(Error):
+    """Temporary failure while checking workspace evidence."""
+
+
 class GitHubResponseError(Error):
     def __init__(self, status, method, path):
         self.status = status
@@ -124,10 +128,15 @@ def request(client, method, path, token, body=None, *, deadline=None):
             follow_redirects=False,
         )
         if response.status_code not in (200, 201, 202, 204):
+            headers = getattr(response, "headers", {})
+            if response.status_code == 403 and (
+                headers.get("x-ratelimit-remaining") == "0" or headers.get("retry-after")
+            ):
+                raise Unavailable("GitHub rate limit reached. Wait before retrying this request.")
             raise GitHubResponseError(response.status_code, method, path)
         return response.json() if response.content else {}
     except (httpx.HTTPError, json.JSONDecodeError):
-        raise Error(
+        raise Unavailable(
             "GitHub request failed. Check connectivity and reconcile before retrying a write."
         ) from None
 
@@ -397,11 +406,20 @@ class Apps:
 def assignments(cfg, repo):
     """Combine the permissions needed by all agents sharing an installation."""
     groups = {}
+    duties = {}
+    for pipeline in cfg.get("pipelines", {}).values():
+        for state in pipeline.get("states", {}).values():
+            role = pipelines.ASSIGNMENT_ROLES.get(state.get("assignment"))
+            if role:
+                duties.setdefault(state["worker"], set()).add(role)
+    for job in cfg.get("schedules", {}).values():
+        if job.get("assignment") == "plan":
+            duties.setdefault(job["agent"], set()).add("Architect")
     for name in ("GitHubManager", "ProjectManager", *cfg["workers"]):
         app = selected_app(cfg, repo, name)
         key = app["id"], app["installation"], app["slug"]
         role = cfg["workers"].get(name, {}).get("role", name)
-        groups.setdefault(key, (app, set()))[1].add(role)
+        groups.setdefault(key, (app, set()))[1].update({role, *duties.get(name, ())})
     return list(groups.values())
 
 
@@ -447,16 +465,14 @@ def require_access(cfg, report):
 def permission_gaps(roles, grants):
     """Report likely limits without requiring broad access for a specialized App."""
     expected = {}
-    if roles & {"GitHubManager", "ProjectManager", "Architect", "QA"}:
+    if roles & {"GitHubManager", "ProjectManager", "Architect", "Reviewer"}:
         expected["issues"] = "write"
     if roles & {"Developer", "Merger"}:
         expected["contents"] = "write"
-    elif roles & {"Architect", "QA", "GitHubManager"}:
+    elif roles & {"Architect", "Reviewer", "GitHubManager"}:
         expected["contents"] = "read"
-    if roles & {"GitHubManager", "Developer", "Merger", "Reviewer", "Architect", "QA"}:
+    if roles & {"GitHubManager", "Developer", "Merger", "Reviewer", "Architect"}:
         expected["pull_requests"] = "write" if "Developer" in roles else "read"
-    if "Reviewer" in roles and grants.get("issues") != "write":
-        expected["pull_requests"] = "write"
     return [
         f"{key.replace('_', ' ')} ({level})"
         for key, level in expected.items()

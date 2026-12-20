@@ -39,9 +39,12 @@ def test_card_notice_lifecycle_and_deduplication(tmp_path):
     lab.tool("retry", card=key)
     assert not notices()
     lab.engine.tick()
-    lab.act("Developer", links={"task": ISSUE, "delivery": "work:delivery"})
-    lab.act("Reviewer", "approved")
-    assert notices()[0]["url"] == "work:delivery" and notices()[0]["kind"] == "approval"
+    lab.act("Developer", links={"task": ISSUE, "delivery": "https://github.com/demo/project/pull/42"})
+    lab.act("Reviewer", "accept")
+    assert (
+        notices()[0]["url"] == "https://github.com/demo/project/pull/42"
+        and notices()[0]["kind"] == "approval"
+    )
     with pytest.raises(Error):
         lab.operator("resolve", id=notices()[0]["id"])
     with pytest.raises(Error):
@@ -119,7 +122,7 @@ def test_transcripts_expire_by_age_and_size_keep_aggregates(tmp_path):
     with lab.store.transaction(read=True) as tx:
         assert len(tx.all("SELECT at FROM samples")) == 1
         assert tx.run(dev["id"])["result"] == "ready"
-    lab.act("Reviewer", "approved")
+    lab.act("Reviewer", "accept")
     old, recent = log.path, active.path
     for i, path in enumerate((old, recent)):
         path.write_bytes(b" " * 700000)
@@ -140,26 +143,26 @@ def test_repair_candidate_isolated_tested_and_retained(tmp_path):
     assert record["build"] == activation.LOADED_BUILD
     path = Path(record["path"])
     assert (path / "ruff.toml").is_file() and (path / "scripts/catalog_entry.py").is_file()
-    original = host.PACKAGE / "galere/prompts/QA.md"
+    original = host.PACKAGE / "galere/prompts/Reviewer.md"
     content = original.read_text()
-    qa = path / "galere/prompts/QA.md"
-    assert qa.read_text() == content
+    prompt_path = path / "galere/prompts/Reviewer.md"
+    assert prompt_path.read_text() == content
 
     def check():
-        return "pass" if "Test synthetic fixture 12345." in qa.read_text() else "fail"
+        return "pass" if "Test synthetic fixture 12345." in prompt_path.read_text() else "fail"
 
     assert check() == "fail"
     data = dict(
         id=record["id"],
         diagnosis="Missing test step",
-        test="Check the QA prompt",
+        test="Check the Reviewer prompt",
         before=check(),
         after="pass",
         rollback="Reinstall the previous plugin revision",
     )
     with pytest.raises(Error, match="patch"):
         tool("propose", **data)
-    qa.write_text(content + "\nTest synthetic fixture 12345.\n")
+    prompt_path.write_text(content + "\nTest synthetic fixture 12345.\n")
     (path / "zz-example.md").write_text("Explicit Markdown line break  \n")
     assert check() == "pass"
     proposal = tool("propose", **data)
@@ -357,7 +360,7 @@ def test_scheduled_intake_allows_clock_and_launcher_delay(tmp_path, minutes, lat
 
 
 def test_late_pulse_only_allows_the_latest_occurrence(tmp_path):
-    lab = Lab(tmp_path, schedules=dict(check=dict(agent="QA", cron="* * * * *")))
+    lab = Lab(tmp_path, schedules=dict(check=dict(agent="Reviewer", cron="* * * * *")))
     lab.t = 123.6
     lab.engine.tick()
     with lab.store.transaction(read=True) as tx:
@@ -373,18 +376,18 @@ def test_late_pulse_only_allows_the_latest_occurrence(tmp_path):
 
 
 def test_manual_run_at_same_tick_and_clean_fresh_schedule(tmp_path):
-    lab = Lab(tmp_path, schedules=dict(job=dict(agent="QA", cron="* * * * *")))
+    lab = Lab(tmp_path, schedules=dict(job=dict(agent="Reviewer", cron="* * * * *")))
     lab.t = 60
     assert lab.operator("run", job="job")
     lab.engine.tick()
-    first = lab.active("QA")
+    first = lab.active("Reviewer")
     folder = workspace.directory(lab.store, first)
     folder.mkdir(parents=True)
-    lab.act("QA", memory="Use the local acceptance suite.")
+    lab.act("Reviewer", memory="Use the local acceptance suite.")
     workspace.clean(lab.store)
     lab.t = 120
     lab.engine.tick()
-    next_run = lab.active("QA")
+    next_run = lab.active("Reviewer")
     assert not folder.exists() and first["session"] != next_run["session"]
     assert "local acceptance suite" in lab.trace[-1]["prompt"]
     lab.t = 600

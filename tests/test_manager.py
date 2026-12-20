@@ -33,7 +33,7 @@ def deliver(lab, urls=(PR,)):
     lab.act("Developer", links=refs)
     for url in urls:
         lab.forge.report(lab.active("Reviewer"), url=url)
-    lab.act("Reviewer", "approved")
+    lab.act("Reviewer", "accept")
     return card
 
 
@@ -166,7 +166,7 @@ def test_previous_pull_feedback_remains_context_when_delivery_is_replaced(tmp_pa
     lab.forge.publish(dev, url=replacement)
     lab.act("Developer", links={**dev["context"]["links"], "delivery": replacement})
     lab.forge.report(lab.active("Reviewer"), url=replacement)
-    lab.act("Reviewer", "approved")
+    lab.act("Reviewer", "accept")
     lab.forge.approve(url=replacement)
     assert list(lab.tool("confirm", card=card)["pulls"]) == [replacement]
 
@@ -177,7 +177,7 @@ def test_reopened_source_reuses_card_but_starts_once_with_current_route(tmp_path
     lab = Lab(
         tmp_path,
         routes={"new-label": "updated"},
-        pipelines={"standard": {}, "updated": {"steps": ["QA", "Developer", "Reviewer"]}},
+        pipelines={"standard": {}, "updated": {"steps": ["Reviewer", "Developer", "Reviewer"]}},
     )
     card = deliver(lab)
     land(lab, card)
@@ -196,7 +196,7 @@ def test_reopened_source_reuses_card_but_starts_once_with_current_route(tmp_path
         assert not tx.one("SELECT 1 FROM sessions WHERE card=?", card)
     clean(lab.store)
     lab.engine.tick()
-    assert lab.active("QA")["generation"] == 2
+    assert lab.active("Reviewer")["generation"] == 2
 
 
 def test_contributor_policy_and_worker_issue(tmp_path):
@@ -376,7 +376,7 @@ def test_rejected_integration_returns_to_development(tmp_path):
     lab = Lab(tmp_path)
     card = deliver(lab)
     agreement(lab, card)
-    lab.act("Merger", "changes_requested", reason="Substantive work needed")
+    lab.act("Merger", "decline", reason="Substantive work needed")
     assert lab.active("Developer")["context"]["links"]["delivery"] == PR
     assert not lab.board()[card]["acceptance"]
     assert lab.forge.issues[ISSUE]["state"] == "open"
@@ -395,7 +395,7 @@ def test_custom_report_needs_review_and_current_operator_agreement(tmp_path):
     notes = lab.forge.issues[ISSUE]["comments_log"]
     notes.append(item("example[bot]", report, "Report\n" + prompts.signature(lab.active("Analyst"))))
     lab.act("Analyst", links={"task": ISSUE, "report": report})
-    review = lab.act("Reviewer", "approved")
+    review = lab.act("Reviewer", "accept")
     with pytest.raises(Error, match="agreement"):
         lab.tool("confirm", card=card)
     consent = ISSUE + "#issuecomment-3"
@@ -413,11 +413,15 @@ def test_custom_report_needs_review_and_current_operator_agreement(tmp_path):
     notes[1]["body"] = "Wait"
     with pytest.raises(InvalidAgreement, match="agreement changed"):
         lab.tool("close", card=card)
+    assert lab.board()[card]["phase"] == "approval" and not lab.board()[card]["acceptance"]
     notes[1]["body"] = "I accept this report"
+    lab.tool("confirm", card=card, comment=consent)
     notes[0]["body"] += " New conclusion"
     with pytest.raises(InvalidAgreement, match="report changed"):
         lab.tool("close", card=card)
+    assert lab.board()[card]["phase"] == "approval" and not lab.board()[card]["acceptance"]
     notes[0]["body"] = notes[0]["body"].removesuffix(" New conclusion")
+    lab.tool("confirm", card=card, comment=consent)
     lab.tool("close", card=card)
     assert lab.forge.issues[ISSUE]["state"] == "closed"
 
@@ -428,7 +432,7 @@ def test_revised_custom_report_needs_review_and_consent_for_the_latest_text(tmp_
     url = ISSUE + "#issuecomment-14"
     notes = lab.forge.issues[ISSUE]["comments_log"]
     developer = lab.act("Analyst", links={"task": ISSUE, "report": url})
-    reviewer = lab.act("Reviewer", "approved")
+    reviewer = lab.act("Reviewer", "accept")
     signature = prompts.signature(reviewer)
     notes.extend(
         [

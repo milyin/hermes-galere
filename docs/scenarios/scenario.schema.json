@@ -9,6 +9,19 @@
     "version": { "const": 1 },
     "id": { "$ref": "#/definitions/name" },
     "fixture": { "$ref": "#/definitions/name" },
+    "project": {
+      "description": "Optional recursive overrides of the fixture's editable routing definitions.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pipelines": { "type": "object" },
+        "signals": { "type": "object" },
+        "workers": { "type": "object" },
+        "routes": { "type": "object" },
+        "default_pipeline": { "type": "string" },
+        "umbrella_pipeline": { "type": "string" }
+      }
+    },
     "origin": {
       "type": "object",
       "additionalProperties": false,

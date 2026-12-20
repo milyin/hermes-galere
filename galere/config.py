@@ -17,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+from . import pipelines as flow
 from .store import Error
 
 Name = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]{0,47}$")]
@@ -165,7 +166,7 @@ class Staff(Agent):
 
 class Worker(Agent):
     harness: Literal["codex"] = "codex"
-    role: Literal["Developer", "Reviewer", "Merger", "Architect", "QA", "Custom"] = "Custom"
+    role: Literal["Developer", "Reviewer", "Merger", "Architect", "Custom"] = "Custom"
     app: Name | None = None
 
     @field_validator("model")
@@ -179,17 +180,14 @@ class Worker(Agent):
         return value
 
 
-class Pipeline(Document):
-    steps: list[Name] = Field(default_factory=lambda: ["Developer", "Reviewer"], min_length=1, max_length=32)
-    delivery: Name = "Merger"
-    tracking: bool = False
-
-
 class Job(Document):
     agent: Name
     cron: str
+    assignment: Literal["routine", "plan"] = "routine"
     prompt: Prompt = ""
     enabled: bool = True
+    on_evidence: bool = True
+    on_idle: bool = True
 
     @field_validator("cron")
     @classmethod
@@ -217,19 +215,18 @@ def schedule_preview(expression, now):
 
 
 def default_workers():
-    return {name: Worker(role=name) for name in ("Developer", "Reviewer", "Merger", "Architect", "QA")}
+    return {name: Worker(role=name) for name in ("Developer", "Reviewer", "Merger", "Architect")}
 
 
 def default_jobs():
     return {
         "intake": Job(agent="GitHubManager", cron="*/10 * * * *"),
-        "plan": Job(agent="Architect", cron="0 8 * * *"),
-        "qa": Job(agent="QA", cron="0 22 * * *", enabled=False),
+        "plan": Job(agent="Architect", cron="0 8 * * *", assignment="plan"),
     }
 
 
 class Project(Document):
-    version: Literal[1] = 1
+    version: Literal[2] = 2
     name: str = Field(min_length=1, max_length=100)
     operator: Account
     label: Label = "galere"
@@ -240,7 +237,9 @@ class Project(Document):
     staff: dict[Name, Staff] = Field(
         default_factory=lambda: {"GitHubManager": Staff(), "ProjectManager": Staff()}
     )
-    pipelines: dict[Name, Pipeline] = Field(default_factory=lambda: {"standard": Pipeline()}, min_length=1)
+    signals: dict[Name, dict] = Field(default_factory=flow.vocabulary, min_length=1, max_length=128)
+    pipelines: dict[Name, dict] = Field(default_factory=flow.default_pipelines, min_length=1, max_length=64)
+    umbrella_pipeline: Name = "umbrella"
     default_pipeline: Name = "standard"
     routes: dict[Label, Name] = Field(default_factory=dict)
     schedules: dict[Name, Job] = Field(default_factory=default_jobs)
@@ -248,6 +247,14 @@ class Project(Document):
     instructions: Prompt = ""
     external_issues: Literal["authorize", "allow"] = "authorize"
     backup: Backup | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate(cls, value):
+        document = flow.upgrade(value)
+        if isinstance(document, dict) and isinstance(document.get("signals"), dict):
+            return {**document, "signals": {**flow.vocabulary(), **document["signals"]}}
+        return document
 
     @model_validator(mode="after")
     def cross_check(self):
@@ -271,38 +278,34 @@ class Project(Document):
             raise ValueError(
                 "Reserve umbrella for project plans. Use a separate intake label and route labels."
             )
-        tracking = [name for name, pipe in self.pipelines.items() if pipe.tracking]
-        if not tracking:
-            # Include the planning route when opening an older project document.
-            # Never replace a custom pipeline or turn on an explicitly disabled job.
-            def choose(role):
-                return next((n for n, w in self.workers.items() if w.role == role), role)
-
-            name = "planning"
-            for index in range(2, len(self.pipelines) + 2):
-                if name not in self.pipelines:
-                    break
-                name = f"planning{index}"
-            self.pipelines[name] = Pipeline(
-                steps=[choose("Architect"), choose("QA")], delivery=choose("Merger"), tracking=True
-            )
-            tracking = [name]
-        if len(tracking) != 1 or tracking[0] in {self.default_pipeline, *self.routes.values()}:
-            raise ValueError("Use one tracking pipeline exclusively for the umbrella label.")
         if self.default_pipeline not in self.pipelines or set(self.routes.values()) - self.pipelines.keys():
             raise ValueError("Check the default pipeline and label routes")
-        for name, pipe in self.pipelines.items():
-            if set(pipe.steps + [pipe.delivery]) - self.workers.keys():
-                raise ValueError(f"{name} references an unknown Worker")
-            if pipe.tracking and [self.workers[w].role for w in pipe.steps] != ["Architect", "QA"]:
-                raise ValueError("The tracking pipeline needs an Architect followed by independent QA.")
-            if self.workers[pipe.delivery].role != "Merger" or any(
-                self.workers[w].role == "Merger" for w in pipe.steps
-            ):
-                raise ValueError("Reserve the Merger for approved delivery")
+        if self.pipelines.get(self.umbrella_pipeline, {}).get("input") != "objective":
+            raise ValueError("Choose an objective pipeline for the umbrella label.")
+        if any(
+            self.pipelines[key].get("input", "task") != "task"
+            for key in (self.default_pipeline, *self.routes.values())
+        ):
+            raise ValueError("Choose task pipelines for ordinary intake.")
+        flow.validate(self.pipelines, self.signals, self.workers)
+        for pipe in self.pipelines.values():
+            for node in pipe["states"].values():
+                if "worker" in node and not can_assign(
+                    self.workers[node["worker"]].model_dump(), node.get("assignment")
+                ):
+                    raise ValueError("Reserve the Merger for approved delivery")
         for job in self.schedules.values():
             if job.agent != "GitHubManager" and job.agent not in self.workers:
                 raise ValueError("Schedules can run project Workers and the GitHub Manager")
+            if (
+                "assignment" not in job.model_fields_set
+                and job.agent in self.workers
+                and self.workers[job.agent].role == "Architect"
+            ):
+                # Projects saved before the schedule had a distinct assignment.
+                job.assignment = "plan"
+            if job.assignment == "plan" and job.agent not in self.workers:
+                raise ValueError("Choose a Worker to assess project plans.")
             if job.agent in self.workers and self.workers[job.agent].role == "Merger":
                 raise ValueError("A Merger needs an approved card")
         for label, branch in self.peers.items():
@@ -310,6 +313,11 @@ class Project(Document):
             if label.casefold() == self.label.casefold():
                 raise ValueError("Each participating installation needs a distinct label")
         return self
+
+
+def can_assign(worker, assignment):
+    """Keep the integration capability exclusive to approved delivery."""
+    return bool(worker) and ((worker.get("role") == "Merger") == (assignment == "merge"))
 
 
 class Settings(Document):

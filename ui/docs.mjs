@@ -38,6 +38,8 @@ export const topics = {
   model: 'pipelines/#choose-a-model-and-instructions',
   memory: 'pipelines/#worker-memory',
   pipeline: 'pipelines/',
+  results: 'pipelines/#results-and-destinations',
+  preview: 'pipelines/#test-a-reply',
   routing: 'pipelines/#route-issues-by-label',
   snapshot: 'pipelines/#change-a-running-pipeline',
   scheduler: 'schedules/#scheduler-and-schedules',

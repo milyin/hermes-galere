@@ -270,7 +270,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             schedules={
                 "intake": dict(agent="GitHubManager", cron="*/10 * * * *", enabled=False),
                 "plan": dict(agent="Architect", cron="0 9 * * *", enabled=False, prompt="Plan test"),
-                "quality": dict(agent="QA", cron="0 21 * * *", enabled=False, prompt="QA test"),
+                "quality": dict(agent="Reviewer", cron="0 21 * * *", enabled=False, prompt="Reviewer test"),
             },
         )
     )
@@ -533,12 +533,12 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
                 pulse()
                 assert not state("SELECT id FROM sessions WHERE id=?", run["session"])
                 assert not workspace.directory(store, run).exists()
-            assert [x[0] for x in scheduled] == ["Architect", "Architect", "QA"]
+            assert [x[0] for x in scheduled] == ["Architect", "Architect", "Reviewer"]
             assert all(x[1] for x in scheduled) and len({x[1] for x in scheduled}) == 3
             assert [memory in x[2] for x in scheduled] == [False, True, False]
-            assert "QA test" in scheduled[2][2] and "Plan test" in scheduled[0][2]
+            assert "Reviewer test" in scheduled[2][2] and "Plan test" in scheduled[0][2]
             history = History(store, project_id)
-            assert history.memory("Architect").strip() == history.memory("QA").strip() == memory
+            assert history.memory("Architect").strip() == history.memory("Reviewer").strip() == memory
             assert len(calls) == 9 and api.issued == 10
             print("PASS separate fresh scheduled threads, cleanup and per-Worker project memory")
             if browser:
@@ -574,7 +574,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
                     assert head != first
                     # A successful forced reinstall of a pinned source can keep
                     # the original commit. A consistency check alone cannot tell.
-                    force = ("plugins", "install", local.as_uri(), "--enable", "--force")
+                    force = ("plugins", "install", local.as_uri(), "--enable", "--force", "--yes-deps")
                     native.command(*force, timeout=180)
                     mismatch = subprocess.run(
                         [hermes, "galere-check", "--expect", head],
@@ -611,7 +611,9 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             project_row = "SELECT revision,paused,config FROM projects WHERE id=? AND removed IS NULL"
             before = state(project_row, project_id)
             assert before
-            native.command("plugins", "install", local.as_uri(), "--enable", "--force", timeout=180)
+            native.command(
+                "plugins", "install", local.as_uri(), "--enable", "--force", "--yes-deps", timeout=180
+            )
             assert state(project_row, project_id) == before
             assert History(store, project_id).document() == before["config"]
             assert state("SELECT phase FROM cards WHERE id=?", card)["phase"] == "closed"

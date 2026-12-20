@@ -10,19 +10,16 @@ import hashlib
 import re
 
 from . import cards
-from .github import canonical, reference
+from .github import GitHubResponseError, Unavailable, actor, canonical, digest, edited, reference
 from .store import Error, encode
 
 
 class Reassess(Error):
-    """New evidence superseded the plan. A retry of the same QA step would be stale."""
+    """New evidence superseded the plan. A retry of the same review would be stale."""
 
 
 def pipeline(cfg):
-    name = next((name for name, spec in cfg["pipelines"].items() if spec.get("tracking")), None)
-    if not name:
-        raise Error("Save project settings to add the Architect and QA tracking pipeline.")
-    return name
+    return cfg["umbrella_pipeline"]
 
 
 def fingerprint(*items):
@@ -65,14 +62,20 @@ def parse(cfg, source, issue, note):
             if not match or match[1] in targets:
                 raise Error("Use one Target line per repository with its full integrated revision.")
             targets[match[1]] = match[2].lower()
-    if status == "verify" and (open_items or not children):
+    if status == "verify" and open_items:
         raise Error("Complete the plan checklist before requesting verification.")
     if status == "verify" and set(targets) != {r["name"] for r in cfg["repositories"]}:
         raise Error("List every repository's integrated revision before requesting verification.")
-    revision = fingerprint(note["html_url"], note["body"], note.get("updated_at"))
+    # Reordering priorities is administrative. A real scope, evidence or target
+    # change invalidates the independent review.
+    content = [s for s in lines if not s.lower().startswith("priority:")]
+    if content and re.search(r" \d+\.\d+\.\d+\+[a-f0-9]{8}, ", content[-1]):
+        content.pop()
+    revision = fingerprint(note["html_url"], content)
     return dict(
         url=note["html_url"],
         revision=revision,
+        assessed_at=edited(note),
         priority=int(priority),
         children=children,
         remaining=open_items,
@@ -83,62 +86,139 @@ def parse(cfg, source, issue, note):
 
 
 def current(manager, row, issue):
-    """Match both the installation and the attribution of a real planning invocation."""
+    """Match the installation and a successful, authorized plan-writing invocation."""
     cfg = manager.cfg
-    name = row["snapshot"]["steps"][0]
     repo = reference(cfg, row["source"], "issues")[0]["name"]
     with manager.store.transaction(read=True) as tx:
+        prior = cards.plan(tx, row)
         authors = tx.all(
             """SELECT DISTINCT json_extract(config,'$.signature') signature,
-                json_extract(config,?) identity, proof.value AS publication
-                FROM runs LEFT JOIN json_each(metrics,'$.report_proof.plans') AS proof
-                WHERE project=? AND ((worker=? AND job IS NOT NULL) OR
-                     (json_extract(config,'$.report_stage')='apply' AND result='ready' AND proof.value IS NOT NULL))
-                AND json_extract(config,'$.role')='Architect'
-                AND state='finished' AND result IN ('ready','blocked')""",
+              json_extract(config,?) identity, proof.value AS publication
+              FROM runs LEFT JOIN json_each(metrics,'$.report_proof.plans') AS proof
+              WHERE project=? AND state='finished' AND (
+                (job IS NOT NULL AND (json_extract(config,'$.assignment')='plan' OR
+                  (json_type(config,'$.assignment') IS NULL AND json_extract(config,'$.role')='Architect'))
+                  AND result IN ('ready','blocked'))
+                OR (card=? AND json_extract(config,'$.assignment')='assess' AND result IN ('ready','more_work'))
+                OR (json_extract(config,'$.report_stage')='apply' AND result='ready' AND proof.value IS NOT NULL))""",
             '$.identity."' + repo + '"',
             manager.project,
-            name,
+            row["id"],
         )
     notes = []
-    for comment in issue["comments_log"]:
-        lines = [s.strip() for s in (comment.get("body") or "").strip().splitlines()]
-        if not lines or lines[0] != marker(cfg["label"]):
+    for note in issue["comments_log"]:
+        lines = {s.strip() for s in (note.get("body") or "").splitlines()}
+        if (note.get("body") or "").strip().split("\n", 1)[0].strip() != marker(cfg["label"]):
             continue
-        actor = (comment.get("user") or {}).get("login", "").casefold()
         if any(
             a["signature"] in lines
-            and (a["identity"] or "").casefold() == actor
-            and (a["publication"] is None or a["publication"] == comment["html_url"])
+            and (a["identity"] or "").casefold() == actor(note)
+            and (a["publication"] is None or a["publication"] == note["html_url"])
             for a in authors
         ):
-            notes.append(comment)
+            notes.append(note)
     if not notes:
         return {}
-    note = max(reversed(notes), key=lambda c: c.get("updated_at") or c.get("created_at") or "")
-    return parse(cfg, row["source"], issue, note)
+    note = max(reversed(notes), key=edited)
+    latest = parse(cfg, row["source"], issue, note)
+    # Keep a verified pre-upgrade decision valid if the exact signed publication
+    # and objective are still current. Edits to priority alone remain harmless.
+    if (
+        latest.get("candidate")
+        and prior.get("candidate")
+        and (
+            prior.get("scope") == latest["revision"]
+            or (
+                "assessed_at" not in prior
+                and prior["revision"] == fingerprint(note["html_url"], note["body"], note.get("updated_at"))
+            )
+        )
+    ):
+        latest["scope"] = latest["revision"]
+        latest["revision"] = prior["revision"]
+        latest["candidate"] = fingerprint(prior["revision"], issue["title"], issue["body"])
+    return latest
+
+
+def outcomes(manager, plan):
+    """Record actual outcomes, including a deletion before an external issue was closed."""
+    with manager.store.transaction(read=True) as tx:
+        temporary = {"id": "_", "plan": plan, "source": None}
+        rows = {
+            r["id"]: r
+            for r in tx.all(
+                "SELECT id,source,phase,hold FROM cards WHERE project=? AND deleted IS NULL", manager.project
+            )
+        }
+        cards.membership(tx, manager.project, {**rows, "_": temporary})
+    external = {}
+    states = temporary["subtasks"]
+    for url, status in list(states.items()):
+        if status == "awaiting intake":
+            # A checkbox can lag behind the source. Never convert a failed
+            # lookup into a deletion or let it discharge the parent's wait.
+            try:
+                record = manager.gh.issue_record(url)
+            except (GitHubResponseError, Unavailable):
+                external[url] = states[url] = "lookup failed"
+            else:
+                if record["state"] == "closed":
+                    external[url] = states[url] = "closed"
+    if external:
+        plan["external"] = external
+    return states
 
 
 def obstacle(manager, plan, heads):
     if plan["targets"] != heads:
         return "The integrated revision changed. Reassess the current targets."
-    with manager.store.transaction(read=True) as tx:
-        live = {
-            c["source"]
-            for c in tx.all(
-                "SELECT source FROM cards WHERE project=? AND deleted IS NULL AND phase!='closed'",
-                manager.project,
-            )
-        }
-    for child in plan["children"]:
-        if child in live:
-            return "A required task is still open. Reassess " + child
-        issue = manager.gh.issue_record(child)
-        if issue["state"] != "closed":
-            return "A required task is still open. Reassess " + child
-        if issue.get("state_reason") in {"not_planned", "duplicate"}:
-            return "A required task was closed without completion. Reassess " + child
+    for link, status in outcomes(manager, plan).items():
+        if status == "deleted":
+            continue
+        if status != "closed" or manager.gh.issue_record(link)["state"] != "closed":
+            return "A required task is still open. Reassess " + link
     return ""
+
+
+def assessment(manager, run, result):
+    """Only an individual card's assessment can advance to independent review."""
+    if result["status"] not in {"ready", "more_work"}:
+        return None
+    source = run["context"]["source"]
+    cfg = manager.cfg
+    issue = manager.gh.issue(source)
+    url = result["links"]["plan"]
+    repo = reference(cfg, source, "issues")[0]["name"]
+    note = next((c for c in issue["comments_log"] if c["html_url"] == url), None)
+    if (
+        not note
+        or actor(note) != run["config"]["identity"][repo].casefold()
+        or not (body := note.get("body", "").strip().splitlines())
+        or body[0].strip() != marker(cfg["label"])
+        or run["config"].get("signature") not in {line.strip() for line in body}
+    ):
+        raise Error("Return the signed plan comment on the current objective using this turn’s attribution.")
+    plan = parse(cfg, source, issue, note)
+    if result["status"] == "ready":
+        if not plan["candidate"]:
+            raise Error(
+                "Publish an assessment with verify status and integrated revisions before requesting review."
+            )
+        heads = manager.gh.heads()
+        if reason := obstacle(manager, plan, heads):
+            if "lookup failed" in plan.get("external", {}).values():
+                raise Unavailable("Waiting for the subtask lookup.")
+            plan.update(
+                candidate=None,
+                target_result="stale" if plan["targets"] != heads else "incomplete",
+                target_reason=reason,
+            )
+    else:
+        if plan["status"] != "tracking" or not any(
+            s not in {"deleted", "closed", "lookup failed"} for s in outcomes(manager, plan).values()
+        ):
+            raise Error("For more_work publish a tracking plan with at least one outstanding task.")
+    return plan
 
 
 def check(manager, row, issue, expected):
@@ -150,11 +230,12 @@ def check(manager, row, issue, expected):
     if (
         not latest.get("candidate")
         or latest["candidate"] != expected.get("candidate")
-        or (expected.get("rejected") == latest["candidate"] or latest["url"] != row["links"].get("plan"))
+        or latest["url"] != row["links"].get("plan")
     ):
-        raise Reassess("The current plan needs a fresh Architect assessment and independent QA.")
+        raise Reassess("The current plan needs a fresh Architect assessment and independent review.")
     if reason := obstacle(manager, latest, manager.gh.heads()):
         raise Reassess(reason)
+    latest["assessed_at"] = expected.get("assessed_at", latest["assessed_at"])
     return latest
 
 
@@ -166,9 +247,9 @@ def report_matches(plan, report):
 
 
 def verify_reply(manager, run, raw):
-    """Keep stale or incomplete QA results out of the operator's approval queue."""
+    """Keep stale or incomplete reviews out of the operator's approval queue."""
     result = cards.decode(raw, run)
-    if result["status"] not in {"ready", "changes_requested"}:
+    if result["status"] not in {"accept", "decline"}:
         return
     row = manager.card(run["card"])
     issue = manager.gh.issue(row["source"])
@@ -182,9 +263,12 @@ def verify_reply(manager, run, raw):
         or not report_matches(plan, report)
         or (report.get("user") or {}).get("login", "").casefold() != cfg["identity"][repo].casefold()
         or cfg.get("signature") not in {s.strip() for s in report["body"].splitlines()}
-        or (report.get("updated_at") or "") < (notes[plan["url"]].get("updated_at") or "")
+        or edited(report) < plan["assessed_at"]
     ):
-        raise Error("Publish a current signed QA report with the plan permalink and all target commits.")
+        raise Error(
+            "Publish a current signed objective review with the plan permalink and all target commits."
+        )
+    return {"url": report["html_url"], "digest": digest(report), "candidate": plan["candidate"]}
 
 
 def _sync(manager, row, issue, heads):
@@ -194,19 +278,20 @@ def _sync(manager, row, issue, heads):
         plan = current(manager, row, issue)
     except Error as exc:
         plan, reason = {}, str(exc)
-    if old.get("rejected") and old.get("rejected") == plan.get("candidate"):
-        plan["rejected"] = old["rejected"]
-    if plan.get("candidate") and not plan.get("rejected"):
-        if old.get("revision") == plan["revision"] and old.get("candidate") != plan["candidate"]:
-            reason = "The objective changed. Revise the assessment against the current requirements."
-        else:
-            reason = obstacle(manager, plan, heads)
-    # A missing/superseded publication must never authorize the previous assessment.
-    if not plan and not reason:
-        with manager.store.transaction(read=True) as tx:
-            assessed = tx.option("planning-assessed-" + manager.project, {})
-        if old or (row["source"] in assessed.get("sources", []) and row["created"] <= assessed["at"]):
-            reason = "No signed plan was found. Check the planning log and publish a current assessment."
+    if plan:
+        outcomes(manager, plan)
+        if old.get("revision") == plan["revision"] and old.get("assessed_at"):
+            plan["assessed_at"] = old["assessed_at"]
+        if not old.get("candidate") and row["phase"] == "tracking":
+            # A global planning pass may update a list, never request review.
+            plan["candidate"] = None
+        if old.get("candidate") and row["phase"] not in {"tracking", "blocked", "stalled", "invalid"}:
+            if old["candidate"] != plan["candidate"]:
+                reason = "The objective or its evidence changed. Assess the current requirements."
+            elif old["candidate"] == plan["candidate"]:
+                reason = obstacle(manager, plan, heads)
+    elif old and not reason:
+        reason = "The signed plan is missing. Publish a current assessment."
     with manager.store.transaction("GitHubManager") as tx:
         fresh = tx.card(row["id"], manager.project)
         if (
@@ -219,9 +304,24 @@ def _sync(manager, row, issue, heads):
         ):
             return
         key = "plan-" + row["id"]
-        changed = old != plan
-        if changed:
+        if old != plan:
             tx.set_option(key, plan)
+            try:
+                view = cards.board(tx, manager.project)[row["id"]]
+            except Error as exc:
+                tx.set_option(key, old)
+                cards.change(tx, fresh, phase="blocked", reason=str(exc), acceptance=None)
+                tx.notice(
+                    "cycle-" + row["id"],
+                    "configuration",
+                    "Correct circular subtask links in " + row["title"],
+                    project=manager.project,
+                    card=row["id"],
+                    url=row["source"],
+                )
+                tx.event("plan.cycle", manager.project, card=row["id"])
+                return
+            tx.clear("cycle-" + row["id"])
             tx.event(
                 "plan.updated",
                 manager.project,
@@ -231,43 +331,13 @@ def _sync(manager, row, issue, heads):
                 status=plan.get("status"),
                 url=plan.get("url"),
             )
-        if reason:
-            if row["reason"] != reason or row["phase"] != "tracking":
-                cards.reconsider(tx, fresh, reason)
-            return
-        if plan.get("rejected"):
-            return
-        if not changed and fresh["phase"] != "tracking":
-            return
-        if not plan:
-            return
-        refs = {"task": row["source"], "plan": plan["url"]}
-        if not plan.get("candidate"):
-            if changed:
-                cards.change(
-                    tx,
-                    fresh,
-                    links=refs,
-                    phase="tracking",
-                    step=0,
-                    reason="",
-                    failures=0,
-                    purpose="task",
-                    acceptance=None,
-                )
-            return
-        cards.change(
-            tx,
-            fresh,
-            links=refs,
-            step=1,
-            phase="work",
-            reason="",
-            failures=0,
-            purpose="task",
-            acceptance=None,
-        )
-        tx.event("plan.verification", manager.project, card=fresh["id"], url=plan["url"])
+            if view["unfinished"] and row["phase"] != "tracking" and not row["hold"]:
+                cards.wait_again(tx, fresh, "A required task is still outstanding.")
+                return
+            if row["phase"] == "tracking" and plan:
+                cards.change(tx, fresh, links={**row["links"], "plan": plan["url"]})
+        if reason and (row["reason"] != reason or row["phase"] not in {"tracking", "work"}):
+            cards.reconsider(tx, fresh, reason)
 
 
 def reconcile(manager, table):

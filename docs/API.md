@@ -1,6 +1,6 @@
 # Galère interfaces
 
-Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.1.8.
+Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.2.0.
 
 | Goal | Start here |
 |---|---|
@@ -73,14 +73,15 @@ Times are Unix seconds. Cron expressions use five numeric fields in UTC. Convert
 
 | `/view` action | `data` and result |
 |---|---|
-| `overview` | Optional `project`. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, notices, resource sample and installation state. Without a selection the first available project opens. The `prerequisites` flags cover executable discovery only. Use `check_prerequisites` to test configuration. `background` lists active installation operations. `awaiting_collection` on a run means a reply awaits reconciliation. |
+| `overview` | Optional `project`. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, notices, resource sample and installation state. `catalog` lists assignments, inputs, operations, waits and built-in results. `upgrades` lists projects paused during migration. Without a selection the first available project opens. The `prerequisites` flags cover executable discovery only. Use `check_prerequisites` to test configuration. `background` lists active installation operations. `awaiting_collection` on a run means a reply awaits reconciliation. |
 | `template` | `config`. Validate and expand project defaults in memory. Use the complete result as an editable draft. |
+| `preview` | Complete draft `config`, `pipeline` name, Worker `state` ID, optional sample `links` and optional `reply` as a JSON string. Returns the `contract`, `schema` and sample `links`. A reply with request ID `preview` adds `destination` or `error` and `field`. No model or GitHub call. |
 | `schedule_preview` | `cron`. Next three timestamps. No job is scheduled. |
 | `detail` | `card`. Card status, dependencies, events, sessions, runs and queued message IDs. |
 | `session` | `run` and optional byte `offset`, initially 0. Append `items`, then pass the returned `offset` on the next read. Drain remaining items after `done`. An expired log may be empty. Reading never takes control. |
 | `activity` | Optional `project`, `card`, `limit` (default 120, maximum 500) and `before` (exclusive event sequence). Newest first. A background event can carry `log_id` and `log_action` while the matching entry remains in `diagnostics`. Use `run` for agent session logs. |
 | `diagnostics` | No fields. Recent operation logs across the installation. Each entry has an ID, action, state, build, start time, update time and steps. Completed operations include a finish time. A manual job can include its run ID. See [Diagnostic log](SCHEDULES.md#diagnostic-log). |
-| `stats` | Optional `project`, otherwise all. Use `start` and `end` or `span` in seconds and `step` windows back (0 for current). Returns timeline and usage data. Machine readings are shared. |
+| `stats` | Optional `project`, otherwise all. Use `start` and `end` or `span` in seconds and `step` windows back (0 for current). Returns timeline, usage and `validation` data. Each rejected reply records the field, category, attempt, Worker settings, pipeline revision, step, run and eventual outcome. Machine readings are shared. |
 | `memory` | `project` and `worker` name. Returns that Worker’s local project notes. |
 
 Try this minimal `template` request without credentials. It validates the document without contacting GitHub. All values are illustrative.
@@ -99,6 +100,18 @@ Try this minimal `template` request without credentials. It validates the docume
   }
 }
 ```
+
+### Inspect a route
+
+For the selected project, first read `overview`. Each card exposes `pipeline` for the next start, `active_pipeline` for the current route and `node` for the step. The captured `snapshot` includes `origin`, `active`, `state`, `revision`, `pipelines` and `signals`. An unstarted card can have a null snapshot. Use `activity` to inspect `pipeline.transition` events for a specific generation. Each event identifies the previous step, result and destination.
+
+To test a draft, send `preview` with the complete project `config` and, for example, `pipeline: "standard"` and `state: "develop"`. Copy the sample task from the returned `links`. Send the same draft with `reply` set to the serialized string below.
+
+```json
+{"request":"preview","status":"report","links":{"task":"work:example","report":"work:example#findings"}}
+```
+
+The supplied route returns `destination: {"pipeline":"Report"}`. An invalid reply returns a field error in the read result. An invalid graph fails the request. This checks only the [local contract](CONTRACTS.md#worker-protocol).
 
 ## Operator actions
 
@@ -121,7 +134,7 @@ The `apps` list contains numeric IDs. An inspected entry can include a verified 
 | `check_start` | `project`, reviewed `revision`, current scheduler `enabled` flag and `affected` list of active project IDs. Checks for changes while profiles were being prepared, before enabling a shared scheduler. Returns `true` if the reviewed state still applies. |
 | `create` | `config`. Rechecks tools, scoped role grants, branches, operator and every repository’s intake and umbrella labels before writing a project. Creates local configuration Git and a paused project. Returns its ID. |
 | `restore` | `config` with `apps` and `backup`. Supply a backup repository `name`, `backup` branch and `app` alias (default `default`). Checks tools and backup access, fetches settings and Worker notes, returns a new paused project ID. The saved document supplies the base branch. |
-| `configure` | `project`, current `revision` and complete `config`. Changes to the access requirements must pass a new repository check. Commits and returns the revision. Refresh and reconcile a stale draft before resubmitting. Preserve route order and unrelated fields. |
+| `configure` | `project`, current `revision` and complete `config`. Changes to the access requirements must pass a new repository check. Commits and returns the revision. Refresh and reconcile a stale draft before resubmitting. Preserve route order and unrelated fields. For a single pipeline rename, include `rename_pipeline: {"from":"standard","to":"build"}`. This also updates queued cards and future restarts while preserving active snapshots. |
 | `memory` | `project`, `worker` and replacement `text`. Include `expected` with the previous note, even if empty, to detect intervening edits. Commits to project Git. |
 | `sync` | `project`. Pushes backup and merges from the configured base. Empty string means success. On a nonempty message review the warning and backup state. |
 | `settings` | Complete installation `settings`. Supply `expected` with the previous settings to prevent overwrites. Changes affect all projects. |
@@ -141,13 +154,13 @@ Supply `project` and, except when creating, `card`. Use IDs from `overview` and 
 | Action | Additional fields and effect |
 |---|---|
 | `card.create` | `title` and `links` mapping names to context strings. Optional `priority` (integer −9999 to 9999), `pipeline`, `dependencies` (card IDs) and `require_closed` (a subset of those IDs). Returns the ID. A GitHub issue URL under `task` can return its existing card. |
-| `card.track` | `project`, `card`. Convert an idle, open GitHub card with the `umbrella` label and no operator agreement into a tracking plan. Preserves its ID and history. Releases checkouts and withdraws the previous approval request. |
+| `card.track` | `project`, `card`. Convert an idle, open GitHub card with the `umbrella` label and no operator agreement into an umbrella card. Preserves its ID and history. Releases checkouts and withdraws the previous approval request. |
 | `card.edit`, `card.dependencies` | Edit supplied fields or replace `dependencies` with the complete list. An empty array clears prerequisites. Optional `require_closed` replaces the subset that must close before work starts. Cycles are refused. Keep the original issue link. An active snapshot stays fixed. |
 | `card.take`, `card.release` | Hold for operator conversation, then explicitly return to automation after work and queued messages finish. |
 | `say`, `discard` | For a controlled card, queue `text` for a `session` ID or discard a queued `message` ID. `session` is different from the individual `run` ID used for log reads. |
 | `card.park`, `card.unpark` | Release checkouts while reserving the issue, or return to eligibility with clean checkouts and any retained thread history. |
 | `card.terminate`, `card.retry` | Request cancellation of the active turn, or retry a blocked or interrupted step after resolving the cause. |
-| `card.route`, `card.repair` | Return to a `worker` in the saved sequence, or replace an interrupted pipeline with `pipeline` and optional `worker`. This clears ordinary acceptance. A report discussion stays with the Architect. Repair can restore that assignment without bypassing the decision. |
+| `card.route`, `card.repair` | Return to an explicit `step` or the first occurrence of a `worker` in the captured pipeline, or replace an interrupted pipeline with `pipeline` and optional `worker`. This clears ordinary acceptance. A report discussion stays with the Architect. Repair can restore that assignment without bypassing the decision. |
 | `card.question` | `title` and optional `url`. Raise a local operator question. |
 | `card.accept`, `card.close` | Local cards only. After review, choose `delivery: true` for a Merger or `false` for a report. Close after verification. GitHub-linked cards require approval and closure through the external process. |
 | `card.restart`, `card.delete` | Discard local sessions and checkouts. Restart takes the current assigned pipeline from the beginning. Delete releases the issue for fresh intake. Neither undoes a published change. |
@@ -170,8 +183,8 @@ On success the decoded tool result contains `ok: true` and `result`. Help includ
 
 The GitHub Manager's `scan` exposes each card’s `dependencies`, `require_closed` and `waiting`. Its `dependencies` action takes the complete list and the same optional `require_closed` subset as the WebApp. Omission preserves this requirement for retained edges. Use `require_closed: []` to allow stacking on all dependencies. To release a blocked Worker into a [wait for integration](CARDS.md#priority-and-dependencies), record the requirement before calling `retry` once.
 
-A [Developer report without a PR](CONTRACTS.md#report-discussions) uses card phases `report_review`, `report_decision` and `report_apply`. The captured branch is `snapshot.report_worker`. Its links include `report`, `proposal`, optional `feedback`, final `approval` and verified `plan` links after closure. The link map is locked during this discussion. The `proposal` notice opens the latest Architect comment. For a card at `report_decision`, supply the operator’s latest issue reply to `feedback` as `evidence` or to `confirm` as `comment`. The Architect handles revision and closure. `card.route` and local acceptance are unavailable.
+A [Developer report without a PR](CONTRACTS.md#report-discussions) uses card phases `report_review`, `report_decision` and `report_apply`. Use `active_pipeline` and `node` to locate the configured assignment. Its links include `report`, `proposal`, optional `feedback`, final `approval` and verified `plan` links after closure. The link map is locked during this discussion. The `proposal` notice opens the latest Architect comment. For a card at `report_decision`, supply the operator’s latest issue reply to `feedback` as `evidence` or to `confirm` as `comment`. The Architect handles revision and closure. `card.route` and local acceptance are unavailable.
 
-Tracking cards expose an ordered `plan.children` list of source links and `plan.remaining` from the last signed checklist. The `plan` object is empty until a matching plan is read. Members expose `parents` (card IDs), `position` and `effective`. A `scan` reconciles plans. `card.route` on a tracking card requests reassessment and invalidates the current closure decision. [Planning and evidence](CARDS.md#umbrella-issues) explain the contract.
+Umbrella cards expose an ordered `plan.children` list of source links and `plan.remaining` from the last signed checklist. `subtasks` maps each required link to its latest outcome. `unfinished` identifies unresolved links. The `plan` object is empty until a matching plan is read. Members expose `parents` (card IDs), `position` and `effective`. A `scan` reconciles plans. `card.route` on an umbrella card requests reassessment and invalidates the current closure decision. [Planning and evidence](CARDS.md#umbrella-issues) explain the contract.
 
 For exact schemas and transition checks see [configuration](../galere/config.py), [operator services](../galere/service.py), [card commands](../galere/cards.py) and [Staff roles](../galere/staff.py).

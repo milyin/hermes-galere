@@ -197,6 +197,7 @@ function App({ ctx, selection }) {
         update(reason)
         if (reason) return
         if (wasBlocked) announce()
+        if (project && data.upgrades?.some((p) => p.id === project)) select('')
         setState(data)
       }
     } catch (e) {
@@ -408,6 +409,15 @@ function App({ ctx, selection }) {
       >
         <style>{styles}</style>
         <Message />
+        {state?.upgrades?.map((row) => (
+          <Problem key={row.id}>
+            <strong>{row.name}</strong> · {row.problem} After fixing the project, reopen Galère and check the
+            settings before starting automation.{' '}
+            <Doc topic="troubleshooting" standalone>
+              Recover a paused upgrade
+            </Doc>
+          </Problem>
+        ))}
         {unreachable && (
           <Problem>
             <div className="gl-row">

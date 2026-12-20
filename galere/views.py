@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from . import VERSION, cards, diagnostics, host
+from . import VERSION, cards, diagnostics, host, pipelines
 from .config import settings
 from .scheduler import slots
 from .store import Error
@@ -42,6 +42,19 @@ def activity(tx, project="", card=None, limit=120, before=None):
 def summary(tx, project="", staff=None):
     choices = tx.all("""SELECT id,config,revision,paused,created,last_sync,sync_message
         FROM projects WHERE removed IS NULL ORDER BY created,id""")
+    upgrades = []
+    for row in choices:
+        if row["config"].get("version") == 2:
+            continue
+        note = tx.one("SELECT title FROM notices WHERE id=? AND resolved IS NULL", "migration-" + row["id"])
+        upgrades.append(
+            {
+                "id": row["id"],
+                "name": row["config"].get("name", row["id"]),
+                "problem": note["title"] if note else "Pipeline upgrade in progress.",
+            }
+        )
+    choices = [p for p in choices if p["config"].get("version") == 2]
     selected = project or (choices[0]["id"] if choices else "")
     if project:
         tx.project(project)
@@ -61,6 +74,7 @@ def summary(tx, project="", staff=None):
     current = next((p for p in choices if p["id"] == selected), None)
     return {
         "version": VERSION,
+        "catalog": pipelines.catalog(),
         "now": tx.at,
         "staff": staff,
         "prerequisites": host.prerequisites(),
@@ -69,9 +83,10 @@ def summary(tx, project="", staff=None):
         "pulse": tx.option("pulse"),
         "background": diagnostics.active(tx),
         "projects": projects,
+        "upgrades": upgrades,
         "project": current,
         "profiles": tx.all("SELECT * FROM profiles ORDER BY role"),
-        "cards": list(cards.board(tx, selected).values()) if selected else [],
+        "cards": list(cards.board(tx, selected).values()) if current else [],
         "notices": tx.all("""SELECT * FROM notices WHERE resolved IS NULL AND (kind!='proposal' OR
                             EXISTS(SELECT 1 FROM cards WHERE id=notices.card AND hold=''))
                             ORDER BY created DESC"""),
@@ -125,6 +140,39 @@ def health(tx):
     }
 
 
+def validation_failures(tx, project, start, end):
+    """Include later corrections in the same attempt group, even after the time window."""
+    events = tx.all(
+        """SELECT e.at,e.project,e.run,e.card,e.details,r.state,r.result,r.generation,
+                 json_extract(r.config,'$.attempt_group') AS attempt_group
+             FROM events e JOIN runs r ON r.id=e.run
+             WHERE e.kind='result.invalid' AND (?='' OR e.project=?) AND e.at BETWEEN ? AND ?
+             ORDER BY e.seq DESC""",
+        project,
+        project,
+        start,
+        end,
+    )
+    latest = {}
+    failures = []
+    for event in events:
+        group = event.pop("attempt_group")
+        if group and event["card"]:
+            if group not in latest:
+                latest[group] = tx.one(
+                    """SELECT state,result FROM runs WHERE card=? AND generation=?
+                       AND json_extract(config,'$.attempt_group')=? ORDER BY rowid DESC LIMIT 1""",
+                    event["card"],
+                    event["generation"],
+                    group,
+                )
+            event.update(latest[group])
+        details = event.pop("details")
+        details.pop("_log", None)
+        failures.append({**event, **details, "outcome": event["result"] or event["state"]})
+    return failures
+
+
 def stats(tx, project="", start=None, end=None):
     start = tx.at - 86400 if start is None else float(start)
     end = tx.at if end is None else float(end)
@@ -145,6 +193,10 @@ def stats(tx, project="", start=None, end=None):
     totals = defaultdict(float)
     for r in runs:
         r = run_view(r)
+        if r["metrics"].get("worker_finished") is not None:
+            r["finish"] = r["metrics"]["worker_finished"]
+            if r["finish"] < start:
+                continue
         elapsed = max(0, min(end, r["finish"] if r["finish"] is not None else tx.at) - max(r["start"], start))
         if r["card"]:
             totals[r["card"]] += elapsed
@@ -155,7 +207,7 @@ def stats(tx, project="", start=None, end=None):
         group["runs"] += 1
         group["seconds"] += elapsed
         group["retries"] += int(r["purpose"] == "resend")
-        group["changes"] += int(r["result"] == "changes_requested")
+        group["changes"] += int(r["result"] in {"changes_requested", "decline"})
         group["tokens"] += r["metrics"].get("tokens", 0)
         if r["metrics"].get("cost") is not None:
             group["cost"] = (group["cost"] or 0) + r["metrics"]["cost"]
@@ -202,6 +254,7 @@ def stats(tx, project="", start=None, end=None):
         "lanes": lanes,
         "timeline": sorted(timeline, key=lambda x: x["at"]),
         "occurrences": occurrences,
+        "validation": validation_failures(tx, project, start, end),
         "jobs": tx.all(
             "SELECT * FROM schedules WHERE (?='' OR project=?) ORDER BY project,job", project, project
         ),

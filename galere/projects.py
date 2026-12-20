@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 
-from . import diagnostics, host
+from . import diagnostics, host, migration
 from .config import App, BackupSource, Project
 from .logs import ENCODED_KEY
 from .scheduler import set_jobs
@@ -122,6 +122,10 @@ class History:
         except (ValueError, UnicodeError) as exc:
             raise Error("Invalid project.json. Check the project document before syncing.") from exc
 
+    def normalized_revision(self, cfg):
+        raw = json.loads((self.path / "project.json").read_text(encoding="utf-8"))
+        return self.config(cfg) if raw.get("version", 1) == 1 else self.git("rev-parse", "HEAD")
+
     def memory(self, worker):
         if not re.fullmatch("[a-zA-Z][a-zA-Z0-9_-]{0,47}", worker):
             raise Error("Invalid Worker name")
@@ -159,6 +163,68 @@ class Projects:
         self.store = store
         self.remote = remote
         self.verify = verify
+        self._upgrade()
+
+    def _upgrade(self):
+        with self.store.transaction(read=True) as tx:
+            pending = tx.all("""SELECT id FROM projects WHERE removed IS NULL
+                             AND coalesce(json_extract(config,'$.version'),1)=1""")
+        for record in pending:
+            project = record["id"]
+            try:
+                self._migrate(project)
+            except (Error, OSError, ValueError, KeyError, TypeError, IndexError) as exc:
+                # A damaged configuration must not block other projects or lose
+                # a supervisor's completion. Retry from Git on the next startup.
+                problem = (
+                    str(exc)[:500]
+                    if isinstance(exc, Error)
+                    else "Check the saved configuration and local Git permissions."
+                )
+                with self.store.transaction("upgrade") as tx:
+                    current = tx.one("SELECT * FROM projects WHERE id=? AND removed IS NULL", project)
+                    if not current or current["config"].get("version") == 2:
+                        continue
+                    key = "migration-" + project
+                    if not tx.one("SELECT 1 FROM notices WHERE id=? AND resolved IS NULL", key):
+                        tx.event("config.migration_failed", project, reason=problem)
+                    tx.execute("UPDATE projects SET paused=1 WHERE id=?", project)
+                    set_jobs(tx, project, {})
+                    tx.notice(key, "configuration", "Pipeline upgrade paused. " + problem, project=project)
+
+    def _migrate(self, project):
+        history = History(self.store, project)
+        with host.lock(history.mutex):
+            with self.store.transaction(read=True) as tx:
+                previous = tx.project(project)
+            old = previous["config"]
+            if old.get("version") == 2:
+                return
+            cfg = Project.parse(old)
+            if history.document() != cfg:
+                raise Error(
+                    "Project settings differ from local Git. Reconcile project.json before migration."
+                )
+            revision = history.commit(
+                "project.json", document_text(cfg), "Migrate to editable card pipelines"
+            )
+            with self.store.transaction("upgrade") as tx:
+                if tx.project(project)["revision"] != previous["revision"]:
+                    raise Error("Settings changed during upgrade. Retry the upgrade.")
+                migration.migrate_cards(tx, project, old, cfg)
+                tx.execute(
+                    "UPDATE projects SET config=?,revision=? WHERE id=?", encode(cfg), revision, project
+                )
+                set_jobs(tx, project, cfg["schedules"])
+                tx.clear("migration-" + project)
+                tx.event("config.migrated", project, revision=revision, previous=previous["revision"])
+
+    @staticmethod
+    def _require_migrated(saved):
+        if saved["config"].get("version") != 2:
+            raise Error(
+                "The project is paused during its pipeline upgrade. Review the upgrade notice in Galère."
+            )
 
     def create(self, raw, *, paused=True):
         cfg = Project.parse(raw)
@@ -188,27 +254,57 @@ class Projects:
             set_jobs(tx, project, cfg["schedules"])
             tx.event("project.created", project, revision=rev)
 
-    def _activate(self, project, cfg, rev, actor):
+    def _activate(self, project, cfg, rev, actor, rename_pipeline=None):
         with self.store.transaction(actor) as tx:
             tx.project(project)
+            if rename_pipeline:
+                # This column chooses the next start. Captured state, events
+                # and the names of previously executed steps remain immutable.
+                changed = tx.execute(
+                    "UPDATE cards SET pipeline=? WHERE project=? AND pipeline=? AND deleted IS NULL",
+                    rename_pipeline["to"],
+                    project,
+                    rename_pipeline["from"],
+                ).rowcount
+                tx.event(
+                    "pipeline.renamed",
+                    project,
+                    previous=rename_pipeline["from"],
+                    pipeline=rename_pipeline["to"],
+                    cards=changed,
+                )
             tx.execute("UPDATE projects SET config=?,revision=? WHERE id=?", encode(cfg), rev, project)
             set_jobs(tx, project, cfg["schedules"])
             tx.event("config.updated", project, revision=rev)
 
-    def save(self, project, raw, revision, actor="operator"):
+    def save(self, project, raw, revision, actor="operator", *, rename_pipeline=None):
         cfg = Project.parse(raw)
         history = History(self.store, project)
         with host.lock(history.mutex):
             with self.store.transaction(read=True) as tx:
                 saved = tx.project(project)
+                self._require_migrated(saved)
                 if saved["revision"] != revision:
                     raise Error("Settings changed while you were editing. Reload before saving.")
+                if rename_pipeline is not None:
+                    old = saved["config"]["pipelines"]
+                    new = cfg["pipelines"]
+                    if (
+                        not isinstance(rename_pipeline, dict)
+                        or set(rename_pipeline) != {"from", "to"}
+                        or not all(isinstance(k, str) for k in rename_pipeline.values())
+                        or old.keys() - new.keys() != {rename_pipeline["from"]}
+                        or new.keys() - old.keys() != {rename_pipeline["to"]}
+                        or old[rename_pipeline["from"]].get("input", "task")
+                        != new[rename_pipeline["to"]].get("input", "task")
+                    ):
+                        raise Error("Rename one pipeline at a time and preserve its input.")
             if self.verify:
                 document_text(cfg)
                 self.verify(saved["config"], cfg, actor)
             diagnostics.step("Save settings to local Git")
             rev = history.config(cfg)
-            self._activate(project, cfg, rev, actor)
+            self._activate(project, cfg, rev, actor, rename_pipeline)
         return rev
 
     def remember(self, project, worker, note, *, replace=False, expected=None):
@@ -235,6 +331,7 @@ class Projects:
     def pause(self, project, paused, *, revision=None, require_scheduler=False):
         with self.store.transaction("operator") as tx:
             saved = tx.project(project)
+            self._require_migrated(saved)
             if revision is not None and (saved["revision"] != revision or not saved["paused"]):
                 raise Error("Project settings or status changed. Review them before starting.")
             if require_scheduler and not tx.option("cron", {}).get("enabled"):
@@ -274,7 +371,7 @@ class Projects:
                     or expected["backup"] != backup["backup"]
                 ):
                     raise Error("The backup belongs to a different configuration source")
-                self._insert(history.id, saved, history.git("rev-parse", "HEAD"), True)
+                self._insert(history.id, saved, history.normalized_revision(saved), True)
         except Exception:
             shutil.rmtree(history.path.parent, ignore_errors=True)
             raise
@@ -286,6 +383,7 @@ class Projects:
         with host.lock(history.mutex):
             with self.store.transaction(read=True) as tx:
                 current = tx.project(project)
+                self._require_migrated(current)
             cfg = current["config"]
             backup = cfg["backup"]
             if not backup:
@@ -314,7 +412,7 @@ class Projects:
                     merged = history.document()
                     if merged["backup"] != backup or merged["apps"] != cfg["apps"]:
                         raise Error("Change App or backup settings locally before merging")
-                    rev = history.git("rev-parse", "HEAD")
+                    rev = history.normalized_revision(merged)
                     if rev != before:
                         if self.verify:
                             self.verify(cfg, merged, "Git")

@@ -1,1 +1,0 @@
-Check the integrated project, including cross-repository consistency, broken stacks and partial deliveries. Run appropriate tests. Search for existing reports before opening tasks for reproducible failures. Supply affected revisions and reproduction steps. Never change a delivery.

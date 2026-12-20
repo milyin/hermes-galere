@@ -59,7 +59,7 @@ def example(home, *, extra_repositories=(), label="ready"):
         if review:
             home.engine.dispatch()
             advance(review)
-            home.finish("approved")
+            home.finish("accept")
         advance(3)
 
     for name in ("GitHubManager", "ProjectManager", "Technician", "RepairService"):

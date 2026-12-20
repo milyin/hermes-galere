@@ -357,13 +357,19 @@ def test_published_read_examples_use_live_handlers(browser):
     client, lab = browser
     doc = Path(__file__).resolve().parents[1] / "docs" / "API.md"
     examples = [json.loads(s) for s in re.findall(r"```json\n(.*?)\n```", doc.read_text(), re.S)]
-    preview, form, help_request = examples
+    preview, form, reply, help_request = examples
     status = client("/status").json()
     assert status["projects"][0]["id"] == lab.project
     initial = client("/view", json={"action": "overview"}).json()["value"]
     assert len(client("/view", json=preview).json()["value"]) == 3
     template = client("/view", json=form).json()["value"]
     assert template["repositories"] == [dict(name="acme/widget", branch="main", app="default", identities={})]
+    request = {
+        "action": "preview",
+        "data": {"config": template, "pipeline": "standard", "state": "develop", "reply": json.dumps(reply)},
+    }
+    checked = client("/view", json=request).json()["value"]
+    assert checked["destination"] == {"pipeline": "Report"}
     assert json.loads(staff.handle(help_request, lambda: (lab.service, lab.profile)))["result"][
         "first_read"
     ] == dict(action="scan")
@@ -387,13 +393,10 @@ def test_documented_configuration_matches_the_project_template():
     two_apps = json.loads(re.search(r"```json\n(.*?)\n```", setup, re.S)[1])
     parsed = Project.parse(project_example)
     assert parsed["label"] == "galere"
-    assert parsed["pipelines"]["standard"] == {
-        "steps": ["Developer", "Reviewer"],
-        "delivery": "Merger",
-        "tracking": False,
-    }
-    assert parsed["pipelines"]["planning"]["steps"] == ["Architect", "QA"]
-    assert parsed["pipelines"]["planning"]["tracking"]
+    assert parsed["version"] == 2
+    assert parsed["pipelines"]["standard"]["states"]["develop"]["on"]["report"] == {"pipeline": "Report"}
+    assert parsed["pipelines"]["umbrella"]["states"]["review"]["worker"] == "Reviewer"
+    assert parsed["umbrella_pipeline"] == "umbrella"
     assert parsed["schedules"]["plan"]["enabled"]
     assert parsed["schedules"]["plan"]["cron"] == "0 8 * * *"
     assert parsed["schedules"]["intake"]["cron"] == "*/10 * * * *"

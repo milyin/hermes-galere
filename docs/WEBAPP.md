@@ -22,7 +22,8 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 
 **Needs your decision** collects requests from **all projects**. Check the project name above the request. **View card** can switch the selected project.
 
-- Choose **Review delivery** to inspect a proposed change. [Approve or request changes](CARDS.md#approval-and-delivery) on GitHub with your operator account.
+- Choose **Review result** to inspect a proposed change or read the [independent review of an umbrella goal](CARDS.md#umbrella-issues). [Approve or request changes](CARDS.md#approval-and-delivery) on GitHub with your operator account.
+- Choose **Read proposal and reply** to [discuss an investigation](CARDS.md#decide-what-to-do-with-a-report). Reply on the issue. Approving the plan lets the team apply it and close the investigation.
 - Choose **Open question** and reply where it was asked. The GitHub Manager checks for your answer on its next scan.
 - Choose **Repair notes** to review a [local patch proposal](SETUP.md#review-a-local-repair).
 - **Mark as handled** clears a reminder. You still need to answer the question or act on a repair separately.
@@ -31,9 +32,9 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 
 ## Where is my task?
 
-1. In **Overview**, select **Open cards** for current work, **Awaiting approval** for deliveries or **Blocked or waiting** for tasks with an obstacle. **Worker slots** opens **Stats**.
+1. In **Overview**, select **Open cards** for current work, **Awaiting approval** for results or plans awaiting your decision, or **Blocked or waiting** for tasks with an obstacle. **Worker slots** opens **Stats**.
 2. On **Cards**, search for a title, card ID or issue URL. If the task is missing, choose **All cards** under **Card status** to include closed and parked work. **Reset filters** returns to open cards.
-3. Open a card. Check its [status](CARDS.md#understand-a-cards-status), links and prerequisites. Under **Sessions and runs**, choose **View log** to read an agent’s work. [Take control](CARDS.md#talk-to-a-worker) only if you intend to hold the card and send a message.
+3. Open a card. Check its [status](CARDS.md#understand-a-cards-status), links and prerequisites. Expand **Current route** to see the [captured pipeline](PIPELINES.md#change-a-running-pipeline), the current step and each result. A transferred card also shows its original route. Under **Sessions and runs**, choose **View log** to read an agent’s work. [Take control](CARDS.md#talk-to-a-worker) only if you intend to hold the card and send a message.
 4. If there is no card, check the [issue’s label and author](CARDS.md#intake-label). Open **Schedules** and look at the last `intake` check. A new check can take several minutes.
 
 [![Cards in a simulated project, including a task waiting on a prerequisite](images/cards.png)](images/cards.png)
@@ -43,6 +44,7 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 - **Activity** shows recent decisions for the selected project and shared installation. **Filter activity** searches the loaded events. Try the card name or agent. Choose **Show earlier events** when available. Open a card title for its history. Choose **Log** beside a run to see its session or beside a background event to see the operation that produced it. The event stays visible when its diagnostic log expires.
 - **Schedules** shows when a job was due and whether it [ran or was skipped](SCHEDULES.md#scheduler-and-schedules). A manual run can use model credits and publish to GitHub.
 - **Stats** shows the [timeline, events and usage](SCHEDULES.md#activity-and-stats). Select **All projects** to compare busy periods. Machine readings apply to the whole gateway.
+- **Stats → Replies** lists invalid replies by Worker, model, step, field and attempt, including ones corrected on retry. Open the log for details. Use [Test reply](PIPELINES.md#test-a-reply) on a sample to reproduce a validation problem without running an agent.
 
 ## Where do I change a setting?
 
@@ -50,6 +52,7 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 | --- | --- |
 | Ask the Project Manager for help or edit a model | **Team** for [profiles, Workers and prompts](PIPELINES.md#choose-a-model-and-instructions) |
 | Change who works on certain issues | **Pipelines** for [steps and label rules](PIPELINES.md#route-issues-by-label) |
+| Change what happens after a Worker returns a result | **Pipelines → Results** for the [vocabulary and required fields](PIPELINES.md#results-and-destinations), then **Edit pipeline** to set the destination |
 | Change how often GitHub is checked | **Schedules** for the [`intake` schedule](SCHEDULES.md#set-a-schedule) |
 | Change the operator, branch, label or Worker slots | **Settings → Project** for the [project configuration](CONFIGURATION.md) |
 | Verify repository access or replace a key | **Settings → GitHub access** for [App identities](SETUP.md#several-repositories-or-apps) and [key rotation](SETUP.md#storage-and-rotation) |

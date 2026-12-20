@@ -25,6 +25,7 @@ from . import (
     logs,
     profiles,
     prompts,
+    protocol,
     reports,
     roadmap,
     runs,
@@ -32,7 +33,7 @@ from . import (
     workspace,
 )
 from .config import settings
-from .github import Apps, GitHub
+from .github import Apps, GitHub, GitHubResponseError, Unavailable, canonical, reference
 from .manager import InvalidAgreement, Manager
 from .projects import Projects
 from .scheduler import Scheduler, complete, incident
@@ -107,7 +108,7 @@ class Processes:
 
     def observe(self, run):
         if run["state"] == "reserved":
-            if run["cancel"] or self.store.now() - run["start"] > 120:
+            if run["cancel"] or self.store.now() - (run.get("heartbeat") or run["start"]) > 120:
                 return "lost"
             return "starting"
         try:
@@ -269,6 +270,72 @@ def _staff(store, run, log, check):
     }
 
 
+def _updates(manager, run, result):
+    """Check optional per-source publications separately from the scheduler signal."""
+    checked = {}
+    for i, update in enumerate(result.get("updates", [])):
+        source = canonical(manager.cfg, update["source"], "issues")
+        if source in checked:
+            raise protocol.InvalidReply(f"/updates/{i}/source", "Include each objective once.")
+        issue = manager.gh.issue(source)
+        note = next((c for c in issue["comments_log"] if c["html_url"] == update["plan"]), None)
+        if not note or not (note.get("body") or "").startswith(roadmap.marker(manager.cfg["label"]) + "\n"):
+            raise protocol.InvalidReply(
+                f"/updates/{i}/plan", "Supply the signed plan on this objective.", "evidence"
+            )
+        reports._attribution(run, reference(manager.cfg, source, "issues")[0]["name"], note)
+        roadmap.parse(manager.cfg, source, issue, note)
+        checked[source] = note["html_url"]
+    return checked
+
+
+def verify_worker(manager, run, raw, *, original=None, check=lambda: None):
+    """A valid result chooses a path. GitHub evidence still authorizes each operation."""
+    result = protocol.decode(raw, run)
+    ctx = run["context"]
+    assignment = run["config"].get("assignment")
+    if ctx.get("source") and (
+        assignment == "develop"
+        or result["status"] == "report"
+        or result["status"] in run["config"].get("report_results", [])
+    ):
+        reports.check_developer(manager.gh, run, raw)
+    if run["config"].get("report_stage"):
+        return {"report_proof": reports.verify_reply(manager, run, raw, original=original, check=check)}
+    if "assessment" in ctx:
+        return {"assessment": roadmap.assessment(manager, run, result)}
+    if "verification" in ctx:
+        return {"review": roadmap.verify_reply(manager, run, raw)}
+    if result.get("updates"):
+        return {"updates": _updates(manager, run, result)}
+    return {}
+
+
+def verify_available(verify, check, log):
+    """Keep the original reply and identity while the provider recovers."""
+    delay = 1
+    while True:
+        try:
+            check()
+        except codex.Interrupted as stopped:
+            raise Unavailable("Verification interrupted after the Worker replied.") from stopped
+        try:
+            return verify()
+        except (Unavailable, GitHubResponseError) as exc:
+            if isinstance(exc, GitHubResponseError) and exc.status not in {408, 429} and exc.status < 500:
+                raise
+            if delay > 4:
+                raise Unavailable(str(exc)) from exc
+            log.write("provider", f"{exc} Retry the same evidence in {delay}s.")
+            for _ in range(delay):
+                try:
+                    check()
+                except codex.Interrupted as stopped:
+                    raise Unavailable("Verification interrupted during an outage.") from stopped
+                time.sleep(1)
+            delay = min(delay * 2, 30)
+
+
 def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
     """Claim once before any external write. A saved completion outlives this process."""
     run = runs.claim(
@@ -278,7 +345,11 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
         return
     apps = apps or Apps()
     report_stage = run["config"].get("report_stage")
-    raw, metrics, error = None, {}, ""
+    pending = run["context"].get("pending_check", {})
+    raw, metrics, error = pending.get("raw"), pending.get("metrics", {}), ""
+    original = pending.get("original")
+    deferred = False
+    checkout = None
     log = logs.Log(store, run)
     stopped = False
 
@@ -290,6 +361,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
     try:
         with store.transaction(read=True) as tx:
             duration = settings(tx)["run_minutes"] * 60
+            retries = settings(tx)["retries"]
         deadline = time.monotonic() + duration
         last_beat = 0
 
@@ -322,6 +394,8 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                 )
         elif run["kind"] == "staff":
             raw, metrics = _staff(store, run, log, check)
+        elif pending:
+            log.write("progress", "Rechecking the saved reply without starting another Worker turn")
         else:
             log.write("progress", "Preparing the Worker workspace")
             checkout = prepare(store, run, grants)
@@ -336,7 +410,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                 manager = Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg)
                 original = reports.before_turn(manager, run)
                 check()
-            if run["config"]["role"] == "Merger" and run["purpose"] != "dialogue":
+            if run["config"].get("assignment") == "merge" and run["purpose"] != "dialogue":
                 with store.transaction(read=True) as tx:
                     row = tx.card(run["card"], run["project"])
                 if row["source"]:
@@ -346,26 +420,47 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log.write("progress", "Opening the Codex session")
             raw, metrics = codex.execute(store, run, checkout, log, check, duration)
         raw = logs.redact(raw, grants.values())
-        if (
-            run["context"].get("source")
-            and run["config"]["role"] == "Developer"
-            and run["purpose"] != "dialogue"
-        ):
-            log.write("progress", "Checking the returned delivery links or signed issue report")
-            reports.check_developer(GitHub(run["context"]["project"], grants, apps.client), run, raw)
-        if report_stage:
-            log.write(
-                "progress",
-                "Checking the proposal on the original issue"
-                if report_stage == "review"
-                else "Checking approved plans and the latest decision before closing the report issue",
-            )
-            metrics["report_proof"] = reports.verify_reply(manager, run, raw, original=original, check=check)
-        if run["context"].get("verification") and run["purpose"] != "dialogue":
-            log.write("progress", "Checking the QA publication, required tasks and integrated revisions")
+        if run["kind"] == "worker" and run["purpose"] != "dialogue":
             cfg = run["context"]["project"]
-            manager = Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg)
-            roadmap.verify_reply(manager, run, raw)
+            manager = (
+                Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg)
+                if run["context"].get("source") or "planning" in run["context"]
+                else None
+            )
+            log.write("progress", "Validating the result and checking evidence for the configured route")
+            while True:
+                try:
+                    verified = verify_available(
+                        lambda: verify_worker(manager, run, raw, original=original, check=check), check, log
+                    )
+                    metrics.update(verified)
+                    break
+                except (roadmap.Reassess, InvalidAgreement, codex.Interrupted, Unavailable):
+                    raise
+                except Error as exc:
+                    fault = {
+                        "category": getattr(exc, "category", "evidence"),
+                        "field": getattr(exc, "path", "/"),
+                        "attempt": run["config"].get("attempt", 1),
+                    }
+                    if run["card"] or run["config"].get("attempt", 1) > retries:
+                        metrics["validation"] = fault
+                        raise
+                    from .scheduler import failure
+
+                    with store.transaction("supervisor") as tx:
+                        failure(tx, store, run, {"raw": raw, "metrics": {}}, fault, str(exc))
+                    run["context"]["previous_error"] = str(exc)
+                    run["config"]["attempt"] = run["config"].get("attempt", 1) + 1
+                    run["purpose"] = "resend"
+                    if checkout is None:
+                        checkout = prepare(store, run, grants)
+                    raw, usage = codex.execute(store, run, checkout, log, check, duration)
+                    raw = logs.redact(raw, grants.values())
+                    for key, value in usage.items():
+                        metrics[key] = (
+                            metrics.get(key, 0) + value if isinstance(value, (int, float)) else value
+                        )
         log.write("progress", "Reply received for scheduler processing.")
     except roadmap.Reassess as exc:
         metrics["reassess"] = True
@@ -373,15 +468,30 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
     except InvalidAgreement as exc:
         metrics["approval_invalidated"] = True
         error = str(exc)
+    except (Unavailable, GitHubResponseError) as exc:
+        error = logs.redact(str(exc))
+        if (
+            (isinstance(exc, Unavailable) or exc.status in {408, 429} or exc.status >= 500)
+            and raw is not None
+            and run["kind"] == "worker"
+            and run["purpose"] != "dialogue"
+        ):
+            deferred = runs.defer_check(store, run, raw, metrics, original, reason=error)
     except Error as exc:
         error = logs.redact(str(exc))
     except Exception as exc:
         error = f"Invocation failed ({type(exc).__name__}). Check the harness and workspace."
     finally:
         signal.signal(signal.SIGTERM, previous)
-        if error:
+        if deferred:
+            log.write(
+                "provider",
+                error + " Saved the reply for another verification pass. No Worker slot is occupied.",
+            )
+        elif error:
             log.write("error", error)
-        complete(store, run["request"], raw, error=error, metrics=metrics)
+        if not deferred:
+            complete(store, run["request"], raw, error=error, metrics=metrics)
 
 
 def pulse(store):
@@ -415,7 +525,7 @@ def pulse(store):
                 logs.prune(store)
             with store.transaction(read=True) as tx:
                 candidates = tx.all(
-                    """SELECT id,config FROM projects WHERE removed IS NULL
+                    """SELECT id,config FROM projects WHERE removed IS NULL AND json_extract(config,'$.version')=2
                     AND (last_sync IS NULL OR last_sync<?) ORDER BY last_sync""",
                     tx.at - 600,
                 )

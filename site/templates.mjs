@@ -225,7 +225,7 @@ export function homepage(options) {
           </ol>
           <p>For a larger goal, add <code>umbrella</code> alongside your intake label.
             The Architect keeps an ordered plan and opens follow-up issues when evidence reveals gaps.
-            QA checks the integrated result before you decide whether the goal is complete.
+            An independent Reviewer tests the entire goal on the integrated project before you decide whether the goal is complete.
             <a class="more" href="${docs}cards/#umbrella-issues">Set up an umbrella issue ${icon('arrow', 16)}</a></p>
         </section>
         <section class="showcase" aria-label="Galère in the Hermes WebApp">

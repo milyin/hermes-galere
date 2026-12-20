@@ -5,7 +5,8 @@ import pytest
 from galere import cards, prompts, reports
 from galere.config import default_workers
 from galere.manager import Manager
-from galere.store import Error
+from galere.projects import History
+from galere.store import Error, encode
 
 from .fake import ISSUE, PR, Lab, item
 
@@ -34,14 +35,28 @@ def start(lab, *, legacy=False):
     comment(lab, REPORT, "example[bot]", "Evidence\n" + prompts.signature(developer), 1)
     if legacy:
         lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
-        lab.act("Reviewer", "approved")
+        lab.act("Reviewer", "accept")
+        history = History(lab.store, lab.project)
         with lab.store.transaction() as tx:
             row = tx.card(card)
-            snapshot = {k: v for k, v in row["snapshot"].items() if k != "report_to"}
+            snapshot = {"steps": ["Developer", "Reviewer"], "delivery": "Merger", "tracking": False}
+            config = tx.project(lab.project)["config"]
+            config.pop("signals")
+            config.pop("umbrella_pipeline")
+            config.update(
+                version=1,
+                pipelines={
+                    "standard": snapshot,
+                    "planning": {"steps": ["Architect", "QA"], "delivery": "Merger", "tracking": True},
+                },
+            )
+            config["workers"]["QA"] = {**config["workers"]["Reviewer"], "role": "QA"}
+            rev = history.config(config)
+            tx.execute("UPDATE projects SET config=?,revision=? WHERE id=?", encode(config), rev, lab.project)
             cards.change(tx, row, links=dict(task=ISSUE, report=REPORT), snapshot=snapshot)
             cards.ask_approval(tx, row)
     else:
-        lab.act("Developer", links=dict(task=ISSUE, report=REPORT))
+        lab.act("Developer", "report", links=dict(task=ISSUE, report=REPORT))
     return card
 
 
@@ -182,7 +197,7 @@ def test_fresh_discussion_cannot_reuse_old_consent_with_the_same_signatures(tmp_
     lab.engine.tick()
     # The Developer rechecks the same evidence. The proposal and consent still
     # belong to the previous discussion even if both signatures match.
-    lab.act("Developer", links=dict(task=ISSUE, report=REPORT))
+    lab.act("Developer", "report", links=dict(task=ISSUE, report=REPORT))
     lab.act("Architect", links=dict(task=ISSUE, report=REPORT, proposal=PROPOSAL))
     assert lab.board()[key]["phase"] == "report_review"
     assert not lab.service.read("overview", {})["notices"]
@@ -279,7 +294,7 @@ def test_mixed_delivery_and_report_goes_through_reviewer(tmp_path):
     lab.forge.publish(lab.active("Developer"))
     lab.act("Developer", links=dict(task=ISSUE, report=REPORT, delivery=PR))
     lab.forge.report(lab.active("Reviewer"))
-    lab.act("Reviewer", "approved")
+    lab.act("Reviewer", "accept")
     assert not cards.reporting(lab.board()[card])
     lab.forge.approve()
     lab.tool("confirm", card=card)
@@ -430,7 +445,7 @@ def test_architect_objects_to_ambiguous_decision(tmp_path):
     card = start(lab)
     propose(lab)
     approve(lab, card)
-    lab.act("Architect", "changes_requested", reason="Approval depends on the next release.")
+    lab.act("Architect", "stale", reason="Approval depends on the next release.")
     assert lab.board()[card]["phase"] == "report_review"
     assert "next release" in lab.active("Architect")["context"]["report_reason"]
 
@@ -479,10 +494,16 @@ def test_developer_must_return_verifiable_publication(tmp_path):
     run = lab.active("Developer")
 
     def check(**links):
-        raw = encode(dict(status="ready", request=run["request"], links=dict(task=ISSUE, **links)))
+        raw = encode(
+            dict(
+                status="report" if "report" in links and "delivery" not in links else "ready",
+                request=run["request"],
+                links=dict(task=ISSUE, **links),
+            )
+        )
         reports.check_developer(lab.forge, run, raw)
 
-    with pytest.raises(Error, match="PR link"):
+    with pytest.raises(Error, match="delivery"):
         check()
     with pytest.raises(Error, match="exact comment"):
         check(report=REPORT)

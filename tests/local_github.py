@@ -149,7 +149,7 @@ class API:
             if path == "/api/v3/users/operator":
                 return {"type": "User", "login": "operator"}
             if route == "issues":
-                return [issue] if issue["state"] == "open" else []
+                return [task for task in self.forge.issues.values() if task["state"] == "open"]
             if route.startswith("issues/"):
                 _, number, *tail = route.split("/")
                 task = self.forge.issues.get(ISSUE.rsplit("/", 1)[0] + "/" + number)
@@ -171,6 +171,13 @@ class API:
                 return pr["comments_log"]
             if route == "pulls/2/comments":
                 return []
+        if token == "fixture-architect" and method == "POST" and route == "issues":
+            assert body["labels"] == ["build"] and body["title"]
+            url = ISSUE.rsplit("/", 1)[0] + "/" + str(len(self.forge.issues) + 40)
+            self.forge.open(url, author=actor)
+            task = self.forge.issues[url]
+            task.update(title=body["title"], body=body["body"])
+            return task
         if token == "fixture-grant" and method == "POST" and route == "pulls":
             assert not pr and ISSUE in body["body"] and body["base"] == "main"
             self.head = self.git.head("feature")

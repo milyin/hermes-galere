@@ -34,7 +34,7 @@ Build the deterministic runner alongside the real engine. Run [issue to delivery
 | Area | Evidence to collect |
 |---|---|
 | Cards and dependencies | Independent project slots, priorities, cycle rejection, dependency changes during a run, missing Worker recovery and late results after operator actions. |
-| Staff and Workers | Managed profiles, passive PM conversation, separate Developer and Reviewer workspaces, scheduled Architect and QA, Technician recovery and Repair Service escalation. Show that Workers operate through project tools and the result protocol. |
+| Staff and Workers | Managed profiles, passive PM conversation, separate Developer and Reviewer workspaces, scheduled project-wide checks, per-card Architect assessments and independent whole-goal reviews, Technician recovery and Repair Service escalation. Show that Workers operate through project tools and the result protocol. |
 | GitHub | One App and distinct Apps, signed work, author checks, label intake, operator approval for reports and code, stacked work, coordinated repositories, mechanical integration and rework. Exercise a lost acknowledgement without a duplicate publication. |
 | Sessions and scheduling | Observe, take control, return to workflow, park, unpark, delete and restart. Demonstrate gateway recovery during a turn and after offline completion. Verify skipped cron occurrences, bounded retries and repair after repeated misses. |
 | Configuration and repair | Use the WebApp to edit the team, prompts, schedules and pipelines. Verify Git backup, an upstream conflict, per-Worker project memory, project pause and reinstall, and a local repair proposal that leaves catalog code untouched. |

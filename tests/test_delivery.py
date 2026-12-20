@@ -16,17 +16,18 @@ from galere.config import default_workers
 from galere.github import GitHub
 
 from .fake import ISSUE, PR, Lab, item
+from .local_git import local_git
 from .local_github import local_github
 from .local_model import codex_home, endpoint
 
 
-def gh_command(role, signature, head):
+def gh_command(role, signature, head, *, objective=False):
     def call(*args):
         return 'GH_ENTERPRISE_TOKEN="$GH_TOKEN" ' + shlex.join(
             ["gh", "api", "repos/demo/project/" + args[0], *args[1:]]
         )
 
-    if role in {"Architect", "QA"}:
+    if role == "Architect" or objective:
         note = (
             f"Galère plan / build\nPriority: 900\nStatus: verify\n"
             f"- [x] {ISSUE}1 Completed work\nTarget: demo/project@{head}"
@@ -80,6 +81,7 @@ class Script:
         self.results = []
         self.discussion = False
         self.links = {}
+        self.origins = {}
 
     def report_command(self, run, signature):
         refs = run["context"]["links"].copy()
@@ -121,10 +123,14 @@ class Script:
         if request not in self.commands:
             signature = prompts.signature(run)
             assert signature in str(body["input"]) and request in str(body["input"])
+            if "planning" in run["context"]:
+                assert "partial deliveries" in str(body["input"]) and "open or reuse" in str(body["input"])
             command = (
-                self.report_command(run, signature)
+                self.plan_command(signature)
+                if "planning" in run["context"]
+                else self.report_command(run, signature)
                 if self.discussion
-                else gh_command(role, signature, self.api.head)
+                else gh_command(role, signature, self.api.head, objective="verification" in run["context"])
             )
             self.commands[request] = command
             return dict(
@@ -139,21 +145,38 @@ class Script:
         self.results.append(output)
         if "code 0" not in output or (role == "Merger" and "true" not in output):
             return json.dumps(dict(status="blocked", request=request, reason="gh command failed"))
+        if "planning" in run["context"]:
+            return json.dumps(
+                dict(status="ready", request=request, reason="Checked both integrated targets.")
+            )
         if self.discussion:
-            return json.dumps(dict(status="ready", request=request, links=self.links[request]))
+            return json.dumps(
+                dict(
+                    status="report" if role == "Developer" else "ready",
+                    request=request,
+                    links=self.links[request],
+                )
+            )
         if role == "Architect":
-            return json.dumps(dict(status="ready", request=request, reason="Checked all requirements."))
-        if role == "QA":
             return json.dumps(
                 dict(
                     status="ready",
+                    request=request,
+                    links=dict(task=ISSUE, plan=ISSUE + "#issuecomment-1"),
+                    reason="Checked all requirements.",
+                )
+            )
+        if "verification" in run["context"]:
+            return json.dumps(
+                dict(
+                    status="accept",
                     request=request,
                     links=dict(task=ISSUE, plan=ISSUE + "#issuecomment-1", report=ISSUE + "#issuecomment-2"),
                 )
             )
         return json.dumps(
             dict(
-                status="approved" if role == "Reviewer" else "ready",
+                status="accept" if role == "Reviewer" else "ready",
                 request=request,
                 links={"task": ISSUE, "delivery": PR},
             )
@@ -186,12 +209,17 @@ def worker_origin(tmp_path, monkeypatch, **config):
                 client = http
 
                 def grants(self, cfg, worker):
-                    if script.discussion and worker == "Architect":
-                        return {"demo/project": "fixture-architect"}
-                    return {"demo/project": "fixture-grant"}
+                    token = (
+                        "fixture-architect"
+                        if (script.discussion or hasattr(script, "plan_command")) and worker == "Architect"
+                        else "fixture-grant"
+                    )
+                    return {repo["name"]: token for repo in cfg["repositories"]}
 
             def checkout(store, run, grants):
-                directory, env, names = workspace.prepare(store, run, grants, remote=lambda name: original)
+                directory, env, names = workspace.prepare(
+                    store, run, grants, remote=lambda name: script.origins.get(name, original)
+                )
                 return directory, {**env, **api.env}, names
 
             lab.service.github = GitHub(
@@ -211,7 +239,7 @@ def test_real_gh_worker_delivery(tmp_path, monkeypatch):
             assert lab.engine.collect(r["request"])
             with lab.store.transaction(read=True) as tx:
                 run = tx.run(r["id"])
-                expect = "approved" if role == "Reviewer" else "ready"
+                expect = "accept" if role == "Reviewer" else "ready"
                 assert run["result"] == expect, (
                     logs.transcript(lab.store, run),
                     script.results,
@@ -270,23 +298,23 @@ def test_real_gh_architect_and_independent_check(tmp_path, monkeypatch):
         card = lab.tool("intake", issue=ISSUE)
         active = []
         monkeypatch.setattr(lab, "start", active.append)
-        lab.engine.tick()
-        for role in ("Architect", "QA"):
+        lab.engine.tick(timers=False)
+        for role in ("Architect", "Reviewer"):
             assert len(active) == 1
             r = active.pop()
             assert r["worker"] == role
-            assert r["card"] == (None if role == "Architect" else card)
+            assert r["card"] == card
             runtime.supervise(lab.store, r["id"], apps=apps, prepare=checkout)
             assert lab.engine.collect(r["request"])
             with lab.store.transaction(read=True) as tx:
                 result = tx.run(r["id"])
-                assert result["result"] == "ready", (
+                assert result["result"] == ("accept" if role == "Reviewer" else "ready"), (
                     logs.transcript(lab.store, result),
                     script.results,
                     api.unexpected,
                 )
             lab.tool("scan")
-            lab.engine.tick()
+            lab.engine.tick(timers=False)
         row = lab.board()[card]
         assert row["phase"] == "approval" and row["effective"] == 900
         assert api.forge.issues[ISSUE]["state"] == "open" and not active
@@ -334,7 +362,7 @@ def test_real_gh_report_revision_and_architect_close(tmp_path, monkeypatch):
             assert lab.engine.collect(run["request"])
             with lab.store.transaction(read=True) as tx:
                 result = tx.run(run["id"])
-                assert result["result"] == "ready", (
+                assert result["result"] == ("ready" if stage else "report"), (
                     logs.transcript(lab.store, result),
                     script.results,
                     api.unexpected,
@@ -344,7 +372,7 @@ def test_real_gh_report_revision_and_architect_close(tmp_path, monkeypatch):
             if stage != "review":
                 continue
             assert lab.board()[card]["phase"] == "report_decision"
-            assert lab.engine.reserve_next(lab.project) is None
+            assert not lab.board()[card]["eligible"]
             assert api.forge.issues[ISSUE]["state"] == "open"
             assert not api.forge.issues[ISSUE + "1"]["comments_log"]
             comments = api.forge.issues[ISSUE]["comments_log"]
@@ -378,3 +406,103 @@ def test_real_gh_report_revision_and_architect_close(tmp_path, monkeypatch):
             ("POST", "issues/11/comments", "architect[bot]"),
             ("PATCH", "issues/1", "architect[bot]"),
         ]
+
+
+def test_scheduled_architect_reproduces_a_partial_merge_and_reuses_one_repair(tmp_path, monkeypatch):
+    """Two real remotes diverged when an integration stopped after its first push."""
+    from galere.config import Project
+
+    from .fake import project
+
+    cfg = Project.parse(
+        project(
+            repositories=[dict(name="demo/project"), dict(name="demo/consumer")],
+            schedules={"check": {"agent": "Architect", "cron": "* * * * *"}},
+        )
+    )
+    cfg["apps"]["planner"] = dict(id=2, installation=2, slug="architect")
+    cfg["workers"]["Architect"]["app"] = "planner"
+    consumer_dir = tmp_path / "consumer"
+    consumer_dir.mkdir()
+    with (
+        local_git(consumer_dir) as consumer,
+        worker_origin(tmp_path, monkeypatch, **cfg) as (lab, api, script, calls, apps, checkout),
+    ):
+        script.origins["demo/consumer"] = consumer.url
+
+        def publish(repo, version, branch):
+            (repo.home / "seed" / "API").write_text(version)
+            repo.git("-C", "seed", "add", "API")
+            repo.git(
+                "-C",
+                "seed",
+                "-c",
+                "user.name=Tester",
+                "-c",
+                "user.email=test@example.org",
+                "commit",
+                "-m",
+                version,
+            )
+            repo.git("-C", "seed", "push", str(repo.home / repo.name), "HEAD:" + branch)
+
+        publish(api.git, "v1", "main")
+        publish(consumer, "v1", "main")
+        publish(api.git, "v2", "main")
+        publish(consumer, "v2", "proposed")
+        heads = [r.head("main") for r in (api.git, consumer)]
+        assert heads[0] != heads[1] and consumer.head("proposed") != heads[1]
+
+        def plan(signature):
+            # Script the model at the same process boundary as the delivery tests.
+            # Its first action reproduces the failure using the actual target checkouts.
+            return (
+                'set -eu\nexport GH_ENTERPRISE_TOKEN="$GH_TOKEN"\n'
+                "test -s demo--project/API && test -s demo--consumer/API\n"
+                "if cmp -s demo--project/API demo--consumer/API; then exit 1; fi\n"
+                'title="Coordinated API mismatch"\n'
+                "found=$(gh api repos/demo/project/issues --jq '[.[] | select(.title==\"Coordinated API mismatch\")] | length')\n"
+                'if [ "$found" = 0 ]; then\n'
+                'details=$(printf "Run cmp demo--project/API demo--consumer/API at %s and %s\\n%s" '
+                '"$(git -C demo--project rev-parse HEAD)" "$(git -C demo--consumer rev-parse HEAD)" '
+                + shlex.quote(signature)
+                + ")\n"
+                "python3 -c 'import json,sys; print(json.dumps(dict(title=sys.argv[1],body=sys.argv[2],labels=[\"build\"])))' "
+                '"$title" "$details" > repair.json && gh api repos/demo/project/issues --method POST --input repair.json\n'
+                'else test "$found" = 1; fi'
+            )
+
+        script.plan_command = plan
+        launches = []
+        monkeypatch.setattr(lab, "start", launches.append)
+        sessions = []
+        for _ in range(2):
+            lab.t += 60
+            lab.engine.tick()
+            assert len(launches) == 1
+            r = launches.pop()
+            assert r["job"] == "check" and not r["card"] and r["config"]["assignment"] == "plan"
+            sessions.append(r["session"])
+            runtime.supervise(lab.store, r["id"], apps=apps, prepare=checkout)
+            assert lab.engine.collect(r["request"])
+            with lab.store.transaction(read=True) as tx:
+                result = tx.run(r["id"])
+                assert result["result"] == "ready", (
+                    logs.transcript(lab.store, result),
+                    script.results,
+                    api.unexpected,
+                )
+            records = [i for i in api.forge.issues.values() if i["title"] == "Coordinated API mismatch"]
+            assert len(records) == 1 and all(sha in records[0]["body"] for sha in heads)
+            assert records[0]["user"]["login"] == "architect[bot]"
+            assert "cmp demo--project/API demo--consumer/API" in records[0]["body"]
+            workspace.clean(lab.store)
+            assert not (lab.store.root / "work" / "jobs" / r["id"]).exists()
+        assert sessions[0] != sessions[1]
+        assert [method for method, path, _ in api.requests if path.endswith("/issues")] == [
+            "GET",
+            "POST",
+            "GET",
+        ]
+        assert [r.head("main") for r in (api.git, consumer)] == heads
+        assert not api.unexpected

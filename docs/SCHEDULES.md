@@ -10,20 +10,19 @@ The **scheduler** is a shared Hermes cron job called `galere-pulse`. A **pulse**
 | --- | --- | --- |
 | `intake` | GitHub Manager | Every 10 minutes, enabled |
 | `plan` | Architect | Daily at 08:00, enabled |
-| `qa` | QA Engineer | Daily at 22:00, disabled |
 | Installation check | Technician | Every 15 minutes, disabled |
 
-The Architect runs a fresh project-wide assessment each day. The first enabled job for the tracking pipeline’s Architect can also react when a [plan](CARDS.md#umbrella-issues) arrives, an operator updates it, a target revision changes or a task reaches a decision. A new assessment can run sooner when the queue has no eligible work, even if other tasks still need approvals. Repeated checks of an unchanged idle board never trigger another turn. Automatic assessments group changes within five minutes of the previous planning start when idle, or thirty minutes when work remains. They use the normal Worker slots and machine limits. There is no queue of missed planning runs.
+The Architect compares all goals, orders shared work and checks for broken stacks, regressions or partial merges. If one repository landed a coordinated change and another failed, the Architect reproduces the mismatch and opens or reuses a repair issue. The first enabled job assigned **Review project plans and priorities** can also react when a [plan](CARDS.md#umbrella-issues) arrives, an operator updates it, a target revision changes or a task reaches a decision. A new assessment can run sooner when the queue has no eligible work, even if other tasks still need approvals. Repeated checks of an unchanged idle board never trigger another turn. Automatic assessments group changes within five minutes of the previous planning start when idle, or thirty minutes when work remains. They use the normal Worker slots and machine limits. There is no queue of missed planning runs.
 
 A [report discussion](CARDS.md#decide-what-to-do-with-a-report) runs on its card, even when daily planning is off. The Architect’s turns share the project’s Worker slots and run separately from its scheduled planning pass. The Manager still needs to check GitHub for your reply. Scheduled planning leaves open investigations to their own discussions. When a report closes, the next assessment can use the recorded decision.
 
-**Overview → Project direction** shows the ranked goals. **Latest planning log** opens the most recent available run. **Schedules → plan → Run now** requests a fresh assessment without changing the schedule. Disabling the Architect job also stops its automatic reactions. The `qa` schedule controls separate periodic testing. A plan reaching final verification runs independent QA even when that schedule is off.
+**Overview → Project direction** shows the ranked goals. **Latest planning log** opens the most recent available run. **Schedules → plan → Run now** requests a fresh assessment without changing the schedule. Disabling the Architect job also stops its automatic reactions. Each [umbrella card](CARDS.md#umbrella-issues) runs its own assessment when the last subtask closes or is deleted, even with no planning schedule. The Reviewer independently checks the integrated goal before you decide whether to close it.
 
 Turning off `intake` pauses automatic GitHub checks including approvals. It leaves existing card work eligible. **Overview → Pause project** stops new project work and lets active turns finish. Backups can still sync. **Settings → Installation → Disable scheduler** affects every project, including collecting results. See [maintenance and repair](SETUP.md#8-maintenance-and-repair) before disabling it.
 
 ## Set a schedule
 
-1. Choose **Schedules → New schedule** or **Edit** beside a job. Pick the GitHub Manager or a project Worker. The Merger needs an approved card. Configure the shared Technician separately in **Settings → Installation**.
+1. Choose **Schedules → New schedule** or **Edit** beside a job. Pick the GitHub Manager or a project Worker. The Merger needs an approved card. Configure the shared Technician separately in **Settings → Installation**. For a Worker, choose **Scheduled assignment**. Use **Run the scheduled prompt** for an ordinary job. Choose **Review project plans and priorities** for a project-wide pass, then set the extra triggers for new evidence during active work and when the queue becomes idle.
 2. Choose a preset or enter **Cron in UTC**. A cron expression has five fields, in order, for minute, hour, day of month, month and day of week. For example, `0 8 * * 1-5` means 08:00 UTC every weekday. `*/10 * * * *` means every ten minutes.
 3. Check the next three times in your local time zone. Fixed UTC times can shift by an hour locally when daylight saving time changes.
 4. Add a **Scheduled prompt** with the purpose of this run and the evidence to publish. A scheduled Worker starts a fresh session with its [project memory](PIPELINES.md#worker-memory). Clear **Run automatically on this schedule** to test a job manually first. Choose **Save changes**.
@@ -51,6 +50,7 @@ Use **Activity** to trace what happened to a card or a job. Check timestamps, th
 
 - **Timeline** places time across the screen. Each card or job has a lane. Inspect a block to see which agent ran. Compare gaps with skipped starts, available slots and machine readings.
 - **Events** gives a list for the same interval. Use it when blocks overlap or when you prefer text.
+- **Replies** lists each rejected Worker reply, the error category and field, the pipeline step, the Worker and model settings, and the final outcome. Use **View log** to inspect the redacted reply and the correction. A corrected attempt stays visible. Provider outages are recorded separately in Activity.
 - **Usage** counts working time inside the interval. Waiting time covers the rest of a card’s life in that window. Token and cost totals use available reports for entire overlapping runs. A dash means cost data is missing. Adjacent windows can count the same run’s reported cost twice.
 
 [![Stats timeline for a simulated Galère project, with Worker runs and machine readings](images/stats.png)](images/stats.png)

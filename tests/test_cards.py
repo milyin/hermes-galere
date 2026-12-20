@@ -33,10 +33,10 @@ def test_dependency_gate_is_mechanical(tmp_path):
     assert lab.board()[b]["state"] == "waiting" and lab.board()[b]["step"] == 1
     assert len(lab.pending) == 1
     lab.act("Developer")
-    lab.act("Reviewer", "approved")
+    lab.act("Reviewer", "accept")
     assert lab.board()[a]["phase"] == "approval"
     assert lab.active("Reviewer")["card"] == b
-    lab.act("Reviewer", "approved")
+    lab.act("Reviewer", "accept")
     lab.operator("card.accept", card=b, delivery=True)
     lab.engine.tick()
     assert lab.board()[b]["waiting"] and not lab.pending
@@ -55,7 +55,7 @@ def test_one_closed_prerequisite_can_be_combined_with_a_stack(tmp_path):
     for card in (a, b):
         assert lab.active("Developer")["card"] == card
         lab.act("Developer")
-        lab.act("Reviewer", "approved")
+        lab.act("Reviewer", "accept")
     assert not lab.pending and lab.board()[task]["waiting"] == [b]
     lab.operator("card.edit", card=task, require_closed=[a])
     assert lab.board()[task]["waiting"] == [a]
@@ -216,7 +216,8 @@ def test_pipeline_snapshot_current_worker_settings_and_restart(tmp_path):
     lab.engine.tick()
 
     def customize(cfg):
-        cfg["pipelines"]["standard"]["steps"] = ["QA"]
+        cfg["workers"]["Tester"] = {"role": "Custom"}
+        cfg["pipelines"]["standard"]["states"]["develop"]["worker"] = "Tester"
         cfg["workers"]["Reviewer"].update(prompt="Fresh instructions.", model="test-model", effort="low")
 
     change(lab, customize)
@@ -228,7 +229,7 @@ def test_pipeline_snapshot_current_worker_settings_and_restart(tmp_path):
     lab.engine.reconcile()
     workspace.clean(lab.store)
     lab.engine.tick()
-    assert lab.active("QA")["card"] == card
+    assert lab.active("Tester")["card"] == card
 
 
 def test_deleted_worker_and_technician_repair(tmp_path):
@@ -237,7 +238,9 @@ def test_deleted_worker_and_technician_repair(tmp_path):
     lab.engine.tick()
 
     def remove(cfg):
-        cfg["pipelines"]["standard"]["steps"] = ["Developer", "QA"]
+        cfg["workers"]["Tester"] = {"role": "Custom"}
+        cfg["pipelines"]["standard"]["states"]["review"]["worker"] = "Tester"
+        cfg["pipelines"]["umbrella"]["states"]["review"]["worker"] = "Tester"
         del cfg["workers"]["Reviewer"]
 
     change(lab, remove)
@@ -246,13 +249,13 @@ def test_deleted_worker_and_technician_repair(tmp_path):
     with lab.store.transaction() as tx:
         tx.execute("INSERT INTO profiles VALUES('tech','Technician','',1)")
         tech = tx.one("SELECT * FROM profiles WHERE role='Technician'")
-    data = {"project": lab.project, "card": card, "pipeline": "standard", "worker": "QA"}
+    data = {"project": lab.project, "card": card, "pipeline": "standard", "worker": "Tester"}
     lab.service.staff(tech, "repair", data)
     lab.engine.dispatch()
-    assert lab.active("QA")
+    assert lab.active("Tester")
     with pytest.raises(Error):
         lab.service.staff(tech, "intervention", {"title": "Help"})
-    lab.service.staff(tech, "terminate", {"run": lab.active("QA")["id"]})
+    lab.service.staff(tech, "terminate", {"run": lab.active("Tester")["id"]})
     lab.engine.reconcile()
     assert lab.board()[card]["phase"] == "stalled"
     lab.service.staff(tech, "escalate", {"reason": "Needs a local fix"})
@@ -299,7 +302,7 @@ def test_retry_after_model_error_can_complete_a_review_that_never_started(tmp_pa
     assert "starting the assigned step if it never ran" in prompt
     assert "never duplicate comments, reviews" in prompt
     assert "work:v1" in prompt
-    lab.act("Reviewer", "approved")
+    lab.act("Reviewer", "accept")
     assert lab.board()[card]["phase"] == "approval"
 
 
@@ -311,7 +314,7 @@ def test_reviewer_rework_preserves_then_replaces_links(tmp_path):
     first = lab.act("Developer", links=links)
     lab.act("Reviewer", raw="bad")
     assert lab.active("Reviewer")["context"]["links"] == links
-    lab.act("Reviewer", "changes_requested")
+    lab.act("Reviewer", "decline")
     assert lab.active("Developer")["session"] == first["session"]
     assert lab.active("Developer")["context"]["links"] == links
     lab.act("Developer", links={**links, "delivery": "work:v2"})
@@ -331,7 +334,7 @@ def test_global_pressure_does_not_consume_slots(tmp_path, key, reading):
 
 
 def test_mixed_misses_and_pause(tmp_path):
-    lab = Lab(tmp_path, schedules={k: dict(cron="* * * * *", agent=k) for k in ("QA", "Architect")})
+    lab = Lab(tmp_path, schedules={k: dict(cron="* * * * *", agent=k) for k in ("Reviewer", "Architect")})
     with lab.store.transaction() as tx:
         tx.set_option("settings", Settings(miss_limit=2).model_dump())
     lab.metrics["available_mib"] = 1
@@ -414,7 +417,7 @@ def test_closed_card_releases_read_only_fixtures_without_changing_active_work(tm
     lab.engine.tick()
     closed = workspace.directory(lab.store, lab.active("Developer")).parent
     lab.act("Developer")
-    lab.act("Reviewer", "approved")
+    lab.act("Reviewer", "accept")
     lab.operator("card.accept", card=card)
     lab.operator("card.close", card=card)
     active = lab.create()

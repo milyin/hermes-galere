@@ -109,7 +109,7 @@ def test_impossible_schedule_cannot_diverge_git_and_active_config(tmp_path):
     row = config(lab)
     history = History(lab.store, lab.project)
     cfg = row["config"]
-    timer = {"agent": "QA", "cron": "0 0 31 2 *"}
+    timer = {"agent": "Reviewer", "cron": "0 0 31 2 *"}
     cfg["schedules"] = {"verify": timer}
     with pytest.raises(Error, match="reachable date"):
         lab.operator("configure", revision=row["revision"], config=cfg)
@@ -161,7 +161,7 @@ def test_remote_conflict_keeps_local_and_restores_backup(tmp_path):
     lab, seed, origin = setup(tmp_path)
     history = History(lab.store, lab.project)
     first_main = git(origin, "rev-parse", "main")
-    lab.operator("memory", worker="QA", text="Smoke test after deployment.")
+    lab.operator("memory", worker="Reviewer", text="Smoke test after deployment.")
     assert lab.operator("sync") == ""
     assert git(origin, "rev-parse", "main") == first_main
     assert git(origin, "rev-parse", "galere/active") == history.git("rev-parse", "HEAD")
@@ -191,7 +191,7 @@ def test_remote_conflict_keeps_local_and_restores_backup(tmp_path):
         new = tx.project(restored)
         assert new["paused"] and not tx.one("SELECT id FROM cards WHERE project=?", restored)
     assert new["config"]["slots"] == 4 and restored != lab.project
-    assert History(lab.store, restored).memory("QA") == "Smoke test after deployment."
+    assert History(lab.store, restored).memory("Reviewer") == "Smoke test after deployment."
 
 
 def test_invalid_upstream_cannot_replace_active_project(tmp_path):
@@ -203,12 +203,12 @@ def test_invalid_upstream_cannot_replace_active_project(tmp_path):
     assert "Invalid project.json" in lab.operator("sync")
     assert config(lab)["config"] == before["config"]
     (seed / "memory").mkdir(exist_ok=True)
-    (seed / "memory" / "QA.md").symlink_to("../project.json")
-    git(seed, "add", "memory/QA.md")
+    (seed / "memory" / "Reviewer.md").symlink_to("../project.json")
+    git(seed, "add", "memory/Reviewer.md")
     git(seed, "commit", "-m", "Invalid link")
     git(seed, "push", "origin", "main")
     assert "dedicated" in lab.operator("sync")
-    assert not History(lab.store, lab.project).memory("QA")
+    assert not History(lab.store, lab.project).memory("Reviewer")
     assert config(lab)["revision"] == before["revision"]
 
 

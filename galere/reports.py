@@ -7,7 +7,9 @@ import re
 from . import cards, roadmap
 from .config import UMBRELLA
 from .github import (
+    GitHubResponseError,
     InvalidAgreement,
+    Unavailable,
     actor,
     canonical,
     digest,
@@ -35,11 +37,18 @@ def _version(note):
 def check_developer(gh, run, raw):
     """Keep missing publication links on the author's own session for correction."""
     result = cards.decode(raw, run)
-    if result["status"] != "ready":
+    report_result = result["status"] == "report" or result["status"] in run["config"].get(
+        "report_results", []
+    )
+    if result["status"] != "ready" and not report_result:
         return
     refs = result.get("links", run["context"]["links"])
     if any(pull_links(refs)):
+        if report_result:
+            raise Error("The report result cannot include PR deliveries.")
         return
+    if not report_result and "contract" in run["context"]:
+        raise Error("Return a delivery for ready, or report for an investigation.")
     if not refs.get("report"):
         raise Error("Return the full PR link or the signed issue comment permalink named report.")
     source = run["context"]["source"]
@@ -266,7 +275,7 @@ def _check_plans(manager, row, run, refs):
         _attribution(run, repo, note)
         parsed = roadmap.parse(manager.cfg, source, issue, note)
         if parsed["status"] != "tracking":
-            raise Error("Keep the updated umbrella in tracking until a separate assessment requests QA.")
+            raise Error("Keep the updated umbrella in tracking until its own assessment requests review.")
     return plans
 
 
@@ -276,7 +285,12 @@ def verify_reply(manager, run, raw, *, original=None, check=lambda: None):
     if result["status"] != "ready":
         return None
     refs = result["links"]
-    row, issue = preflight(manager, run)
+    try:
+        row, issue = preflight(manager, run)
+    except InvalidAgreement as exc:
+        if run["config"]["report_stage"] == "apply":
+            return {"plans": {}, "check": "stale", "reason": str(exc)}
+        raise
     if not report_only(refs):
         raise Error("Keep PR deliveries separate from a report discussion.")
     if run["config"]["report_stage"] == "review":
@@ -297,13 +311,26 @@ def verify_reply(manager, run, raw, *, original=None, check=lambda: None):
                 raise Error("Publish a new proposal after the last exchange on the issue.")
         return proof
 
-    plans = _check_plans(manager, row, run, refs)
+    path = run["context"].get("operations", {}).get("ready", [])
+    if not path or path[0] != "verify_plans":
+        return {"plans": {}, "closed": False}
+    try:
+        plans = _check_plans(manager, row, run, refs)
+    except (GitHubResponseError, Unavailable):
+        raise
+    except Error as exc:
+        return {"plans": {}, "check": "incomplete", "reason": str(exc)}
+    if path[1:] != ["close"]:
+        return {"plans": plans, "closed": False}
     if not manager._peers_landed(issue, []):
-        raise Error("Waiting for other participating installations to land.")
+        raise Unavailable("Waiting for other participating installations to land.")
     check()
     # Re-read after the potentially slow cross-repository checks. Only the
     # Architect's own grant may perform this close, including lost-ack retries.
-    row, _ = preflight(manager, run)
+    try:
+        row, _ = preflight(manager, run)
+    except InvalidAgreement as exc:
+        return {"plans": plans, "closure": "stale", "reason": str(exc)}
     _active(manager, run)
     manager.gh.close(row["source"])
     return {"plans": plans}

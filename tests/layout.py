@@ -31,6 +31,10 @@ def tab_through(w, *, dialog=False):
                 id: [...document.querySelectorAll("*")].indexOf(e),
                 name: e.getAttribute("aria-label") || e.id || e.textContent.slice(0,40),
                 dialog: !!e.closest('.gl-sheet'),
+                label: e.labels?.[0]?.textContent.slice(0,80),
+                rect: [box.x,box.y,box.width,box.height],
+                hit: hit?.tagName + " " + hit?.className,
+                panel: e.closest('.gl-sheet-body')?.getBoundingClientRect()?.toJSON(),
                 covered: box.height < innerHeight && !e.contains(hit)
             }
         }""")

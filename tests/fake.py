@@ -6,7 +6,7 @@ from pathlib import Path
 
 import httpx
 
-from galere import cards, prompts, reports, runs
+from galere import cards, prompts, reports, roadmap, runs, runtime
 from galere.manager import InvalidAgreement, Manager
 from galere.projects import History
 from galere.scheduler import Scheduler, complete
@@ -62,16 +62,22 @@ def begin_report(store, run, gh):
 
 def reply_evidence(store, run, gh, raw):
     """Run the same publication checks as the supervisor against the local forge."""
-    if not run["config"].get("report_stage") or run["purpose"] == "dialogue":
+    if run["kind"] != "worker" or run["purpose"] == "dialogue":
         return "", {}
     manager = Manager(store, run["project"], gh, run["context"]["project"])
     try:
-        proof = reports.verify_reply(manager, run, raw, original=run.get("original"))
-        return "", {"report_proof": proof}
+        return "", runtime.verify_worker(manager, run, raw, original=run.get("original"))
     except InvalidAgreement as exc:
         return str(exc), {"approval_invalidated": True}
+    except roadmap.Reassess as exc:
+        return str(exc), {"reassess": True}
     except Error as exc:
-        return str(exc), {}
+        return str(exc), {
+            "validation": {
+                "category": getattr(exc, "category", "evidence"),
+                "field": getattr(exc, "path", "/"),
+            }
+        }
 
 
 class Forge:
@@ -98,6 +104,10 @@ class Forge:
         return copy.deepcopy(self.issues[url])
 
     def issue_record(self, url):
+        if url not in self.issues:
+            from galere.github import GitHubResponseError
+
+            raise GitHubResponseError(404, "GET", "/issues/unknown")
         return self.issue(url)
 
     def pull(self, url):

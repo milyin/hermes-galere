@@ -1,39 +1,77 @@
-"""Card commands and transitions. Links and evidence are opaque to this module."""
+"""Card commands and state transitions. Workspace evidence stays opaque to this module."""
 
 from __future__ import annotations
 
-import json
 import re
 from collections import defaultdict, deque
 
+from . import pipelines as flow
+from . import protocol
 from .store import Error, encode
 
 RUNNABLE = {"work", "delivery", "report_review", "report_apply"}
-STACKABLE = {"approval", "delivery", "verify", "closed"}
 
 
 def tracking(row):
-    return bool((row["snapshot"] or {}).get("tracking"))
+    return category(row) == "objective"
 
 
 def reporting(row):
-    """Keep the selected branch even while a turn is interrupted, blocked or held."""
-    return bool((row["snapshot"] or {}).get("report_worker"))
+    return category(row) == "report"
 
 
-def architect(cfg):
-    return next((s["steps"][0] for s in cfg["pipelines"].values() if s.get("tracking")), None)
+def category(row):
+    snap = row.get("snapshot") or {}
+    if "active" in snap:
+        return flow.definition(snap).get("input", "task")
+    # Read-only historical rows may have a pre-upgrade snapshot.
+    return "objective" if snap.get("tracking") else "report" if snap.get("report_worker") else "task"
+
+
+def current(row):
+    snap = row.get("snapshot") or {}
+    return flow.step(snap) if "active" in snap else {}
+
+
+def initial_step(row, cfg):
+    pipeline = cfg["pipelines"].get(row["pipeline"], {})
+    return pipeline.get("states", {}).get(pipeline.get("entry"), {})
 
 
 def snapshot(row, cfg):
-    spec = cfg["pipelines"].get(row["pipeline"])
-    if spec and row["source"] and not spec.get("tracking"):
-        return {**spec, "report_to": architect(cfg)}
-    return spec
+    if row["pipeline"] in cfg["pipelines"]:
+        return flow.capture(cfg, row["pipeline"])
+
+
+def worker_for(row, snap):
+    return flow.step(snap).get("worker")
 
 
 def plan(tx, row):
     return tx.option("plan-" + row["id"], {}) if tracking(row) else {}
+
+
+def membership(tx, project, rows):
+    """Classify each required link, preserving recorded deletion vs unknown intake."""
+    live = {r["source"]: r for r in rows.values() if r["source"]}
+    for row in rows.values():
+        children = row.get("plan", {}).get("children", [])
+        outcomes = {}
+        for link in children:
+            if task := live.get(link):
+                outcomes[link] = "closed" if task["phase"] == "closed" else task["hold"] or task["phase"]
+            elif tx.option(tombstone(project, link)):
+                outcomes[link] = "deleted"
+            else:
+                outcomes[link] = row["plan"].get("external", {}).get(link, "awaiting intake")
+        row["subtasks"] = outcomes
+        row["unfinished"] = [url for url, status in outcomes.items() if status not in {"closed", "deleted"}]
+
+
+def tombstone(project, source):
+    from hashlib import sha256
+
+    return "deleted-" + project + "-" + sha256(source.encode()).hexdigest()
 
 
 def priority_ties(rows):
@@ -76,9 +114,10 @@ def _priorities(tx, rows):
         if not (entries := order.get(member["source"])):
             continue
         member["parents"] = [key for _, _, key in entries]
-        if not tracking(member):
-            rank, position, _ = entries[0]
+        rank, position, _ = entries[0]
+        if not tracking(member) or -rank > member["effective"]:
             member.update(effective=-rank, position=position)
+    membership(tx, next(iter(rows.values()))["project"] if rows else "", rows)
 
 
 def links(raw):
@@ -117,7 +156,14 @@ def board(tx, project):
         )
     }
     counts = defaultdict(int)
+    cfg = tx.project(project)["config"] if rows else {}
     _priorities(tx, rows)
+    # Both kinds of edge affect ordering and cycle detection. Only prerequisites
+    # constrain stacking. A parent waits for members at its configured wait step.
+    children = defaultdict(set)
+    for row in rows.values():
+        for parent in row["parents"]:
+            children[parent].add(row["id"])
     for edge in tx.all(
         """SELECT d.* FROM dependencies d JOIN cards c ON c.id=d.card
         WHERE c.project=? AND c.deleted IS NULL ORDER BY d.card,d.prerequisite""",
@@ -125,36 +171,62 @@ def board(tx, project):
     ):
         child, parent = rows[edge["card"]], rows[edge["prerequisite"]]
         child["dependencies"].append(parent["id"])
-        counts[parent["id"]] += 1
-        can_stack = child["phase"] in {"work", "approval"} and parent["id"] not in child["require_closed"]
-        allowed = STACKABLE if can_stack else {"closed"}
-        if parent["phase"] not in allowed or parent["hold"]:
+        children[child["id"]].add(parent["id"])
+        state = current(child) if child["snapshot"] else initial_step(child, cfg)
+        can_stack = (
+            not state.get("requires_closed")
+            and state.get("operation")
+            not in {"prerequisites", "verify_delivery", "verify_objective", "close"}
+            and parent["id"] not in child["require_closed"]
+        )
+        if parent["hold"] or (
+            parent["phase"] != "closed"
+            and not (
+                can_stack
+                and current(parent).get("stackable")
+                and parent["phase"] not in {"blocked", "invalid", "stalled"}
+            )
+        ):
             child["waiting"].append(parent["id"])
+    for edges in children.values():
+        for target in edges:
+            counts[target] += 1
     queue = deque(i for i in rows if not counts[i])
     visited = 0
     while queue:
         child = rows[queue.popleft()]
         visited += 1
-        for parent_id in child["dependencies"]:
+        for parent_id in children[child["id"]]:
             parent = rows[parent_id]
             if child["phase"] != "closed" and not child["hold"]:
-                if (child["effective"], -child["position"]) > (parent["effective"], -parent["position"]):
-                    parent.update(effective=child["effective"], position=child["position"])
+                position = child["position"]
+                if child["id"] in parent["parents"]:
+                    position = child["plan"]["children"].index(parent["source"]) + 1
+                if (child["effective"], -position) > (parent["effective"], -parent["position"]):
+                    parent.update(effective=child["effective"], position=position)
             counts[parent_id] -= 1
             if counts[parent_id] == 0:
                 queue.append(parent_id)
     if visited != len(rows):
         raise Error("A dependency would create a cycle")
-    for run in tx.all("SELECT id,card FROM runs WHERE project=? AND handled=0", project):
+    for run in tx.all("SELECT id,card,state FROM runs WHERE project=? AND handled=0", project):
         if run["card"] in rows:
             rows[run["card"]]["run"] = run["id"]
+            rows[run["card"]]["checking"] = run["state"] == "verifying"
     for row in rows.values():
         row["closed"] = row["phase"] == "closed"
         row["blocked"] = row["phase"] == "blocked" or bool(row["waiting"])
-        row["eligible"] = bool(row["phase"] in RUNNABLE and not (row["run"] or row["hold"] or row["waiting"]))
+        snap = row.get("snapshot") or {}
+        row["active_pipeline"] = snap.get("active", row["pipeline"])
+        row["node"] = snap.get("state")
+        row["eligible"] = bool(
+            row["phase"] in RUNNABLE
+            and (not snap or current(row).get("worker"))
+            and not (row["run"] or row["hold"] or row["waiting"])
+        )
         row["state"] = (
             row["hold"]
-            or ("running" if row["run"] else "")
+            or ("verifying" if row.get("checking") else "running" if row["run"] else "")
             or ("waiting" if row["waiting"] and row["phase"] in RUNNABLE else "")
             or row["phase"]
         )
@@ -201,8 +273,14 @@ def create(tx, ident, project, data, *, source=None):
     if pipeline not in cfg["pipelines"]:
         raise Error("Unknown pipeline")
     spec = cfg["pipelines"][pipeline]
-    if spec.get("tracking") and not source:
-        raise Error("A tracking pipeline needs an external source.")
+    if spec.get("input") == "objective" and not source:
+        raise Error("An umbrella needs an external source.")
+    if spec.get("input") == "report":
+        raise Error("A report discussion needs an incoming task and report.")
+    initial = flow.capture(cfg, pipeline)
+    freeze = "worker" not in flow.step(initial) or spec.get("input") == "objective"
+    if source:
+        tx.execute("DELETE FROM options WHERE name=?", tombstone(project, source))
     card = ident()
     tx.execute(
         """INSERT INTO cards(id,project,title,source,links,priority,pipeline,phase,snapshot,created,changed)
@@ -214,8 +292,8 @@ def create(tx, ident, project, data, *, source=None):
         encode(refs),
         priority,
         pipeline,
-        "tracking" if spec.get("tracking") else "work",
-        encode(spec) if spec.get("tracking") else None,
+        flow.phase(initial),
+        encode(initial) if freeze else None,
         tx.at,
         tx.at,
     )
@@ -224,6 +302,8 @@ def create(tx, ident, project, data, *, source=None):
             tx, tx.card(card), data.get("dependencies", []), require_closed=data.get("require_closed", [])
         )
     tx.event("card.created", project, card=card, pipeline=pipeline, priority=priority)
+    if freeze and "wait" in flow.step(initial):
+        ask_approval(tx, tx.card(card))
     return card
 
 
@@ -274,16 +354,15 @@ def _reset(tx, row, snapshot):
     tx.execute("DELETE FROM sessions WHERE card=?", row["id"])
     tx.execute("DELETE FROM messages WHERE card=?", row["id"])
     cleanup(tx, row)
-    tx.execute("DELETE FROM options WHERE name=?", "plan-" + row["id"])
+    tx.execute("DELETE FROM options WHERE name IN (?,?)", "plan-" + row["id"], "review-" + row["id"])
     tx.execute("DELETE FROM options WHERE name=?", "proposal-" + row["id"])
-    is_plan = (snapshot or {}).get("tracking")
-    if is_plan and not row["source"]:
-        raise Error("A tracking pipeline needs an external source.")
+    if snapshot and flow.definition(snapshot).get("input") == "objective" and not row["source"]:
+        raise Error("An umbrella needs an external source.")
     change(
         tx,
         row,
-        phase="tracking" if is_plan else "work",
-        links={"task": row["source"]} if is_plan or tracking(row) or reporting(row) else row["links"],
+        phase=flow.phase(snapshot) if snapshot else "work",
+        links={"task": row["source"]} if row["source"] else row["links"],
         step=0,
         generation=row["generation"] + 1,
         hold="",
@@ -295,53 +374,12 @@ def _reset(tx, row, snapshot):
     )
 
 
-def worker_for(row, snapshot):
-    if reporting(row):
-        return snapshot["report_worker"]
-    if row["step"] >= len(snapshot["steps"]):
-        return snapshot["delivery"]
-    return snapshot["steps"][row["step"]]
-
-
-def discuss(tx, row, *, refs=None, feedback=None, reason=""):
-    """Branch from a completed investigation, or return to its existing discussion."""
-    spec = row["snapshot"]
-    worker = (
-        spec.get("report_worker") or spec.get("report_to") or architect(tx.project(row["project"])["config"])
-    )
-    links = dict(refs if refs is not None else row["links"])
-    links.pop("approval", None)
-    links.pop("question", None)
-    if feedback:
-        links["feedback"] = feedback
-    change(
-        tx,
-        row,
-        phase="report_review",
-        snapshot={**spec, "report_worker": worker or "Architect"},
-        links=links,
-        purpose="task",
-        acceptance=None,
-        failures=0,
-        reason=reason,
-    )
-    tx.execute("DELETE FROM options WHERE name=?", "proposal-" + row["id"])
-    tx.event(
-        "report.review",
-        row["project"],
-        card=row["id"],
-        worker=worker,
-        report=links["report"],
-        feedback=feedback,
-        reason=reason,
-    )
-
-
 def track(tx, row, pipeline):
-    """Explicitly adopt a former task as a plan. Preserve its identity, archive and history."""
-    spec = tx.project(row["project"])["config"]["pipelines"][pipeline]
-    if not spec.get("tracking") or not row["source"] or tracking(row):
-        raise Error("Choose an existing task and a tracking pipeline.")
+    """Adopt a former task as an objective without losing its history."""
+    cfg = tx.project(row["project"])["config"]
+    spec = flow.capture(cfg, pipeline)
+    if flow.definition(spec).get("input") != "objective" or not row["source"] or tracking(row):
+        raise Error("Choose an existing task and an objective pipeline.")
     if (
         row["hold"]
         or row["phase"] == "closed"
@@ -356,30 +394,184 @@ def track(tx, row, pipeline):
         previous=row["pipeline"],
         report=row["links"].get("report"),
     )
-    change(
-        tx,
-        row,
-        snapshot=spec,
-        pipeline=pipeline,
-        generation=row["generation"] + 1,
-        phase="tracking",
-        step=0,
-        reason="",
-        failures=0,
-        purpose="task",
-        links={"task": row["source"]},
-    )
-    cleanup(tx, row)
+    change(tx, row, pipeline=pipeline)
+    _reset(tx, row, spec)
     return row["id"]
 
 
+def enter(tx, row, snap, *, reason="", links=None, approval=None):
+    """Expose the current state to existing board, notice and recovery consumers."""
+    previous = current(row)
+    state = flow.step(snap)
+    phase = flow.phase(snap)
+    refs = dict(row["links"] if links is None else links)
+    if state.get("assignment") == "assess":
+        tx.execute("DELETE FROM options WHERE name=?", "review-" + row["id"])
+    if state.get("assignment") == "propose":
+        refs.pop("approval", None)
+        refs.pop("question", None)
+        tx.execute("DELETE FROM options WHERE name=?", "proposal-" + row["id"])
+        tx.event(
+            "report.review",
+            row["project"],
+            card=row["id"],
+            worker=state["worker"],
+            report=refs.get("report"),
+            feedback=refs.get("feedback"),
+            reason=reason,
+        )
+    if "wait" in state or state.get("assignment") in {
+        "develop",
+        "review",
+        "propose",
+        "assess",
+        "verify_goal",
+    }:
+        approval = None
+    change(
+        tx,
+        row,
+        snapshot=snap,
+        phase=phase,
+        step=flow.number(snap),
+        links=refs,
+        purpose="task",
+        acceptance=approval,
+        failures=0,
+        reason=reason,
+    )
+    if "wait" in state:
+        ask_approval(tx, row, previous.get("worker"))
+
+
+def advance(tx, row, result, *, links=None, reason="", run=None):
+    """The single routing rule for Workers, operations and verified events."""
+    snap = row["snapshot"]
+    new = flow.destination(snap, result)
+    route = flow.step(snap)["on"][result]
+    if route.get("wait") == "event":
+        if reason and row["reason"] != reason:
+            change(tx, row, reason=reason)
+            tx.event(
+                "pipeline.wait",
+                row["project"],
+                card=row["id"],
+                run=run,
+                pipeline=snap["active"],
+                step=snap["state"],
+                revision=snap["revision"],
+                result=result,
+                reason=reason,
+            )
+        return
+    tx.event(
+        "pipeline.transition",
+        row["project"],
+        card=row["id"],
+        run=run,
+        pipeline=snap["active"],
+        step=snap["state"],
+        revision=snap["revision"],
+        result=result,
+        destination=new["active"],
+        state=new["state"],
+        target="Complete" if route.get("complete") else "Wait for resolution" if route.get("wait") else None,
+        generation=row["generation"],
+    )
+    if route.get("complete"):
+        finish(tx, row)
+    elif route.get("wait") == "resolution":
+        refs = links or row["links"]
+        change(tx, row, phase="blocked", links=refs, reason=reason, failures=0, purpose="task")
+        if refs.get("question"):
+            tx.notice(
+                "question-" + row["id"],
+                "question",
+                reason[:500],
+                project=row["project"],
+                card=row["id"],
+                url=refs["question"],
+            )
+    else:
+        approval = None if result in {"revise", "decline", "stale"} else row["acceptance"]
+        enter(tx, row, new, links=links, reason=reason, approval=approval)
+
+
+def settle(tx, project, *, updating_plans=False):
+    """Resolve local wait conditions on the clock, even without any scheduled agent."""
+    cfg = tx.project(project)["config"]
+    for row in board(tx, project).values():
+        if row["closed"] or row["hold"] or row["run"] or row["phase"] in {"invalid", "stalled", "blocked"}:
+            continue
+        if not row["snapshot"]:
+            # A queued card can acquire a non-Worker entry after a settings edit.
+            entry = initial_step(row, cfg)
+            if not entry or "worker" in entry:
+                continue
+            enter(tx, row, snapshot(row, cfg))
+        op = current(row).get("operation")
+        if (
+            tracking(row)
+            and row["unfinished"]
+            and (
+                op in {"targets", "verify_objective", "close"}
+                or current(row).get("assignment") in {"assess", "verify_goal"}
+                or "wait" in current(row)
+            )
+        ):
+            wait_again(tx, row, "A required task is still outstanding.")
+            continue
+        # Validation excludes automatic cycles. Walk consecutive local checks
+        # in one pulse, re-evaluating stacking rules when the step changes.
+        while op in {"subtasks", "prerequisites"} and not row["waiting"]:
+            # A plan writer can be publishing the initial list. Treating its
+            # empty predecessor as done would reawaken the same writer on sync.
+            if op == "subtasks" and (row["unfinished"] or updating_plans):
+                break
+            advance(tx, row, "done" if op == "subtasks" else "satisfied", reason=row["reason"])
+            op = current(row).get("operation")
+            if op in {"subtasks", "prerequisites"} and row["dependencies"]:
+                row = board(tx, project)[row["id"]]
+
+
+def discuss(tx, row, *, feedback=None, reason=""):
+    refs = dict(row["links"])
+    if feedback:
+        refs["feedback"] = feedback
+    if current(row).get("assignment") == "propose" and not feedback:
+        # The source publication changed while the proposal was being written.
+        enter(tx, row, row["snapshot"], links=refs, reason=reason)
+    else:
+        advance(tx, row, "revise" if feedback else "stale", links=refs, reason=reason)
+
+
+def wait_again(tx, row, reason):
+    snap = row["snapshot"]
+    pipeline = flow.definition(snap)
+    target = flow.state_for(pipeline, operation="subtasks") or pipeline["entry"]
+    view = plan(tx, row)
+    view["candidate"] = None
+    tx.set_option("plan-" + row["id"], view)
+    if "incomplete" in current(row).get("on", {}) and "operation" in current(row):
+        advance(tx, row, "incomplete", reason=reason)
+    else:
+        enter(tx, row, {**snap, "state": target}, reason=reason)
+    tx.event("plan.reconsider", row["project"], card=row["id"], reason=reason)
+
+
 def reconsider(tx, row, reason):
-    """A failed assessment must not re-enter verification with the same evidence."""
-    current = plan(tx, row)
-    if current.get("candidate"):
-        current["rejected"] = current["candidate"]
-        tx.set_option("plan-" + row["id"], current)
-    change(tx, row, step=0, phase="tracking", reason=reason, purpose="task", failures=0, acceptance=None)
+    """Invalidate a signed assessment when the underlying scope has changed."""
+    plan_data = plan(tx, row)
+    plan_data.pop("candidate", None)
+    tx.set_option("plan-" + row["id"], plan_data)
+    snap = row["snapshot"]
+    step = current(row)
+    if step.get("wait") == "objective" or step.get("operation") in {"targets", "verify_objective", "close"}:
+        advance(tx, row, "stale", reason=reason)
+    elif step.get("assignment") == "verify_goal":
+        advance(tx, row, "decline", reason=reason)
+    else:
+        enter(tx, row, {**snap, "state": flow.definition(snap)["entry"]}, reason=reason)
     tx.event("plan.reconsider", row["project"], card=row["id"], reason=reason)
 
 
@@ -411,6 +603,15 @@ def command(tx, project, card, action, data=None):
         pipeline = data.get("pipeline", row["pipeline"])
         if pipeline != row["pipeline"] and pipeline not in cfg["pipelines"]:
             raise Error("Unknown pipeline")
+        if pipeline != row["pipeline"] and cfg["pipelines"][pipeline].get("input") == "report":
+            raise Error("A report discussion needs an incoming task and report.")
+        if (
+            pipeline != row["pipeline"]
+            and cfg["pipelines"][pipeline].get("input") == "objective"
+            and not tracking(row)
+            and row["phase"] != "closed"
+        ):
+            raise Error("Use Track as umbrella to convert this task.")
         refs = links(data.get("links", row["links"]))
         if row["source"] and refs.get("task") != row["source"]:
             raise Error("Keep the original task link")
@@ -435,6 +636,11 @@ def command(tx, project, card, action, data=None):
         ):
             raise Error("Choose a card with an open session")
         change(tx, row, hold="controlled")
+        if active and active["state"] == "verifying":
+            # A held reply cannot be applied after an operator conversation.
+            # End the dormant check so it cannot block dialogue or release.
+            tx.execute("UPDATE runs SET cancel='take' WHERE id=?", active["id"])
+            change(tx, row, purpose="resend")
     elif action == "release":
         if row["hold"] != "controlled":
             raise Error("The operator does not control this card")
@@ -454,9 +660,15 @@ def command(tx, project, card, action, data=None):
     elif action == "restart":
         if row["pipeline"] not in cfg["pipelines"]:
             raise Error("Select an existing pipeline before restarting")
+        if cfg["pipelines"][row["pipeline"]].get("input") == "report":
+            raise Error("Choose an original entry pipeline before restarting a report.")
         _reset(tx, row, snapshot(row, cfg))
         tx.execute("UPDATE notices SET resolved=? WHERE card=? AND resolved IS NULL", tx.at, card)
+        if "wait" in current(row):
+            ask_approval(tx, row)
     elif action == "delete":
+        if row["source"]:
+            tx.set_option(tombstone(project, row["source"]), {"at": tx.at, "card": row["id"]})
         _reset(tx, row, None)
         _closure_requirements(tx, card, ())
         for edge in tx.all("SELECT card FROM dependencies WHERE prerequisite=?", card):
@@ -472,73 +684,90 @@ def command(tx, project, card, action, data=None):
     elif action == "retry":
         if row["phase"] not in {"blocked", "stalled", "invalid"}:
             raise Error("This step is not waiting for a retry")
-        stage = "delivery" if row["acceptance"] else "work"
-        if reporting(row):
-            stage = "report_apply" if row["acceptance"] else "report_review"
-        change(tx, row, phase=stage, failures=0, reason="")
+        change(
+            tx, row, phase=flow.phase(row["snapshot"]) if row["snapshot"] else "work", failures=0, reason=""
+        )
     elif action in {"route", "repair"}:
-        if reporting(row):
-            if action != "repair" or row["phase"] not in {"invalid", "stalled"}:
-                raise Error("Discuss the plan on the original task. The Architect handles revisions.")
-            worker = architect(cfg)
-            if not worker:
-                raise Error("Configure an Architect for project planning first.")
-            change(
-                tx,
-                row,
-                snapshot={**row["snapshot"], "report_worker": worker},
-                phase="report_apply" if row["acceptance"] else "report_review",
-                failures=0,
-                reason="",
-            )
-            tx.event("card.repair", project, card=card, worker=worker, phase=row["phase"])
-            return card
+        snap = row["snapshot"] or snapshot(row, cfg)
         if action == "repair":
             if row["phase"] not in {"invalid", "stalled"}:
                 raise Error("Only interrupted pipelines can be repaired")
             name = data.get("pipeline", row["pipeline"])
             if name not in cfg["pipelines"]:
                 raise Error("Select a valid replacement pipeline")
-            change(tx, row, pipeline=name, snapshot=snapshot({**row, "pipeline": name}, cfg))
-        sequence = row["snapshot"] or cfg["pipelines"].get(row["pipeline"])
-        if not sequence:
+            updated = flow.capture(cfg, name)
+            if reporting(row) or tracking(row):
+                old = flow.step(snap)
+                active = snap["active"]
+                if active not in updated["pipelines"]:
+                    active = next(
+                        (k for k, p in updated["pipelines"].items() if p.get("input") == category(row)), None
+                    )
+                if not active:
+                    raise Error("Repair requires a compatible destination pipeline.")
+                step = flow.state_for(updated["pipelines"][active], assignment=old.get("assignment"))
+                if not step:
+                    raise Error("Repair requires a compatible assignment.")
+                updated.update(active=active, state=step)
+                change(
+                    tx,
+                    row,
+                    snapshot=updated,
+                    phase=flow.phase(updated),
+                    step=flow.number(updated),
+                    failures=0,
+                    reason="",
+                )
+                tx.event(
+                    "card.repair", project, card=card, worker=current(row).get("worker"), phase=row["phase"]
+                )
+                return card
+            change(tx, row, pipeline=name, snapshot=updated)
+            snap = updated
+        if not snap:
             raise Error("Select an existing pipeline")
-        if tracking(row):
+        if reporting(row):
+            raise Error("Discuss the plan on the original task. The Architect handles revisions.")
+        worker = data.get("worker")
+        explicit = data.get("step")
+        if not worker and not explicit and "wait" in current(row):
+            advance(tx, row, "revise")
+        elif tracking(row):
             reconsider(tx, row, "Requested a new assessment")
-            return card
-        worker = data.get("worker") or sequence["steps"][0]
-        if worker not in sequence["steps"]:
-            raise Error("Choose a step in this card's pipeline")
-        change(
-            tx,
-            row,
-            step=sequence["steps"].index(worker),
-            phase="work",
-            reason="",
-            acceptance=None,
-            failures=0,
-            purpose="task",
-        )
-    elif action == "accept":
-        if row["phase"] == "report_decision" and reporting(row) and data.get("evidence", {}).get("proposal"):
-            proof = data["evidence"]
-            change(
-                tx,
-                row,
-                acceptance=proof,
-                phase="report_apply",
-                links={**row["links"], "approval": proof["comment"]},
-            )
-        elif row["phase"] != "approval" or not data.get("evidence"):
-            raise Error("This card needs completed review and operator agreement")
         else:
-            change(
-                tx, row, acceptance=data["evidence"], phase="delivery" if data.get("delivery") else "verify"
-            )
+            spec = flow.definition(snap)
+            state = explicit or (flow.state_for(spec, worker=worker) if worker else spec["entry"])
+            if (
+                not isinstance(state, str)
+                or state not in spec["states"]
+                or (explicit and "worker" not in spec["states"][state])
+                or spec["states"][state].get("assignment") in {"merge", "apply"}
+            ):
+                raise Error("Choose a step in this card's pipeline")
+            enter(tx, row, {**snap, "state": state})
+    elif action == "accept":
+        state = current(row)
+        proof = data.get("evidence")
+        if row["phase"] not in {"approval", "report_decision"} or not proof or "wait" not in state:
+            raise Error("This card needs completed review and operator agreement")
+        refs = dict(row["links"])
+        if state["wait"] == "proposal":
+            if not proof.get("proposal") or not proof.get("comment"):
+                raise Error("Verify the latest proposal before agreement.")
+            refs["approval"] = proof["comment"]
+        local = state["wait"] == "delivery" and not data.get("delivery")
+        change(tx, row, acceptance=proof)
+        advance(tx, row, "approve_local" if local else "approve", links=refs)
+        if current(row).get("operation") == "prerequisites" and not board(tx, project)[card]["waiting"]:
+            advance(tx, row, "satisfied")
     elif action == "close":
         if row["phase"] != "verify" or not row["acceptance"] or board(tx, project)[card]["waiting"]:
             raise Error("Verify agreement, delivery and prerequisites first")
-        finish(tx, row)
+        if current(row).get("operation") in {"verify_delivery", "verify_objective"}:
+            advance(tx, row, "verified")
+        if current(row).get("operation") != "close":
+            raise Error("Complete the verification steps before closure.")
+        advance(tx, row, "closed")
     elif action == "question":
         title = data.get("title")
         if not isinstance(title, str) or not title.strip():
@@ -566,67 +795,23 @@ def command(tx, project, card, action, data=None):
 
 
 def decode(raw, run):
-    try:
-        if not isinstance(raw, (str, bytes)) or len(raw) > 64000:
-            raise Error("Missing or oversized response")
-        result = json.loads(raw)
-    except (ValueError, RecursionError):
-        raise Error("Invalid JSON response") from None
-    if not isinstance(result, dict) or result.get("request") != run["request"]:
-        raise Error("Result does not identify this request")
-    allowed = {"blocked", "changes_requested", "approved" if run["config"]["role"] == "Reviewer" else "ready"}
-    stage = run["config"].get("report_stage")
-    if not run["card"] or stage:
-        allowed = {"ready", "blocked"}
-        if stage == "apply":
-            allowed.add("changes_requested")
-    if not isinstance(result.get("status"), str) or result["status"] not in allowed:
-        raise Error("Unexpected verdict")
-    if "links" in result:
-        if not run["card"] and result["links"] == {}:
-            result.pop("links")
-        else:
-            links(result["links"])
-        task = run["context"]["links"].get("task")
-        if task and result["links"].get("task") != task:
-            raise Error("Missing original task")
-    if stage:
-        before = run["context"]["links"]
-        refs = result.get("links", before)
-        if any(
-            refs.get(k) != before[k]
-            for k in ("task", "report", "proposal", "approval")
-            if k in before and not (k == "proposal" and stage == "review")
-        ):
-            raise Error("Keep the original report and decision links")
-        if result["status"] == "ready":
-            if stage == "review" and (not refs.get("proposal") or refs["proposal"] == before.get("proposal")):
-                raise Error("Provide a new proposal comment for the operator")
-            if stage == "apply" and not refs.get("plan"):
-                raise Error("Include the updated plan comment link")
-    if run["context"].get("verification") and result["status"] in {"ready", "changes_requested"}:
-        refs = result.get("links", {})
-        if (
-            refs.get("plan") != run["context"]["links"].get("plan")
-            or not refs.get("report")
-            or refs["report"] == refs["plan"]
-        ):
-            raise Error("Include the plan and an independent QA report link")
-    for key in ("reason", "memory"):
-        if key in result and (not isinstance(result[key], str) or len(result[key]) > 4096):
-            raise Error("Invalid " + key)
-    if result["status"] == "blocked" and not result.get("reason", "").strip():
-        raise Error("Blocked result needs a reason")
-    return result
+    return protocol.decode(raw, run)
 
 
-def ask_approval(tx, row):
+def ask_approval(tx, row, author=None):
     refs = row["links"]
     target = refs.get("delivery") or refs.get("report") or refs.get("task") or next(iter(refs.values()))
     title = row["title"]
     if reporting(row):
         target = refs["proposal"]
-        title = "Decide on the Architect’s proposal for " + title
+        title = "Decide on " + (author + "’s proposal" if author else "the proposal") + " for " + title
+    elif tracking(row):
+        target = refs.get("report") or refs.get("plan") or target
+        title = (
+            "Check " + (author + "’s review" if author else "the review") + " of the whole goal · " + title
+        )
+    elif author:
+        title = "Review the result from " + author + " · " + title
     tx.notice(
         "approval-" + row["id"],
         "proposal" if reporting(row) else "approval",
@@ -637,67 +822,46 @@ def ask_approval(tx, row):
     )
 
 
-def transition(tx, row, run, result, *, investigation=False, proof=None):
+def transition(tx, row, run, result, *, proof=None, assessment=None):
+    """Apply the validated result to the captured state, preserving source and sessions."""
     status = result["status"]
     refs = result.get("links", row["links"])
-    common = dict(links=refs, failures=0, purpose="task", reason=result.get("reason", ""))
-    if status == "blocked":
-        if reporting(row):
-            common["links"] = {
-                **row["links"],
-                **({"question": refs["question"]} if refs.get("question") else {}),
-            }
-        change(tx, row, phase="blocked", **common)
-        if refs.get("question"):
-            tx.notice(
-                "question-" + row["id"],
-                "question",
-                result["reason"][:500],
-                project=row["project"],
-                card=row["id"],
-                url=refs["question"],
-            )
-    elif investigation:
-        discuss(tx, row, refs=refs)
-    elif row["phase"] == "report_review":
-        updated = {**row["links"], "proposal": refs["proposal"]}
-        updated.pop("question", None)
-        change(tx, row, phase="report_decision", **{**common, "links": updated})
+    assignment = current(row).get("assignment")
+    if status in run["config"].get("report_results", []) and not row["source"]:
+        raise protocol.InvalidReply("/links/task", "A report discussion needs an external task.")
+    if assessment:
+        assessment = dict(assessment)
+        checked = assessment.pop("target_result", "verified")
+        problem = assessment.pop("target_reason", "")
+        tx.set_option("plan-" + row["id"], assessment)
+        # A cycle introduced by a publication rolls back the assessment.
+        board(tx, row["project"])
+    if assignment == "propose" and proof:
+        refs = {**row["links"], "proposal": refs["proposal"]}
+        refs.pop("question", None)
         tx.set_option("proposal-" + row["id"], proof)
-        tx.event("report.proposed", row["project"], card=row["id"], url=updated["proposal"])
-        ask_approval(tx, row)
-    elif row["phase"] == "report_apply" and status == "changes_requested":
-        discuss(tx, row, reason=result.get("reason") or "The Architect needs a new plan decision.")
-    elif row["phase"] == "report_apply":
-        updated = {**row["links"], **proof["plans"]}
-        updated.pop("question", None)
-        change(tx, row, **{**common, "links": updated})
-        finish(tx, row)
-        tx.event(
-            "card.close",
-            row["project"],
-            card=row["id"],
-            phase="closed",
-            generation=row["generation"],
-            worker=run["worker"],
-            plans=proof["plans"],
-        )
-    elif status == "changes_requested":
-        if tracking(row):
-            change(tx, row, links=refs)
-            reconsider(tx, row, result.get("reason") or "QA found gaps in the integrated result")
+        tx.event("report.proposed", row["project"], card=row["id"], url=refs["proposal"])
+    if assignment == "apply" and proof:
+        refs = {**row["links"], **proof["plans"]}
+        refs.pop("question", None)
+    if status == "blocked" and reporting(row):
+        refs = {**row["links"], **({"question": refs["question"]} if refs.get("question") else {})}
+    advance(tx, row, status, links=refs, reason=result.get("reason", ""), run=run["id"])
+    if assessment and current(row).get("operation") == "targets":
+        advance(tx, row, checked, reason=problem, run=run["id"])
+    if proof and assignment == "apply" and current(row).get("operation") == "verify_plans":
+        advance(tx, row, proof.get("check", "verified"), reason=proof.get("reason", ""), run=run["id"])
+        if proof.get("closure") == "stale":
+            advance(tx, row, "stale", reason=proof["reason"], run=run["id"])
             return
-        sequence = row["snapshot"]["steps"]
-        step = next(
-            (i for i in range(len(sequence)) if run["context"]["roles"].get(sequence[i]) == "Developer"), 0
-        )
-        change(tx, row, phase="work", step=step, acceptance=None, **common)
-    elif row["phase"] == "delivery":
-        change(tx, row, phase="verify", **common)
-    else:
-        step = row["step"] + 1
-        if step >= len(row["snapshot"]["steps"]):
-            change(tx, row, phase="approval", step=step, **common)
-            ask_approval(tx, row)
-        else:
-            change(tx, row, phase="work", step=step, **common)
+        if current(row).get("operation") == "close" and proof.get("closed", True):
+            advance(tx, row, "closed", run=run["id"])
+            tx.event(
+                "card.close",
+                row["project"],
+                card=row["id"],
+                phase="closed",
+                generation=row["generation"],
+                worker=run["worker"],
+                plans=proof["plans"],
+            )

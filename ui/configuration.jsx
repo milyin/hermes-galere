@@ -29,6 +29,7 @@ import {
   skipReason,
 } from './common'
 import { validLabel } from './setup'
+import { PipelineList, refactorWorker, inputOf } from './pipelines'
 
 const description = {
   GitHubManager: 'Checks issues, comments and approvals. Creates cards and keeps them aligned with GitHub.',
@@ -36,10 +37,9 @@ const description = {
   Technician: 'Checks system health, recovers stalled work and calls the Repair Service when needed.',
   RepairService: 'Investigates failures and records local fixes for this installation.',
   Developer: 'Publishes a change for review or sends a report to the Architect.',
-  Reviewer: 'Checks the change and requests corrections or sends it for approval.',
+  Reviewer: 'Checks a delivery or challenges the Architect’s assessment of the whole goal.',
   Merger: 'Merges approved changes in dependency order.',
   Architect: 'Orders objectives, discusses reports with you and updates the project plan.',
-  QA: 'Tests the integrated result against the plan before you decide whether to close it.',
   Custom: 'Define the work in this Worker’s prompt and assign it to a pipeline or schedule.',
 }
 export const validName = (name) => /^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/.test(name)
@@ -53,6 +53,7 @@ function useConfig() {
       name,
       key,
       existing: !!name,
+      original: name,
       installation,
       value: copy(value),
       initial: value,
@@ -63,7 +64,7 @@ function useConfig() {
   const close = () => setDraft()
   const changed =
     !!draft &&
-    ((!draft.existing && !!draft.name) || JSON.stringify(draft.initial) !== JSON.stringify(draft.value))
+    (draft.original !== draft.name || JSON.stringify(draft.initial) !== JSON.stringify(draft.value))
   const dismiss = useDismiss(changed, close)
   const save = (value, done = close, revision = draft?.revision || project.revision, onError) =>
     act('configure', { config: value, revision }, done, onError)
@@ -71,8 +72,18 @@ function useConfig() {
 }
 
 function useEditMap(model) {
-  const { focusInvalid } = useApp()
+  const { focusInvalid, state } = useApp()
   const { draft: d, setDraft, save } = model
+  const pinned =
+    d.existing && d.key === 'workers'
+      ? state.cards.filter(
+          (row) =>
+            !row.closed &&
+            Object.values(row.snapshot?.pipelines || {}).some((p) =>
+              Object.values(p.states).some((s) => s.worker === d.original),
+            ),
+        )
+      : []
   const [error, setError] = useState('')
   const [issues, mark] = useState({})
   const update = (patch) => {
@@ -91,9 +102,15 @@ function useEditMap(model) {
   const keyField = (
     <Input
       label="Name"
-      note={d.existing ? 'Names are fixed because other settings refer to them.' : nameHelp}
+      note={
+        d.existing
+          ? d.key === 'workers'
+            ? 'Renaming updates pipelines, schedules and App assignments. Started cards and memory keep the previous name.'
+            : 'Names are fixed because other settings refer to them.'
+          : nameHelp
+      }
       value={d.name}
-      disabled={d.existing}
+      disabled={d.existing && d.key !== 'workers'}
       onChange={(v) => {
         setError('')
         setDraft({ ...d, name: v })
@@ -103,12 +120,12 @@ function useEditMap(model) {
   )
   const commit = (remove = false) => {
     const name = d.name.trim()
-    if (!d.existing) {
+    if ((!d.existing || name !== d.original) && !remove) {
       const error = !validName(name)
         ? nameHelp
         : Object.hasOwn(d.cfg[d.key], name)
           ? 'This name is in use. Choose a different name.'
-          : d.key === 'workers' && Object.hasOwn(roles, name) && name !== 'QA'
+          : d.key === 'workers' && Object.hasOwn(roles, name)
             ? 'This name belongs to Staff. Choose a different Worker name.'
             : ''
       if (error) {
@@ -118,17 +135,19 @@ function useEditMap(model) {
       }
     }
     const cfg = copy(d.cfg)
-    if (remove) delete cfg[d.key][name]
+    if (remove) delete cfg[d.key][d.original]
+    else if (d.key === 'workers' && d.existing && name !== d.original)
+      refactorWorker(cfg, d.original, name, d.value, pinned.length > 0)
     else cfg[d.key] = { ...cfg[d.key], [name]: d.value }
     save(cfg, model.close, d.revision, showFields)
   }
-  return { d, update, bind, keyField, commit, showFields }
+  return { d, update, bind, keyField, commit, showFields, pinned }
 }
 
 function assignments(cfg, name) {
   return [
     ...Object.entries(cfg.pipelines)
-      .filter(([, p]) => p.steps.includes(name) || p.delivery === name)
+      .filter(([, p]) => Object.values(p.states).some((s) => s.worker === name))
       .map(([k]) => 'Pipeline ' + k),
     ...Object.entries(cfg.schedules)
       .filter(([, j]) => j.agent === name)
@@ -138,14 +157,7 @@ function assignments(cfg, name) {
 }
 function usedBy(d) {
   if (!d.existing) return []
-  if (d.key === 'workers') return assignments(d.cfg, d.name)
-  if (d.key === 'pipelines')
-    return [
-      ...(d.cfg.default_pipeline === d.name ? ['Default pipeline'] : []),
-      ...Object.entries(d.cfg.routes)
-        .filter(([, p]) => p === d.name)
-        .map(([k]) => 'Label ' + k),
-    ]
+  if (d.key === 'workers') return assignments(d.cfg, d.original)
   return []
 }
 function References({ draft }) {
@@ -154,9 +166,7 @@ function References({ draft }) {
     <div className="gl-advice">
       <b>In use · {uses.join(' · ')}</b>
       <p>
-        {draft.key === 'workers'
-          ? 'Before deleting this Worker, change its assignments in Pipelines, Schedules or Settings → Project.'
-          : 'Before deleting this pipeline, change the default or the matching label rules below the pipeline list.'}
+        Before deleting this Worker, change its assignments in Pipelines, Schedules or Settings → Project.
       </p>
     </div>
   ) : null
@@ -167,8 +177,6 @@ function EditActions({ model, commit, allowDelete = true }) {
   const warning = {
     workers:
       'First remove this Worker from pipelines, schedules and repository identities. In-progress cards still reference the Worker and may need a restart. Its saved memory remains in project Git.',
-    pipelines:
-      'Change the default and label rules first. Started cards keep their captured steps. Select another pipeline before restarting affected cards.',
     schedules: 'Stop future scheduled turns. This leaves any current run and its history in place.',
   }[d.key]
   return (
@@ -193,8 +201,9 @@ function EditActions({ model, commit, allowDelete = true }) {
 
 function AgentForm({ model }) {
   const { act } = useApp()
-  const { d, bind, commit, keyField, update, showFields } = useEditMap(model)
+  const { d, bind, commit, keyField, update, showFields, pinned } = useEditMap(model)
   const isStaff = d.key === 'staff'
+  const renaming = d.name.trim() !== d.original
   const save = d.installation
     ? () =>
         act(
@@ -211,7 +220,7 @@ function AgentForm({ model }) {
     <Sheet
       name={d.existing ? label(d.name) : 'Add Worker'}
       close={model.dismiss}
-      footer={<EditActions model={model} commit={save} allowDelete={!isStaff} />}
+      footer={<EditActions model={model} commit={save} allowDelete={!isStaff && !pinned.length} />}
     >
       <div className={d.installation ? 'gl-callout' : 'gl-stack'}>
         {d.installation ? 'Shared across every project. ' : ''}
@@ -220,12 +229,31 @@ function AgentForm({ model }) {
       <References draft={d} />
       <div className="gl-form">
         {!isStaff && keyField}
+        {!!pinned.length && (
+          <div className="gl-advice" role="status">
+            <strong>
+              {pinned.length} open {pinned.length === 1 ? 'card uses' : 'cards use'} {d.original}.
+            </strong>{' '}
+            {renaming ? (
+              <>
+                New assignments will use {d.name.trim() || 'the new name'}. Galère will keep {d.original} and
+                its App assignments for open cards. You can remove this Worker after those cards close.
+              </>
+            ) : (
+              <>
+                Keep the role while these cards are open. Rename the Worker to give future assignments a
+                different role.
+              </>
+            )}
+          </div>
+        )}
         {!isStaff && (
           <Input
             label="Role"
-            note="Sets the base prompt and what the Worker can report."
+            note="Sets the base instructions. Each pipeline step defines the assignment and possible results."
             {...bind('role')}
-            options={['Developer', 'Reviewer', 'Merger', 'Architect', 'QA', 'Custom']}
+            disabled={!!pinned.length && !renaming}
+            options={['Developer', 'Reviewer', 'Merger', 'Architect', 'Custom']}
           />
         )}
         {isStaff ? (
@@ -464,123 +492,28 @@ export function Team() {
   )
 }
 
-function PipelineEdit({ model }) {
-  const { d, bind, commit, keyField, update } = useEditMap(model)
-  const workers = Object.keys(d.cfg.workers)
-  const normal = workers.filter((x) => d.cfg.workers[x].role !== 'Merger')
-  const steps = d.value.steps
-  if (d.value.tracking)
-    return (
-      <Sheet
-        name="Edit planning pipeline"
-        close={model.dismiss}
-        footer={<EditActions model={model} commit={commit} allowDelete={false} />}
-      >
-        <p>
-          Issues with both the intake label and <code>umbrella</code> use this pipeline. The Architect
-          revisits the plan until the goal is ready for independent checks.{' '}
-          <Doc topic="planning">How planning works</Doc>
-        </p>
-        {['Architect', 'QA'].map((role, i) => (
-          <Input
-            key={role}
-            label={label(role)}
-            value={steps[i]}
-            options={workers.filter((name) => d.cfg.workers[name].role === role)}
-            onChange={(value) => update({ steps: steps.map((name, j) => (i === j ? value : name)) })}
-            note={
-              i === 0
-                ? 'This Architect also reviews reports on demand. Enable a matching schedule for regular planning.'
-                : 'Verification runs on demand, even if the separate QA schedule is off.'
-            }
-          />
-        ))}
-      </Sheet>
-    )
-  return (
-    <Sheet
-      name={d.existing ? 'Edit pipeline' : 'New pipeline'}
-      close={model.dismiss}
-      footer={<EditActions model={model} commit={commit} />}
-    >
-      <p>
-        {d.existing
-          ? 'Changing the steps affects new work and restarts. Cards in progress keep their current sequence.'
-          : 'Start from a copy of the default pipeline. Save it, then add a label rule or choose it when creating a card.'}
-      </p>
-      {keyField}
-      <References draft={d} />
-      <h3>Worker sequence</h3>
-      <p>
-        Work goes from top to bottom. Add Workers in Team. The Merger handles{' '}
-        <Doc topic="approval">approved deliveries</Doc>. A Developer’s{' '}
-        <Doc topic="reports">report without a PR</Doc> goes directly to the Architect.
-      </p>
-      {steps.map((s, i) => (
-        <div className="gl-row" key={i}>
-          <span>{i + 1}</span>
-          <select
-            className="gl-grow"
-            aria-label={'Step ' + (i + 1)}
-            value={s}
-            onChange={(e) => update({ steps: steps.map((x, j) => (j === i ? e.target.value : x)) })}
-          >
-            {normal.map((w) => (
-              <option key={w}>{w}</option>
-            ))}
-          </select>
-          <Button
-            aria-label={'Move up · step ' + (i + 1)}
-            disabled={i === 0}
-            onClick={() => {
-              const a = [...steps]
-              ;[a[i - 1], a[i]] = [a[i], a[i - 1]]
-              update({ steps: a })
-            }}
-          >
-            Move up
-          </Button>
-          <Button
-            icon="close"
-            aria-label={'Remove step ' + (i + 1)}
-            title="Remove this step"
-            disabled={steps.length === 1}
-            onClick={() => update({ steps: steps.filter((x, j) => j !== i) })}
-          />
-        </div>
-      ))}
-      <div>
-        <Button
-          disabled={steps.length >= 32}
-          icon="plus"
-          onClick={() => update({ steps: [...steps, normal[0]] })}
-        >
-          Add step
-        </Button>
-      </div>
-      <Input
-        label="Merger after approval"
-        note="Runs only for code deliveries, once all dependencies are closed."
-        {...bind('delivery')}
-        options={workers.filter((x) => !normal.includes(x))}
-      />
-    </Sheet>
-  )
-}
 function Routes({ model }) {
   const { cfg, save } = model
-  const normal = Object.keys(cfg.pipelines).filter((name) => !cfg.pipelines[name].tracking)
+  const normal = Object.keys(cfg.pipelines).filter((name) => inputOf(cfg.pipelines[name]) === 'task')
+  const objectives = Object.keys(cfg.pipelines).filter((name) => inputOf(cfg.pipelines[name]) === 'objective')
   const { project, focusInvalid } = useApp()
   const [draft, set] = useState()
   const [errors, mark] = useState({})
   const savedRules = Object.entries(cfg.routes)
-  const { routes, fallback } = draft || { routes: savedRules, fallback: cfg.default_pipeline }
-  const dirty = JSON.stringify(routes) !== JSON.stringify(savedRules) || fallback !== cfg.default_pipeline
+  const { routes, fallback, umbrella } = draft || {
+    routes: savedRules,
+    fallback: cfg.default_pipeline,
+    umbrella: cfg.umbrella_pipeline,
+  }
+  const dirty =
+    JSON.stringify(routes) !== JSON.stringify(savedRules) ||
+    fallback !== cfg.default_pipeline ||
+    umbrella !== cfg.umbrella_pipeline
   const stale = draft && draft.revision !== project.revision
   useDirty(dirty)
-  const update = (next, choice = fallback) => {
+  const update = (next, choice = fallback, plan = umbrella) => {
     mark({})
-    set({ routes: next, fallback: choice, revision: draft?.revision || project.revision })
+    set({ routes: next, fallback: choice, umbrella: plan, revision: draft?.revision || project.revision })
   }
   const edit = (index, column, value) => {
     const entries = copy(routes)
@@ -597,7 +530,7 @@ function Routes({ model }) {
     const entries = routes.map(([tag, v], i) => {
       const clean = tag.trim()
       if (!validLabel(clean)) issues[i] = 'Use a label of 1–50 characters without a comma.'
-      else if (clean.toLowerCase() === 'umbrella') issues[i] = 'The umbrella label always selects planning.'
+      else if (clean.toLowerCase() === 'umbrella') issues[i] = 'The umbrella label has its own rule above.'
       else if (seen.has(clean.toLowerCase()))
         issues[i] = 'This label already has a rule. Remove one or choose a different label.'
       seen.add(clean.toLowerCase())
@@ -608,7 +541,16 @@ function Routes({ model }) {
       focusInvalid()
       return
     }
-    save({ ...cfg, routes: Object.fromEntries(entries), default_pipeline: fallback }, reset, draft.revision)
+    save(
+      {
+        ...cfg,
+        routes: Object.fromEntries(entries),
+        default_pipeline: fallback,
+        umbrella_pipeline: umbrella,
+      },
+      reset,
+      draft.revision,
+    )
   }
   return (
     <Panel
@@ -616,8 +558,8 @@ function Routes({ model }) {
       sub={
         <>
           The <Doc topic="intake">intake label</Doc> <b>{cfg.label}</b> brings issues into this project. The
-          additional <Doc topic="planning">umbrella label</Doc> always selects planning. For other issues the
-          first matching <Doc topic="routing">routing rule</Doc> below chooses the pipeline.
+          additional <Doc topic="planning">umbrella label</Doc> takes precedence. For other issues the first
+          matching <Doc topic="routing">routing rule</Doc> below chooses the pipeline.
         </>
       }
     >
@@ -628,6 +570,13 @@ function Routes({ model }) {
             see the latest pipelines.
           </Problem>
         )}
+        <Input
+          label="Umbrella pipeline"
+          note={cfg.label + ' + umbrella · Checked before all other labels.'}
+          options={objectives}
+          value={umbrella}
+          onChange={(v) => update(routes, fallback, v)}
+        />
         {routes.map(([tag, v], i) => (
           <div key={i} className="gl-row gl-filters">
             <Input
@@ -682,72 +631,10 @@ function Routes({ model }) {
 }
 export function Pipelines() {
   const model = useConfig()
-  const { cfg, draft, edit } = model
   return (
     <>
-      <Heading
-        name="Pipelines"
-        note={
-          <>
-            A <Doc topic="pipeline">pipeline</Doc> sets the order of Workers. A card keeps that sequence once
-            it starts. <Doc topic="snapshot">Restart the card</Doc> to use a revised sequence.
-          </>
-        }
-      >
-        <Button
-          tone="primary"
-          icon="plus"
-          onClick={() => edit('pipelines', '', cfg.pipelines[cfg.default_pipeline])}
-        >
-          New pipeline
-        </Button>
-      </Heading>
-      {Object.entries(cfg.pipelines).map(([name, p]) => (
-        <Panel
-          key={name}
-          name={name}
-          sub={
-            p.tracking ? (
-              <>
-                For <Doc topic="planning">umbrella issues</Doc>. QA checks the integrated result before
-                closure.
-              </>
-            ) : cfg.default_pipeline === name ? (
-              'Default pipeline'
-            ) : undefined
-          }
-          action={
-            <Button
-              tone="small"
-              icon="edit"
-              aria-label={'Edit pipeline ' + name}
-              onClick={() => edit('pipelines', name, p)}
-            >
-              Edit
-            </Button>
-          }
-        >
-          <div className="gl-flow">
-            {(p.tracking
-              ? [p.steps[0], 'Tracking', p.steps[1], 'Your approval']
-              : [...p.steps, 'Your approval', p.delivery]
-            ).map((x, i) => (
-              <React.Fragment key={i}>
-                {i > 0 && <Icon name="arrow" />}
-                <span style={{ borderBottomColor: paint(x) }}>{x}</span>
-              </React.Fragment>
-            ))}
-          </div>
-          {!p.tracking && p.steps.some((s) => cfg.workers[s]?.role === 'Developer') && (
-            <p>
-              A <Doc topic="reports">report without a pull request</Doc> goes directly from the Developer to
-              the Architect for discussion and your decision on the plan.
-            </p>
-          )}
-        </Panel>
-      ))}
+      <PipelineList model={model} validName={validName} nameHelp={nameHelp} />
       <Routes model={model} />
-      {draft && <PipelineEdit model={model} />}
     </>
   )
 }
@@ -827,11 +714,28 @@ function JobEdit({ model }) {
           description[d.value.agent === 'GitHubManager' ? d.value.agent : d.cfg.workers[d.value.agent]?.role]
         }
         {...bind('agent')}
+        onChange={(agent) =>
+          update({ agent, assignment: d.cfg.workers[agent]?.role === 'Architect' ? 'plan' : 'routine' })
+        }
         options={[
           ['GitHubManager', 'GitHub Manager'],
           ...Object.keys(d.cfg.workers).filter((k) => d.cfg.workers[k].role !== 'Merger'),
         ]}
       />
+      {d.value.agent !== 'GitHubManager' && (
+        <Input
+          label="Scheduled assignment"
+          value={
+            d.value.assignment || (d.cfg.workers[d.value.agent]?.role === 'Architect' ? 'plan' : 'routine')
+          }
+          onChange={(assignment) => update({ assignment })}
+          options={[
+            ['routine', 'Run the scheduled prompt'],
+            ['plan', 'Review project plans and priorities'],
+          ]}
+          note="A project review compares all objectives and checks for integration problems. Card assessments run separately."
+        />
+      )}
       <Cron {...bind('cron')} />
       <Input
         label="Scheduled prompt"
@@ -843,6 +747,34 @@ function JobEdit({ model }) {
       <Check checked={d.value.enabled} onChange={(v) => update({ enabled: v })}>
         Run automatically on this schedule
       </Check>
+      {(d.value.assignment
+        ? d.value.assignment === 'plan'
+        : d.cfg.workers[d.value.agent]?.role === 'Architect') && (
+        <Panel
+          name="Extra planning triggers"
+          sub="These use the same job, limits and skip-if-running rule. Each umbrella still progresses through its own pipeline when this job is off."
+        >
+          <div className="gl-pad">
+            <Check
+              checked={d.value.on_evidence ?? true}
+              disabled={!d.value.enabled}
+              onChange={(v) => update({ on_evidence: v })}
+            >
+              Revisit project priorities when new evidence arrives during active work
+            </Check>
+            <Check
+              checked={d.value.on_idle ?? true}
+              disabled={!d.value.enabled}
+              onChange={(v) => update({ on_idle: v })}
+            >
+              Review the plan sooner when new evidence leaves the queue idle
+            </Check>
+            <p>
+              Each change triggers at most one pass. <Doc topic="planning">How project planning works</Doc>
+            </p>
+          </div>
+        </Panel>
+      )}
       <p>Saving updates project Git. Run now can start a single turn even if automatic runs are off.</p>
     </Sheet>
   )
@@ -875,9 +807,10 @@ export function Schedules() {
           onClick={() =>
             edit('schedules', '', {
               agent:
-                cfg.workers.Architect && cfg.workers.Architect.role !== 'Merger'
-                  ? 'Architect'
-                  : 'GitHubManager',
+                Object.values(cfg.schedules).find((j) => j.assignment === 'plan')?.agent ||
+                Object.keys(cfg.workers).find((name) => cfg.workers[name].role === 'Architect') ||
+                'GitHubManager',
+              assignment: 'routine',
               enabled: true,
               cron: '0 8 * * *',
               prompt: '',
@@ -926,12 +859,16 @@ export function Schedules() {
                   {name} · {label(value.agent)}
                 </h4>
                 <p>{description[cfg.workers[value.agent]?.role || value.agent]}</p>
-                {cfg.workers[value.agent]?.role === 'Architect' && (
+                {value.assignment === 'plan' && (
                   <p>
                     {value.enabled
-                      ? 'New evidence or an idle queue can trigger an earlier assessment.'
-                      : 'Enabling this job lets the Architect react to changes between scheduled runs.'}{' '}
-                    <Doc topic="planning">Planning triggers</Doc>
+                      ? 'New evidence ' +
+                        (value.on_evidence ? 'on' : 'off') +
+                        ' · Idle queue ' +
+                        (value.on_idle ? 'on' : 'off') +
+                        '. '
+                      : 'Automatic planning triggers are off. '}
+                    Each umbrella has its own assessment. <Doc topic="planning">Planning triggers</Doc>
                   </p>
                 )}
                 <p>

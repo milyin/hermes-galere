@@ -228,8 +228,8 @@ def test_dedicated_app_check_uses_assigned_roles():
 
     read = dict(contents="read", issues="write", pull_requests="read")
     assert not permission_gaps({"GitHubManager", "Reviewer"}, read)
-    assert not permission_gaps({"Architect", "QA", "ProjectManager"}, read)
+    assert not permission_gaps({"Architect", "Reviewer", "ProjectManager"}, read)
     assert permission_gaps({"Merger"}, read) == ["contents (write)"]
     assert permission_gaps({"Developer"}, read) == ["contents (write)", "pull requests (write)"]
-    assert permission_gaps({"Reviewer"}, dict(read, issues="read")) == ["pull requests (write)"]
+    assert permission_gaps({"Reviewer"}, dict(read, issues="read")) == ["issues (write)"]
     assert not permission_gaps({"Custom"}, {})

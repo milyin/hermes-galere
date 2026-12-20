@@ -65,7 +65,9 @@ class Service:
     def configure(self, project, data, actor="operator"):
         with self.store.transaction(read=True) as tx:
             previous = tx.project(project)["config"]["staff"]
-        rev = self.projects.save(project, data["config"], data["revision"], actor)
+        rev = self.projects.save(
+            project, data["config"], data["revision"], actor, rename_pipeline=data.get("rename_pipeline")
+        )
         if data["config"].get("staff") != previous:
             self.update_profiles(project)
         return rev
@@ -120,10 +122,14 @@ class Service:
             if action == "memory":
                 tx.project(data["project"])
                 return History(self.store, data["project"]).memory(data["worker"])
+            if action == "preview":
+                from .protocol import preview
+
+                return preview(Project.parse(data["config"]), data)
             if action == "template":
                 return Project.parse(data["config"])
         raise Error(
-            "Unknown view. Try overview, detail, session, activity, diagnostics, stats, memory, template or schedule_preview."
+            "Unknown view. Try overview, detail, session, activity, diagnostics, stats, memory, template, preview or schedule_preview."
         )
 
     def operator(self, action, data):
@@ -291,7 +297,7 @@ class Service:
                 pipeline = tx.project(p)["config"]["pipelines"].get(data.get("pipeline"))
                 if (
                     pipeline
-                    and pipeline.get("tracking")
+                    and pipeline.get("input") == "objective"
                     and (action == "card.create" or not cards.tracking(tx.card(data["card"], p)))
                 ):
                     raise Error(

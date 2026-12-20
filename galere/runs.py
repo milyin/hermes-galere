@@ -14,7 +14,7 @@ def claim(store, run_id, pid, born, *, owner_key=None):
         tx.execute(
             """UPDATE runs SET state='running',start=?,heartbeat=?,owner=?,started_pid=?,owner_key=?
                  WHERE id=?""",
-            tx.at,
+            run["start"] if run["context"].get("pending_check") else tx.at,
             tx.at,
             pid,
             born,
@@ -22,7 +22,7 @@ def claim(store, run_id, pid, born, *, owner_key=None):
             run_id,
         )
         tx.event(
-            "run.started",
+            "verification.resumed" if run["context"].get("pending_check") else "run.started",
             run["project"],
             card=run["card"],
             run=run_id,
@@ -30,6 +30,70 @@ def claim(store, run_id, pid, born, *, owner_key=None):
             session=run["session"],
         )
         return tx.run(run_id)
+
+
+def defer_check(store, run, raw, metrics, original=None, *, lost=False, reason=""):
+    """Release the Worker slot, keeping a redacted answer until its evidence is available."""
+    with store.transaction("supervisor") as tx:
+        current = tx.run(run["id"])
+        if current["handled"] or current["cancel"] or current["state"] not in {"running", "reserved"}:
+            return False
+        if any(run[k] != current[k] for k in ("state", "owner", "request")):
+            return False
+        if lost and (
+            current["heartbeat"] != run["heartbeat"]
+            or tx.one("SELECT 1 FROM completions WHERE request=?", current["request"])
+        ):
+            return False
+        if current["card"] and tx.card(current["card"])["hold"]:
+            return False
+        prior = current["context"].get("pending_check", {})
+        attempt = prior.get("attempt", 0) + 1
+        metrics.setdefault("worker_finished", tx.at)
+        after = tx.at + min(60 * 2 ** min(5, attempt - 1), 900)
+        current["context"]["pending_check"] = dict(
+            raw=raw,
+            metrics=metrics,
+            original=original,
+            attempt=attempt,
+            after=after,
+        )
+        tx.execute(
+            """UPDATE runs SET state='verifying',context=?,heartbeat=?,metrics=?,
+                    owner=NULL,started_pid=NULL,owner_key=NULL WHERE id=?""",
+            encode(current["context"]),
+            tx.at,
+            encode(metrics),
+            run["id"],
+        )
+        tx.event(
+            "verification.pending",
+            run["project"],
+            card=run["card"],
+            run=run["id"],
+            worker=run["worker"],
+            attempt=attempt,
+            after=after,
+            reason=reason,
+        )
+        return True
+
+
+def retry_lost_check(store, run):
+    """A supervisor may die while retrying. Keep the saved reply in that case too."""
+    saved = run["context"].get("pending_check")
+    return bool(
+        saved
+        and defer_check(
+            store,
+            run,
+            saved["raw"],
+            saved["metrics"],
+            saved.get("original"),
+            lost=True,
+            reason="The verification process stopped.",
+        )
+    )
 
 
 def identify(store, run, model, *, thread=None, turn=None):

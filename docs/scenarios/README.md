@@ -35,13 +35,17 @@ Fixtures start on 5 January 2026 at 00:00 UTC. Defaults are one project, one Wor
 
 **`polled-intake`** has a GitHub Manager job called `intake` due every ten minutes. In this fixture, the [delayed intake replay](delayed-intake.yaml) supplies each scheduler check explicitly with `scheduler.wake`. Reaching a due time alone cannot start the Manager. This lets a test separate when a job was due from when the gateway actually checked it.
 
+### Custom project settings
+
+Use the optional `project` block to run the fixture with your own Workers, results or pipeline edits. The runner merges nested fields into the fixture before project validation. A list replaces the original list. Quote `"on"` in YAML so it is read as the name of the routes field. See [conditional testing](conditional-testing.yaml) for a `needs_benchmark` result, the Tester step and a missing-field correction. Do not copy real operator names, keys or repository details into a fixture.
+
 ### Input vocabulary
 
 | Input | Meaning |
 |---|---|
 | `host.memory`, `health.sample`, `scheduler.wake` | Change the probe's `available_mib`, request a periodic measurement, or notify the scheduler. Only Galère can decide admission. |
 | `gateway.crash`, `gateway.start` | Drop the running gateway without graceful cleanup, or boot a fresh instance. The simulated harness keeps its own time and result storage. |
-| `worker.reply` | Deliver either `raw` bytes unchanged or a fixture-encoded valid result for the specified request. A valid reply can include replacement links. Omitted links keep the current links. `blocked` includes a synthetic diagnostic. |
+| `worker.reply` | Deliver either `raw` bytes unchanged or a fixture-encoded valid result for the specified request. A reply can include replacement links and a `reason`. Exercise a missing field by leaving it out. Omitted links keep the current links. `blocked` includes a synthetic diagnostic. |
 | `worker.redeliver` | Deliver the saved completion again with the same identity, without running a Worker. |
 | `github.open`, `github.approve` | A person opens an issue or approves a specific PR revision under the supplied account. |
 | `github.label`, `operator.track` | Apply a source label and explicitly convert an existing card through the operator API. |
@@ -60,8 +64,8 @@ The [integrated baseline](integrated-baseline.yaml) uses `stack` to admit A with
 
 | Scope | Observations |
 |---|---|
-| All events through the current step | `worker.request` (request, Worker, run, session, purpose and links), `worker.attach` (successful recovery of a live run), `staff.request` (one scheduled Staff turn), `admission.refused` (exact reading and threshold), `result.applied` (committed result), `github.writes` (App write attempts by action). |
-| Current views | `cards` (one row per card), `active` (current Worker runs), `slots` (one row per project), `timeline` (Stats entries), `samples` (resource history), `occurrences` (schedule history by job and due time) and `github.issues` (repository state). |
+| All events through the current step | `worker.request` (request, Worker, run, session, purpose and links), `worker.attach` (successful recovery of a live run), `staff.request` (one scheduled Staff turn), `admission.refused` (exact reading and threshold), `result.applied` (committed result), `result.invalid` (reply validation error), `pipeline.transition` (source, result and destination), `github.writes` (App write attempts by action). |
+| Current views | `cards` (one row per card, including the `active_pipeline` and current `node`), `active` (current Worker runs), `slots` (one row per project), `timeline` (Stats entries), `samples` (resource history), `occurrences` (schedule history by job and due time) and `github.issues` (repository state). |
 
 Every event has an `at` timestamp. `worker.request` counts distinct outgoing prompts, including repeated submissions, and excludes attaching a viewer. The fixture distinguishes a task prompt from a request to resend a result. Galère requests a resend for missing or malformed replies. `timeline` reads actual run start and finish times in elapsed seconds. A refusal has its own timestamp and consumes no runtime.
 

@@ -12,7 +12,7 @@ Les profils Hermes appelés [Staff](docs/TEAM.md#staff) organisent le travail. L
 
 ## Installation
 
-La version 0.1.8 utilise le gestionnaire de plugins et l’interface web d’Hermes. Prévoyez Hermes 1.0.5 ou une version ultérieure, Git, GitHub CLI (`gh`) et Codex CLI. Les essais ont été effectués sous Linux avec WSL2. La vérification sous macOS reste à faire. La publication au catalogue de Nous Research dépend d’une revue distincte.
+La version 0.2.0 utilise le gestionnaire de plugins et l’interface web d’Hermes. Prévoyez Hermes 1.0.5 ou une version ultérieure, Git, GitHub CLI (`gh`) et Codex CLI. Les essais ont été effectués sous Linux avec WSL2. La vérification sous macOS reste à faire. La publication au catalogue de Nous Research dépend d’une revue distincte.
 
 Avec le profil par défaut d’Hermes, installez Galère directement depuis GitHub et ouvrez l’interface web.
 
@@ -21,7 +21,7 @@ hermes plugins install milyin/hermes-galere --enable
 hermes webapp
 ```
 
-Si Hermes propose de modifier les réglages, appuyez sur Entrée pour passer cette étape. Laissez **GitHub keys** tel quel. Ouvrez **Galère** dans l’interface web. Si Galère n’apparaît pas dans la barre latérale, activez **Hermes Market → Galère → Desktop**. Ce réglage s’applique aussi au navigateur.
+Si Hermes vous propose de préparer `jsonschema`, acceptez. Galère utilise cette bibliothèque pour vérifier les réponses des agents. Si Hermes propose de modifier les réglages, appuyez sur Entrée pour passer cette étape. Laissez **GitHub keys** tel quel. Ouvrez **Galère** dans l’interface web. Si Galère n’apparaît pas dans la barre latérale, activez **Hermes Market → Galère → Desktop**. Ce réglage s’applique aussi au navigateur.
 
 **Galère est déjà installée ?** Dans le profil par défaut, lancez `hermes plugins update galere`, rechargez la page de Galère puis lancez `hermes galere-check`. Si le tableau reste vide ou si Hermes signale une commande inconnue, consultez le [guide de vérification des mises à jour](docs/SETUP.md#verify-an-update).
 
@@ -31,7 +31,9 @@ Si Hermes propose de modifier les réglages, appuyez sur Entrée pour passer cet
 4. Préparez deux étiquettes dans chaque dépôt GitHub, une pour la sélection des tickets, par exemple `galere`, et l’étiquette obligatoire `umbrella`. Choisissez **Connect a project**. Indiquez l’URL du dépôt, votre identifiant GitHub, la branche cible et l’étiquette des tickets à traiter. Sélectionnez l’application, puis **Verify access → Create project → Keep paused**.
 5. Vérifiez l’équipe, les tâches planifiées et les tickets portant l’étiquette. Pour démarrer, ouvrez **Overview → Start automation** et [suivez une première modification simple](docs/SETUP.md#5-follow-the-first-delivery). Consultez **Logs** pour [suivre les opérations](docs/SCHEDULES.md#diagnostic-log).
 
-Pour un objectif à long terme, appliquez les deux étiquettes au [ticket de suivi](docs/CARDS.md#umbrella-issues). Dans **Overview → Project direction**, consultez les priorités et le plan de l’Architecte. Le plan est réévalué chaque jour et en fonction des résultats. Après vérification du projet intégré par QA, vous décidez de la clôture. Pour une tâche ordinaire, seule l’étiquette de sélection est nécessaire.
+Pour un objectif à long terme, appliquez les deux étiquettes au [ticket de suivi](docs/CARDS.md#umbrella-issues). Dans **Overview → Project direction**, consultez les priorités et le plan de l’Architecte. Le plan est réévalué chaque jour et en fonction des résultats. Une fois les sous-tâches terminées, l’Architecte vérifie si l’objectif est atteint. Le relecteur vérifie à son tour le résultat d’ensemble avant que vous décidiez de la clôture. Pour une tâche ordinaire, seule l’étiquette de sélection est nécessaire.
+
+Dans [**Pipelines**](docs/PIPELINES.md), configurez les parcours `standard` pour les livraisons, `Report` pour les études et `umbrella` pour les objectifs. Vous pouvez aussi [ajouter une étape de test](docs/PIPELINES.md#add-a-testing-step) pour certains changements et simuler une réponse sans lancer d’agent.
 
 Si le Développeur remet un rapport sans pull request, l’Architecte l’examine et propose la suite à donner dans le ticket d’origine. [Répondez dans ce ticket](docs/CARDS.md#decide-what-to-do-with-a-report) pour demander des modifications ou approuver le plan. Après votre accord, l’Architecte consigne la décision dans les tickets de suivi concernés et clôt l’étude.
 

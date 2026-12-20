@@ -15,7 +15,7 @@ steps:
   - {at: 66, send: worker.reply, with: {request: $implement.request, result: ready, links: [I, P]}}
   - {at: 66, expect: worker.request, match: {worker: Reviewer}, count: 1, as: review}
   - {at: 70, send: github.report, with: {request: $review.request, pr: P, head: h1}}
-  - {at: 71, send: worker.reply, with: {request: $review.request, result: approved}}
+  - {at: 71, send: worker.reply, with: {request: $review.request, result: accept}}
   - {at: 71, expect: cards, match: {phase: approval}, count: 1, as: base}
   - {at: 91, send: github.open, with: {issue: A, author: operator, label: build}}
   - {at: 120, expect: staff.request, match: {at: 120}, count: 1, as: stack}

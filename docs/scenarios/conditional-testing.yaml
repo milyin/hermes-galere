@@ -1,0 +1,54 @@
+version: 1
+id: conditional-testing
+fixture: github
+origin:
+  kind: constructed
+  note: Only a hot path requires a benchmark. A missing reason must be corrected before dispatch.
+project:
+  workers:
+    Tester: {role: Custom, prompt: Compare the throughput of both revisions.}
+  signals:
+    needs_benchmark:
+      description: Measure a change on the hot path before review.
+      require: [links.delivery, reason]
+  pipelines:
+    standard:
+      states:
+        develop:
+          "on":
+            needs_benchmark: {to: measure}
+        measure:
+          worker: Tester
+          assignment: task
+          "on":
+            ready: {to: review}
+            blocked: {wait: resolution}
+            decline: {to: develop}
+
+steps:
+  - {at: 0, send: github.open, with: {issue: I, author: operator, label: build}}
+  - {at: 60, expect: staff.request, match: {worker: GitHubManager}, count: 1, as: intake}
+  - {at: 60, send: staff.reply, with: {request: $intake.request, script: intake}}
+  - {at: 60, expect: worker.request, match: {worker: Developer}, count: 1, as: dev}
+  - {at: 61, send: github.publish, with: {request: $dev.request, pr: P, issue: I, head: h1}}
+  - {at: 62, send: worker.reply, with: {request: $dev.request, result: needs_benchmark, links: [I, P]}}
+  - {at: 62, expect: result.invalid, match: {field: /reason, pipeline: standard, step: develop}, count: 1}
+  - {at: 62, expect: worker.request, match: {worker: Tester}, count: 0}
+  - {at: 62, expect: worker.request, match: {session: $dev.session, purpose: resend}, count: 1, as: retry}
+  - at: 63
+    send: worker.reply
+    with: {request: $retry.request, result: needs_benchmark, reason: Parser hot path, links: [I, P]}
+  - {at: 63, expect: pipeline.transition, match: {result: needs_benchmark, state: measure}, count: 1}
+  - {at: 63, expect: worker.request, match: {worker: Tester, links: [I, P]}, count: 1, as: tester}
+  - {at: 64, send: gateway.crash}
+  - {at: 65, send: worker.reply, with: {request: $tester.request, result: ready}}
+  - {at: 66, send: gateway.start}
+  - {at: 67, send: worker.redeliver, with: {request: $tester.request}}
+  - {at: 67, expect: cards, match: {node: review}, count: 1}
+  - {at: 67, expect: worker.request, match: {worker: Reviewer}, count: 1, as: review}
+  - {at: 68, send: github.report, with: {request: $review.request, pr: P, head: h1}}
+  - {at: 69, send: worker.reply, with: {request: $review.request, result: accept}}
+  - {at: 69, expect: cards, match: {node: decision, phase: approval}, count: 1}
+  - {at: 69, expect: github.writes, match: {action: publish}, count: 1}
+  - {at: 69, expect: slots, match: {used: 0}, count: 1}
+  - {at: 69, expect: worker.request, match: {worker: Merger}, count: 0}

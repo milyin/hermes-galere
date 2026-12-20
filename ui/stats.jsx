@@ -10,6 +10,7 @@ import {
   title,
   Pairs,
   Panel,
+  RunLink,
   Sheet,
   Tag,
   age,
@@ -29,7 +30,6 @@ const compact = {
   Merger: 'Merge',
   GitHubManager: 'GM',
   Architect: 'Arch',
-  QA: 'QA',
   Technician: 'Tech',
   RepairService: 'Repair',
 }
@@ -620,6 +620,78 @@ function Usage({ stats }) {
   )
 }
 
+function Replies({ stats, projects }) {
+  const failures = stats.validation || []
+  return (
+    <Panel
+      name="Invalid replies"
+      sub={
+        <>
+          Each rejected attempt is listed, including{' '}
+          <Doc topic="preview">replies corrected in the same session</Doc>. The outcome includes later
+          retries. Raw replies and correction messages expire with the{' '}
+          <Doc topic="retention">diagnostic logs</Doc>.
+        </>
+      }
+    >
+      {!failures.length ? (
+        <Empty>No invalid replies in this interval.</Empty>
+      ) : (
+        <div className="gl-scroll" tabIndex={0} role="region" aria-label="Invalid Worker replies">
+          <table aria-label="Reply validation">
+            <thead>
+              <tr>
+                <th>Attempt</th>
+                <th>Pipeline and step</th>
+                <th>Worker and prompt</th>
+                <th>Problem</th>
+                <th>Outcome</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody>
+              {failures.map((r, i) => (
+                <tr key={r.run + '-' + i}>
+                  <td>
+                    #{r.attempt} · {format(r.at, true)}
+                    {projects.length > 1 && (
+                      <p>{projects.find((p) => p.id === r.project)?.name || id(r.project)}</p>
+                    )}
+                  </td>
+                  <td>
+                    {r.pipeline ? r.pipeline + ' / ' + r.step : 'Schedule'}
+                    <p>{r.revision}</p>
+                  </td>
+                  <td>
+                    {r.worker} · {r.version}
+                    <p>
+                      {r.harness} · {r.model || 'Default'} · {r.effort}
+                    </p>
+                  </td>
+                  <td>
+                    {title(r.category)}
+                    <p>
+                      <code>{r.field}</code>
+                    </p>
+                  </td>
+                  <td>
+                    <Tag value={r.outcome}>{r.outcome}</Tag>
+                  </td>
+                  <td>
+                    <RunLink run={r.run} card={r.card}>
+                      View log
+                    </RunLink>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Panel>
+  )
+}
+
 export function Stats() {
   const { project, state } = useApp()
   const [all, both] = useState(false)
@@ -684,7 +756,7 @@ export function Stats() {
       </Heading>
       <div className="gl-row">
         <div className="gl-switch" role="group" aria-label="Statistics view">
-          {['Timeline', 'Events', 'Usage'].map((k) => (
+          {['Timeline', 'Events', 'Usage', 'Replies'].map((k) => (
             <button key={k} aria-pressed={k === view} onClick={() => set(k)}>
               {k}
             </button>
@@ -698,7 +770,9 @@ export function Stats() {
         )}
       </div>
       {data ? (
-        view !== 'Usage' ? (
+        view === 'Replies' ? (
+          <Replies stats={data} projects={projects} />
+        ) : view !== 'Usage' ? (
           <Timeline
             key={String(all) + step + span}
             stats={data}

@@ -14,7 +14,7 @@ steps:
   - {at: 61, send: staff.reply, with: {request: $intake.request, script: intake}}
   - {at: 61, expect: worker.request, match: {worker: Developer}, count: 1, as: dev}
   - {at: 62, send: github.comment, with: {issue: I, number: 1, request: $dev.request, text: "The large case regressed."}}
-  - {at: 63, send: worker.reply, with: {request: $dev.request, result: ready, links: {task: I, report: "I#1"}}}
+  - {at: 63, send: worker.reply, with: {request: $dev.request, result: report, links: {task: I, report: "I#1"}}}
   - {at: 63, expect: cards, match: {phase: report_review}, count: 1}
   - {at: 63, expect: worker.request, match: {worker: Architect}, count: 1, as: architect}
   - at: 64
