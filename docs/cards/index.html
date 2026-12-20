@@ -286,11 +286,34 @@
 <p>A <strong>session</strong> is a Worker’s Codex conversation. A <strong>turn</strong> is one request and response. The <strong>workspace</strong> contains that Worker’s local checkouts for this card. A Developer and a Reviewer have separate sessions and workspaces. Repeated turns normally reuse each Worker’s own session. Closing the WebApp leaves active runs alone.</p>
 <p>A scheduled run starts a fresh session. Previous sessions and scheduled runs can be read from available logs. <a href="/hermes-galere/docs/schedules/#history-and-retention">Retention limits</a> apply.</p>
 <h2 id="talk-to-a-worker">Talk to a Worker<a class="permalink" href="#talk-to-a-worker" aria-label="Link to Talk to a Worker">#</a></h2>
+<p>Use <strong>Cards → open a card → Sessions and runs ↓</strong>. Choose the Worker that did the work you want to discuss. Reading a log or copying a command leaves the card running. A private conversation can change files and GitHub, but it never counts as delivery approval. Keep lasting decisions on the issue.</p>
+<h3 id="connect-with-codex-in-a-terminal">Connect with Codex in a terminal<a class="permalink" href="#connect-with-codex-in-a-terminal" aria-label="Link to Connect with Codex in a terminal">#</a></h3>
+<ol>
+<li>
+<p>Choose <strong>Copy command</strong> next to the Worker. You can also find the command above that Worker’s log. If your browser blocks clipboard access, the command is selected so you can press Ctrl+C or ⌘C.</p>
+</li>
+<li>
+<p>On the <a href="/hermes-galere/docs/team/#gateway">computer running Hermes</a>, open a terminal as the gateway user with the default Hermes profile and the same Codex home. Paste the command. Here <code>abc1234</code> is an example of a unique card ID prefix. The button copies the full ID.</p>
+<pre><code class="language-sh">hermes galere-session Developer abc1234 --take
+</code></pre>
+</li>
+<li>
+<p>Galère holds the entire card immediately. If a turn is running, it finishes first. Then Codex opens the Developer’s existing conversation in its workspace. Ask your question directly. This uses the Worker’s GitHub App access and full permissions on the host. Model calls may cost money.</p>
+</li>
+<li>
+<p>Exit Codex when you finish. <strong>The card stays on hold</strong>, even if you disconnect or cancel while waiting. Run the same command to reconnect. To let automation continue, choose <strong>Return to workflow</strong> on the card or run this command.</p>
+<pre><code class="language-sh">hermes galere-session Developer abc1234 --release
+</code></pre>
+</li>
+</ol>
+<p>For the latest Galère run log only, use <code>hermes galere-session Developer abc1234</code>. It follows an active run until it finishes. Ctrl+C stops viewing. Direct conversations stay in Codex history. Galère records the connection and disconnection in card history without copying your discussion into a run.</p>
+<p><strong>If you can’t connect</strong>, check that you have a current Codex session for that Worker. Unpark a parked card first. A restart clears the old session link. If the ID matches several cards, copy the full command again. If WebApp messages are queued, let them finish or discard them. Only one terminal can control a card at a time. Exit it before using WebApp chat, returning the card or removing its workspace. If Codex cannot find the saved conversation, check <code>codex login status</code> and <code>CODEX_HOME</code> as the gateway user. You can still return a held card after an unsuccessful connection.</p>
+<h3 id="send-a-message-from-the-webapp">Send a message from the WebApp<a class="permalink" href="#send-a-message-from-the-webapp" aria-label="Link to Send a message from the WebApp">#</a></h3>
 <ol>
 <li>Open a card and choose <strong>View log</strong> for the relevant Worker. Reading leaves the workflow running.</li>
 <li>Choose <strong>Take control</strong> to hold automatic progression. An active turn can finish. Ask your question and select <strong>Queue message</strong>. For example, “Which test covers the empty input case? Explain without changing files.”</li>
 <li>Keep the project and scheduler active. The message needs a free slot after the current turn. Wait for the answer or choose <strong>Discard message</strong> for a pending question.</li>
-<li>Choose <strong>Return to workflow</strong>. Closing the session alone keeps the hold. A private conversation does not authorize delivery. Put durable instructions in the issue.</li>
+<li>Choose <strong>Return to workflow</strong>. Closing the session alone keeps the hold.</li>
 </ol>
 <h2 id="retry-park-restart-or-delete">Retry, park, restart or delete<a class="permalink" href="#retry-park-restart-or-delete" aria-label="Link to Retry, park, restart or delete">#</a></h2>
 <p><strong>Before parking, restarting or deleting</strong>, preserve unpublished work you need. These actions can stop an active run and remove checkouts. None of them undoes GitHub changes.</p>
@@ -337,7 +360,7 @@
           <a href="/hermes-galere/docs/webapp/"><span>Previous</span>WebApp tour</a><a href="/hermes-galere/docs/forum/"><span>Next</span>Forum and Staff messages</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#intake-label">Intake label</a><a class="h2" href="#umbrella-issues">Umbrella issues</a><a class="h3" href="#why-a-required-issue-has-no-card">Why a required issue has no card</a><a class="h3" href="#when-can-i-close-a-goal">When can I close a goal?</a><a class="h3" href="#adopt-a-plan-from-an-earlier-version">Adopt a plan from an earlier version</a><a class="h2" href="#create-or-edit-a-card">Create or edit a card</a><a class="h2" href="#priority-and-dependencies">Priority and dependencies</a><a class="h2" href="#understand-a-cards-status">Understand a card’s status</a><a class="h2" href="#decide-what-to-do-with-a-report">Decide what to do with a report</a><a class="h2" href="#approval-and-delivery">Approval and delivery</a><a class="h2" href="#sessions-and-workspaces">Sessions and workspaces</a><a class="h2" href="#talk-to-a-worker">Talk to a Worker</a><a class="h2" href="#retry-park-restart-or-delete">Retry, park, restart or delete</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#intake-label">Intake label</a><a class="h2" href="#umbrella-issues">Umbrella issues</a><a class="h3" href="#why-a-required-issue-has-no-card">Why a required issue has no card</a><a class="h3" href="#when-can-i-close-a-goal">When can I close a goal?</a><a class="h3" href="#adopt-a-plan-from-an-earlier-version">Adopt a plan from an earlier version</a><a class="h2" href="#create-or-edit-a-card">Create or edit a card</a><a class="h2" href="#priority-and-dependencies">Priority and dependencies</a><a class="h2" href="#understand-a-cards-status">Understand a card’s status</a><a class="h2" href="#decide-what-to-do-with-a-report">Decide what to do with a report</a><a class="h2" href="#approval-and-delivery">Approval and delivery</a><a class="h2" href="#sessions-and-workspaces">Sessions and workspaces</a><a class="h2" href="#talk-to-a-worker">Talk to a Worker</a><a class="h3" href="#connect-with-codex-in-a-terminal">Connect with Codex in a terminal</a><a class="h3" href="#send-a-message-from-the-webapp">Send a message from the WebApp</a><a class="h2" href="#retry-park-restart-or-delete">Retry, park, restart or delete</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
