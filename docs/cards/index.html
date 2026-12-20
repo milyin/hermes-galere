@@ -105,12 +105,37 @@
 <ol>
 <li><a href="/hermes-galere/docs/connect/#enter-repository-details">Create two labels</a> in each participating repository. Apply <strong>both</strong> the intake label and <code>umbrella</code> to the open goal before the next scan. The intake label selects this installation. The reserved <code>umbrella</code> label selects the <a href="/hermes-galere/docs/pipelines/#follow-the-three-supplied-pipelines">umbrella pipeline</a> ahead of other routing rules.</li>
 <li>Open <strong>Overview → Project direction</strong>. Follow <strong>Read plan</strong> for the strategy, evidence and next decisions. Open the card to see required issues in execution order and inspect their current status. <strong>Waiting for subtasks</strong> uses no Worker slot. The ordinary tasks can proceed independently.</li>
-<li>Use <strong>Latest planning log</strong> to see how the Architect assessed the project. The <a href="/hermes-galere/docs/schedules/#scheduler-and-schedules">planning schedule</a> also responds to changes. For a project-wide review choose <strong>Schedules → plan → Run now</strong>. The next GitHub Manager scan applies the published priorities. Check that the Architect’s plan has been read before diagnosing a delay.</li>
+<li>Use <strong>Latest planning log</strong> to see how the Architect assessed the project. The <a href="/hermes-galere/docs/schedules/#scheduler-and-schedules">planning schedule</a> also responds to changes. For a project-wide review choose <strong>Schedules → plan → Run now</strong>. Galère records verified changes to waiting plans before it starts another assessment. The GitHub Manager’s next scan picks up new issues and checks for external edits.</li>
 <li>Put lasting direction in a GitHub comment from your operator account. Use <strong>Request reassessment</strong> on the card to withdraw an existing closure decision and ask for another assessment. The card’s own assessment works even when the scheduled job is off.</li>
 </ol>
 <p><img src="/hermes-galere/docs/images/planning.png" alt="An umbrella on the project overview with a link to the plan and the latest planning log" width="1280" height="860" loading="lazy"></p>
 <p>The Architect can maintain several umbrellas. Each has an outcome, a rationale for its priority, an ordered checklist of required work and evidence against each criterion. It reuses existing issues where possible and creates follow-ups for gaps. It can start independent work while other changes await your approval. For example, a completed benchmark showing slower writes calls for an investigation and another measurement. It leaves the performance requirement open.</p>
 <p>The GitHub Manager sees incoming issues in plan order, even when GitHub returns the newest ones first. The scheduler uses the same order for eligible cards. A task awaiting your decision, a held card or a missing prerequisite can let the next independent task start first.</p>
+<h3 id="why-a-required-issue-has-no-card">Why a required issue has no card<a class="permalink" href="#why-a-required-issue-has-no-card" aria-label="Link to Why a required issue has no card">#</a></h3>
+<p>Open the umbrella in <strong>Overview → Project direction</strong>. Follow the links under <strong>Required work in priority order</strong>. Listing an issue in a plan makes it part of the goal. The <a href="/hermes-galere/docs/cards/#intake-label">intake label</a> still determines whether this project may start it.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Status</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Not selected</strong></td>
+<td>If you want this project to handle the issue, add the displayed intake label on GitHub. Otherwise you can resolve it elsewhere. The goal waits for it in either case.</td>
+</tr>
+<tr>
+<td><strong>Awaiting intake</strong></td>
+<td>Check the label and any required operator authorization. Wait for the next <a href="/hermes-galere/docs/schedules/#scheduler-and-schedules">GitHub Manager scan</a>. If automatic checks are off, run the Manager from <strong>Schedules</strong>.</td>
+</tr>
+<tr>
+<td><strong>Lookup failed</strong></td>
+<td>Verify the issue URL and the GitHub App’s <a href="/hermes-galere/docs/projects/#several-repositories-or-apps">repository access</a>. An unavailable issue keeps the parent waiting.</td>
+</tr>
+</tbody>
+</table></div>
+<p>If an item is no longer required, explain the change on the umbrella so the Architect can revise the plan. Removing the label after a card exists does not cancel the assignment.</p>
 <h3 id="when-can-i-close-a-goal">When can I close a goal?<a class="permalink" href="#when-can-i-close-a-goal" aria-label="Link to When can I close a goal?">#</a></h3>
 <p>Each umbrella has a goal and a list of required tasks. When the last member closes or is deleted, Galère assigns the Architect to check the goal, even if the list started empty. A blocked or parked task is still open. A failed lookup or a task awaiting intake also keeps the card waiting. Open the card to check which links still need attention.</p>
 <p>The Architect checks what actually landed on the target branches. If more work is needed, it adds or reuses tasks and returns the card to the wait. When it believes the goal is met, it publishes evidence and requests a <strong>separate Reviewer</strong>. That Worker reads the original requirements, challenges the breakdown and tests the integrated revisions. A gap sends the card back to the Architect.</p>
@@ -306,7 +331,7 @@
           <a href="/hermes-galere/docs/webapp/"><span>Previous</span>WebApp tour</a><a href="/hermes-galere/docs/delivery/"><span>Next</span>Follow a delivery</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#intake-label">Intake label</a><a class="h2" href="#umbrella-issues">Umbrella issues</a><a class="h3" href="#when-can-i-close-a-goal">When can I close a goal?</a><a class="h3" href="#adopt-a-plan-from-an-earlier-version">Adopt a plan from an earlier version</a><a class="h2" href="#create-or-edit-a-card">Create or edit a card</a><a class="h2" href="#priority-and-dependencies">Priority and dependencies</a><a class="h2" href="#understand-a-cards-status">Understand a card’s status</a><a class="h2" href="#decide-what-to-do-with-a-report">Decide what to do with a report</a><a class="h2" href="#approval-and-delivery">Approval and delivery</a><a class="h2" href="#sessions-and-workspaces">Sessions and workspaces</a><a class="h2" href="#talk-to-a-worker">Talk to a Worker</a><a class="h2" href="#retry-park-restart-or-delete">Retry, park, restart or delete</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#intake-label">Intake label</a><a class="h2" href="#umbrella-issues">Umbrella issues</a><a class="h3" href="#why-a-required-issue-has-no-card">Why a required issue has no card</a><a class="h3" href="#when-can-i-close-a-goal">When can I close a goal?</a><a class="h3" href="#adopt-a-plan-from-an-earlier-version">Adopt a plan from an earlier version</a><a class="h2" href="#create-or-edit-a-card">Create or edit a card</a><a class="h2" href="#priority-and-dependencies">Priority and dependencies</a><a class="h2" href="#understand-a-cards-status">Understand a card’s status</a><a class="h2" href="#decide-what-to-do-with-a-report">Decide what to do with a report</a><a class="h2" href="#approval-and-delivery">Approval and delivery</a><a class="h2" href="#sessions-and-workspaces">Sessions and workspaces</a><a class="h2" href="#talk-to-a-worker">Talk to a Worker</a><a class="h2" href="#retry-park-restart-or-delete">Retry, park, restart or delete</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">

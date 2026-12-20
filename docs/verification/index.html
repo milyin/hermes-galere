@@ -128,11 +128,12 @@
 </tr>
 <tr>
 <td><a href="/hermes-galere/docs/testing/#operator-tasks-and-accessibility">Browser checks</a></td>
-<td>Chromium and Firefox each passed 15 pipeline, 17 planning, 111 operator and 38 layout checkpoints. The archive test opened an investigation completed under the previous version and followed links to the original findings, proposal, operator approval and revised plan. Both followed the public site and PR preview, including keyboard input during a delayed documentation search.</td>
+<td>Chromium and Firefox each passed 15 pipeline, 19 planning, 111 operator and 38 layout checkpoints. The archive test opened an investigation completed under the previous version and followed links to the original findings, proposal, operator approval and revised plan. Both followed the public site and PR preview, including keyboard input during a delayed documentation search.</td>
 </tr>
 </tbody>
 </table></div>
-<p>Python 3.11 and 3.14 each passed 419 tests. All seven systemd recovery checks passed. Each of the 13 simulation cases produced identical traces on two runs.</p>
+<p>A separate <a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_pipelines.py">intake regression</a> distinguished an unselected issue from a selected one, then removed its label after intake. The existing card stayed active. Both browsers checked the instructions for unselected issues, pending intake and unavailable sources on wide and narrow screens.</p>
+<p>Python 3.11 and 3.14 each passed the full test suite. All seven systemd recovery checks passed. Each of the 13 simulation cases produced identical traces on two runs.</p>
 <p>The tests prescribe model replies and operator decisions. They check routing, evidence and side effects. An independent reviewer can still miss a real integration problem. The earlier records below refer to the workflows and versions in use at their dates.</p>
 <h2 id="cleaning-up-a-closed-card-on-19-december-2026">Cleaning up a closed card on 19 December 2026<a class="permalink" href="#cleaning-up-a-closed-card-on-19-december-2026" aria-label="Link to Cleaning up a closed card on 19 December 2026">#</a></h2>
 <p>The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_cards.py">workspace regression</a> reproduced a failure when a benchmark left nested read-only directories in two Worker checkouts. The closed card’s cleanup now retries once after restoring owner access on its directories. A symbolic link to an active card and a hard link to its input file left the active folder, content and permissions intact. An unrelated permission failure still stays queued for recovery and alerts the Technician once.</p>
