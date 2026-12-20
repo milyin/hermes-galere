@@ -100,15 +100,27 @@ def check(browser, directory):
     )
     article.get_by_role("link", name="Register a bot", exact=True).first.click()
     expect(page).to_have_url(ORIGIN + PREVIEW + "docs/github-app/#register-the-bot")
-    page.keyboard.press("Control+k")
+    # Hold the index until after the keyboard sequence, even on fast machines.
+    waiting = []
+    page.route("**/search.json", waiting.append, times=2)
+    with page.expect_request("**/search.json"):
+        page.keyboard.press("Control+k")
     page.get_by_role("searchbox").fill("Staff")
+    expect(page.get_by_role("status")).to_contain_text("Loading topics")
     page.keyboard.press("ArrowDown")
     page.keyboard.press("Enter")
+    serve(waiting.pop())
     expect(page).to_have_url(ORIGIN + PREVIEW + "docs/team/#staff")
     assert page.locator("#staff").bounding_box()["y"] >= page.locator("header").bounding_box()["height"]
-    page.keyboard.press("Control+k")
+    with page.expect_request("**/search.json"):
+        page.keyboard.press("Control+k")
     expect(page.get_by_role("searchbox")).to_be_focused()
+    page.get_by_role("searchbox").fill("Operator")
+    page.keyboard.press("Enter")
     page.get_by_role("searchbox").fill("Workers")
+    serve(waiting.pop())
+    expect(page.locator("dialog a strong").first).to_have_text("Workers")
+    expect(page.get_by_role("searchbox")).to_be_focused()
     page.keyboard.press("ArrowDown")
     expect(page.locator("dialog a").first).to_be_focused()
     page.keyboard.press("Enter")

@@ -83,6 +83,8 @@ const openButton = $('.open-search')
 const base = document.body.dataset.base
 const normalize = (text) => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
 let index
+let loading = false
+let pendingKeys = []
 
 function renderSearch() {
   if (!index) return
@@ -154,10 +156,13 @@ function renderSearch() {
 }
 
 async function openSearch() {
+  pendingKeys = []
   if (!dialog.open) dialog.showModal()
   field.focus()
   field.select()
+  if (loading) return
   if (!index) {
+    loading = true
     statusText.textContent = 'Loading topics…'
     try {
       const response = await fetch(base + 'search.json')
@@ -166,9 +171,31 @@ async function openSearch() {
     } catch {
       statusText.textContent = 'Search is unavailable. Use Docs to browse by topic.'
       return
+    } finally {
+      loading = false
     }
   }
+  if (!dialog.open) return
   renderSearch()
+  if (document.activeElement === field) {
+    for (const key of pendingKeys) {
+      if (!dialog.open) break
+      navigateResults(key)
+    }
+  }
+  pendingKeys = []
+}
+
+function navigateResults(key) {
+  const links = Array.from(results.querySelectorAll('a'))
+  if (!links.length) return
+  const n = links.indexOf(document.activeElement)
+  if (key === 'Enter') {
+    links[Math.max(0, n)].click()
+    return
+  }
+  const next = key === 'ArrowDown' ? n + 1 : n === -1 ? links.length - 1 : n - 1
+  ;(links[next] || field).focus()
 }
 openButton.hidden = false
 if (!/Mac|iPhone|iPad/.test(navigator.platform)) openButton.querySelector('kbd').textContent = 'Ctrl K'
@@ -177,7 +204,13 @@ dialog.querySelector('button').onclick = () => dialog.close()
 dialog.onclick = (e) => {
   if (e.target.closest('a') || e.target === dialog) dialog.close()
 }
-field.oninput = renderSearch
+field.oninput = () => {
+  pendingKeys = []
+  renderSearch()
+}
+field.onblur = () => {
+  pendingKeys = []
+}
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
@@ -190,15 +223,13 @@ document.addEventListener('keydown', (e) => {
     dialog.close()
     return
   }
-  const links = Array.from(results.querySelectorAll('a'))
-  if (e.key === 'Enter' && e.target === field && links.length) {
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+  if (e.target !== field && !results.contains(e.target)) return
+  if (e.key === 'Enter' && e.target !== field) return
+  if (['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key)) {
     e.preventDefault()
-    links[0].click()
-  }
-  if (['ArrowDown', 'ArrowUp'].includes(e.key) && links.length) {
-    e.preventDefault()
-    const n = links.indexOf(document.activeElement)
-    const next = e.key === 'ArrowDown' ? n + 1 : n === -1 ? links.length - 1 : n - 1
-    ;(links[next] || field).focus()
+    // Keep fast keyboard input while the first search loads. Edits and blur cancel it.
+    if (loading) pendingKeys.push(e.key)
+    else navigateResults(e.key)
   }
 })
