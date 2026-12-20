@@ -38,7 +38,7 @@ def repository(name):
     return "https://github.com/" + name + ".git"
 
 
-def prepare(store, run, grants, *, remote=repository):
+def prepare(store, run, grants, *, remote=repository, refresh=True):
     folder = directory(store, run)
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     env = host.environment(host.home(store), worker=True)
@@ -59,16 +59,19 @@ def prepare(store, run, grants, *, remote=repository):
         url = remote(name)
         if dest.is_symlink():
             raise Error("The checkout path is a symbolic link")
-        if not dest.exists():
+        new = not dest.exists()
+        if new:
             with tempfile.TemporaryDirectory(dir=folder) as temp:
                 _git(folder, auth_env, "clone", "--quiet", "--branch", repo["branch"], "--", url, temp)
                 shutil.move(temp, dest)
         elif _git(dest, auth_env, "remote", "get-url", "origin") != url:
             raise Error("Checkout origin changed. Park and unpark to rebuild it.")
-        else:
+        elif refresh:
             _git(dest, auth_env, "fetch", "--prune", "origin")
-        _git(dest, auth_env, "config", "--local", "user.name", identity)
-        _git(dest, auth_env, "config", "--local", "user.email", identity + "@users.noreply.github.com")
+        # A terminal resume leaves the existing worktree, remote refs and Git settings alone.
+        if new or refresh:
+            _git(dest, auth_env, "config", "--local", "user.name", identity)
+            _git(dest, auth_env, "config", "--local", "user.email", identity + "@users.noreply.github.com")
         directories.append(
             dict(
                 name=name,

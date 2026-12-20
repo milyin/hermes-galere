@@ -74,6 +74,7 @@ def run(root, hermes):
         ("galere-check", "--expect COMMIT"),
         ("galere-import-key", "--app-id 123456 < app.pem"),
         ("galere-pulse", "Internal scheduler command"),
+        ("galere-session", "hermes galere-session Developer abc1234 --take"),
     ]:
         result = subprocess.run(
             [hermes, command, "--help"],

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict, deque
 
-from . import forum, loops, protocol, steps
+from . import forum, loops, protocol, steps, terminal
 from . import pipelines as flow
 from .store import Error, encode
 
@@ -892,6 +892,8 @@ def command(tx, project, card, action, data=None, *, intake_labels=None):
     data = data or {}
     row = tx.card(card, project)
     cfg = tx.project(project)["config"]
+    if action in {"park", "restart", "delete", "terminate", "release"} and terminal.attached(tx, row):
+        raise Error(terminal.BUSY)
     active = tx.one("SELECT * FROM runs WHERE card=? AND handled=0", card)
     if active and action in {"park", "restart", "delete", "terminate"}:
         tx.execute("UPDATE runs SET cancel=? WHERE id=?", action, active["id"])

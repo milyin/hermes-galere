@@ -88,6 +88,8 @@ const activityNames = {
   'card.question': 'Question for the operator',
   'session.input': 'Message queued',
   'session.discard': 'Queued message discarded',
+  'session.terminal': 'Opening the Codex terminal',
+  'session.detached': 'Codex terminal disconnected',
   'admission.refused': 'Launch refused',
   'schedule.skipped': 'Scheduled run skipped',
   'sync.completed': 'Backup synchronized',
@@ -258,6 +260,84 @@ export function Events({ search: [filter, set], windowSize: [limit, more] }) {
     </>
   )
 }
+function CodexCommand({ session }) {
+  const field = useRef()
+  const [notice, setNotice] = useState('')
+  const name = label(session.worker)
+  async function copyCommand() {
+    try {
+      await navigator.clipboard.writeText(session.command)
+      setNotice('Copied. Paste into your terminal on the Hermes host.')
+    } catch {
+      field.current?.focus()
+      if (field.current) window.getSelection()?.selectAllChildren(field.current)
+      setNotice('Command selected. Press Ctrl+C or ⌘C to copy.')
+    }
+  }
+  return (
+    <div>
+      <div className="gl-row">
+        <b className="gl-worker">
+          <i style={{ background: paint(session.worker) }} />
+          {name}
+        </b>
+        <code
+          ref={field}
+          tabIndex={0}
+          aria-label={'Codex command for ' + name}
+          onFocus={(e) => window.getSelection()?.selectAllChildren(e.currentTarget)}
+        >
+          {session.command}
+        </code>
+        <Button tone="small" aria-label={'Copy command for ' + name} onClick={copyCommand}>
+          Copy command
+        </Button>
+      </div>
+      <small role="status">{notice}</small>
+    </div>
+  )
+}
+
+function CodexTerminal({ detail, selected }) {
+  if (detail.terminal)
+    return (
+      <div className="gl-terminal" role="status">
+        <h4>{label(detail.terminal)} · Terminal in control</h4>
+        <p>
+          {detail.card.run
+            ? 'Waiting for the current turn to finish.'
+            : 'Continue the conversation in Codex.'}{' '}
+          Exit the terminal session before using WebApp chat or returning this card to the workflow.
+        </p>
+      </div>
+    )
+  const sessions = (selected ? [selected] : detail.sessions).filter((s) => s.command)
+  if (!sessions.length) return null
+  return (
+    <div className="gl-terminal">
+      <h4>Connect with Codex</h4>
+      {detail.queued.length ? (
+        <p>Wait for queued messages or discard them before opening a terminal session.</p>
+      ) : (
+        <>
+          <p>
+            Run the command in a terminal on the <Doc topic="gateway">computer running Hermes</Doc>. It holds
+            this card, waits for its current turn to finish and opens the same conversation and workspace.
+            Codex can change files and use the Worker’s GitHub App.
+          </p>
+          {sessions.map((s) => (
+            <CodexCommand key={s.id} session={s} />
+          ))}
+          <p>
+            After exiting Codex, choose <b>Return to workflow</b> to resume automation.{' '}
+            <Doc topic="conversation">Session guide</Doc>
+          </p>
+        </>
+      )}
+    </div>
+  )
+}
+
 function Runs({ runs }) {
   const { state, open, go } = useApp()
   return runs.map((r) => {
@@ -1250,7 +1330,7 @@ function assigned(row, cfg, publication, signal) {
   return names.size === 1 ? [...names][0] : 'the assigned Worker'
 }
 
-function NextAction({ row, queued }) {
+function NextAction({ row, queued, terminal }) {
   const { project, state, live } = useApp()
   const owner = state.projects.find((p) => p.id === row.project)
   const node = currentNode(row, project.config)
@@ -1286,8 +1366,9 @@ function NextAction({ row, queued }) {
     targets: 'The integrated revisions are being checked against the assessment.',
     parked:
       'The card keeps its issue and available harness history. Unpark to rebuild clean workspaces when work resumes.',
-    controlled:
-      row.run || queued
+    controlled: terminal
+      ? label(terminal) + ' has a Codex terminal open. Exit Codex before choosing Return to workflow.'
+      : row.run || queued
         ? 'Wait for this turn and any queued messages to finish. Open a session to check the conversation.'
         : report
           ? 'Automation is frozen. Return the card to the workflow to ' +
@@ -1411,6 +1492,7 @@ function NextAction({ row, queued }) {
 }
 export function CardSheet({ card }) {
   const { state, open, close, act, ask, go } = useApp()
+  const sessions = useRef()
   const data = useQuery('detail', { card }, 3500)
   if (!data) return <Sheet name="Loading card" close={close} />
   const row = data.card
@@ -1429,6 +1511,7 @@ export function CardSheet({ card }) {
         <>
           <Button
             tone="dangerText"
+            disabled={!!data.terminal}
             onClick={() =>
               confirm(
                 'Delete card',
@@ -1445,6 +1528,7 @@ export function CardSheet({ card }) {
           ) : (
             !row.closed && (
               <Button
+                disabled={!!data.terminal}
                 onClick={() =>
                   confirm(
                     'Park card',
@@ -1458,6 +1542,7 @@ export function CardSheet({ card }) {
             )
           )}
           <Button
+            disabled={!!data.terminal}
             onClick={() =>
               confirm(
                 'Restart card',
@@ -1493,11 +1578,22 @@ export function CardSheet({ card }) {
           )}{' '}
           {row.effective}
         </span>
+        {data.runs.length > 0 && (
+          <Button
+            tone="small"
+            onClick={() => {
+              sessions.current?.focus({ preventScroll: true })
+              sessions.current?.scrollIntoView({ block: 'start' })
+            }}
+          >
+            Sessions and runs ↓
+          </Button>
+        )}
       </div>
       <h2>{row.title}</h2>
       <Pipeline row={row} />
       <Captured row={row} events={data.events} />
-      <NextAction row={row} queued={data.queued.length} />
+      <NextAction row={row} queued={data.queued.length} terminal={data.terminal} />
       <h3>Task and results</h3>
       <Pairs items={Object.entries(row.links).map(([k, url]) => [k, <Link url={url} />])} />
       {!!row.plan?.children?.length && (
@@ -1555,7 +1651,10 @@ export function CardSheet({ card }) {
       )}
       <div className="gl-row">
         {live ? (
-          <Button disabled={!!row.run || data.queued.length > 0} onClick={() => send('release')}>
+          <Button
+            disabled={!!data.terminal || !!row.run || data.queued.length > 0}
+            onClick={() => send('release')}
+          >
             Return to workflow
           </Button>
         ) : (
@@ -1690,23 +1789,23 @@ export function CardSheet({ card }) {
           </div>
         )}
       </Panel>
-      <Panel
-        name="Sessions and runs"
-        sub={
-          row.closed || row.hold === 'parked' ? (
-            'Available history is read-only.'
-          ) : live ? (
-            <>
-              Reading a <Doc topic="workspace">session</Doc> leaves work running.{' '}
-              <Doc topic="conversation">Take control</Doc> to hold the card and send a message.
-            </>
-          ) : (
-            'View a run without pausing. Take control to freeze this card after the current turn.'
-          )
-        }
-      >
-        {data.runs.length ? <Runs runs={data.runs} /> : <Empty>No Worker has started.</Empty>}
-      </Panel>
+      <div ref={sessions} tabIndex={-1} aria-label="Sessions and runs" role="region">
+        <Panel
+          name="Sessions and runs"
+          sub={
+            row.closed || row.hold === 'parked'
+              ? 'Available history is read-only.'
+              : data.terminal
+                ? 'You can still read previous run logs here.'
+                : live
+                  ? 'The card is on hold. Open a session to chat here or use Codex in a terminal.'
+                  : 'View a run without pausing. Take control to freeze this card after the current turn.'
+          }
+        >
+          <CodexTerminal detail={data} />
+          {data.runs.length ? <Runs runs={data.runs} /> : <Empty>No Worker has started.</Empty>}
+        </Panel>
+      </div>
       <Panel name="History">
         <EventList events={data.events} />
       </Panel>
@@ -1786,6 +1885,7 @@ export function Session({ run, card, info }) {
   return (
     <Sheet name={label(meta?.worker || 'Session') + ' · ' + id(active)} close={dismiss} wide>
       {row && <h3>{row.title}</h3>}
+      {session && <CodexTerminal detail={detail} selected={session} />}
       {meta && (
         <>
           <div className="gl-row">
@@ -1941,6 +2041,7 @@ export function Session({ run, card, info }) {
       )}
       {session &&
         !row.closed &&
+        !detail.terminal &&
         row.hold !== 'parked' &&
         (held ? (
           <>

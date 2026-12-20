@@ -68,6 +68,9 @@ Each card and Worker pair has a dedicated workspace and a persistent session dur
 | WebApp action | Effect |
 |---|---|
 | View | Observe the session without changing ownership or routing. |
+| Copy command | Copy the [Codex command](docs/CARDS.md#connect-with-codex-in-a-terminal) for that Worker and card. Running it with `--take` holds the card, waits for the current turn to finish and resumes the Worker’s saved conversation in a terminal. |
+| Take control | Hold the same card for WebApp messages. Only one conversation can use the card at a time. |
+| Return to workflow | Release the hold after exiting Codex and finishing or discarding queued messages. The terminal equivalent is `--release`. |
 | Park | Retain the card to prevent duplicate intake. Release resources and clean up its directories. |
 | Unpark | Recreate clean directories and resume retained harness history when available. |
 | Delete | Remove the card. A still-eligible source can produce a new card with fresh context. |

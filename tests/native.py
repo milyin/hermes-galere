@@ -221,6 +221,14 @@ def fixture_clone(root, source, live_upgrade):
             "from .fixture_external import send\n        response = send(client,",
         )
     )
+    # The interactive terminal reuses the same checkout without going through a supervisor.
+    workspace = work / "galere/workspace.py"
+    original = workspace.read_text()
+    remote = 'return "https://github.com/" + name + ".git"'
+    assert original.count(remote) == 1
+    workspace.write_text(
+        original.replace(remote, 'from .fixture_external import fixture\n    return fixture()[1]["git"]')
+    )
     shutil.copyfile(source / "tests/native_external.py", work / "galere/fixture_external.py")
     first = commit_fixture(work, "Inject loopback services into disposable test build")
     if live_upgrade:
@@ -292,6 +300,10 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             entered.set()
             assert release.wait(140)
         live = state("SELECT * FROM runs WHERE handled=0 AND kind='worker'")
+        if live is None:
+            from .native_session import interactive_reply
+
+            return interactive_reply(request)
         if live["purpose"] == "schedule":
             thread = state("SELECT thread FROM sessions WHERE id=?", live["session"])["thread"]
             scheduled.append((live["worker"], thread, str(request["input"])))
@@ -636,6 +648,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             print("PASS separate fresh scheduled threads, cleanup and per-Worker project memory")
             if browser:
                 from .native_browser import check
+                from .native_session import check_session
 
                 app.operator("card.unpark", dict(project=project_id, card=test_card))
                 pulse()
@@ -696,6 +709,8 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
                 assert state("SELECT count(*) AS n FROM projects WHERE removed is NULL")["n"] == 1
                 assert state("SELECT count(*) AS n FROM profiles WHERE managed=1")["n"] == 4
                 print("PASS operator conversation in the same Worker thread with explicit release")
+                check_session(native, app, test_card, initial_thread, calls)
+                assert not api.unexpected
             app.operator("scheduler", dict(enabled=False))
             assert not (agent / "scripts" / (host.PULSE + ".py")).exists()
             # A forced reinstall must keep live project data, including its

@@ -42,6 +42,7 @@ def register(ctx):
     from .galere.activation import check_command, check_parser
     from .galere.keys import import_command, import_parser
     from .galere.staff import context, register_tool
+    from .galere.terminal import session_command, session_parser
 
     ctx.register_rpc("webapp", _webapp)
     register_tool(ctx)
@@ -57,6 +58,12 @@ def register(ctx):
         help="Save a GitHub App .pem for Galère in the default Hermes profile",
         setup_fn=import_parser,
         handler_fn=import_command,
+    )
+    ctx.register_cli_command(
+        name="galere-session",
+        help="Watch a Worker log or take control of its Codex session in this terminal",
+        setup_fn=session_parser,
+        handler_fn=session_command,
     )
     ctx.register_cli_command(
         name="galere-pulse",

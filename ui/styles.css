@@ -417,6 +417,60 @@
 .gl-line p {
   margin-top: 2px;
 }
+.gl-terminal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--tint);
+  padding: 14px 16px;
+}
+.gl-panel > .gl-terminal {
+  border-inline: none;
+  border-radius: 0;
+}
+.gl-root .gl-terminal h4 {
+  margin: 0;
+}
+.gl-root .gl-terminal code {
+  flex: 1 1 300px;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 6px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font:
+    12px/1.5 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.gl-terminal .gl-worker {
+  flex: 0 1 112px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 540px) {
+  .gl-terminal .gl-worker {
+    flex-grow: 1;
+  }
+  .gl-terminal code {
+    order: 1;
+  }
+}
+.gl-terminal small:not(:empty) {
+  display: block;
+  margin-top: 4px;
+}
+.gl-terminal p,
+.gl-terminal small {
+  color: var(--ink);
+}
 .gl-empty {
   padding: 36px 20px;
   min-height: 110px;

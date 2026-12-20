@@ -46,7 +46,9 @@ Suppose you label an issue asking for a way to correct a mistyped model name dur
 
 If the Developer finishes without a PR and returns `report`, the same card moves to `report`. The **Architect** reviews it and proposes a course of action on the original issue. [Reply there](docs/CARDS.md#decide-what-to-do-with-a-report) to revise or approve the plan. After approval, the Architect records the decision in the relevant umbrellas and closes the investigation.
 
-Use **Cards** to follow a session, take control and talk to the Worker. Return it to the workflow when you are ready. **Stats** aligns card and schedule timelines with slot use and machine health. The **Technician** handles stalled work and calls the **Repair Service** for problems it cannot fix.
+To [talk directly to the Worker in Codex](docs/CARDS.md#connect-with-codex-in-a-terminal), open the card and choose **Sessions and runs ↓ → Copy command** beside the Worker. Run it on the Hermes host. Exiting Codex keeps the card on hold until you choose **Return to workflow**.
+
+**Stats** aligns card and schedule timelines with slot use and machine health. The **Technician** handles stalled work and calls the **Repair Service** for problems it cannot fix.
 
 ![Galère Overview in Hermes with a simulated project](docs/images/overview.png)
 

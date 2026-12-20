@@ -146,7 +146,8 @@ WORKFLOWS = """CREATE TABLE IF NOT EXISTS workflows (
 
 
 class Tx:
-    def __init__(self, conn, at, actor, ident=None):
+    def __init__(self, conn, at, actor, ident=None, *, root):
+        self.root = root
         self.ident = ident or (lambda: secrets.token_hex(10))
         self.conn = conn
         self.at = at
@@ -306,7 +307,7 @@ class Store:
                     if version < 4:
                         from . import forum
 
-                        forum.migrate(Tx(conn, self.now(), "upgrade", self.ident))
+                        forum.migrate(Tx(conn, self.now(), "upgrade", self.ident, root=self.root))
                     conn.execute("PRAGMA user_version=4")
                 self.path.chmod(0o600)
         finally:
@@ -324,6 +325,6 @@ class Store:
         try:
             with conn:
                 conn.execute("BEGIN" if read else "BEGIN IMMEDIATE")
-                yield Tx(conn, self.now() if at is None else at, actor, self.ident)
+                yield Tx(conn, self.now() if at is None else at, actor, self.ident, root=self.root)
         finally:
             conn.close()

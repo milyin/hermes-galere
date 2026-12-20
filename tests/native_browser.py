@@ -187,6 +187,12 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             if check_answer:
                 nav("Cards")
                 button("Open card Session check")
+                button("Sessions and runs ↓")
+                command = app.get_by_label("Codex command for Developer", exact=True)
+                expect(command).to_have_text(
+                    re.compile(r"^hermes galere-session Developer [a-f0-9]{20} --take$")
+                )
+                expect(app.get_by_role("button", name="Copy command for Developer")).to_be_in_viewport()
                 app.get_by_role("dialog").get_by_role("button", name="View session ·").first.click()
                 session = app.get_by_role("dialog").filter(has=page.locator(".gl-transcript"))
                 session.get_by_role("button", name="Take control", exact=True).click()

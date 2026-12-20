@@ -53,6 +53,7 @@ python -m tests.usability --chrome /absolute/path/to/chrome
 python -m tests.planning_browser --chrome /absolute/path/to/chrome
 python -m tests.pipeline_browser --chrome /absolute/path/to/chrome
 python -m tests.document_browser --chrome /absolute/path/to/chrome
+python -m tests.session_browser --chrome /absolute/path/to/chrome
 python -m tests.forum_browser --chrome /absolute/path/to/chrome
 python -m tests.layout --chrome /absolute/path/to/chrome
 python -m tests.gallery --chrome /absolute/path/to/chrome --output test-results/gallery
@@ -66,6 +67,7 @@ python -m tests.usability --firefox
 python -m tests.pipeline_browser --firefox
 python -m tests.document_browser --firefox
 python -m tests.planning_browser --firefox
+python -m tests.session_browser --firefox
 python -m tests.forum_browser --firefox
 python -m tests.layout --firefox
 ```
@@ -74,6 +76,7 @@ python -m tests.layout --firefox
 - Run `npm test --prefix ui` for the bundle check and [draft tests](../ui/pipeline-draft.test.mjs). These cover references during a rename, entry and branch insertion, the required fields in a preview, concurrent changes and round trips through the project format.
 - The [configuration walk](../tests/document_browser.py) moves the same draft between forms and both YAML tabs. It checks exact bytes after save, links to invalid lines, cross-tab undo and redo, template comparisons, conflict markers and the Repair Service proposal. The [file tests](../tests/test_documents.py) cover old JSON projects, backups and linked choices. The [history tests](../tests/test_history.py) check filters, skips and pagination behind **Runs**.
 - The [pipeline editor walk](../tests/pipeline_browser.py) renames all three workflows in one Git revision, edits shared choices across multiple placements, checks missing routes, clones an operation, inserts and removes steps, redirects incoming routes, undoes and redoes changes, and checks both unrelated and conflicting changes in another session. It previews replies, rejects self-review, follows a custom Tester branch in the scheduler and checks the captured history. The narrow-screen checks include the dark theme and keyboard navigation. The [step tests](../tests/test_steps.py) check captured prompts, explicit evidence routes, migration, Git rollback and repeated visits.
+- The [session walk](../tests/session_browser.py) copies the command for one of two Workers, tests a blocked clipboard on a phone and runs the copied command with a simulated terminal. It checks the WebApp during the hold and after disconnect. [Terminal tests](../tests/test_terminal.py) cover partial IDs, turn handoff, reconnection, workspace preservation, credential scope and conflicting actions.
 - The [Forum walk](../tests/forum_browser.py) follows an operator question, a new participant, the linked run and an answer in a closed topic. It checks draft safety, narrow layouts and keyboard access. The [Forum tests](../tests/test_forum.py) use distinct managed identities, two projects and a deterministic clock to check visibility, concurrent mentions, failure handling, automatic turn limits and the upgrade from saved notices.
 - [Planning tests](../tests/test_planning.py) replay an approved breakdown with open work, changing priorities, Reviewer findings and invalidated closure evidence. The [planning browser walk](../tests/planning_browser.py) converts an existing card and checks the order, navigation, log and mobile view. Capture `objectives.png` with that walk to update `docs/images/planning.png`.
 - Run the browser tasks again with `--stale-dashboard`. The test host now answers only the initial read through an older HTTP API. The WebApp must use the current gateway handler for the rest of the workflow, including key import, project setup, card edits and recovery.
@@ -94,7 +97,7 @@ Use an installed Hermes CLI with this plugin’s runtime dependencies available.
 python -m tests.terminal --hermes "$(command -v hermes)"
 ```
 
-The [terminal walk](../tests/terminal.py) checks the real optional settings prompt at 80 columns, all three help commands, a verification attempt with no running gateway, recovery from a mistyped App ID and path, hidden file entry, successful import, cancellation, declined replacement and masked settings. Use a disposable test account. The test generates its own RSA files.
+The [terminal walk](../tests/terminal.py) checks the real optional settings prompt at 80 columns, all four help commands, a verification attempt with no running gateway, recovery from a mistyped App ID and path, hidden file entry, successful import, cancellation, declined replacement and masked settings. Use a disposable test account. The test generates its own RSA files.
 
 ### Live installs and upgrades
 
@@ -150,6 +153,8 @@ The runner clears inherited account settings, starts local model endpoints, inst
 In that private clone only, [the fixture](../tests/native_external.py) redirects the GitHub HTTP client and Git clone URL to loopback servers. The checked-in plugin has no switch for substituting an origin. The interactive Project Manager changes the active configuration in Git through the registered tool. The Technician reads health data. During a Developer turn, the test changes both the Developer and Reviewer prompts and restarts the actual gateway. The Reviewer must still use the original instructions. A scheduled review and a second card parked before its first dispatch must see the edit. The test stops the gateway again before the Developer replies and starts it after the response is ready. It checks the original PID, thread, slot count, offline result, review gate, operator approval, one merge and closure.
 
 The Technician also escalates a synthetic incident and the Repair Service prepares a local checkout. After delivery, two manual runs of the Architect schedule and one of a fixture-only Reviewer schedule check fresh threads, checkout cleanup and role-specific memory. Browser mode verifies the same-thread operator conversation, explicit release, card controls, navigation, statistics and a narrow viewport. In the installed WebApp the browser creates a step and previews its prompt. It adds that step to a copy of the development pipeline, tests the destination with a sample reply, saves, leaves the page and reopens the copy. It then removes the step, checks the restored destination and deletes the copy and the now unused definition.
+
+With a browser, the [terminal check](../tests/native_session.py) opens the same Developer conversation using the installed `hermes galere-session` command and the real Codex terminal in a pseudo-terminal. The local model must receive the earlier WebApp question and the new message together. It requests a shell command that checks the existing checkout and the test App’s access without printing credentials. The test exits Codex, confirms the hold and uses `--release`. Only the local model and disposable GitHub fixture receive requests.
 
 The Technician opens a Forum topic and requests Repair Service. The browser checks the answer, follows the run log and returns to the archived discussion. A GitHub Manager asks a question about a card, reads an operator reply and closes the topic. The card must still wait for approval in the simulated repository.
 

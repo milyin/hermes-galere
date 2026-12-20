@@ -26,7 +26,7 @@ Galère manages projects through its own card engine, configurable Worker pipeli
 
 | Surface | Use |
 |---|---|
-| `plugin.yaml` and `__init__.py` | Register one tool, `galere_staff`, the `pre_llm_call` Staff context hook, the `webapp` plugin RPC, the operator commands `galere-import-key` and `galere-check` and internal scheduler command `galere-pulse`. |
+| `plugin.yaml` and `__init__.py` | Register one tool, `galere_staff`, the `pre_llm_call` Staff context hook, the `webapp` plugin RPC, the operator commands `galere-import-key`, `galere-check` and `galere-session` and internal scheduler command `galere-pulse`. |
 | `desktop/plugin.js` | Readable browser bundle built from `ui/` with esbuild. Uses Hermes SDK contributions and scoped REST. When Hermes still serves an older dashboard, the [authenticated gateway RPC](HERMES.md#how-an-update-reaches-a-running-webapp) reaches the same handlers in the updated plugin. React and the SDK come from the host. No runtime download of UI code. |
 | `dashboard/` | Python API on the authenticated Hermes plugin mount. No separate public server. Private Unix sockets carry GitHub Manager requests during authorized passes. |
 | Credentials | The default profile can import an RSA PEM through the authenticated WebApp or `hermes galere-import-key`. The importer saves the encoded key by App ID via the Hermes secret store. It discards the file path. Galère reads `GALERE_GITHUB_KEYS` to sign GitHub App assertions. Temporary tokens for configured repositories go to Git, `gh` and the respective Worker environment. Hermes and Codex handle their own model credentials. |

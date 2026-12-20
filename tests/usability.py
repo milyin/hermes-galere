@@ -13,6 +13,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
+from uuid import NAMESPACE_OID, uuid5
 
 import httpx
 from fastapi import FastAPI
@@ -97,7 +98,9 @@ class BrowserHome:
         if claimed["kind"] == "worker":
             if not begin_turn(self.store, claimed, self.service.github):
                 return
-            runs.identify(self.store, claimed, "fixture-model", thread="test-thread-" + claimed["session"])
+            runs.identify(
+                self.store, claimed, "fixture-model", thread=str(uuid5(NAMESPACE_OID, claimed["session"]))
+            )
         Log(self.store, claimed).write("start", "Working on the test task")
         self.pending.append(claimed)
 

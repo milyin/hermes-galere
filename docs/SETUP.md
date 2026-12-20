@@ -270,7 +270,9 @@ An issue from an outside contributor needs an explicit comment from the configur
 
 ### Taking control
 
-Open a card and choose **View log** for a Worker. Reading the log leaves the card in automation. Choose **Take control** to hold it, type your question and select **Queue message**. A message waits for the current turn to finish and a free project slot. Codex reuses the same thread when available. The Worker cannot advance a held card. Wait for the reply or discard a queued message, then choose **Return to workflow**. Closing the session alone leaves the card on hold.
+To [resume the Worker’s own Codex conversation](CARDS.md#connect-with-codex-in-a-terminal), open the card, choose **Sessions and runs ↓** and copy the command beside the Worker. Run it in a terminal as the gateway user. Exit Codex and choose **Return to workflow** when you want automation to resume.
+
+To chat in the WebApp, open a card and choose **View log** for a Worker. Reading the log leaves the card in automation. Choose **Take control** to hold it, type your question and select **Queue message**. A message waits for the current turn to finish and a free project slot. Codex reuses the same thread when available. The Worker cannot advance a held card. Wait for the reply or discard a queued message, then choose **Return to workflow**. Closing the session alone leaves the card on hold.
 
 **Park** stops the work and removes its checkouts, including uncommitted changes. **Unpark** creates clean checkouts on demand and uses retained Codex history when available. **Restart card** discards every session association and checkout for the card, and returns it to the queue. The next start captures the latest workflow at step one. Existing issues, PRs and comments stay in GitHub. Restarting cannot undo a publication.
 

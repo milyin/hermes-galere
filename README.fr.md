@@ -60,7 +60,9 @@ Si une exécution se bloque, **le technicien** tente de la relancer et peut fair
 
 Galère reprend le processus de [Hermes Kanban Workflow](https://github.com/milyin/hermes-kanban-workflow) avec son propre gestionnaire de fiches. Les profils Hermes administrent le travail. Les agents chargés du projet reçoivent des liens et utilisent directement Codex, Git et `gh`. Les spécifications et les discussions techniques restent dans les sources liées.
 
-Dans **Cards**, vous pouvez suivre une session, dialoguer avec l’agent et rendre la main au processus automatique. **Stats** affiche les interventions par fiche et par tâche planifiée, ainsi que l’utilisation des ressources.
+Pour [reprendre la conversation avec l’agent dans Codex](docs/CARDS.md#connect-with-codex-in-a-terminal), ouvrez la fiche dans **Cards**. Dans **Sessions and runs ↓**, cliquez sur **Copy command** à côté de l’agent. Exécutez la commande sur la machine qui héberge Hermes. Quand vous quittez Codex, la fiche reste en pause jusqu’à ce que vous cliquiez sur **Return to workflow**.
+
+**Stats** affiche les interventions par fiche et par tâche planifiée, ainsi que l’utilisation des ressources.
 
 - Le démarrage crée des profils Hermes, installe une tâche cron dans Hermes et lance des processus pour chaque intervention. Le travail continue après la fermeture du navigateur. Les appels aux modèles peuvent être facturés.
 - Galère lance Codex avec [tous les droits du compte qui exécute Hermes sur les fichiers et le réseau](docs/SETUP.md#how-codex-runs). Les commandes s’exécutent sans demande de confirmation. Vos réglages personnels de Codex restent inchangés. Limitez l’accès aux dépôts de confiance. Les agents peuvent publier des tickets, des commentaires, des revues, des commits et des pull requests, puis intégrer et clore les travaux approuvés.

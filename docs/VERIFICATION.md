@@ -2,6 +2,14 @@
 
 Use [Verify an update](SETUP.md#verify-an-update) to check your own installation. The following results come from isolated test homes on Linux under WSL2. See [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
 
+## Direct Worker sessions on 21 December 2026
+
+The [terminal tests](../tests/test_terminal.py) cover ambiguous card IDs, control during a running turn, interruption, a second terminal, queued messages, workspace cleanup, a missing thread and release after a restart. A separate process retained both locks when its launcher stopped. The card stayed under operator control after the last process exited.
+
+Chromium and Firefox passed the [session walkthrough](../tests/session_browser.py). The operator copied the Developer command on a card with two Workers. At a phone width of 360 pixels with clipboard access denied, the browser selected the entire Reviewer command for manual copying. Both browsers blocked conflicting actions while a terminal controlled the card. The [installer walkthrough](../tests/terminal.py) included the new command’s help.
+
+The [installed terminal check](../tests/native_session.py) used a real Hermes CLI and Codex terminal with a local Responses endpoint and a simulated GitHub installation. The direct message carried the earlier WebApp question and answer. A shell command confirmed the original checkout and scoped App access without receiving the App private key in its environment. Exiting Codex kept the card on hold. Explicit release left its pipeline position intact.
+
 ## Forum and navigation on 20 December 2026
 
 The [46-step Forum scenario](scenarios/forum-handoff.yaml) starts with a reviewed pull request. The GitHub Manager asks a question, gets the operator’s reply and invites the Technician. A restart occurs before delivery. The Technician brings in Repair Service. Seven posts stay in one discussion. The card still waits for approval on GitHub after the conversation closes. A later source approval allows exactly one merge.

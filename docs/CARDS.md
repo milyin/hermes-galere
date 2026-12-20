@@ -151,10 +151,34 @@ A scheduled run starts a fresh session. Previous sessions and scheduled runs can
 
 ## Talk to a Worker
 
+Use **Cards → open a card → Sessions and runs ↓**. Choose the Worker that did the work you want to discuss. Reading a log or copying a command leaves the card running. A private conversation can change files and GitHub, but it never counts as delivery approval. Keep lasting decisions on the issue.
+
+### Connect with Codex in a terminal
+
+1. Choose **Copy command** next to the Worker. You can also find the command above that Worker’s log. If your browser blocks clipboard access, the command is selected so you can press Ctrl+C or ⌘C.
+2. On the [computer running Hermes](TEAM.md#gateway), open a terminal as the gateway user with the default Hermes profile and the same Codex home. Paste the command. Here `abc1234` is an example of a unique card ID prefix. The button copies the full ID.
+
+   ```sh
+   hermes galere-session Developer abc1234 --take
+   ```
+
+3. Galère holds the entire card immediately. If a turn is running, it finishes first. Then Codex opens the Developer’s existing conversation in its workspace. Ask your question directly. This uses the Worker’s GitHub App access and full permissions on the host. Model calls may cost money.
+4. Exit Codex when you finish. **The card stays on hold**, even if you disconnect or cancel while waiting. Run the same command to reconnect. To let automation continue, choose **Return to workflow** on the card or run this command.
+
+   ```sh
+   hermes galere-session Developer abc1234 --release
+   ```
+
+For the latest Galère run log only, use `hermes galere-session Developer abc1234`. It follows an active run until it finishes. Ctrl+C stops viewing. Direct conversations stay in Codex history. Galère records the connection and disconnection in card history without copying your discussion into a run.
+
+**If you can’t connect**, check that you have a current Codex session for that Worker. Unpark a parked card first. A restart clears the old session link. If the ID matches several cards, copy the full command again. If WebApp messages are queued, let them finish or discard them. Only one terminal can control a card at a time. Exit it before using WebApp chat, returning the card or removing its workspace. If Codex cannot find the saved conversation, check `codex login status` and `CODEX_HOME` as the gateway user. You can still return a held card after an unsuccessful connection.
+
+### Send a message from the WebApp
+
 1. Open a card and choose **View log** for the relevant Worker. Reading leaves the workflow running.
 2. Choose **Take control** to hold automatic progression. An active turn can finish. Ask your question and select **Queue message**. For example, “Which test covers the empty input case? Explain without changing files.”
 3. Keep the project and scheduler active. The message needs a free slot after the current turn. Wait for the answer or choose **Discard message** for a pending question.
-4. Choose **Return to workflow**. Closing the session alone keeps the hold. A private conversation does not authorize delivery. Put durable instructions in the issue.
+4. Choose **Return to workflow**. Closing the session alone keeps the hold.
 
 ## Retry, park, restart or delete
 

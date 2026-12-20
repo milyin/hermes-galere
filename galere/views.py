@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from . import VERSION, cards, diagnostics, forum, host, pipelines
+from . import VERSION, cards, diagnostics, forum, host, pipelines, terminal
 from .config import settings
 from .scheduler import slots
 from .store import Error
@@ -119,15 +119,22 @@ def summary(tx, project="", staff=None, *, compact=False):
 
 def detail(tx, card):
     row = tx.card(card)
+    sessions = tx.all(
+        "SELECT * FROM sessions WHERE card=? AND generation=? ORDER BY created DESC",
+        card,
+        row["generation"],
+    )
+    connected = terminal.attached(tx, row)
+    if not connected and row["phase"] != "closed" and row["hold"] != "parked":
+        for session in sessions:
+            if command := terminal.resume_command(session):
+                session["command"] = command
     return {
         "card": cards.board(tx, row["project"])[card],
         "topics": forum.listing(tx, {"card": card, "status": "all", "limit": 5}),
         "events": activity(tx, row["project"], card, limit=500),
-        "sessions": tx.all(
-            "SELECT * FROM sessions WHERE card=? AND generation=? ORDER BY created DESC",
-            card,
-            row["generation"],
-        ),
+        "sessions": sessions,
+        "terminal": connected,
         "runs": [
             run_view(r)
             for r in tx.all(f"SELECT {RUN_FIELDS} FROM runs WHERE card=? ORDER BY start DESC", card)

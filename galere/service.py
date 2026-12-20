@@ -4,7 +4,19 @@ from __future__ import annotations
 
 import shutil
 
-from . import cards, channel, diagnostics, documents, forum, host, merge_help, prerequisites, staff, views
+from . import (
+    cards,
+    channel,
+    diagnostics,
+    documents,
+    forum,
+    host,
+    merge_help,
+    prerequisites,
+    staff,
+    terminal,
+    views,
+)
 from .config import STAFF, InvalidFields, Project, Settings, Worker, schedule_preview, settings
 from .github import LINK, Apps, GitHub, access_scope, canonical, require_access
 from .manager import Manager
@@ -314,6 +326,8 @@ class Service:
                 )
                 if not session or row["hold"] != "controlled":
                     raise Error("Take control before sending a message")
+                if terminal.attached(tx, row):
+                    raise Error(terminal.BUSY)
                 team = (row["snapshot"] or {}).get("workers", tx.project(p)["config"]["workers"])
                 if session["worker"] not in team:
                     raise Error("This session’s Worker is unavailable in the card’s current workflow.")
@@ -373,6 +387,10 @@ class Service:
         raise Error("Unknown operator command. Use /view for reads. See docs/API.md for supported actions.")
 
     def remove(self, project):
+        with terminal.project_lease(self.store, project, removing=True):
+            return self._remove(project)
+
+    def _remove(self, project):
         diagnostics.step("Pause the project and stop outstanding runs")
         self.projects.pause(project, True)
         with self.store.transaction("operator") as tx:
