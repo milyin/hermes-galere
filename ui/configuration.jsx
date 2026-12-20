@@ -41,7 +41,7 @@ const description = {
   Reviewer: 'Checks a delivery or challenges the Architect’s assessment of the whole goal.',
   Merger: 'Merges approved changes in dependency order.',
   Architect: 'Orders objectives, discusses reports with you and updates the project plan.',
-  Custom: 'Define the work in this Worker’s prompt and assign it to a pipeline or schedule.',
+  Custom: 'Define the work in this Worker’s prompt and assign it to a step or schedule.',
 }
 
 function useConfig() {
@@ -79,7 +79,9 @@ function useEditMap(model) {
           (row) =>
             !row.closed &&
             Object.values(row.snapshot?.pipelines || {}).some((p) =>
-              Object.values(p.states).some((s) => s.worker === d.original),
+              Object.values(p.states).some(
+                (s) => (s.worker || row.snapshot.steps?.[s.step]?.worker) === d.original,
+              ),
             ),
         )
       : []
@@ -104,7 +106,7 @@ function useEditMap(model) {
       note={
         d.existing
           ? d.key === 'workers'
-            ? 'Renaming updates pipelines, schedules and App assignments. Started cards and memory keep the previous name.'
+            ? 'Renaming updates steps, schedules and App assignments. Started cards and memory keep the previous name.'
             : 'Names are fixed because other settings refer to them.'
           : nameHelp
       }
@@ -145,9 +147,9 @@ function useEditMap(model) {
 
 function assignments(cfg, name) {
   return [
-    ...Object.entries(cfg.pipelines)
-      .filter(([, p]) => Object.values(p.states).some((s) => s.worker === name))
-      .map(([k]) => 'Pipeline ' + k),
+    ...Object.entries(cfg.steps)
+      .filter(([, s]) => s.worker === name)
+      .map(([k]) => 'Step ' + k),
     ...Object.entries(cfg.schedules)
       .filter(([, j]) => j.agent === name)
       .map(([k, j]) => 'Schedule ' + k + (j.enabled ? '' : ' (off)')),
@@ -164,9 +166,7 @@ function References({ draft }) {
   return uses.length ? (
     <div className="gl-advice">
       <b>In use · {uses.join(' · ')}</b>
-      <p>
-        Before deleting this Worker, change its assignments in Pipelines, Schedules or Settings → Project.
-      </p>
+      <p>Before deleting this Worker, change its assignments in Steps, Schedules or Settings → Project.</p>
     </div>
   ) : null
 }
@@ -175,7 +175,7 @@ function EditActions({ model, commit, allowDelete = true }) {
   const { draft: d, dismiss } = model
   const warning = {
     workers:
-      'First remove this Worker from pipelines, schedules and repository identities. In-progress cards still reference the Worker and may need a restart. Its saved memory remains in project Git.',
+      'First remove this Worker from steps, schedules and repository identities. In-progress cards still reference the Worker and may need a restart. Its saved memory remains in project Git.',
     schedules: 'Stop future scheduled turns. This leaves any current run and its history in place.',
   }[d.key]
   return (
@@ -249,7 +249,7 @@ function AgentForm({ model }) {
         {!isStaff && (
           <Input
             label="Role"
-            note="Sets the base instructions. Each pipeline step defines the assignment and possible results."
+            note="Sets the role for scheduled work. Choose this Worker in Steps to give it tasks and choices on cards."
             {...bind('role')}
             disabled={!!pinned.length && !renaming}
             options={['Developer', 'Reviewer', 'Merger', 'Architect', 'Custom']}
@@ -310,7 +310,7 @@ function AgentForm({ model }) {
       <p>
         {d.installation
           ? 'Saved in this installation’s settings. Existing turns keep their configuration.'
-          : 'Saved to project Git. The next turn uses these settings. Add new Workers to a pipeline or schedule to assign work.'}
+          : 'Saved to project Git. The next turn uses these settings. Add new Workers to a step or schedule to assign work.'}
       </p>
     </Sheet>
   )
@@ -389,7 +389,7 @@ export function Team() {
               {staff ? profile?.name || 'Profile not created' : value.role + ' · codex'} ·{' '}
               {value.model || 'Default model'} · {value.effort}
             </p>
-            {!staff && <small>{assigned.join(' · ') || 'Unassigned · add to a pipeline or schedule'}</small>}
+            {!staff && <small>{assigned.join(' · ') || 'Unassigned · add to a step or schedule'}</small>}
             {!!value.prompt && (
               <div>
                 <small>Custom instructions</small>

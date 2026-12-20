@@ -10,7 +10,7 @@ Use trusted projects only. Agents can run repository code with the gateway user�
 
 ## 1. Install Galère and open the WebApp
 
-Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.2.0 uses GitHub.com and Codex CLI. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
+Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.3.0 uses GitHub.com and Codex CLI. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
 
 Use [Hermes Agent](https://github.com/NousResearch/hermes-agent) 1.0.5 or later. Check that you can chat in the default profile. Review the source and permissions when Hermes asks. If Galère is already installed, use the second command to open it. For a newer release, follow [Verify an update](#verify-an-update).
 
@@ -22,7 +22,7 @@ hermes webapp
 <details>
 <summary>Install from a local checkout or Git bundle</summary>
 
-If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.2.0.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
+If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.3.0.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
 
 Hermes asks you to review a source installation. The public catalog uses separate, maintainer-reviewed pins. See [catalog preparation](CATALOG.md).
 
@@ -278,7 +278,7 @@ Start with a connected project. You can [define the team and pipelines](PIPELINE
 
 Use **Team** for named Workers, their role, harness, model, reasoning level, App, instructions and memory. Scheduled Workers get a new thread each time. The most recent 12,000 characters of their own project memory are included in work prompts. Use **Memory** to review, correct or shorten the notes. Each Worker has a separate file in the project's configuration Git. A Worker can also return a short memory update with a result.
 
-In [**Pipelines**](PIPELINES.md), inspect the supplied routes. `standard` takes a delivery through development, review, your decision and integration. A `report` result transfers the card to `Report` for discussion. The `umbrella` label selects the objective pipeline before any other routing rule. The first matching rule wins for ordinary tasks. Use distinct labels for routing and intake. Each card keeps its captured routes until restart or explicit repair. A new turn uses the current Worker settings.
+In [**Pipelines**](PIPELINES.md), open **Steps** to review each Worker’s prompt, choices and evidence requirements. Open **Pipelines** to follow the routes. `develop` takes a delivery through development, review, your decision and integration. A `report` result transfers the card to `report` for discussion. The `umbrella` label selects the objective pipeline before any other routing rule. The first matching rule wins for ordinary tasks. Use distinct labels for routing and intake. Each card keeps its captured routes until restart or explicit repair. A new turn uses the current Worker settings.
 
 In **Schedules**, use a preset or enter five numeric cron fields in UTC. Check the preview of the next three times in your local time zone. For example, `0 8 * * 1-5` runs at 08:00 UTC on weekdays. Customize the Architect’s instructions, choose when to revisit plans or add other Worker jobs. **Run now** works on disabled schedules when the project is active. Each Worker consumes one project slot. Staff use their own Hermes processes. Skipped occurrences have a reason and create no backlog. Keep the one-minute Hermes scheduler enabled for dispatch, result collection, maintenance and sync.
 

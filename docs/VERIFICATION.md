@@ -1,8 +1,18 @@
-# Galère 0.2.0 verification
+# Galère 0.3.0 verification
 
 Use [Verify an update](SETUP.md#verify-an-update) to check your own installation. The following results come from isolated test homes on Linux under WSL2. See [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
 
+## Reusable steps on 20 December 2026
+
+The [step tests](../tests/test_steps.py) exercised independent prompts for the same Worker, shared definitions with different destinations, renamed outcomes, explicit publication checks and an interrupted upgrade. They checked linked choice protection in project edits and Git sync. Invalid publication links went back for correction or followed a configured alternate route. A transient provider failure retained the answer.
+
+The [rework replay](scenarios/rework-loop.yaml) reached the configured visit limit through development and review with a gateway restart in the middle. It paused before another turn. Separate tests held and released a prerequisite, resubmitted the same approval, changed an integrated revision and waited for genuinely new subtasks.
+
+The [documentation walkthrough](../tests/gallery.py) built the [testing branch](PIPELINES.md#add-a-testing-step) in the WebApp. It checked the published reply example, the missing reason and the ordinary path to review against a temporary project. Screenshots in the guide use fictional projects and accounts.
+
 ## Configurable pipelines on 20 December 2026
+
+This section records version 0.2.0.
 
 The [pipeline editor walkthrough](../tests/pipeline_browser.py) changed all three pipeline names and all four Worker names, added a benchmark result, moved the review step and changed the rework destination. Chromium and Firefox each exercised the real bundled UI, API and scheduler against a temporary project and a simulated GitHub installation. The inline editor inserted a Tester, redirected two incoming routes on removal and restored both with Undo. A bad draft selected the offending step. Reply preview, correction history, an in-flight rename, a blocker, a proposal and an independent goal review all followed the configured graph.
 

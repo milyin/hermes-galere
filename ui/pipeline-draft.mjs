@@ -15,20 +15,44 @@ export const routeName = (r) =>
 // Preserve the visible order when an edge changes. Only the entry is
 // special. The same order appears on a card with the captured graph.
 export const sequenceOf = (p) => [p.entry, ...Object.keys(p.states).filter((k) => k !== p.entry)]
-const assigned = (rules, key) => (rules && Object.hasOwn(rules, key) ? rules[key] : [])
+const own = (map, key) => (map && Object.hasOwn(map, key) ? map[key] : undefined)
 const trimmed = (list) => list.map((v) => v.trim()).filter(Boolean)
+export const entries = Object.entries
+export const slot = '{{choices}}'
+export const countSlots = (prompt) => prompt.match(/(?<!\\)\{\{choices\}\}/g)?.length || 0
+export function linkedOperation(p, route) {
+  return route?.to && p.states[route.to]?.operation
+}
+export const integrates = (p, node) =>
+  !!node.step && Object.values(node.on).some((route) => linkedOperation(p, route) === 'verify_delivery')
+export const needsWorker = (catalog, node) => catalog.publication_checks.includes(node?.operation)
+export function resolve(p, node, steps) {
+  if (!node?.step || !steps?.[node.step]) return node
+  return {
+    ...steps[node.step],
+    ...node,
+    checks: Object.fromEntries(
+      entries(node.on)
+        .map(([k, route]) => [k, linkedOperation(p, route)])
+        .filter(([, op]) => op),
+    ),
+  }
+}
 export const requirements = (node, key, signals, catalog) => {
   if (!node.worker) return []
   const route = node.on[key]
-  return [
-    ...new Set([
-      ...trimmed(signals[key]?.require || []),
-      ...trimmed(route.require || []),
-      ...assigned(catalog.required[node.assignment], key),
-      ...(route.wait === 'resolution' ? ['reason'] : []),
-      ...assigned(catalog.external[node.assignment], key).map((k) => k + ' on GitHub'),
-    ]),
-  ]
+  const op = own(node.checks, key)
+  const fields = node.choices
+    ? [...trimmed(node.choices[key]?.require || []), ...(catalog.inputs_required[op] || [])]
+    : [
+        ...(own(signals, key)?.require || []),
+        ...(route.require || []),
+        ...(own(catalog.required?.[node.assignment], key) || []),
+      ]
+  if (route.wait === 'resolution') fields.push('reason')
+  const external = node.choices ? catalog.external_inputs[op] : own(catalog.external?.[node.assignment], key)
+  for (const k of external || []) if (!fields.includes(k)) fields.push(k + ' on GitHub')
+  return Array.from(new Set(fields))
 }
 export function chosen(value) {
   if (value === 'complete') return { complete: true }
@@ -36,14 +60,14 @@ export function chosen(value) {
   return dot >= 0 ? { [value.slice(0, dot)]: value.slice(dot + 1) } : {}
 }
 
-const entries = Object.entries
 const named = (map, extend = () => ({})) =>
   Object.fromEntries(entries(map).map(([id, value]) => [id, { ...value, name: id, ...extend(value) }]))
 
 export function draftFor(cfg) {
   return {
     pipelines: named(structuredClone(cfg.pipelines), (pipe) => ({ states: named(pipe.states) })),
-    signals: named(structuredClone(cfg.signals)),
+    steps: named(structuredClone(cfg.steps), (step) => ({ choices: named(step.choices) })),
+    loop_limit: cfg.loop_limit,
     rules: entries(cfg.routes),
     default_pipeline: cfg.default_pipeline,
     umbrella_pipeline: cfg.umbrella_pipeline,
@@ -61,12 +85,16 @@ export function compatibleRevision(base, latest, before, after) {
 }
 
 export const display = (row) => row.name.trim() || 'Unnamed'
-export const bySignal = (draft, key) =>
-  Object.values(draft.pipelines).flatMap((p) =>
-    Object.values(p.states)
-      .filter((n) => n.worker && Object.hasOwn(n.on, key))
-      .map((n) => display(p) + ' / ' + display(n)),
+export const references = (d, kind, key) =>
+  entries(d.pipelines).flatMap(([pipe, p]) =>
+    entries(p.states)
+      .filter(([, n]) => n[kind] === key)
+      .map(([step, n]) => ({ pipe, step, label: display(p) + ' / ' + display(n) })),
   )
+export const linked = (d, cfg, key) =>
+  references(d, 'step', key).length > 0 ||
+  Object.values(cfg.pipelines).some((p) => Object.values(p.states).some((n) => n.step === key))
+export const choiceLabel = (d, n, k) => (n.step ? display(d.steps[n.step].choices[k]) : k)
 export const incoming = (pipe, step) =>
   entries(pipe.states).flatMap(([s, n]) =>
     entries(n.on)
@@ -83,10 +111,7 @@ export const uses = (d, key) => [
       : Object.values(p.states).flatMap((n) =>
           entries(n.on)
             .filter(([, r]) => r.pipeline === key)
-            .map(
-              ([k]) =>
-                'From ' + display(p) + ' / ' + display(n) + ' · ' + (n.worker ? display(d.signals[k]) : k),
-            ),
+            .map(([k]) => 'From ' + display(p) + ' / ' + display(n) + ' · ' + choiceLabel(d, n, k)),
         ),
   ),
 ]
@@ -113,25 +138,47 @@ export function duplicate(draft, base, id) {
   draft.pipelines[id] = pipe
 }
 
-export function workers(cfg, assignment) {
-  return Object.keys(cfg.workers).filter(
-    (n) => (cfg.workers[n].role === 'Merger') === (assignment === 'merge'),
-  )
+// Use a stable key even when a choice or its parent is renamed before the
+// draft is saved. Steps own the choice text. Placements own the routes.
+export function outcomes(kind, id, d, catalog) {
+  if (kind === 'step') return Object.keys(d.steps[id].choices)
+  return (kind === 'wait' ? catalog.waits : catalog.operations)[id]
 }
 
-// Insert on just one edge. The new step continues to its previous destination.
-// A branch without a destination needs an explicit choice on its new step.
-export function insert(pipe, worker, id, from, result) {
-  const previous = from ? pipe.states[from].on[result] : { to: pipe.entry }
-  const { require, ...target } = previous
-  const node = {
-    name: id,
-    worker,
-    assignment: 'task',
-    on: { ready: target, blocked: { wait: 'resolution' } },
+export function fixedRoute(kind, key) {
+  if (kind !== 'operation') return null
+  if (key === 'pending') return { wait: 'event' }
+  if (key === 'closed') return { complete: true }
+  return null
+}
+
+export function placement(name, kind, id, d, catalog, old = {}) {
+  const node = { name, [kind]: id, on: {} }
+  for (const key of ['stackable', 'requires_closed']) if (old[key]) node[key] = true
+  const keep = new Map(entries(old.on || {}).map(([key, route]) => [choiceLabel(d, old, key), route]))
+  for (const key of outcomes(kind, id, d, catalog)) {
+    const label = choiceLabel(d, node, key)
+    const previous = keep.get(label)
+    const fixed = fixedRoute(kind, key)
+    const retry = kind === 'step' && label === 'blocked'
+    node.on[key] =
+      fixed ||
+      (previous?.to || previous?.pipeline || (previous?.wait === 'resolution' && kind === 'step')
+        ? previous
+        : retry
+          ? { wait: 'resolution' }
+          : {})
   }
+  return node
+}
+
+// Splice just this one edge. The user chooses which outcome continues it.
+export function insert(pipe, node, continuation, from, result) {
+  const previous = from ? pipe.states[from].on[result] : { to: pipe.entry }
+  const id = node.name
+  if (continuation) node.on[continuation] = previous
   const list = entries(pipe.states)
-  if (from) pipe.states[from].on[result] = { to: id, ...(require ? { require } : {}) }
+  if (from) pipe.states[from].on[result] = { to: id }
   else pipe.entry = id
   list.splice(from ? list.findIndex(([k]) => k === from) + 1 : 0, 0, [id, node])
   pipe.states = Object.fromEntries(list)
@@ -144,37 +191,12 @@ export function remove(pipe, id, target) {
     for (const r of Object.values(n.on)) if (r.to === id) r.to = target
 }
 
-export function replaceKind(node, kind, action, catalog, cfg) {
-  const keep = { name: node.name }
-  if (node.stackable) keep.stackable = true
-  if (node.requires_closed && node.assignment !== 'merge') keep.requires_closed = true
-  if (kind === 'worker') {
-    const choices = workers(cfg, action)
-    if (!choices.length) return null
-    const worker = choices.includes(node.worker) ? node.worker : choices[0]
-    const on = node.worker ? { ...node.on } : { ready: {}, blocked: { wait: 'resolution' } }
-    if (action === 'merge' || action === 'apply') on.stale ??= {}
-    if (action === 'verify_goal') on.decline ??= {}
-    if (action === 'merge') keep.requires_closed = true
-    return { ...keep, worker, assignment: action, on, ...(node.prompt ? { prompt: node.prompt } : {}) }
-  }
-  const outcomes = (kind === 'operation' ? catalog.operations : catalog.waits)[action]
-  const on = Object.fromEntries(
-    outcomes.map((k) => {
-      if (k === 'pending') return [k, { wait: 'event' }]
-      if (k === 'closed') return [k, { complete: true }]
-      const r = node.on[k]
-      return [k, r?.to ? { to: r.to } : r?.pipeline ? { pipeline: r.pipeline } : {}]
-    }),
-  )
-  return { ...keep, [kind]: action, on }
-}
-
 // Keep raw typed commas and spaces until preview/save. Blurring a text field
 // must never create a second undo entry or overwrite the redo stack.
 const normalize = (value) => (value.require ? { ...value, require: trimmed(value.require) } : value)
 const clean = ({ name, ...value }) => normalize(value)
 const renamed = (map, fn) => Object.fromEntries(Object.values(map).map((row) => [display(row), fn(row)]))
+export const definitionOf = (s) => ({ ...clean(s), choices: renamed(s.choices, clean) })
 export function materialize(d, cfg) {
   const name = (k) => display(d.pipelines[k])
   const pipelines = renamed(d.pipelines, (p) => ({
@@ -182,9 +204,11 @@ export function materialize(d, cfg) {
     entry: display(p.states[p.entry]),
     states: renamed(p.states, (n) => ({
       ...clean(n),
+      ...(n.step ? { step: display(d.steps[n.step]) } : {}),
+      ...(integrates(p, n) ? { requires_closed: true } : {}),
       on: Object.fromEntries(
         entries(n.on).map(([k, r]) => [
-          n.worker ? display(d.signals[k]) : k,
+          choiceLabel(d, n, k),
           normalize(
             r.to
               ? { ...r, to: display(p.states[r.to]) }
@@ -204,7 +228,8 @@ export function materialize(d, cfg) {
     config: {
       ...cfg,
       pipelines,
-      signals: renamed(d.signals, clean),
+      steps: renamed(d.steps, definitionOf),
+      loop_limit: d.loop_limit,
       default_pipeline: name(d.default_pipeline),
       umbrella_pipeline: name(d.umbrella_pipeline),
       routes: Object.fromEntries(d.rules.map(([tag, key]) => [tag.trim(), name(key)])),
@@ -220,36 +245,62 @@ export function nameError(rows, key, what, original = {}) {
   if (key !== value && entries(rows).some(([k, r]) => k !== key && r.name.trim() === value))
     return 'Choose a unique ' + what + ' name.'
   if (key !== value && Object.hasOwn(original, value))
-    return 'This name belongs to a saved pipeline. Save your changes before reusing it.'
+    return 'This name belongs to a saved ' + what + '. Save your changes before reusing it.'
 }
 
+export function stepError(d, cfg, id) {
+  const step = d.steps[id]
+  const error = nameError(d.steps, id, 'step', cfg.steps)
+  if (error) return { field: 'name', message: error }
+  if (!step.worker) return { field: 'worker', message: 'Choose a Worker.' }
+  if (countSlots(step.prompt) !== 1)
+    return { field: 'prompt', message: 'Include ' + slot + ' exactly once to show the choices.' }
+  for (const [key, choice] of entries(step.choices)) {
+    const bad = nameError(step.choices, key, 'choice')
+    if (bad) return { field: 'name', choice: key, message: bad }
+    if (!choice.prompt.trim())
+      return { field: 'prompt', choice: key, message: 'Describe when to return ' + display(choice) + '.' }
+    const fields = trimmed(choice.require || [])
+    if (
+      fields.filter((f) => f !== 'reason').length > 64 ||
+      new Set(fields).size !== fields.length ||
+      fields.some((f) => !/^(reason|links\.[A-Za-z][A-Za-z0-9_-]{0,63})$/.test(f))
+    )
+      return {
+        field: 'require',
+        choice: key,
+        message: 'Use reason or up to 64 unique named links such as links.report.',
+      }
+  }
+}
+export const validLimit = (n) => Number.isInteger(n) && n >= 1 && n <= 100
 export function firstError(d, cfg, validLabel) {
+  for (const id of Object.keys(d.steps)) {
+    const problem = stepError(d, cfg, id)
+    if (problem) return { page: 'steps', kind: 'step', id, ...problem }
+  }
+  if (!validLimit(d.loop_limit))
+    return { page: 'routing', field: 'limit', message: 'Allow 1–100 visits to a Worker step.' }
   for (const [pipe, p] of entries(d.pipelines)) {
     const error = nameError(d.pipelines, pipe, 'pipeline', cfg.pipelines)
     if (error) return { pipe, editor: 'name', message: error }
     for (const step of Object.keys(p.states)) {
-      const error = nameError(p.states, step, 'step')
+      const error = nameError(p.states, step, 'position')
       if (error) return { pipe, step, editor: 'step', message: error }
       const node = p.states[step]
       const missing = entries(node.on).find(([, route]) => !routeName(route))
       if (missing) {
         const result = missing[0]
-        const label = node.worker ? display(d.signals[result]) : result
+        const label = choiceLabel(d, node, result)
         return {
           pipe,
           step,
           result,
-          editor: node.worker ? 'result' : 'step',
+          editor: 'step',
           message: 'Choose exactly one destination for ' + label + ' on ' + display(node) + '.',
         }
       }
     }
-  }
-  for (const [signal, result] of entries(d.signals)) {
-    const error =
-      nameError(d.signals, signal, 'result') ||
-      (!result.description.trim() && 'Explain when the Worker should return this result.')
-    if (error) return { page: 'results', signal, message: error }
   }
   const seen = new Set()
   for (const [i, [tag]] of d.rules.entries()) {
@@ -268,16 +319,17 @@ export function firstError(d, cfg, validLabel) {
 
 // Map a schema error back to the exact draft element, including renamed steps.
 export function locate(d, message) {
-  const signal = message.match(/^(?:Result )?([\w-]+) · Require /) || message.match(/^Result ([\w-]+) ·/)
   const find = (rows, label) => entries(rows).find(([, row]) => display(row) === label)?.[0]
-  if (signal && find(d.signals, signal[1]))
-    return { page: 'results', signal: find(d.signals, signal[1]), message }
+  const definition = message.match(/^Step ([\w-]+)(?: \/ ([\w-]+))?/)
+  const id = definition && find(d.steps, definition[1])
+  if (id)
+    return { page: 'steps', kind: 'step', id, choice: find(d.steps[id].choices, definition[2]), message }
   const path = message.match(/^([\w-]+) \/ ([\w-]+)(?: \/ ([\w-]+))?/)
   if (!path) return { message }
   const pipe = find(d.pipelines, path[1])
   const step = pipe && find(d.pipelines[pipe].states, path[2])
   if (!step) return { message }
   const node = d.pipelines[pipe].states[step]
-  const result = node.worker ? find(d.signals, path[3]) : path[3]
-  return { pipe, step, result, editor: result && node.worker ? 'result' : 'step', message }
+  const result = node.step ? find(d.steps[node.step].choices, path[3]) : path[3]
+  return { pipe, step, result, editor: 'step', message }
 }

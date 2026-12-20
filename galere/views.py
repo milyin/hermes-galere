@@ -44,7 +44,7 @@ def summary(tx, project="", staff=None):
         FROM projects WHERE removed IS NULL ORDER BY created,id""")
     upgrades = []
     for row in choices:
-        if row["config"].get("version") == 2:
+        if row["config"].get("version") == 3:
             continue
         note = tx.one("SELECT title FROM notices WHERE id=? AND resolved IS NULL", "migration-" + row["id"])
         upgrades.append(
@@ -54,7 +54,7 @@ def summary(tx, project="", staff=None):
                 "problem": note["title"] if note else "Pipeline upgrade in progress.",
             }
         )
-    choices = [p for p in choices if p["config"].get("version") == 2]
+    choices = [p for p in choices if p["config"].get("version") == 3]
     selected = project or (choices[0]["id"] if choices else "")
     if project:
         tx.project(project)

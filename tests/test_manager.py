@@ -395,18 +395,24 @@ def test_custom_report_needs_review_and_current_operator_agreement(tmp_path):
     notes = lab.forge.issues[ISSUE]["comments_log"]
     notes.append(item("example[bot]", report, "Report\n" + prompts.signature(lab.active("Analyst"))))
     lab.act("Analyst", links={"task": ISSUE, "report": report})
-    review = lab.act("Reviewer", "accept")
+    lab.act("Reviewer", "accept")
+    assert lab.board()[card]["phase"] != "approval" and lab.active("Reviewer")["purpose"] == "resend"
+    notes.append(
+        item(
+            "example[bot]",
+            ISSUE + "#issuecomment-2",
+            "Approved " + report + "\n" + prompts.signature(lab.active("Reviewer")),
+        )
+    )
+    lab.act("Reviewer", "accept")
+    original = notes.pop()  # A publication can disappear before approval.
     with pytest.raises(Error, match="agreement"):
         lab.tool("confirm", card=card)
     consent = ISSUE + "#issuecomment-3"
     notes.append(item("operator", consent, "I accept this report"))
     with pytest.raises(Error, match="Reviewer"):
         lab.tool("confirm", card=card, comment=consent)
-    notes.append(
-        item(
-            "example[bot]", ISSUE + "#issuecomment-2", "Approved " + report + "\n" + prompts.signature(review)
-        )
-    )
+    notes.append(original)
     lab.tool("confirm", card=card, comment=consent)
     lab.engine.tick()
     assert lab.board()[card]["phase"] == "verify" and not lab.pending
@@ -432,7 +438,7 @@ def test_revised_custom_report_needs_review_and_consent_for_the_latest_text(tmp_
     url = ISSUE + "#issuecomment-14"
     notes = lab.forge.issues[ISSUE]["comments_log"]
     developer = lab.act("Analyst", links={"task": ISSUE, "report": url})
-    reviewer = lab.act("Reviewer", "accept")
+    reviewer = lab.active("Reviewer")
     signature = prompts.signature(reviewer)
     notes.extend(
         [
@@ -457,6 +463,10 @@ def test_revised_custom_report_needs_review_and_consent_for_the_latest_text(tmp_
             item("operator", ISSUE + "#issuecomment-17", "I accept", created_at="2026-03-02T20:10:00Z"),
         ]
     )
+    notes[0]["updated_at"] = "2026-03-01T20:00:00Z"
+    lab.act("Reviewer", "accept")
+    assert lab.board()[card]["phase"] == "approval"
+    notes[0]["updated_at"] = "2026-03-03T20:00:00Z"
     with pytest.raises(InvalidAgreement, match="operator"):
         lab.tool("confirm", card=card, comment=notes[3]["html_url"])
     notes[3].update(updated_at="2026-03-04T23:00:00Z")

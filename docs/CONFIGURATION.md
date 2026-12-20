@@ -1,6 +1,6 @@
 # Configuration reference
 
-Galère 0.2.0 stores each project in its own local Git repository. The versioned document is `project.json`. Use **Settings → Project → Edit JSON** to inspect it. **Back to form** validates your edits and updates the draft. **Save to Git** commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.
+Galère 0.3.0 stores each project in its own local Git repository. The versioned document is `project.json`. Use **Settings → Project → Edit JSON** to inspect it. **Back to form** validates your edits and updates the draft. **Save to Git** commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.
 
 ## Minimal project
 
@@ -23,11 +23,11 @@ Never include secrets. Use the [key importer](SETUP.md#3-import-the-private-key)
 
 ## Project fields
 
-Keys are case sensitive. Unknown fields are rejected. Keep the serialized project within 2 MB. A **name** used as a map key for an agent, App, pipeline or schedule starts with an ASCII letter and contains up to 48 ASCII letters, digits, underscores or hyphens. A **label** has 1–50 characters and excludes commas and line breaks. Prompts have a 32,000 character limit.
+Keys are case sensitive. Unknown fields are rejected. Keep the serialized project within 2 MB. A **name** used as a map key for an agent, App, step, choice, pipeline, position or schedule starts with an ASCII letter and contains up to 48 ASCII letters, digits, underscores or hyphens. A **label** has 1–50 characters and excludes commas and line breaks. Agent and project prompts allow 32,000 characters, step prompts 65,536 and choice prompts 4,096.
 
 | Field | Type and default | Meaning |
 | --- | --- | --- |
-| `version` | Integer `2` | Galère converts version 1 projects once and commits the result to project Git. |
+| `version` | Integer `3` | Galère converts earlier projects once and commits the result to project Git. See [Upgrading](#upgrading). |
 | `name` | Required string | Display name, 1–100 characters. |
 | `operator` | Required string | Personal GitHub username without `@`. |
 | `label` | Label, `galere` | [Intake label](CARDS.md#intake-label) on open issues. |
@@ -38,10 +38,12 @@ Keys are case sensitive. Unknown fields are rejected. Keep the serialized projec
 | `repositories` | Required list | 1–50 distinct work repositories. |
 | `workers` | Map of 1–100 Workers | Defaults to Developer, Reviewer, Merger and Architect. |
 | `staff` | Map of two profiles | `GitHubManager` and `ProjectManager`. |
-| `pipelines` | Map of 1–64 pipelines | The defaults are `standard`, `Report` and `umbrella`. See [Pipelines](PIPELINES.md). |
-| `signals` | Map of 1–128 results | Custom results extend the supplied vocabulary. Each has a description and optional `require` list of `reason` or named links such as `links.report`. |
+| `pipelines` | Map of 1–64 pipelines | The defaults are `develop`, `report` and `umbrella`. See [Pipelines](PIPELINES.md). |
+| `steps` | Map of up to 4,096 Worker steps | Reusable definitions for card work. Each sets a Worker, prompt and choices. |
+| `choice_presets` | Map of up to 128 choices, empty | Optional starting text and required fields for new choices. Copies remain independent. |
+| `loop_limit` | Integer, `3` | Allow 1–100 visits to the same position before [pausing a loop](PIPELINES.md#stop-repeated-work). |
 | `umbrella_pipeline` | Name, `umbrella` | The GitHub adapter uses this pipeline for [umbrella issues](CARDS.md#umbrella-issues). |
-| `default_pipeline` | Name, `standard` | Used if no route matches. |
+| `default_pipeline` | Name, `develop` | Used if no route matches. |
 | `routes` | Label to pipeline map, empty | The reserved `umbrella` label selects the configured objective pipeline first. First matching label wins for ordinary tasks. Keep rule order when editing. |
 | `schedules` | Name to job map | Defaults to `intake` and `plan`, both enabled. |
 | `peers` | Label to target branch map, empty | [Other installations](SETUP.md#two-installations-on-the-same-repository) participating in closure. Use different labels. |
@@ -65,23 +67,44 @@ A backup uses the same fields. Its `branch` is the base to merge from. Its addit
 | Pipeline | `input` is `task` by default, `objective` for an umbrella, or `report` for a handoff. `entry` names the first step. `states` holds 1–64 named steps with outcomes in `on`. [Edit steps and results](PIPELINES.md). |
 | Project job | Required `agent` identifies a Worker other than a Merger, or `GitHubManager`. Required `cron` uses [five numeric UTC fields](SCHEDULES.md#set-a-schedule). `prompt` defaults to empty. `enabled` defaults to `true`. `assignment` selects `routine` or `plan`. If omitted on an Architect job, it defaults to `plan`. For `plan`, `on_idle` and `on_evidence` enable additional triggers. Both default to true. |
 
-A Worker state declares `worker` and can specify `assignment`, `prompt`, `stackable` and `requires_closed`. Other states use `operation` or `wait`. The keys under `on` are the only allowed results at that step. This fragment of the default `standard` pipeline routes findings to `Report`.
+### Step and placement
+
+The editor keeps instructions and routing in separate parts of `project.json`. This example shows a shortened `steps.develop`. Keep `{{choices}}` once in the prompt. Write `\{{choices}}` to show that text literally in an example. Each of the 1–64 choices needs a prompt. Its optional `require` list can include `reason` and named links such as `links.report`.
 
 ```json
 {
   "worker": "Developer",
-  "assignment": "develop",
+  "prompt": "Implement the task or publish findings. {{choices}}",
+  "choices": {
+    "ready": { "prompt": "Publish a tested delivery." },
+    "report": { "prompt": "Publish a signed investigation on the task.", "require": ["links.report"] },
+    "blocked": { "prompt": "Explain what prevents progress.", "require": ["reason"] }
+  }
+}
+```
+
+The corresponding position at `pipelines.develop.states.develop` names the reusable step. The `on` keys must match its choices. Each destination has just one instruction.
+
+```json
+{
+  "step": "develop",
   "on": {
-    "ready": { "to": "review" },
-    "report": { "pipeline": "Report" },
+    "ready": { "to": "check_delivery" },
+    "report": { "to": "check_report" },
     "blocked": { "wait": "resolution" }
   }
 }
 ```
 
-An outcome can require additional fields, for example `{"to":"measure","require":["reason","links.delivery"]}`. Use [the operation reference](CONTRACTS.md#built-in-operations) to check the inputs and results of each built-in step.
+The `check_report` position is a [built-in operation](CONTRACTS.md#built-in-operations). Its `verified` outcome transfers the card to `report`. Positions can specify `stackable` and `requires_closed`. Built-in positions use `operation` or `wait` instead of `step`. A check can add input requirements for this placement, such as a delivery link for a GitHub task.
 
-[Build a pipeline and route issues](PIPELINES.md) or [connect several repositories](SETUP.md#several-repositories-or-apps).
+To change an outcome or its required fields while a step is in use, [clone the step](PIPELINES.md#edit-a-worker-step) and select the new definition in the diagram. To delete a definition, save the pipelines without it first. To rename a pipeline that has open cards, use the diagram so Galère can update their next starting point. Git sync rejects an ambiguous removal and leaves the previous settings active.
+
+### Upgrading
+
+On upgrade Galère converts inline instructions and result descriptions into Worker steps. Identical definitions may be shared. Unused custom results remain available as choice presets. Publication checks become visible positions. `standard` becomes `develop` and `Report` becomes `report` unless the destination name is already in use. In that case both definitions keep their names.
+
+Open cards with a captured graph keep the original steps and names until restart. Cards without a captured graph use the new settings at first dispatch. Review the [pipeline guide](PIPELINES.md) before restarting a card with existing publications.
 
 ## Installation settings
 

@@ -34,14 +34,18 @@ def start(lab, *, legacy=False):
     developer = lab.active("Developer")
     comment(lab, REPORT, "example[bot]", "Evidence\n" + prompts.signature(developer), 1)
     if legacy:
+        lab.forge.publish(developer)
         lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
+        lab.forge.report(lab.active("Reviewer"))
         lab.act("Reviewer", "accept")
         history = History(lab.store, lab.project)
         with lab.store.transaction() as tx:
             row = tx.card(card)
             snapshot = {"steps": ["Developer", "Reviewer"], "delivery": "Merger", "tracking": False}
             config = tx.project(lab.project)["config"]
-            config.pop("signals")
+            for key in ("steps", "choice_presets", "loop_limit"):
+                config.pop(key)
+            config["default_pipeline"] = "standard"
             config.pop("umbrella_pipeline")
             config.update(
                 version=1,
@@ -53,7 +57,9 @@ def start(lab, *, legacy=False):
             config["workers"]["QA"] = {**config["workers"]["Reviewer"], "role": "QA"}
             rev = history.config(config)
             tx.execute("UPDATE projects SET config=?,revision=? WHERE id=?", encode(config), rev, lab.project)
-            cards.change(tx, row, links=dict(task=ISSUE, report=REPORT), snapshot=snapshot)
+            cards.change(
+                tx, row, pipeline="standard", links=dict(task=ISSUE, report=REPORT), snapshot=snapshot
+            )
             cards.ask_approval(tx, row)
     else:
         lab.act("Developer", "report", links=dict(task=ISSUE, report=REPORT))

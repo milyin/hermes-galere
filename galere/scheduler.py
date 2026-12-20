@@ -8,8 +8,9 @@ from datetime import datetime, timezone
 import psutil
 from croniter import croniter
 
-from . import cards, logs, migration, protocol, runs
+from . import cards, logs, loops, migration, protocol, runs
 from . import pipelines as flow
+from . import steps as library
 from .config import STAFF, can_assign, selected_app, settings
 from .store import Error, encode
 
@@ -152,21 +153,17 @@ def planning_busy(tx, project, assignment="plan"):
     """Protect plan writers from overlapping edits. Individual assessments
     of different objectives can run concurrently in their own workspaces.
     """
-    conflicts = {
-        "plan": ("plan", "apply", "assess", "propose"),
-        "assess": ("plan", "apply"),
-        "propose": ("plan", "apply"),
-        "apply": ("plan", "apply", "assess", "propose"),
-    }.get(assignment)
-    if not conflicts:
+    if assignment not in {"plan", "apply", "assess", "propose"}:
         return False
     return tx.one(
         """SELECT 1 FROM runs WHERE project=? AND handled=0
                 AND json_type(context,'$.pending_check') IS NULL
                 AND (json_type(context,'$.planning') IS NOT NULL OR
-                     json_extract(config,'$.assignment') IN (SELECT value FROM json_each(?)))""",
+                     json_extract(config,'$.report_stage')='apply' OR
+                     (? AND (json_type(context,'$.assessment') IS NOT NULL OR
+                            json_extract(config,'$.report_stage')='review')))""",
         project,
-        encode(conflicts),
+        int(assignment in {"plan", "apply"}),
     )
 
 
@@ -310,20 +307,25 @@ class Scheduler:
                 pipeline=snap["active"],
                 step=snap["state"],
                 graph_revision=snap["revision"],
-                assignment=state.get("assignment", "task"),
                 attempt=card["failures"] + 1,
                 report_results=flow.report_results(snap),
             )
             context["contract"] = protocol.contract(snap, external=bool(card["source"]))
-            context["assignment_prompt"] = state.get("prompt", "")
+            if "step" in state:
+                agent["definition"] = state["step"]
+                agent["checks"] = state["checks"]
+                context["step_prompt"] = state["prompt"]
+            else:
+                agent["assignment"] = state.get("assignment", "task")
+                context["assignment_prompt"] = state.get("prompt", "")
             context["operations"] = {status: operation_path(snap, status) for status in state["on"]}
             context["reason"] = card["reason"]
-            if agent["assignment"] == "assess":
+            if library.has(state, "targets", "check_tasks"):
                 context["assessment"] = dict(plan=cards.plan(tx, card), subtasks=card.get("subtasks", {}))
-            if agent["assignment"] == "verify_goal":
+            if library.has(state, "check_goal", "check_findings"):
                 context["verification"] = cards.plan(tx, card)
-            if agent["assignment"] in {"propose", "apply"}:
-                agent["report_stage"] = "apply" if agent["assignment"] == "apply" else "review"
+            if library.has(state, "check_proposal", "verify_plans"):
+                agent["report_stage"] = "apply" if library.has(state, "verify_plans") else "review"
                 context["report_reason"] = card["reason"]
                 context["leave_unchanged"] = [
                     r["source"]
@@ -449,13 +451,23 @@ class Scheduler:
                     tx.event("session.unavailable", project, card=card["id"], worker=name)
                     continue
                 state = flow.step(snap) if snap else {}
-                if not override and planning_busy(tx, project, state.get("assignment")):
+                access = (
+                    "apply"
+                    if library.has(state, "verify_plans")
+                    else "propose"
+                    if library.has(state, "check_proposal")
+                    else "assess"
+                    if library.has(state, "targets", "check_tasks")
+                    else None
+                )
+                if not override and planning_busy(tx, project, access):
                     continue
                 invalid = (
-                    not can_assign(cfg["workers"].get(name), state.get("assignment"))
-                    or (state.get("assignment") == "merge" and not card["acceptance"])
+                    not can_assign(cfg["workers"].get(name), state)
+                    or (library.has(state, "verify_delivery", "verify_plans") and not card["acceptance"])
                     or (
-                        state.get("assignment") == "verify_goal" and not cards.plan(tx, card).get("candidate")
+                        library.has(state, "check_goal", "check_findings")
+                        and not cards.plan(tx, card).get("candidate")
                     )
                 )
                 if not override and invalid:
@@ -463,6 +475,18 @@ class Scheduler:
                     cards.change(tx, card, phase="invalid", reason=reason)
                     tx.event("pipeline.invalid", project, card=card["id"], worker=name)
                     incident(tx, None, reason)
+                    continue
+                if not override and (repeat := loops.repeated(tx, card)):
+                    reason, source_run = repeat
+                    cards.change(tx, card, phase="stalled", reason=reason)
+                    tx.notice(
+                        "incident-" + card["id"],
+                        "workflow",
+                        "Pipeline loop · " + card["title"],
+                        project=project,
+                        card=card["id"],
+                    )
+                    incident(tx, {"project": project, "id": source_run}, reason)
                     continue
                 if self._admit(tx, proj, metrics, card=card):
                     return None
@@ -670,12 +694,18 @@ class Scheduler:
             elif row and cards.tracking(row) and reply["metrics"].get("reassess"):
                 cards.reconsider(tx, row, reason)
                 outcome, reason = "reassess", ""
+                loops.record(tx, row, run, outcome)
             elif row and cards.reporting(row) and reply["metrics"].get("approval_invalidated"):
                 cards.discuss(tx, row, reason=reason)
                 outcome, reason = "approval_invalidated", ""
+                loops.record(tx, row, run, outcome)
             elif row and row["phase"] == "delivery" and reply["metrics"].get("approval_invalidated"):
                 outcome = "approval_invalidated"
-                cards.advance(tx, row, "stale", reason=reason)
+                if "checks" in cards.current(row):
+                    cards.reject_evidence(tx, row, reason)
+                else:
+                    cards.advance(tx, row, "stale", reason=reason)
+                loops.record(tx, row, run, outcome)
                 tx.event("approval.invalidated", project, card=card, run=key, reason=reason)
             else:
                 result, proof = None, reply["metrics"].get("report_proof")
@@ -691,36 +721,54 @@ class Scheduler:
                             else migration.old_reply(reply["raw"], run)
                         )
                         if row:
-                            if (
-                                result["status"] == "ready"
-                                and run["config"].get("report_stage")
-                                and not proof
-                            ):
-                                raise Error("Missing verified Architect publication")
-                            if (
-                                result["status"] in {"ready", "more_work"}
-                                and cards.current(row).get("assignment") == "assess"
-                                and not assessment
-                            ):
-                                raise Error("Missing verified assessment of the objective.")
-                            if (
-                                "verification" in run["context"]
-                                and result["status"] == "accept"
-                                and "contract" in run["context"]
-                            ):
-                                if not reply["metrics"].get("review"):
-                                    raise Error("Missing verified independent review.")
-                                tx.set_option("review-" + card, reply["metrics"]["review"])
-                            cards.transition(tx, row, run, result, proof=proof, assessment=assessment)
-                            if proof and proof.get("check") == "incomplete":
-                                # The graph may direct a missing update to a different
-                                # step. A return to Apply is a bounded correction.
-                                fault = {"category": "evidence", "field": "/links/plan"}
+                            checked = reply["metrics"].get("checked")
+                            op = library.check_for(cards.current(row), result["status"])
+                            if "checks" in run["config"] and op in library.REPLY_CHECKS:
+                                if (
+                                    not checked
+                                    and not row["source"]
+                                    and op in {"check_review", "check_delivery"}
+                                ):
+                                    checked = {"operation": op, "outcome": "verified"}
+                                if (
+                                    not checked
+                                    or checked["operation"] != op
+                                    or checked["outcome"] not in flow.OPERATIONS[op]
+                                ):
+                                    raise Error("Missing the configured publication check.")
+                            valid = not checked or checked["outcome"] == "verified"
+                            if "contract" in run["context"] and valid:
+                                if op in {"check_proposal", "verify_plans"} and not proof:
+                                    raise Error("Missing verified Architect publication")
+                                if op in {"targets", "check_tasks"} and not assessment:
+                                    raise Error("Missing verified assessment of the objective.")
+                                if op == "check_goal":
+                                    if not reply["metrics"].get("review"):
+                                        raise Error("Missing verified independent review.")
+                                    tx.set_option("review-" + card, reply["metrics"]["review"])
+                            cards.transition(
+                                tx, row, run, result, proof=proof, assessment=assessment, check=checked
+                            )
+                            rejected = (checked and checked["outcome"] == "invalid") or (
+                                proof and proof.get("check") == "incomplete"
+                            )
+                            if rejected:
+                                # Keep the existing correction budget when the configured
+                                # outcome returns to this exact placement.
+                                field = {
+                                    "check_proposal": "/links/proposal",
+                                    "check_delivery": "/links/delivery",
+                                    "check_report": "/links/report",
+                                    "check_review": "/links/delivery",
+                                    "check_goal": "/links/report",
+                                    "check_findings": "/links/report",
+                                }.get(op, "/links/plan")
+                                fault = {"category": "evidence", "field": field}
                                 if (
                                     row["snapshot"]["active"] == run["config"]["pipeline"]
                                     and row["snapshot"]["state"] == run["config"]["step"]
                                 ):
-                                    reason = proof["reason"]
+                                    reason = (checked or proof)["reason"]
                                     result = None
                                     row["failures"] = run["config"]["attempt"] - 1
                             if (
@@ -742,11 +790,30 @@ class Scheduler:
                     finally:
                         tx.execute("RELEASE apply_reply")
                 if fault:
-                    failure(tx, self.store, run, reply, fault, reason or (proof or {}).get("reason", ""))
+                    failure(
+                        tx,
+                        self.store,
+                        run,
+                        reply,
+                        fault,
+                        reason or (reply["metrics"].get("checked") or proof or {}).get("reason", ""),
+                    )
                     if not card:
                         incident(tx, run, "Repeated invalid responses on a scheduled run")
                 if result:
                     outcome = result["status"]
+                    if row:
+                        if (
+                            "checks" in run["config"]
+                            and library.has(run["config"], "check_delivery")
+                            and not op
+                            and result.get("links", {}).get("delivery")
+                            and row["phase"] != "blocked"
+                        ):
+                            # A different branch can publish a delivery and
+                            # hand it to another Worker before its review.
+                            reply["metrics"]["published_delivery"] = True
+                        loops.record(tx, row, run, outcome)
                     if publications and (
                         "planning" in run["context"] or run["config"].get("report_stage") == "apply"
                     ):
@@ -829,7 +896,7 @@ class Scheduler:
         with self.store.transaction(read=True) as tx:
             active = tx.all("""SELECT * FROM runs WHERE handled=0 AND NOT EXISTS (
                     SELECT 1 FROM projects p WHERE p.id=runs.project AND p.removed IS NULL
-                    AND coalesce(json_extract(p.config,'$.version'),1)=1) ORDER BY start,rowid""")
+                    AND coalesce(json_extract(p.config,'$.version'),1) IN (1,2)) ORDER BY start,rowid""")
         for run in active:
             if self.collect(run["request"]):
                 continue

@@ -12,6 +12,11 @@ import {
   remove,
   locate,
   requirements,
+  resolve,
+  placement,
+  linked,
+  references,
+  stepError,
   sequenceOf,
 } from './pipeline-draft.mjs'
 
@@ -23,20 +28,36 @@ const cfg = {
   workers: { Builder: { model: 'keep-this' } },
   schedules: { other: { enabled: false } },
   routes: { priority: 'build' },
-  signals: {
-    ready: { description: 'Ready to continue' },
-    done: { description: 'Publish the result' },
-    report: { description: 'Publish a report', require: ['links.report'] },
-    blocked: { description: 'Blocked', require: ['reason'] },
+  loop_limit: 3,
+  steps: {
+    build: {
+      worker: 'Builder',
+      prompt: 'Build the library. {{choices}}',
+      choices: {
+        done: { prompt: 'Publish the result', require: ['links.sample'] },
+        report: { prompt: 'Publish a report', require: ['links.report'] },
+        blocked: { prompt: 'Explain why', require: ['reason'] },
+      },
+    },
+    findings: {
+      worker: 'Planner',
+      prompt: 'Assess. {{choices}}',
+      choices: { done: { prompt: 'I have written up the plan.' } },
+    },
+    measure: {
+      worker: 'Tester',
+      prompt: 'Compare performance. {{choices}}',
+      choices: { ready: { prompt: 'All clear.' }, blocked: { prompt: 'Explain why.' } },
+    },
   },
   pipelines: {
     build: {
       entry: 'begin',
       states: {
         begin: {
-          worker: 'Builder',
+          step: 'build',
           on: {
-            done: { to: 'finish', require: ['links.sample'] },
+            done: { to: 'finish' },
             report: { pipeline: 'findings' },
             blocked: { wait: 'resolution' },
           },
@@ -47,7 +68,7 @@ const cfg = {
     findings: {
       input: 'report',
       entry: 'propose',
-      states: { propose: { worker: 'Planner', on: { done: { to: 'propose' } } } },
+      states: { propose: { step: 'findings', on: { done: { to: 'propose' } } } },
     },
     goal: {
       input: 'objective',
@@ -71,7 +92,7 @@ test('names can be temporarily blank or collide without changing references', ()
   p.states.begin.name = 'propose'
   d.pipelines.findings.name = 'investigate'
   p.name = 'delivery'
-  d.signals.done.name = 'published'
+  d.steps.build.choices.done.name = 'published'
   assert.equal(validate(d), undefined)
   const { config, rename_pipelines } = materialize(d, cfg)
   assert.deepEqual(rename_pipelines, { build: 'delivery', findings: 'investigate' })
@@ -80,14 +101,14 @@ test('names can be temporarily blank or collide without changing references', ()
   assert.equal(delivery.entry, 'propose')
   assert.equal(delivery.states.release.on.revise.to, 'propose')
   assert.equal(delivery.states.propose.on.report.pipeline, 'investigate')
-  assert.deepEqual(delivery.states.propose.on.published, { to: 'release', require: ['links.sample'] })
+  assert.deepEqual(delivery.states.propose.on.published, { to: 'release' })
   assert.deepEqual(config.pipelines.goal.states.wait.on, { done: { to: 'wait' } })
-  assert.deepEqual(config.pipelines.investigate.states.propose.on, { published: { to: 'propose' } })
+  assert.deepEqual(config.pipelines.investigate.states.propose.on, { done: { to: 'propose' } })
   assert.deepEqual(locate(d, 'delivery / propose / published · Invalid route.'), {
     pipe: 'build',
     step: 'begin',
     result: 'done',
-    editor: 'result',
+    editor: 'step',
     message: 'delivery / propose / published · Invalid route.',
   })
 })
@@ -101,11 +122,11 @@ test('copy and insert keep local loops, evidence and remote transfers on the rig
   const p = d.pipelines[id]
   assert.equal(p.states.finish.on.approve.pipeline, id)
   assert.equal(p.states.begin.on.report.pipeline, 'findings')
-  insert(p, 'Tester', 'verify', 'begin', 'done')
-  assert.deepEqual(p.states.begin.on.done, { to: 'verify', require: ['links.sample'] })
+  insert(p, placement('verify', 'step', 'measure', d), 'ready', 'begin', 'done')
+  assert.deepEqual(p.states.begin.on.done, { to: 'verify' })
   assert.deepEqual(p.states.verify.on.ready, { to: 'finish' })
   assert.equal(d.pipelines.build.states.begin.on.done.to, 'finish')
-  insert(p, 'Tester', 'setup')
+  insert(p, placement('setup', 'step', 'measure', d), 'ready')
   assert.deepEqual(sequenceOf(p), ['setup', 'begin', 'verify', 'finish'])
   remove(p, 'setup', 'begin')
   remove(p, 'verify', 'finish')
@@ -117,10 +138,10 @@ test('a new branch cannot be published without a destination', () => {
   const d = draftFor(cfg)
   const p = d.pipelines.build
   p.states.begin.on.done = {}
-  insert(p, 'Tester', 'verify', 'begin', 'done')
+  insert(p, placement('verify', 'step', 'measure', d), 'ready', 'begin', 'done')
   assert.equal(validate(d).step, 'verify')
   assert.equal(validate(d).result, 'ready')
-  assert.deepEqual(cfg.pipelines.build.states.begin.on.done, { to: 'finish', require: ['links.sample'] })
+  assert.deepEqual(cfg.pipelines.build.states.begin.on.done, { to: 'finish' })
 })
 test('a legal custom result never picks up inherited fields from the assignment table', () => {
   const node = { worker: 'Builder', assignment: 'develop', on: { constructor: { to: 'review' } } }
@@ -156,21 +177,115 @@ test('unrelated project edits stay in the next revision, graph or binding edits 
   other.routes.second = 'build'
   assert.equal(compatible(), false)
   delete other.routes.second
-  other.signals.ready.description += '!'
+  other.steps.measure.choices.ready.prompt += '!'
   assert.equal(compatible(), false)
 })
 test('raw spaces and trailing commas never change requirements or add an edit on blur', () => {
   const d = draftFor(cfg)
-  d.signals.done.require = ['reason', ' links.report ', '']
-  const step = d.pipelines.build.states.begin
-  step.on.done.require = [' links.sample ', '   ']
-  assert.deepEqual(requirements(step, 'done', d.signals, { required: {}, external: {} }), [
+  const def = d.steps.build
+  def.choices.done.require = ['reason', ' links.report ', '']
+  const p = d.pipelines.build
+  const node = resolve(p, p.states.begin, d.steps)
+  assert.deepEqual(requirements(node, 'done', null, { inputs_required: {}, external_inputs: {} }), [
     'reason',
     'links.report',
-    'links.sample',
   ])
   const { config } = materialize(d, cfg)
-  assert.deepEqual(config.signals.done.require, ['reason', 'links.report'])
-  assert.deepEqual(config.pipelines.build.states.begin.on.done.require, ['links.sample'])
-  assert.deepEqual(step.on.done.require, [' links.sample ', '   '])
+  assert.deepEqual(config.steps.build.choices.done.require, ['reason', 'links.report'])
+  assert.deepEqual(def.choices.done.require, ['reason', ' links.report ', ''])
+})
+
+test('links to shared definitions lock their choices until all uses are removed and saved', () => {
+  const d = draftFor(cfg)
+  assert.equal(linked(d, cfg, 'measure'), false)
+  duplicate(d, 'build', 'fast')
+  assert.deepEqual(
+    references(d, 'step', 'build').map((r) => r.label),
+    ['build / begin', 'fast / begin'],
+  )
+  for (const name of ['build', 'fast']) {
+    const next = placement('begin', 'step', 'measure', d)
+    next.on.ready = { to: 'finish' }
+    d.pipelines[name].states.begin = next
+  }
+  assert.equal(linked(d, cfg, 'measure'), true)
+  assert.equal(linked(d, cfg, 'build'), true)
+  const { config } = materialize(d, cfg)
+  assert.equal(linked(draftFor(config), config, 'build'), false)
+})
+
+test('a cloned step keeps matching outcomes only, even after an unsaved rename', () => {
+  const d = draftFor(cfg),
+    p = d.pipelines.build
+  const next = structuredClone(d.steps.build)
+  d.steps.copy = next
+  next.name = 'investigate'
+  next.choices.done.name = 'published'
+  next.choices.analysis = { name: 'done', prompt: 'Return for rework.' }
+  delete next.choices.report
+  const node = placement('begin', 'step', 'copy', d, null, p.states.begin)
+  assert.deepEqual(node.on, { done: {}, analysis: { to: 'finish' }, blocked: { wait: 'resolution' } })
+  p.states.begin = node
+  assert.match(validate(d).message, /published/)
+  node.on.done = { to: 'finish' }
+  assert.equal(validate(d), undefined)
+  const draft = materialize(d, cfg).config
+  assert.equal(draft.pipelines.build.states.begin.step, 'investigate')
+  assert.deepEqual(draft.pipelines.build.states.begin.on.published, { to: 'finish' })
+  assert.equal(draft.steps.investigate.choices.done.prompt, 'Return for rework.')
+  assert.deepEqual(draft.steps.build, cfg.steps.build)
+})
+
+test('derived fields vary per placement while the shared choice stays the same', () => {
+  const d = draftFor(cfg),
+    p = d.pipelines.build
+  const catalog = { inputs_required: {}, external_inputs: { check_delivery: ['links.delivery'] } }
+  const node = p.states.begin
+  assert.deepEqual(requirements(resolve(p, node, d.steps), 'done', null, catalog), ['links.sample'])
+  p.states.finish = { operation: 'check_delivery' }
+  assert.deepEqual(requirements(resolve(p, node, d.steps), 'done', null, catalog), [
+    'links.sample',
+    'links.delivery on GitHub',
+  ])
+  assert.deepEqual(d.steps.build.choices.done.require, ['links.sample'])
+})
+
+test('a route to delivery verification persists the mandatory wait shown in the editor', () => {
+  const d = draftFor(cfg)
+  const states = d.pipelines.build.states
+  states.finish = { name: 'verify', operation: 'verify_delivery', on: {} }
+  states.begin.requires_closed = false
+  const value = materialize(d, cfg).config
+  assert.equal(value.pipelines.build.states.begin.requires_closed, true)
+  assert.equal(states.begin.requires_closed, false)
+})
+
+test('a draft points to the exact definition, choice or loop limit that needs attention', () => {
+  const d = draftFor(cfg)
+  const def = d.steps.build
+  def.prompt = '{{choices}} {{choices}}'
+  assert.equal(validate(d).id, 'build')
+  assert.equal(stepError(d, cfg, 'build').field, 'prompt')
+  def.prompt = 'Explain \\{{choices}} and choose {{choices}}'
+  assert.equal(stepError(d, cfg, 'build'), undefined)
+  def.prompt = 'Choose {{choices}}'
+  def.choices.done.prompt = '  '
+  assert.equal(validate(d).choice, 'done')
+  def.choices.done.prompt = 'Keep going.'
+  def.choices.done.require = ['reason', 'reason']
+  assert.equal(validate(d).field, 'require')
+  def.choices.done.require = ['links.any']
+  assert.deepEqual(locate(d, 'Step build / done · Error'), {
+    page: 'steps',
+    kind: 'step',
+    id: 'build',
+    choice: 'done',
+    message: 'Step build / done · Error',
+  })
+  for (const n of [0, 1.5, '', 101]) {
+    d.loop_limit = n
+    assert.equal(validate(d).field, 'limit')
+  }
+  d.loop_limit = 1
+  assert.equal(validate(d), undefined)
 })

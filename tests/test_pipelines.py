@@ -24,10 +24,8 @@ def named():
     roles = {"Developer": "Builder", "Reviewer": "Auditor", "Architect": "Planner", "Merger": "Integrator"}
     cfg["workers"] = {roles[k]: v for k, v in cfg["workers"].items()}
     cfg["workers"]["Tester"] = {"role": "Custom", "prompt": "Compare the release benchmarks."}
-    for graph in cfg["pipelines"].values():
-        for state in graph["states"].values():
-            if "worker" in state:
-                state["worker"] = roles[state["worker"]]
+    for step in cfg["steps"].values():
+        step["worker"] = roles[step["worker"]]
     standard, report, umbrella = cfg["pipelines"].values()
     cfg.update(
         pipelines={"ship": standard, "research": report, "release": umbrella},
@@ -35,18 +33,27 @@ def named():
         umbrella_pipeline="release",
     )
     s = standard["states"]
-    dev = s["develop"]["on"]
-    dev["report"]["pipeline"] = "research"
-    cfg["signals"]["needs_benchmark"] = {
-        "description": "Measure throughput first.",
-        "require": ["links.delivery"],
+    s["check_report"]["on"]["verified"]["pipeline"] = "research"
+    cfg["steps"]["develop"]["choices"]["needs_benchmark"] = {
+        "prompt": "Measure throughput first.",
+        "require": ["links.delivery", "reason"],
     }
-    dev["needs_benchmark"] = flow.to("benchmark", "reason")
+    cfg["steps"]["benchmark"] = {
+        "worker": "Tester",
+        "prompt": "Measure sustained load.\n\n{{choices}}",
+        "choices": {
+            "ready": {"prompt": "Request review."},
+            "decline": {"prompt": "Request fixes."},
+            "blocked": {"prompt": "Explain what is missing."},
+        },
+    }
+    s["develop"]["on"]["needs_benchmark"] = flow.to("benchmark")
     s["benchmark"] = {
-        **flow.worker("Tester", ready="audit", decline="develop"),
-        "prompt": "Measure sustained load.",
+        "step": "benchmark",
+        "on": {"ready": flow.to("audit"), "decline": flow.to("develop"), "blocked": {"wait": "resolution"}},
     }
-    dev["ready"]["to"] = "audit"
+    s["check_delivery"]["on"]["verified"]["to"] = "audit"
+    s["check_review"]["on"]["invalid"]["to"] = "audit"
     s["audit"] = s.pop("review")
     s["audit"]["on"]["decline"] = {"to": "benchmark"}
     return cfg
@@ -88,6 +95,7 @@ def test_renamed_graph_dispatch_and_custom_tester_branch(tmp_path):
         "audit",
         "benchmark",
         "audit",
+        "check_review",
         "decision",
         "check",
         "merge",
@@ -104,12 +112,12 @@ def test_captured_handoff_and_restart_with_current_settings(tmp_path):
     before = lab.board()[card]
     saved = before["snapshot"]
     assert set(saved["pipelines"]) == {"ship", "research"}
-    assert "more_work" not in saved["signals"]
+    assert "assess" not in saved["steps"] and "propose" in saved["steps"]
     previous = config(lab)
     cfg = previous["config"]
     cfg["workers"]["Planner"].update(model="other-model", prompt="Use the new briefing style.")
-    cfg["pipelines"]["research"]["states"]["propose"]["prompt"] = "Use this for fresh work."
-    cfg["signals"]["report"]["description"] = "Revised result"
+    cfg["steps"]["propose"]["prompt"] = "Use this for fresh work. {{choices}}"
+    cfg["steps"]["develop"]["choices"]["report"]["prompt"] = "Revised result"
     lab.operator("configure", revision=previous["revision"], config=cfg)
     dev = lab.active("Builder")
     comment(lab, REPORT, "example[bot]", "Finding\n" + prompts.signature(dev), 1)
@@ -155,7 +163,7 @@ def test_reply_preview_does_not_run_a_worker_or_write_data(tmp_path):
         "links": {"task": "work:example", "report": "work:result"},
     }
     good = inspect(encode(answer))
-    assert good["destination"] == {"pipeline": "research"}
+    assert good["destination"] == {"to": "check_report"}
     assert inspect(encode({**answer, "request": "old"}))["field"] == "/request"
     assert inspect(encode({**answer, "status": "accept"}))["field"] == "/status"
     assert inspect(encode({**answer, "links": {"report": "x"}}))["field"] == "/links/task"
@@ -193,26 +201,26 @@ def test_bad_envelope_is_recoverable(raw):
     [
         ("entry", "missing", "entry"),
         ("states.develop.on.ready.to", "missing", "destination"),
-        ("states.audit.worker", "missing", "unknown Worker"),
-        ("states.audit.worker", "Builder", "different Worker for independent review"),
+        ("states.audit.step", "missing", "exists in Steps"),
+        ("states.audit.worker", "Builder", "Edit instructions in Steps"),
         ("states.develop.on", {"ready": {"to": "audit"}}, "destination for blocked"),
         (
             "states.develop.on.report",
             {"pipeline": "research", "require": ["links.delivery-2"]},
-            "cannot require a delivery",
+            "Set required fields",
         ),
-        ("states.develop.on.typo", {"to": "audit"}, "defined Worker"),
+        ("states.develop.on.typo", {"to": "audit"}, "choices defined"),
         ("states.develop.on.ready", {"to": "audit", "pipeline": "research"}, "exactly one"),
-        ("states.develop.on.ready", {"pipeline": "research"}, "Missing input"),
-        ("states.develop.on.ready", {"to": "merge"}, "without delivery evidence"),
-        ("states.develop.on.ready", {"to": "close"}, "without verified evidence"),
+        ("states.develop.on.ready", {"pipeline": "research"}, "verified investigation"),
+        ("states.check_delivery.on.verified", {"to": "merge"}, "without delivery evidence"),
+        ("states.check_delivery.on.verified", {"to": "close"}, "without verified evidence"),
         ("states.develop.on.ready", {"complete": True}, "verified closure"),
-        ("states.develop.on.ready", {"to": "audit", "require": ["unknown"]}, "named links"),
+        ("states.develop.on.ready", {"to": "audit", "require": ["unknown"]}, "Set required fields"),
         ("states.check.on.satisfied", {"to": "check"}, "Unreachable|automatic loop"),
         ("states.check.on.satisfied", {"to": "verify"}, "Unreachable"),
         ("states.check.on", {"satisfied": {"to": "merge"}}, "every declared"),
         ("states.audit.on.decline", {"to": "decision"}, "declined review"),
-        ("states.develop.assignment", ["develop"], "incompatible"),
+        ("states.develop.assignment", ["develop"], "Edit instructions in Steps"),
     ],
 )
 def test_invalid_graph_paths_rejected_before_save(path, replacement, message):
@@ -228,32 +236,32 @@ def test_invalid_graph_paths_rejected_before_save(path, replacement, message):
 
 def test_report_author_cannot_review_their_own_findings():
     cfg = named()
-    cfg["pipelines"]["research"]["states"]["propose"]["worker"] = "Builder"
+    cfg["steps"]["propose"]["worker"] = "Builder"
     with pytest.raises(Error, match="different Worker for independent review"):
         Project.parse(cfg)
 
 
-@pytest.mark.parametrize("signal", ["report", "blocked"])
-def test_built_in_evidence_is_mandatory(signal):
+@pytest.mark.parametrize(("signal", "field"), [("report", "links.report"), ("blocked", "reason")])
+def test_built_in_evidence_is_mandatory(signal, field):
     cfg = named()
-    cfg["signals"][signal].pop("require")
-    with pytest.raises(Error, match="required fields"):
-        Project.parse(cfg)
+    cfg["steps"]["develop"]["choices"][signal].pop("require")
+    snap = flow.capture(Project.parse(cfg), "ship")
+    assert field in protocol.contract(snap)[signal]["require"]
 
 
 def test_graph_rejects_automatic_cycles_and_non_independent_review():
     cfg = named()
     states = cfg["pipelines"]["release"]["states"]
-    states["review"]["worker"] = "Planner"
+    cfg["steps"]["verify_goal"]["worker"] = "Planner"
     with pytest.raises(Error, match="different Worker"):
         Project.parse(cfg)
-    states["review"]["worker"] = "Auditor"
-    states["review"]["on"]["decline"]["to"] = "decision"
+    cfg["steps"]["verify_goal"]["worker"] = "Auditor"
+    states["check_findings"]["on"]["verified"]["to"] = "decision"
     with pytest.raises(Error, match="without reviewed"):
         Project.parse(cfg)
-    states["review"]["on"]["decline"]["to"] = "assess"
+    states["check_findings"]["on"]["verified"]["to"] = "assess"
     states["targets"]["on"]["incomplete"]["to"] = "targets"
-    with pytest.raises(Error, match="automatic loop"):
+    with pytest.raises(Error, match="automatic loop|directly after"):
         Project.parse(cfg)
 
 
@@ -504,7 +512,8 @@ def test_nested_release_requires_a_fresh_global_review_with_no_schedule(tmp_path
 def legacy_config(lab, card, *, snapshot=None):
     """Use a real v1 project document in both durable stores before reboot."""
     cfg = config(lab)["config"]
-    for field in ("signals", "umbrella_pipeline"):
+    cfg["default_pipeline"] = "standard"
+    for field in ("steps", "choice_presets", "loop_limit", "umbrella_pipeline"):
         cfg.pop(field)
     old = {"steps": ["Developer", "Reviewer"], "delivery": "Merger", "tracking": False}
     cfg.update(
@@ -522,7 +531,7 @@ def legacy_config(lab, card, *, snapshot=None):
     rev = History(lab.store, lab.project).config(cfg)
     with lab.store.transaction() as tx:
         tx.execute("UPDATE projects SET config=?,revision=? WHERE id=?", encode(cfg), rev, lab.project)
-        cards.change(tx, tx.card(card), snapshot=snapshot or old)
+        cards.change(tx, tx.card(card), pipeline="standard", snapshot=snapshot or old)
     return rev
 
 
@@ -535,7 +544,7 @@ def test_migration_preserves_operator_review_and_disabled_schedule_once(tmp_path
     old_rev = legacy_config(lab, card)
     lab.boot()
     new = config(lab)
-    assert new["revision"] != old_rev and new["config"]["version"] == 2
+    assert new["revision"] != old_rev and new["config"]["version"] == 3
     assert "QA" not in new["config"]["workers"]
     assert not new["config"]["schedules"]["plan"]["enabled"] and "qa" not in new["config"]["schedules"]
     current = lab.service.read("detail", {"card": card})
@@ -563,8 +572,9 @@ def test_finished_v1_reply_collected_after_upgrade_only_once(tmp_path):
     legacy_config(lab, card)
     ctx = deepcopy(run["context"])
     ctx.pop("contract")
+    cfg = {key: value for key, value in run["config"].items() if key not in {"checks", "definition"}}
     with lab.store.transaction() as tx:
-        tx.execute("UPDATE runs SET context=? WHERE id=?", encode(ctx), run["id"])
+        tx.execute("UPDATE runs SET context=?,config=? WHERE id=?", encode(ctx), encode(cfg), run["id"])
     complete(lab.store, run["request"], encode({"request": run["request"], "status": "approved"}))
     lab.boot()
     assert lab.engine.collect(run["request"]) and not lab.engine.collect(run["request"])
@@ -589,14 +599,17 @@ def test_migration_does_not_replace_custom_names_or_routing_order():
     assert list(cfg["routes"].items()) == [("urgent", "umbrella"), ("minor", "Report")]
     assert cfg["pipelines"]["umbrella"]["entry"] == "review"
     assert cfg["pipelines"]["Report"]["entry"] == "develop"
-    assert cfg["pipelines"]["standard"]["states"]["develop"]["on"]["report"] == {"pipeline": "Report2"}
+    assert cfg["pipelines"]["develop"]["states"]["check_report"]["on"]["verified"] == {"pipeline": "Report2"}
     assert Project.parse(cfg) == cfg
 
 
-def test_custom_signal_additions_extend_the_project_vocabulary():
-    cfg = named()
-    cfg["signals"] = {"needs_benchmark": cfg["signals"]["needs_benchmark"]}
-    assert Project.parse(cfg)["signals"] == named()["signals"]
+def test_unused_custom_signals_remain_available_as_presets():
+    cfg = Project.parse(
+        project(signals={"measure": {"description": "Measure throughput.", "require": ["links.delivery"]}})
+    )
+    assert cfg["choice_presets"] == {
+        "measure": {"prompt": "Measure throughput.", "require": ["links.delivery"]}
+    }
 
 
 def test_upgrading_a_team_without_delivery_reviewer_preserves_verification_settings():
@@ -615,8 +628,8 @@ def test_upgrading_a_team_without_delivery_reviewer_preserves_verification_setti
         repositories=[{"name": "demo/project", "identities": {"Checker": "default"}}],
     )
     migrated = Project.parse(cfg)
-    assert migrated["pipelines"]["umbrella"]["states"]["review"]["worker"] == "Reviewer2"
-    assert migrated["pipelines"]["standard"]["states"]["review"]["worker"] == "Reviewer2"
+    assert migrated["steps"]["verify_goal"]["worker"] == "Reviewer2"
+    assert migrated["steps"]["review"]["worker"] == "Reviewer2"
     assert migrated["workers"]["Reviewer2"]["model"] == "special"
     assert migrated["workers"]["Reviewer2"]["prompt"] == ""
     assert migrated["repositories"][0]["identities"] == {"Reviewer2": "default"}
@@ -647,7 +660,7 @@ def test_migration_quarantines_only_the_drifted_project_and_recovers_once(tmp_pa
     assert lab.active("Developer")["project"] == other
     path.write_text(original)
     lab.boot()
-    assert config(lab)["config"]["version"] == 2 and config(lab)["paused"]
+    assert config(lab)["config"]["version"] == 3 and config(lab)["paused"]
     assert lab.service.read("overview", {})["upgrades"] == []
     assert lab.board()[card]["node"] == "develop"
 
@@ -795,11 +808,11 @@ def test_replacing_entry_name_preserves_run_history_and_points_future_restarts_t
     previous = lab.board()[active]["snapshot"]
     edit = lab.tool("configuration")
     cfg = edit["config"]
-    cfg["pipelines"]["build"] = cfg["pipelines"].pop("standard")
+    cfg["pipelines"]["build"] = cfg["pipelines"].pop("develop")
     cfg["default_pipeline"] = "build"
     with pytest.raises(Error, match="Rename one"):
-        lab.operator("configure", **edit, rename_pipeline={"from": "Report", "to": "build"})
-    lab.operator("configure", **edit, rename_pipeline={"from": "standard", "to": "build"})
+        lab.operator("configure", **edit, rename_pipeline={"from": "report", "to": "build"})
+    lab.operator("configure", **edit, rename_pipeline={"from": "develop", "to": "build"})
     assert lab.board()[active]["snapshot"] == previous and lab.board()[active]["pipeline"] == "build"
     assert lab.board()[queued]["snapshot"] is None and lab.board()[queued]["pipeline"] == "build"
     lab.act("Developer", "blocked")
@@ -819,26 +832,26 @@ def test_save_related_diagrams_in_one_revision_with_multiple_renames_and_a_copy(
     edit = lab.tool("configuration")
     cfg = edit["config"]
     pipes = cfg["pipelines"]
-    names = {"standard": "build", "umbrella": "goal", "Report": "investigate"}
+    names = {"develop": "build", "umbrella": "goal", "report": "investigate"}
     for old, new in names.items():
         pipes[new] = pipes.pop(old)
-    pipes["build"]["states"]["develop"]["on"]["report"] = {"pipeline": "investigate"}
+    pipes["build"]["states"]["check_report"]["on"]["verified"] = {"pipeline": "investigate"}
     pipes["extra"] = deepcopy(pipes["build"])
     cfg.update(default_pipeline="build", umbrella_pipeline="goal", routes={"optional": "extra"})
     for malformed in (
         ["build"],
-        {"standard": ["build"]},
-        {"standard": "goal"},
+        {"develop": ["build"]},
+        {"develop": "goal"},
         {"unknown": "build"},
-        {"standard": "missing"},
-        {"standard": "build", "Report": "build"},
-        {"standard": "standard"},
+        {"develop": "missing"},
+        {"develop": "build", "report": "build"},
+        {"develop": "develop"},
     ):
         with pytest.raises(Error, match="Rename each"):
             lab.operator("configure", **edit, rename_pipelines=malformed)
     with pytest.raises(Error, match="Rename one"):
         lab.operator(
-            "configure", **edit, rename_pipeline={"from": "standard", "to": "build"}, rename_pipelines=names
+            "configure", **edit, rename_pipeline={"from": "develop", "to": "build"}, rename_pipelines=names
         )
     assert lab.tool("configuration")["revision"] == edit["revision"]
     lab.operator("configure", **edit, rename_pipelines=names)
@@ -862,7 +875,7 @@ def test_rejected_pipeline_save_preserves_previous_git_head_and_memory(tmp_path,
     history.git("add", "README.md")
     edit = deepcopy(before)
     pipes = edit["config"]["pipelines"]
-    pipes["new"] = pipes.pop("standard")
+    pipes["new"] = pipes.pop("develop")
     edit["config"]["default_pipeline"] = "new"
 
     def fail(*args):
@@ -873,14 +886,14 @@ def test_rejected_pipeline_save_preserves_previous_git_head_and_memory(tmp_path,
     with monkeypatch.context() as m:
         m.setattr("galere.projects.set_jobs", fail)
         with pytest.raises(Error, match="Could not activate"):
-            lab.operator("configure", **edit, rename_pipelines={"standard": "new"})
-    assert lab.board()[card]["pipeline"] == "standard"
+            lab.operator("configure", **edit, rename_pipelines={"develop": "new"})
+    assert lab.board()[card]["pipeline"] == "develop"
     assert lab.tool("configuration") == before
     assert history.git("rev-parse", "HEAD") == head
     assert history.document() == before["config"]
     assert history.memory("Developer") == "Evidence before the edit\n"
     assert history.git("status", "--porcelain") == "A  README.md"
-    lab.operator("configure", **edit, rename_pipelines={"standard": "new"})
+    lab.operator("configure", **edit, rename_pipelines={"develop": "new"})
     assert lab.board()[card]["pipeline"] == "new"
     assert history.git("status", "--porcelain") == "A  README.md"
 
@@ -890,9 +903,9 @@ def test_programmable_verification_outcomes(tmp_path):
     from .test_manager import land
 
     cfg = Project.parse(project())
-    dev = cfg["pipelines"]["standard"]["states"]
+    dev = cfg["pipelines"]["develop"]["states"]
     dev["verify"]["on"]["stale"] = flow.to("develop")
-    cfg["pipelines"]["Report"]["states"]["verify"]["on"]["incomplete"] = flow.to("propose")
+    cfg["pipelines"]["report"]["states"]["verify"]["on"]["incomplete"] = flow.to("propose")
     lab = Lab(tmp_path / "delivery", **cfg)
     card = deliver(lab)
     land(lab, card)
@@ -908,7 +921,7 @@ def test_programmable_verification_outcomes(tmp_path):
     test_reports.approve(lab, card)
     test_reports.apply(lab)
     assert lab.board()[card]["node"] == "propose"
-    assert lab.active("Architect")["config"]["assignment"] == "propose"
+    assert lab.active("Architect")["config"]["definition"] == "propose"
     assert not lab.board()[card]["acceptance"] and lab.forge.issues[ISSUE]["state"] == "open"
     assert any(e["details"].get("result") == "incomplete" for e in lab.service.read("activity", {}))
 
@@ -923,7 +936,7 @@ def test_custom_planning_job_and_overlapping_individual_assessments(tmp_path):
     first, second = objective(lab), objective(lab, SECOND)
     lab.engine.tick()
     assert {r["card"] for r in lab.pending.values()} == {first, second}
-    assert all(r["config"]["assignment"] == "assess" for r in lab.pending.values())
+    assert all(r["config"]["definition"] == "assess" for r in lab.pending.values())
     assert lab.engine.now(lab.project, "portfolio") is None
     for request in list(lab.pending):
         lab.reply(request, "blocked", reason="Need operator input")
@@ -1032,7 +1045,8 @@ def test_migration_preserves_signed_legacy_goal_review(tmp_path, stage):
     with lab.store.transaction() as tx:
         current = tx.run(run["id"])
         cfg, ctx = current["config"], current["context"]
-        cfg.pop("assignment", None)
+        cfg.pop("checks", None)
+        cfg.pop("definition", None)
         cfg["role"] = "QA"
         ctx.pop("contract", None)
         if stage in ("in_flight", "declined"):
@@ -1103,7 +1117,7 @@ def test_json_schema_agrees_with_runtime_on_every_worker_step_and_schedule():
 
     cfg = named()
     for graph, pipe in cfg["pipelines"].items():
-        for key, state in pipe["states"].items():
+        for key, state in flow.definition(flow.capture(cfg, graph))["states"].items():
             if not state.get("worker"):
                 continue
             snap = flow.capture(cfg, graph)

@@ -12,7 +12,7 @@ Les profils Hermes appelés [Staff](docs/TEAM.md#staff) organisent le travail. L
 
 ## Installation
 
-La version 0.2.0 utilise le gestionnaire de plugins et l’interface web d’Hermes. Prévoyez Hermes 1.0.5 ou une version ultérieure, Git, GitHub CLI (`gh`) et Codex CLI. Les essais ont été effectués sous Linux avec WSL2. La vérification sous macOS reste à faire. La publication au catalogue de Nous Research dépend d’une revue distincte.
+La version 0.3.0 utilise le gestionnaire de plugins et l’interface web d’Hermes. Prévoyez Hermes 1.0.5 ou une version ultérieure, Git, GitHub CLI (`gh`) et Codex CLI. Les essais ont été effectués sous Linux avec WSL2. La vérification sous macOS reste à faire. La publication au catalogue de Nous Research dépend d’une revue distincte.
 
 Avec le profil par défaut d’Hermes, installez Galère directement depuis GitHub et ouvrez l’interface web.
 
@@ -33,7 +33,7 @@ Si Hermes propose de modifier les réglages, appuyez sur Entrée pour passer cet
 
 Pour un objectif à long terme, appliquez les deux étiquettes au [ticket de suivi](docs/CARDS.md#umbrella-issues). Dans **Overview → Project direction**, consultez les priorités et le plan de l’Architecte. Le plan est réévalué chaque jour et en fonction des résultats. Une fois les sous-tâches terminées, l’Architecte vérifie si l’objectif est atteint. Le relecteur vérifie à son tour le résultat d’ensemble avant que vous décidiez de la clôture. Pour une tâche ordinaire, seule l’étiquette de sélection est nécessaire.
 
-Dans [**Pipelines**](docs/PIPELINES.md), configurez les parcours `standard` pour les livraisons, `Report` pour les études et `umbrella` pour les objectifs. Vous pouvez aussi [ajouter une étape de test](docs/PIPELINES.md#add-a-testing-step) pour certains changements et simuler une réponse sans lancer d’agent.
+Dans [**Pipelines**](docs/PIPELINES.md), ouvrez [**Steps**](docs/PIPELINES.md#edit-a-worker-step) pour choisir un agent, rédiger ses instructions et préciser les réponses possibles. Dans le sous-onglet **Pipelines**, choisissez la suite à donner à chaque réponse. Galère propose trois parcours `develop` pour les livraisons, `report` pour les études et `umbrella` pour les objectifs. Vous pouvez aussi [ajouter une étape de test](docs/PIPELINES.md#add-a-testing-step) pour certains changements et simuler une réponse sans lancer d’agent.
 
 Si le Développeur remet un rapport sans pull request, l’Architecte l’examine et propose la suite à donner dans le ticket d’origine. [Répondez dans ce ticket](docs/CARDS.md#decide-what-to-do-with-a-report) pour demander des modifications ou approuver le plan. Après votre accord, l’Architecte consigne la décision dans les tickets de suivi concernés et clôt l’étude.
 

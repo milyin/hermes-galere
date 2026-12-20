@@ -7,19 +7,29 @@ origin:
 project:
   workers:
     Tester: {role: Custom, prompt: Compare the throughput of both revisions.}
-  signals:
-    needs_benchmark:
-      description: Measure a change on the hot path before review.
-      require: [links.delivery, reason]
+  steps:
+    develop:
+      choices:
+        needs_benchmark:
+          prompt: Measure a change on the hot path before review.
+          require: [links.delivery, reason]
+    measure:
+      worker: Tester
+      prompt: |-
+        Measure sustained throughput.
+        {{choices}}
+      choices:
+        ready: {prompt: Send the measurements for review.}
+        blocked: {prompt: Explain what prevents the test., require: [reason]}
+        decline: {prompt: Request a performance fix.}
   pipelines:
-    standard:
+    develop:
       states:
         develop:
           "on":
             needs_benchmark: {to: measure}
         measure:
-          worker: Tester
-          assignment: task
+          step: measure
           "on":
             ready: {to: review}
             blocked: {wait: resolution}
@@ -32,7 +42,7 @@ steps:
   - {at: 60, expect: worker.request, match: {worker: Developer}, count: 1, as: dev}
   - {at: 61, send: github.publish, with: {request: $dev.request, pr: P, issue: I, head: h1}}
   - {at: 62, send: worker.reply, with: {request: $dev.request, result: needs_benchmark, links: [I, P]}}
-  - {at: 62, expect: result.invalid, match: {field: /reason, pipeline: standard, step: develop}, count: 1}
+  - {at: 62, expect: result.invalid, match: {field: /reason, pipeline: develop, step: develop}, count: 1}
   - {at: 62, expect: worker.request, match: {worker: Tester}, count: 0}
   - {at: 62, expect: worker.request, match: {session: $dev.session, purpose: resend}, count: 1, as: retry}
   - at: 63

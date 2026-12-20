@@ -31,31 +31,46 @@ SQLite serializes changes with short transactions. A partial unique index allows
 
 ## Pipeline definitions
 
-Each project stores a map of `pipelines` and a shared `signals` dictionary. The document is validated in [pipelines.py](../galere/pipelines.py). Each pipeline declares one `entry`, a map of `states` and an input of `task` (default), `report` or `objective`. Step IDs are unique within that pipeline. Each step has exactly one selector.
+Project document version 3 stores `steps` and `pipelines` in project Git. See the [two JSON fragments](CONFIGURATION.md#step-and-placement). Each Worker definition has a named `worker`, a `prompt` containing one literal `{{choices}}` slot, and `choices`. Each choice supplies its own `prompt` and optional `require` fields. Only the step prompt expands the slot. The renderer copies choice text verbatim. See [steps.py](../galere/steps.py).
 
-- `worker` selects a named Worker. `assignment` names its job and evidence obligations. Optional `prompt` supplies step instructions. The allowed results are the keys of `on`.
+Each pipeline declares an `entry`, a map of `states` and an input of `task` (default), `report` or `objective`. A position has a unique name within the pipeline and exactly one selector.
+
+- `step` names a reusable Worker definition. Keys in `on` match the choices exactly. The same step can occupy multiple positions with different destinations, `stackable` and `requires_closed` settings.
 - `wait` selects a verified decision. Delivery uses `approve`, `approve_local` for a result without integration, or `revise`. Proposal and objective decisions use `approve`, `revise` and `stale`. The adapter verifies the subject, identity, revisions and currency of a decision.
 - `operation` selects a supplied [operation](#built-in-operations). Its complete result set must be present.
 
-Each `on` value has exactly one destination. Use `{"to":"review"}`, `{"pipeline":"Report"}`, `{"wait":"resolution"}` to retry the same Worker after a block, `{"wait":"event"}` for a pending operation, or `{"complete":true}` after a successful close. A Worker route can add `require` fields. Transfers retain the same card, generation, links, sessions and dependencies. A task may transfer to a report pipeline with a required `links.report`. All other transfers preserve the input type.
+Each `on` value has exactly one destination. Use `{"to":"review"}`, `{"pipeline":"report"}`, `{"wait":"resolution"}` to retry the same Worker after a block, `{"wait":"event"}` for a pending operation, or `{"complete":true}` after a successful close. Transfers retain the same card, generation, links, sessions and dependencies. The `verified` outcome of `check_report` can transfer a task to a report pipeline. All other transfers preserve the input type.
 
 The validator checks names, reference targets, reachability, input compatibility and cycles of immediate operations. It traces the evidence needed on every path to integration, plan application, independent goal review and closure. An assessment and its independent review require different Workers. The same App may serve both. A configured result never grants repository permissions by itself.
 
-When starting, the engine captures all reachable definitions and their signal definitions under a content revision. A transition updates only the cursor. `pipeline.transition` records the generation, active pipeline, step, revision, result and destination. The board projects the cursor into a phase for presentation. Editing project Git changes future captures. At each dispatch Galère still resolves the current named Worker’s settings.
+An active project can change wording and Worker bindings of a linked definition. To change the choice names or required fields, clone the step and replace it in selected pipelines. Removing a definition requires a previously saved revision with no uses. These constraints cover WebApp, Staff, raw configuration and Git sync.
+
+When starting, the engine captures all reachable pipelines, their referenced steps and `loop_limit` under a content revision. Version 2 snapshots keep their inline instructions, assignment and results. A transition updates only the cursor. `pipeline.transition` records the generation, active pipeline, step, revision, result and destination. The board projects the cursor into a phase for presentation. Editing project Git changes future captures. At each dispatch Galère still resolves the current named Worker’s settings.
+
+The visit counter persists across gateway restarts and transfers. It counts each pipeline position separately. The default allows three automatic visits. Before a fourth dispatch, the scheduler sets `stalled`, emits `pipeline.loop` with the recent route and requests Technician triage. Reply corrections have a separate budget. New decisions, a wait for unfinished subtasks, a newly observed integrated revision during umbrella review or an explicit retry can start another count. A hold on another card and repeated reads of the same approval do not reset it.
 
 ## Built-in operations
 
 | Operation | Inputs and identity | Results |
 | --- | --- | --- |
+| `check_delivery` | Publishing Worker supplies `links.delivery` on a GitHub task. Check the pull request links. | `verified`, `invalid` |
+| `check_review` | Reviewing Worker signs reviews of each exact revision. For custom research workflows, the signed review must cite the original report. | `verified`, `invalid` |
+| `check_report` | Reporting Worker supplies `links.report` on the original issue with its own signature and no pull requests. | `verified`, `invalid` |
+| `check_proposal` | Proposing Worker supplies `links.proposal`. Verify its attribution, the original report, umbrella references and discussion order. | `verified`, `invalid`, `stale` |
+| `check_tasks` | Assessing Worker supplies `links.plan` with outstanding work in a signed tracking plan. | `verified`, `invalid` |
+| `check_goal` | Reviewing Worker supplies `links.report` with signed whole-goal acceptance on the exact assessment and integrated revisions. | `verified`, `invalid`, `stale` |
+| `check_findings` | Reviewing Worker supplies `links.report` with independent findings on those same revisions. | `verified`, `invalid`, `stale` |
 | `subtasks` | Card engine checks the required links, local outcomes and last provider observations. An empty set passes. | `done`, `pending` |
 | `prerequisites` | Card engine checks all prerequisite closures. | `satisfied`, `pending` |
-| `targets` | Assessing Worker’s supervisor checks the publication, integrated revisions and completion of required tasks. | `verified`, `incomplete`, `stale` |
+| `targets` | Assessing Worker’s supervisor checks the publication in `links.plan`, integrated revisions and completion of required tasks. | `verified`, `incomplete`, `stale`, `invalid` |
 | `verify_delivery` | GitHub Manager checks approved heads, merged targets, attribution and consent. | `verified`, `pending`, `stale` |
 | `verify_plans` | Applying Worker’s supervisor checks each agreed plan, report reference and operator decision. | `verified`, `incomplete`, `stale` |
 | `verify_objective` | GitHub Manager checks the goal, plan, subtasks, target revisions, independent findings and operator agreement. | `verified`, `incomplete`, `stale` |
 | `close` | Applying Worker’s supervisor for reports, GitHub Manager for other GitHub work. Recheck evidence and peer participation. Release checkouts on completion. | `closed`, `pending`, `stale` |
 
-Missing evidence and temporary provider failures have different handling. A pending operation keeps its cursor without a Worker slot. A stale decision takes the configured route. A transient failure during verification preserves the reply for [recovery](#scheduler-and-recovery). Custom scripts are outside this version.
+The publication checks, `targets` and `verify_plans` follow a Worker directly. Each uses the preceding Worker’s identity. The selected destination determines what to check, even when a project uses different step and choice names. A required field missing from the JSON reply triggers correction in the same session. A supplied link that fails verification follows the check’s configured outcome. Invalid evidence sent back to the same position uses the reply correction limit. Local tasks can pass the two delivery checks without a GitHub publication.
+
+Before integration or an approved plan update, the supervisor also confirms that the authorization remains valid. A check after the write cannot protect against withdrawn consent before it. A pending operation keeps its cursor without a Worker slot. A stale decision takes the configured route. A transient failure during verification preserves the reply for [recovery](#scheduler-and-recovery). Custom scripts are outside this version.
 
 ## Card operations
 
@@ -66,7 +81,7 @@ The core accepts a short title, integer priority, pipeline name and an opaque ma
 | `card.create`, `card.edit`, `card.dependencies` | Create or update a card, its links and prerequisites. Keep its assigned external task URL. Changing the selected pipeline affects the next capture. |
 | `card.track` | Convert a labeled open issue on an idle, unheld card without agreement. Preserve the history, archive the prior report link and clear the old approval request. Start a new umbrella generation. |
 | Valid step result | Follow the captured destination for that result. A Reviewer uses `accept` or `decline` in the supplied pipelines. The default Developer’s `report` hands the card to [report discussion](#report-discussions). |
-| `blocked` | Save the reason. A `question` link raises an operator request. The Manager derives dependencies from the source discussion. |
+| Wait for resolution (normally `blocked`) | Save the reason. A `question` link raises an operator request. The Manager derives dependencies from the source discussion. |
 | `card.retry`, `card.route` | Retry an interrupted step or choose a named work step in the captured pipeline. Routing clears agreement. The Manager may release a Worker block. Operational stalls belong to the Technician. |
 | `card.take`, `say`, `discard`, `card.release` | Hold the card, queue or withdraw operator input for a session, then return it explicitly. An in-flight automatic answer is held. A conversation cannot advance the card. |
 | `card.park`, `card.unpark` | Keep the card and session association, stop work and delete checkouts. Unparking recreates checkouts on demand. |
@@ -81,7 +96,7 @@ The core accepts a short title, integer priority, pipeline name and an opaque ma
 
 ## Worker protocol
 
-The supervisor resolves the current Worker settings, exchanges short-lived App credentials and prepares checkouts. It starts Codex through the local app-server protocol. The prompt combines common instructions, role, assignment, GitHub conventions, project and Worker overrides, step or job guidance, memory, links, the captured result contract and the request ID. Workers have no Galère card tool. The project discussion contains the actual task and findings.
+The supervisor resolves the current Worker settings, exchanges short-lived App credentials and prepares checkouts. It starts Codex through the local app-server protocol. A card prompt combines common instructions, GitHub conventions, project and Worker overrides, the rendered step, memory, links, the captured reply contract and the request ID. Scheduled runs use the configured job and role. Workers have no Galère card tool. The project discussion contains the actual task and findings.
 
 The [Codex app server](https://developers.openai.com/codex/app-server/) receives `sandbox: "danger-full-access"` and `approvalPolicy: "never"` for `thread/start` and `thread/resume`. The supervisor checks the effective permissions before sending work. It also supplies `sandboxPolicy: {"type":"dangerFullAccess"}` and `approvalPolicy: "never"` on `turn/start`, including operator conversations. These values apply to Galère sessions only. The setup probe requests the same access in a temporary thread and sends no turn. A managed policy can prevent Codex from granting the request. Unexpected requests for interactive input interrupt the run.
 
@@ -103,7 +118,7 @@ Return one JSON object. Here is a normal development result.
 - The [protocol module](../galere/protocol.py) generates the prompt contract and JSON Schema (draft 2020-12) from the same captured definition. Hermes’ Pydantic runtime compiles one strict reply form per result. Tests independently validate the exported schema against those forms. Validation rejects malformed JSON, duplicate keys, additional fields, missing evidence, incompatible types and incorrect request IDs. Use [Test reply](PIPELINES.md#test-a-reply) to preview this check. Publication and identity checks also run against the real workspace.
 - A project-wide plan can return an optional `updates` array with up to 100 objects of the form `{"source":"https://github.com/acme/widget/issues/4","plan":"https://github.com/acme/widget/issues/4#issuecomment-81"}`. Each source must be unique. For changed plans include the signed tracking publications. Galère verifies each one and updates waiting umbrella cards together before the next dispatch. This also applies to the verified plan changes from an approved report. A later Manager scan reconciles external edits and newly admitted cards. Scheduled replies omit `links`.
 - Omit `links` to preserve the map. A supplied map replaces it completely and must retain the original `task`. During review and integration, also keep every delivery link. The task author may replace them during rework. Use up to 64 entries with values of 1–2,048 characters. The GitHub convention uses `delivery`, `delivery-2` and so on for PRs, `report` for an issue comment and `question` for an operator request. The Manager attaches the operator's comment as `feedback` when routing a reply to a Worker. A question or feedback link to a previous PR does not count as a current delivery.
-- Every Worker step offers `blocked`. A blocked result and a wait for resolution each require a short `reason`. A report handoff requires `links.report`. Required fields from the signal, assignment and step accumulate. A report-only reply cannot contain a delivery. Proposal and application preserve the report. Application also preserves the proposal and approval. Goal review preserves the plan. Optional `memory` and `reason` strings accept at most 4,096 characters each. The complete response is limited to 64,000 characters. Include no credentials.
+- The supplied Worker steps offer `blocked`. Any choice routed to a wait for resolution requires a short `reason`. A report handoff requires `links.report`. Required fields from the choice and its destination accumulate. A report-only reply cannot contain a delivery. Proposal and application preserve the report. Application also preserves the proposal and approval. Goal review preserves the plan. Optional `memory` and `reason` strings accept at most 4,096 characters each. The complete response is limited to 64,000 characters. Include no credentials.
 - Missing, malformed and misaddressed card replies trigger a resend request to the same Worker. The default allows two resends. Exhaustion stalls the card for the Technician. The Worker checks the session, workspace and publications first. It returns an existing result with the new request ID or finishes any missing work. If the first attempt failed before work began, it starts the assigned step. The Worker must verify any uncertain write before repeating it. Invalid scheduled replies get bounded corrections in the same session. Missed scheduled starts are skipped. The statistics record every invalid attempt, including a correction followed by success. Only expiring diagnostic logs contain the redacted reply and feedback.
 
 ## GitHub evidence
@@ -114,7 +129,7 @@ A Reviewer signs a review or comment identifying the full PR head SHA. Put the e
 
 ### Report discussions
 
-- **Transfer.** On a GitHub task, the default development assignment returns `ready` with a delivery or `report` with the signed report permalink. The `report` destination selects `Report`. A report link accompanying a PR can remain on the delivery path. Galère checks publication under the returning Worker’s identity. Only the upgrade adapter translates older replies that lacked explicit report signals.
+- **Transfer.** On a GitHub task, the supplied `develop` step returns `ready` with a delivery or `report` with the signed report permalink. The `check_report` operation transfers verified findings to `report`. A report link accompanying a PR can remain on the delivery path. Galère checks publication under the returning Worker’s identity. Only the upgrade adapter translates older replies that lacked explicit report signals.
 - **Review.** The Architect reads the task, report and discussion. It posts a short signed explanation on that issue and returns `ready` with the task, report and new `proposal` comment permalink. The comment cites the full report URL and includes one plain `Umbrella: https://github.com/acme/widget/issues/41` line per affected plan or `Umbrella: new` for each proposed new umbrella. The card enters `report_decision` with a notice linking to the proposal. This wait consumes no Worker slot and cannot satisfy a downstream dependency.
 - **Freshness.** Before the first review attempt the supervisor records the report version and the existing comment links on this issue. A proposal must be a new comment on that version of the report. A retry can recover a proposal posted during the interrupted review. A new discussion, card restart or recreation requires a fresh proposal and reply, even if every App and signature is unchanged.
 - **Discussion.** The Manager uses `feedback` with `evidence` for a revision and `confirm` with `comment` for final approval. Both require the latest operator reply on this issue, posted after the current proposal. The Manager interprets intent. The adapter verifies the author, discussion order, timestamps and content of the signed report and proposal. A revision returns to `report_review` on the same thread. An edited or missing publication invalidates a decision. A held card cannot advance.
@@ -138,7 +153,7 @@ Keep migration time below the agreed limit. The benchmark exposed a regression.
 - [x] https://github.com/acme/widget/issues/41 Measure the current migration
 - [ ] https://github.com/acme/widget/issues/42 Reduce the number of copies
 
-Architect 0.2.0+01933b6a, codex, example-model, high
+Architect 0.3.0+01933b6a, codex, example-model, high
 ```
 
 The Manager matches the exact first line, App account and attribution of a completed Architect pass for this project. The Architect assigns distinct priorities from 1 through 9999, highest first. A new tie or an absent or malformed publication after a successful pass triggers reassessment. Checklist URLs identify required issues in configured repositories. Each must be unique. For a planned source, `scan` returns `plan_priority` and the one-based `position` before intake. Ordering these results protects the next dispatch while a large set of issues is still arriving.

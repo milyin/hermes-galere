@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from . import cards, roadmap
+from . import cards, roadmap, steps
 from .config import UMBRELLA
 from .github import (
     GitHubResponseError,
@@ -37,10 +37,14 @@ def _version(note):
 def check_developer(gh, run, raw):
     """Keep missing publication links on the author's own session for correction."""
     result = cards.decode(raw, run)
-    report_result = result["status"] == "report" or result["status"] in run["config"].get(
-        "report_results", []
-    )
-    if result["status"] != "ready" and not report_result:
+    cfg = run["config"]
+    operation = steps.check_for(cfg, result["status"])
+    report_result = operation == "check_report" or ("checks" not in cfg and result["status"] == "report")
+    if (
+        operation != "check_delivery"
+        and not report_result
+        and ("checks" in cfg or result["status"] != "ready")
+    ):
         return
     refs = result.get("links", run["context"]["links"])
     if any(pull_links(refs)):
@@ -48,6 +52,8 @@ def check_developer(gh, run, raw):
             raise Error("The report result cannot include PR deliveries.")
         return
     if not report_result and "contract" in run["context"]:
+        if "checks" in cfg:
+            raise Error("This check requires a pull request in links.delivery.")
         raise Error("Return a delivery for ready, or report for an investigation.")
     if not refs.get("report"):
         raise Error("Return the full PR link or the signed issue comment permalink named report.")
@@ -284,7 +290,10 @@ def _check_plans(manager, row, run, refs):
 def verify_reply(manager, run, raw, *, original=None, check=lambda: None):
     """The Architect's supervisor validates external evidence using that Worker's App."""
     result = cards.decode(raw, run)
-    if result["status"] != "ready":
+    if (
+        "checks" in run["config"]
+        and steps.check_for(run["config"], result["status"]) not in {"check_proposal", "verify_plans"}
+    ) or ("checks" not in run["config"] and result["status"] != "ready"):
         return None
     refs = result["links"]
     try:
@@ -313,12 +322,16 @@ def verify_reply(manager, run, raw, *, original=None, check=lambda: None):
                 raise Error("Publish a new proposal after the last exchange on the issue.")
         return proof
 
-    path = run["context"].get("operations", {}).get("ready", [])
+    path = run["context"].get("operations", {}).get(result["status"], [])
     if not path or path[0] != "verify_plans":
         return {"plans": {}, "closed": False}
     try:
         plans, lists = _check_plans(manager, row, run, refs)
-    except (GitHubResponseError, Unavailable):
+    except GitHubResponseError as exc:
+        if exc.status != 404 or "checks" not in run["config"]:
+            raise
+        return {"plans": {}, "check": "incomplete", "reason": str(exc)}
+    except Unavailable:
         raise
     except Error as exc:
         return {"plans": {}, "check": "incomplete", "reason": str(exc)}

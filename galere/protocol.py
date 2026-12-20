@@ -10,6 +10,7 @@ from pydantic_core import SchemaValidator, ValidationError
 from pydantic_core import core_schema as c
 
 from . import pipelines as flow
+from . import steps
 from .store import Error
 
 URL = c.str_schema(
@@ -28,6 +29,9 @@ class InvalidReply(Error):
 
 def contract(snap, *, external=False):
     state = flow.step(snap)
+    if "choices" in state:
+        return step_contract(state, external=external)
+    # Keep the original reply language for already-started cards.
     result = {}
     for name, route in state["on"].items():
         signal = snap["signals"][name]
@@ -40,6 +44,13 @@ def contract(snap, *, external=False):
             required.append("reason")
         result[name] = {"description": signal["description"], "require": sorted(set(required))}
     return result
+
+
+def step_contract(state, *, external=False):
+    return {
+        key: {"description": v["prompt"], "require": steps.required(state, key, external=external)}
+        for key, v in state["choices"].items()
+    }
 
 
 def schedule():
@@ -66,15 +77,15 @@ class ReplySchema(GenerateJsonSchema):
 def _links(run, status, fields):
     cfg = run["config"]
     existing = run["context"]["links"]
-    report = status == "report" or status in cfg.get("report_results", [])
+    report = steps.check_for(cfg, status) == "check_report" or ("checks" not in cfg and status == "report")
     keep = {"task"}
-    if cfg.get("assignment") in {"propose", "apply"}:
+    if steps.has(cfg, "check_proposal", "verify_plans"):
         keep.add("report")
-        if cfg["assignment"] == "apply":
+        if steps.has(cfg, "verify_plans"):
             keep.update(("proposal", "approval"))
-    if cfg.get("assignment") == "verify_goal":
+    if steps.has(cfg, "check_goal", "check_findings"):
         keep.add("plan")
-    if not report and cfg.get("assignment") in {"review", "merge"}:
+    if not report and steps.has(cfg, "check_review", "verify_delivery"):
         keep.update(k for k in existing if re.fullmatch(r"delivery(?:-\d+)?", k))
     required = {k[6:]: c.typed_dict_field(URL) for k in fields if k.startswith("links.")}
     for k in sorted(keep & existing.keys()):
@@ -175,12 +186,12 @@ def _violation(err, run, result):
         "/links/report": "Include the report permalink. Reuse an existing signed publication. Do not post it again.",
         "/links/proposal": "Provide a new proposal comment for the operator.",
         "/links/plan": "Include the updated plan comment link.",
-        "/links/delivery": "Return the published delivery link, or choose report for findings without a delivery.",
+        "/links/delivery": "Return the published delivery link.",
     }
     if path.startswith("/links/") and kind == "literal_error":
         msg = "Keep the original link. Omit links if the whole map is unchanged."
-    elif path == "/reason" and result.get("status") == "blocked":
-        msg = "Blocked result needs a reason."
+    elif path == "/reason":
+        msg = "Explain the reason for this choice."
     else:
         msg = special.get(
             path,
@@ -214,22 +225,25 @@ def decode(raw, run):
     if run["card"]:
         previous = run["context"]["links"]
         refs = result.get("links", previous)
-        if (
-            run["config"].get("assignment") == "propose"
-            and result["status"] == "ready"
-            and (not refs.get("proposal") or refs["proposal"] == previous.get("proposal"))
+        if steps.check_for(run["config"], result["status"]) == "check_proposal" and (
+            not refs.get("proposal") or refs["proposal"] == previous.get("proposal")
         ):
             raise InvalidReply("/links/proposal", "Provide a new proposal comment for the operator.")
-        if (
-            run["config"].get("assignment") == "verify_goal"
-            and result["status"] != "blocked"
-            and refs.get("report") == refs.get("plan")
-        ):
+        if steps.check_for(run["config"], result["status"]) in {"check_goal", "check_findings"} and refs.get(
+            "report"
+        ) == refs.get("plan"):
             raise InvalidReply("/links/report", "Include an independent review of the goal.")
     return result
 
 
 def preview(cfg, data):
+    if "definition" in data:
+        state = data["definition"]
+        try:
+            steps.check_definition("preview", state, cfg["workers"])
+        except ValueError as exc:
+            raise Error(str(exc)) from None
+        return _example({**state, "checks": {}}, step_contract(state), [], data)
     name, key = data.get("pipeline"), data.get("state")
     if not isinstance(name, str) or name not in cfg["pipelines"] or not isinstance(key, str):
         raise Error("Choose a pipeline and a Worker step.")
@@ -238,16 +252,23 @@ def preview(cfg, data):
     state = flow.definition(snap)["states"].get(key)
     if not state or "worker" not in state:
         raise Error("Choose a Worker step.")
+    return _example(state, contract(snap, external=True), flow.report_results(snap), data)
+
+
+def _example(state, choices, reports, data):
     existing = data.get("links", {"task": "work:example"})
     if "links" not in data:
-        for field in {
-            "propose": ["report"],
-            "apply": ["report", "proposal", "approval"],
-            "verify_goal": ["plan"],
-            "review": ["delivery"],
-            "merge": ["delivery"],
-        }.get(state.get("assignment"), []):
-            existing[field] = "work:" + field
+        seeds = {
+            "check_proposal": ["report"],
+            "verify_plans": ["report", "proposal", "approval"],
+            "check_goal": ["plan"],
+            "check_findings": ["plan"],
+            "check_review": ["delivery"],
+            "verify_delivery": ["delivery"],
+        }
+        for check in steps.checks(state).values():
+            for field in seeds.get(check, []):
+                existing[field] = "work:" + field
     if (
         not isinstance(existing, dict)
         or not existing.get("task")
@@ -265,17 +286,21 @@ def preview(cfg, data):
     run = {
         "request": "preview",
         "card": "preview",
-        "config": {**state, "report_results": flow.report_results(snap)},
+        "config": {**state, "report_results": reports},
         "context": {
-            "contract": contract(snap, external=True),
+            "contract": choices,
             "links": existing,
         },
     }
     result = {"schema": schema(run), "contract": run["context"]["contract"], "links": existing}
+    if "choices" in state:
+        result["prompt"] = steps.render(state["prompt"], result["contract"])
     if "reply" in data:
         try:
             reply = decode(data["reply"], run)
-            result["destination"] = state["on"][reply["status"]]
+            result["valid"] = True
+            if "on" in state:
+                result["destination"] = state["on"][reply["status"]]
         except InvalidReply as exc:
             result.update(error=str(exc), field=exc.path)
     return result

@@ -48,7 +48,7 @@ def test_api_keeps_field_locations_without_raw_input(browser):
     assert set(result["fields"]) == {"repositories.0.name"}
     assert "owner/repository" in result["error"]
     result = client("/view", json=dict(action="template", data={"config": project()})).json()
-    assert result["value"]["default_pipeline"] == "standard"
+    assert result["value"]["default_pipeline"] == "develop"
 
 
 @pytest.mark.parametrize(
@@ -366,10 +366,11 @@ def test_published_read_examples_use_live_handlers(browser):
     assert template["repositories"] == [dict(name="acme/widget", branch="main", app="default", identities={})]
     request = {
         "action": "preview",
-        "data": {"config": template, "pipeline": "standard", "state": "develop", "reply": json.dumps(reply)},
+        "data": {"config": template, "pipeline": "develop", "state": "develop", "reply": json.dumps(reply)},
     }
     checked = client("/view", json=request).json()["value"]
-    assert checked["destination"] == {"pipeline": "Report"}
+    assert checked["destination"] == {"to": "check_report"}
+    assert "Choose one result" in checked["prompt"]
     assert json.loads(staff.handle(help_request, lambda: (lab.service, lab.profile)))["result"][
         "first_read"
     ] == dict(action="scan")
@@ -393,9 +394,12 @@ def test_documented_configuration_matches_the_project_template():
     two_apps = json.loads(re.search(r"```json\n(.*?)\n```", setup, re.S)[1])
     parsed = Project.parse(project_example)
     assert parsed["label"] == "galere"
-    assert parsed["version"] == 2
-    assert parsed["pipelines"]["standard"]["states"]["develop"]["on"]["report"] == {"pipeline": "Report"}
-    assert parsed["pipelines"]["umbrella"]["states"]["review"]["worker"] == "Reviewer"
+    assert parsed["version"] == 3
+    assert parsed["pipelines"]["develop"]["states"]["check_report"]["on"]["verified"] == {
+        "pipeline": "report"
+    }
+    assert parsed["pipelines"]["umbrella"]["states"]["review"]["step"] == "verify_goal"
+    assert parsed["steps"]["verify_goal"]["worker"] == "Reviewer"
     assert parsed["umbrella_pipeline"] == "umbrella"
     assert parsed["schedules"]["plan"]["enabled"]
     assert parsed["schedules"]["plan"]["cron"] == "0 8 * * *"

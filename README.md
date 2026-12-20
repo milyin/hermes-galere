@@ -8,7 +8,7 @@
 
 ## Install
 
-Galère 0.2.0 uses the native Hermes plugin installer and the Hermes WebApp. It targets Linux and macOS with **Hermes 1.0.5 or later**, Git, GitHub CLI (`gh`) and Codex CLI. Linux has been exercised in WSL2. macOS verification is pending. This is a source release candidate. Catalog review is separate.
+Galère 0.3.0 uses the native Hermes plugin installer and the Hermes WebApp. It targets Linux and macOS with **Hermes 1.0.5 or later**, Git, GitHub CLI (`gh`) and Codex CLI. Linux has been exercised in WSL2. macOS verification is pending. This is a source release candidate. Catalog review is separate.
 
 Use the default Hermes profile to install Galère directly from GitHub and open the WebApp.
 
@@ -29,7 +29,7 @@ If Hermes offers to edit settings, press Enter to skip. Leave **GitHub keys** un
 
 For a long-term goal, put **both** labels on the issue. Find it under **Overview → Project direction**. Daily planning and new evidence keep the plan current. When the last subtask closes, the Architect checks the original goal. The Reviewer independently tests the integrated result before you decide on closure. For an ordinary task use just the intake label.
 
-In [**Pipelines**](docs/PIPELINES.md), explore and edit the three supplied workflows. `standard` handles deliveries, `Report` handles investigations and `umbrella` handles goals. You can [route selected changes to a Tester](docs/PIPELINES.md#add-a-testing-step) and try a sample reply without running a Worker.
+In [**Pipelines**](docs/PIPELINES.md), use [**Steps**](docs/PIPELINES.md#edit-a-worker-step) to choose a Worker and write its prompt and reply options. Switch to **Pipelines** to connect steps and choose what happens next. `develop` handles deliveries, `report` handles investigations and `umbrella` handles goals. You can [route selected changes to a Tester](docs/PIPELINES.md#add-a-testing-step) and try a sample reply without running a Worker.
 
 ## What happens to an issue
 
@@ -40,7 +40,7 @@ Suppose you label an issue asking for a way to correct a mistyped model name dur
 3. The **Reviewer** checks that exact revision in a separate workspace. They deliberately mistype the model name, correct it and check the earlier answers. A failed check sends the card back to the Developer.
 4. You approve the PR or explicitly accept the work in the issue. The **Merger** checks prerequisites, prepares the integration locally and lands the approved work. The Manager verifies delivery before closing the issue.
 
-If the Developer finishes without a PR and returns `report`, the same card moves to `Report`. The **Architect** reviews it and proposes a course of action on the original issue. [Reply there](docs/CARDS.md#decide-what-to-do-with-a-report) to revise or approve the plan. After approval, the Architect records the decision in the relevant umbrellas and closes the investigation.
+If the Developer finishes without a PR and returns `report`, the same card moves to `report`. The **Architect** reviews it and proposes a course of action on the original issue. [Reply there](docs/CARDS.md#decide-what-to-do-with-a-report) to revise or approve the plan. After approval, the Architect records the decision in the relevant umbrellas and closes the investigation.
 
 Use **Cards** to follow a session, take control and talk to the Worker. Return it to the workflow when you are ready. **Stats** aligns card and schedule timelines with slot use and machine health. The **Technician** handles stalled work and calls the **Repair Service** for problems it cannot fix.
 

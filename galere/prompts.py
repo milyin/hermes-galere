@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from . import VERSION, pipelines, protocol
+from . import VERSION, pipelines, protocol, steps
 from .roadmap import marker
 from .store import encode
 
@@ -23,10 +23,11 @@ def worker(run, memory, directories):
     cfg, ctx = run["config"], run["context"]
     p = ctx["project"]
     stage = cfg.get("report_stage")
+    template = ctx.get("step_prompt")
     role = pipelines.ASSIGNMENT_ROLES.get(cfg.get("assignment"), cfg["role"])
     blocks = [
         base("common"),
-        "" if stage or "assessment" in ctx or "verification" in ctx else base(role),
+        "" if template or stage or "assessment" in ctx or "verification" in ctx else base(role),
         base("github"),
         "Repositories and token variable names\n" + encode(directories),
         f"Operator @{p['operator']} · intake label {p['label']}",
@@ -44,16 +45,18 @@ def worker(run, memory, directories):
         blocks.extend([base("planning"), "Planning context\n" + encode(ctx["planning"])])
     if stage:
         blocks += [
-            base("report_" + stage),
+            "" if template else base("report_" + stage),
             "Leave these held issues unchanged\n" + encode(ctx["leave_unchanged"]),
             "Reason to revisit\n" + ctx["report_reason"] if ctx.get("report_reason") else "",
         ]
-    if ctx.get("assignment_prompt"):
+    if template:
+        blocks.append(steps.render(template, ctx["contract"]))
+    elif ctx.get("assignment_prompt"):
         blocks.append("Instructions for this step\n" + ctx["assignment_prompt"])
     if ctx.get("reason") and not stage:
         blocks.append("Prior findings or operator feedback\n" + ctx["reason"])
     if "assessment" in ctx:
-        blocks.extend([base("assessment"), "Task outcomes\n" + encode(ctx["assessment"])])
+        blocks.extend(["" if template else base("assessment"), "Task outcomes\n" + encode(ctx["assessment"])])
     if "planning" in ctx or "assessment" in ctx or stage == "apply":
         blocks.extend(
             [
@@ -64,7 +67,7 @@ def worker(run, memory, directories):
     if "verification" in ctx:
         blocks.extend(
             [
-                base("verification"),
+                "" if template else base("verification"),
                 "Integrated targets and required tasks\n" + encode(ctx["verification"]),
             ]
         )
@@ -84,7 +87,7 @@ def worker(run, memory, directories):
             "If this step is complete, resend its latest result with the new request ID. Otherwise "
             "perform the missing work now, starting the assigned step if it never ran. Preserve prior "
             "work and never duplicate comments, reviews, commits, pull requests or merges. If you "
-            "cannot tell whether a write succeeded, verify it before retrying or report blocked."
+            "cannot tell whether a write succeeded, verify it before retrying or explain the obstacle in your reply."
         )
     allowed = ctx.get("contract", protocol.schedule())
     preferred = next(
@@ -101,14 +104,15 @@ def worker(run, memory, directories):
             example[field] = "<explanation>"
     if run["card"] and cfg.get("pipeline"):
         blocks.append(
-            f"Current step · {cfg['pipeline']} / {cfg['step']} · {pipelines.ASSIGNMENTS[cfg['assignment']]}"
+            f"Current step · {cfg['pipeline']} / {cfg['step']} · "
+            + (cfg["definition"] if template else pipelines.ASSIGNMENTS[cfg["assignment"]])
         )
     blocks.append(
         "Return a single JSON object without Markdown. Copy request exactly. Valid statuses are "
         + ", ".join(allowed)
         + ". Choose the result that describes the outcome, never the next Worker or destination. "
-        + "Only the results enabled below are valid for this assignment, even when broader instructions mention others.\n"
-        + encode(allowed)
+        + "Only the listed results are valid for this step, even when broader instructions mention others.\n"
+        + ("" if template else encode(allowed))
         + "\n"
         + (
             "Omit links to preserve them or supply the complete updated map including task. "

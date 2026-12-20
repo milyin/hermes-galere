@@ -11,8 +11,10 @@ steps:
   - {at: 600, expect: staff.request, match: {worker: GitHubManager}, count: 1, as: intake}
   - {at: 601, send: staff.reply, with: {request: $intake.request, script: intake}}
   - {at: 601, expect: worker.request, match: {worker: Developer}, count: 1, as: dev}
+  - {at: 609, send: github.publish, with: {request: $dev.request, pr: P, issue: I, head: h1}}
   - {at: 610, send: worker.reply, with: {request: $dev.request, result: ready, links: [I, P]}}
   - {at: 610, expect: worker.request, match: {worker: Reviewer}, count: 1, as: review}
+  - {at: 619, send: github.report, with: {request: $review.request, pr: P, head: h1}}
   - {at: 620, send: worker.reply, with: {request: $review.request, result: accept}}
   - {at: 620, expect: cards, match: {phase: approval}, count: 1, as: parent}
 

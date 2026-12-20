@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 
-from . import diagnostics, host, migration
+from . import diagnostics, host, migration, pipelines, steps
 from .config import App, BackupSource, Project
 from .logs import ENCODED_KEY
 from .scheduler import set_jobs
@@ -124,7 +124,7 @@ class History:
 
     def normalized_revision(self, cfg):
         raw = json.loads((self.path / "project.json").read_text(encoding="utf-8"))
-        return self.config(cfg) if raw.get("version", 1) == 1 else self.git("rev-parse", "HEAD")
+        return self.config(cfg) if raw.get("version", 1) in (1, 2) else self.git("rev-parse", "HEAD")
 
     def memory(self, worker):
         if not re.fullmatch("[a-zA-Z][a-zA-Z0-9_-]{0,47}", worker):
@@ -168,7 +168,7 @@ class Projects:
     def _upgrade(self):
         with self.store.transaction(read=True) as tx:
             pending = tx.all("""SELECT id FROM projects WHERE removed IS NULL
-                             AND coalesce(json_extract(config,'$.version'),1)=1""")
+                             AND coalesce(json_extract(config,'$.version'),1) IN (1,2)""")
         for record in pending:
             project = record["id"]
             try:
@@ -183,7 +183,7 @@ class Projects:
                 )
                 with self.store.transaction("upgrade") as tx:
                     current = tx.one("SELECT * FROM projects WHERE id=? AND removed IS NULL", project)
-                    if not current or current["config"].get("version") == 2:
+                    if not current or current["config"].get("version") == 3:
                         continue
                     key = "migration-" + project
                     if not tx.one("SELECT 1 FROM notices WHERE id=? AND resolved IS NULL", key):
@@ -198,7 +198,7 @@ class Projects:
             with self.store.transaction(read=True) as tx:
                 previous = tx.project(project)
             old = previous["config"]
-            if old.get("version") == 2:
+            if old.get("version") == 3:
                 return
             cfg = Project.parse(old)
             if history.document() != cfg:
@@ -206,12 +206,23 @@ class Projects:
                     "Project settings differ from local Git. Reconcile project.json before migration."
                 )
             revision = history.commit(
-                "project.json", document_text(cfg), "Migrate to editable card pipelines"
+                "project.json", document_text(cfg), "Store reusable Worker steps and their choices"
             )
             with self.store.transaction("upgrade") as tx:
                 if tx.project(project)["revision"] != previous["revision"]:
                     raise Error("Settings changed during upgrade. Retry the upgrade.")
-                migration.migrate_cards(tx, project, old, cfg)
+                # V2 cards already carry a complete captured graph and their
+                # runs have a concrete reply contract. Preserve both verbatim.
+                if old.get("version", 1) == 1:
+                    migration.migrate_cards(tx, project, old, cfg)
+                # Change the next starting point, never the active cursor or historical graph.
+                for source, target in pipelines.default_renames(pipelines.legacy(old)["pipelines"]).items():
+                    tx.execute(
+                        "UPDATE cards SET pipeline=? WHERE project=? AND pipeline=? AND deleted IS NULL",
+                        target,
+                        project,
+                        source,
+                    )
                 tx.execute(
                     "UPDATE projects SET config=?,revision=? WHERE id=?", encode(cfg), revision, project
                 )
@@ -221,7 +232,7 @@ class Projects:
 
     @staticmethod
     def _require_migrated(saved):
-        if saved["config"].get("version") != 2:
+        if saved["config"].get("version") != 3:
             raise Error(
                 "The project is paused during its pipeline upgrade. Review the upgrade notice in Galère."
             )
@@ -256,7 +267,30 @@ class Projects:
 
     def _activate(self, project, cfg, rev, actor, renames=None):
         with self.store.transaction(actor) as tx:
-            tx.project(project)
+            previous = tx.project(project)["config"]["pipelines"]
+            # A card may have arrived after Git validation. Check its next
+            # start in the same transaction that activates the config. Only
+            # an explicit local rename can move it to a different pipeline.
+            affected = {
+                name
+                for name, old in previous.items()
+                if name not in (renames or {})
+                and (
+                    name not in cfg["pipelines"]
+                    or old.get("input", "task") != cfg["pipelines"][name].get("input", "task")
+                )
+            }
+            if affected:
+                for row in tx.all(
+                    """SELECT DISTINCT pipeline FROM cards WHERE project=?
+                         AND deleted IS NULL AND phase!='closed'""",
+                    project,
+                ):
+                    if row["pipeline"] in affected:
+                        raise Error(
+                            f"Pipeline {row['pipeline']} still has open cards. "
+                            "Keep its input type and rename it in Pipelines, or reassign those cards first."
+                        )
             # Sources and destinations are disjoint, so no card can move twice.
             for previous, name in (renames or {}).items():
                 # This column chooses the next start. Captured state, events
@@ -287,6 +321,7 @@ class Projects:
                 self._require_migrated(saved)
                 if saved["revision"] != revision:
                     raise Error("Settings changed while you were editing. Reload before saving.")
+                steps.check_edit(saved["config"], cfg)
                 old = saved["config"]["pipelines"]
                 new = cfg["pipelines"]
                 if rename_pipeline is not None:
@@ -318,7 +353,7 @@ class Projects:
                     raise Error("Rename each removed pipeline to a distinct new name and preserve its input.")
             if self.verify:
                 document_text(cfg)
-                self.verify(saved["config"], cfg, actor)
+                self.verify(project, saved["config"], cfg, actor)
             diagnostics.step("Save settings to local Git")
             before = history.git("rev-parse", "HEAD")
             try:
@@ -439,10 +474,11 @@ class Projects:
                     merged = history.document()
                     if merged["backup"] != backup or merged["apps"] != cfg["apps"]:
                         raise Error("Change App or backup settings locally before merging")
+                    steps.check_edit(cfg, merged)
                     rev = history.normalized_revision(merged)
                     if rev != before:
                         if self.verify:
-                            self.verify(cfg, merged, "Git")
+                            self.verify(project, cfg, merged, "Git")
                         self._activate(project, merged, rev, "Git")
                 except Exception:
                     history.git("reset", "--hard", before)

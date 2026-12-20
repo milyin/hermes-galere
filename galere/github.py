@@ -13,7 +13,7 @@ import httpx
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 
-from . import diagnostics, host, pipelines
+from . import diagnostics, host, pipelines, steps
 from .config import UMBRELLA, App, InvalidFields, Repository, selected_app
 from .keys import signing_key
 from .store import Error, encode
@@ -316,13 +316,13 @@ class Apps:
             )
         return "https://github.com/" + backup["name"] + ".git", git_auth(token)
 
-    def verify(self, cfg):
+    def verify(self, cfg, *, captured=()):
         """One complete report. A bad installation must not hide an independent fault."""
         results = []
         deadline = time.monotonic() + 75
         for index, repo in enumerate(cfg["repositories"], 1):
             diagnostics.step(f"Check access to repository {index} of {len(cfg['repositories'])}")
-            for app, roles in assignments(cfg, repo):
+            for app, roles in assignments(cfg, repo, captured=captured):
                 name = repo["name"]
                 checks = {}
                 item = dict(repository=name, identity=app["slug"] + "[bot]", checks=checks)
@@ -403,15 +403,28 @@ class Apps:
         return dict(status="ready")
 
 
-def assignments(cfg, repo):
-    """Combine the permissions needed by all agents sharing an installation."""
-    groups = {}
-    duties = {}
-    for pipeline in cfg.get("pipelines", {}).values():
+def _workflow_duties(cfg, duties):
+    for key, pipeline in cfg.get("pipelines", {}).items():
         for state in pipeline.get("states", {}).values():
+            if "step" in state:
+                record = cfg["steps"][state["step"]]
+                phases = steps.linked_checks(cfg["pipelines"], key, state)
+                duties.setdefault(record["worker"], set()).update(
+                    steps.role_for(op) for op in phases.values()
+                )
+                continue
             role = pipelines.ASSIGNMENT_ROLES.get(state.get("assignment"))
             if role:
                 duties.setdefault(state["worker"], set()).add(role)
+
+
+def assignments(cfg, repo, *, captured=()):
+    """Include the old step bindings of open cards using today's App identities."""
+    groups = {}
+    duties = {}
+    _workflow_duties(cfg, duties)
+    for snapshot in captured:
+        _workflow_duties(snapshot, duties)
     for job in cfg.get("schedules", {}).values():
         if job.get("assignment") == "plan":
             duties.setdefault(job["agent"], set()).add("Architect")

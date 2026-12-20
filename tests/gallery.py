@@ -1,8 +1,10 @@
 """Reproduce the public WebApp screenshots from synthetic data, offline."""
 
 import argparse
+import json
 import math
 import random
+import re
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,6 +12,7 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright
 
 from .browser_engine import add_browser_options, browser_target
+from .fake import Forge
 from .usability import browser
 
 
@@ -18,6 +21,7 @@ def example(home, *, extra_repositories=(), label="ready"):
     # Short card IDs are visible. Keep them stable when regenerating screenshots.
     ids = random.Random(42)
     home.store.ident = lambda: f"{ids.getrandbits(80):020x}"
+    home.service.github = forge = Forge(lambda *args, **kw: None)
     repo = "portside/example"
     url = f"https://github.com/{repo}"
     home.now += 11 * 3600
@@ -55,10 +59,14 @@ def example(home, *, extra_repositories=(), label="ready"):
         issue(n, title, 6)
         home.engine.dispatch()
         advance(minutes)
-        home.finish(links=dict(task=f"{url}/issues/{n}", delivery=f"{url}/pull/{n + 20}"))
+        task, pull = f"{url}/issues/{n}", f"{url}/pull/{n + 20}"
+        forge.open(task)
+        forge.publish(home.pending[0], pull, task)
+        home.finish(links=dict(task=task, delivery=pull))
         if review:
             home.engine.dispatch()
             advance(review)
+            forge.report(home.pending[0], pull)
             home.finish("accept")
         advance(3)
 
@@ -127,7 +135,85 @@ def gallery(w, folder):
     w.nav("Stats")
     w.has("Machine health · shared")
     capture("stats")
+    pipeline_guide(w, folder)
     assert not w.failures
+
+
+def pipeline_guide(w, folder):
+    """Follow the public guide, including its exact sample reply."""
+    from .pipeline_browser import library, pipelines
+
+    def capture(name, height=None):
+        frame = w.root.locator(".gl-frame")
+        if not height:
+            w.page.set_viewport_size(dict(width=1280, height=900))
+            height = frame.evaluate("(e) => e.scrollHeight")
+        w.page.set_viewport_size(dict(width=1280, height=height))
+        w.page.mouse.move(1, 1)
+        frame.evaluate("(e) => e.scrollTo({top:0, behavior:'instant'})")
+        w.page.evaluate("document.activeElement?.blur()")
+        w.audit(name)
+        w.root.screenshot(path=folder / (name + ".png"))
+
+    w.nav("Pipelines")
+    w.has("Check delivery links")
+    capture("pipeline")
+    w.click("Open step for develop")
+    w.contains("develop / develop")
+    capture("step")
+    w.nav("Team")
+    w.click("Add Worker")
+    w.field("Name").fill("Tester")
+    w.field("Prompt override").fill("Run benchmarks and publish evidence.")
+    w.click("Save changes")
+    w.button("Edit Tester").wait_for()
+    w.nav("Pipelines")
+    library(w)
+    w.click("New step")
+    w.field("Step name").fill("measure")
+    w.field("Worker").select_option("Tester")
+    w.field("Step prompt").fill("Measure the proposed revision. {{choices}}")
+    w.field("Prompt for ready").fill("Publish results tied to the exact revision.")
+    w.click("Step develop Developer")
+    w.click("Clone step develop")
+    w.field("Step name").fill("conditional")
+    w.click("Add choice")
+    w.field("Choice name").fill("needs_benchmark")
+    w.field("Prompt for needs_benchmark").fill(
+        "The change touches a hot path. Publish the proposed delivery and explain why it needs a benchmark before review."
+    )
+    w.field("Required fields").fill("links.delivery, reason")
+    pipelines(w)
+    w.click("Developer develop step")
+    w.field("Choose step").select_option(label="conditional · Developer")
+    w.click("Replace step")
+    w.field("Destination for needs_benchmark on develop").select_option(label="review")
+    w.click("Insert step after develop · needs_benchmark")
+    w.field("Choose step").select_option(label="measure · Tester")
+    w.field("Continue to review on").select_option(label="ready")
+    w.click("Insert step")
+    w.click("Test reply for develop")
+    w.field("Sample choice").select_option("needs_benchmark")
+    guide = (Path(__file__).resolve().parents[1] / "docs" / "PIPELINES.md").read_text()
+    sample = json.loads(re.search(r"```json\n(.*?)\n```", guide.split("## Test a reply\n")[1], re.S)[1])
+    reply = w.field("Sample JSON reply")
+    reply.fill(json.dumps(sample, indent=2))
+    w.click("Check reply")
+    w.contains("→ measure")
+    capture("test-reply", 1247)
+    del sample["reason"]
+    reply.fill(json.dumps(sample))
+    w.click("Check reply")
+    w.contains("/reason")
+    reply.fill(json.dumps({**sample, "status": "ready"}))
+    w.click("Check reply")
+    w.contains("→ check_delivery")
+    w.click("Save changes")
+    w.button("Save changes").wait_for(state="hidden")
+    assert (
+        w.home.overview()["project"]["config"]["pipelines"]["develop"]["states"]["develop"]["step"]
+        == "conditional"
+    )
 
 
 if __name__ == "__main__":

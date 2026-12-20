@@ -10,6 +10,10 @@ from .store import Error, encode
 
 def migrate_cards(tx, project, old, cfg):
     """Update cursors only. Do not clear decisions, sessions or holds."""
+    # A running v1 supervisor must finish with its historical instructions.
+    # Convert its cursor to a v2 snapshot. Future starts use the v3 library.
+    original = flow.legacy(old)
+    cfg = {**cfg, "pipelines": original["pipelines"], "signals": original["signals"]}
     mapping = {n: cfg["umbrella_pipeline"] for n, p in old.get("pipelines", {}).items() if p.get("tracking")}
     roles = {n: w["role"] for n, w in old["workers"].items()}
     retired = {n for n, r in roles.items() if r == "QA"}

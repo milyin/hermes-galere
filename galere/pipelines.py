@@ -6,15 +6,16 @@ import hashlib
 import re
 from copy import deepcopy
 
+from . import step_templates, steps
+from .steps import NAME
 from .store import Error, encode
 
-NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,47}")
-FIELD = re.compile(r"reason|links\.[A-Za-z][A-Za-z0-9_-]{0,63}")
 # Public contracts for the built-in adapters. Their names describe the job to do.
 OPERATIONS = {
+    **{k: ["verified", "invalid", *(["stale"] if k in steps.STALE else [])] for k in steps.PUBLICATIONS},
     "subtasks": ["done", "pending"],
     "prerequisites": ["satisfied", "pending"],
-    "targets": ["verified", "incomplete", "stale"],
+    "targets": ["verified", "incomplete", "stale", "invalid"],
     "verify_delivery": ["verified", "pending", "stale"],
     "verify_plans": ["verified", "incomplete", "stale"],
     "verify_objective": ["verified", "incomplete", "stale"],
@@ -53,6 +54,7 @@ INPUTS = {
 # The UI and the validator use the same operation contracts. The actor denotes
 # whose credentials, if any, can authorize the workspace checks or writes.
 CHECKS = {
+    **steps.PUBLICATIONS,
     "subtasks": (
         "Wait for subtasks",
         "Card engine",
@@ -105,6 +107,7 @@ CHECKS = {
     ),
 }
 KINDS = {
+    **steps.KINDS,
     "propose": "report",
     "proposal": "report",
     "apply": "report",
@@ -130,14 +133,15 @@ EXTERNAL = {"develop": {"ready": ["links.delivery"]}}
 def catalog():
     return {
         "inputs": INPUTS,
-        "assignments": ASSIGNMENTS,
+        "publication_checks": sorted(steps.REPLY_CHECKS),
+        "inputs_required": steps.REQUIRED,
+        "external_inputs": steps.EXTERNAL,
         "waits": WAITS,
         "operations": OPERATIONS,
         "checks": {k: {"title": t, "actor": a, "inputs": i} for k, (t, a, i) in CHECKS.items()},
         "kinds": KINDS,
-        "required": REQUIRED,
+        "required": REQUIRED,  # Historical card graphs
         "external": EXTERNAL,
-        "signals": vocabulary(),
     }
 
 
@@ -164,10 +168,6 @@ def node(selector, **on):
     return {**selector, "on": {k: to(v) if isinstance(v, str) else v for k, v in on.items()}}
 
 
-def worker(name, assignment="task", **on):
-    return node({"worker": name, "assignment": assignment}, **on, blocked={"wait": "resolution"})
-
-
 def operation(name, **on):
     if "pending" in OPERATIONS[name]:
         on["pending"] = {"wait": "event"}
@@ -176,6 +176,66 @@ def operation(name, **on):
 
 def close(reassess):
     return operation("close", closed={"complete": True}, stale=reassess)
+
+
+def default_graph():
+    """The same reusable steps and explicit routes as those in the editor."""
+
+    def place(step, **on):
+        return node({"step": step}, **on, blocked={"wait": "resolution"})
+
+    develop = {
+        "develop": place("develop", ready="check_delivery", report="check_report"),
+        "check_delivery": operation("check_delivery", verified="review", invalid="develop"),
+        "check_report": operation("check_report", verified={"pipeline": "report"}, invalid="develop"),
+        "review": place("review", accept="check_review", decline="develop"),
+        "check_review": operation("check_review", verified="decision", invalid="review"),
+        "decision": node({"wait": "delivery"}, approve="check", revise="develop", approve_local="verify"),
+        "check": operation("prerequisites", satisfied="merge"),
+        "merge": place("merge", ready="verify", decline="develop", stale="decision"),
+        "verify": operation("verify_delivery", verified="close", stale="decision"),
+        "close": close("decision"),
+    }
+    for key in ("decision", "check", "merge", "verify"):
+        develop[key]["stackable"] = True
+    develop["merge"]["requires_closed"] = True
+    report = {
+        "propose": place("propose", ready="check_proposal"),
+        "check_proposal": operation(
+            "check_proposal", verified="decision", invalid="propose", stale="propose"
+        ),
+        "decision": node({"wait": "proposal"}, approve="apply", revise="propose", stale="propose"),
+        "apply": place("apply", ready="verify", stale="propose"),
+        "verify": operation("verify_plans", verified="close", incomplete="apply", stale="propose"),
+        "close": close("propose"),
+    }
+    umbrella = {
+        "tasks": operation("subtasks", done="assess"),
+        "assess": place("assess", ready="targets", more_work="check_tasks"),
+        "check_tasks": operation("check_tasks", verified="tasks", invalid="assess"),
+        "targets": operation(
+            "targets", verified="review", incomplete="tasks", stale="assess", invalid="assess"
+        ),
+        "review": place("verify_goal", accept="check_goal", decline="check_findings"),
+        "check_goal": operation("check_goal", verified="decision", invalid="review", stale="assess"),
+        "check_findings": operation("check_findings", verified="assess", invalid="review", stale="assess"),
+        "decision": node({"wait": "objective"}, approve="verify", revise="assess", stale="assess"),
+        "verify": operation("verify_objective", verified="close", incomplete="tasks", stale="assess"),
+        "close": close("assess"),
+    }
+    return {
+        "steps": step_templates.definitions(),
+        "pipelines": {
+            "develop": {"entry": "develop", "states": develop},
+            "report": {"input": "report", "entry": "propose", "states": report},
+            "umbrella": {"input": "objective", "entry": "tasks", "states": umbrella},
+        },
+    }
+
+
+# The following constructors are only for old project documents and cards.
+def worker(name, assignment="task", **on):
+    return node({"worker": name, "assignment": assignment}, **on, blocked={"wait": "resolution"})
 
 
 def delivery(steps, merger, roles, report):
@@ -350,92 +410,278 @@ def upgrade(raw):
     return cfg
 
 
-def _fields(required, path):
-    if (
-        not isinstance(required, list)
-        or len(required) > 64
-        or any(not isinstance(x, str) or not FIELD.fullmatch(x) for x in required)
-        or len(required) != len(set(required))
-    ):
-        raise ValueError(f"{path} · Require reason or unique named links such as links.report.")
+def legacy(raw):
+    """Expand v1 and v2 into the old inline format for one-time conversion."""
+    cfg = upgrade(raw)
+    if not isinstance(cfg, dict):
+        raise ValueError("Check the project document.")
+    definitions = cfg.get("signals", {})
+    if not isinstance(definitions, dict):
+        raise ValueError("Check the old result definitions.")
+    return {
+        **cfg,
+        "signals": {**vocabulary(), **definitions},
+        "pipelines": cfg.get("pipelines", default_pipelines()),
+    }
 
 
-def _node(key, state, workers, signals, kind):
+def _definition(node, signals, defaults, workers, path, used):
+    assignment = node.get("assignment", "task")
+    if not isinstance(assignment, str) or assignment not in ASSIGNMENTS:
+        raise ValueError(f"{path} · Check the original assignment.")
+    worker = node["worker"]
+    if not isinstance(worker, str) or not NAME.fullmatch(worker):
+        raise ValueError(f"{path} references an unknown Worker.")
+    # Let project validation locate missing Workers and malformed map keys.
+    spec = workers.get(worker)
+    role = spec.get("role", "Custom") if isinstance(spec, dict) else "Custom"
+    extra = node.get("prompt", "")
+    if not isinstance(extra, str) or len(extra) > 32000:
+        raise ValueError(f"{path} · Check the original instructions.")
+    choices = {}
+    for key, route in node["on"].items():
+        if key not in signals or not isinstance(route, dict):
+            raise ValueError(f"{path} · Choose defined Worker results for each route.")
+        spec = signals[key]
+        steps.fields(route.get("require", []), path)
+        fields = list(dict.fromkeys([*spec.get("require", []), *route.get("require", [])]))
+        local = step_templates.CHOICES.get(assignment, {}).get(key)
+        wording = spec["description"]
+        if local:
+            wording = local if wording == defaults.get(key, {}).get("description") else local + "\n" + wording
+        choices[key] = {"prompt": wording}
+        if fields:
+            choices[key]["require"] = fields
+        used.add(key)
+    return {
+        "worker": worker,
+        "prompt": step_templates.template(assignment, role, extra),
+        "choices": choices,
+    }
+
+
+def _publication_steps(pipes):
+    """Make the old supervisor checks explicit without shadowing a user's step."""
+    for name, p in pipes.items():
+        states = p["states"]
+        names = set(states)
+        expanded = {}
+        for pos, node in states.items():
+            if not isinstance(pos, str) or not NAME.fullmatch(pos) or not isinstance(node, dict):
+                raise ValueError("Check each original step and its name.")
+            expanded[pos] = node
+            if "worker" not in node:
+                continue
+            if not isinstance(node.get("on"), dict) or not isinstance(node.get("assignment", "task"), str):
+                raise ValueError(f"{name} / {pos} · Check the original step fields.")
+            for key, route in list(node["on"].items()):
+                if not isinstance(route, dict):
+                    raise ValueError(f"{name} / {pos} · Check the original destinations.")
+                operation = steps.LEGACY.get(node.get("assignment"), {}).get(key)
+                transfer = route.get("pipeline")
+                if (
+                    isinstance(transfer, str)
+                    and p.get("input", "task") == "task"
+                    and pipes.get(transfer, {}).get("input") == "report"
+                ):
+                    operation = "check_report"
+                if operation not in steps.PUBLICATIONS or "wait" in route:
+                    continue
+                op_id = available(names, operation)
+                names.add(op_id)
+                opts = {"verified": {k: v for k, v in route.items() if k != "require"}, "invalid": to(pos)}
+                if operation in steps.STALE:
+                    fallback = pos
+                    if operation in {"check_goal", "check_findings"} and "decline" in node["on"]:
+                        prior = node["on"]["decline"]
+                        if (
+                            isinstance(prior, dict)
+                            and isinstance(prior.get("to"), str)
+                            and prior["to"] in states
+                        ):
+                            fallback = prior["to"]
+                    opts["stale"] = to(fallback)
+                expanded[op_id] = {"operation": operation, "on": opts}
+                node["on"][key] = {
+                    **to(op_id),
+                    **({"require": route["require"]} if "require" in route else {}),
+                }
+        for point in expanded.values():
+            if point.get("operation") == "targets" and isinstance(point.get("on"), dict):
+                # Correct a malformed assessment in the same session by default.
+                point["on"].setdefault("invalid", deepcopy(point["on"].get("stale", {})))
+        p["states"] = expanded
+
+
+def default_renames(pipes):
+    """Preserve any custom names already in use, including case-sensitive pairs."""
+    return {
+        old: new
+        for old, new, kind in (("standard", "develop", "task"), ("Report", "report", "report"))
+        if old in pipes and new not in pipes and pipes[old].get("input", "task") == kind
+    }
+
+
+def rename_defaults(cfg):
+    pipes = cfg["pipelines"]
+    remap = default_renames(pipes)
+
+    def name(key):
+        return remap.get(key, key) if isinstance(key, str) else key
+
+    cfg["pipelines"] = {name(k): v for k, v in pipes.items()}
+    for p in pipes.values():
+        for node in p["states"].values():
+            if isinstance(node.get("on"), dict):
+                for route in node["on"].values():
+                    if isinstance(route, dict) and "pipeline" in route:
+                        route["pipeline"] = name(route["pipeline"])
+    cfg["default_pipeline"] = name(cfg.get("default_pipeline", "standard"))
+    if isinstance(cfg.get("routes"), dict):
+        cfg["routes"] = {k: name(v) for k, v in cfg["routes"].items()}
+
+
+def project_graph(raw):
+    """Convert each placement without changing its name or any destination."""
+    if not isinstance(raw, dict):
+        return raw
+    if "version" not in raw and not {
+        "pipelines",
+        "signals",
+        "steps",
+        "workers",
+        "routes",
+        "default_pipeline",
+    }.intersection(raw):
+        return {**raw, **default_graph()}
+    if raw.get("version") == 3 or ("steps" in raw and "version" not in raw):
+        if "steps" not in raw and "pipelines" not in raw:
+            return {**raw, **default_graph()}
+        return raw
+    if raw.get("version", 1) not in (1, 2):
+        return raw
+    if "steps" in raw or "choice_presets" in raw:
+        raise ValueError("Use version 3 for reusable steps.")
+    cfg = legacy(deepcopy(raw))
+    workers = cfg.get("workers", {k: {"role": k} for k in ("Developer", "Reviewer", "Architect", "Merger")})
+    if not isinstance(workers, dict) or not isinstance(cfg["pipelines"], dict):
+        raise ValueError("Check the original Workers and pipelines.")
+    registry, used, defaults = {}, set(), vocabulary()
+    signals = cfg.pop("signals")
+    for key, value in signals.items():
+        if (
+            not isinstance(key, str)
+            or not NAME.fullmatch(key)
+            or not isinstance(value, dict)
+            or set(value) - {"require", "description"}
+            or not isinstance(value.get("description"), str)
+            or not 1 <= len(value["description"].strip()) <= 1000
+        ):
+            raise ValueError("Check the old result names and descriptions.")
+        steps.fields(value.get("require", []), key)
+        if not set(defaults.get(key, {}).get("require", [])).issubset(value.get("require", [])):
+            raise ValueError(f"Result {key} · Keep the required fields.")
+    for name, p in cfg["pipelines"].items():
+        if (
+            not isinstance(name, str)
+            or not NAME.fullmatch(name)
+            or not isinstance(p, dict)
+            or not isinstance(p.get("states"), dict)
+        ):
+            raise ValueError("Check each pipeline and its steps.")
+    _publication_steps(cfg["pipelines"])
+    for name, p in cfg["pipelines"].items():
+        for pos, node in p["states"].items():
+            if "worker" not in node:
+                continue
+            path = f"{name} / {pos}"
+            if set(node) - {
+                "worker",
+                "prompt",
+                "assignment",
+                "on",
+                "stackable",
+                "requires_closed",
+            } or not isinstance(node.get("on"), dict):
+                raise ValueError(f"{path} · Check the original step fields.")
+            definition = _definition(node, signals, defaults, workers, path, used)
+            label = "verify_goal" if node.get("assignment") == "verify_goal" and pos == "review" else pos
+            if not isinstance(label, str) or not NAME.fullmatch(label):
+                raise ValueError("Check the original step names.")
+            candidate = label
+            for index in range(2, len(registry) + 3):
+                if candidate not in registry or registry[candidate] == definition:
+                    break
+                candidate = label[: 48 - len(str(index))] + str(index)
+            registry[candidate] = definition
+            for route in node["on"].values():
+                route.pop("require", None)
+            p["states"][pos] = {
+                "step": candidate,
+                **{k: v for k, v in node.items() if k in {"stackable", "requires_closed", "on"}},
+            }
+    # Keep even unused project-specific vocabulary as editable starting points
+    # for the next new choice, without silently attaching it to any Worker.
+    presets = {
+        k: {"prompt": v["description"], **({"require": v["require"]} if v.get("require") else {})}
+        for k, v in signals.items()
+        if k not in used and defaults.get(k) != v
+    }
+    rename_defaults(cfg)
+    return {**cfg, "version": 3, "steps": registry, "choice_presets": presets}
+
+
+def _node(key, state, registry, kind):
     if not isinstance(state, dict) or set(state) - {
-        "worker",
+        "step",
         "operation",
         "wait",
-        "assignment",
-        "prompt",
         "on",
         "stackable",
         "requires_closed",
     }:
-        raise ValueError(f"{key} · Check the step fields.")
-    selectors = state.keys() & {"worker", "operation", "wait"}
+        raise ValueError(
+            f"{key} · Select a step and configure its destinations here. Edit instructions in Steps."
+        )
+    selectors = state.keys() & {"step", "operation", "wait"}
     if len(selectors) != 1 or not isinstance(state[next(iter(selectors))], str):
-        raise ValueError(f"{key} · Choose one Worker, event or operation.")
-    action = state.get("operation") or state.get("wait") or state.get("assignment", "task")
-    if not isinstance(action, str) or KINDS.get(action, kind) != kind:
-        raise ValueError(f"{key} · This step is incompatible with the pipeline input.")
+        raise ValueError(f"{key} · Choose one predefined step, event or operation.")
     if any(type(state.get(k, False)) is not bool for k in ("stackable", "requires_closed")):
         raise ValueError(f"{key} · Choose whether stacking is allowed.")
     routes = state.get("on")
     if not isinstance(routes, dict) or not routes or len(routes) > 64:
-        raise ValueError(f"{key} · Add a destination for each result.")
-    if "worker" in state:
-        if state["worker"] not in workers:
-            raise ValueError(f"{key} references an unknown Worker.")
-        assignment = state.get("assignment", "task")
-        if not isinstance(assignment, str) or assignment not in ASSIGNMENTS:
-            raise ValueError(f"{key} · Choose an assignment.")
-        if not isinstance(state.get("prompt", ""), str) or len(state.get("prompt", "")) > 32000:
-            raise ValueError(f"{key} · Limit the instructions to 32,000 characters.")
-        if set(routes) - signals.keys() or not all(NAME.fullmatch(k) for k in routes):
-            raise ValueError(f"{key} · Choose defined Worker results for each route.")
-        if "blocked" not in routes:
-            raise ValueError(f"{key} · Choose a destination for blocked so unfinished work can be reported.")
-        if assignment == "merge" and not state.get("requires_closed"):
-            raise ValueError(f"{key} · Wait for all prerequisites before integration.")
-        if assignment in {"merge", "apply"} and "stale" not in routes:
-            raise ValueError(f"{key} · Choose where to go if operator agreement is stale.")
-        if assignment == "verify_goal" and "decline" not in routes:
-            raise ValueError(f"{key} · The independent reviewer must be able to decline.")
+        raise ValueError(f"{key} · Add a destination for each choice.")
+    if "step" in state:
+        if state["step"] not in registry:
+            raise ValueError(f"{key} · Select a step that exists in Steps.")
+        step = registry[state["step"]]
+        missing = step["choices"].keys() - routes.keys()
+        if missing:
+            raise ValueError(f"{key} · Add a destination for {sorted(missing)[0]}.")
+        if routes.keys() - step["choices"].keys():
+            raise ValueError(f"{key} · Route only choices defined by this Worker step.")
         return
-    if "assignment" in state or "prompt" in state:
-        raise ValueError(f"{key} · Assign instructions only to a Worker step.")
-    outcomes = OPERATIONS.get(state["operation"]) if "operation" in state else WAITS.get(state["wait"])
-    if not outcomes or set(routes) != set(outcomes):
+    action = state.get("operation", state.get("wait"))
+    if KINDS.get(action, kind) != kind:
+        raise ValueError(f"{key} · This step is incompatible with the pipeline input.")
+    outcomes = OPERATIONS.get(action) if "operation" in state else WAITS.get(action)
+    if not outcomes or routes.keys() != set(outcomes):
         raise ValueError(f"{key} · Supply every declared outcome of the selected operation or wait.")
 
 
-def validate(pipes, signals, workers):
-    builtins = vocabulary()
+def validate(pipes, registry, workers):
     for name in pipes:
         if not isinstance(pipes[name].get("entry"), str):
             raise ValueError(f"{name} · Choose an entry step.")
-    for name, spec in signals.items():
-        if (
-            set(spec) - {"description", "require"}
-            or not isinstance(spec.get("description"), str)
-            or not 1 <= len(spec["description"].strip()) <= 1000
-        ):
-            raise ValueError(f"Result {name} · Enter a description of up to 1,000 characters.")
-        _fields(spec.get("require", []), name)
-        for field in builtins.get(name, {}).get("require", []):
-            if field not in spec.get("require", []):
-                raise ValueError(f"Result {name} · Keep {field} in the required fields.")
-        if name == "report" and _delivery_field(spec):
-            raise ValueError("Result report · A report cannot require a delivery.")
     edges = {}
     for name, pipe in pipes.items():
         states = pipe.get("states")
+        kind = pipe.get("input", "task")
         if (
             set(pipe) - {"entry", "states", "input"}
-            or pipe.get("input", "task") not in ("task", "report", "objective")
+            or kind not in ("task", "report", "objective")
             or not isinstance(states, dict)
             or not 1 <= len(states) <= 64
-            or not isinstance(pipe.get("entry"), str)
             or pipe["entry"] not in states
         ):
             raise ValueError(f"{name} · Choose an entry step and 1–64 states.")
@@ -443,20 +689,16 @@ def validate(pipes, signals, workers):
             key = f"{name} / {id}"
             if not isinstance(id, str) or not NAME.fullmatch(id):
                 raise ValueError(f"{name} · Use a short name starting with a letter for each step.")
-            _node(key, state, workers, signals, pipe.get("input", "task"))
+            _node(key, state, registry, kind)
             edges[name, id] = {}
             for signal, route in state["on"].items():
                 where = f"{key} / {signal}"
                 if not isinstance(route, dict):
                     raise ValueError(f"{where} · Choose a destination.")
-                choices = set(route) - {"require"}
-                if len(choices) != 1 or not choices <= {"to", "pipeline", "wait", "complete"}:
-                    raise ValueError(f"{where} · Choose exactly one destination.")
-                if "require" in route and "worker" not in state:
-                    raise ValueError(f"{where} · Only Worker results can require fields.")
-                _fields(route.get("require", []), where)
-                if signal == "report" and _delivery_field(route):
-                    raise ValueError(f"{where} · A report cannot require a delivery.")
+                if len(route) != 1 or not route.keys() <= {"to", "pipeline", "wait", "complete"}:
+                    raise ValueError(
+                        f"{where} · Choose exactly one destination. Set required fields in Steps."
+                    )
                 if "to" in route:
                     if not isinstance(route["to"], str) or route["to"] not in states:
                         raise ValueError(f"{where} · Unknown destination step.")
@@ -466,28 +708,20 @@ def validate(pipes, signals, workers):
                     if not isinstance(target, str) or target not in pipes:
                         raise ValueError(f"{where} · Unknown destination pipeline.")
                     accepts = pipes[target].get("input", "task")
-                    fields = signals.get(signal, {}).get("require", []) + route.get("require", [])
-                    if accepts != pipe.get("input", "task") and not (
-                        accepts == "report"
-                        and pipe.get("input", "task") == "task"
-                        and "worker" in state
-                        and "links.report" in fields
-                    ):
-                        raise ValueError(f"{where} · Missing input for the destination pipeline.")
-                    if (
-                        accepts == "report"
-                        and pipe.get("input", "task") == "task"
-                        and (
-                            _delivery_field(route)
-                            or _delivery_field(signals[signal])
-                            or "links.delivery" in EXTERNAL.get(state.get("assignment"), {}).get(signal, [])
-                        )
-                    ):
-                        raise ValueError(f"{where} · A report cannot require a delivery.")
-                    edges[name, id][signal] = (target, pipes[target].get("entry"))
+                    if accepts != kind:
+                        if not (
+                            accepts == "report"
+                            and kind == "task"
+                            and state.get("operation") == "check_report"
+                            and signal == "verified"
+                        ):
+                            raise ValueError(
+                                f"{where} · Send a verified investigation report to the discussion pipeline."
+                            )
+                    edges[name, id][signal] = (target, pipes[target]["entry"])
                 elif "wait" in route:
                     if not (
-                        "worker" in state
+                        "step" in state
                         and route["wait"] == "resolution"
                         or "operation" in state
                         and signal == "pending"
@@ -514,11 +748,7 @@ def validate(pipes, signals, workers):
                 f"{name} / {sorted(unseen)[0]} · Unreachable step. Add an incoming route or remove it."
             )
     _automatic_cycles(pipes, edges)
-    _evidence_paths(pipes, edges)
-
-
-def _delivery_field(spec):
-    return any(re.fullmatch(r"links\.delivery(?:-\d+)?", field) for field in spec.get("require", []))
+    _evidence_paths(pipes, edges, registry, workers)
 
 
 def _automatic_cycles(pipes, edges):
@@ -541,11 +771,39 @@ def _automatic_cycles(pipes, edges):
         raise ValueError(" / ".join(sorted(auto)[0]) + " · An automatic loop needs a Worker or event.")
 
 
-def _evidence_paths(pipes, edges):
-    # Model the evidence that must exist on *every* path to a privileged step.
-    # An external adapter rechecks the actual publications and agreement at execution.
-    # Track who supplied the work across intervening steps and handoffs.
-    # Objective paths use the same slot for the author of the assessment.
+def _evidence_paths(pipes, edges, registry, workers):
+    # A check consumes the reply on its incoming edge. This makes its producer,
+    # credentials and correction session unambiguous. No lookup by Worker name.
+    states = {
+        (key, pos): steps.placement(pipes, key, node, registry)
+        for key, p in pipes.items()
+        for pos, node in p["states"].items()
+    }
+    for key, s in states.items():
+        name, state = key
+        if s.get("operation") in steps.REPLY_CHECKS and pipes[name]["entry"] == state:
+            raise ValueError(f"{name} / {state} · Put this check directly after a Worker.")
+        if "worker" in s:
+            if len(steps.protections(s)) > 1:
+                raise ValueError(f"{name} / {state} · Use separate Workers for incompatible evidence checks.")
+            if steps.has(s, "verify_delivery") != (workers[s["worker"]].role == "Merger"):
+                raise ValueError(
+                    f"{name} / {state} · Reserve the Merger for approved delivery and send its outcome to Verify delivery."
+                )
+            if steps.has(s, "verify_delivery") and not s.get("requires_closed"):
+                raise ValueError(f"{name} / {state} · Wait for all prerequisites before integration.")
+        for choice, target in edges[key].items():
+            op = states[target].get("operation")
+            if op in steps.REPLY_CHECKS:
+                if "worker" not in s:
+                    raise ValueError(f"{name} / {state} · Put {op} directly after a Worker.")
+                if op == "check_report" and any(
+                    re.fullmatch(r"links\.delivery(?:-\d+)?", field)
+                    for field in steps.required(s, choice, external=True)
+                ):
+                    raise ValueError(f"{name} / {state} / {choice} · A report cannot require a delivery.")
+    # Track evidence and the author through checks, intervening Workers and
+    # handoffs. Only a verified decision unlocks the corresponding write.
     todo = [((name, p["entry"]), "", None) for name, p in pipes.items()]
     seen = set()
     while todo:
@@ -554,81 +812,84 @@ def _evidence_paths(pipes, edges):
             continue
         seen.add((key, proof, author))
         name, state = key
-        s = pipes[name]["states"][state]
-        action = s.get("assignment")
-        operation = s.get("operation")
-        wait = s.get("wait")
-        needs = {"merge": "delivery", "apply": "proposal", "verify_goal": "targets"}.get(action)
-        needs = needs or {
-            "targets": "assessment",
+        s = states[key]
+        op, wait = s.get("operation"), s.get("wait")
+        needs = {
             "verify_delivery": "local" if proof == "local" else "delivery",
-            "verify_plans": "applied",
+            "verify_plans": "proposal",
             "verify_objective": "objective",
             "close": "verified",
-        }.get(operation)
-        needs = needs or {"objective": "reviewed", "proposal": "proposed"}.get(wait)
+        }.get(op) or {"objective": "reviewed", "proposal": "proposed"}.get(wait)
+        if steps.has(s, "verify_delivery"):
+            needs = "delivery"
+        elif steps.has(s, "verify_plans"):
+            needs = "proposal"
+        elif steps.has(s, "check_goal", "check_findings"):
+            needs = "targets"
         if needs and proof != needs:
             raise ValueError(f"{name} / {state} · A path reaches this step without {needs} evidence.")
-        if action in ("review", "propose", "verify_goal") and s["worker"] == author:
+        if (
+            steps.has(s, "check_review", "check_proposal", "check_goal", "check_findings")
+            and s["worker"] == author
+        ):
             raise ValueError(f"{name} / {state} · Choose a different Worker for independent review.")
         if wait == "delivery" and proof == "declined":
             raise ValueError(f"{name} / {state} · A declined review needs rework before operator approval.")
-        if operation == "verify_plans":
-            target, step = edges[key]["verified"]
-            if pipes[target]["states"][step].get("operation") != "close":
-                raise ValueError(
-                    f"{name} / {state} · Finish verified plans with a close under the applying Worker's identity."
-                )
+        if op == "verify_plans" and states[edges[key]["verified"]].get("operation") != "close":
+            raise ValueError(
+                f"{name} / {state} · Finish verified plans with a close under the applying Worker's identity."
+            )
         for signal, target in edges[key].items():
             next_proof = proof
             owner = author
-            if action == "develop" or (
-                "worker" in s
-                and pipes[name].get("input", "task") == "task"
-                and pipes[target[0]].get("input") == "report"
-            ):
-                owner = s["worker"]
             if wait:
                 next_proof = wait if signal == "approve" else "local" if signal == "approve_local" else ""
-            elif operation and operation.startswith("verify_"):
+            elif op in ("verify_delivery", "verify_plans", "verify_objective"):
                 next_proof = (
                     "verified"
                     if signal == "verified"
                     else "proposal"
-                    if operation == "verify_plans" and signal == "incomplete"
+                    if op == "verify_plans" and signal == "incomplete"
                     else ""
                     if signal == "stale"
                     else proof
                 )
-            elif operation == "close":
+            elif op == "close":
                 next_proof = ""
-            elif operation == "targets":
-                next_proof = "targets" if signal == "verified" else ""
-            elif action in ("propose", "assess", "verify_goal", "apply"):
-                next_proof = {
-                    ("propose", "ready"): "proposed",
-                    ("assess", "ready"): "assessment",
-                    ("verify_goal", "accept"): "reviewed",
-                    ("apply", "ready"): "applied",
-                }.get((action, signal), "")
-                if next_proof == "assessment":
+            elif op in steps.REPLY_CHECKS:
+                next_proof = (
+                    {
+                        "targets": "targets",
+                        "check_goal": "reviewed",
+                        "check_proposal": "proposed",
+                    }.get(op, "")
+                    if signal == "verified"
+                    else "declined"
+                    if op in {"check_review", "check_delivery"}
+                    else proof
+                    if signal == "invalid" and op in {"check_goal", "check_findings"}
+                    else ""
+                )
+            elif "worker" in s:
+                if steps.has(s, "check_delivery", "check_report", "targets", "check_tasks"):
                     owner = s["worker"]
-                if next_proof in {"assessment", "applied"}:
-                    check = "targets" if next_proof == "assessment" else "verify_plans"
-                    if pipes[target[0]]["states"][target[1]].get("operation") != check:
-                        raise ValueError(
-                            f"{name} / {state} · Send this publication to {check} for verification."
-                        )
-            elif action == "review":
-                next_proof = "declined" if signal in ("decline", "blocked", "stale") else ""
-            elif action == "develop" or (action == "merge" and signal != "ready"):
-                next_proof = ""
+                    next_proof = ""
+                if steps.has(s, "check_review"):
+                    next_proof = "declined"
+                if steps.has(s, "check_proposal"):
+                    next_proof = ""
+                if steps.has(s, "verify_plans", "verify_delivery") and steps.check_for(s, signal) not in {
+                    "verify_plans",
+                    "verify_delivery",
+                }:
+                    next_proof = ""
             todo.append((target, next_proof, owner))
 
 
 def capture(cfg, name):
-    """Pin only the graph and vocabulary reachable from this card's entry."""
+    """Pin each reachable definition once, including steps shared by several routes."""
     pipes = {}
+    registry = {}
     signals = {}
     todo = [name]
     while todo:
@@ -638,32 +899,49 @@ def capture(cfg, name):
         spec = cfg["pipelines"][key]
         pipes[key] = spec
         for state in spec["states"].values():
+            if "step" in state:
+                registry[state["step"]] = cfg["steps"][state["step"]]
             for result, route in state["on"].items():
-                if "worker" in state:
+                if "worker" in state:  # V1 cursor migration to a pinned inline graph
                     signals[result] = cfg["signals"][result]
                 if "pipeline" in route:
                     todo.append(route["pipeline"])
-    rev = hashlib.sha256(encode([name, pipes, signals]).encode()).hexdigest()[:16]
+    limit = cfg.get("loop_limit", 3)
+    rev = hashlib.sha256(encode([name, pipes, signals or registry, limit]).encode()).hexdigest()[:16]
     return {
         "origin": name,
         "active": name,
         "state": pipes[name]["entry"],
         "revision": rev,
+        "loop_limit": limit,
         "pipelines": pipes,
-        "signals": signals,
+        **({"signals": signals} if signals else {"steps": registry}),
     }
 
 
-def definition(snap):
-    return snap["pipelines"][snap["active"]]
+def definition(snap, name=None):
+    raw = snap["pipelines"][name or snap["active"]]
+    if "steps" not in snap:
+        return raw
+    return {
+        **raw,
+        "states": {
+            k: steps.placement(snap["pipelines"], name or snap["active"], s, snap["steps"])
+            for k, s in raw["states"].items()
+        },
+    }
 
 
 def step(snap):
-    return definition(snap)["states"][snap["state"]]
+    placement = snap["pipelines"][snap["active"]]["states"][snap["state"]]
+    return steps.placement(snap["pipelines"], snap["active"], placement, snap.get("steps", {}))
 
 
 def report_results(snap):
     """Which results start a report discussion at the current step?"""
+    node = step(snap)
+    if "checks" in node:
+        return [key for key, op in node["checks"].items() if op == "check_report"]
     if definition(snap).get("input", "task") != "task":
         return []
     return [
@@ -700,9 +978,13 @@ def phase(snap):
         )
     if "wait" in state:
         return "report_decision" if state["wait"] == "proposal" else "approval"
-    return {"merge": "delivery", "propose": "report_review", "apply": "report_apply"}.get(
-        state.get("assignment"), "work"
-    )
+    if steps.has(state, "verify_delivery"):
+        return "delivery"
+    if steps.has(state, "check_proposal"):
+        return "report_review"
+    if steps.has(state, "verify_plans"):
+        return "report_apply"
+    return "work"
 
 
 def number(snap):

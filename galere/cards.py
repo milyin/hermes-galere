@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 from collections import defaultdict, deque
 
+from . import loops, protocol, steps
 from . import pipelines as flow
-from . import protocol
 from .store import Error, encode
 
 RUNNABLE = {"work", "delivery", "report_review", "report_apply"}
@@ -35,7 +35,7 @@ def current(row):
 
 def initial_step(row, cfg):
     pipeline = cfg["pipelines"].get(row["pipeline"], {})
-    return pipeline.get("states", {}).get(pipeline.get("entry"), {})
+    return steps.bind(pipeline.get("states", {}).get(pipeline.get("entry"), {}), cfg.get("steps", {}))
 
 
 def snapshot(row, cfg):
@@ -298,6 +298,14 @@ def board(tx, project):
         snap = row.get("snapshot") or {}
         row["active_pipeline"] = snap.get("active", row["pipeline"])
         row["node"] = snap.get("state")
+        if row["phase"] == "stalled":
+            visits = loops.read(tx, row)
+            if visits.get("paused"):
+                row["loop"] = {
+                    "position": visits["paused"],
+                    "limit": snap.get("loop_limit", 3),
+                    "path": visits["path"],
+                }
         row["eligible"] = bool(
             row["phase"] in RUNNABLE
             and (not snap or current(row).get("worker"))
@@ -424,12 +432,14 @@ def cleanup(tx, row):
 
 
 def finish(tx, row):
+    loops.reset(tx, row["id"])
     change(tx, row, phase="closed")
     tx.execute("UPDATE notices SET resolved=? WHERE card=? AND resolved IS NULL", tx.at, row["id"])
     cleanup(tx, row)
 
 
 def _reset(tx, row, snapshot):
+    loops.reset(tx, row["id"])
     tx.execute("DELETE FROM sessions WHERE card=?", row["id"])
     tx.execute("DELETE FROM messages WHERE card=?", row["id"])
     cleanup(tx, row)
@@ -478,15 +488,15 @@ def track(tx, row, pipeline):
     return row["id"]
 
 
-def enter(tx, row, snap, *, reason="", links=None, approval=None):
+def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None):
     """Expose the current state to existing board, notice and recovery consumers."""
     previous = current(row)
     state = flow.step(snap)
     phase = flow.phase(snap)
     refs = dict(row["links"] if links is None else links)
-    if state.get("assignment") == "assess":
+    if steps.has(state, "targets", "check_tasks"):
         tx.execute("DELETE FROM options WHERE name=?", "review-" + row["id"])
-    if state.get("assignment") == "propose":
+    if steps.has(state, "check_proposal"):
         refs.pop("approval", None)
         refs.pop("question", None)
         tx.execute("DELETE FROM options WHERE name=?", "proposal-" + row["id"])
@@ -499,13 +509,17 @@ def enter(tx, row, snap, *, reason="", links=None, approval=None):
             feedback=refs.get("feedback"),
             reason=reason,
         )
-    if "wait" in state or state.get("assignment") in {
-        "develop",
-        "review",
-        "propose",
-        "assess",
-        "verify_goal",
-    }:
+    if "wait" in state or steps.has(
+        state,
+        "check_delivery",
+        "check_report",
+        "check_review",
+        "check_proposal",
+        "targets",
+        "check_tasks",
+        "check_goal",
+        "check_findings",
+    ):
         approval = None
     change(
         tx,
@@ -520,7 +534,10 @@ def enter(tx, row, snap, *, reason="", links=None, approval=None):
         reason=reason,
     )
     if "wait" in state:
-        ask_approval(tx, row, previous.get("worker"))
+        author = previous.get("worker")
+        if not author and run:
+            author = tx.run(run)["worker"]
+        ask_approval(tx, row, author)
 
 
 def advance(tx, row, result, *, links=None, reason="", run=None):
@@ -528,6 +545,10 @@ def advance(tx, row, result, *, links=None, reason="", run=None):
     snap = row["snapshot"]
     new = flow.destination(snap, result)
     route = flow.step(snap)["on"][result]
+    if "wait" in flow.step(snap) and result == "revise":
+        # A verified operator correction is new input. A stale publication
+        # can also send the card backwards without any such intervention.
+        loops.reset(tx, row["id"])
     if route.get("wait") == "event":
         if reason and row["reason"] != reason:
             change(tx, row, reason=reason)
@@ -572,8 +593,14 @@ def advance(tx, row, result, *, links=None, reason="", run=None):
                 url=refs["question"],
             )
     else:
-        approval = None if result in {"revise", "decline", "stale"} else row["acceptance"]
-        enter(tx, row, new, links=links, reason=reason, approval=approval)
+        node = flow.step(snap)
+        if "checks" in node:
+            keep = not steps.has(node, "verify_plans", "verify_delivery") or steps.check_for(
+                node, result
+            ) in {"verify_plans", "verify_delivery"}
+        else:
+            keep = result not in {"revise", "decline", "stale", "invalid"}
+        enter(tx, row, new, links=links, reason=reason, approval=row["acceptance"] if keep else None, run=run)
 
 
 def settle(tx, project, *, updating_plans=False):
@@ -589,12 +616,14 @@ def settle(tx, project, *, updating_plans=False):
                 continue
             enter(tx, row, snapshot(row, cfg))
         op = current(row).get("operation")
+        if op == "subtasks" and row["unfinished"]:
+            loops.reset(tx, row["id"])
         if (
             tracking(row)
             and row["unfinished"]
             and (
                 op in {"targets", "verify_objective", "close"}
-                or current(row).get("assignment") in {"assess", "verify_goal"}
+                or steps.has(current(row), "targets", "check_tasks", "check_goal", "check_findings")
                 or "wait" in current(row)
             )
         ):
@@ -613,11 +642,42 @@ def settle(tx, project, *, updating_plans=False):
                 row = board(tx, project)[row["id"]]
 
 
+def reject_evidence(tx, row, reason, outcome="stale"):
+    """An invalidated precondition has no Worker reply. Use the actual check's route."""
+    snap = row["snapshot"]
+    options = {
+        op
+        for op in steps.checks(current(row)).values()
+        if op in steps.STALE | {"targets", "verify_plans", "verify_delivery"}
+    }
+    positions = [flow.destination(snap, k) for k, op in steps.checks(current(row)).items() if op in options]
+    if not positions:
+        raise Error("Missing check for a changed precondition.")
+    dest = positions[0]
+    tx.event(
+        "pipeline.preflight",
+        row["project"],
+        card=row["id"],
+        pipeline=snap["active"],
+        step=snap["state"],
+        state=dest["state"],
+        reason=reason,
+    )
+    enter(tx, row, dest, reason=reason)
+    advance(tx, row, outcome, reason=reason)
+
+
 def discuss(tx, row, *, feedback=None, reason=""):
     refs = dict(row["links"])
     if feedback:
         refs["feedback"] = feedback
-    if current(row).get("assignment") == "propose" and not feedback:
+    if (
+        "checks" in current(row)
+        and not feedback
+        and steps.has(current(row), "check_proposal", "verify_plans")
+    ):
+        reject_evidence(tx, row, reason)
+    elif steps.has(current(row), "check_proposal") and not feedback:
         # The source publication changed while the proposal was being written.
         enter(tx, row, row["snapshot"], links=refs, reason=reason)
     else:
@@ -647,8 +707,11 @@ def reconsider(tx, row, reason):
     step = current(row)
     if step.get("wait") == "objective" or step.get("operation") in {"targets", "verify_objective", "close"}:
         advance(tx, row, "stale", reason=reason)
-    elif step.get("assignment") == "verify_goal":
-        advance(tx, row, "decline", reason=reason)
+    elif steps.has(step, "check_goal", "check_findings"):
+        if "checks" in step:
+            reject_evidence(tx, row, reason, "stale")
+        else:
+            advance(tx, row, "decline", reason=reason)
     else:
         enter(tx, row, {**snap, "state": flow.definition(snap)["entry"]}, reason=reason)
     tx.event("plan.reconsider", row["project"], card=row["id"], reason=reason)
@@ -675,6 +738,8 @@ def command(tx, project, card, action, data=None):
         "terminate",
     }:
         raise Error("The operator controls this card")
+    if action in {"retry", "route", "repair", "release"}:
+        loops.reset(tx, row["id"])
     if action == "edit":
         title = data.get("title", row["title"])
         priority = data.get("priority", row["priority"])
@@ -784,9 +849,17 @@ def command(tx, project, card, action, data=None):
                     )
                 if not active:
                     raise Error("Repair requires a compatible destination pipeline.")
-                step = flow.state_for(updated["pipelines"][active], assignment=old.get("assignment"))
+                choices = flow.definition(updated, active)["states"]
+                step = next(
+                    (
+                        k
+                        for k, s in choices.items()
+                        if s.get("worker") and steps.protections(s) == steps.protections(old)
+                    ),
+                    None,
+                )
                 if not step:
-                    raise Error("Repair requires a compatible assignment.")
+                    raise Error("Repair requires a compatible step.")
                 updated.update(active=active, state=step)
                 change(
                     tx,
@@ -820,7 +893,7 @@ def command(tx, project, card, action, data=None):
                 not isinstance(state, str)
                 or state not in spec["states"]
                 or (explicit and "worker" not in spec["states"][state])
-                or spec["states"][state].get("assignment") in {"merge", "apply"}
+                or steps.has(spec["states"][state], "verify_delivery", "verify_plans")
             ):
                 raise Error("Choose a step in this card's pipeline")
             enter(tx, row, {**snap, "state": state})
@@ -835,6 +908,7 @@ def command(tx, project, card, action, data=None):
                 raise Error("Verify the latest proposal before agreement.")
             refs["approval"] = proof["comment"]
         local = state["wait"] == "delivery" and not data.get("delivery")
+        loops.decision(tx, row, proof)
         change(tx, row, acceptance=proof)
         advance(tx, row, "approve_local" if local else "approve", links=refs)
         if current(row).get("operation") == "prerequisites" and not board(tx, project)[card]["waiting"]:
@@ -901,11 +975,19 @@ def ask_approval(tx, row, author=None):
     )
 
 
-def transition(tx, row, run, result, *, proof=None, assessment=None):
+def transition(tx, row, run, result, *, proof=None, assessment=None, check=None):
     """Apply the validated result to the captured state, preserving source and sessions."""
     status = result["status"]
     refs = result.get("links", row["links"])
-    assignment = current(row).get("assignment")
+    node = current(row)
+    operation = steps.check_for(node, status)
+    if check and (
+        check["outcome"] == "invalid" or (check["outcome"] == "stale" and not assessment and not proof)
+    ):
+        # No unverified link can become the next Worker's input.
+        advance(tx, row, status, reason=check["reason"], run=run["id"])
+        advance(tx, row, check["outcome"], reason=check["reason"], run=run["id"])
+        return
     if status in run["config"].get("report_results", []) and not row["source"]:
         raise protocol.InvalidReply("/links/task", "A report discussion needs an external task.")
     if assessment:
@@ -915,20 +997,26 @@ def transition(tx, row, run, result, *, proof=None, assessment=None):
         tx.set_option("plan-" + row["id"], assessment)
         # A cycle introduced by a publication rolls back the assessment.
         board(tx, row["project"])
-    if assignment == "propose" and proof:
+    if operation == "check_proposal" and proof:
         refs = {**row["links"], "proposal": refs["proposal"]}
         refs.pop("question", None)
         tx.set_option("proposal-" + row["id"], proof)
         tx.event("report.proposed", row["project"], card=row["id"], url=refs["proposal"])
-    if assignment == "apply" and proof:
+    if operation == "verify_plans" and proof:
         refs = {**row["links"], **proof["plans"]}
         refs.pop("question", None)
-    if status == "blocked" and reporting(row):
+    if node["on"][status].get("wait") == "resolution" and reporting(row):
         refs = {**row["links"], **({"question": refs["question"]} if refs.get("question") else {})}
     advance(tx, row, status, links=refs, reason=result.get("reason", ""), run=run["id"])
+    if check and operation in steps.PUBLICATIONS:
+        if current(row).get("operation") != operation:
+            raise Error("The evidence check changed during the Worker turn.")
+        advance(
+            tx, row, check["outcome"], reason=check.get("reason", result.get("reason", "")), run=run["id"]
+        )
     if assessment and current(row).get("operation") == "targets":
         advance(tx, row, checked, reason=problem, run=run["id"])
-    if proof and assignment == "apply" and current(row).get("operation") == "verify_plans":
+    if proof and operation == "verify_plans" and current(row).get("operation") == "verify_plans":
         advance(tx, row, proof.get("check", "verified"), reason=proof.get("reason", ""), run=run["id"])
         if proof.get("closure") == "stale":
             advance(tx, row, "stale", reason=proof["reason"], run=run["id"])

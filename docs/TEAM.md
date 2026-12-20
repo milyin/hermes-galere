@@ -57,12 +57,12 @@ Workers are named coding agents. Galère starts Codex, the program that runs eac
 
 | Worker | What it does | When it runs by default |
 | --- | --- | --- |
-| Developer | Implements and tests the requested change. Opens a pull request (PR) or publishes a report. | First step of `standard` |
+| Developer | Implements and tests the requested change. Opens a pull request (PR) or publishes a report. | First step of `develop` |
 | Reviewer | Checks a proposed delivery in its own workspace. On an umbrella, independently tests the integrated goal and challenges the Architect’s decision, including for a whole release. | After proposed code or an Architect’s completion assessment |
 | Merger | Checks prerequisites, prepares integration locally and merges approved PRs. | After your approval, for code changes |
 | Architect | Maintains [umbrella issues](CARDS.md#umbrella-issues), ranks goals, checks for regressions and partial merges, assesses completed task lists and [discusses reports with you](CARDS.md#decide-what-to-do-with-a-report). | On reports, on individual goals and in a daily project-wide review with optional earlier checks |
 
-A **harness** is the program Galère uses to start and resume a Worker. Galère 0.2.0 supports Codex CLI. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.
+A **harness** is the program Galère uses to start and resume a Worker. Galère 0.3.0 supports Codex CLI. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.
 
 A Worker keeps a [session and workspace](CARDS.md#sessions-and-workspaces) for each active card. A scheduled Worker starts a new session each time. [Worker memory](PIPELINES.md#worker-memory) carries notes between tasks in the same project.
 

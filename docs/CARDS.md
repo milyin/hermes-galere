@@ -94,6 +94,7 @@ The card shows **waiting for closure** and uses no Worker slot. Work resumes aut
 | Waiting for GitHub | A reply is saved. Check the log for the reason. Verification retries automatically without repeating the Worker’s turn. |
 | Waiting on a card | Check the listed prerequisites and any holds. |
 | Blocked | Read the reason and answer any linked question at its source. Correct the cause before retrying. |
+| Stalled after repeated visits | Compare recent choices and replies. Resolve the cause and use **Retry step** to start a new count. If the route needs to change, [check the loop limit](PIPELINES.md#stop-repeated-work) and review the consequences before restarting. |
 | Stalled or Invalid pipeline | Inspect **History**. Restore missing Workers or let the [Technician](TEAM.md#technician) investigate. |
 | Operator control | Finish the conversation and choose **Return to workflow**. |
 | Report review | Wait for the Architect’s comment on the report. Open the session to follow the review. |
@@ -109,7 +110,7 @@ A notice in **Overview** calls for attention. Clearing a notice only dismisses t
 
 ## Decide what to do with a report
 
-An investigation can finish with measurements, an audit or an explanation. In the supplied `standard` pipeline, the Developer publishes findings and returns `report` to transfer the same card to `Report`. The Architect reviews the evidence and comments on the **original GitHub issue**. You decide what to do with the findings. The card skips the code review and merge steps.
+An investigation can finish with measurements, an audit or an explanation. In the supplied `develop` pipeline, the Developer publishes findings and returns `report` to transfer the same card to `report`. The Architect reviews the evidence and comments on the **original GitHub issue**. You decide what to do with the findings. The card skips the code review and merge steps.
 
 1. Open **Overview → Needs your decision → Read proposal and reply**. On the card, **Read report** opens the underlying evidence. The proposal should explain the problem, its impact, what is already underway, what would change and which [umbrella plans](#umbrella-issues) are affected.
 2. **Post a new comment on that issue** from the configured operator account. Use ordinary language. Ask a question, reject the direction or propose a correction. The GitHub Manager forwards your reply to the same Architect. Give the Manager time to check GitHub, or choose **Schedules → intake → Run now**.

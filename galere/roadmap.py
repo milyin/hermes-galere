@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import re
 
-from . import cards
+from . import cards, loops, steps
 from .github import GitHubResponseError, Unavailable, actor, canonical, digest, edited, labels, reference
 from .store import Error, encode
 
@@ -99,8 +99,9 @@ def current(manager, row, issue):
                 (job IS NOT NULL AND (json_extract(config,'$.assignment')='plan' OR
                   (json_type(config,'$.assignment') IS NULL AND json_extract(config,'$.role')='Architect'))
                   AND result IN ('ready','blocked'))
-                OR (card=? AND json_extract(config,'$.assignment')='assess' AND result IN ('ready','more_work'))
-                OR (json_extract(config,'$.report_stage')='apply' AND result='ready' AND proof.value IS NOT NULL))""",
+                OR (card=? AND ((json_extract(config,'$.assignment')='assess' AND result IN ('ready','more_work'))
+                       OR json_type(metrics,'$.assessment')='object'))
+                OR (json_extract(config,'$.report_stage')='apply' AND proof.value IS NOT NULL))""",
             '$.identity."' + repo + '"',
             manager.project,
             row["id"],
@@ -186,7 +187,8 @@ def obstacle(manager, plan, heads):
 
 def assessment(manager, run, result):
     """Only an individual card's assessment can advance to independent review."""
-    if result["status"] not in {"ready", "more_work"}:
+    op = steps.check_for(run["config"], result["status"])
+    if op not in {"targets", "check_tasks"}:
         return None
     source = run["context"]["source"]
     cfg = manager.cfg
@@ -203,7 +205,7 @@ def assessment(manager, run, result):
     ):
         raise Error("Return the signed plan comment on the current objective using this turn’s attribution.")
     plan = parse(cfg, source, issue, note)
-    if result["status"] == "ready":
+    if op == "targets":
         if not plan["candidate"]:
             raise Error(
                 "Publish an assessment with verify status and integrated revisions before requesting review."
@@ -253,7 +255,7 @@ def report_matches(plan, report):
 def verify_reply(manager, run, raw):
     """Keep stale or incomplete reviews out of the operator's approval queue."""
     result = cards.decode(raw, run)
-    if result["status"] not in {"accept", "decline"}:
+    if steps.check_for(run["config"], result["status"]) not in {"check_goal", "check_findings"}:
         return
     row = manager.card(run["card"])
     issue = manager.gh.issue(row["source"])
@@ -312,7 +314,7 @@ def _sync(manager, row, issue, heads):
             and old
             and tx.one(
                 """SELECT 1 FROM runs WHERE project=? AND handled=0 AND
-               json_extract(config,'$.assignment') IN ('plan','apply')""",
+               (json_extract(config,'$.assignment') IN ('plan','apply') OR json_extract(config,'$.report_stage')='apply')""",
                 manager.project,
             )
         ):
@@ -322,6 +324,10 @@ def _sync(manager, row, issue, heads):
         if old != plan and not cards.record_plan(tx, fresh, plan, old):
             return
         if reason and (row["reason"] != reason or row["phase"] not in {"tracking", "work"}):
+            if old.get("candidate") and old.get("targets") != heads:
+                # The Manager observed a new integrated revision. It needs
+                # a fresh assessment even if the previous one used its budget.
+                loops.reset(tx, fresh["id"])
             cards.reconsider(tx, fresh, reason)
 
 

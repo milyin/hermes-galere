@@ -1,10 +1,30 @@
 import React from 'react'
 import { Tag, title, useApp } from './common'
-import { inputOf, requirements, sequenceOf } from './pipeline-draft.mjs'
+import { inputOf, requirements, resolve, sequenceOf } from './pipeline-draft.mjs'
 export { inputOf }
 
+export function boundPipe(p, steps) {
+  if (!p || !steps) return p
+  return {
+    ...p,
+    states: Object.fromEntries(Object.entries(p.states).map(([k, node]) => [k, resolve(p, node, steps)])),
+  }
+}
 export const definition = (row, cfg) =>
-  row.snapshot ? row.snapshot.pipelines?.[row.snapshot.active] : cfg.pipelines[row.pipeline]
+  row.snapshot
+    ? boundPipe(row.snapshot.pipelines?.[row.snapshot.active], row.snapshot.steps)
+    : boundPipe(cfg.pipelines[row.pipeline], cfg.steps)
+const legacy = {
+  propose: 'check_proposal',
+  apply: 'verify_plans',
+  merge: 'verify_delivery',
+  verify_goal: 'check_goal',
+  assess: 'targets',
+}
+export const usesCheck = (node, ...ops) =>
+  node?.checks
+    ? Object.values(node.checks).some((op) => ops.includes(op))
+    : ops.includes(legacy[node?.assignment])
 export const currentNode = (row, cfg) => {
   const p = definition(row, cfg)
   return p?.states?.[row.node || p.entry]
@@ -19,9 +39,7 @@ const rekey = (map, original, name) =>
 export function refactorWorker(cfg, old, name, agent, keep) {
   if (!keep) cfg.workers = rekey(cfg.workers, old, name)
   cfg.workers[name] = agent
-  for (const pipe of Object.values(cfg.pipelines)) {
-    for (const node of Object.values(pipe.states)) if (node.worker === old) node.worker = name
-  }
+  for (const node of Object.values(cfg.steps)) if (node.worker === old) node.worker = name
   for (const job of Object.values(cfg.schedules)) if (job.agent === old) job.agent = name
   for (const repo of [...cfg.repositories, cfg.backup].filter(Boolean)) {
     if (!Object.hasOwn(repo.identities, old)) continue
@@ -47,7 +65,7 @@ export function stepTitle(node, catalog) {
   )
 }
 
-export function Diagram({ pipe, signals, active, past = [], name }) {
+export function Diagram({ pipe, steps, signals, active, past = [], name }) {
   const {
     state: { catalog },
   } = useApp()
@@ -55,7 +73,7 @@ export function Diagram({ pipe, signals, active, past = [], name }) {
   return (
     <ol className="gl-map" aria-label={name + ' steps'}>
       {sequence.map((id, i) => {
-        const s = pipe.states[id]
+        const s = resolve(pipe, pipe.states[id], steps)
         const done = past.filter((e) => e.step === id)
         const now = active === id
         const info = catalog.checks[s.wait || s.operation]
@@ -81,7 +99,9 @@ export function Diagram({ pipe, signals, active, past = [], name }) {
               <small>
                 {!i && 'Start · '}
                 {s.worker
-                  ? catalog.assignments[s.assignment || 'task']
+                  ? s.step
+                    ? 'Step · ' + s.step
+                    : 'Captured Worker instructions'
                   : s.wait
                     ? 'Wait for a decision'
                     : 'Automatic check'}
@@ -97,6 +117,12 @@ export function Diagram({ pipe, signals, active, past = [], name }) {
                     </p>
                   )}
                   {s.prompt && <p className="gl-map-copy">{s.prompt}</p>}
+                  {s.choices &&
+                    Object.entries(s.choices).map(([k, choice]) => (
+                      <p className="gl-map-copy" key={k}>
+                        <code>{k}</code> · {choice.prompt}
+                      </p>
+                    ))}
                 </details>
               )}
             </div>

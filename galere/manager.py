@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from . import cards, reports, roadmap
+from . import cards, reports, roadmap, steps
 from . import pipelines as flow
 from .config import UMBRELLA
 from .github import InvalidAgreement, actor, canonical, deliveries, digest, edited, labels, reference
@@ -258,9 +258,12 @@ class Manager:
     def _authors(self, row, role):
         with self.store.transaction(read=True) as tx:
             runs = tx.all(
-                """SELECT config,result FROM runs WHERE card=? AND generation=? AND
-                         state='finished' AND purpose!='dialogue' AND result NOT IN
-                         ('decline','changes_requested','blocked','stale','held','reassess','approval_invalidated')
+                """SELECT config,result,json_extract(metrics,'$.published_delivery') AS published_delivery
+                         FROM runs WHERE card=? AND generation=? AND
+                         state='finished' AND purpose!='dialogue' AND
+                         coalesce(json_extract(metrics,'$.checked.outcome'),'verified')='verified'
+                         AND (json_type(config,'$.checks')='object' OR result NOT IN
+                         ('decline','changes_requested','blocked','stale','held','reassess','approval_invalidated'))
                          ORDER BY start DESC,rowid DESC""",
                 row["id"],
                 row["generation"],
@@ -268,7 +271,13 @@ class Manager:
         authors = []
         for r in runs:
             cfg = r["config"]
-            if r["result"] in cfg.get("report_results", []):
+            if "checks" in cfg:
+                author = steps.role_for(steps.check_for(cfg, r["result"]))
+                if not author and r["published_delivery"]:
+                    # Another choice may send a published delivery through a
+                    # Tester before the review. Retain the actual producer.
+                    author = "Developer"
+            elif r["result"] in cfg.get("report_results", []):
                 author = "Developer"
             elif "assignment" in cfg:
                 author = flow.ASSIGNMENT_ROLES.get(cfg["assignment"])
@@ -280,10 +289,14 @@ class Manager:
 
     @staticmethod
     def _assigned(row, action):
-        return any(s.get("assignment") == action for s in flow.definition(row["snapshot"])["states"].values())
+        check = {"develop": "check_delivery", "review": "check_review"}[action]
+        return any(steps.has(s, check) for s in flow.definition(row["snapshot"])["states"].values())
 
     def _signed(self, row, role, repo, items, *, head=None):
-        authors = self._authors(row, role)
+        return self._find_signed(self._authors(row, role), role, repo, items, head=head)
+
+    @staticmethod
+    def _find_signed(authors, role, repo, items, *, head=None):
         for item in sorted(items, key=edited, reverse=True):
             body = item.get("body") or ""
             if item.get("state") in {"CHANGES_REQUESTED", "DISMISSED", "PENDING"}:
@@ -299,12 +312,63 @@ class Manager:
                     return item
         raise InvalidAgreement(f"A signed {role} publication for this deliverable is missing")
 
+    def check_review(self, run, links):
+        """Check the current reviewer's own publication before asking for approval."""
+        urls = deliveries(self.cfg, links)
+        if not urls:
+            # A custom research pipeline can have an independent review of a
+            # report on the task itself. Check it now and again on agreement.
+            url = run["context"]["links"].get("report")
+            if not url or url != links.get("report"):
+                raise Error("Include the delivery links for the reviewed pull requests.")
+            issue = self.gh.issue(run["context"]["source"])
+            comments = issue["comments_log"]
+            report = next((i for i in comments if i["html_url"] == url), None)
+            if not report:
+                raise Error("The reviewed report is missing from this issue.")
+            repo = reference(self.cfg, issue["html_url"])[0]["name"]
+            try:
+                self._report_review([run["config"]], repo, comments, report)
+            except InvalidAgreement as exc:
+                raise Error(str(exc)) from exc
+            return
+        for url in urls:
+            repo, _, _ = reference(self.cfg, url)
+            pull = self.gh.pull(url)
+            if not linked(pull["body"], run["context"]["source"]):
+                raise Error("The reviewed delivery must reference the original issue.")
+            try:
+                self._find_signed(
+                    [run["config"]],
+                    "Reviewer",
+                    repo["name"],
+                    pull["comments_log"] + pull["reviews"],
+                    head=pull["head"]["sha"],
+                )
+            except InvalidAgreement as exc:
+                raise Error(str(exc)) from exc
+
     def _check_publications(self, row, repo, pull):
         notes = pull["comments_log"] + pull["reviews"]
         if self._assigned(row, "develop") or self._authors(row, "Developer"):
             self._signed(row, "Developer", repo, [pull, *notes])
         if self._assigned(row, "review") or self._authors(row, "Reviewer"):
             self._signed(row, "Reviewer", repo, notes, head=pull["head"]["sha"])
+
+    def _report_review(self, authors, repo, comments, report):
+        url = report["html_url"]
+        review = self._find_signed(
+            authors,
+            "Reviewer",
+            repo,
+            [
+                i
+                for i in comments
+                if re.search(re.escape(url) + r"(?![0-9])", i.get("body") or "") and i["html_url"] != url
+            ],
+        )
+        if edited(report) > edited(review):
+            raise InvalidAgreement("The report changed after its review")
 
     def _report(self, row, issue, decision):
         repo = reference(self.cfg, issue["html_url"])[0]["name"]
@@ -350,18 +414,7 @@ class Manager:
         if self._assigned(row, "develop") or self._authors(row, "Developer"):
             self._signed(row, "Developer", repo, [report])
         if self._assigned(row, "review") or self._authors(row, "Reviewer"):
-            review = self._signed(
-                row,
-                "Reviewer",
-                repo,
-                [
-                    i
-                    for i in comments
-                    if re.search(re.escape(url) + r"(?![0-9])", i.get("body") or "") and i["html_url"] != url
-                ],
-            )
-            if edited(report) > edited(review):
-                raise InvalidAgreement("The report changed after its review")
+            self._report_review(self._authors(row, "Reviewer"), repo, comments, report)
         return proof
 
     def _decision(self, issue, comment):

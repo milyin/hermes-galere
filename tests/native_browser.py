@@ -181,35 +181,44 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             nav("Team")
             has("Developer")
             nav("Pipelines")
-            has("standard")
-            # Exercise the installed renderer and the gateway's actual preview
-            # and configure commands. Keep the project's captured cards intact.
-            button("Copy pipeline standard")
-            app.get_by_label("Pipeline name", exact=True).fill("trial")
-            button("Insert step after develop · ready")
-            expect(app.get_by_role("dialog")).to_have_count(0)
+            has("develop")
+            # Exercise the installed renderer and both gateway preview paths.
+            # No real repository is connected in this isolated Hermes home.
+            app.get_by_role("tab", name="Steps", exact=True).click()
+            button("New step")
             app.get_by_label("Step name", exact=True).fill("measure")
             app.get_by_label("Worker", exact=True).select_option("Developer")
+            app.get_by_label("Step prompt", exact=True).fill("Measure throughput. {{choices}}")
+            app.get_by_label("Prompt for ready", exact=True).fill("Publish the throughput result.")
+            button("Preview prompt")
+            expect(app.locator(".gl-preview pre")).to_contain_text("Publish the throughput result.")
+            app.get_by_role("tab", name="Pipelines", exact=True).click()
+            button("Copy pipeline develop")
+            app.get_by_label("Pipeline name", exact=True).fill("trial")
+            button("Insert step after check_delivery · verified")
+            expect(app.get_by_role("dialog")).to_have_count(0)
+            app.get_by_label("Choose step", exact=True).select_option(label="measure · Developer")
+            button("Insert step")
             expect(app.get_by_label("Destination for ready on measure", exact=True)).to_have_value(
                 "to.review"
             )
-            button("Test reply for develop")
-            app.get_by_label("Sample result", exact=True).select_option("ready")
+            button("Test reply for measure")
+            app.get_by_label("Sample choice", exact=True).select_option("ready")
             button("Check reply")
-            expect(app.locator(".gl-test")).to_contain_text("Valid reply → measure")
+            expect(app.locator(".gl-test")).to_contain_text("Valid reply → review")
             button("Save changes")
             expect(app.get_by_role("button", name="Save changes", exact=True)).to_have_count(0)
             nav("Team")
             nav("Pipelines")
             button("trial")
-            expect(app.get_by_label("Destination for ready on develop", exact=True)).to_have_value(
+            expect(app.get_by_label("Destination for verified on check_delivery", exact=True)).to_have_value(
                 "to.measure"
             )
             button("Developer measure step")
             button("Remove step")
             expect(app.get_by_label("Send incoming routes to", exact=True)).to_have_value("review")
             button("Remove from pipeline")
-            expect(app.get_by_label("Destination for ready on develop", exact=True)).to_have_value(
+            expect(app.get_by_label("Destination for verified on check_delivery", exact=True)).to_have_value(
                 "to.review"
             )
             button("Delete pipeline trial")
@@ -217,7 +226,13 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             button("Save changes")
             expect(app.get_by_role("button", name="Save changes", exact=True)).to_have_count(0)
             expect(app.get_by_role("button", name="trial", exact=True)).to_have_count(0)
-            print("PASS inline pipeline editing, preview, save and removal in the installed WebApp")
+            app.get_by_role("tab", name="Steps", exact=True).click()
+            button("Step measure Developer")
+            button("Delete step measure")
+            button("Save changes")
+            expect(app.get_by_role("button", name="Save changes", exact=True)).to_have_count(0)
+            expect(app.get_by_role("button", name="Step measure Developer", exact=True)).to_have_count(0)
+            print("PASS create and preview a step, insert it into a copy, save, reopen, detach and delete")
             nav("Schedules")
             has("New schedule")
             nav("Activity")

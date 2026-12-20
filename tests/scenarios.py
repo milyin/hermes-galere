@@ -45,6 +45,7 @@ FIELDS = {
     "result.applied": "at worker run result request",
     "result.invalid": "at worker run pipeline step field attempt category",
     "pipeline.transition": "at pipeline step result destination state generation",
+    "pipeline.loop": "at pipeline step generation limit path",
     "cards": "id closed blocked eligible state phase pipeline active_pipeline node priority effective position dependencies require_closed waiting",
     "active": "worker run session request",
     "slots": "used",

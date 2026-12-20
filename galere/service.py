@@ -51,15 +51,31 @@ class Service:
                 with self.store.transaction() as tx:
                     tx.clear("model-" + profile["name"])
 
-    def verify_changes(self, old, cfg, actor):
+    def verify_project(self, project, cfg):
+        if project:
+            with self.store.transaction(read=True) as tx:
+                snapshots = [
+                    row["snapshot"]
+                    for row in tx.all(
+                        """SELECT snapshot FROM cards WHERE project=? AND deleted IS NULL
+                             AND phase!='closed' AND snapshot IS NOT NULL
+                             GROUP BY coalesce(json_extract(snapshot,'$.revision'),id)""",
+                        project,
+                    )
+                ]
+            if snapshots:
+                return self.apps.verify(cfg, captured=snapshots)
+        return self.apps.verify(cfg)
+
+    def verify_changes(self, project, old, cfg, actor):
         if access_scope(old) == access_scope(cfg):
             return
         if actor == "ProjectManager":
             from . import owner
 
-            report = owner.request(self.store, "verify", {"config": cfg})
+            report = owner.request(self.store, "verify", {"project": project, "config": cfg})
         else:
-            report = self.apps.verify(cfg)
+            report = self.verify_project(project, cfg)
         require_access(cfg, report)
 
     def configure(self, project, data, actor="operator"):
@@ -130,6 +146,8 @@ class Service:
             if action == "preview":
                 from .protocol import preview
 
+                if "definition" in data:
+                    return preview(tx.project(data["project"])["config"], data)
                 return preview(Project.parse(data["config"]), data)
             if action == "template":
                 return Project.parse(data["config"])
@@ -165,7 +183,7 @@ class Service:
             if cfg is None:
                 with self.store.transaction(read=True) as tx:
                     cfg = tx.project(p)["config"]
-            return self.apps.verify(Project.parse(cfg))
+            return self.verify_project(p, Project.parse(cfg))
         if action == "check_prerequisites":
             return prerequisites.inspect(self.store, self.apps, data.get("app_id"))
         if action == "check_tools":
@@ -228,7 +246,7 @@ class Service:
             if revision != saved["revision"]:
                 raise Error("Project settings changed. Review them before starting.")
             prerequisites.require_tools(self.store)
-            require_access(saved["config"], self.apps.verify(saved["config"]))
+            require_access(saved["config"], self.verify_project(p, saved["config"]))
             if host.paused(self.store):
                 raise Error("Hermes is paused. Resume it before starting new work.")
             diagnostics.step("Activate the verified revision and its schedules")

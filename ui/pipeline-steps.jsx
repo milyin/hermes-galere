@@ -1,93 +1,228 @@
 import React, { useState } from 'react'
 import { Button, Check, Doc, Icon, Input, Problem, useApp } from './common'
-import { stepTitle } from './pipelines'
-import { useDesigner, NewResult, ResultFields, Requirements, TestReply } from './pipeline-fields'
+import { stepTitle, where } from './pipelines'
+import { useDesigner, TestReply } from './pipeline-fields'
 import {
-  bySignal,
+  choiceLabel,
   chosen,
   display,
+  entries,
+  fixedRoute,
   fresh,
   incoming,
   inputOf,
   insert,
+  integrates,
   nameError,
+  needsWorker,
+  placement,
   remove,
-  replaceKind,
   requirements,
+  resolve,
   routeName,
   sequenceOf,
-  workers,
+  stepError,
 } from './pipeline-draft.mjs'
 
-const closed = (n) =>
-  ['prerequisites', 'verify_delivery', 'verify_objective', 'close'].includes(n.operation) ||
-  n.assignment === 'merge'
-const keyOf = (d, node, k) => (node.worker ? display(d.signals[k]) : k)
+const closed = (n) => ['prerequisites', 'verify_delivery', 'verify_objective', 'close'].includes(n.operation)
 const at = (id) => '[data-node="' + id + '"] '
 const routeAt = (id, k) => at(id) + '[data-route="' + k + '"] '
-const required = (n, k) =>
-  k === 'blocked' ||
-  (k === 'stale' && ['apply', 'merge'].includes(n.assignment)) ||
-  (k === 'decline' && n.assignment === 'verify_goal')
-
+const kindOf = (n) => (n.step ? 'step' : n.operation ? 'operation' : 'wait')
+const codeOf = (n) => kindOf(n) + '.' + n[kindOf(n)]
 function useStep(id) {
   const all = useDesigner()
-  const { pipe, p, view, show, action } = all
+  const { pipe, p, view, show, action, d } = all
   const node = p.states[id]
+  const bound = resolve(p, node, d.steps)
   const set = (fields) => action((next) => Object.assign(next.pipelines[pipe].states[id], fields))
   const change = (fn) => action((next) => fn(next.pipelines[pipe].states[id]))
   const editing = view.step === id ? view.editor : ''
   const done = () => show({}, at(id) + '.gl-step-trigger')
-  return { ...all, node, set, change, editing, done }
+  return { ...all, node, bound, set, change, editing, done }
 }
 
 function Insert({ id, result }) {
-  const { cfg, p, pipe, action, d } = useDesigner()
-  const choices = workers(cfg, 'task')
-  const agent = choices.find((k) => cfg.workers[k].role === 'Custom') || choices[0]
-  const disabled = Object.keys(p.states).length >= 64 || !agent
+  const { p, show, view, d } = useDesigner()
+  const disabled = Object.keys(p.states).length >= 64
   const step = id && p.states[id]
-  const add = () => {
-    const key = fresh(p.states, 'step')
-    action(
-      (next) => insert(next.pipelines[pipe], agent, key, id, result),
-      { step: key, editor: 'step' },
-      at(key) + '.gl-step-fields input',
-      true,
-    )
-  }
   const label = step
-    ? 'Insert step after ' + display(step) + ' · ' + keyOf(d, step, result)
+    ? 'Insert step after ' + display(step) + ' · ' + choiceLabel(d, step, result)
     : 'Insert first step before ' + display(p.states[p.entry])
+  const open = view.editor === 'insert' && id === view.step && result === view.result
   return (
     <Button
       icon="plus"
       tone="ghost small gl-insert"
       disabled={disabled}
-      title={!agent ? 'Add a Worker in Team' : disabled ? 'A pipeline supports up to 64 steps' : label}
+      title={disabled ? 'A pipeline supports up to 64 steps' : label}
       aria-label={label}
-      onClick={add}
+      aria-expanded={open}
+      onClick={() =>
+        show(open ? {} : { editor: 'insert', step: id, result }, open ? null : '.gl-inserting select')
+      }
     >
       {step ? 'Step' : 'First step'}
     </Button>
   )
 }
 
+// Show the effects of replacement before changing any route. The same
+// chooser is used to add a first step and to insert one on a single edge.
+function Choose({ id, result, replace = false }) {
+  const { cfg, catalog, d, p, pipe, show, action, reject } = useDesigner()
+  const old = replace ? p.states[id] : undefined
+  const [picked, pick] = useState()
+  const [continuation, select] = useState()
+  const previous = replace ? null : id ? p.states[id].on[result] : { to: p.entry }
+  const value = picked ?? (old ? codeOf(old) : '')
+  const [kind, key] = value.split('.')
+  const worker = kind === 'step'
+  const name = worker ? display(d.steps[key]) : key
+  const step = key && placement(old?.name || fresh(p.states, name), kind, key, d, catalog, old)
+  const current = old && codeOf(old) === value
+  const problem = worker && !current && stepError(d, cfg, key)
+  const selected = id && p.states[id]
+  const mayCheck = replace
+    ? p.entry !== id && incoming(p, id).every((item) => p.states[item.step].step)
+    : !!selected?.step
+  const beforeCheck = needsWorker(catalog, p.states[previous?.to])
+  const builtins = (kind, list) =>
+    Object.keys(list)
+      .filter(
+        (op) =>
+          !beforeCheck &&
+          (!catalog.kinds[op] || catalog.kinds[op] === inputOf(p)) &&
+          (mayCheck || !catalog.publication_checks.includes(op) || op === old?.operation),
+      )
+      .map((op) => [kind + '.' + op, catalog.checks[op].title])
+  const options = [
+    ...(old ? [] : [['', 'Choose a step']]),
+    ...entries(d.steps).map(([id, s]) => ['step.' + id, display(s) + ' · ' + s.worker]),
+    ...builtins('wait', catalog.waits),
+    ...builtins('operation', catalog.operations),
+  ]
+  const outcomes = step
+    ? entries(step.on)
+        .filter(([k]) => !fixedRoute(kind, k))
+        .map(([k]) => [k, choiceLabel(d, step, k)])
+    : []
+  const onward = continuation ?? outcomes.find(([k]) => !routeName(step.on[k]))?.[0] ?? outcomes[0]?.[0]
+  const dropped =
+    old && step
+      ? Object.keys(old.on)
+          .map((k) => choiceLabel(d, old, k))
+          .filter((label) => !Object.keys(step.on).some((k) => choiceLabel(d, step, k) === label))
+      : []
+  const commit = () => {
+    if (!step || current || problem) return
+    const target = old ? id : step.name
+    if (worker && cfg.workers[d.steps[key].worker].role === 'Merger') step.requires_closed = true
+    action(
+      (next) => {
+        const pipeline = next.pipelines[pipe]
+        if (old) pipeline.states[id] = step
+        else insert(pipeline, step, routeName(previous) ? onward : null, id, result)
+      },
+      { editor: 'step', step: target },
+      at(target) + '.gl-step-fields input',
+      !old,
+    )
+    pick()
+  }
+  return (
+    <div className={old ? 'gl-stack' : 'gl-inline gl-inserting gl-stack'}>
+      {!old && (
+        <h4>
+          {selected
+            ? 'Insert after ' + display(selected) + ' · ' + choiceLabel(d, selected, result)
+            : 'Insert before ' + display(p.states[p.entry])}
+        </h4>
+      )}
+      <div className="gl-form">
+        <Input
+          label="Choose step"
+          value={value}
+          options={options}
+          onChange={(v) => {
+            pick(v)
+            select()
+          }}
+        />
+        {step && previous && routeName(previous) && outcomes.length > 1 && (
+          <Input
+            label={
+              'Continue to ' +
+              (previous.to ? display(p.states[previous.to]) : display(d.pipelines[previous.pipeline])) +
+              ' on'
+            }
+            value={onward}
+            options={outcomes}
+            onChange={select}
+          />
+        )}
+      </div>
+      {beforeCheck && <small>The next check needs a reply, so only a Worker step can go here.</small>}
+      {problem && (
+        <div className="gl-row">
+          <Problem>{problem.message}</Problem>
+          <Button tone="small" onClick={() => reject({ ...problem, page: 'steps', kind: 'step', id: key })}>
+            Fix in Steps
+          </Button>
+        </div>
+      )}
+      {step && !current && !problem && (
+        <>
+          <p>
+            {worker ? 'Worker · ' + d.steps[key].worker : catalog.checks[key].inputs} Outcomes ·{' '}
+            {Object.keys(step.on)
+              .map((k) => choiceLabel(d, step, k))
+              .join(', ')}
+          </p>
+          {old && (
+            <p>
+              Matching outcomes keep their destinations.{' '}
+              {dropped.length ? 'Remove these routes · ' + dropped.join(', ') : ''}
+            </p>
+          )}
+          <p>Choose the missing destinations on the diagram before saving.</p>
+        </>
+      )}
+      {(!old || !current) && (
+        <div className="gl-row">
+          <Button tone="small primary" disabled={!step || !!problem} onClick={commit}>
+            {old ? 'Replace step' : 'Insert step'}
+          </Button>
+          <Button
+            tone="small ghost"
+            onClick={() =>
+              old ? pick() : show({}, id ? routeAt(id, result) + '.gl-insert' : '.gl-design-labels button')
+            }
+          >
+            Cancel
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function RemoveStep({ id }) {
-  const { p, pipe, action, node, d, show } = useStep(id)
+  const { p, pipe, action, node, d, show, catalog } = useStep(id)
   const routes = incoming(p, id)
   const redirects = routes.map(
-    ({ step, result }) => display(p.states[step]) + ' · ' + keyOf(d, p.states[step], result),
+    ({ step, result }) => display(p.states[step]) + ' · ' + choiceLabel(d, p.states[step], result),
   )
   if (p.entry === id) redirects.unshift('Entry step')
+  const mayCheck = p.entry !== id && routes.every(({ step }) => p.states[step].step)
+  const allowed = (k) => k !== id && (mayCheck || !needsWorker(catalog, p.states[k]))
   const options = Object.entries(p.states)
-    .filter(([k]) => k !== id)
+    .filter(([k]) => allowed(k))
     .map(([k, n]) => [k, display(n)])
   const choices = Array.from(
     new Set(
       Object.values(node.on)
         .map((r) => r.to)
-        .filter((k) => k && k !== id),
+        .filter((k) => k && allowed(k)),
     ),
   )
   const [target, select] = useState(choices.length === 1 ? choices[0] : '')
@@ -103,7 +238,7 @@ function RemoveStep({ id }) {
           note={'This changes ' + redirects.join(', ') + '. Other branches stay in place.'}
         />
       ) : (
-        <p>This step has no incoming routes.</p>
+        <p>This position has no incoming routes.</p>
       )}
       <div className="gl-row">
         <Button tone="small" onClick={() => show({ step: id, editor: 'step' }, at(id) + '.gl-step-trigger')}>
@@ -128,84 +263,28 @@ function RemoveStep({ id }) {
 }
 
 function StepFields({ id }) {
-  const { cfg, d, p, pipe, node, set, action, catalog, show, done, warn } = useStep(id)
-  const kind = node.worker ? 'worker' : node.operation ? 'operation' : 'wait'
-  const compatible = (group) =>
-    Object.entries(catalog[group]).filter(([a]) => !catalog.kinds[a] || catalog.kinds[a] === inputOf(p))
-  const actions = compatible('assignments')
-  const options = (group) => compatible(group).map(([a]) => [a, catalog.checks[a].title])
-  const contract = catalog.checks[node.operation || node.wait]
-  const change = (type, assignment) => {
-    const next = replaceKind(node, type, assignment, catalog, cfg)
-    if (!next) {
-      warn({ pipe, step: id, message: 'Add a compatible Worker in Team before assigning this step.' })
-      return
-    }
-    action((x) => {
-      x.pipelines[pipe].states[id] = next
-    })
-  }
+  const { p, node, set, show, done, d, catalog } = useStep(id)
   const from = incoming(p, id).map(
-    ({ step, result }) => display(p.states[step]) + ' · ' + keyOf(d, p.states[step], result),
+    ({ step, result }) => display(p.states[step]) + ' · ' + choiceLabel(d, p.states[step], result),
   )
-  const invalid = nameError(p.states, id, 'step')
+  const invalid = nameError(p.states, id, 'position')
+  const contract = catalog.checks[node.operation || node.wait]
+  const fixed = closed(node) || integrates(p, node)
   return (
     <div className="gl-inline gl-stack gl-step-fields">
       <div className="gl-form">
         <Input
-          label="Step name"
+          label="Position name"
           value={node.name}
           maxLength={48}
           error={invalid}
           onChange={(name) => set({ name })}
+          note="A local name for this step in the diagram."
         />
-        <Input
-          label="Step type"
-          options={[
-            ['worker', 'Worker assignment'],
-            ['wait', 'Wait for a decision'],
-            ['operation', 'Built-in operation'],
-          ]}
-          value={kind}
-          onChange={(type) =>
-            change(type, type === 'worker' ? 'task' : options(type === 'wait' ? 'waits' : 'operations')[0][0])
-          }
-        />
-        {node.worker ? (
-          <>
-            <Input
-              label="Assignment"
-              value={node.assignment || 'task'}
-              options={actions}
-              onChange={(a) => change('worker', a)}
-            />
-            <Input
-              label="Worker"
-              options={workers(cfg, node.assignment)}
-              value={node.worker}
-              onChange={(worker) => set({ worker })}
-            />
-          </>
-        ) : (
-          <Input
-            label={node.wait ? 'Decision' : 'Operation'}
-            options={options(node.wait ? 'waits' : 'operations')}
-            value={node.wait || node.operation}
-            onChange={(v) => change(kind, v)}
-          />
-        )}
+        <Choose id={id} replace />
       </div>
-      {!!from.length && <p>Reached from {from.join(', ')}</p>}
-      {node.worker ? (
-        <Input
-          label="Step instructions"
-          value={node.prompt}
-          rows={2}
-          maxLength={32000}
-          onChange={(prompt) => set({ prompt })}
-          note="These instructions apply here. Change the shared prompt and model in Team."
-        />
-      ) : (
+      {from.length > 0 && <p>Reached from {from.join(', ')}</p>}
+      {contract && (
         <p>
           <b>{contract.actor}</b> · {contract.inputs}
         </p>
@@ -215,8 +294,8 @@ function StepFields({ id }) {
           Allow dependent cards to stack on work at this step
         </Check>
         <Check
-          checked={!!node.requires_closed || closed(node)}
-          disabled={closed(node)}
+          checked={!!node.requires_closed || fixed}
+          disabled={fixed}
           onChange={(requires_closed) => set({ requires_closed })}
         >
           Wait for all prerequisites to close before proceeding
@@ -227,13 +306,13 @@ function StepFields({ id }) {
           tone="small dangerText"
           disabled={Object.keys(p.states).length === 1}
           onClick={() =>
-            show({ step: id, editor: 'remove' }, at(id) + '.gl-inline :is(select, button:enabled)')
+            show({ step: id, editor: 'remove' }, at(id) + '.gl-inline :is(select,button:enabled)')
           }
         >
           Remove step
         </Button>
         <small className="gl-grow">
-          Changing the step type replaces its results. <Doc topic="priority">Dependencies and stacking</Doc>
+          Removing a position keeps the step in Steps. <Doc topic="priority">Dependencies and stacking</Doc>
         </small>
         <Button tone="small" disabled={!!invalid} onClick={done}>
           Done
@@ -242,129 +321,14 @@ function StepFields({ id }) {
     </div>
   )
 }
-
-function AddResult({ id }) {
-  const { d, pipe, node, action, done } = useStep(id)
-  const available = Object.keys(d.signals).filter((k) => !Object.hasOwn(node.on, k))
-  const [pick, select] = useState()
-  const key = available.includes(pick) ? pick : available[0]
-  const add = () =>
-    action(
-      (x) => {
-        x.pipelines[pipe].states[id].on[key] = {}
-      },
-      { editor: 'result', step: id, result: key },
-      routeAt(id, key) + 'select',
-    )
-  return (
-    <div className="gl-inline gl-stack">
-      <div className="gl-row gl-filters">
-        {key && (
-          <>
-            <Input
-              label="Available result"
-              options={available.map((k) => [k, display(d.signals[k])])}
-              value={key}
-              onChange={select}
-            />
-            <Button tone="small" onClick={add}>
-              Add result
-            </Button>
-          </>
-        )}
-        <NewResult step={id} />
-        <Button tone="ghost small" onClick={done}>
-          Cancel
-        </Button>
-      </div>
-      <p>{key ? d.signals[key].description : 'Every defined result is already available here.'}</p>
-    </div>
-  )
-}
-
-function ResultOptions({ id, k }) {
-  const { d, node, cfg, pipe, catalog, editing, action, show, change } = useStep(id)
-  const name = display(d.signals[k])
-  const route = node.on[k]
-  const fields = requirements({ ...node, on: { [k]: { ...route, require: [] } } }, k, d.signals, catalog)
-  const defining = editing === 'define'
-  const incomplete =
-    !Object.hasOwn(cfg.signals, k) && !d.signals[k].description.trim() && bySignal(d, k).length === 1
-  const drop = () =>
-    action(
-      (x) => {
-        delete x.pipelines[pipe].states[id].on[k]
-        if (incomplete) delete x.signals[k]
-      },
-      {},
-      at(id) + '.gl-add-result',
-    )
-  return (
-    <div className="gl-inline gl-stack gl-result-options">
-      <div className="gl-row">
-        <h4>
-          <code>{name}</code>
-        </h4>
-        <p className="gl-grow">{d.signals[k].description}</p>
-        {!required(node, k) && (
-          <Button
-            tone="small dangerText"
-            aria-label={'Remove result ' + name + ' from ' + display(node)}
-            onClick={drop}
-          >
-            Remove result
-          </Button>
-        )}
-      </div>
-      {incomplete && <p>Removing this result also discards its unfinished definition.</p>}
-      {defining && <ResultFields local id={k} />}
-      <Requirements
-        label={'Extra fields for ' + name}
-        value={route.require}
-        note={
-          fields.length
-            ? 'Already required · ' + fields.join(', ')
-            : 'Optional at this step · reason or links.name'
-        }
-        update={(require) =>
-          change((n) => {
-            n.on[k].require = require
-          })
-        }
-      />
-      <div className="gl-row">
-        <Button
-          tone="small"
-          aria-expanded={defining}
-          onClick={() =>
-            show(
-              { editor: defining ? 'result' : 'define', step: id, result: k },
-              defining ? routeAt(id, k) + 'button' : '.gl-defined [type=text]:enabled, .gl-defined textarea',
-            )
-          }
-        >
-          {defining ? 'Hide shared definition' : 'Change shared definition'}
-        </Button>
-        <small className="gl-grow">
-          {required(node, k) ? 'This step requires this result. ' : ''}
-          <Doc topic="results">Results and destinations</Doc>
-        </small>
-        <Button tone="small" onClick={() => show({}, routeAt(id, k) + 'button')}>
-          Done
-        </Button>
-      </div>
-    </div>
-  )
-}
-
 function Route({ id, k, sequence }) {
-  const { d, pipe, p, node, catalog, change, editing, view, show, problem, open } = useStep(id)
+  const { d, pipe, p, node, bound, catalog, change, editing, view, show, problem, open } = useStep(id)
   const { pending } = useApp()
   const route = node.on[k]
-  const key = keyOf(d, node, k)
+  const key = choiceLabel(d, node, k)
   const label = display(node)
-  const selected = view.result === k && (editing === 'result' || editing === 'define')
-  const fields = requirements(node, k, d.signals, catalog)
+  const selected = view.result === k && editing === 'result'
+  const fields = requirements(bound, k, null, catalog)
   const value = routeName(route)
   const loop = route.to && sequence.indexOf(route.to) <= sequence.indexOf(id)
   const fixed = node.operation && (k === 'pending' || k === 'closed')
@@ -372,16 +336,15 @@ function Route({ id, k, sequence }) {
   const transferrable = Object.entries(d.pipelines).filter(
     ([, target]) =>
       inputOf(target) === inputOf(p) ||
-      (node.worker &&
+      (node.operation === 'check_report' &&
+        k === 'verified' &&
         inputOf(p) === 'task' &&
-        inputOf(target) === 'report' &&
-        fields.includes('links.report') &&
-        !fields.some((x) => /^links\.delivery(?:-\d+)?(?: on GitHub)?$/.test(x))),
+        inputOf(target) === 'report'),
   )
   const incompatible = route.pipeline && transferrable.every(([id]) => id !== route.pipeline)
   const redirect = (option) =>
     change((n) => {
-      n.on[k] = { ...chosen(option), ...(route.require?.length ? { require: route.require } : {}) }
+      n.on[k] = chosen(option)
     })
   return (
     <>
@@ -395,16 +358,16 @@ function Route({ id, k, sequence }) {
         data-route={k}
       >
         <div className="gl-return">
-          {node.worker ? (
+          {node.step ? (
             <Button
               tone="ghost small"
               aria-expanded={selected}
-              title={d.signals[k].description}
+              title={bound.choices[k].prompt}
               aria-label={'Result ' + key + ' on ' + label}
               onClick={() =>
                 show(
                   selected ? {} : { step: id, editor: 'result', result: k },
-                  selected ? undefined : at(id) + '.gl-result-options input',
+                  selected ? undefined : routeAt(id, k) + 'button',
                 )
               }
             >
@@ -428,7 +391,7 @@ function Route({ id, k, sequence }) {
               aria-invalid={invalid || undefined}
               title={
                 route.to
-                  ? 'Continue to ' + stepTitle(p.states[route.to], catalog)
+                  ? 'Continue to ' + stepTitle(resolve(p, p.states[route.to], d.steps), catalog)
                   : route.wait
                     ? 'Wait for resolution, then retry ' + label
                     : 'Choose a step or transfer this card'
@@ -439,12 +402,14 @@ function Route({ id, k, sequence }) {
                 Choose destination
               </option>
               <optgroup label="Steps">
-                {sequence.map((step) => (
-                  <option key={step} value={'to.' + step}>
-                    {display(p.states[step])}
-                    {step === id ? ' (repeat)' : ''}
-                  </option>
-                ))}
+                {sequence
+                  .filter((step) => node.step || step === route.to || !needsWorker(catalog, p.states[step]))
+                  .map((step) => (
+                    <option key={step} value={'to.' + step}>
+                      {display(p.states[step])}
+                      {step === id ? ' (repeat)' : ''}
+                    </option>
+                  ))}
               </optgroup>
               <optgroup label="Transfer this card">
                 {transferrable.map(([name, target]) => (
@@ -458,12 +423,12 @@ function Route({ id, k, sequence }) {
                   </option>
                 )}
               </optgroup>
-              {node.worker && <option value="wait.resolution">Wait for resolution</option>}
+              {node.step && <option value="wait.resolution">Wait for resolution</option>}
             </select>
           )}
         </div>
         <div className="gl-wire-action">
-          {(route.to || !value) && <Insert id={id} result={k} />}
+          {!fixed && !route.wait && <Insert id={id} result={k} />}
           {route.pipeline && (
             <Button
               tone="small ghost"
@@ -488,17 +453,33 @@ function Route({ id, k, sequence }) {
           <Problem>{problem.message}</Problem>
         </div>
       )}
-      {selected && <ResultOptions id={id} k={k} />}
+      {selected && (
+        <div className="gl-inline gl-stack">
+          <p className="gl-map-copy">{bound.choices[k].prompt}</p>
+          <div className="gl-row">
+            <Button
+              tone="small"
+              onClick={() =>
+                show({ page: 'steps', kind: 'step', id: node.step }, '[data-choice="' + k + '"] textarea')
+              }
+            >
+              Open choice in Steps
+            </Button>
+          </div>
+        </div>
+      )}
+      {editing === 'insert' && view.result === k && <Choose key={k} id={id} result={k} />}
     </>
   )
 }
 
 function Step({ id, sequence }) {
-  const { p, pipe, show, node, revision, editing, problem, catalog, prepare } = useStep(id)
+  const { d, p, pipe, show, node, bound, revision, editing, problem, catalog, prepare } = useStep(id)
   const fields = editing === 'step'
   const label = display(node)
   const activeError = problem?.pipe === pipe && problem.step === id
-  const stepName = stepTitle(node, catalog)
+  const stepName = stepTitle(bound, catalog)
+  const kind = kindOf(node)
   const expand = () =>
     show(fields ? {} : { step: id, editor: 'step' }, fields ? undefined : at(id) + '.gl-step-fields input')
   const test = () => {
@@ -509,7 +490,7 @@ function Step({ id, sequence }) {
     <li
       data-node={id}
       className={
-        (node.worker ? 'worker' : node.wait ? 'decision' : 'check') +
+        (node.step ? 'worker' : node.wait ? 'decision' : 'check') +
         (editing ? ' gl-open' : '') +
         (activeError ? ' gl-invalid-node' : '')
       }
@@ -526,31 +507,23 @@ function Step({ id, sequence }) {
         </Button>
         <small>
           {p.entry === id && <strong>Start · </strong>}
-          {node.worker
-            ? catalog.assignments[node.assignment || 'task']
+          {node.step
+            ? 'Step · ' + display(d.steps[node.step])
             : node.wait
               ? 'Wait for a decision'
               : 'Automatic check'}
           {node.stackable && ' · Stacking allowed'}
-          {(node.requires_closed || closed(node)) && ' · Needs closed prerequisites'}
+          {(node.requires_closed || closed(node) || integrates(p, node)) && ' · Needs closed prerequisites'}
         </small>
-        {node.worker && (
-          <div className="gl-step-actions">
-            <Button
-              tone="ghost small gl-add-result"
-              icon="plus"
-              aria-expanded={editing === 'add'}
-              disabled={Object.keys(node.on).length >= 64}
-              aria-label={'Add result to ' + label}
-              onClick={() =>
-                show(
-                  editing === 'add' ? {} : { step: id, editor: 'add' },
-                  editing === 'add' ? undefined : at(id) + '.gl-inline :is(select, button:enabled)',
-                )
-              }
-            >
-              Result
-            </Button>
+        <div className="gl-step-actions">
+          <Button
+            tone="ghost small"
+            aria-label={(node.step ? 'Open step for ' : 'Inputs & outcomes for ') + label}
+            onClick={() => show({ page: 'steps', kind, id: node[kind] }, '.gl-definition')}
+          >
+            {node.step ? 'Open step' : 'Inputs & outcomes'}
+          </Button>
+          {node.step && (
             <Button
               tone="ghost small gl-test-trigger"
               icon="play"
@@ -560,21 +533,20 @@ function Step({ id, sequence }) {
             >
               Test reply
             </Button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
       <div className="gl-wires">
         {Object.keys(node.on).map((k) => (
           <Route key={k} id={id} k={k} sequence={sequence} />
         ))}
-        {editing === 'add' && <AddResult id={id} />}
       </div>
       {activeError && !problem.result && !nameError(p.states, id, 'step') && (
         <div tabIndex={-1} className="gl-design-error">
           <Problem>{problem.message}</Problem>
         </div>
       )}
-      {fields && <StepFields id={id} />}
+      {fields && <StepFields key={codeOf(node)} id={id} />}
       {editing === 'remove' && <RemoveStep id={id} />}
       {editing === 'test' && <TestReply key={revision} id={id} />}
     </li>
@@ -582,7 +554,7 @@ function Step({ id, sequence }) {
 }
 
 export function StepList() {
-  const { p } = useDesigner()
+  const { p, view } = useDesigner()
   const sequence = sequenceOf(p)
   return (
     <>
@@ -591,11 +563,12 @@ export function StepList() {
           Step <Insert />
         </div>
         <div>
-          <span>Result</span>
+          <span>Outcome</span>
           <span>Destination</span>
           <span>Conditions</span>
         </div>
       </div>
+      {view.editor === 'insert' && !view.step && <Choose />}
       <ol className="gl-map gl-editable" aria-label={display(p) + ' steps'}>
         {sequence.map((id) => (
           <Step key={id} id={id} sequence={sequence} />

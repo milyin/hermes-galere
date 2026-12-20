@@ -39,7 +39,10 @@ def test_card_notice_lifecycle_and_deduplication(tmp_path):
     lab.tool("retry", card=key)
     assert not notices()
     lab.engine.tick()
-    lab.act("Developer", links={"task": ISSUE, "delivery": "https://github.com/demo/project/pull/42"})
+    pull = "https://github.com/demo/project/pull/42"
+    lab.forge.publish(lab.active("Developer"), url=pull)
+    lab.act("Developer", links={"task": ISSUE, "delivery": pull})
+    lab.forge.report(lab.active("Reviewer"), url=pull)
     lab.act("Reviewer", "accept")
     assert (
         notices()[0]["url"] == "https://github.com/demo/project/pull/42"

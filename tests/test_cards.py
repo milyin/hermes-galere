@@ -217,7 +217,7 @@ def test_pipeline_snapshot_current_worker_settings_and_restart(tmp_path):
 
     def customize(cfg):
         cfg["workers"]["Tester"] = {"role": "Custom"}
-        cfg["pipelines"]["standard"]["states"]["develop"]["worker"] = "Tester"
+        cfg["steps"]["develop"]["worker"] = "Tester"
         cfg["workers"]["Reviewer"].update(prompt="Fresh instructions.", model="test-model", effort="low")
 
     change(lab, customize)
@@ -239,8 +239,8 @@ def test_deleted_worker_and_technician_repair(tmp_path):
 
     def remove(cfg):
         cfg["workers"]["Tester"] = {"role": "Custom"}
-        cfg["pipelines"]["standard"]["states"]["review"]["worker"] = "Tester"
-        cfg["pipelines"]["umbrella"]["states"]["review"]["worker"] = "Tester"
+        cfg["steps"]["review"]["worker"] = "Tester"
+        cfg["steps"]["verify_goal"]["worker"] = "Tester"
         del cfg["workers"]["Reviewer"]
 
     change(lab, remove)
@@ -249,7 +249,7 @@ def test_deleted_worker_and_technician_repair(tmp_path):
     with lab.store.transaction() as tx:
         tx.execute("INSERT INTO profiles VALUES('tech','Technician','',1)")
         tech = tx.one("SELECT * FROM profiles WHERE role='Technician'")
-    data = {"project": lab.project, "card": card, "pipeline": "standard", "worker": "Tester"}
+    data = {"project": lab.project, "card": card, "pipeline": "develop", "worker": "Tester"}
     lab.service.staff(tech, "repair", data)
     lab.engine.dispatch()
     assert lab.active("Tester")

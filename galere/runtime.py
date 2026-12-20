@@ -30,10 +30,11 @@ from . import (
     roadmap,
     runs,
     staff,
+    steps,
     workspace,
 )
 from .config import settings
-from .github import Apps, GitHub, GitHubResponseError, Unavailable, canonical, reference
+from .github import Apps, GitHub, GitHubResponseError, Unavailable, canonical, deliveries, reference
 from .manager import InvalidAgreement, Manager
 from .projects import Projects
 from .scheduler import Scheduler, complete, incident
@@ -305,7 +306,64 @@ def verify_worker(manager, run, raw, *, original=None, check=lambda: None):
     """A valid result chooses a path. GitHub evidence still authorizes each operation."""
     result = protocol.decode(raw, run)
     ctx = run["context"]
-    assignment = run["config"].get("assignment")
+    cfg = run["config"]
+    if "checks" in cfg:
+        operation = steps.check_for(cfg, result["status"])
+        if operation not in steps.REPLY_CHECKS:
+            return {}
+        info = {"operation": operation, "outcome": "verified"}
+        extra = {}
+        try:
+            if operation in {"check_delivery", "check_report"}:
+                if ctx.get("source"):
+                    reports.check_developer(manager.gh, run, raw)
+                    if operation == "check_delivery":
+                        refs = result["links"]
+                        for name, link in refs.items():
+                            if re.fullmatch(r"delivery(?:-\d+)?", name):
+                                canonical(manager.cfg, link, "pull")
+                        deliveries(manager.cfg, refs)
+                elif operation == "check_report":
+                    raise Error("A report discussion needs an external task.")
+            elif operation == "check_review":
+                if ctx.get("source"):
+                    manager.check_review(run, result.get("links", ctx["links"]))
+            elif operation in {"check_proposal", "verify_plans"}:
+                proof = reports.verify_reply(manager, run, raw, original=original, check=check)
+                extra["report_proof"] = proof
+                if proof and proof.get("check"):
+                    info.update(outcome=proof["check"], reason=proof.get("reason", ""))
+            elif operation in {"targets", "check_tasks"}:
+                assessment = roadmap.assessment(manager, run, result)
+                extra["assessment"] = assessment
+                if assessment and assessment.get("target_result"):
+                    info.update(
+                        outcome=assessment["target_result"], reason=assessment.get("target_reason", "")
+                    )
+            elif operation in {"check_goal", "check_findings"}:
+                extra["review"] = roadmap.verify_reply(manager, run, raw)
+            else:
+                raise Error("Unsupported evidence check.")
+        except GitHubResponseError as exc:
+            if exc.status != 404 or operation == "verify_plans":
+                raise
+            info.update(outcome="invalid", reason=str(exc)[:1000])
+        except (Unavailable, codex.Interrupted):
+            raise
+        except (InvalidAgreement, roadmap.Reassess) as exc:
+            if operation not in steps.STALE | {"targets", "verify_plans"}:
+                raise
+            info.update(outcome="stale", reason=str(exc)[:1000])
+        except Error as exc:
+            if operation == "verify_plans":
+                # Missing publications already have an explicit incomplete outcome.
+                # A lost close acknowledgement must retry verification in place.
+                raise
+            info.update(outcome="invalid", reason=str(exc)[:1000])
+        return {"checked": info, **extra}
+
+    # An already-started inline graph keeps its original evidence rules.
+    assignment = cfg.get("assignment")
     if ctx.get("source") and (
         assignment == "develop"
         or result["status"] == "report"
@@ -422,7 +480,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                 manager = Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg)
                 original = reports.before_turn(manager, run)
                 check()
-            if run["config"].get("assignment") == "merge" and run["purpose"] != "dialogue":
+            if steps.has(run["config"], "verify_delivery") and run["purpose"] != "dialogue":
                 with store.transaction(read=True) as tx:
                     row = tx.card(run["card"], run["project"])
                 if row["source"]:
@@ -537,7 +595,7 @@ def pulse(store):
                 logs.prune(store)
             with store.transaction(read=True) as tx:
                 candidates = tx.all(
-                    """SELECT id,config FROM projects WHERE removed IS NULL AND json_extract(config,'$.version')=2
+                    """SELECT id,config FROM projects WHERE removed IS NULL AND json_extract(config,'$.version')=3
                     AND (last_sync IS NULL OR last_sync<?) ORDER BY last_sync""",
                     tx.at - 600,
                 )

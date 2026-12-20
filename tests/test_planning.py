@@ -97,8 +97,8 @@ def test_new_project_daily_plan_and_reserving_separate_label():
     parsed = Project.parse(config)
     assert parsed["schedules"]["plan"]["cron"] == "0 8 * * *"
     assert parsed["schedules"]["plan"]["enabled"]
-    assert list(parsed["pipelines"]) == ["standard", "Report", "umbrella"]
-    assert parsed["pipelines"]["umbrella"]["states"]["review"]["worker"] == "Reviewer"
+    assert list(parsed["pipelines"]) == ["develop", "report", "umbrella"]
+    assert parsed["steps"]["verify_goal"]["worker"] == "Reviewer"
     assert "QA" not in parsed["workers"] and "qa" not in parsed["schedules"]
     for fields in (
         {"label": "Umbrella"},
@@ -220,7 +220,10 @@ def test_convert_old_approved_breakdown_without_losing_history(tmp_path):
     lab.forge.open()
     parent = lab.tool("intake", issue=ISSUE)
     lab.engine.tick()
-    lab.act("Developer", links={"task": ISSUE, "delivery": ISSUE.replace("issues/1", "pull/3")})
+    delivery = ISSUE.replace("issues/1", "pull/3")
+    lab.forge.publish(lab.active("Developer"), delivery, issue=ISSUE)
+    lab.act("Developer", links={"task": ISSUE, "delivery": delivery})
+    lab.forge.report(lab.active("Reviewer"), delivery)
     lab.act("Reviewer", "accept")
     # Simulate the legacy card saved before report routing existed.
     lab.operator("card.edit", card=parent, links={"task": ISSUE, "report": PLAN})
@@ -253,7 +256,10 @@ def test_reviewed_delivery_wakes_planner_empty_board_does_not_repeat(tmp_path):
     lab.forge.open(CHILD)
     child = lab.tool("intake", issue=CHILD)
     lab.engine.tick()
-    lab.act("Developer", links={"task": CHILD, "delivery": CHILD.replace("issues", "pull")})
+    delivery = CHILD.replace("issues", "pull")
+    lab.forge.publish(lab.active("Developer"), delivery, issue=CHILD)
+    lab.act("Developer", links={"task": CHILD, "delivery": delivery})
+    lab.forge.report(lab.active("Reviewer"), delivery)
     lab.act("Reviewer", "accept")
     assert lab.board()[child]["phase"] == "approval"
     lab.engine.tick()

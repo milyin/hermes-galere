@@ -18,6 +18,7 @@ from pydantic import (
 )
 
 from . import pipelines as flow
+from . import steps as library
 from .store import Error
 
 Name = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]{0,47}$")]
@@ -61,7 +62,8 @@ def _explain(item):
         "model": "Use the model identifier without spaces or leave it empty for the default.",
         "provider": "Use the Hermes provider identifier without spaces or leave it empty for the default.",
         "slots": "Choose 1–128 simultaneous Workers.",
-        "steps": "Choose between 1 and 32 pipeline steps.",
+        "loop_limit": "Allow 1–100 visits to a Worker step before pausing a loop.",
+        "steps": "Use up to 4,096 named Worker steps.",
         "cron": "Use five numeric UTC cron fields, for example 0 8 * * 1-5.",
         "instructions": "Limit project instructions to 32,000 characters.",
         "prompt": "Limit the prompt to 32,000 characters.",
@@ -226,21 +228,23 @@ def default_jobs():
 
 
 class Project(Document):
-    version: Literal[2] = 2
+    version: Literal[3] = 3
     name: str = Field(min_length=1, max_length=100)
     operator: Account
     label: Label = "galere"
     slots: int = Field(default=1, ge=1, le=128)
+    loop_limit: int = Field(default=3, ge=1, le=100)
     repositories: list[Repository] = Field(min_length=1, max_length=50)
     apps: dict[Name, App] = Field(min_length=1, max_length=100)
     workers: dict[Name, Worker] = Field(default_factory=default_workers, min_length=1, max_length=100)
     staff: dict[Name, Staff] = Field(
         default_factory=lambda: {"GitHubManager": Staff(), "ProjectManager": Staff()}
     )
-    signals: dict[Name, dict] = Field(default_factory=flow.vocabulary, min_length=1, max_length=128)
-    pipelines: dict[Name, dict] = Field(default_factory=flow.default_pipelines, min_length=1, max_length=64)
+    steps: dict[Name, dict] = Field(max_length=4096)
+    choice_presets: dict[Name, dict] = Field(default_factory=dict, max_length=128)
+    pipelines: dict[Name, dict] = Field(min_length=1, max_length=64)
     umbrella_pipeline: Name = "umbrella"
-    default_pipeline: Name = "standard"
+    default_pipeline: Name = "develop"
     routes: dict[Label, Name] = Field(default_factory=dict)
     schedules: dict[Name, Job] = Field(default_factory=default_jobs)
     peers: dict[Label, str] = Field(default_factory=dict)
@@ -251,10 +255,7 @@ class Project(Document):
     @model_validator(mode="before")
     @classmethod
     def migrate(cls, value):
-        document = flow.upgrade(value)
-        if isinstance(document, dict) and isinstance(document.get("signals"), dict):
-            return {**document, "signals": {**flow.vocabulary(), **document["signals"]}}
-        return document
+        return flow.project_graph(value)
 
     @model_validator(mode="after")
     def cross_check(self):
@@ -287,13 +288,11 @@ class Project(Document):
             for key in (self.default_pipeline, *self.routes.values())
         ):
             raise ValueError("Choose task pipelines for ordinary intake.")
-        flow.validate(self.pipelines, self.signals, self.workers)
-        for pipe in self.pipelines.values():
-            for node in pipe["states"].values():
-                if "worker" in node and not can_assign(
-                    self.workers[node["worker"]].model_dump(), node.get("assignment")
-                ):
-                    raise ValueError("Reserve the Merger for approved delivery")
+        for name, preset in self.choice_presets.items():
+            library.check_choice(preset, "Preset " + name)
+        for name, step in self.steps.items():
+            library.check_definition(name, step, self.workers)
+        flow.validate(self.pipelines, self.steps, self.workers)
         for job in self.schedules.values():
             if job.agent != "GitHubManager" and job.agent not in self.workers:
                 raise ValueError("Schedules can run project Workers and the GitHub Manager")
@@ -315,9 +314,9 @@ class Project(Document):
         return self
 
 
-def can_assign(worker, assignment):
+def can_assign(worker, step):
     """Keep the integration capability exclusive to approved delivery."""
-    return bool(worker) and ((worker.get("role") == "Merger") == (assignment == "merge"))
+    return bool(worker) and ((worker.get("role") == "Merger") == library.has(step, "verify_delivery"))
 
 
 class Settings(Document):

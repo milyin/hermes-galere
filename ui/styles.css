@@ -2103,8 +2103,10 @@
   margin: 6px 0 0 -5px;
 }
 .gl-root .gl-step-actions .gl-btn.small,
+.gl-root .gl-designer .gl-wire-action .gl-btn,
 .gl-root .gl-designer .gl-insert {
   min-height: 27px;
+  white-space: nowrap;
   gap: 3px;
 }
 .gl-step-actions svg,
@@ -2161,6 +2163,8 @@
 }
 .gl-root .gl-wire-action {
   display: flex;
+  flex-wrap: wrap;
+  row-gap: 3px;
   justify-content: flex-start;
 }
 .gl-path {
@@ -2364,5 +2368,209 @@
   }
   .gl-save-bar .gl-btn.small {
     padding: 5px;
+  }
+}
+
+/* Worker definitions and their fixed counterparts share the same index.
+   Keep the selection and editor in the same document, including on mobile. */
+.gl-subtabs {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  border-bottom: 1px solid var(--edge);
+}
+.gl-root .gl-designer .gl-subtabs .gl-btn.ghost[role='tab'] {
+  border-radius: 0;
+  padding: 7px 4px 10px;
+  min-height: 36px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  color: var(--dim);
+  font-size: 14px;
+}
+.gl-root .gl-designer .gl-subtabs .gl-btn.ghost[role='tab'][aria-selected='true'] {
+  color: var(--accent);
+  border-bottom-color: currentColor;
+}
+.gl-library {
+  display: grid;
+  grid-template-columns: minmax(205px, 26%) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+.gl-index {
+  padding: 12px;
+  position: sticky;
+  top: 4px;
+  max-height: calc(100cqh - 108px);
+  display: flex;
+  flex-direction: column;
+}
+.gl-index-list {
+  overflow: auto;
+  padding: 4px;
+  margin-inline: -4px;
+  scrollbar-width: thin;
+}
+.gl-index-list > div {
+  display: grid;
+  gap: 2px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.gl-root .gl-index h3 {
+  color: var(--dim);
+  font-size: 12px;
+  margin: 12px 6px 3px;
+  font-weight: 600;
+}
+.gl-root .gl-designer .gl-index .gl-btn.ghost[aria-pressed] {
+  text-align: left;
+  justify-content: flex-start;
+  box-shadow: none;
+  min-height: 34px;
+  padding: 6px;
+  color: var(--ink);
+  line-height: 1.4;
+}
+.gl-root .gl-index .gl-btn b {
+  font-weight: 550;
+}
+.gl-index .gl-btn > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 6px;
+  width: 100%;
+}
+.gl-root .gl-designer .gl-index .gl-btn.ghost[aria-pressed='true'] {
+  background: var(--tint);
+  color: var(--accent);
+}
+.gl-root .gl-index :is([aria-pressed='true'], .gl-btn:hover, .gl-btn:focus-visible) small {
+  color: var(--ink);
+}
+.gl-root .gl-index-list p {
+  padding: 8px;
+}
+.gl-definition {
+  scroll-margin-top: 12px;
+}
+.gl-definition > .gl-form,
+.gl-definition .gl-form {
+  align-items: start;
+}
+.gl-root .gl-definition h4 {
+  font-size: 15px;
+}
+.gl-root .gl-definition .gl-pad {
+  gap: 16px;
+}
+.gl-uses {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.gl-uses b {
+  margin-right: 4px;
+}
+.gl-uses button {
+  overflow-wrap: anywhere;
+}
+.gl-definition :is(pre, textarea),
+.gl-designer .gl-test pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.gl-root .gl-definition textarea {
+  font: inherit;
+  line-height: 1.52;
+  min-height: 64px;
+  resize: vertical;
+}
+.gl-step-spec {
+  display: grid;
+  grid-template-columns: minmax(0, 27%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px 14px;
+}
+.gl-step-spec dt {
+  font-weight: 600;
+}
+.gl-root .gl-step-spec dd {
+  color: var(--dim);
+}
+.gl-choices {
+  border-top: 1px solid var(--edge);
+  padding-top: 16px;
+}
+.gl-choice,
+.gl-preview {
+  padding: 12px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.gl-choice .gl-row > .gl-field {
+  flex: 1 1 165px;
+}
+.gl-choice .gl-row:has(.gl-field) {
+  align-items: end;
+}
+.gl-choice code {
+  font-weight: 600;
+  color: var(--accent);
+}
+.gl-choice .gl-row .gl-btn.dangerText {
+  min-height: 36px;
+}
+.gl-root .gl-preview pre {
+  max-height: 400px;
+  overflow: auto;
+  line-height: 1.6;
+}
+.gl-step-fields .gl-stack .gl-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+.gl-inserting {
+  border: 1px solid var(--edge);
+}
+.gl-map-copy {
+  white-space: pre-wrap;
+}
+@container (max-width:750px) {
+  .gl-library {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .gl-index {
+    position: static;
+    max-height: none;
+  }
+  .gl-index-list {
+    max-height: 180px;
+  }
+  .gl-index-list > div {
+    grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  }
+  .gl-index-list h3 {
+    grid-column: 1/-1;
+  }
+  .gl-step-spec {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .gl-step-spec dt {
+    margin-top: 8px;
+  }
+  .gl-definition .gl-panel-title,
+  .gl-definition .gl-pad,
+  .gl-choice {
+    padding: 12px;
+  }
+  .gl-index .gl-field {
+    gap: 3px;
   }
 }

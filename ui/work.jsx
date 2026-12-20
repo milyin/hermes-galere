@@ -33,7 +33,17 @@ import {
   useQuery,
 } from './common'
 import { operationName } from './diagnostics'
-import { currentNode, definition, Diagram, inputOf, isGoal, isReport, stepTitle } from './pipelines'
+import {
+  boundPipe,
+  usesCheck,
+  currentNode,
+  definition,
+  Diagram,
+  inputOf,
+  isGoal,
+  isReport,
+  stepTitle,
+} from './pipelines'
 
 const activityNames = {
   'card.tracking': 'Task converted to an umbrella',
@@ -43,6 +53,8 @@ const activityNames = {
   'plan.verification': 'Integrated result ready for review',
   'plan.cycle': 'Circular subtask link rejected',
   'pipeline.transition': 'Pipeline advanced',
+  'pipeline.loop': 'Repeated route paused',
+  'pipeline.preflight': 'Evidence changed before a turn',
   'pipeline.migrated': 'Pipeline upgraded',
   'pipeline.renamed': 'Pipeline renamed for future starts',
   'config.migrated': 'Project pipelines upgraded',
@@ -112,6 +124,11 @@ function EventList({ events }) {
                 {x.card && !row ? ' · Previous card ' + id(x.card) : ''}
                 {x.details.reason ? ' · ' + eventReason(x) : ''}
                 {x.details.result ? ' · ' + x.details.result : ''}
+                {x.kind === 'pipeline.loop' &&
+                  ' · Limit ' +
+                    x.details.limit +
+                    ' · ' +
+                    x.details.path.map((s) => s.at + ' (' + s.choice + ')').join(' → ')}
                 {x.kind === 'pipeline.transition' &&
                   ' → ' + (x.details.target || x.details.destination + ' / ' + x.details.state)}
                 {x.details.revision ? ' · ' + id(x.details.revision) : ''}
@@ -652,6 +669,7 @@ function Pipeline({ row }) {
 }
 
 function Captured({ row, events }) {
+  const { project, go } = useApp()
   const snapshot = row.snapshot
   if (!snapshot) return null
   if (!snapshot.pipelines)
@@ -669,6 +687,7 @@ function Captured({ row, events }) {
     .map((e) => e.details)
   const current = snapshot.active
   const origin = snapshot.origin
+  const configured = current === origin ? row.pipeline : current
   const visible = [current, ...Object.keys(snapshot.pipelines).filter((name) => name !== current)]
   return (
     <div className="gl-stack">
@@ -681,7 +700,13 @@ function Captured({ row, events }) {
             ·{' '}
           </>
         )}{' '}
-        Execution {row.generation} · <Doc topic="snapshot">Captured pipeline</Doc> {id(snapshot.revision)}
+        Execution {row.generation} · <Doc topic="snapshot">Captured pipeline</Doc> {id(snapshot.revision)}{' '}
+        {snapshot.loop_limit && ' · Pause after ' + snapshot.loop_limit + ' visits to a Worker step'}
+        {Object.hasOwn(project.config.pipelines, configured) && (
+          <Button tone="small ghost" onClick={() => go('Pipelines', configured)}>
+            Open project pipeline · {configured}
+          </Button>
+        )}
       </p>
       {visible.map((name) => (
         <details className="gl-graph-details" key={name}>
@@ -698,6 +723,7 @@ function Captured({ row, events }) {
           <Diagram
             name={name}
             pipe={snapshot.pipelines[name]}
+            steps={snapshot.steps}
             signals={snapshot.signals}
             active={name === current && !row.closed ? row.node : undefined}
             past={path.filter((e) => e.pipeline === name)}
@@ -1163,18 +1189,19 @@ export function CardEditor({ row }) {
   )
 }
 
-function assigned(row, cfg, action, signal) {
-  if (row.snapshot?.report_worker && ['propose', 'apply'].includes(action)) return row.snapshot.report_worker
+function assigned(row, cfg, check, signal) {
+  if (row.snapshot?.report_worker && ['check_proposal', 'verify_plans'].includes(check))
+    return row.snapshot.report_worker
   const pipe = definition(row, cfg)
   const current = currentNode(row, cfg)
-  if (current?.assignment === action) return current.worker
+  if (usesCheck(current, check)) return current.worker
   const route = current?.on[signal]
-  const transfer = row.snapshot?.pipelines?.[route?.pipeline]
+  const transfer = boundPipe(row.snapshot?.pipelines?.[route?.pipeline], row.snapshot?.steps)
   const next = transfer ? transfer.states[transfer.entry] : pipe?.states[route?.to]
-  if (next?.assignment === action) return next.worker
+  if (usesCheck(next, check)) return next.worker
   const names = new Set(
     Object.values(pipe?.states || {})
-      .filter((s) => s.assignment === action)
+      .filter((s) => usesCheck(s, check))
       .map((s) => s.worker),
   )
   return names.size === 1 ? [...names][0] : 'the assigned Worker'
@@ -1186,11 +1213,11 @@ function NextAction({ row, queued }) {
   const node = currentNode(row, project.config)
   const step = node?.worker || row.active_pipeline || row.pipeline
   const report = isReport(row)
-  const proposer = assigned(row, project.config, 'propose', 'revise')
-  const applying = assigned(row, project.config, 'apply', 'approve')
-  const assessor = assigned(row, project.config, 'assess', 'done')
-  const reviewer = assigned(row, project.config, 'verify_goal')
-  const merger = assigned(row, project.config, 'merge', 'approve')
+  const proposer = assigned(row, project.config, 'check_proposal', 'revise')
+  const applying = assigned(row, project.config, 'verify_plans', 'approve')
+  const assessor = assigned(row, project.config, 'targets', 'done')
+  const reviewer = assigned(row, project.config, 'check_goal')
+  const merger = assigned(row, project.config, 'verify_delivery', 'approve')
   let description = {
     report_review:
       step +
@@ -1225,8 +1252,15 @@ function NextAction({ row, queued }) {
           : 'Automation is frozen. Open a session to talk to a Worker or return the card to the workflow.',
     invalid:
       'The saved steps no longer match the team. Restore the missing Worker, or choose a valid pipeline and restart.',
-    stalled:
-      'Automatic retries stopped. Inspect the last run before retrying this step. The Technician can help recover stalled work.',
+    stalled: row.loop ? (
+      <>
+        Inspect the repeated route and latest replies. After resolving the cause, choose Retry step to reset
+        the count. If you edited the workflow, use Restart card to apply it.{' '}
+        <Doc topic="loops">Visit limits</Doc>
+      </>
+    ) : (
+      'Automatic retries stopped. Inspect the last run before retrying this step. The Technician can help recover stalled work.'
+    ),
     closed: report
       ? 'After ' +
         applying +
@@ -1270,14 +1304,13 @@ function NextAction({ row, queued }) {
         ? 'The GitHub Manager will check delivery and your approval before closing this card.'
         : 'Check the linked result and close this card when satisfied.',
     delivery: 'Approval recorded. ' + step + ' is next.',
-    work:
-      node?.assignment === 'verify_goal'
+    work: usesCheck(node, 'check_goal', 'check_findings')
+      ? step +
+        ' will independently verify the entire goal against the integrated project, including requirements shared by several subtasks.'
+      : usesCheck(node, 'targets', 'check_tasks')
         ? step +
-          ' will independently verify the entire goal against the integrated project, including requirements shared by several subtasks.'
-        : node?.assignment === 'assess'
-          ? step +
-            ' will check the integrated goal, add missing work or submit evidence for independent review.'
-          : 'Ready for ' + step + '. Eligible work starts automatically as capacity becomes available.',
+          ' will check the integrated goal, add missing work or submit evidence for independent review.'
+        : 'Ready for ' + step + '. Eligible work starts automatically as capacity becomes available.',
   }[row.state]
   return (
     <div className="gl-stack gl-advice">
@@ -1563,7 +1596,7 @@ export function CardSheet({ card }) {
             Request reassessment
           </Button>
         )}
-        {!held && !row.run && !row.closed && row.snapshot && !isGoal(row) && !isReport(row) && (
+        {!held && !row.run && !row.closed && row.snapshot?.pipelines && !isGoal(row) && !isReport(row) && (
           <select
             aria-label="Return to step"
             value=""
@@ -1578,8 +1611,8 @@ export function CardSheet({ card }) {
             }}
           >
             <option value="">Return to step…</option>
-            {Object.entries(row.snapshot.pipelines[row.snapshot.active].states)
-              .filter(([, s]) => s.worker && s.assignment !== 'merge')
+            {Object.entries(definition(row).states)
+              .filter(([, s]) => s.worker && !usesCheck(s, 'verify_delivery', 'verify_plans'))
               .map(([id, node]) => (
                 <option key={id} value={id}>
                   {id} · {node.worker}

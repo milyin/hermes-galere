@@ -13,6 +13,14 @@ from .layout import tab_through
 from .usability import run_browser_tasks
 
 
+def library(w):
+    w.root.get_by_role("tab", name="Steps", exact=True).click()
+
+
+def pipelines(w):
+    w.root.get_by_role("tab", name="Pipelines", exact=True).click()
+
+
 def scenarios(w):
     home = w.home
     forge = Forge(lambda *args, **kw: None)
@@ -48,96 +56,171 @@ def scenarios(w):
     w.click("Save changes")
     w.contains("New evidence on · Idle queue off")
     w.nav("Pipelines")
-    # One page draft spans every pipeline, vocabulary and intake. It must
-    # survive switching diagrams and overview refreshes without writing to Git.
+    # One page draft spans the library, diagrams and routing. Simulate an
+    # operator changing their mind before publishing anything.
     w.audit("inline-diagram")
-    expect(w.root.get_by_role("button", name="Edit pipeline standard")).to_have_count(0)
-    w.click("Open pipeline Report from develop")
-    w.contains("From standard / develop · report")
-    w.click("Issue routing")
+    tabs = w.root.get_by_role("tab")
+    expect(tabs).to_have_text(["Steps", "Pipelines"])
+    expect(w.root.get_by_role("button", name="Edit pipeline develop")).to_have_count(0)
+    w.click("Open pipeline report from check_report")
+    w.contains("From develop / check_report · verified")
+    w.nav("Cards")
+    w.nav("Pipelines")
+    w.contains("From develop / check_report · verified")
+    w.click("Inputs & outcomes for check_proposal")
+    w.has("Built-in · read only")
+    w.has("Proposing Worker")
+    w.has("links.proposal")
+    w.has("verified")
+    w.has("invalid")
+    w.has("stale")
+    expect(w.field("Step prompt")).to_have_count(0)
+    w.audit("fixed-evidence")
+    w.click("Step Proposal decision")
+    w.has("approve")
+    w.has("revise")
+    w.click("Step Verify plan updates")
+    w.contains("before the Worker updates a plan")
+    w.click("Step Check prerequisites")
+    w.contains("All implementation prerequisites")
+    w.click("Step propose Planner")
+    assert "only permitted write" in w.field("Step prompt").input_value()
+    w.field("Step prompt").fill("Start a proposal.")
+    w.click("Save changes")
+    w.contains("Include {{choices}} exactly once")
+    expect(w.field("Step prompt")).to_be_focused()
+    w.click("Insert choices")
+    expect(w.field("Step prompt")).to_have_value("Start a proposal.\n\n{{choices}}")
+    w.click("Undo")
+    w.click("Undo")
+    assert "only permitted write" in w.field("Step prompt").input_value()
+    w.click("Discard")
+    assert "only permitted write" in w.field("Step prompt").input_value()
+    w.field("Step prompt").fill("First change. {{choices}}")
+    w.click("Preview prompt")
+    w.field("Step prompt").fill("Second change. {{choices}}")
+    w.click("Undo")
+    expect(w.field("Step prompt")).to_have_value("First change. {{choices}}")
+    w.click("Discard")
+    w.click("Discard changes")
+    assert "only permitted write" in w.field("Step prompt").input_value()
+    pipelines(w)
+    w.click("develop")
+    w.click("Open step for review")
+    w.field("Worker").select_option("Builder")
+    w.click("Save changes")
+    w.contains("Choose a different Worker for independent review")
+    w.nav("Cards")
+    w.click("Cancel")
+    w.click("Discard")
+    w.click("Discard changes")
+    pipelines(w)
+    w.click("Issue routing & limits")
     expect(w.field("Umbrella pipeline")).to_be_in_viewport()
+    w.field("Maximum visits to the same Worker step").fill("0")
+    w.click("Save changes")
+    w.contains("Enter a whole number from 1 to 100.")
+    w.field("Maximum visits to the same Worker step").fill("4")
+    w.audit("loop-limit")
     writes = len(home.actions)
-    for previous, name in (("Report", "analysis"), ("umbrella", "objective"), ("standard", "ship")):
+    for previous, name in (("report", "analysis"), ("umbrella", "objective"), ("develop", "ship")):
         w.click(previous)
         w.click("Rename pipeline " + previous)
         w.field("Pipeline name").fill(name)
         expect(w.root.get_by_role("dialog")).to_have_count(0)
         w.click("Done")
     w.click("Refresh")
-    expect(w.field("Destination for report on develop").locator("option:checked")).to_have_text(
+    expect(w.field("Destination for verified on check_report").locator("option:checked")).to_have_text(
         "Pipeline analysis"
     )
-    w.click("Issue routing")
+    w.click("Issue routing & limits")
     expect(w.field("Umbrella pipeline").locator("option:checked")).to_have_text("objective")
     expect(w.field("Default pipeline").locator("option:checked")).to_have_text("ship")
-    w.click("Results")
-    w.click("Result ready")
-    w.field("Required fields").fill("reason, links.test")
+    library(w)
+    w.field("Find a step").fill("uilder")
+    expect(w.button("Step develop Builder")).to_be_visible()
+    w.field("Find a step").fill("")
+    w.click("Step develop Builder")
+    w.contains("ship / develop")
+    expect(w.button("Delete step develop")).to_be_disabled()
+    expect(w.button("Add choice")).to_have_count(0)
+    expect(w.field("Choice name")).to_have_count(0)
+    expect(w.field("Required fields")).to_have_count(0)
+    expect(w.field("Prompt for ready")).to_be_editable()
+    assert "{{choices}}" in w.field("Step prompt").input_value()
+    w.click("Preview prompt")
+    expect(w.root.locator(".gl-preview pre")).to_contain_text("Required fields · links.delivery")
+    w.field("Preview for").select_option(label="Step alone")
+    expect(w.root.locator(".gl-preview pre")).not_to_contain_text("Required fields · links.delivery")
+    w.audit("shared-preview")
+    w.click("Clone step develop")
+    expect(w.field("Step name")).to_be_focused()
+    w.field("Step name").fill("conditional")
+    w.field("Step prompt").fill("Design the smallest fix. {{choices}}")
+    w.field("Prompt for ready").fill("Proceed to independent review.")
+    w.click("Add choice")
+    w.field("Choice name").fill("needs_benchmark")
+    w.field("Prompt for needs_benchmark").fill("Test throughput before review.")
+    w.field("Required fields").fill("links.delivery, reason")
     w.click("Undo")
     expect(w.field("Required fields")).to_have_value("")
     w.click("Redo")
-    expect(w.field("Required fields")).to_have_value("reason, links.test")
-    w.click("Restore built-in definition")
-    expect(w.field("Required fields")).to_have_value("")
-    w.click("Result report")
-    w.contains("Always required")
-    expect(w.field("Additional required fields")).to_have_value("")
-    w.click("Done")
-    w.click("New result")
-    w.field("Result name").fill("needs_benchmark")
-    w.field("When to return it").fill("Test throughput before review.")
-    w.field("Required fields").fill("links.delivery, reason")
-    w.click("Done")
-    w.has("needs_benchmark")
-    w.audit("create-result")
-    assert len(home.actions) == writes
-    w.click("Save changes")
-    expect(w.button("Save changes")).to_have_count(0)
-    assert len(home.actions) == writes + 1
-    w.click("ship")
-    expect(w.field("Destination for report on develop")).to_have_value("pipeline.analysis")
-    expect(w.field("Destination for blocked on develop")).to_have_value("wait.resolution")
-    w.click("Auditor review step")
-    w.field("Worker").select_option("Builder")
-    w.click("Save changes")
-    w.contains("different Worker for independent review")
-    expect(w.root.locator('[data-node="review"] [role=alert]')).to_be_in_viewport()
-    w.click("Delivery decision decision step")
-    w.field("Step type").select_option("worker")
-    expect(w.field("Destination for ready on decision")).to_have_value("")
-    expect(w.field("Allow dependent cards to stack on work at this step")).to_be_checked()
-    w.nav("Cards")
-    w.dialog("Discard changes").wait_for()
-    w.click("Cancel")
-    expect(w.field("Step type")).to_have_value("worker")
-    w.click("Discard")
-    w.click("Discard changes")
-    expect(w.root.get_by_role("dialog")).to_have_count(0)
-    saved = home.overview()["project"]["config"]["pipelines"]["ship"]["states"]
-    assert saved["decision"]["wait"] == "delivery" and saved["review"]["worker"] == "Auditor"
-    w.click("Result blocked on develop")
-    expect(w.button("Remove result blocked from develop")).to_have_count(0)
-    w.click("Insert step after develop · ready")
-    expect(w.field("Step name")).to_be_focused()
+    expect(w.field("Required fields")).to_have_value("links.delivery, reason")
+    w.click("Preview prompt")
+    expect(w.root.locator(".gl-preview pre")).to_contain_text(
+        "needs_benchmark — Test throughput before review."
+    )
+    w.field("Prompt for needs_benchmark").fill("Verify throughput for hot paths.")
+    expect(w.root.locator(".gl-preview pre")).to_contain_text(
+        "needs_benchmark — Verify throughput for hot paths."
+    )
+    w.audit("create-choice")
+    w.click("New step")
     w.field("Step name").fill("measure")
     w.field("Worker").select_option("Tester")
-    w.field("Step instructions").fill("Test the proposed revision.")
-    expect(w.field("Destination for ready on measure")).to_have_value("to.review")
-    w.audit("insert-step")
-    w.click("Auditor review step")
-    w.field("Step name").fill("audit")
-    w.field("Destination for decline on audit").select_option(label="measure")
-    w.field("Destination for ready on develop").select_option(label="audit")
-    w.click("Add result to develop")
-    w.field("Available result").select_option(label="needs_benchmark")
-    w.click("Add result")
+    w.field("Step prompt").fill("Measure the proposed revision.\n{{choices}}")
+    w.field("Prompt for ready").fill("Relate each sample to a revision.")
+    w.click("Add choice")
+    w.field("Choice name").fill("ready")
+    w.click("Save changes")
+    w.contains("Choose a unique choice name.")
+    pipelines(w)
+    w.click("ship")
+    w.click("Insert step after develop · ready")
+    expect(w.field("Choose step").locator("option[value='wait.delivery']")).to_have_count(0)
+    w.page.keyboard.press("Escape")
+    expect(w.button("Insert step after develop · ready")).to_be_focused()
+    w.click("Insert step after develop · ready")
+    w.field("Choose step").select_option(label="measure · Tester")
+    expect(w.button("Insert step")).to_be_disabled()
+    w.audit("invalid-definition")
+    w.click("Fix in Steps")
+    expect(w.field("Choice name")).to_be_focused()
+    w.field("Choice name").fill("unneeded")
+    w.click("Remove choice unneeded")
+    pipelines(w)
+    w.click("ship")
+    expect(w.field("Destination for needs_benchmark on develop")).to_have_count(0)
+    w.click("Builder develop step")
+    w.field("Choose step").select_option(label="conditional · Builder")
+    w.click("Replace step")
     w.click("objective")
     w.click("Save changes")
     w.contains("Choose exactly one destination")
     expect(w.field("Destination for needs_benchmark on develop")).to_be_focused()
     expect(w.root.locator('[data-node="develop"] [role=alert]')).to_be_in_viewport()
     w.audit("missing-route")
-    w.field("Destination for needs_benchmark on develop").select_option(label="measure")
+    w.field("Destination for needs_benchmark on develop").select_option(label="review")
+    w.click("Insert step after develop · needs_benchmark")
+    w.field("Choose step").select_option(label="measure · Tester")
+    w.field("Continue to review on").select_option(label="ready")
+    w.click("Insert step")
+    expect(w.field("Position name")).to_be_focused()
+    expect(w.field("Destination for ready on measure")).to_have_value("to.review")
+    w.audit("insert-step")
+    w.click("Auditor review step")
+    w.field("Position name").fill("audit")
+    w.field("Destination for decline on audit").select_option(label="measure")
     w.click("Tester measure step")
     w.click("Remove step")
     w.contains("develop · needs_benchmark")
@@ -158,15 +241,16 @@ def scenarios(w):
     w.click("Keep step")
     expect(w.root.get_by_role("dialog")).to_have_count(0)
     w.click("Result needs_benchmark on develop")
-    w.click("Remove result needs_benchmark from develop")
-    expect(w.field("Destination for needs_benchmark on develop")).to_have_count(0)
-    w.click("Undo")
-    expect(w.field("Destination for needs_benchmark on develop").locator("option:checked")).to_have_text(
-        "measure"
-    )
+    w.contains("Verify throughput for hot paths.")
+    w.click("Open choice in Steps")
+    expect(w.field("Prompt for needs_benchmark")).to_be_focused()
+    expect(w.button("Delete step conditional")).to_be_disabled()
+    expect(w.button("Remove choice needs_benchmark")).to_have_count(0)
+    w.click("Open ship / develop")
+    assert len(home.actions) == writes
     writes = len(home.actions)
     w.click("Test reply for develop")
-    w.field("Sample result").select_option("needs_benchmark")
+    w.field("Sample choice").select_option("needs_benchmark")
     reply = w.field("Sample JSON reply")
     good = reply.input_value()
     invalid = json.loads(good)
@@ -187,13 +271,13 @@ def scenarios(w):
     w.page.set_viewport_size(dict(width=1280, height=860))
     w.field("Destination for needs_benchmark on develop").select_option(label="audit")
     w.click("Test reply for develop")
-    w.field("Sample result").select_option("needs_benchmark")
+    w.field("Sample choice").select_option("needs_benchmark")
     w.click("Check reply")
     w.contains("→ audit")
     w.click("Undo")
-    expect(w.field("Sample result")).to_have_count(0)
+    expect(w.field("Sample choice")).to_have_count(0)
     w.click("Test reply for develop")
-    w.field("Sample result").select_option("needs_benchmark")
+    w.field("Sample choice").select_option("needs_benchmark")
     w.click("Check reply")
     w.contains("→ measure")
     w.click("Save changes")
@@ -203,7 +287,14 @@ def scenarios(w):
     cfg = home.overview()["project"]["config"]
     stages = cfg["pipelines"]["ship"]["states"]
     assert stages["develop"]["on"]["needs_benchmark"] == {"to": "measure"}
-    assert stages["develop"]["on"]["report"] == {"pipeline": "analysis"}
+    assert stages["develop"]["step"] == "conditional"
+    assert stages["check_report"]["on"]["verified"] == {"pipeline": "analysis"}
+    assert cfg["loop_limit"] == 4
+    assert cfg["steps"]["conditional"]["choices"]["needs_benchmark"]["require"] == [
+        "links.delivery",
+        "reason",
+    ]
+    assert cfg["steps"]["measure"]["worker"] == "Tester"
     assert stages["audit"]["on"]["decline"] == {"to": "measure"}
     assert stages["measure"]["on"]["ready"] == {"to": "audit"}
     assert cfg["schedules"]["plan"]["agent"] == "Planner"
@@ -223,6 +314,8 @@ def scenarios(w):
     complete(home.store, run["request"], raw, error=message, metrics=metrics)
     home.engine.tick(timers=False)
     assert home.pending[0]["session"] == run["session"]
+    assert "Verify throughput for hot paths." in run["context"]["contract"]["needs_benchmark"]["description"]
+    forge.publish(home.pending[0])
     home.finish("needs_benchmark", links=dict(task=ISSUE, delivery=PR), reason="New hot path")
     home.engine.dispatch()
     assert home.pending[0]["worker"] == "Tester"
@@ -240,7 +333,17 @@ def scenarios(w):
     expect(w.root.locator(".gl-map .current")).to_contain_text("Tester")
     w.contains("needs_benchmark → ship / measure")
     w.audit("captured-pipeline")
-    w.close()
+    w.click("Open project pipeline · ship")
+    expect(w.button("Rename pipeline ship")).to_be_visible()
+    w.click("Copy pipeline ship")
+    w.field("Pipeline name").fill("future")
+    w.click("Issue routing & limits")
+    w.field("Default pipeline").select_option(label="future")
+    w.click("ship")
+    expect(w.button("Delete pipeline ship")).to_be_disabled()
+    w.contains("1 open card assigned")
+    w.click("Discard")
+    w.click("Discard changes")
     w.nav("Stats")
     w.click("Replies")
     w.contains("Invalid replies")
@@ -269,7 +372,7 @@ def scenarios(w):
     w.has("Benchmarker")
     updated = home.overview()["project"]["config"]
     assert {"Tester", "Benchmarker"} <= updated["workers"].keys()
-    assert updated["pipelines"]["ship"]["states"]["measure"]["worker"] == "Benchmarker"
+    assert updated["steps"]["measure"]["worker"] == "Benchmarker"
     w.nav("Pipelines")
     w.click("Rename pipeline ship")
     w.field("Pipeline name").fill("build")
@@ -278,7 +381,7 @@ def scenarios(w):
     w.button("Rename pipeline build").wait_for()
     row = home.overview()["cards"][0]
     assert row["pipeline"] == "build" and row["active_pipeline"] == "ship"
-    assert row["snapshot"]["pipelines"]["ship"]["states"]["measure"]["worker"] == "Tester"
+    assert row["snapshot"]["steps"]["measure"]["worker"] == "Tester"
     home.finish()
     home.engine.dispatch()
     assert home.pending[0]["worker"] == "Auditor"
@@ -297,9 +400,48 @@ def scenarios(w):
     assert home.pending[0]["worker"] == "Tester"
     home.finish()
     home.engine.dispatch()
+    forge.report(home.pending[0])
     home.finish("accept")
     exercise_discussion_and_goal(w, manager, forge)
     inline_branches(w)
+    repeat_review(w)
+
+
+def repeat_review(w):
+    """A real saved limit stops two Workers before an extra turn is reserved."""
+    home = w.home
+    pipelines(w)
+    w.click("Issue routing & limits")
+    w.field("Maximum visits to the same Worker step").fill("2")
+    w.click("Save changes")
+    expect(w.button("Save changes")).to_have_count(0)
+    project = home.overview()["project"]
+    card = home.service.operator(
+        "card.create", dict(project=project["id"], title="Repeated review", links={"task": "local:42"})
+    )
+    home.engine.dispatch()
+    home.finish("ready")
+    for _ in range(2):
+        home.engine.dispatch()
+        assert home.pending[0]["worker"] == "Auditor"
+        home.finish("decline", reason="Repeat with a larger input.")
+        home.engine.dispatch()
+        assert home.pending[0]["worker"] == "Benchmarker"
+        home.finish()
+    home.engine.dispatch()
+    assert not home.pending
+    w.click("Refresh")
+    w.nav("Cards")
+    w.click("Open card Repeated review")
+    w.contains("Loop paused after 2 visits to build/audit")
+    w.contains("build/measure (ready)")
+    w.contains("Retry step to reset the count")
+    w.audit("loop-paused")
+    w.click("Retry step")
+    w.contains("Ready for Auditor")
+    w.close()
+    home.engine.dispatch()
+    assert home.pending[0]["card"] == card and home.pending[0]["worker"] == "Auditor"
 
 
 def inline_branches(w):
@@ -329,11 +471,13 @@ def inline_branches(w):
     expect(w.field("Pipeline name")).to_be_focused()
     w.field("Pipeline name").fill("experimental")
     w.click("Insert first step before develop")
-    w.field("Step name").fill("develop")
+    w.field("Choose step").select_option(label="measure · Benchmarker")
+    w.click("Insert step")
+    w.field("Position name").fill("develop")
     w.click("Save changes")
-    w.contains("Choose a unique step name")
-    expect(w.field("Step name")).to_be_focused()
-    w.field("Step name").fill("triage")
+    w.contains("Choose a unique position name")
+    expect(w.field("Position name")).to_be_focused()
+    w.field("Position name").fill("triage")
     expect(w.field("Entry step").locator("option:checked")).to_have_text("triage")
     expect(w.field("Destination for ready on triage")).to_have_value("to.develop")
     w.click("Remove step")
@@ -342,105 +486,112 @@ def inline_branches(w):
     w.click("Remove from pipeline")
     expect(w.field("Entry step")).to_have_value("develop")
 
-    # Define a result on its originating branch and handle it with a new Worker.
-    w.click("Add result to develop")
-    w.click("New result")
-    w.field("Result name").fill("needs_data")
-    w.field("When to return it").fill("Collect more evidence before review.")
-    w.field("Required fields").fill("reason")
-    w.field("Extra fields for needs_data").fill("links.sample")
-    w.page.set_viewport_size(dict(width=340, height=660))
-    w.page.emulate_media(color_scheme="dark", reduced_motion="reduce")
-    w.audit("result-inline-phone")
+    # A copy references the same definitions. Changing a prompt is shared.
+    w.click("Open step for develop")
+    w.contains("build / develop")
+    w.contains("experimental / develop")
+    w.field("Prompt for ready").fill("Publish a reproducible test case.")
+    w.click("Open experimental / develop")
+    w.click("Result ready on develop")
+    w.contains("Publish a reproducible test case.")
+    w.click("Open choice in Steps")
+    expect(w.field("Prompt for ready")).to_be_focused()
+    w.click("Clone step conditional")
+    w.field("Step name").fill("extended")
+    w.click("Add choice")
+    w.field("Choice name").fill("needs_data")
+    w.field("Prompt for needs_data").fill("Collect more evidence before review.")
+    w.field("Required fields").fill("reason,links.sample")
+    w.page.set_viewport_size(dict(width=360, height=740))
+    w.audit("new-choice-phone")
+    w.click("Preview prompt")
+    expect(w.root.locator(".gl-preview pre")).to_contain_text("Collect more evidence")
+    w.audit("step-preview-phone")
+    tab_through(w)
+    pipelines(w)
+    w.click("experimental")
+    w.click("Builder develop step")
+    w.field("Choose step").select_option(label="extended · Builder")
+    w.click("Replace step")
     w.field("Destination for needs_data on develop").select_option(label="audit")
     w.click("Insert step after develop · needs_data")
-    w.field("Step name").fill("measure_more")
-    w.field("Worker").select_option("Benchmarker")
-    expect(w.field("Destination for ready on measure_more")).to_have_value("to.audit")
+    w.field("Choose step").select_option(label="measure · Benchmarker")
+    w.click("Insert step")
+    w.field("Position name").fill("measure_more")
     w.audit("insert-inline-phone")
     w.click("Test reply for develop")
-    w.field("Sample result").select_option("needs_data")
-    reply = json.loads(w.field("Sample JSON reply").input_value())
-    assert reply["reason"] and reply["links"]["sample"]
+    w.field("Sample choice").select_option("needs_data")
+    body = json.loads(w.field("Sample JSON reply").input_value())
+    assert body["reason"] and body["links"]["sample"]
     w.click("Check reply")
     w.contains("→ measure_more")
-    expect(w.root.get_by_role("dialog")).to_have_count(0)
     w.audit("reply-inline-phone")
-    tab_through(w)
     w.page.set_viewport_size(dict(width=1280, height=860))
-    w.page.emulate_media(color_scheme="light")
-    w.click("Results")
-    w.click("Result needs_data")
-    expect(w.button("Delete result")).to_be_disabled()
-    w.field("Result name").fill("gather_data")
-    w.click("experimental")
-    expect(w.field("Destination for gather_data on develop").locator("option:checked")).to_have_text(
-        "measure_more"
-    )
     w.click("Save changes")
     expect(w.button("Save changes")).to_have_count(0)
     now = home.overview()["project"]["config"]
-    assert now["signals"]["gather_data"]["require"] == ["reason"]
-    assert now["pipelines"]["experimental"]["states"]["develop"]["on"]["gather_data"] == dict(
-        to="measure_more", require=["links.sample"]
-    )
-    assert "gather_data" not in now["pipelines"]["build"]["states"]["develop"]["on"]
+    assert now["steps"]["extended"]["choices"]["needs_data"]["require"] == ["reason", "links.sample"]
+    assert now["pipelines"]["experimental"]["states"]["develop"]["step"] == "extended"
+    assert now["pipelines"]["build"]["states"]["develop"]["step"] == "conditional"
+    assert "needs_data" not in now["steps"]["conditional"]["choices"]
     w.click("Delete pipeline experimental")
     w.click("Remove pipeline")
-    w.click("Results")
-    w.click("Result gather_data")
-    w.click("Delete result")
+    library(w)
+    w.click("Step extended Builder")
+    expect(w.button("Delete step extended")).to_be_disabled()
+    w.contains("Save the pipelines without this step")
     w.click("Save changes")
     expect(w.button("Save changes")).to_have_count(0)
-    assert "experimental" not in home.overview()["project"]["config"]["pipelines"]
-    assert "gather_data" not in home.overview()["project"]["config"]["signals"]
-
+    w.click("Delete step extended")
+    w.click("Save changes")
+    expect(w.button("Save changes")).to_have_count(0)
+    assert "extended" not in home.overview()["project"]["config"]["steps"]
     # Discard after Undo clears history without a redundant confirmation.
+    pipelines(w)
     w.click("build")
     w.click("Insert first step before develop")
+    w.field("Choose step").select_option(label="measure · Benchmarker")
+    w.click("Insert step")
     w.click("Undo")
     w.click("Discard")
     expect(w.root.get_by_role("dialog")).to_have_count(0)
     expect(w.button("Redo")).to_have_count(0)
 
-    # Editing a Worker prompt in another session must never lose a page of
-    # changes or let a stale configuration overwrite the new Worker prompt.
-    w.click("Builder develop step")
-    w.field("Step instructions").fill("Local instructions.")
+    # A newer Worker model or prompt is compatible with this change to a step.
+    w.click("Open step for develop")
+    local = "Local instructions. {{choices}}"
+    w.field("Step prompt").fill(local)
     server = home.overview()["project"]
     cfg = server["config"]
     cfg["workers"]["Builder"]["prompt"] = "Updated elsewhere."
     cfg["schedules"]["plan"]["on_idle"] = True
     home.service.projects.save(server["id"], cfg, server["revision"])
     w.click("Refresh")
-    expect(w.field("Step instructions")).to_have_value("Local instructions.")
+    expect(w.field("Step prompt")).to_have_value(local)
     expect(w.button("Save changes")).to_be_enabled()
     w.audit("draft-across-refresh")
     w.click("Save changes")
     expect(w.button("Save changes")).to_have_count(0)
     cfg = home.overview()["project"]["config"]
-    assert cfg["pipelines"]["build"]["states"]["develop"]["prompt"] == "Local instructions."
+    assert cfg["steps"]["conditional"]["prompt"] == local
     assert cfg["workers"]["Builder"]["prompt"] == "Updated elsewhere."
     assert cfg["schedules"]["plan"]["on_idle"]
 
-    # A second operator saved in the meantime. Keep local work available and
-    # require a deliberate reload before accepting the other revision.
-    w.click("build")
-    w.click("Builder develop step")
-    w.field("Step instructions").fill("Local work in progress.")
+    # A competing edit to a shared step must never be overwritten.
+    w.field("Step prompt").fill("Local work in progress. {{choices}}")
     server = home.overview()["project"]
     cfg = server["config"]
-    cfg["pipelines"]["build"]["states"]["develop"]["prompt"] = "Other operator’s revision."
+    cfg["steps"]["conditional"]["prompt"] = "Other operator’s revision. {{choices}}"
     home.service.projects.save(server["id"], cfg, server["revision"])
     w.click("Refresh")
     w.contains("Project settings changed while you were editing")
-    expect(w.field("Step instructions")).to_have_value("Local work in progress.")
+    expect(w.field("Step prompt")).to_have_value("Local work in progress. {{choices}}")
     expect(w.button("Save changes")).to_be_disabled()
     w.audit("diagram-stale")
     w.click("Reload")
     w.click("Discard changes")
-    w.click("Builder develop step")
-    expect(w.field("Step instructions")).to_have_value("Other operator’s revision.")
+    expect(w.root.get_by_role("tab", name="Steps")).to_have_attribute("aria-selected", "true")
+    expect(w.field("Step prompt")).to_have_value("Other operator’s revision. {{choices}}")
 
 
 def exercise_discussion_and_goal(w, manager, forge):
@@ -464,7 +615,7 @@ def exercise_discussion_and_goal(w, manager, forge):
     w.close()
     home.engine.dispatch()
     (planner,) = home.pending
-    assert planner["worker"] == "Planner" and planner["config"]["assignment"] == "propose"
+    assert planner["worker"] == "Planner" and planner["config"]["definition"] == "propose"
     proposal = source + "#issuecomment-2"
     notes.append(
         item(
@@ -483,7 +634,7 @@ def exercise_discussion_and_goal(w, manager, forge):
     manager.intake({"issue": goal})
     home.engine.tick(timers=False)
     (assessor,) = home.pending
-    assert assessor["worker"] == "Planner" and assessor["config"]["assignment"] == "assess"
+    assert assessor["worker"] == "Planner" and assessor["config"]["definition"] == "assess"
     plan = goal + "#issuecomment-1"
     notes = forge.issues[goal]["comments_log"]
     notes.append(
@@ -503,7 +654,7 @@ def exercise_discussion_and_goal(w, manager, forge):
     w.close()
     home.engine.dispatch()
     (auditor,) = home.pending
-    assert auditor["worker"] == "Auditor" and auditor["config"]["assignment"] == "verify_goal"
+    assert auditor["worker"] == "Auditor" and auditor["config"]["definition"] == "verify_goal"
     review = goal + "#issuecomment-2"
     notes.append(item("example[bot]", review, f"Verified {plan} at {HEAD}\n" + signature(auditor)))
     home.finish("accept", links={"task": goal, "plan": plan, "report": review})

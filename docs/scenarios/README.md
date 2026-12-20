@@ -37,7 +37,7 @@ Fixtures start on 5 January 2026 at 00:00 UTC. Defaults are one project, one Wor
 
 ### Custom project settings
 
-Use the optional `project` block to run the fixture with your own Workers, results or pipeline edits. The runner merges nested fields into the fixture before project validation. A list replaces the original list. Quote `"on"` in YAML so it is read as the name of the routes field. See [conditional testing](conditional-testing.yaml) for a `needs_benchmark` result, the Tester step and a missing-field correction. Do not copy real operator names, keys or repository details into a fixture.
+Use the optional `project` block to run the fixture with your own Workers, shared `steps`, `pipelines` and `loop_limit`. The runner merges nested fields into the fixture before project validation. A list replaces the original list. Quote `"on"` in YAML so it is read as the name of the routes field. See [conditional testing](conditional-testing.yaml) for the Developer’s `needs_benchmark` choice, the Tester step and a missing-field correction. The [rework loop](rework-loop.yaml) follows repeated development and review through a gateway restart and checks the automatic pause before another turn. Do not copy real operator names, keys or repository details into a fixture.
 
 ### Input vocabulary
 

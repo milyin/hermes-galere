@@ -1,0 +1,26 @@
+version: 1
+id: rework-loop
+fixture: card
+origin:
+  kind: constructed
+  note: Two rounds of unsuccessful review span a gateway restart. The next development turn must not start.
+project:
+  loop_limit: 2
+
+steps:
+  - {at: 0, send: operator.create}
+  - {at: 0, expect: worker.request, match: {worker: Developer}, count: 1, as: first}
+  - {at: 1, send: worker.reply, with: {request: $first.request, result: ready}}
+  - {at: 1, expect: worker.request, match: {worker: Reviewer}, count: 1, as: review}
+  - {at: 2, send: worker.reply, with: {request: $review.request, result: decline, reason: Missing a test}}
+  - {at: 2, expect: worker.request, match: {at: 2, session: $first.session}, count: 1, as: second}
+  - {at: 3, send: gateway.crash}
+  - {at: 4, send: gateway.start}
+  - {at: 5, send: worker.reply, with: {request: $second.request, result: ready}}
+  - {at: 5, expect: worker.request, match: {at: 5, session: $review.session}, count: 1, as: again}
+  - {at: 6, send: worker.reply, with: {request: $again.request, result: decline, reason: Still missing}}
+  - {at: 6, expect: pipeline.loop, match: {pipeline: develop, step: develop, limit: 2}, count: 1}
+  - {at: 6, expect: cards, match: {node: develop, state: stalled}, count: 1}
+  - {at: 7, send: scheduler.wake}
+  - {at: 7, expect: worker.request, match: {worker: Developer}, count: 2}
+  - {at: 7, expect: slots, match: {used: 0}, count: 1}

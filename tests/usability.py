@@ -26,7 +26,7 @@ from galere.service import Service
 from galere.store import Error, Store
 
 from .browser_engine import add_browser_options, browser_target, drag_text, launch
-from .fake import begin_report, project, reply_evidence, webapp_request
+from .fake import Forge, begin_report, project, reply_evidence, webapp_request
 from .local_git import local_git
 from .test_github import key
 
@@ -108,6 +108,7 @@ class BrowserHome:
         raw = json.dumps(dict(status=status, request=run["request"], **fields))
         error, metrics = reply_evidence(self.store, run, self.service.github, raw)
         assert not error, error
+        assert metrics.get("checked", {}).get("outcome") != "invalid", metrics.get("checked")
         complete(
             self.store,
             run["request"],
@@ -884,7 +885,7 @@ def team_and_routes(w):
     w.click("Chat with Project Manager")
     assert w.page.evaluate("window.lastChat").startswith("fixture-projectmanager")
     w.click("Edit Developer")
-    w.contains("In use · Pipeline standard")
+    w.contains("In use · Step develop")
     expect(w.button("Delete")).to_be_disabled()
     w.field("Model").fill("not a model")
     w.click("Save changes")
@@ -930,18 +931,25 @@ def team_and_routes(w):
     w.click("Discard changes")
     w.nav("Pipelines")
     w.contains("Default pipeline")
-    expect(w.button("Delete pipeline standard")).to_be_disabled()
+    expect(w.button("Delete pipeline develop")).to_be_disabled()
+    w.root.get_by_role("tab", name="Steps", exact=True).click()
+    w.click("New step")
+    w.field("Step name").fill("test")
+    w.field("Worker").select_option("Tester")
+    w.field("Step prompt").fill("Check the change before review. {{choices}}")
+    w.root.get_by_role("tab", name="Pipelines", exact=True).click()
     w.click("New pipeline")
     expect(w.root.get_by_role("dialog")).to_have_count(0)
     w.field("Pipeline name").fill("checked")
-    w.click("Insert step after develop · ready")
-    w.field("Step name").fill("test")
-    w.field("Worker").select_option("Tester")
-    assert "Merger" not in w.field("Worker").inner_text()
+    w.click("Insert step after check_delivery · verified")
+    w.field("Choose step").select_option(label="test · Tester")
+    w.click("Insert step")
     expect(w.field("Destination for ready on test")).to_have_value("to.review")
-    expect(w.field("Destination for ready on develop").locator("option:checked")).to_have_text("test")
+    expect(w.field("Destination for verified on check_delivery").locator("option:checked")).to_have_text(
+        "test"
+    )
     w.audit("pipeline")
-    w.click("Issue routing")
+    w.click("Issue routing & limits")
     w.click("Add rule")
     w.field("Issue label 1").fill("testing")
     w.field("Pipeline 1").select_option(label="checked")
@@ -956,7 +964,7 @@ def team_and_routes(w):
     w.click("Save changes")
     w.has("Saved to project Git")
     assert list(w.home.overview()["project"]["config"]["routes"].items()) == [
-        ("urgent", "standard"),
+        ("urgent", "develop"),
         ("testing", "checked"),
     ]
 
@@ -1151,8 +1159,13 @@ def cards_and_sessions(w):
     w.home.engine.dispatch()
     assert w.home.pending[0]["worker"] == "Developer"
     source = w.home.pending[0]["context"]["source"]
-    w.home.finish(links={"task": source, "delivery": source.replace("/issues/", "/pull/")})
+    w.home.service.github = forge = Forge(lambda *args, **kw: None)
+    pull = source.replace("/issues/", "/pull/")
+    forge.open(source)
+    forge.publish(w.home.pending[0], pull, source)
+    w.home.finish(links={"task": source, "delivery": pull})
     w.home.engine.dispatch()
+    forge.report(w.home.pending[0], pull)
     w.home.finish("accept")
     w.click("Refresh")
     w.nav("Overview")

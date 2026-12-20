@@ -111,6 +111,10 @@ class Forge:
         return self.issue(url)
 
     def pull(self, url):
+        if url not in self.pulls:
+            from galere.github import GitHubResponseError
+
+            raise GitHubResponseError(404, "GET", "/pulls/unknown")
         return copy.deepcopy(self.pulls[url])
 
     def references(self, url):
