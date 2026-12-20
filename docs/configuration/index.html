@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Configuration reference · Galère</title>
-  <meta name="description" content="Galère 0.3.0 stores each project in its own local Git repository. The versioned document is project.json. Use Settings → Project → Edit JSON to inspect it. Back to form validates your edits and updates the draft. Save to Git commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.">
+  <meta name="description" content="Galère stores two files in each project’s private Git history. The visual editors and the YAML tabs edit the same files. You can use either editor, switch between them, and review the result before saving.">
   <meta name="theme-color" content="#105d55">
   
   <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/configuration/">
   <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/configuration/">
   <meta property="og:title" content="Configuration reference">
-  <meta property="og:description" content="Galère 0.3.0 stores each project in its own local Git repository. The versioned document is project.json. Use Settings → Project → Edit JSON to inspect it. Back to form validates your edits and updates the draft. Save to Git commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.">
+  <meta property="og:description" content="Galère stores two files in each project’s private Git history. The visual editors and the YAML tabs edit the same files. You can use either editor, switch between them, and review the result before saving.">
   <meta property="og:site_name" content="Galère">
   <meta property="og:type" content="article">
   <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
@@ -91,23 +91,89 @@
       <main id="content" tabindex="-1">
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Reference</div>
         <article class=""><h1 id="configuration-reference">Configuration reference</h1>
-<p>Galère 0.3.0 stores each project in its own local Git repository. The versioned document is <code>project.json</code>. Use <strong>Settings → Project → Edit JSON</strong> to inspect it. <strong>Back to form</strong> validates your edits and updates the draft. <strong>Save to Git</strong> commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.</p>
-<h2 id="minimal-project">Minimal project<a class="permalink" href="#minimal-project" aria-label="Link to Minimal project">#</a></h2>
-<p>This example uses fictitious public identifiers. Replace them with <a href="/hermes-galere/docs/connect/#review-the-connection">verified App details</a>. When editing an existing project, preserve its full document. Omitting optional fields can reset them to defaults.</p>
-<pre><code class="language-json">{
-  &quot;name&quot;: &quot;Widget&quot;,
-  &quot;operator&quot;: &quot;alex&quot;,
-  &quot;apps&quot;: {
-    &quot;default&quot;: { &quot;id&quot;: 123456, &quot;installation&quot;: 987654, &quot;slug&quot;: &quot;acme-galere&quot; }
-  },
-  &quot;repositories&quot;: [
-    { &quot;name&quot;: &quot;acme/widget&quot;, &quot;branch&quot;: &quot;main&quot;, &quot;app&quot;: &quot;default&quot; }
-  ]
-}
+<p>Galère stores two files in each project’s private Git history. The visual editors and the YAML tabs edit the <strong>same files</strong>. You can use either editor, switch between them, and review the result before saving.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>To change</th>
+<th>Open</th>
+<th>File</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The people and agents assigned to work, instructions, replies, routing or timers</td>
+<td><strong>Workflow</strong> → Team, Operations, Pipelines or Schedules</td>
+<td><a href="/hermes-galere/docs/configuration/#workflow-fields">workflow.yaml</a></td>
+</tr>
+<tr>
+<td>The project name, repositories, operator, intake label, capacity, identity assignments or backup</td>
+<td><strong>Project</strong> → General, GitHub access or Backup</td>
+<td><a href="/hermes-galere/docs/configuration/#project-fields">project.yaml</a></td>
+</tr>
+<tr>
+<td>The shared scheduler, Technician, Repair Service, limits or log retention</td>
+<td><strong>Service → Installation</strong></td>
+<td><a href="/hermes-galere/docs/configuration/#installation-settings">Installation settings</a> on this machine</td>
+</tr>
+<tr>
+<td>Text selection on all Galère pages</td>
+<td><strong>Settings</strong></td>
+<td><a href="/hermes-galere/docs/configuration/#developer-settings">Developer settings</a> in this browser</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="edit-and-save">Edit and save<a class="permalink" href="#edit-and-save" aria-label="Link to Edit and save">#</a></h2>
+<ol>
+<li>Choose a project in the header. Open <strong>Workflow</strong> or <strong>Project</strong>. A change stays in that editor’s draft until you save. In a team or schedule form, choose <strong>Apply to draft</strong> first.</li>
+<li>Select <strong>workflow.yaml</strong> or <strong>project.yaml</strong> to inspect the text. <strong>Go to section</strong> finds a group of settings. <strong>Wrap long lines</strong> lets you read prompts without scrolling sideways. <strong>Compare</strong> shows edits since the last save and changes in the installed template. Expand the comparison to see every difference from the template.</li>
+<li>Edit the text or return to a visual tab. <strong>Validate</strong> checks both files, including references between them. Selecting a visual tab also validates the draft. If a check fails, use <strong>Go to line</strong> when available, correct the field and validate again.</li>
+<li>Choose <strong>Save changes</strong>. Galère checks permissions when access has changed, commits the files together and activates the new revision. <strong>Undo</strong>, <strong>Redo</strong> and <strong>Discard</strong> affect unsaved changes. If another editor saved first, copy your draft before choosing <strong>Reload</strong>.</li>
+</ol>
+<p>A Worker rename can also change <code>project.yaml</code> if it updates an identity assignment. The save bar lists both files in that case. Key imports and saved <a href="/hermes-galere/docs/pipelines/#worker-memory">Worker notes</a> take effect independently.</p>
+<p><a href="/hermes-galere/docs/images/workflow-yaml.png"><img src="/hermes-galere/docs/images/workflow-yaml.png" alt="Workflow editor showing the same team, operations and schedules as YAML" width="1280" height="970" loading="lazy"></a></p>
+<h2 id="reuse-a-workflow">Reuse a workflow<a class="permalink" href="#reuse-a-workflow" aria-label="Link to Reuse a workflow">#</a></h2>
+<p>Open <strong>Workflow → workflow.yaml</strong> in the source project and choose <strong>Copy YAML</strong>. You can also start with the <a href="https://github.com/milyin/hermes-galere/blob/main/galere/templates/workflow.yaml">installed workflow template</a>. Only use workflows you trust. The prompts direct agents with access to the project.</p>
+<ul>
+<li><strong>New project</strong>. Connect the repository and <a href="/hermes-galere/docs/connect/#review-the-connection">verify access</a>. On the review page, select <strong>Use an existing workflow.yaml</strong>. Paste the text or choose the file. Select <strong>Validate workflow</strong>, check the default pipeline and the number of enabled schedules, then choose <strong>Create project</strong>. Review the team and routes while the project is paused. The chosen file defines the workflow from the first commit.</li>
+<li><strong>Existing project</strong>. Replace the text in <strong>Workflow → workflow.yaml</strong>. Validate the draft, compare it with the saved version, then save. The same <a href="/hermes-galere/docs/pipelines/">rules for operations in use</a> apply as in the visual editor. The receiving project keeps its own operator, repositories, credentials, intake label and Worker notes.</li>
+</ul>
+<p>To use an identity override, keep the corresponding Worker name in the workflow or remove its override in <strong>Project → General</strong> before replacing the workflow. The same applies to a repository-specific assignment. Review prompts you wrote for project-specific details before sharing them.</p>
+<h2 id="merge-a-template-update">Merge a template update<a class="permalink" href="#merge-a-template-update" aria-label="Link to Merge a template update">#</a></h2>
+<p>An installation update makes new templates available. It leaves local customizations in place. To adopt a change, open the relevant YAML tab and choose <strong>Compare</strong>. Each file has its own <strong>Base</strong>, the last accepted template. <strong>Installed template</strong> identifies the version available on this machine.</p>
+<ol>
+<li>Choose <strong>Merge</strong>. Galère runs <code>git merge-file</code> on your current draft, its base and the installed template. You can include unsaved edits. Your running project continues to use the saved files.</li>
+<li>Review a clean result. If both sides changed the same lines, choose <strong>Accept ours</strong> for the project text or <strong>Accept theirs</strong> for the installed text in each block. You can also edit the lines directly. Remove all three marker lines in each block.</li>
+<li>For assistance, choose <strong>Ask Repair Service</strong> before editing the conflict blocks. Confirm to send the draft, base and installed template with the conflicts to the configured model. This needs the shared scheduler and a managed Repair Service profile in <strong>Service → Installation</strong>. Model charges may apply. <strong>View run log</strong> shows progress. Inspect <strong>Review proposed YAML</strong>, then choose <strong>Use proposal in draft</strong> or <strong>Dismiss proposal</strong>.</li>
+<li>Choose <strong>Validate</strong> and <strong>Compare</strong>. <strong>Undo merge</strong> restores the pre-merge draft. <strong>Save changes</strong> commits your chosen text and advances only this file’s template base. Galère blocks saving while markers remain or either file is invalid.</li>
+</ol>
+<p>For example, to keep a project’s two Worker slots after the default increases to three, retain the <code>slots: 2</code> line and remove the rest of this block.</p>
+<pre><code class="language-text">  &lt;&lt;&lt;&lt;&lt;&lt;&lt; Project
+  slots: 2
+  =======
+  slots: 3
+  &gt;&gt;&gt;&gt;&gt;&gt;&gt; Installed Galère
 </code></pre>
-<p>Never include secrets. Use the <a href="/hermes-galere/docs/keys/#3-import-the-private-key">key importer</a> for GitHub and the provider’s own sign-in for models. The <code>template</code> <a href="/hermes-galere/docs/api/#read-actions">read action</a> returns the expanded, validated project without contacting GitHub.</p>
+<p>The accepted bases live in <code>.galere/templates/</code> in project Git, so a <a href="/hermes-galere/docs/backup/#7-back-up-or-restore-configuration">backup</a> can restore them. <strong>Sync now</strong> uses your own Git remote. <strong>Merge</strong> works locally, even without a remote.</p>
+<h2 id="minimal-project">Minimal project<a class="permalink" href="#minimal-project" aria-label="Link to Minimal project">#</a></h2>
+<p>The connection wizard creates both files. This is a minimal <code>project.yaml</code> for the supplied workflow. Replace the fictitious identifiers with <a href="/hermes-galere/docs/connect/#review-the-connection">verified App details</a>. When editing an existing project, keep the fields you still need. Omitting an optional field can restore its default.</p>
+<pre><code class="language-yaml">version: 1
+name: Widget
+operator: alex
+label: galere
+apps:
+  default:
+    id: 123456
+    installation: 987654
+    slug: acme-galere
+repositories:
+  - name: acme/widget
+    branch: main
+    app: default
+</code></pre>
+<p>Keep secrets out of both files, including comments. Use the <a href="/hermes-galere/docs/keys/#3-import-the-private-key">key importer</a> and your model provider’s sign-in. Use YAML 1.2 with unique, case-sensitive keys and spaces for indentation. Quote dates, decimal values and boolean names when you mean text. Use one mapping per file. Aliases, anchors, explicit tags and unknown fields are rejected. Keep each file and the combined expanded configuration within 2 MB.</p>
 <h2 id="project-fields">Project fields<a class="permalink" href="#project-fields" aria-label="Link to Project fields">#</a></h2>
-<p>Keys are case sensitive. Unknown fields are rejected. Keep the serialized project within 2 MB. A <strong>name</strong> used as a map key for an agent, App, step, choice, pipeline, position or schedule starts with an ASCII letter and contains up to 48 ASCII letters, digits, underscores or hyphens. A <strong>label</strong> has 1–50 characters and excludes commas and line breaks. Agent and project prompts allow 32,000 characters, step prompts 65,536 and choice prompts 4,096.</p>
+<p>A name for an agent, App, operation, choice, pipeline, position or schedule starts with an ASCII letter and contains up to 48 ASCII letters, digits, underscores or hyphens. A label allows 1–50 characters without commas or line breaks.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -119,8 +185,8 @@
 <tbody>
 <tr>
 <td><code>version</code></td>
-<td>Integer <code>3</code></td>
-<td>Galère converts earlier projects once and commits the result to project Git. See <a href="/hermes-galere/docs/configuration/#upgrading">Upgrading</a>.</td>
+<td>Integer <code>1</code></td>
+<td>File format of <code>project.yaml</code>.</td>
 </tr>
 <tr>
 <td><code>name</code></td>
@@ -150,7 +216,7 @@
 <tr>
 <td><code>instructions</code></td>
 <td>Prompt, empty</td>
-<td>Guidance shared by Workers.</td>
+<td>Guidance shared by Workers in this project.</td>
 </tr>
 <tr>
 <td><code>apps</code></td>
@@ -163,54 +229,9 @@
 <td>1–50 distinct work repositories.</td>
 </tr>
 <tr>
-<td><code>workers</code></td>
-<td>Map of 1–100 Workers</td>
-<td>Defaults to Developer, Reviewer, Merger and Architect.</td>
-</tr>
-<tr>
-<td><code>staff</code></td>
-<td>Map of two profiles</td>
-<td><code>GitHubManager</code> and <code>ProjectManager</code>.</td>
-</tr>
-<tr>
-<td><code>pipelines</code></td>
-<td>Map of 1–64 pipelines</td>
-<td>The defaults are <code>develop</code>, <code>report</code> and <code>umbrella</code>. See <a href="/hermes-galere/docs/pipelines/">Pipelines</a>.</td>
-</tr>
-<tr>
-<td><code>steps</code></td>
-<td>Map of up to 4,096 Worker steps</td>
-<td>Reusable definitions for card work. Each sets a Worker, prompt and choices.</td>
-</tr>
-<tr>
-<td><code>choice_presets</code></td>
-<td>Map of up to 128 choices, empty</td>
-<td>Optional starting text and required fields for new choices. Copies remain independent.</td>
-</tr>
-<tr>
-<td><code>loop_limit</code></td>
-<td>Integer, <code>3</code></td>
-<td>Allow 1–100 visits to the same position before <a href="/hermes-galere/docs/pipelines/#stop-repeated-work">pausing a loop</a>.</td>
-</tr>
-<tr>
-<td><code>umbrella_pipeline</code></td>
-<td>Name, <code>umbrella</code></td>
-<td>The GitHub adapter uses this pipeline for <a href="/hermes-galere/docs/cards/#umbrella-issues">umbrella issues</a>.</td>
-</tr>
-<tr>
-<td><code>default_pipeline</code></td>
-<td>Name, <code>develop</code></td>
-<td>Used if no route matches.</td>
-</tr>
-<tr>
-<td><code>routes</code></td>
-<td>Label to pipeline map, empty</td>
-<td>The reserved <code>umbrella</code> label selects the configured objective pipeline first. First matching label wins for ordinary tasks. Keep rule order when editing.</td>
-</tr>
-<tr>
-<td><code>schedules</code></td>
-<td>Name to job map</td>
-<td>Defaults to <code>intake</code> and <code>plan</code>, both enabled.</td>
+<td><code>worker_apps</code></td>
+<td>Name to App alias map, empty</td>
+<td>Default identity by Worker across repositories.</td>
 </tr>
 <tr>
 <td><code>peers</code></td>
@@ -225,9 +246,76 @@
 </tbody>
 </table></div>
 <h2 id="repositories-and-identities">Repositories and identities<a class="permalink" href="#repositories-and-identities" aria-label="Link to Repositories and identities">#</a></h2>
-<p>An App entry requires positive integer <code>id</code> and <code>installation</code> values and a <code>slug</code> string, the part after <code>github.com/apps/</code>. The App alias is local to the project. Separate installations under different owners can use the same App key.</p>
-<p>A repository requires <code>name</code> in <code>owner/repository</code> form. Its <code>branch</code> defaults to <code>main</code> and its <code>app</code> alias defaults to <code>default</code>. Optional <code>identities</code> maps agent names to App aliases. A repository’s mapping overrides the Worker’s <code>app</code>, which overrides the repository default. Each referenced alias must exist.</p>
+<p>An App entry requires positive integer <code>id</code> and <code>installation</code> values and a <code>slug</code> string, the part after <code>github.com/apps/</code>. The alias is local to the project. Separate installations under different owners can use the same App key.</p>
+<p>A repository requires <code>name</code> in <code>owner/repository</code> form. Its <code>branch</code> defaults to <code>main</code> and its <code>app</code> alias defaults to <code>default</code>. Optional <code>identities</code> maps agent names to App aliases. Galère tries the repository’s assignment for that agent first, then <code>worker_apps</code> for a Worker, then the repository default. Each referenced alias must exist.</p>
 <p>A backup uses the same fields. Its <code>branch</code> is the base to merge from. Its additional <code>backup</code> field names the branch to push to and defaults to <code>galere/active</code>. The two branches must differ. Use a private, dedicated repository.</p>
+<h2 id="workflow-fields">Workflow fields<a class="permalink" href="#workflow-fields" aria-label="Link to Workflow fields">#</a></h2>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type and default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>version</code></td>
+<td>Integer <code>1</code></td>
+<td>File format of <code>workflow.yaml</code>.</td>
+</tr>
+<tr>
+<td><code>workers</code></td>
+<td>Map of 1–100 Workers</td>
+<td>The template includes Developer, Reviewer, Merger and Architect.</td>
+</tr>
+<tr>
+<td><code>staff</code></td>
+<td>Map of two profiles</td>
+<td><code>GitHubManager</code> and <code>ProjectManager</code>.</td>
+</tr>
+<tr>
+<td><code>operations</code></td>
+<td>Map of up to 4,096 Worker operations</td>
+<td>Reusable definitions for card work. Each sets a Worker, prompt and choices.</td>
+</tr>
+<tr>
+<td><code>choice_presets</code></td>
+<td>Map of up to 128 choices, empty</td>
+<td>Starting text and required fields for new choices. Copies remain independent.</td>
+</tr>
+<tr>
+<td><code>pipelines</code></td>
+<td>Map of 1–64 pipelines</td>
+<td>The defaults are <code>develop</code>, <code>report</code> and <code>umbrella</code>. See <a href="/hermes-galere/docs/pipelines/">Pipelines</a>.</td>
+</tr>
+<tr>
+<td><code>loop_limit</code></td>
+<td>Integer, <code>3</code></td>
+<td>Allow 1–100 visits to the same position before <a href="/hermes-galere/docs/pipelines/#stop-repeated-work">pausing a loop</a>.</td>
+</tr>
+<tr>
+<td><code>umbrella_pipeline</code></td>
+<td>Name, <code>umbrella</code></td>
+<td>Pipeline for <a href="/hermes-galere/docs/cards/#umbrella-issues">umbrella issues</a>.</td>
+</tr>
+<tr>
+<td><code>default_pipeline</code></td>
+<td>Name, <code>develop</code></td>
+<td>Used if no route matches.</td>
+</tr>
+<tr>
+<td><code>routes</code></td>
+<td>Label to pipeline map, empty</td>
+<td>The <code>umbrella</code> label selects the objective pipeline first. First matching label wins for ordinary tasks. Keep rule order when editing.</td>
+</tr>
+<tr>
+<td><code>schedules</code></td>
+<td>Name to job map</td>
+<td>The template enables <code>intake</code> and <code>plan</code>. Use <code>{}</code> to remove all project jobs.</td>
+</tr>
+</tbody>
+</table></div>
 <h2 id="agents-and-jobs">Agents and jobs<a class="permalink" href="#agents-and-jobs" aria-label="Link to Agents and jobs">#</a></h2>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
@@ -239,55 +327,58 @@
 <tbody>
 <tr>
 <td>All agents</td>
-<td><code>model</code> defaults to the harness or profile default. <code>prompt</code> defaults to empty. <code>effort</code> accepts <code>none</code>, <code>minimal</code>, <code>low</code>, <code>medium</code>, <code>high</code> or <code>xhigh</code> and defaults to <code>high</code>. Check actual model support.</td>
+<td>Leave <code>model</code> empty for the harness or profile default. <code>effort</code> accepts <code>none</code>, <code>minimal</code>, <code>low</code>, <code>medium</code>, <code>high</code> or <code>xhigh</code> and defaults to <code>high</code>. Check actual model support. Role and schedule prompts allow 32,000 characters each.</td>
 </tr>
 <tr>
 <td>Staff</td>
-<td><code>provider</code> defaults to the Hermes profile’s provider. Staff names are reserved.</td>
+<td><code>provider</code> defaults to the Hermes profile’s provider. <code>prompt</code> adds to the role instructions. Staff names are reserved.</td>
 </tr>
 <tr>
 <td>Worker</td>
-<td><code>harness</code> is <code>codex</code>. <code>role</code> is <code>Developer</code>, <code>Reviewer</code>, <code>Merger</code>, <code>Architect</code> or <code>Custom</code>. New definitions default to <code>Custom</code>. <code>app</code> is an alias or <code>null</code>.</td>
+<td><code>harness</code> is <code>codex</code>. <code>role</code> is <code>Developer</code>, <code>Reviewer</code>, <code>Merger</code>, <code>Architect</code> or <code>Custom</code>. The <code>prompt</code> describes the role’s goals. An empty prompt uses its default goal. Assign Apps in <code>project.yaml</code>.</td>
 </tr>
 <tr>
 <td>Pipeline</td>
-<td><code>input</code> is <code>task</code> by default, <code>objective</code> for an umbrella, or <code>report</code> for a handoff. <code>entry</code> names the first step. <code>states</code> holds 1–64 named steps with outcomes in <code>on</code>. <a href="/hermes-galere/docs/pipelines/">Edit steps and results</a>.</td>
+<td><code>input</code> is <code>task</code> by default, <code>objective</code> for an umbrella, or <code>report</code> for a handoff. <code>entry</code> names the first step. <code>states</code> holds 1–64 named positions with outcomes in <code>on</code>.</td>
 </tr>
 <tr>
 <td>Project job</td>
-<td>Required <code>agent</code> identifies a Worker other than a Merger, or <code>GitHubManager</code>. Required <code>cron</code> uses <a href="/hermes-galere/docs/schedules/#set-a-schedule">five numeric UTC fields</a>. <code>prompt</code> defaults to empty. <code>enabled</code> defaults to <code>true</code>. <code>assignment</code> selects <code>routine</code> or <code>plan</code>. If omitted on an Architect job, it defaults to <code>plan</code>. For <code>plan</code>, <code>on_idle</code> and <code>on_evidence</code> enable additional triggers. Both default to true.</td>
+<td>Required <code>agent</code> identifies a Worker other than a Merger, or <code>GitHubManager</code>. Required <code>cron</code> uses <a href="/hermes-galere/docs/schedules/#set-a-schedule">five numeric UTC fields</a>. <code>prompt</code> defaults to empty. <code>enabled</code> defaults to <code>true</code>. <code>assignment</code> selects <code>routine</code> or <code>plan</code>. If omitted on an Architect job it defaults to <code>plan</code>. For <code>plan</code>, <code>on_idle</code> and <code>on_evidence</code> enable additional triggers. Both default to true.</td>
 </tr>
 </tbody>
 </table></div>
 <h3 id="step-and-placement">Step and placement<a class="permalink" href="#step-and-placement" aria-label="Link to Step and placement">#</a></h3>
-<p>The editor keeps instructions and routing in separate parts of <code>project.json</code>. This example shows a shortened <code>steps.develop</code>. Keep <code>{{choices}}</code> once in the prompt. Write <code>\{{choices}}</code> to show that text literally in an example. Each of the 1–64 choices needs a prompt. Its optional <code>require</code> list can include <code>reason</code> and named links such as <code>links.report</code>.</p>
-<pre><code class="language-json">{
-  &quot;worker&quot;: &quot;Developer&quot;,
-  &quot;prompt&quot;: &quot;Implement the task or publish findings. {{choices}}&quot;,
-  &quot;choices&quot;: {
-    &quot;ready&quot;: { &quot;prompt&quot;: &quot;Publish a tested delivery.&quot; },
-    &quot;report&quot;: { &quot;prompt&quot;: &quot;Publish a signed investigation on the task.&quot;, &quot;require&quot;: [&quot;links.report&quot;] },
-    &quot;blocked&quot;: { &quot;prompt&quot;: &quot;Explain what prevents progress.&quot;, &quot;require&quot;: [&quot;reason&quot;] }
-  }
-}
+<p>A Worker operation describes the work. A pipeline step places that operation in a route. The operation prompt accepts up to 65,536 characters. Include <code>{{choices}}</code> once. Write <code>\{{choices}}</code> to show that text literally in an example. Each of the 1–64 choices has a prompt up to 4,096 characters. The optional <code>require</code> list can include <code>reason</code> and named links such as <code>links.report</code>.</p>
+<p>This excerpt defines a reusable operation and a position that uses it. The other positions in this example already exist in the supplied <code>develop</code> pipeline.</p>
+<pre><code class="language-yaml">operations:
+  inspect:
+    worker: Reviewer
+    prompt: |-
+      Check the published revision against the acceptance criteria.
+      {{choices}}
+    choices:
+      accept:
+        prompt: Publish evidence for each criterion.
+      decline:
+        prompt: List the unmet criteria.
+        require: [reason]
+pipelines:
+  develop:
+    states:
+      review:
+        operation: inspect
+        on:
+          accept: {to: check_review}
+          decline: {to: develop}
 </code></pre>
-<p>The corresponding position at <code>pipelines.develop.states.develop</code> names the reusable step. The <code>on</code> keys must match its choices. Each destination has just one instruction.</p>
-<pre><code class="language-json">{
-  &quot;step&quot;: &quot;develop&quot;,
-  &quot;on&quot;: {
-    &quot;ready&quot;: { &quot;to&quot;: &quot;check_delivery&quot; },
-    &quot;report&quot;: { &quot;to&quot;: &quot;check_report&quot; },
-    &quot;blocked&quot;: { &quot;wait&quot;: &quot;resolution&quot; }
-  }
-}
-</code></pre>
-<p>The <code>check_report</code> position is a <a href="/hermes-galere/docs/contracts/#built-in-operations">built-in operation</a>. Its <code>verified</code> outcome transfers the card to <code>report</code>. Positions can specify <code>stackable</code> and <code>requires_closed</code>. Built-in positions use <code>operation</code> or <code>wait</code> instead of <code>step</code>. A check can add input requirements for this placement, such as a delivery link for a GitHub task.</p>
-<p>To change an outcome or its required fields while a step is in use, <a href="/hermes-galere/docs/pipelines/#edit-a-worker-step">clone the step</a> and select the new definition in the diagram. To delete a definition, save the pipelines without it first. To rename a pipeline that has open cards, use the diagram so Galère can update their next starting point. Git sync rejects an ambiguous removal and leaves the previous settings active.</p>
+<p>Use <code>check</code> for a <a href="/hermes-galere/docs/contracts/#built-in-operations">built-in check</a> and <code>wait</code> for a built-in wait. Positions can specify <code>stackable</code> and <code>requires_closed</code>. A check can add input requirements for this placement, such as a delivery link for a GitHub task.</p>
+<p>You can <a href="/hermes-galere/docs/pipelines/#edit-a-worker-step">edit choices on a shared operation</a>. When adding or renaming a choice in YAML, update <code>on</code> at every use. The visual editor keeps renamed destinations and links to missing ones. Remove the last use of an operation before deleting its definition. You can do both in the same save. To rename a pipeline with explicitly assigned waiting cards, use the visual editor so Galère can update their next starting point.</p>
 <h3 id="upgrading">Upgrading<a class="permalink" href="#upgrading" aria-label="Link to Upgrading">#</a></h3>
-<p>On upgrade Galère converts inline instructions and result descriptions into Worker steps. Identical definitions may be shared. Unused custom results remain available as choice presets. Publication checks become visible positions. <code>standard</code> becomes <code>develop</code> and <code>Report</code> becomes <code>report</code> unless the destination name is already in use. In that case both definitions keep their names.</p>
-<p>Open cards with a captured graph keep the original steps and names until restart. Cards without a captured graph use the new settings at first dispatch. Review the <a href="/hermes-galere/docs/pipelines/">pipeline guide</a> before restarting a card with existing publications.</p>
+<p>On first use after upgrading to Galère 0.4, Galère converts <code>project.json</code> into the two YAML files, records template bases and commits the change. The previous revision stays in Git. If local Git and the active configuration disagree, Galère pauses that project and shows an <a href="/hermes-galere/docs/troubleshooting/#9-troubleshooting">upgrade notice</a>. Preserve local edits and reconcile the reported file before restarting automation.</p>
+<p>For older projects, inline instructions become reusable Worker operations. Unused custom results remain choice presets. Publication checks become visible positions. <code>standard</code> becomes <code>develop</code> and <code>Report</code> becomes <code>report</code> unless the destination name is already in use.</p>
+<p>Started cards retain their original routes and positions. During the upgrade, Galère fills in the Worker settings and prompts that earlier versions read from the project at each turn. Existing run records stay unchanged. Cards that have yet to run, including waiting umbrellas, capture the workflow at first dispatch. Older cards without a record of intake labels keep their existing pipeline name. You can change that choice in <strong>Cards → Edit</strong>. Review the <a href="/hermes-galere/docs/pipelines/">pipeline guide</a> before restarting a card with existing publications. The <a href="/hermes-galere/docs/api/#connections-and-configuration">operator API</a> still accepts its expanded version 3 configuration object.</p>
 <h2 id="installation-settings">Installation settings<a class="permalink" href="#installation-settings" aria-label="Link to Installation settings">#</a></h2>
-<p>These settings apply across projects and stay on this installation. Edit them in <strong>Settings → Installation</strong> or use the <a href="/hermes-galere/docs/api/#connections-and-configuration">settings action</a>. Limits use integers. MiB means 1,048,576 bytes.</p>
+<p>These settings apply across projects and stay on this installation. Edit them in <strong>Service → Installation</strong> or use the <a href="/hermes-galere/docs/api/#connections-and-configuration">settings action</a>. Limits use integers. MiB means 1,048,576 bytes.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -362,12 +453,12 @@
           <a href="/hermes-galere/docs/troubleshooting/"><span>Previous</span>Troubleshooting</a><a href="/hermes-galere/docs/api/"><span>Next</span>WebApp, CLI and Staff API</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#minimal-project">Minimal project</a><a class="h2" href="#project-fields">Project fields</a><a class="h2" href="#repositories-and-identities">Repositories and identities</a><a class="h2" href="#agents-and-jobs">Agents and jobs</a><a class="h3" href="#step-and-placement">Step and placement</a><a class="h3" href="#upgrading">Upgrading</a><a class="h2" href="#installation-settings">Installation settings</a><a class="h2" href="#developer-settings">Developer settings</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#edit-and-save">Edit and save</a><a class="h2" href="#reuse-a-workflow">Reuse a workflow</a><a class="h2" href="#merge-a-template-update">Merge a template update</a><a class="h2" href="#minimal-project">Minimal project</a><a class="h2" href="#project-fields">Project fields</a><a class="h2" href="#repositories-and-identities">Repositories and identities</a><a class="h2" href="#workflow-fields">Workflow fields</a><a class="h2" href="#agents-and-jobs">Agents and jobs</a><a class="h3" href="#step-and-placement">Step and placement</a><a class="h3" href="#upgrading">Upgrading</a><a class="h2" href="#installation-settings">Installation settings</a><a class="h2" href="#developer-settings">Developer settings</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.3.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.4.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

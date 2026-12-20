@@ -169,15 +169,15 @@
 </tr>
 <tr>
 <td>Waiting for gateway</td>
-<td>Check the gateway, global Hermes pause and <code>hermes cron list</code>. The <code>galere-pulse</code> job belongs to the default profile. Enable it from <strong>Settings → Installation</strong>. Check that Hermes can load plugin CLI commands.</td>
+<td>Check the gateway, global Hermes pause and <code>hermes cron list</code>. The <code>galere-pulse</code> job belongs to the default profile. Enable it from <strong>Service → Installation</strong>. Check that Hermes can load plugin CLI commands.</td>
 </tr>
 <tr>
 <td>No progress after a group of tasks</td>
 <td>Open <a href="/hermes-galere/docs/cards/#umbrella-issues">Project direction</a>. Check outstanding links, holds and dependencies on the umbrella card. Its assessment runs without a schedule. For a project-wide review inspect the planning log, schedule and optional triggers.</td>
 </tr>
 <tr>
-<td>Pipeline upgrade paused</td>
-<td>Back up the local configuration directory. Inspect <code>projects/&lt;id&gt;/configuration/project.json</code> in the <a href="/hermes-galere/docs/contracts/#ownership-and-persistence">plugin data directory</a>. Reconcile local changes with the active Git revision or restore that file from the matching backup. Preserve any Worker notes. Reopen Galère, confirm the upgrade notice cleared and review the paused project before starting it.</td>
+<td>Configuration upgrade paused</td>
+<td>Back up the local configuration directory. Inspect the reported file under <code>projects/&lt;id&gt;/configuration/</code> (for older projects, <code>project.json</code>) in the <a href="/hermes-galere/docs/contracts/#ownership-and-persistence">plugin data directory</a>. Reconcile local changes with the active Git revision or restore that file from the matching backup. Preserve any Worker notes. Reopen Galère, confirm the upgrade notice cleared and review the paused project before starting it.</td>
 </tr>
 <tr>
 <td>Waiting for GitHub</td>
@@ -185,11 +185,11 @@
 </tr>
 <tr>
 <td>A Worker keeps returning invalid replies</td>
-<td>Open <strong>Stats → Replies</strong>. Inspect the field and the correction in <strong>View log</strong>, then try a sample in <a href="/hermes-galere/docs/pipelines/#test-a-reply">Test reply</a>. A running card keeps its captured contract.</td>
+<td>Open <strong>Activity → Stats → Replies</strong>. Inspect the field and the correction in <strong>View log</strong>, then try a sample in <a href="/hermes-galere/docs/pipelines/#test-a-reply">Test reply</a>. A running card keeps its captured contract.</td>
 </tr>
 <tr>
 <td>Manager sees no task</td>
-<td>Check open state, exact repository, intake label and external authorization. Read Activity and the last Manager run. Test the managed profile's model access.</td>
+<td>Check open state, exact repository, intake label and external authorization. Read <strong>Activity → Runs</strong> and the last Manager run. Test the managed profile's model access.</td>
 </tr>
 <tr>
 <td>Waiting for delivery</td>
@@ -197,15 +197,15 @@
 </tr>
 <tr>
 <td>A run stalled</td>
-<td>Inspect its session and events. Check resource floors, access, model reasoning support, approvals and the checkout. After resolving the cause, retry the step from the card. Restart only if you intend to discard all local work for the card.</td>
+<td>Inspect its session and events. Check resource floors, access, model reasoning support, approvals and the checkout. Retry keeps the original workflow. To use edited settings, restart the card after preserving unpublished work or have the Technician repair it.</td>
 </tr>
 <tr>
 <td>Project is active but no Worker starts</td>
-<td>Check the project slot count and <strong>Stats</strong> for CPU, memory or disk refusal markers. Also check operator holds, missing Workers and the project's next due Manager pass.</td>
+<td>Check the project slot count and <strong>Activity → Stats</strong> for CPU, memory or disk refusal markers. Also check operator holds, missing Workers and the project's next due Manager pass.</td>
 </tr>
 <tr>
 <td>Frequent missed runs</td>
-<td>Check <strong>Schedules</strong> for overlap, slow invocations and resource pressure. Adjust intervals or project slots before increasing the alert threshold.</td>
+<td>Check <strong>Activity → Runs</strong> for overlap, slow invocations and resource pressure. Adjust intervals or project slots before increasing the alert threshold.</td>
 </tr>
 </tbody>
 </table></div>
@@ -221,7 +221,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.3.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.4.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

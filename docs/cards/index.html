@@ -96,7 +96,7 @@
 <p>The <strong>intake label</strong> is the GitHub label that selects open issues for this installation. The default is <code>galere</code>. <a href="/hermes-galere/docs/connect/#enter-repository-details">Create it in every project repository</a> before verifying access. The label must exist even when no issue carries it. The <a href="/hermes-galere/docs/team/#github-manager">GitHub Manager</a> checks all repositories configured for the project. Each eligible issue gets one card in that project.</p>
 <ul>
 <li>For your own issues or issues from the configured bots, apply the label when you are ready. Check issues already carrying it before you start the project.</li>
-<li>For an outside issue, review it and add a comment from your operator account explicitly authorizing work. For example, “I authorize Galère to work on this issue.” The label is still required. <strong>Settings → Project → Outside contributions</strong> can relax the comment requirement. Only allow this for trusted contributors.</li>
+<li>For an outside issue, review it and add a comment from your operator account explicitly authorizing work. For example, “I authorize Galère to work on this issue.” The label is still required. <strong>Project → General → Outside contributions</strong> can relax the comment requirement. Only allow this for trusted contributors.</li>
 <li>Removing the label after intake leaves the card active. <strong>Park</strong> it to stop work and reserve the issue. Closed issues cannot enter. If you reopen a closed issue with the label, the Manager can restart its closed card with fresh sessions.</li>
 <li>To select a different pipeline, add a separate <a href="/hermes-galere/docs/pipelines/#route-issues-by-label">routing label</a>. If several installations share a repository, check the <a href="/hermes-galere/docs/projects/#two-installations-on-the-same-repository">peer label rules</a> before removing labels.</li>
 </ul>
@@ -105,7 +105,7 @@
 <ol>
 <li><a href="/hermes-galere/docs/connect/#enter-repository-details">Create two labels</a> in each participating repository. Apply <strong>both</strong> the intake label and <code>umbrella</code> to the open goal before the next scan. The intake label selects this installation. The reserved <code>umbrella</code> label selects the <a href="/hermes-galere/docs/pipelines/#follow-the-three-supplied-pipelines">umbrella pipeline</a> ahead of other routing rules.</li>
 <li>Open <strong>Overview → Project direction</strong>. Follow <strong>Read plan</strong> for the strategy, evidence and next decisions. Open the card to see required issues in execution order and inspect their current status. <strong>Waiting for subtasks</strong> uses no Worker slot. The ordinary tasks can proceed independently.</li>
-<li>Use <strong>Latest planning log</strong> to see how the Architect assessed the project. The <a href="/hermes-galere/docs/schedules/#scheduler-and-schedules">planning schedule</a> also responds to changes. For a project-wide review choose <strong>Schedules → plan → Run now</strong>. Galère records verified changes to waiting plans before it starts another assessment. The GitHub Manager’s next scan picks up new issues and checks for external edits.</li>
+<li>Use <strong>Latest planning log</strong> to see how the Architect assessed the project. The <a href="/hermes-galere/docs/schedules/#scheduler-and-schedules">planning schedule</a> also responds to changes. For a project-wide review choose <strong>Workflow → Schedules → plan → Run now</strong>. Galère records verified changes to waiting plans before it starts another assessment. The GitHub Manager’s next scan picks up new issues and checks for external edits.</li>
 <li>Put lasting direction in a GitHub comment from your operator account. Use <strong>Request reassessment</strong> on the card to withdraw an existing closure decision and ask for another assessment. The card’s own assessment works even when the scheduled job is off.</li>
 </ol>
 <p><img src="/hermes-galere/docs/images/planning.png" alt="An umbrella on the project overview with a link to the plan and the latest planning log" width="1280" height="860" loading="lazy"></p>
@@ -142,11 +142,11 @@
 <p>For example, one release goal requires two adapters to share a public API. Give each adapter its own umbrella and reference the common library task from both. The library task runs once. Even after both adapters pass review, the release Reviewer must reject two incompatible APIs. The Architect plans the correction, then the whole release is assessed and reviewed again.</p>
 <p>Read the plan and the Reviewer’s findings. Once satisfied, comment on the umbrella from your operator account, for example “I accept the integrated result in this review and agree to close this objective.” The GitHub Manager verifies the current plan, review, required tasks, target revisions and operator agreement again before closure. Approving a child PR covers only that change. New tasks, changes to the goal or different targets can invalidate earlier evidence. A priority change alone preserves the review.</p>
 <h3 id="adopt-a-plan-from-an-earlier-version">Adopt a plan from an earlier version<a class="permalink" href="#adopt-a-plan-from-an-earlier-version" aria-label="Link to Adopt a plan from an earlier version">#</a></h3>
-<p>Create the required <code>umbrella</code> label, save project settings and check <strong>Pipelines</strong> for <code>umbrella</code>. Existing plans migrate automatically. A pre-existing custom name is preserved. To enable project-wide reviews, choose <strong>Schedules → plan</strong> and a daily time such as <code>0 8 * * *</code>. For an existing ordinary card, add <code>umbrella</code> on GitHub, then choose <strong>Track as umbrella</strong> on the idle card. This explicit conversion keeps the card ID and history, withdraws the old approval request and frees its checkouts. It requires an open issue without a current operator agreement or hold. Label changes alone leave an existing card's pipeline intact.</p>
+<p>Create the required <code>umbrella</code> label, save project settings and check <strong>Pipelines</strong> for <code>umbrella</code>. Existing plans migrate automatically. A pre-existing custom name is preserved. To enable project-wide reviews, choose <strong>Workflow → Schedules → plan</strong> and a daily time such as <code>0 8 * * *</code>. For an existing ordinary card, add <code>umbrella</code> on GitHub, then choose <strong>Track as umbrella</strong> on the idle card. This explicit conversion keeps the card ID and history, withdraws the old approval request and frees its checkouts. It requires an open issue without a current operator agreement or hold. Label changes alone leave an existing card's pipeline intact.</p>
 <h2 id="create-or-edit-a-card">Create or edit a card<a class="permalink" href="#create-or-edit-a-card" aria-label="Link to Create or edit a card">#</a></h2>
 <ol>
 <li>Choose <strong>New card</strong>, or open a card and choose <strong>Edit</strong>. A new card can start as soon as the project is active and capacity is available.</li>
-<li>Enter a recognizable title. Set the pipeline and priority. Use <code>task</code> for the main source and distinct names such as <code>design</code> for other links. A configured GitHub issue used as the task binds the card to that issue. Keep its original task URL.</li>
+<li>Enter a recognizable title and priority. In <strong>Pipeline</strong>, keep <strong>Project default</strong> or <strong>Intake rules</strong> to follow changes while waiting. Choose a specific name to keep that pipeline. Its definition can still change until work starts. Use <code>task</code> for the main source and distinct names such as <code>design</code> for other links. A configured GitHub issue used as the task binds the card to that issue. Keep its original task URL.</li>
 <li>Select any prerequisites and save. Check the links and next step on the card. Links are locked during a turn, throughout a report discussion and after acceptance.</li>
 </ol>
 <p>Manual changes to GitHub cards can be reconciled on the next Manager check. Keep lasting changes in the issue discussion as well. A manual card without a GitHub issue uses local approval controls. It still gives Workers access to the project.</p>
@@ -257,7 +257,7 @@
 <p>An investigation can finish with measurements, an audit or an explanation. In the supplied <code>develop</code> pipeline, the Developer publishes findings and returns <code>report</code> to transfer the same card to <code>report</code>. The Architect reviews the evidence and comments on the <strong>original GitHub issue</strong>. You decide what to do with the findings. The card skips the code review and merge steps.</p>
 <ol>
 <li>Open <strong>Overview → Needs your decision → Read proposal and reply</strong>. On the card, <strong>Read report</strong> opens the underlying evidence. The proposal should explain the problem, its impact, what is already underway, what would change and which <a href="/hermes-galere/docs/cards/#umbrella-issues">umbrella plans</a> are affected.</li>
-<li><strong>Post a new comment on that issue</strong> from the configured operator account. Use ordinary language. Ask a question, reject the direction or propose a correction. The GitHub Manager forwards your reply to the same Architect. Give the Manager time to check GitHub, or choose <strong>Schedules → intake → Run now</strong>.</li>
+<li><strong>Post a new comment on that issue</strong> from the configured operator account. Use ordinary language. Ask a question, reject the direction or propose a correction. The GitHub Manager forwards your reply to the same Architect. Give the Manager time to check GitHub, or choose <strong>Workflow → Schedules → intake → Run now</strong>.</li>
 <li>Read the Architect’s new comment. Continue the discussion there until you agree. Explicitly approve the latest proposal. A reaction, private chat or agreement with the measurements alone leaves the plan undecided.</li>
 <li>The Architect records the approved decision in each affected umbrella, creating one if agreed. Each updated plan links to the report and your approval. Once Galère verifies these updates, the Architect closes the investigation. The card links to the updated plans. Follow-up tasks and the umbrellas have their own completion checks.</li>
 </ol>
@@ -304,7 +304,7 @@
 <tr>
 <td>Repeat an interrupted step</td>
 <td><strong>Retry step</strong></td>
-<td>Clears the failure count and tries that step again. Fix the cause first.</td>
+<td>Clears the failure count and tries the saved step and Worker settings again. Fix the cause first.</td>
 </tr>
 <tr>
 <td>Ask for another pass</td>
@@ -319,7 +319,7 @@
 <tr>
 <td>Start the card from step one</td>
 <td><strong>Restart card</strong></td>
-<td>Captures the current version of the selected pipeline. Clears approval, holds, messages, session associations and checkouts. Keeps links, prerequisites and history.</td>
+<td>Returns to the queue. Captures the <a href="/hermes-galere/docs/pipelines/#change-a-running-pipeline">latest workflow</a> when work starts. Clears approval, holds, messages, session associations and checkouts. Keeps the source, prerequisites and history.</td>
 </tr>
 <tr>
 <td>Release the issue entirely</td>
@@ -340,7 +340,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.3.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.4.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

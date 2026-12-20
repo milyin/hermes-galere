@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Configure the team and pipelines · Galère</title>
-  <meta name="description" content="Open Pipelines in the WebApp. Its two tabs share one draft.">
+  <meta name="description" content="Open Workflow. All five tabs edit one Git file for this project.">
   <meta name="theme-color" content="#105d55">
   
   <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/pipelines/">
   <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/pipelines/">
   <meta property="og:title" content="Configure the team and pipelines">
-  <meta property="og:description" content="Open Pipelines in the WebApp. Its two tabs share one draft.">
+  <meta property="og:description" content="Open Workflow. All five tabs edit one Git file for this project.">
   <meta property="og:site_name" content="Galère">
   <meta property="og:type" content="article">
   <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
@@ -91,12 +91,15 @@
       <main id="content" tabindex="-1">
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Run a project</div>
         <article class=""><h1 id="configure-the-team-and-pipelines">Configure the team and pipelines</h1>
-<p>Open <strong>Pipelines</strong> in the WebApp. Its two tabs share one draft.</p>
+<p>Open <strong>Workflow</strong>. All five tabs edit <a href="/hermes-galere/docs/configuration/#edit-and-save">one Git file</a> for this project.</p>
 <ul>
-<li>In <strong>Steps</strong>, give a Worker instructions and define the choices it can return. You can also inspect each automatic check and operator decision here.</li>
-<li>In <strong>Pipelines</strong>, put those steps in order. Decide what happens for every outcome. The same step can lead to different destinations in different pipelines.</li>
+<li><strong>Team</strong> defines named agents, their models and overall goals.</li>
+<li><strong>Operations</strong> defines reusable Worker instructions and the choices each Worker can return. It also lists the inputs and outcomes of built-in checks and waits.</li>
+<li><strong>Pipelines</strong> places operations in order and decides what happens after each outcome. The same operation can lead to different destinations in different pipelines.</li>
+<li><strong>Schedules</strong> defines <a href="/hermes-galere/docs/schedules/#set-a-schedule">recurring work</a>.</li>
+<li><strong>workflow.yaml</strong> shows the file behind the other four tabs. Use it to compare, copy or <a href="/hermes-galere/docs/configuration/#merge-a-template-update">merge an updated template</a>.</li>
 </ul>
-<p>Open <strong>Cards</strong> and choose a card to see what actually ran.</p>
+<p>Open <strong>Cards</strong> to follow a particular task. <strong>Activity → Runs</strong> shows what actually ran.</p>
 <h2 id="follow-the-three-supplied-pipelines">Follow the three supplied pipelines<a class="permalink" href="#follow-the-three-supplied-pipelines" aria-label="Link to Follow the three supplied pipelines">#</a></h2>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
@@ -129,19 +132,20 @@
 <p><strong>Umbrella.</strong> When every required subtask is closed or deleted, the Architect checks the original goal on the integrated project. An empty list triggers that check immediately. The Architect can add or reuse tasks and return <code>more_work</code>, or publish evidence and request independent review with <code>ready</code>. The Reviewer checks every acceptance criterion, including requirements that span several child umbrellas. A gap sends the card back to the Architect. Your final decision applies to the reviewed goal and revisions. See <a href="/hermes-galere/docs/cards/#umbrella-issues">umbrella issues</a>.</p>
 <p>The separate <a href="/hermes-galere/docs/schedules/#scheduler-and-schedules">project-wide Architect job</a> coordinates priorities, dependencies and integration checks. Turning that job off leaves individual umbrella cards running.</p>
 <h2 id="edit-a-worker-step">Edit a Worker step<a class="permalink" href="#edit-a-worker-step" aria-label="Link to Edit a Worker step">#</a></h2>
-<p>In <strong>Steps</strong>, search for a step name or a Worker. In the diagram, <strong>Open step</strong> takes you to the same place. Under <strong>Edits affect</strong>, each link leads to a pipeline and the position where it uses this step.</p>
+<p>In <strong>Workflow → Operations</strong>, search for an operation name or a Worker. In the diagram, <strong>Open operation</strong> takes you to the same place. Under <strong>Edits affect</strong>, each link leads to a pipeline and the position where it uses this operation.</p>
 <ol>
-<li>Choose <strong>New step</strong>, <strong>Clone</strong> on a similar step, or select an existing one. Give a new step a name such as <code>measure</code>. A clone starts unused. Existing routes keep their original step until you explicitly replace it.</li>
-<li>Select a <strong>Worker</strong> from <a href="/hermes-galere/docs/pipelines/#choose-a-model-and-instructions">Team</a>. In <strong>Step prompt</strong>, describe the task, scope and output. Place <code>{{choices}}</code> exactly once where the possible replies should appear. Write <code>\{{choices}}</code> to show a literal example. Galère inserts the choice instructions as plain text.</li>
-<li>For each choice, explain <strong>when to select it</strong> and <strong>what to publish</strong>. An unused step can add, rename or remove choices. Enter required fields as a comma-separated list such as <code>reason, links.benchmark</code>. To keep the reason optional, omit <code>reason</code>. A route that waits for resolution always needs a reason.</li>
-<li>Choose <strong>Preview prompt</strong>. Select a pipeline position to see any fields its checks add for GitHub tasks. Choose <strong>Step alone</strong> to review just the definition. At dispatch, Galère also supplies shared instructions, project notes, links, approval evidence where applicable and the JSON reply format.</li>
-<li>Choose <strong>Save changes</strong> or switch to <strong>Pipelines</strong> to connect the step in the same draft.</li>
+<li>Choose <strong>New operation</strong>, <strong>Clone</strong> on a similar operation, or select an existing one. Give a new operation a name such as <code>measure</code>. A clone starts unused. Existing routes keep their original operation until you explicitly replace it.</li>
+<li>Select a <strong>Worker</strong> from <a href="/hermes-galere/docs/pipelines/#choose-a-model-and-instructions">Team</a>. In <strong>Operation prompt</strong>, describe the task, scope and output. Place <code>{{choices}}</code> exactly once where the possible replies should appear. Write <code>\{{choices}}</code> to show a literal example. Galère inserts the choice instructions as plain text.</li>
+<li>For each choice, explain <strong>when to select it</strong> and <strong>what to publish</strong>. You can add, rename or remove choices on any Worker operation. Enter required fields as a comma-separated list such as <code>reason, links.benchmark</code>. To keep the reason optional, omit <code>reason</code>. A route that waits for resolution always needs a reason.</li>
+<li>Choose <strong>Preview prompt</strong>. Select a pipeline position to see any fields its checks add for GitHub tasks. Choose <strong>Operation alone</strong> to review just the definition. At dispatch, Galère also supplies shared instructions, project notes, links, approval evidence where applicable and the JSON reply format.</li>
+<li>Follow each <strong>Choose a destination</strong> link to connect new choices. For a new operation, switch to <strong>Pipelines</strong> and place it in the diagram. Choose <strong>Save changes</strong> when the routes are complete.</li>
 </ol>
-<p><a href="/hermes-galere/docs/images/step.png"><img src="/hermes-galere/docs/images/step.png" alt="Developer step with its prompt, choices and link to the affected pipeline" width="1280" height="1496" loading="lazy"></a></p>
-<p>A linked step lets you change its Worker, prompt and choice wording for all uses. To change the names, number or required fields of its choices, <strong>clone it</strong>, change the copy and replace the old step in each intended pipeline. To delete a previously linked step, remove every use, save, then select <strong>Delete</strong> in Steps. These safeguards apply to project JSON, Staff edits and Git sync too. Started cards keep their <a href="/hermes-galere/docs/pipelines/#change-a-running-pipeline">captured steps</a>.</p>
+<p><a href="/hermes-galere/docs/images/step.png"><img src="/hermes-galere/docs/images/step.png" alt="Developer operation with its prompt, choices and link to the affected pipeline" width="1280" height="1681" loading="lazy"></a></p>
+<p><strong>Edits affect every use listed above the prompt.</strong> Renaming a choice preserves its destinations. Removing it removes that route from every use. Adding one leaves its destinations empty. Galère checks all affected pipelines before saving. For example, if <code>review</code> runs in two pipelines, both need a route for a new <code>inconclusive</code> reply. Each can choose a different destination.</p>
+<p>Use <strong>Clone</strong> when you want to change just one use. Replace the operation at that position with the copy. <strong>Delete</strong> becomes available when the last use is removed from your draft. You can save the removal and deletion together. Cards that have <a href="/hermes-galere/docs/pipelines/#change-a-running-pipeline">started</a> retain the original instructions.</p>
 <h2 id="results-and-destinations">Results and destinations<a class="permalink" href="#results-and-destinations" aria-label="Link to Results and destinations">#</a></h2>
-<p>Select a pipeline name. Start at its <strong>Entry step</strong>. Each row shows the position, the outcomes, their current destinations and any required fields. A bent arrow goes to an earlier position or repeats this one. <strong>Open</strong> follows a transfer to another pipeline. A transfer keeps the same card, source, dependencies, priority, history and sessions.</p>
-<p><a href="/hermes-galere/docs/images/pipeline.png"><img src="/hermes-galere/docs/images/pipeline.png" alt="The develop pipeline routes ready to Check delivery links and report to Check investigation report" width="1280" height="1765" loading="lazy"></a></p>
+<p>In <strong>Workflow → Pipelines</strong>, select a pipeline name. Start at its <strong>Entry step</strong>. Each row shows the position, the outcomes, their current destinations and any required fields. A bent arrow goes to an earlier position or repeats this one. <strong>Open</strong> follows a transfer to another pipeline. A transfer keeps the same card, source, dependencies, priority, history and sessions.</p>
+<p><a href="/hermes-galere/docs/images/pipeline.png"><img src="/hermes-galere/docs/images/pipeline.png" alt="The develop pipeline routes ready to Check delivery links and report to Check investigation report" width="1280" height="1752" loading="lazy"></a></p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -156,11 +160,11 @@
 </tr>
 <tr>
 <td>Add one step to a branch</td>
-<td>Choose <strong>+ Step</strong> on that branch. Select a step and choose which outcome continues to the old destination. Choose <strong>Insert step</strong> and fill any missing destinations. Use <strong>+ First step</strong> to insert at the start.</td>
+<td>Choose <strong>+ Step</strong> on that branch. Select an operation and choose which outcome continues to the old destination. Choose <strong>Insert step</strong> and fill any missing destinations. Use <strong>+ First step</strong> to insert at the start.</td>
 </tr>
 <tr>
 <td>Replace a step</td>
-<td>Select its title, choose a different step and inspect the affected outcomes. <strong>Replace step</strong> keeps matching destinations. Set the destinations for new choices.</td>
+<td>Select its title, choose a different operation and inspect the affected outcomes. <strong>Replace step</strong> keeps matching destinations. Set the destinations for new choices.</td>
 </tr>
 <tr>
 <td>Reuse a step twice</td>
@@ -168,7 +172,7 @@
 </tr>
 <tr>
 <td>Remove a position</td>
-<td>Select the title and <strong>Remove step</strong>. Redirect the incoming routes and choose <strong>Remove from pipeline</strong>. The definition stays available in Steps.</td>
+<td>Select the title and <strong>Remove step</strong>. Redirect the incoming routes and choose <strong>Remove from pipeline</strong>. The definition stays available in Operations.</td>
 </tr>
 <tr>
 <td>Create a different pipeline</td>
@@ -176,7 +180,7 @@
 </tr>
 </tbody>
 </table></div>
-<p>Use <strong>Undo</strong> and <strong>Redo</strong> across both tabs. Outside text fields, use Ctrl or ⌘ with Z to undo and Shift+Z to redo. Escape closes an inline editor and keeps draft changes. <strong>Save changes</strong> validates the whole draft and commits one revision to project Git. <strong>Discard</strong> drops the unsaved changes. If another edit only changes a schedule, model or shared Worker prompt, the next save keeps both edits. If the steps, pipelines, routing, loop limit, Worker names or roles change, Galère stops the save. Copy text you want to keep, choose <strong>Reload</strong> and review the saved version before reapplying your edits.</p>
+<p>Use <strong>Undo</strong> and <strong>Redo</strong> across all Workflow tabs. Outside text fields, use Ctrl or ⌘ with Z to undo and Shift+Z to redo. Escape closes an inline editor and keeps draft changes. <strong>Save changes</strong> validates the whole draft and commits one revision to project Git. <strong>Discard</strong> drops the unsaved changes. Galère can keep an independent pipeline edit across a refresh that only changed a schedule, model or shared role prompt. If you see a revision warning, copy text you want to keep, choose <strong>Reload</strong> and review the saved version before reapplying your edits.</p>
 <h3 id="step-types">Step types<a class="permalink" href="#step-types" aria-label="Link to Step types">#</a></h3>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
@@ -208,28 +212,28 @@
 <p>A missing required link fails reply validation and goes straight back to the same Worker. A link to an invalid publication follows the check’s configured route. A temporary outage during verification keeps the reply for another check. Galère rechecks the relevant consent before applying a plan or integrating a delivery.</p>
 <p>Galère rejects missing destinations, unreachable positions, incompatible inputs, unknown references and cycles of immediate operations. It checks paths to protected actions and requires different Workers for independent reviews. Two Workers may share an App. See the <a href="/hermes-galere/docs/contracts/#built-in-operations">operation contracts</a>.</p>
 <h2 id="choose-a-model-and-instructions">Choose a model and instructions<a class="permalink" href="#choose-a-model-and-instructions" aria-label="Link to Choose a model and instructions">#</a></h2>
-<p>Open <strong>Team → Edit</strong> beside the agent you want to configure. Changes apply on the next turn. Project settings go into the project’s local Git history. Changes to <strong>Installation Staff</strong> apply across all projects.</p>
+<p>Open <strong>Workflow → Team</strong> and choose <strong>Edit</strong> beside a project agent. Choose <strong>Apply to draft</strong> and <strong>Save changes</strong>. Staff and scheduled work use the new settings on their next run. Card work uses the settings saved when the card starts. For the shared Technician and Repair Service, use <strong>Service → Installation → Installation Staff</strong>.</p>
 <ul>
-<li><strong>Role</strong> selects instructions for routine scheduled work. The Merger role is reserved for approved integration. A card gets its instructions from <strong>Steps</strong>. The Worker’s name identifies it in steps, schedules, sessions and memory.</li>
+<li><strong>Role</strong> selects scheduled duties and the default goal. <strong>Role prompt</strong> describes what the Worker should achieve across assignments. Use <strong>Use default role prompt</strong> to restore the supplied goal. The Merger role is reserved for approved integration.</li>
 <li><strong>Harness</strong> runs a Worker. Use Codex CLI. For a Staff profile, set its <strong>Hermes provider</strong> to override the profile default.</li>
 <li><strong>Model</strong> accepts a model ID available to that account. Leave it empty for the default. Choose a supported <strong>Reasoning</strong> effort. Higher effort may increase cost and run time.</li>
-<li><strong>Prompt override</strong> adds guidance shared across that agent’s work. <strong>Step prompt</strong> applies wherever that step is used. Keep task requirements in the issue. Galère generates the <a href="/hermes-galere/docs/contracts/#worker-protocol">result format</a> automatically.</li>
+<li>For a Staff member, <strong>Prompt override</strong> adds to the profile’s base instructions. For a Worker, <strong>Operations → Operation prompt</strong> defines what to do on that step. Keep task requirements in the issue. Galère generates the <a href="/hermes-galere/docs/contracts/#worker-protocol">result format</a>.</li>
 <li>A Worker can use its own <a href="/hermes-galere/docs/projects/#several-repositories-or-apps">GitHub App</a>. A repository’s assignment for that agent takes precedence.</li>
 </ul>
-<p>If Codex cannot use a model, open the run log to check which model was selected. Correct the ID in <strong>Team</strong> or clear it for the default. Choose <strong>Retry step</strong> on the affected card. Only the provider can confirm account access for a specific model.</p>
-<p>Use <strong>Settings → Project → Project instructions</strong> for shared guidance, such as a test command or coding convention. Use <strong>Scheduled prompt</strong> for one recurring job. Keep credentials and private keys out of all prompts.</p>
-<p>For help choosing settings, open <strong>Team → Project Manager → Chat</strong>. Ask for a proposal such as “Review recent retries and suggest changes to the Reviewer instructions. Leave settings unchanged.” Check the resulting configuration after requesting an edit.</p>
+<p>If Codex cannot use a model, open the run log to check which model was selected. If the ID is wrong, correct it in <strong>Team</strong> or clear it for the default. Started cards keep the previous model selection. <a href="/hermes-galere/docs/cards/#retry-park-restart-or-delete">Restart the card</a> to use the corrected workflow, or ask the Technician to repair a stalled card. <strong>Retry step</strong> uses the saved model again and is appropriate when you restored access to that model.</p>
+<p>Use <strong>Project → General → Project instructions</strong> for shared guidance, such as a test command or coding convention. Use <strong>Scheduled prompt</strong> for one recurring job. Keep credentials and private keys out of all prompts.</p>
+<p>For help choosing settings, open <strong>Workflow → Team → Project Manager → Chat</strong>. Ask for a proposal such as “Review recent retries and suggest changes to the Reviewer instructions. Leave settings unchanged.” Check the resulting configuration after requesting an edit.</p>
 <h2 id="add-a-testing-step">Add a testing step<a class="permalink" href="#add-a-testing-step" aria-label="Link to Add a testing step">#</a></h2>
 <p>Suppose only changes to a hot path need a benchmark before review. Give the Developer a way to request one. The benchmark can run alongside other work, so choose a repeatable test that tolerates concurrent jobs.</p>
 <ol>
-<li>In <strong>Team</strong>, add a Worker named <code>Tester</code> with the <strong>Custom</strong> role. Give it your benchmark command and instructions for publishing results.</li>
-<li>In <strong>Pipelines → Steps</strong>, choose <strong>New step</strong>. Name it <code>measure</code>, choose <code>Tester</code> and enter “Measure the proposed revision. {{choices}}” in <strong>Step prompt</strong>. Set <strong>Prompt for ready</strong> to “Publish results tied to the exact revision.” Keep <code>blocked</code> for a machine or data problem.</li>
-<li>Select <code>develop</code> in <strong>Steps</strong>, choose <strong>Clone</strong> and name the copy <code>conditional</code>. Choose <strong>Add choice</strong>. Name it <code>needs_benchmark</code>. Set its prompt to “The change touches a hot path. Publish the proposed delivery and explain why it needs a benchmark before review.” Set <strong>Required fields</strong> to <code>links.delivery, reason</code>.</li>
-<li>Switch to <strong>Pipelines</strong> and select <code>develop</code>. Select the Developer’s title at the start, choose <code>conditional</code> and select <strong>Replace step</strong>. The position keeps the name <code>develop</code>. Its old choices keep their destinations.</li>
+<li>In <strong>Workflow → Team</strong>, add a Worker named <code>Tester</code> with the <strong>Custom</strong> role. Give it your benchmark command and instructions for publishing results. Choose <strong>Apply to draft</strong>.</li>
+<li>In <strong>Workflow → Operations</strong>, choose <strong>New operation</strong>. Name it <code>measure</code>, choose <code>Tester</code> and enter “Measure the proposed revision. {{choices}}” in <strong>Operation prompt</strong>. Set <strong>Prompt for ready</strong> to “Publish results tied to the exact revision.” Keep <code>blocked</code> for a machine or data problem.</li>
+<li>Select <code>develop</code> in <strong>Operations</strong>. Check <strong>Edits affect</strong> and choose <strong>Add choice</strong>. Name it <code>needs_benchmark</code>. Set its prompt to “The change touches a hot path. Publish the proposed delivery and explain why it needs a benchmark before review.” Set <strong>Required fields</strong> to <code>links.delivery, reason</code>.</li>
+<li>Under <strong>Choose a destination</strong>, select <strong>develop / develop</strong>. This opens the new route in <strong>Pipelines</strong>. If the operation has other uses, connect those destinations too.</li>
 <li>Beside <code>needs_benchmark</code>, choose <code>review</code> as the destination, then <strong>+ Step</strong>. Choose <code>measure</code> with <code>ready</code> continuing to <code>review</code> and select <strong>Insert step</strong>. The <code>blocked</code> choice already waits for resolution. Check that the ordinary <code>ready</code> path still goes to <code>check_delivery</code>.</li>
 <li><a href="/hermes-galere/docs/pipelines/#test-a-reply">Test a reply</a> on <code>develop</code> and choose <strong>Save changes</strong>. The <a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/conditional-testing.yaml">offline scenario</a> demonstrates this route across a gateway restart.</li>
 </ol>
-<p>To remove the benchmark path, replace <code>conditional</code> with the original <code>develop</code> step, remove the <code>measure</code> position and save. Delete unused definitions in <strong>Steps</strong> if you no longer need them.</p>
+<p>To remove the benchmark path, remove the <code>needs_benchmark</code> choice, remove the <code>measure</code> position and save. Delete unused operations in <strong>Operations</strong> if you no longer need them.</p>
 <h2 id="test-a-reply">Test a reply<a class="permalink" href="#test-a-reply" aria-label="Link to Test a reply">#</a></h2>
 <p>Choose <strong>Test reply</strong> beside a Worker in the diagram, then choose a <strong>Sample choice</strong>. Inspect the example and choose <strong>Check reply</strong>. For the testing step above, use this reply at <code>develop</code>.</p>
 <pre><code class="language-json">{
@@ -244,22 +248,43 @@
 </code></pre>
 <p>Expect <code>measure</code>. Remove <code>reason</code> and try again. The error should point to <code>/reason</code>. Restore it and change the status to <code>ready</code> to see <code>check_delivery</code>. Its <code>verified</code> destination is <code>review</code>. Keep the sample task link and request ID intact.</p>
 <p><a href="/hermes-galere/docs/images/test-reply.png"><img src="/hermes-galere/docs/images/test-reply.png" alt="A sample needs_benchmark reply in the pipeline editor routes the card to measure" width="1280" height="1247" loading="lazy"></a></p>
-<p>The preview checks the draft and the JSON Schema. It runs locally without starting a Worker, creating a card or contacting GitHub. A live run separately verifies publications, target revisions and operator decisions. Expand <strong>JSON Schema for this step</strong> for the exact contract. See <strong>Stats → Replies</strong> for validation errors from real runs.</p>
+<p>The preview checks the draft and the JSON Schema. It runs locally without starting a Worker, creating a card or contacting GitHub. A live run separately verifies publications, target revisions and operator decisions. Expand <strong>JSON Schema for this step</strong> for the exact contract. See <strong>Activity → Stats → Replies</strong> for validation errors from real runs.</p>
 <h2 id="stop-repeated-work">Stop repeated work<a class="permalink" href="#stop-repeated-work" aria-label="Link to Stop repeated work">#</a></h2>
-<p>In <strong>Pipelines → Issue routing &amp; limits</strong>, set <strong>Maximum visits to the same Worker step</strong> (1–100, default 3). If development and review keep sending the card back to one another, Galère pauses it before a fourth development turn and alerts the Technician. Each position has its own count. Changing pipelines or restarting the gateway keeps the counts. A new operator decision or a wait for unfinished subtasks starts a fresh count. Repeated reads of one approval and pauses on a prerequisite keep the count. During umbrella review, a change to the integrated target detected by the Manager starts a new assessment budget. Reply corrections have their own <a href="/hermes-galere/docs/configuration/#installation-settings">retry limit</a>.</p>
+<p>In <strong>Workflow → Pipelines → Issue routing &amp; limits</strong>, set <strong>Maximum visits to the same Worker step</strong> (1–100, default 3). If development and review keep sending the card back to one another, Galère pauses it before a fourth development turn and alerts the Technician. Each position has its own count. Changing pipelines or restarting the gateway keeps the counts. A new operator decision or a wait for unfinished subtasks starts a fresh count. Repeated reads of one approval and pauses on a prerequisite keep the count. During umbrella review, a change to the integrated target detected by the Manager starts a new assessment budget. Reply corrections have their own <a href="/hermes-galere/docs/configuration/#installation-settings">retry limit</a>.</p>
 <p>Open the stalled card. Compare the route in <strong>Activity</strong> with the last replies. <strong>Retry step</strong> starts a fresh count on the captured workflow. If you fixed the workflow itself, use <a href="/hermes-galere/docs/cards/#retry-park-restart-or-delete">Restart card</a> to capture the corrected version.</p>
 <h2 id="route-issues-by-label">Route issues by label<a class="permalink" href="#route-issues-by-label" aria-label="Link to Route issues by label">#</a></h2>
-<p>In <strong>Pipelines → Issue routing &amp; limits</strong>, select the default task pipeline and the umbrella pipeline. For a separate route for a class of issues, copy an existing task pipeline and name the copy. Open <strong>Issue routing &amp; limits</strong> and choose <strong>Add rule</strong>. Enter a label such as <code>release</code>, select that copy and choose <strong>Save changes</strong>. The rule and its pipeline can be saved together.</p>
+<p>In <strong>Workflow → Pipelines → Issue routing &amp; limits</strong>, select the default task pipeline and the umbrella pipeline. For a separate route for a class of issues, copy an existing task pipeline and name the copy. Open <strong>Issue routing &amp; limits</strong> and choose <strong>Add rule</strong>. Enter a label such as <code>release</code>, select that copy and choose <strong>Save changes</strong>. The rule and its pipeline can be saved together.</p>
 <p>Apply the <a href="/hermes-galere/docs/cards/#intake-label">intake label</a> and any routing labels before the Manager scans a new issue. The reserved <code>umbrella</code> label takes precedence. Otherwise the first matching rule wins. With no match, Galère uses the default. Removing a label after intake leaves the existing card in its pipeline.</p>
 <h2 id="change-a-running-pipeline">Change a running pipeline<a class="permalink" href="#change-a-running-pipeline" aria-label="Link to Change a running pipeline">#</a></h2>
-<p>When a card starts, Galère captures its entry pipeline, all reachable transfers, their step prompts, choice definitions, destinations and loop limit. This copy is the <strong>snapshot</strong>. Open the card to see its current route, the original route, the captured revision and the results that led here. A retry stays on the same captured step. The next invocation still uses the named Worker’s current model, effort and prompt settings. <strong>Open project pipeline</strong> takes you from the card to the editable version when it is available. That version may have changed since this card started.</p>
+<p><strong>A waiting card follows your edits until its first Worker starts.</strong> Open a card and expand <strong>Preview</strong> to see what would run now. You can still change its route, prompts and models while it waits for a slot, machine resources, a prerequisite or an umbrella’s subtasks. A parked card that has never run stays in this group.</p>
 <ul>
-<li>For future work, edit and save the project definition. Renaming a pipeline in the editor updates references and future restarts. Earlier executions keep their original names. A pipeline assigned to open cards can be renamed. To delete it, first move those cards to a compatible starting pipeline and remove incoming routing rules and transfers.</li>
-<li>To use the latest definition for a started card, preserve unpublished work, choose its entry pipeline, then choose <a href="/hermes-galere/docs/cards/#retry-park-restart-or-delete">Restart card</a>. This resets sessions and approval. A transferred card starts again at the original entry.</li>
-<li>Renaming a Worker in <strong>Team</strong> updates future assignments. If open cards still need the old Worker, Galère retains it and its App assignments. Its memory stays under the old name. Remove the old Worker after those cards close. If a Git edit removed a needed Worker, restore it or have the Technician repair the card.</li>
+<li><strong>Automatic selection</strong> uses the latest routing rules with the labels recorded at intake. A new manual card follows the project default unless you choose a specific pipeline.</li>
+<li><strong>Choosing a pipeline by name</strong> keeps that choice and takes the newest definition when work begins. Reassign waiting cards that explicitly name a pipeline before removing it, or rename it in the diagram. Remove incoming rules and transfers before deletion.</li>
 </ul>
+<p><strong>The first reservation captures the workflow.</strong> This saved copy is the card’s <strong>snapshot</strong>. For a custom pipeline that starts with your decision, accepting that decision also fixes the workflow. A failed reservation leaves the card waiting.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Stays with this execution</th>
+<th>Checked again for each turn</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Entry pipeline and all reachable transfers, operations, choice prompts, required fields, destinations and visit limit</td>
+<td>Task links, new feedback, approval evidence, prerequisites, project slots and machine limits</td>
+</tr>
+<tr>
+<td>Worker names, roles, harnesses, selected models, reasoning effort and role prompts, plus common and project instructions</td>
+<td>Worker memory, current repository and App assignments, account access and short-lived credentials</td>
+</tr>
+</tbody>
+</table></div>
+<p>An empty model selection continues to mean the harness default. Specify a model ID to keep that choice explicit. After a Worker rename, existing cards can still use the old name and memory. That name uses the repository’s default App if its override was removed.</p>
+<p><strong>Example.</strong> A Developer is working on A while B waits. You change the Reviewer’s instructions and rename <code>accept</code> to <code>approved</code>. A’s Reviewer still receives the old instructions and returns <code>accept</code>, even if review begins tomorrow. B uses the new instructions and returns <code>approved</code>. <a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/workflow-at-dispatch.yaml">Replay a change during development</a> to see how this works with one slot and a gateway restart.</p>
+<p>Expand <strong>Current route → Instructions</strong> to inspect the saved role, model, operation and choices. <strong>Open project pipeline</strong> opens the latest editable version if available. A retry, handoff, gateway restart or operator conversation keeps the saved workflow. To start over, preserve unpublished work and choose <a href="/hermes-galere/docs/cards/#retry-park-restart-or-delete">Restart card</a>. This returns the card to the queue and clears its sessions and approval. The next reservation captures the workflow then in force.</p>
 <h2 id="worker-memory">Worker memory<a class="permalink" href="#worker-memory" aria-label="Link to Worker memory">#</a></h2>
-<p>Open <strong>Team → Memory</strong> for a Worker. Review its notes, correct outdated advice and choose <strong>Save to Git</strong>. Keep reusable notes about the project, such as a test that needs a local service.</p>
+<p>Open <strong>Workflow → Team → Memory</strong> for a Worker. Review its notes, correct outdated advice and choose <strong>Save to Git</strong>. Keep reusable notes about the project, such as a test that needs a local service.</p>
 <p>Each named Worker in each project has a separate <code>memory/&lt;Worker&gt;.md</code> file. A Worker can add notes with its result. Only the last 12,000 characters enter work prompts. The file can hold up to 256 KB. Notes enter the project’s Git history and <a href="/hermes-galere/docs/backup/#7-back-up-or-restore-configuration">optional backup</a>. Editing the current file does not erase older commits.</p>
 <p><a href="/hermes-galere/docs/team/#staff">Staff</a> use Hermes profile memory. A Worker’s notes are separate from its <a href="/hermes-galere/docs/cards/#sessions-and-workspaces">per-card Codex session</a>.</p>
 </article>
@@ -273,7 +298,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.3.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.4.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

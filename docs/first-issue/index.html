@@ -97,9 +97,9 @@
 <ol>
 <li>Create both <code>galere</code> and <code>umbrella</code> labels in GitHub if needed. Leave <code>umbrella</code> off this small task. Check that no other open issues carry it. Use a project with no other automation that automatically merges PRs or closes issues.</li>
 <li><a href="/hermes-galere/docs/setup/">Install Galère</a> and <a href="/hermes-galere/docs/connect/#enter-repository-details">connect the repository</a>. Use your own GitHub login as the <a href="/hermes-galere/docs/team/#operator">operator</a>, the existing <code>galere</code> label and the standard Developer → Reviewer pipeline. When all checks pass, choose <strong>Create project → Keep paused</strong>.</li>
-<li>Open <strong>Galère → Team</strong>. Beside <strong>GitHub Manager</strong>, choose <strong>Create profile</strong> if needed, then <strong>Chat</strong>. Ask for a short reply without taking any actions. If the profile cannot reply, <a href="/hermes-galere/docs/connect/#give-staff-access-to-models">configure its model access</a> before continuing.</li>
-<li>Choose <strong>Settings → Installation → Prerequisites → Check again</strong>. Confirm that Codex is ready. It runs commands with <a href="/hermes-galere/docs/setup/#how-codex-runs">the same access as Hermes</a> and can make changes outside the checkout.</li>
-<li>In <strong>Schedules</strong>, check that <code>intake</code> is on. Keep the optional jobs off for this exercise.</li>
+<li>Open <strong>Workflow → Team</strong>. Beside <strong>GitHub Manager</strong>, choose <strong>Create profile</strong> if needed, then <strong>Chat</strong>. Ask for a short reply without taking any actions. If the profile cannot reply, <a href="/hermes-galere/docs/connect/#give-staff-access-to-models">configure its model access</a> before continuing.</li>
+<li>Choose <strong>Service → Installation → Prerequisites → Check again</strong>. Confirm that Codex is ready. It runs commands with <a href="/hermes-galere/docs/setup/#how-codex-runs">the same access as Hermes</a> and can make changes outside the checkout.</li>
+<li>In <strong>Workflow → Schedules</strong>, check that <code>intake</code> is on. Keep the optional jobs off for this exercise.</li>
 </ol>
 <h2 id="1-give-the-team-one-task">1. Give the team one task<a class="permalink" href="#1-give-the-team-one-task" aria-label="Link to 1. Give the team one task">#</a></h2>
 <p>On GitHub, create an issue from your operator account. Use <strong>Add a link to the issue tracker</strong> as its title. For the issue body, use this example.</p>
@@ -109,8 +109,8 @@
 <p>Apply the <code>galere</code> label. Back in <strong>Overview</strong>, open the list of labeled issues and check that only your example appears. The project is still paused.</p>
 <h2 id="2-start-the-project">2. Start the project<a class="permalink" href="#2-start-the-project" aria-label="Link to 2. Start the project">#</a></h2>
 <p>Choose <strong>Overview → Start automation</strong>. Check the repository, branch, operator and any other projects affected. Choose <strong>Enable scheduler and start</strong> or <strong>Start project</strong> if the scheduler is already on. On <strong>Automation started</strong>, choose <strong>Done</strong>. Wait for the gateway to check in.</p>
-<p>The <a href="/hermes-galere/docs/team/#github-manager">GitHub Manager</a> checks for work every ten minutes by default. To request a check now, open <strong>Schedules</strong>, find <code>intake</code> and choose <strong>Run now</strong>. If a check is running, let it finish.</p>
-<p>Open <strong>Cards</strong>. Look for one card with a link to your issue. If you <a href="/hermes-galere/docs/webapp/#where-is-my-task">can’t find the card</a>, look at <strong>Activity</strong> for the last Manager run and <a href="/hermes-galere/docs/troubleshooting/#9-troubleshooting">check intake</a>.</p>
+<p>The <a href="/hermes-galere/docs/team/#github-manager">GitHub Manager</a> checks for work every ten minutes by default. To request a check now, open <strong>Workflow → Schedules</strong>, find <code>intake</code> and choose <strong>Run now</strong>. If a check is running, let it finish.</p>
+<p>Open <strong>Cards</strong>. Look for one card with a link to your issue. If you <a href="/hermes-galere/docs/webapp/#where-is-my-task">can’t find the card</a>, look at <strong>Activity → Runs</strong> for the last Manager run and <a href="/hermes-galere/docs/troubleshooting/#9-troubleshooting">check intake</a>.</p>
 <h2 id="3-check-the-work">3. Check the work<a class="permalink" href="#3-check-the-work" aria-label="Link to 3. Check the work">#</a></h2>
 <p>Open the card. The <a href="/hermes-galere/docs/team/#workers">Developer and Reviewer</a> work in separate checkouts. <strong>View log</strong> lets you read a Worker’s output while the card continues. A review that requests changes sends work back to development.</p>
 <p>When the card says <strong>Needs approval</strong>, open the PR from the card. Check the following on GitHub.</p>
@@ -124,7 +124,7 @@
 <p>When you are ready for a <strong>real merge</strong>, approve the current PR on GitHub from your operator account. This ties your approval to the commit you reviewed. If the commit changes before integration, check the change and approve the new revision.</p>
 <p>The Manager checks your agreement, the Merger integrates the PR, and a later Manager check verifies the delivery. Allow time for more than one check. <a href="/hermes-galere/docs/cards/#approval-and-delivery">See how approvals and dependencies interact</a>.</p>
 <h2 id="5-verify-the-result-and-pause">5. Verify the result and pause<a class="permalink" href="#5-verify-the-result-and-pause" aria-label="Link to 5. Verify the result and pause">#</a></h2>
-<p>Check the link on <code>main</code>, the merged PR, the closed issue and the closed card. In <strong>Stats</strong>, inspect the Developer, Reviewer and Merger runs on the card’s timeline.</p>
+<p>Check the link on <code>main</code>, the merged PR, the closed issue and the closed card. In <strong>Activity → Stats</strong>, inspect the Developer, Reviewer and Merger runs on the card’s timeline.</p>
 <p>Choose <strong>Overview → Pause project</strong> to stop new work. Let any active runs finish. Closing the browser alone leaves the project active. If you want to undo the example, use the repository’s normal revert process. Restarting a card cannot undo a merge.</p>
 <p>Next, <a href="/hermes-galere/docs/cards/#talk-to-a-worker">ask a Worker about its work</a> or <a href="/hermes-galere/docs/pipelines/#route-issues-by-label">choose another pipeline for some issues</a>.</p>
 </article>
@@ -138,7 +138,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.3.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.4.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

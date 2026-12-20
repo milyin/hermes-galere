@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Galère interfaces · Galère</title>
-  <meta name="description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.3.0.">
+  <meta name="description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.4.0.">
   <meta name="theme-color" content="#105d55">
   
   <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/api/">
   <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/api/">
   <meta property="og:title" content="Galère interfaces">
-  <meta property="og:description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.3.0.">
+  <meta property="og:description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.4.0.">
   <meta property="og:site_name" content="Galère">
   <meta property="og:type" content="article">
   <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
@@ -91,7 +91,7 @@
       <main id="content" tabindex="-1">
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Reference</div>
         <article class=""><h1 id="galère-interfaces">Galère interfaces</h1>
-<p>Use <a href="/hermes-galere/docs/setup/">the WebApp</a> for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.3.0.</p>
+<p>Use <a href="/hermes-galere/docs/setup/">the WebApp</a> for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.4.0.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -202,11 +202,19 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>template</code></td>
-<td><code>config</code>. Validate and expand project defaults in memory. Use the complete result as an editable draft.</td>
+<td><code>config</code> and optional <code>workflow</code> text. Validate and expand project defaults in memory. Use the complete result as an editable draft.</td>
 </tr>
 <tr>
 <td><code>preview</code></td>
 <td>For one Worker step, send <code>project</code> and <code>definition</code>. For a position, send <code>config</code>, <code>pipeline</code> and <code>state</code>. Both accept optional sample <code>links</code> and a serialized <code>reply</code> with request ID <code>preview</code>. Returns <code>prompt</code>, <code>contract</code>, <code>schema</code>, <code>links</code> and any reply validation result. Only a position can return a <code>destination</code>. No model or GitHub call.</td>
+</tr>
+<tr>
+<td><code>documents</code></td>
+<td><code>project</code>, <code>revision</code> and <code>op</code>, default <code>open</code>. <a href="/hermes-galere/docs/api/#preview-a-configuration-edit">Read or preview the YAML pair</a> without touching Git.</td>
+</tr>
+<tr>
+<td><code>merge_proposal</code></td>
+<td><code>project</code>, <code>run</code> and original conflicted <code>text</code>. Returns <code>status</code> of <code>running</code> or <code>ready</code>. The latter includes <code>reason</code> and proposed <code>text</code>. A stale revision or draft is rejected.</td>
 </tr>
 <tr>
 <td><code>schedule_preview</code></td>
@@ -219,6 +227,10 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <tr>
 <td><code>session</code></td>
 <td><code>run</code> and optional byte <code>offset</code>, initially 0. Append <code>items</code>, then pass the returned <code>offset</code> on the next read. Drain remaining items after <code>done</code>. An expired log may be empty. Reading never takes control.</td>
+</tr>
+<tr>
+<td><code>runs</code></td>
+<td>Required <code>project</code>. Returns <code>rows</code> for the project and shared jobs, with one entry per execution or skipped occurrence. Optional <code>scope</code> is <code>project</code> or <code>installation</code>. See <a href="/hermes-galere/docs/api/#read-run-history">run filters</a>.</td>
 </tr>
 <tr>
 <td><code>activity</code></td>
@@ -252,8 +264,47 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
   }
 }
 </code></pre>
+<h3 id="read-run-history">Read run history<a class="permalink" href="#read-run-history" aria-label="Link to Read run history">#</a></h3>
+<p>Call <code>runs</code> with the project ID. The newest page comes first. Filter by <code>worker</code>, <code>job</code>, <code>cause</code>, <code>state</code>, <code>result</code>, a text <code>query</code> and an inclusive Unix timestamp <code>since</code>. The <code>active</code> state includes all unfinished runs. Causes include <code>card</code>, <code>dialogue</code>, <code>schedule</code>, <code>manual</code>, <code>idle</code>, <code>evidence</code>, <code>incident</code> and <code>template</code>. Older jobs may have no recorded trigger. A skipped start has <code>state: skipped</code>, a reason and no run ID. If <code>log_id</code> is available, open its diagnostic entry. Use <code>session</code> for actual run IDs.</p>
+<p>Set <code>limit</code> between 1 and 500, default 80. For the next page, send back <code>before</code> exactly as returned, including its cursor string. Keep the same filters. A null cursor means the end of the list.</p>
+<h3 id="preview-a-configuration-edit">Preview a configuration edit<a class="permalink" href="#preview-a-configuration-edit" aria-label="Link to Preview a configuration edit">#</a></h3>
+<p>Use <code>documents</code> with the selected project and its latest configuration revision. The editor works with two strings in <code>files</code>, keyed by <code>project</code> and <code>workflow</code>. The <code>file</code> selector uses the same keys without an extension.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th><code>op</code></th>
+<th>Input and result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>open</code></td>
+<td>Returns the exact saved <code>files</code>, <code>revision</code> and the <code>base</code> and <code>installed</code> template IDs for each file under <code>templates</code>.</td>
+</tr>
+<tr>
+<td><code>validate</code></td>
+<td>Send <code>files</code>. Returns the expanded <code>config</code> for the two documents and checks linked choices.</td>
+</tr>
+<tr>
+<td><code>format</code></td>
+<td>Send <code>files</code> and the expanded <code>config</code> from a visual edit. Returns patched <code>files</code>. Keep the returned text for subsequent edits.</td>
+</tr>
+<tr>
+<td><code>compare</code></td>
+<td>Send <code>files</code> and <code>file</code>. Returns unified diffs for <code>changes</code> since save, <code>template</code> changes since acceptance, and the <code>local</code> draft compared with the installation.</td>
+</tr>
+<tr>
+<td><code>merge</code></td>
+<td>Send <code>files</code> and <code>file</code>. Returns proposed <code>text</code>, the installed <code>template</code> ID and a count of <code>conflicts</code>. The caller retains the original draft and resolves conflicts before saving.</td>
+</tr>
+</tbody>
+</table></div>
+<p>See the <a href="/hermes-galere/docs/configuration/">file format</a> for YAML examples. The expanded version 3 API object keeps the <code>steps</code> key for Worker operations. A pipeline position uses <code>step</code> for a Worker operation, <code>operation</code> for a built-in check or <code>wait</code> for a wait. The corresponding YAML keys are <code>operation</code>, <code>check</code> and <code>wait</code>. The API carries a Worker’s App alias in its <code>app</code> field. Project YAML stores these in <code>worker_apps</code>.</p>
 <h3 id="inspect-a-route">Inspect a route<a class="permalink" href="#inspect-a-route" aria-label="Link to Inspect a route">#</a></h3>
-<p>For the selected project, first read <code>overview</code>. Each card exposes <code>pipeline</code> for the next start, <code>active_pipeline</code> for the current route and <code>node</code> for the step. The captured <code>snapshot</code> includes <code>origin</code>, <code>active</code>, <code>state</code>, <code>revision</code>, <code>pipelines</code>, <code>steps</code> and <code>loop_limit</code>. Version 2 snapshots keep their inline steps and <code>signals</code>. An unstarted card can have a null snapshot. Use <code>activity</code> to inspect <code>pipeline.transition</code> events for a specific generation. Each event identifies the previous step, result and destination. A <code>pipeline.loop</code> event records the position, limit and recent choices when a card stalls. The stalled card also exposes <code>loop</code> with <code>position</code>, <code>limit</code> and <code>path</code> until recovery.</p>
+<p>For the selected project, read <code>overview</code>. Each card exposes <code>pipeline</code> for the selected entry, <code>active_pipeline</code> for the current route and <code>node</code> for the step. The <code>selection</code> object describes queue routing. With <code>manual: false</code>, <code>automatic_pipeline</code> shows the result of applying current rules to the original <code>labels</code>. Earlier installations may lack that selection history.</p>
+<p>A waiting card has <code>snapshot: null</code>. At the first successful reservation Galère saves the reachable <code>pipelines</code>, <code>steps</code>, <code>loop_limit</code>, <code>workers</code>, <code>base_prompts</code> and project <code>instructions</code>. The snapshot also includes <code>origin</code>, <code>active</code>, <code>state</code>, a content <code>revision</code> and the configuration Git commit in <code>version</code>. Version 2 graphs keep their inline steps and <code>signals</code>. Older archived cards retain their original format. A pipeline starting with an operator decision captures its definition on acceptance if no Worker has run.</p>
+<p>For a smaller polling response, pass <code>compact: true</code> in the <code>overview</code> data. For each snapshot with a <code>prepared</code> field, combine <code>workflows[snapshot.revision]</code> with the fields on the snapshot. The default response and <code>detail</code> already include the full definition.</p>
+<p>Use <code>activity</code> to inspect <code>pipeline.captured</code> and <code>pipeline.transition</code> for a generation. Each transition identifies the previous step, result and destination. Before the first reservation, local checks can advance a preview with a null revision. A <code>pipeline.loop</code> event records the position, limit and recent choices when a card stalls. The stalled card also exposes <code>loop</code> with <code>position</code>, <code>limit</code> and <code>path</code> until recovery.</p>
 <p>To preview an unused step, pass <code>project</code> and a single <code>definition</code> with <code>worker</code>, <code>prompt</code> and <code>choices</code> to <code>preview</code>. To test a placement, supply the whole <code>config</code> with <code>pipeline: &quot;develop&quot;</code> and <code>state: &quot;develop&quot;</code>. The response includes the rendered step <code>prompt</code>, <code>contract</code> and JSON <code>schema</code>. Copy the sample task from the returned <code>links</code>. Send the same draft with <code>reply</code> set to the serialized string below.</p>
 <pre><code class="language-json">{&quot;request&quot;:&quot;preview&quot;,&quot;status&quot;:&quot;report&quot;,&quot;links&quot;:{&quot;task&quot;:&quot;work:example&quot;,&quot;report&quot;:&quot;work:example#findings&quot;}}
 </code></pre>
@@ -294,15 +345,19 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>create</code></td>
-<td><code>config</code>. Rechecks tools, scoped role grants, branches, operator and every repository’s intake and umbrella labels before writing a project. Creates local configuration Git and a paused project. Returns its ID.</td>
+<td><code>config</code> and optional <code>workflow</code> text. Supply the entire contents of a trusted <code>workflow.yaml</code> to use it from the first commit. Rechecks tools, scoped role grants, branches, operator and every repository’s intake and umbrella labels before writing a project. Creates local configuration Git and a paused project. Returns its ID.</td>
 </tr>
 <tr>
 <td><code>restore</code></td>
 <td><code>config</code> with <code>apps</code> and <code>backup</code>. Supply a backup repository <code>name</code>, <code>backup</code> branch and <code>app</code> alias (default <code>default</code>). Checks tools and backup access, fetches settings and Worker notes, returns a new paused project ID. The saved document supplies the base branch.</td>
 </tr>
 <tr>
+<td><code>request_merge</code></td>
+<td>Send <code>project</code>, <code>revision</code>, <code>file</code>, the pre-merge string <code>ours</code> and the exact <code>text</code> and <code>template</code> from a conflicted merge. Starts a metered Repair Service turn and returns its run ID. Poll <code>merge_proposal</code> for up to 24 hours. Review the result before saving.</td>
+</tr>
+<tr>
 <td><code>configure</code></td>
-<td><code>project</code>, current <code>revision</code> and complete <code>config</code>. Changes to the access requirements must pass a new repository check. Commits and returns the revision. Refresh and reconcile a stale draft before resubmitting. Preserve route order and unrelated fields. For a single pipeline rename, include <code>rename_pipeline: {&quot;from&quot;:&quot;develop&quot;,&quot;to&quot;:&quot;build&quot;}</code>. For a combined edit, use <code>rename_pipelines: {&quot;develop&quot;:&quot;build&quot;,&quot;report&quot;:&quot;analysis&quot;}</code> instead. Each source must be removed, and each target must be a distinct new name with the same input type. Both forms update queued cards and future restarts while preserving active snapshots.</td>
+<td><code>project</code>, current <code>revision</code> and either complete <code>config</code> or both YAML strings in <code>files</code>. Only with <code>files</code>, supply <code>merged</code> to accept template IDs for the corresponding keys after review, for example <code>{&quot;workflow&quot;:&quot;&lt;template ID&gt;&quot;}</code>. Changes to the access requirements must pass a new repository check. Commits and returns the revision. Refresh and reconcile a stale draft before resubmitting. Preserve route order and unrelated fields. For a single pipeline rename, include <code>rename_pipeline: {&quot;from&quot;:&quot;develop&quot;,&quot;to&quot;:&quot;build&quot;}</code>. For a combined edit, use <code>rename_pipelines: {&quot;develop&quot;:&quot;build&quot;,&quot;report&quot;:&quot;analysis&quot;}</code> instead. Each source must be removed, and each target must be a distinct new name with the same input type. Both forms update queued cards and future restarts while preserving active snapshots.</td>
 </tr>
 <tr>
 <td><code>memory</code></td>
@@ -355,7 +410,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <tbody>
 <tr>
 <td><code>card.create</code></td>
-<td><code>title</code> and <code>links</code> mapping names to context strings. Optional <code>priority</code> (integer −9999 to 9999), <code>pipeline</code>, <code>dependencies</code> (card IDs) and <code>require_closed</code> (a subset of those IDs). Returns the ID. A GitHub issue URL under <code>task</code> can return its existing card.</td>
+<td><code>title</code> and <code>links</code> mapping names to context strings. Optional <code>priority</code> (integer −9999 to 9999), <code>pipeline</code>, <code>dependencies</code> (card IDs) and <code>require_closed</code> (a subset of those IDs). Omit <code>pipeline</code> for the current project default at first dispatch. A name selects that pipeline explicitly. Returns the ID. A GitHub issue URL under <code>task</code> can return its existing card.</td>
 </tr>
 <tr>
 <td><code>card.track</code></td>
@@ -363,7 +418,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>card.edit</code>, <code>card.dependencies</code></td>
-<td>Edit supplied fields or replace <code>dependencies</code> with the complete list. An empty array clears prerequisites. Optional <code>require_closed</code> replaces the subset that must close before work starts. Cycles are refused. Keep the original issue link. An active snapshot stays fixed.</td>
+<td>Edit supplied fields or replace <code>dependencies</code> with the complete list. An empty array clears prerequisites. Optional <code>require_closed</code> replaces the subset that must close before work starts. Cycles are refused. Keep the original issue link. On edit, supply a pipeline name to select it or <code>&quot;&quot;</code> to resume automatic routing. Omit <code>pipeline</code> to keep the selection unchanged. An active snapshot stays fixed.</td>
 </tr>
 <tr>
 <td><code>card.take</code>, <code>card.release</code></td>
@@ -383,7 +438,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>card.route</code>, <code>card.repair</code></td>
-<td>Return to an explicit <code>step</code> or the first occurrence of a <code>worker</code> in the captured pipeline, or replace an interrupted pipeline with <code>pipeline</code> and optional <code>worker</code>. This clears ordinary acceptance. A report discussion stays with the Architect. Repair can restore that assignment without bypassing the decision.</td>
+<td>Return to an explicit <code>step</code> or the first occurrence of a <code>worker</code> in the captured pipeline, or replace an interrupted pipeline with <code>pipeline</code> and optional <code>worker</code>. This clears ordinary acceptance. A report discussion stays with the Architect. Repair can restore that assignment without bypassing the decision. Repairing an invalid entry before the first reservation keeps the card in the live queue.</td>
 </tr>
 <tr>
 <td><code>card.question</code></td>
@@ -395,7 +450,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>card.restart</code>, <code>card.delete</code></td>
-<td>Discard local sessions and checkouts. Restart takes the current assigned pipeline from the beginning. Delete releases the issue for fresh intake. Neither undoes a published change.</td>
+<td>Discard local sessions and checkouts. Restart returns the card to the queue. First dispatch takes the latest workflow from the beginning. Delete releases the issue for fresh intake. Neither undoes a published change.</td>
 </tr>
 </tbody>
 </table></div>
@@ -417,12 +472,12 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
           <a href="/hermes-galere/docs/configuration/"><span>Previous</span>Configuration</a><a href="/hermes-galere/docs/contracts/"><span>Next</span>Runtime contracts</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#first-read">First read</a><a class="h3" href="#requests-and-errors">Requests and errors</a><a class="h3" href="#installation-checks">Installation checks</a><a class="h2" href="#read-actions">Read actions</a><a class="h3" href="#inspect-a-route">Inspect a route</a><a class="h2" href="#operator-actions">Operator actions</a><a class="h3" href="#connections-and-configuration">Connections and configuration</a><a class="h3" href="#cards-and-conversations">Cards and conversations</a><a class="h2" href="#key-import-and-terminal">Key import and terminal</a><a class="h2" href="#staff-tool">Staff tool</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#first-read">First read</a><a class="h3" href="#requests-and-errors">Requests and errors</a><a class="h3" href="#installation-checks">Installation checks</a><a class="h2" href="#read-actions">Read actions</a><a class="h3" href="#read-run-history">Read run history</a><a class="h3" href="#preview-a-configuration-edit">Preview a configuration edit</a><a class="h3" href="#inspect-a-route">Inspect a route</a><a class="h2" href="#operator-actions">Operator actions</a><a class="h3" href="#connections-and-configuration">Connections and configuration</a><a class="h3" href="#cards-and-conversations">Cards and conversations</a><a class="h2" href="#key-import-and-terminal">Key import and terminal</a><a class="h2" href="#staff-tool">Staff tool</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.3.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.4.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
