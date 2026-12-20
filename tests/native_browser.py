@@ -52,6 +52,11 @@ def open_galere(native, page, *, reload=False):
         later = page.get_by_text("I'll choose a provider later", exact=True).filter(visible=True).first
         decline = page.get_by_role("dialog").get_by_role("button", name="No thanks", exact=True).first
 
+        # A locator handler cannot invoke a second one. Give the blocking
+        # onboarding dialogs precedence over the non-modal host notifications.
+        for option in (later, decline):
+            page.add_locator_handler(option, lambda button: button.click(), times=1)
+
         # The host can keep a notice over the wizard footer, even after
         # reloading a tab. Dismiss only these two non-error environment tips.
         def dismiss_tip(button):
@@ -63,7 +68,11 @@ def open_galere(native, page, *, reload=False):
                 if button.is_visible():
                     raise
 
-        notices = page.get_by_role("region", name="Notifications").locator("[role=status][aria-live=polite]")
+        notices = (
+            page.locator("body:not(:has(.onboarding-v2:visible))")
+            .get_by_role("region", name="Notifications")
+            .locator("[role=status][aria-live=polite]")
+        )
         for message in ("Software rendering active", "Update ready"):
             button = (
                 notices.filter(has_text=message)
@@ -71,8 +80,6 @@ def open_galere(native, page, *, reload=False):
                 .first
             )
             page.add_locator_handler(button, dismiss_tip)
-        for option in (later, decline):
-            page.add_locator_handler(option, lambda button: button.click(), times=1)
         try:
             page.goto(match.group(0), wait_until="domcontentloaded")
         except Exception:
