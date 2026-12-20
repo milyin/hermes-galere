@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Configuration reference · Galère</title>
-  <meta name="description" content="Galère 0.2.0 stores each project in its own local Git repository. The versioned document is project.json. Use Settings → Project → Edit JSON to inspect it. Back to form validates your edits and updates the draft. Save to Git commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.">
+  <meta name="description" content="Galère 0.3.0 stores each project in its own local Git repository. The versioned document is project.json. Use Settings → Project → Edit JSON to inspect it. Back to form validates your edits and updates the draft. Save to Git commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.">
   <meta name="theme-color" content="#105d55">
   
   <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/configuration/">
   <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/configuration/">
   <meta property="og:title" content="Configuration reference">
-  <meta property="og:description" content="Galère 0.2.0 stores each project in its own local Git repository. The versioned document is project.json. Use Settings → Project → Edit JSON to inspect it. Back to form validates your edits and updates the draft. Save to Git commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.">
+  <meta property="og:description" content="Galère 0.3.0 stores each project in its own local Git repository. The versioned document is project.json. Use Settings → Project → Edit JSON to inspect it. Back to form validates your edits and updates the draft. Save to Git commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.">
   <meta property="og:site_name" content="Galère">
   <meta property="og:type" content="article">
   <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
@@ -91,7 +91,7 @@
       <main id="content" tabindex="-1">
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Reference</div>
         <article class=""><h1 id="configuration-reference">Configuration reference</h1>
-<p>Galère 0.2.0 stores each project in its own local Git repository. The versioned document is <code>project.json</code>. Use <strong>Settings → Project → Edit JSON</strong> to inspect it. <strong>Back to form</strong> validates your edits and updates the draft. <strong>Save to Git</strong> commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.</p>
+<p>Galère 0.3.0 stores each project in its own local Git repository. The versioned document is <code>project.json</code>. Use <strong>Settings → Project → Edit JSON</strong> to inspect it. <strong>Back to form</strong> validates your edits and updates the draft. <strong>Save to Git</strong> commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.</p>
 <h2 id="minimal-project">Minimal project<a class="permalink" href="#minimal-project" aria-label="Link to Minimal project">#</a></h2>
 <p>This example uses fictitious public identifiers. Replace them with <a href="/hermes-galere/docs/connect/#review-the-connection">verified App details</a>. When editing an existing project, preserve its full document. Omitting optional fields can reset them to defaults.</p>
 <pre><code class="language-json">{
@@ -107,7 +107,7 @@
 </code></pre>
 <p>Never include secrets. Use the <a href="/hermes-galere/docs/keys/#3-import-the-private-key">key importer</a> for GitHub and the provider’s own sign-in for models. The <code>template</code> <a href="/hermes-galere/docs/api/#read-actions">read action</a> returns the expanded, validated project without contacting GitHub.</p>
 <h2 id="project-fields">Project fields<a class="permalink" href="#project-fields" aria-label="Link to Project fields">#</a></h2>
-<p>Keys are case sensitive. Unknown fields are rejected. Keep the serialized project within 2 MB. A <strong>name</strong> used as a map key for an agent, App, pipeline or schedule starts with an ASCII letter and contains up to 48 ASCII letters, digits, underscores or hyphens. A <strong>label</strong> has 1–50 characters and excludes commas and line breaks. Prompts have a 32,000 character limit.</p>
+<p>Keys are case sensitive. Unknown fields are rejected. Keep the serialized project within 2 MB. A <strong>name</strong> used as a map key for an agent, App, step, choice, pipeline, position or schedule starts with an ASCII letter and contains up to 48 ASCII letters, digits, underscores or hyphens. A <strong>label</strong> has 1–50 characters and excludes commas and line breaks. Agent and project prompts allow 32,000 characters, step prompts 65,536 and choice prompts 4,096.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -119,8 +119,8 @@
 <tbody>
 <tr>
 <td><code>version</code></td>
-<td>Integer <code>2</code></td>
-<td>Galère converts version 1 projects once and commits the result to project Git.</td>
+<td>Integer <code>3</code></td>
+<td>Galère converts earlier projects once and commits the result to project Git. See <a href="/hermes-galere/docs/configuration/#upgrading">Upgrading</a>.</td>
 </tr>
 <tr>
 <td><code>name</code></td>
@@ -175,12 +175,22 @@
 <tr>
 <td><code>pipelines</code></td>
 <td>Map of 1–64 pipelines</td>
-<td>The defaults are <code>standard</code>, <code>Report</code> and <code>umbrella</code>. See <a href="/hermes-galere/docs/pipelines/">Pipelines</a>.</td>
+<td>The defaults are <code>develop</code>, <code>report</code> and <code>umbrella</code>. See <a href="/hermes-galere/docs/pipelines/">Pipelines</a>.</td>
 </tr>
 <tr>
-<td><code>signals</code></td>
-<td>Map of 1–128 results</td>
-<td>Custom results extend the supplied vocabulary. Each has a description and optional <code>require</code> list of <code>reason</code> or named links such as <code>links.report</code>.</td>
+<td><code>steps</code></td>
+<td>Map of up to 4,096 Worker steps</td>
+<td>Reusable definitions for card work. Each sets a Worker, prompt and choices.</td>
+</tr>
+<tr>
+<td><code>choice_presets</code></td>
+<td>Map of up to 128 choices, empty</td>
+<td>Optional starting text and required fields for new choices. Copies remain independent.</td>
+</tr>
+<tr>
+<td><code>loop_limit</code></td>
+<td>Integer, <code>3</code></td>
+<td>Allow 1–100 visits to the same position before <a href="/hermes-galere/docs/pipelines/#stop-repeated-work">pausing a loop</a>.</td>
 </tr>
 <tr>
 <td><code>umbrella_pipeline</code></td>
@@ -189,7 +199,7 @@
 </tr>
 <tr>
 <td><code>default_pipeline</code></td>
-<td>Name, <code>standard</code></td>
+<td>Name, <code>develop</code></td>
 <td>Used if no route matches.</td>
 </tr>
 <tr>
@@ -249,19 +259,33 @@
 </tr>
 </tbody>
 </table></div>
-<p>A Worker state declares <code>worker</code> and can specify <code>assignment</code>, <code>prompt</code>, <code>stackable</code> and <code>requires_closed</code>. Other states use <code>operation</code> or <code>wait</code>. The keys under <code>on</code> are the only allowed results at that step. This fragment of the default <code>standard</code> pipeline routes findings to <code>Report</code>.</p>
+<h3 id="step-and-placement">Step and placement<a class="permalink" href="#step-and-placement" aria-label="Link to Step and placement">#</a></h3>
+<p>The editor keeps instructions and routing in separate parts of <code>project.json</code>. This example shows a shortened <code>steps.develop</code>. Keep <code>{{choices}}</code> once in the prompt. Write <code>\{{choices}}</code> to show that text literally in an example. Each of the 1–64 choices needs a prompt. Its optional <code>require</code> list can include <code>reason</code> and named links such as <code>links.report</code>.</p>
 <pre><code class="language-json">{
   &quot;worker&quot;: &quot;Developer&quot;,
-  &quot;assignment&quot;: &quot;develop&quot;,
+  &quot;prompt&quot;: &quot;Implement the task or publish findings. {{choices}}&quot;,
+  &quot;choices&quot;: {
+    &quot;ready&quot;: { &quot;prompt&quot;: &quot;Publish a tested delivery.&quot; },
+    &quot;report&quot;: { &quot;prompt&quot;: &quot;Publish a signed investigation on the task.&quot;, &quot;require&quot;: [&quot;links.report&quot;] },
+    &quot;blocked&quot;: { &quot;prompt&quot;: &quot;Explain what prevents progress.&quot;, &quot;require&quot;: [&quot;reason&quot;] }
+  }
+}
+</code></pre>
+<p>The corresponding position at <code>pipelines.develop.states.develop</code> names the reusable step. The <code>on</code> keys must match its choices. Each destination has just one instruction.</p>
+<pre><code class="language-json">{
+  &quot;step&quot;: &quot;develop&quot;,
   &quot;on&quot;: {
-    &quot;ready&quot;: { &quot;to&quot;: &quot;review&quot; },
-    &quot;report&quot;: { &quot;pipeline&quot;: &quot;Report&quot; },
+    &quot;ready&quot;: { &quot;to&quot;: &quot;check_delivery&quot; },
+    &quot;report&quot;: { &quot;to&quot;: &quot;check_report&quot; },
     &quot;blocked&quot;: { &quot;wait&quot;: &quot;resolution&quot; }
   }
 }
 </code></pre>
-<p>An outcome can require additional fields, for example <code>{&quot;to&quot;:&quot;measure&quot;,&quot;require&quot;:[&quot;reason&quot;,&quot;links.delivery&quot;]}</code>. Use <a href="/hermes-galere/docs/contracts/#built-in-operations">the operation reference</a> to check the inputs and results of each built-in step.</p>
-<p><a href="/hermes-galere/docs/pipelines/">Build a pipeline and route issues</a> or <a href="/hermes-galere/docs/projects/#several-repositories-or-apps">connect several repositories</a>.</p>
+<p>The <code>check_report</code> position is a <a href="/hermes-galere/docs/contracts/#built-in-operations">built-in operation</a>. Its <code>verified</code> outcome transfers the card to <code>report</code>. Positions can specify <code>stackable</code> and <code>requires_closed</code>. Built-in positions use <code>operation</code> or <code>wait</code> instead of <code>step</code>. A check can add input requirements for this placement, such as a delivery link for a GitHub task.</p>
+<p>To change an outcome or its required fields while a step is in use, <a href="/hermes-galere/docs/pipelines/#edit-a-worker-step">clone the step</a> and select the new definition in the diagram. To delete a definition, save the pipelines without it first. To rename a pipeline that has open cards, use the diagram so Galère can update their next starting point. Git sync rejects an ambiguous removal and leaves the previous settings active.</p>
+<h3 id="upgrading">Upgrading<a class="permalink" href="#upgrading" aria-label="Link to Upgrading">#</a></h3>
+<p>On upgrade Galère converts inline instructions and result descriptions into Worker steps. Identical definitions may be shared. Unused custom results remain available as choice presets. Publication checks become visible positions. <code>standard</code> becomes <code>develop</code> and <code>Report</code> becomes <code>report</code> unless the destination name is already in use. In that case both definitions keep their names.</p>
+<p>Open cards with a captured graph keep the original steps and names until restart. Cards without a captured graph use the new settings at first dispatch. Review the <a href="/hermes-galere/docs/pipelines/">pipeline guide</a> before restarting a card with existing publications.</p>
 <h2 id="installation-settings">Installation settings<a class="permalink" href="#installation-settings" aria-label="Link to Installation settings">#</a></h2>
 <p>These settings apply across projects and stay on this installation. Edit them in <strong>Settings → Installation</strong> or use the <a href="/hermes-galere/docs/api/#connections-and-configuration">settings action</a>. Limits use integers. MiB means 1,048,576 bytes.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
@@ -338,12 +362,12 @@
           <a href="/hermes-galere/docs/troubleshooting/"><span>Previous</span>Troubleshooting</a><a href="/hermes-galere/docs/api/"><span>Next</span>WebApp, CLI and Staff API</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#minimal-project">Minimal project</a><a class="h2" href="#project-fields">Project fields</a><a class="h2" href="#repositories-and-identities">Repositories and identities</a><a class="h2" href="#agents-and-jobs">Agents and jobs</a><a class="h2" href="#installation-settings">Installation settings</a><a class="h2" href="#developer-settings">Developer settings</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#minimal-project">Minimal project</a><a class="h2" href="#project-fields">Project fields</a><a class="h2" href="#repositories-and-identities">Repositories and identities</a><a class="h2" href="#agents-and-jobs">Agents and jobs</a><a class="h3" href="#step-and-placement">Step and placement</a><a class="h3" href="#upgrading">Upgrading</a><a class="h2" href="#installation-settings">Installation settings</a><a class="h2" href="#developer-settings">Developer settings</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.2.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.3.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

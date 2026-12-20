@@ -207,6 +207,10 @@
 <td>Read the reason and answer any linked question at its source. Correct the cause before retrying.</td>
 </tr>
 <tr>
+<td>Stalled after repeated visits</td>
+<td>Compare recent choices and replies. Resolve the cause and use <strong>Retry step</strong> to start a new count. If the route needs to change, <a href="/hermes-galere/docs/pipelines/#stop-repeated-work">check the loop limit</a> and review the consequences before restarting.</td>
+</tr>
+<tr>
 <td>Stalled or Invalid pipeline</td>
 <td>Inspect <strong>History</strong>. Restore missing Workers or let the <a href="/hermes-galere/docs/team/#technician">Technician</a> investigate.</td>
 </tr>
@@ -250,7 +254,7 @@
 </table></div>
 <p>A notice in <strong>Overview</strong> calls for attention. Clearing a notice only dismisses that reminder. Record decisions at their source.</p>
 <h2 id="decide-what-to-do-with-a-report">Decide what to do with a report<a class="permalink" href="#decide-what-to-do-with-a-report" aria-label="Link to Decide what to do with a report">#</a></h2>
-<p>An investigation can finish with measurements, an audit or an explanation. In the supplied <code>standard</code> pipeline, the Developer publishes findings and returns <code>report</code> to transfer the same card to <code>Report</code>. The Architect reviews the evidence and comments on the <strong>original GitHub issue</strong>. You decide what to do with the findings. The card skips the code review and merge steps.</p>
+<p>An investigation can finish with measurements, an audit or an explanation. In the supplied <code>develop</code> pipeline, the Developer publishes findings and returns <code>report</code> to transfer the same card to <code>report</code>. The Architect reviews the evidence and comments on the <strong>original GitHub issue</strong>. You decide what to do with the findings. The card skips the code review and merge steps.</p>
 <ol>
 <li>Open <strong>Overview → Needs your decision → Read proposal and reply</strong>. On the card, <strong>Read report</strong> opens the underlying evidence. The proposal should explain the problem, its impact, what is already underway, what would change and which <a href="/hermes-galere/docs/cards/#umbrella-issues">umbrella plans</a> are affected.</li>
 <li><strong>Post a new comment on that issue</strong> from the configured operator account. Use ordinary language. Ask a question, reject the direction or propose a correction. The GitHub Manager forwards your reply to the same Architect. Give the Manager time to check GitHub, or choose <strong>Schedules → intake → Run now</strong>.</li>
@@ -336,7 +340,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.2.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.3.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
