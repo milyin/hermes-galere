@@ -1,4 +1,4 @@
-const GALERE_BUILD = "ee51140e22bac815";
+const GALERE_BUILD = "e7c966dd30b1b29d";
 // main.jsx
 import React10, { useCallback as useCallback2, useEffect as useEffect9, useRef as useRef7, useState as useState10, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -1544,10 +1544,10 @@ import React6, { useEffect as useEffect6, useRef as useRef5, useState as useStat
 // pipelines.jsx
 import React5, { useEffect as useEffect5, useRef as useRef4, useState as useState5 } from "react";
 var inputOf = (pipe) => pipe?.input || "task";
-var definition = (row, cfg) => row.snapshot?.pipelines?.[row.snapshot.active] || !row.snapshot && cfg.pipelines[row.pipeline];
+var definition = (row, cfg) => row.snapshot ? row.snapshot.pipelines?.[row.snapshot.active] : cfg.pipelines[row.pipeline];
 var currentNode = (row, cfg) => {
   const p = definition(row, cfg);
-  return p?.states[row.node || p.entry];
+  return p?.states?.[row.node || p.entry];
 };
 var isGoal = (row) => row?.snapshot?.tracking || inputOf(row?.snapshot?.pipelines?.[row.snapshot.active]) === "objective";
 var isReport = (row) => !!row?.snapshot?.report_worker || inputOf(row?.snapshot?.pipelines?.[row.snapshot.active]) === "report";
@@ -2504,7 +2504,7 @@ function Captured({ row, events }) {
   const snapshot = row.snapshot;
   if (!snapshot) return null;
   if (!snapshot.pipelines)
-    return /* @__PURE__ */ React6.createElement("p", null, "Earlier workflow \xB7 ", row.pipeline, " \xB7 ", (snapshot.steps || []).join(" \u2192 "), " \xB7 execution ", row.generation);
+    return /* @__PURE__ */ React6.createElement("p", null, "Earlier workflow \xB7 ", row.pipeline, " \xB7", " ", snapshot.report_worker ? "Report handled by " + snapshot.report_worker : (snapshot.steps || []).join(" \u2192 "), " ", "\xB7 execution ", row.generation);
   const path = events.filter((e) => e.kind === "pipeline.transition" && e.details.generation === row.generation).map((e) => e.details);
   const current = snapshot.active;
   const origin = snapshot.origin;
@@ -2786,6 +2786,7 @@ function CardEditor({ row }) {
   );
 }
 function assigned(row, cfg, action, signal) {
+  if (row.snapshot?.report_worker && ["propose", "apply"].includes(action)) return row.snapshot.report_worker;
   const pipe = definition(row, cfg);
   const current = currentNode(row, cfg);
   if (current?.assignment === action) return current.worker;

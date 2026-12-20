@@ -17,10 +17,10 @@ import {
 
 export const inputOf = (pipe) => pipe?.input || 'task'
 export const definition = (row, cfg) =>
-  row.snapshot?.pipelines?.[row.snapshot.active] || (!row.snapshot && cfg.pipelines[row.pipeline])
+  row.snapshot ? row.snapshot.pipelines?.[row.snapshot.active] : cfg.pipelines[row.pipeline]
 export const currentNode = (row, cfg) => {
   const p = definition(row, cfg)
-  return p?.states[row.node || p.entry]
+  return p?.states?.[row.node || p.entry]
 }
 export const isGoal = (row) =>
   row?.snapshot?.tracking || inputOf(row?.snapshot?.pipelines?.[row.snapshot.active]) === 'objective'

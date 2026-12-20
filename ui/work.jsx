@@ -611,7 +611,11 @@ function Captured({ row, events }) {
   if (!snapshot.pipelines)
     return (
       <p>
-        Earlier workflow · {row.pipeline} · {(snapshot.steps || []).join(' → ')} · execution {row.generation}
+        Earlier workflow · {row.pipeline} ·{' '}
+        {snapshot.report_worker
+          ? 'Report handled by ' + snapshot.report_worker
+          : (snapshot.steps || []).join(' → ')}{' '}
+        · execution {row.generation}
       </p>
     )
   const path = events
@@ -1114,6 +1118,7 @@ export function CardEditor({ row }) {
 }
 
 function assigned(row, cfg, action, signal) {
+  if (row.snapshot?.report_worker && ['propose', 'apply'].includes(action)) return row.snapshot.report_worker
   const pipe = definition(row, cfg)
   const current = currentNode(row, cfg)
   if (current?.assignment === action) return current.worker
