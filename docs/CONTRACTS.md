@@ -1,4 +1,4 @@
-# Galère 0.4 contracts
+# Runtime contracts
 
 [Operator setup](SETUP.md) · [Design](../DESIGN.md) · [Regression tests](TESTING.md)
 
@@ -142,6 +142,22 @@ Use an ordinary full issue URL in every PR body. The signature is `Worker versio
 A Reviewer signs a review or comment identifying the full PR head SHA. Put the exact attribution on its own line. For a Developer report without a PR follow the discussion protocol below. The Manager interprets operator intent. It supplies a permalink to a clear issue comment, or uses the operator's current approvals on all PR heads. The adapter checks authorship, stores the evidence and rechecks it before handoff. Natural language still requires model judgment. A mechanical change to an approved head needs a signed Merger comment containing both full SHAs. The Manager checks merged target branches, later requests for changes and any participating peer deliveries before closing. A lost closure acknowledgement causes a fresh read.
 
 ### Report discussions
+
+Suppose a Developer posts an investigation as comment 1001. The Architect recommends keeping the current plan in a signed comment 1002 on the same issue. The `propose` operation declares `publish: proposal` on `ready`, so the reply must include `links.proposal`.
+
+```json
+{
+  "request": "ab26947d2e35b36d2d90",
+  "status": "ready",
+  "links": {
+    "task": "https://github.com/acme/widget/issues/42",
+    "report": "https://github.com/acme/widget/issues/42#issuecomment-1001",
+    "proposal": "https://github.com/acme/widget/issues/42#issuecomment-1002"
+  }
+}
+```
+
+Galère verifies the publication and follows the `ready` route straight to `decision`. If the Architect accidentally returns the report link as the proposal, the same session gets a correction request. The operator sees a decision request only once the proposal is verified.
 
 - **Transfer.** On a GitHub task, the supplied `develop` step returns `ready` with a delivery or `report` with the signed report permalink. The `report` route transfers the same card directly to `report`. A report link accompanying a PR can remain on the delivery path. Galère checks publication under the returning Worker’s identity. Only the upgrade adapter translates older replies that lacked explicit report signals.
 - **Review.** The Architect reads the task, report and discussion. It posts a short signed explanation on that issue and returns `ready` with the task, report and new `proposal` comment permalink. It describes the effect on current and proposed umbrellas in ordinary language. Galère does not parse a list of promises from that text. The card enters `report_decision` with a notice linking to the proposal. This wait consumes no Worker slot and cannot satisfy a downstream dependency.
