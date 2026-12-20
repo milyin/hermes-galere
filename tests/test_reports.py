@@ -546,3 +546,20 @@ def test_reviewer_and_qa_cannot_impersonate_report_author(tmp_path):
     assert lab.board()[card]["phase"] == "report_review" and not lab.pending
     assert not lab.service.read("overview", {})["notices"]
     assert lab.forge.issues[ISSUE]["state"] == "open"
+
+
+def test_approved_plan_changes_precede_the_next_umbrella_assessment(tmp_path):
+    lab = Lab(tmp_path)
+    card = start(lab)
+    propose(lab)
+    approval = approve(lab, card)
+    parent = lab.tool("intake", issue=ROOT)
+    lab.forge.open(OTHER)
+    plan = record(lab, approval)
+    plan["body"] = plan["body"].replace("Status: tracking", "Status: tracking\n- [ ] " + OTHER)
+    apply(lab)
+    assert not lab.pending
+    assert lab.board()[card]["closed"]
+    assert lab.board()[parent]["node"] == "tasks"
+    assert lab.board()[parent]["unfinished"] == [OTHER]
+    assert lab.board()[parent]["links"]["plan"] == PLAN

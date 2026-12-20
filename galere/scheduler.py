@@ -680,6 +680,7 @@ class Scheduler:
             else:
                 result, proof = None, reply["metrics"].get("report_proof")
                 assessment = reply["metrics"].get("assessment")
+                publications = (proof or reply["metrics"]).pop("published_lists", {})
                 fault = reply["metrics"].get("validation")
                 if not reason:
                     tx.execute("SAVEPOINT apply_reply")
@@ -746,6 +747,10 @@ class Scheduler:
                         incident(tx, run, "Repeated invalid responses on a scheduled run")
                 if result:
                     outcome = result["status"]
+                    if publications and (
+                        "planning" in run["context"] or run["config"].get("report_stage") == "apply"
+                    ):
+                        cards.published_lists(tx, project, publications)
                     if "planning" in run["context"] and outcome == "ready":
                         tx.set_option(
                             "planning-assessed-" + project,

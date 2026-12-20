@@ -232,7 +232,7 @@ def _check_plans(manager, row, run, refs):
         raise Error("Return one updated signed plan comment for each approved umbrella.")
     with manager.store.transaction(read=True) as tx:
         tracked = {r["source"]: r for r in cards.board(tx, manager.project).values() if r["source"]}
-    seen = set()
+    seen, lists = set(), {}
     for url in plans.values():
         source = canonical(manager.cfg, url, "issues")
         if source in seen or source == row["source"]:
@@ -276,7 +276,9 @@ def _check_plans(manager, row, run, refs):
         parsed = roadmap.parse(manager.cfg, source, issue, note)
         if parsed["status"] != "tracking":
             raise Error("Keep the updated umbrella in tracking until its own assessment requests review.")
-    return plans
+        roadmap.outcomes(manager, parsed)
+        lists[source] = parsed
+    return plans, lists
 
 
 def verify_reply(manager, run, raw, *, original=None, check=lambda: None):
@@ -315,13 +317,13 @@ def verify_reply(manager, run, raw, *, original=None, check=lambda: None):
     if not path or path[0] != "verify_plans":
         return {"plans": {}, "closed": False}
     try:
-        plans = _check_plans(manager, row, run, refs)
+        plans, lists = _check_plans(manager, row, run, refs)
     except (GitHubResponseError, Unavailable):
         raise
     except Error as exc:
         return {"plans": {}, "check": "incomplete", "reason": str(exc)}
     if path[1:] != ["close"]:
-        return {"plans": plans, "closed": False}
+        return {"plans": plans, "closed": False, "published_lists": lists}
     if not manager._peers_landed(issue, []):
         raise Unavailable("Waiting for other participating installations to land.")
     check()
@@ -333,4 +335,4 @@ def verify_reply(manager, run, raw, *, original=None, check=lambda: None):
         return {"plans": plans, "closure": "stale", "reason": str(exc)}
     _active(manager, run)
     manager.gh.close(row["source"])
-    return {"plans": plans}
+    return {"plans": plans, "published_lists": lists}

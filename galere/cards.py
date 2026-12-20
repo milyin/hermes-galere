@@ -51,6 +51,85 @@ def plan(tx, row):
     return tx.option("plan-" + row["id"], {}) if tracking(row) else {}
 
 
+def record_plan(tx, row, update, prior, *, batch=None):
+    """Record verified membership. Return whether the caller can continue this step."""
+    project, card = row["project"], row["id"]
+    key = "plan-" + card
+    if batch is None:
+        tx.set_option(key, update)
+    try:
+        view = (board(tx, project) if batch is None else batch)[card]
+    except Error as exc:
+        tx.set_option(key, prior)
+        change(tx, row, phase="blocked", reason=str(exc), acceptance=None)
+        tx.notice(
+            "cycle-" + card,
+            "configuration",
+            "Correct circular subtask links in " + row["title"],
+            project=project,
+            card=card,
+            url=row["source"],
+        )
+        tx.event("plan.cycle", project, card=card)
+        return False
+    tx.clear("cycle-" + card)
+    tx.event(
+        "plan.updated",
+        project,
+        card=card,
+        priority=update.get("priority"),
+        count=len(update.get("children", [])),
+        status=update.get("status"),
+        url=update.get("url"),
+    )
+    if view["unfinished"] and row["phase"] != "tracking" and not row["hold"]:
+        wait_again(tx, row, "A required task is still outstanding.")
+        return False
+    if row["phase"] == "tracking" and update:
+        change(tx, row, links={**row["links"], "plan": update["url"]})
+    return True
+
+
+def published_lists(tx, project, updates):
+    """Install verified lists before dispatch can assess an apparently empty goal.
+
+    Only refresh a live subtask wait. All other states, including independent
+    review, are reconciled by the Manager against current external evidence.
+    """
+    changed = []
+    for source, update in updates.items():
+        row = tx.one(
+            """SELECT * FROM cards WHERE project=? AND source=? AND deleted IS NULL
+               AND hold='' AND phase='tracking'""",
+            project,
+            source,
+        )
+        if not row or not tracking(row) or current(row).get("operation") != "subtasks":
+            continue
+        old = plan(tx, row)
+        if old == update or old.get("assessed_at", "") > update.get("assessed_at", ""):
+            continue
+        changed.append((row, update, old))
+    if not changed:
+        return
+    # When regrouping A under B, B may still belong to A in the old lists.
+    # Check the final membership together, independent of publication order.
+    batch = None
+    if len(changed) > 1:
+        tx.execute("SAVEPOINT published_lists")
+        try:
+            for row, update, _ in changed:
+                tx.set_option("plan-" + row["id"], update)
+            batch = board(tx, project)
+        except Error:
+            # Isolate actual cycles using the normal per-card diagnostic.
+            tx.execute("ROLLBACK TO published_lists")
+        finally:
+            tx.execute("RELEASE published_lists")
+    for row, update, old in changed:
+        record_plan(tx, row, update, old, batch=batch)
+
+
 def membership(tx, project, rows):
     """Classify each required link, preserving recorded deletion vs unknown intake."""
     live = {r["source"]: r for r in rows.values() if r["source"]}

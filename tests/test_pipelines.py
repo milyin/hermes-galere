@@ -1116,3 +1116,125 @@ def test_review_and_merge_keep_all_original_deliveries(state, result):
     for k in ("delivery", "delivery-2"):
         for bad in [{**links, k: "work:other"}, {f: v for f, v in links.items() if f != k}]:
             assert check(bad)["field"] == "/links/" + k
+
+
+@pytest.mark.parametrize("final", ["good", "bad", "outage"])
+def test_scheduled_corrections_preserve_thread_and_budget(tmp_path, monkeypatch, final):
+    from .test_planning import PLAN, PLAN_JOB
+
+    lab = Lab(tmp_path, schedules=PLAN_JOB)
+    parent = objective(lab)
+    lab.forge.open(CHILD)
+    attempts, frames = [], []
+    issued = lab.forge.issue
+    offline = False
+
+    def issue(url):
+        if offline:
+            raise Unavailable("Offline after correction")
+        return issued(url)
+
+    class Apps:
+        client = None
+
+        def grants(self, *_):
+            return {}
+
+    def execute(store, run, *_):
+        nonlocal offline
+        with store.transaction(read=True) as tx:
+            thread = tx.one("SELECT thread FROM sessions WHERE id=?", run["session"])["thread"]
+        attempts.append(thread)
+        runtime.runs.identify(store, run, "test-model", thread="same")
+        frames.append(prompts.worker(run, "", []))
+        lab.t += 5
+        if len(attempts) == 1:
+            assessment(lab, run)
+            return encode({"request": run["request"], "status": "ready", "updates": [{"source": ISSUE}]}), {
+                "tokens": 11
+            }
+        if len(attempts) == 2 and final == "outage":
+            offline = True
+        update = {"source": ISSUE, "plan": PLAN if len(attempts) >= 3 and final == "good" else PLAN + "3"}
+        return encode({"request": run["request"], "status": "ready", "updates": [update]}), {"tokens": 11}
+
+    def launch(run):
+        runtime.supervise(lab.store, run["id"], apps=Apps(), prepare=lambda *_: tmp_path)
+
+    monkeypatch.setattr(lab, "start", launch)
+    monkeypatch.setattr(runtime.codex, "execute", execute)
+    monkeypatch.setattr(runtime, "GitHub", lambda *_: lab.forge)
+    monkeypatch.setattr(lab.forge, "issue", issue)
+    monkeypatch.setattr(runtime.time, "sleep", lambda _s: None)
+    run_id = lab.engine.now(lab.project, "plan")
+    if final == "outage":
+        with lab.store.transaction(read=True) as tx:
+            assert tx.run(run_id)["state"] == "verifying"
+        assert attempts == [None, "same"]
+        lab.boot()
+        offline = False
+        lab.t += 3600
+        lab.engine.reconcile()
+    lab.engine.reconcile()
+    assert attempts == [None, "same", "same"]
+    assert "/updates/0/plan" in frames[1] and "/updates/0/plan" in frames[2]
+    with lab.store.transaction(read=True) as tx:
+        run = tx.run(run_id)
+        assert run["handled"] and run["metrics"]["tokens"] == 33
+        assert not tx.one("SELECT * FROM sessions WHERE id=?", run["session"])
+        assert bool(tx.option("triage-technician")) == (final != "good")
+    stats = lab.service.read("stats", {})["validation"]
+    assert [r["attempt"] for r in reversed(stats)] == ([1, 2] if final == "good" else [1, 2, 3])
+    assert {r["outcome"] for r in stats} == ({"ready"} if final == "good" else {"failed"})
+    if final == "good":
+        assert run["metrics"]["updates"] == {ISSUE: PLAN}
+        lab.tool("scan")
+        assert lab.board()[parent]["unfinished"] == [CHILD]
+
+
+def test_planning_publications_are_visible_before_automatic_assessment(tmp_path):
+    """The Manager can finish scanning before the Architect publishes a split."""
+    from .test_planning import PLAN_JOB
+
+    lab = Lab(tmp_path, schedules=PLAN_JOB, slots=3)
+    parent = objective(lab)
+    lab.forge.open(CHILD)
+    lab.engine.now(lab.project, "plan")
+    writer = lab.active("Architect")
+    child = objective(lab, SECOND)
+    lab.tool("scan")
+    plans = []
+    for source, tasks in [(ISSUE, [SECOND, CHILD]), (SECOND, [CHILD])]:
+        note = assessment(
+            lab, writer, source=source, children=tasks, priority=920 if source == SECOND else 900
+        )
+        plans.append({"source": source, "plan": note["html_url"]})
+    lab.reply(writer["request"], updates=plans)
+    lab.engine.tick(timers=False)
+    assert not lab.pending
+    table = lab.board()
+    assert table[parent]["unfinished"] == [SECOND, CHILD]
+    assert table[child]["unfinished"] == [CHILD]
+    assert table[child]["effective"] == 920
+    assert {table[c]["node"] for c in [parent, child]} == {"tasks"}
+    lab.tool("scan")
+    assert lab.board()[parent]["unfinished"] == [SECOND, CHILD]
+
+    # Reparent in the nontrivial order. Neither list on its own can safely
+    # insert the new root until the other has been detached.
+    lab.t += 120
+    lab.engine.now(lab.project, "plan")
+    writer = lab.active("Architect")
+    plans = []
+    for source, tasks in [(SECOND, [ISSUE, CHILD]), (ISSUE, [CHILD])]:
+        note = assessment(
+            lab, writer, source=source, children=tasks, priority=920 if source == SECOND else 900
+        )
+        plans.append({"source": source, "plan": note["html_url"]})
+    lab.act("Architect", updates=plans)
+    assert not lab.pending
+    table = lab.board()
+    assert table[parent]["unfinished"] == [CHILD]
+    assert table[child]["unfinished"] == [ISSUE, CHILD]
+    assert {table[c]["phase"] for c in [parent, child]} == {"tracking"}
+    assert not lab.service.read("overview", {})["notices"]

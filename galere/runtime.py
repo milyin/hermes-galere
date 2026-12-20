@@ -272,9 +272,12 @@ def _staff(store, run, log, check):
 
 def _updates(manager, run, result):
     """Check optional per-source publications separately from the scheduler signal."""
-    checked = {}
+    checked, plans = {}, {}
     for i, update in enumerate(result.get("updates", [])):
-        source = canonical(manager.cfg, update["source"], "issues")
+        try:
+            source = canonical(manager.cfg, update["source"], "issues")
+        except Error as exc:
+            raise protocol.InvalidReply(f"/updates/{i}/source", str(exc), "evidence") from exc
         if source in checked:
             raise protocol.InvalidReply(f"/updates/{i}/source", "Include each objective once.")
         issue = manager.gh.issue(source)
@@ -283,10 +286,19 @@ def _updates(manager, run, result):
             raise protocol.InvalidReply(
                 f"/updates/{i}/plan", "Supply the signed plan on this objective.", "evidence"
             )
-        reports._attribution(run, reference(manager.cfg, source, "issues")[0]["name"], note)
-        roadmap.parse(manager.cfg, source, issue, note)
+        try:
+            reports._attribution(run, reference(manager.cfg, source, "issues")[0]["name"], note)
+            plan = roadmap.parse(manager.cfg, source, issue, note)
+            if plan["status"] != "tracking":
+                raise Error(
+                    "Only the objective’s own assessment can request verification. Publish a tracking plan."
+                )
+        except Error as exc:
+            raise protocol.InvalidReply(f"/updates/{i}/plan", str(exc), "evidence") from exc
+        roadmap.outcomes(manager, plan)
         checked[source] = note["html_url"]
-    return checked
+        plans[source] = plan
+    return {"updates": checked, "published_lists": plans}
 
 
 def verify_worker(manager, run, raw, *, original=None, check=lambda: None):
@@ -307,7 +319,7 @@ def verify_worker(manager, run, raw, *, original=None, check=lambda: None):
     if "verification" in ctx:
         return {"review": roadmap.verify_reply(manager, run, raw)}
     if result.get("updates"):
-        return {"updates": _updates(manager, run, result)}
+        return _updates(manager, run, result)
     return {}
 
 

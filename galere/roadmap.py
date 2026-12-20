@@ -303,39 +303,20 @@ def _sync(manager, row, issue, heads):
             or cards.plan(tx, fresh) != old
         ):
             return
-        key = "plan-" + row["id"]
-        if old != plan:
-            tx.set_option(key, plan)
-            try:
-                view = cards.board(tx, manager.project)[row["id"]]
-            except Error as exc:
-                tx.set_option(key, old)
-                cards.change(tx, fresh, phase="blocked", reason=str(exc), acceptance=None)
-                tx.notice(
-                    "cycle-" + row["id"],
-                    "configuration",
-                    "Correct circular subtask links in " + row["title"],
-                    project=manager.project,
-                    card=row["id"],
-                    url=row["source"],
-                )
-                tx.event("plan.cycle", manager.project, card=row["id"])
-                return
-            tx.clear("cycle-" + row["id"])
-            tx.event(
-                "plan.updated",
+        if (
+            not plan
+            and old
+            and tx.one(
+                """SELECT 1 FROM runs WHERE project=? AND handled=0 AND
+               json_extract(config,'$.assignment') IN ('plan','apply')""",
                 manager.project,
-                card=row["id"],
-                priority=plan.get("priority"),
-                count=len(plan.get("children", [])),
-                status=plan.get("status"),
-                url=plan.get("url"),
             )
-            if view["unfinished"] and row["phase"] != "tracking" and not row["hold"]:
-                cards.wait_again(tx, fresh, "A required task is still outstanding.")
-                return
-            if row["phase"] == "tracking" and plan:
-                cards.change(tx, fresh, links={**row["links"], "plan": plan["url"]})
+        ):
+            # A writer may have just replaced its signature. Its new proof is
+            # authoritative only after collection. Do not lose the old list.
+            return
+        if old != plan and not cards.record_plan(tx, fresh, plan, old):
+            return
         if reason and (row["reason"] != reason or row["phase"] not in {"tracking", "work"}):
             cards.reconsider(tx, fresh, reason)
 
