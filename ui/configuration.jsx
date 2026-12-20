@@ -24,12 +24,13 @@ import {
   roles,
   useApp,
   useQuery,
-  useDirty,
   useDismiss,
   skipReason,
 } from './common'
-import { validLabel } from './setup'
-import { PipelineList, refactorWorker, inputOf } from './pipelines'
+import { refactorWorker } from './pipelines'
+import { validName, nameHelp } from './pipeline-draft.mjs'
+export { validName }
+export { Pipelines } from './pipeline-editor'
 
 const description = {
   GitHubManager: 'Checks issues, comments and approvals. Creates cards and keeps them aligned with GitHub.',
@@ -42,8 +43,6 @@ const description = {
   Architect: 'Orders objectives, discusses reports with you and updates the project plan.',
   Custom: 'Define the work in this Worker’s prompt and assign it to a pipeline or schedule.',
 }
-export const validName = (name) => /^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/.test(name)
-const nameHelp = 'Start with a letter. Use up to 48 letters, digits, underscores or hyphens.'
 
 function useConfig() {
   const { project, state, act } = useApp()
@@ -488,153 +487,6 @@ export function Team() {
       </Panel>
       {draft && <AgentForm model={model} />}
       {memory && <Memory name={memory} close={() => view()} />}
-    </>
-  )
-}
-
-function Routes({ model }) {
-  const { cfg, save } = model
-  const normal = Object.keys(cfg.pipelines).filter((name) => inputOf(cfg.pipelines[name]) === 'task')
-  const objectives = Object.keys(cfg.pipelines).filter((name) => inputOf(cfg.pipelines[name]) === 'objective')
-  const { project, focusInvalid } = useApp()
-  const [draft, set] = useState()
-  const [errors, mark] = useState({})
-  const savedRules = Object.entries(cfg.routes)
-  const { routes, fallback, umbrella } = draft || {
-    routes: savedRules,
-    fallback: cfg.default_pipeline,
-    umbrella: cfg.umbrella_pipeline,
-  }
-  const dirty =
-    JSON.stringify(routes) !== JSON.stringify(savedRules) ||
-    fallback !== cfg.default_pipeline ||
-    umbrella !== cfg.umbrella_pipeline
-  const stale = draft && draft.revision !== project.revision
-  useDirty(dirty)
-  const update = (next, choice = fallback, plan = umbrella) => {
-    mark({})
-    set({ routes: next, fallback: choice, umbrella: plan, revision: draft?.revision || project.revision })
-  }
-  const edit = (index, column, value) => {
-    const entries = copy(routes)
-    entries[index][column] = value
-    update(entries)
-  }
-  const reset = () => {
-    set()
-    mark({})
-  }
-  const submit = () => {
-    const seen = new Set()
-    const issues = {}
-    const entries = routes.map(([tag, v], i) => {
-      const clean = tag.trim()
-      if (!validLabel(clean)) issues[i] = 'Use a label of 1–50 characters without a comma.'
-      else if (clean.toLowerCase() === 'umbrella') issues[i] = 'The umbrella label has its own rule above.'
-      else if (seen.has(clean.toLowerCase()))
-        issues[i] = 'This label already has a rule. Remove one or choose a different label.'
-      seen.add(clean.toLowerCase())
-      return [clean, v]
-    })
-    if (Object.keys(issues).length) {
-      mark(issues)
-      focusInvalid()
-      return
-    }
-    save(
-      {
-        ...cfg,
-        routes: Object.fromEntries(entries),
-        default_pipeline: fallback,
-        umbrella_pipeline: umbrella,
-      },
-      reset,
-      draft.revision,
-    )
-  }
-  return (
-    <Panel
-      name="Issue routing"
-      sub={
-        <>
-          The <Doc topic="intake">intake label</Doc> <b>{cfg.label}</b> brings issues into this project. The
-          additional <Doc topic="planning">umbrella label</Doc> takes precedence. For other issues the first
-          matching <Doc topic="routing">routing rule</Doc> below chooses the pipeline.
-        </>
-      }
-    >
-      <div className="gl-pad">
-        {stale && (
-          <Problem>
-            Project settings changed while you were editing. Keep a copy of your rules, then reload them to
-            see the latest pipelines.
-          </Problem>
-        )}
-        <Input
-          label="Umbrella pipeline"
-          note={cfg.label + ' + umbrella · Checked before all other labels.'}
-          options={objectives}
-          value={umbrella}
-          onChange={(v) => update(routes, fallback, v)}
-        />
-        {routes.map(([tag, v], i) => (
-          <div key={i} className="gl-row gl-filters">
-            <Input
-              label={'Issue label ' + (i + 1)}
-              value={tag}
-              placeholder="performance"
-              error={errors[i]}
-              onChange={(v) => edit(i, 0, v)}
-            />
-            <Input label={'Pipeline ' + (i + 1)} options={normal} value={v} onChange={(x) => edit(i, 1, x)} />
-            {routes.length > 1 && (
-              <Button
-                aria-label={'Move up · rule ' + (i + 1)}
-                disabled={!i}
-                onClick={() => {
-                  const next = [...routes]
-                  next.splice(i - 1, 0, ...next.splice(i, 1))
-                  update(next)
-                }}
-              >
-                Move up
-              </Button>
-            )}
-            <Button
-              aria-label={'Remove rule ' + (i + 1)}
-              tone="ghost"
-              onClick={() => update(routes.filter((_, k) => k !== i))}
-            >
-              Remove
-            </Button>
-          </div>
-        ))}
-        <Input
-          label="Default pipeline"
-          note="Used when no rule matches. It’s also the initial choice for manually created cards."
-          options={normal}
-          value={fallback}
-          onChange={(x) => update(routes, x)}
-        />
-        <div className="gl-row">
-          <Button icon="plus" onClick={() => update([...routes, ['', fallback]])}>
-            Add rule
-          </Button>
-          {(dirty || stale) && <Button onClick={reset}>{stale ? 'Reload rules' : 'Discard edits'}</Button>}
-          <Button tone="primary" disabled={!dirty || stale} onClick={submit}>
-            Save routing
-          </Button>
-        </div>
-      </div>
-    </Panel>
-  )
-}
-export function Pipelines() {
-  const model = useConfig()
-  return (
-    <>
-      <PipelineList model={model} validName={validName} nameHelp={nameHelp} />
-      <Routes model={model} />
     </>
   )
 }

@@ -52,7 +52,7 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 | --- | --- |
 | Ask the Project Manager for help or edit a model | **Team** for [profiles, Workers and prompts](PIPELINES.md#choose-a-model-and-instructions) |
 | Change who works on certain issues | **Pipelines** for [steps and label rules](PIPELINES.md#route-issues-by-label) |
-| Change what happens after a Worker returns a result | **Pipelines → Results** for the [vocabulary and required fields](PIPELINES.md#results-and-destinations), then **Edit pipeline** to set the destination |
+| Change what happens after a Worker returns a result | **Pipelines** → choose a pipeline and change the [destination beside that result](PIPELINES.md#results-and-destinations). Select the result name to change required fields. |
 | Change how often GitHub is checked | **Schedules** for the [`intake` schedule](SCHEDULES.md#set-a-schedule) |
 | Change the operator, branch, label or Worker slots | **Settings → Project** for the [project configuration](CONFIGURATION.md) |
 | Verify repository access or replace a key | **Settings → GitHub access** for [App identities](SETUP.md#several-repositories-or-apps) and [key rotation](SETUP.md#storage-and-rotation) |

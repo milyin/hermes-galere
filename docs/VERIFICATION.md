@@ -4,7 +4,7 @@ Use [Verify an update](SETUP.md#verify-an-update) to check your own installation
 
 ## Configurable pipelines on 20 December 2026
 
-The [pipeline editor walkthrough](../tests/pipeline_browser.py) changed all three pipeline names and all four Worker names, added a benchmark result, moved the review step and changed the rework destination. Chromium and Firefox each exercised the real bundled UI, API and scheduler against a temporary project and a simulated GitHub installation. A bad draft selected the offending step. Reply preview, correction history, an in-flight rename, a blocker, a proposal and an independent goal review all followed the configured graph.
+The [pipeline editor walkthrough](../tests/pipeline_browser.py) changed all three pipeline names and all four Worker names, added a benchmark result, moved the review step and changed the rework destination. Chromium and Firefox each exercised the real bundled UI, API and scheduler against a temporary project and a simulated GitHub installation. The inline editor inserted a Tester, redirected two incoming routes on removal and restored both with Undo. A bad draft selected the offending step. Reply preview, correction history, an in-flight rename, a blocker, a proposal and an independent goal review all followed the configured graph.
 
 | Check | Observation |
 | --- | --- |
@@ -14,9 +14,11 @@ The [pipeline editor walkthrough](../tests/pipeline_browser.py) changed all thre
 | [Upgrade and recovery](../tests/test_pipelines.py) | The converted configuration kept disabled jobs off. Existing holds, sessions and valid decisions survived a second startup. A review in flight under the old protocol could still finish. A prolonged simulated provider outage released the slot and retained the reply for rechecking. |
 | [Changing the task list](../tests/test_pipelines.py) | A Manager scan finished during a split. The Architect’s signed lists kept both cards waiting on a shared task. Reversing the parent relation in one pass avoided a false cycle. A separate [approved report](../tests/test_reports.py) added required work before assessment could start. |
 | [Native Hermes upgrade](../tests/upgrade.py) | A new WebApp installation, a live update from 0.1.8 and recovery from the earlier “Unknown operator command” failure each passed in a fresh browser and after gateway restart. The repair test also detected the old HTTP API and refreshed it without restarting the gateway. |
-| [Browser checks](TESTING.md#operator-tasks-and-accessibility) | Chromium and Firefox each passed 15 pipeline, 19 planning, 111 operator and 38 layout checkpoints. The archive test opened an investigation completed under the previous version and followed links to the original findings, proposal, operator approval and revised plan. Both followed the public site and PR preview, including keyboard input during a delayed documentation search. |
+| [Browser checks](TESTING.md#operator-tasks-and-accessibility) | Chromium and Firefox each passed 23 pipeline, 19 planning, 111 operator and 38 layout checkpoints. The archive test opened an investigation completed under the previous version and followed links to the original findings, proposal, operator approval and revised plan. Both followed the public site and PR preview, including keyboard input during a delayed documentation search. |
 
 A separate [intake regression](../tests/test_pipelines.py) distinguished an unselected issue from a selected one, then removed its label after intake. The existing card stayed active. Both browsers checked the instructions for unselected issues, pending intake and unavailable sources on wide and narrow screens.
+
+Seven [editor tests](../ui/pipeline-draft.test.mjs) checked the saved references, branch insertion, required fields and revision handling. The browser walkthrough also kept a draft while another session changed a Worker prompt and schedule, then blocked a conflicting edit. A simulated activation failure rolled the rejected revision out of project Git and preserved Worker notes and other staged work.
 
 Python 3.11 and 3.14 each passed the full test suite. All seven systemd recovery checks passed. Each of the 13 simulation cases produced identical traces on two runs.
 

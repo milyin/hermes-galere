@@ -809,6 +809,82 @@ def test_replacing_entry_name_preserves_run_history_and_points_future_restarts_t
     assert lab.board()[active]["generation"] > worker["generation"]
 
 
+def test_save_related_diagrams_in_one_revision_with_multiple_renames_and_a_copy(tmp_path):
+    lab = Lab(tmp_path)
+    active = lab.create()
+    lab.engine.dispatch()
+    previous = lab.board()[active]["snapshot"]
+    queued = lab.create()
+    goal = objective(lab)
+    edit = lab.tool("configuration")
+    cfg = edit["config"]
+    pipes = cfg["pipelines"]
+    names = {"standard": "build", "umbrella": "goal", "Report": "investigate"}
+    for old, new in names.items():
+        pipes[new] = pipes.pop(old)
+    pipes["build"]["states"]["develop"]["on"]["report"] = {"pipeline": "investigate"}
+    pipes["extra"] = deepcopy(pipes["build"])
+    cfg.update(default_pipeline="build", umbrella_pipeline="goal", routes={"optional": "extra"})
+    for malformed in (
+        ["build"],
+        {"standard": ["build"]},
+        {"standard": "goal"},
+        {"unknown": "build"},
+        {"standard": "missing"},
+        {"standard": "build", "Report": "build"},
+        {"standard": "standard"},
+    ):
+        with pytest.raises(Error, match="Rename each"):
+            lab.operator("configure", **edit, rename_pipelines=malformed)
+    with pytest.raises(Error, match="Rename one"):
+        lab.operator(
+            "configure", **edit, rename_pipeline={"from": "standard", "to": "build"}, rename_pipelines=names
+        )
+    assert lab.tool("configuration")["revision"] == edit["revision"]
+    lab.operator("configure", **edit, rename_pipelines=names)
+    assert lab.board()[active]["snapshot"] == previous and lab.board()[active]["pipeline"] == "build"
+    assert lab.board()[goal]["pipeline"] == "goal" and lab.board()[goal]["active_pipeline"] == "umbrella"
+    assert lab.board()[queued]["pipeline"] == "build" and not lab.board()[queued]["snapshot"]
+    assert lab.tool("configuration")["config"] == cfg
+    with pytest.raises(Error, match="Settings changed"):
+        lab.operator("configure", **edit, rename_pipelines=names)
+
+
+def test_rejected_pipeline_save_preserves_previous_git_head_and_memory(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    history = History(lab.store, lab.project)
+    before = lab.tool("configuration")
+    lab.service.projects.remember(lab.project, "Developer", "Evidence before the edit")
+    head = history.git("rev-parse", "HEAD")
+    assert head != before["revision"]
+    (history.path / "README.md").write_text("Separate work")
+    history.git("add", "README.md")
+    edit = deepcopy(before)
+    pipes = edit["config"]["pipelines"]
+    pipes["new"] = pipes.pop("standard")
+    edit["config"]["default_pipeline"] = "new"
+
+    def fail(*args):
+        assert history.git("rev-parse", "HEAD") != head
+        assert history.document()["default_pipeline"] == "new"
+        raise Error("Could not activate")
+
+    with monkeypatch.context() as m:
+        m.setattr("galere.projects.set_jobs", fail)
+        with pytest.raises(Error, match="Could not activate"):
+            lab.operator("configure", **edit, rename_pipelines={"standard": "new"})
+    assert lab.board()[card]["pipeline"] == "standard"
+    assert lab.tool("configuration") == before
+    assert history.git("rev-parse", "HEAD") == head
+    assert history.document() == before["config"]
+    assert history.memory("Developer") == "Evidence before the edit\n"
+    assert history.git("status", "--porcelain") == "A  README.md"
+    lab.operator("configure", **edit, rename_pipelines={"standard": "new"})
+    assert lab.board()[card]["pipeline"] == "new"
+    assert history.git("status", "--porcelain") == "A  README.md"
+
+
 def test_programmable_verification_outcomes(tmp_path):
     from . import test_reports
     from .test_manager import land

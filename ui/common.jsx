@@ -116,6 +116,8 @@ const shapes = {
   check: 'M4 12l5 5L20 6',
   left: 'M14 6l-6 6 6 6',
   right: 'M10 6l6 6-6 6',
+  undo: 'M9 5l-6 6 6 6M3 11h11a6 6 0 0 1 6 6v2',
+  redo: 'M15 5l6 6-6 6M21 11H10a6 6 0 0 0-6 6v2',
   edit: 'M4 20l5-1L21 7l-4-4L5 15zM14 6l4 4',
 }
 export function Icon({ name, size = 16 }) {

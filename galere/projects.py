@@ -106,7 +106,7 @@ class History:
     def commit(self, file, text, summary):
         _write(self.path / file, text)
         self.git("add", "--", file)
-        if self.git("diff", "--cached", "--quiet", check=False) is None:
+        if self.git("diff", "--cached", "--quiet", "--", file, check=False) is None:
             self.git("commit", "-q", "-m", summary, "--", file)
         return self.git("rev-parse", "HEAD")
 
@@ -254,30 +254,31 @@ class Projects:
             set_jobs(tx, project, cfg["schedules"])
             tx.event("project.created", project, revision=rev)
 
-    def _activate(self, project, cfg, rev, actor, rename_pipeline=None):
+    def _activate(self, project, cfg, rev, actor, renames=None):
         with self.store.transaction(actor) as tx:
             tx.project(project)
-            if rename_pipeline:
+            # Sources and destinations are disjoint, so no card can move twice.
+            for previous, name in (renames or {}).items():
                 # This column chooses the next start. Captured state, events
                 # and the names of previously executed steps remain immutable.
                 changed = tx.execute(
                     "UPDATE cards SET pipeline=? WHERE project=? AND pipeline=? AND deleted IS NULL",
-                    rename_pipeline["to"],
+                    name,
                     project,
-                    rename_pipeline["from"],
+                    previous,
                 ).rowcount
                 tx.event(
                     "pipeline.renamed",
                     project,
-                    previous=rename_pipeline["from"],
-                    pipeline=rename_pipeline["to"],
+                    previous=previous,
+                    pipeline=name,
                     cards=changed,
                 )
             tx.execute("UPDATE projects SET config=?,revision=? WHERE id=?", encode(cfg), rev, project)
             set_jobs(tx, project, cfg["schedules"])
             tx.event("config.updated", project, revision=rev)
 
-    def save(self, project, raw, revision, actor="operator", *, rename_pipeline=None):
+    def save(self, project, raw, revision, actor="operator", *, rename_pipeline=None, rename_pipelines=None):
         cfg = Project.parse(raw)
         history = History(self.store, project)
         with host.lock(history.mutex):
@@ -286,25 +287,51 @@ class Projects:
                 self._require_migrated(saved)
                 if saved["revision"] != revision:
                     raise Error("Settings changed while you were editing. Reload before saving.")
+                old = saved["config"]["pipelines"]
+                new = cfg["pipelines"]
                 if rename_pipeline is not None:
-                    old = saved["config"]["pipelines"]
-                    new = cfg["pipelines"]
                     if (
-                        not isinstance(rename_pipeline, dict)
+                        rename_pipelines is not None
+                        or not isinstance(rename_pipeline, dict)
                         or set(rename_pipeline) != {"from", "to"}
                         or not all(isinstance(k, str) for k in rename_pipeline.values())
                         or old.keys() - new.keys() != {rename_pipeline["from"]}
                         or new.keys() - old.keys() != {rename_pipeline["to"]}
-                        or old[rename_pipeline["from"]].get("input", "task")
-                        != new[rename_pipeline["to"]].get("input", "task")
                     ):
-                        raise Error("Rename one pipeline at a time and preserve its input.")
+                        raise Error("Rename one pipeline at a time or supply rename_pipelines.")
+                    rename_pipelines = {rename_pipeline["from"]: rename_pipeline["to"]}
+                # A diagram save can also add copies or remove unused pipelines.
+                # Only explicitly renamed entries change the next start of a card.
+                if rename_pipelines is not None and (
+                    not isinstance(rename_pipelines, dict)
+                    or not all(
+                        isinstance(target, str)
+                        and source in old
+                        and source not in new
+                        and target in new
+                        and target not in old
+                        and old[source].get("input", "task") == new[target].get("input", "task")
+                        for source, target in rename_pipelines.items()
+                    )
+                    or len(set(rename_pipelines.values())) != len(rename_pipelines)
+                ):
+                    raise Error("Rename each removed pipeline to a distinct new name and preserve its input.")
             if self.verify:
                 document_text(cfg)
                 self.verify(saved["config"], cfg, actor)
             diagnostics.step("Save settings to local Git")
-            rev = history.config(cfg)
-            self._activate(project, cfg, rev, actor, rename_pipeline)
+            before = history.git("rev-parse", "HEAD")
+            try:
+                rev = history.config(cfg)
+                self._activate(project, cfg, rev, actor, rename_pipelines)
+            except Exception:
+                # A subsequent sync must never push a rejected diagram. HEAD
+                # can include Worker notes newer than the active config revision.
+                # Roll back only our document, preserving unrelated staged work.
+                if history.git("rev-parse", "HEAD") != before:
+                    history.git("reset", "--soft", before)
+                history.git("restore", "--source", before, "--staged", "--worktree", "--", "project.json")
+                raise
         return rev
 
     def remember(self, project, worker, note, *, replace=False, expected=None):

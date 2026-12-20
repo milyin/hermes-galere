@@ -66,7 +66,12 @@ class Service:
         with self.store.transaction(read=True) as tx:
             previous = tx.project(project)["config"]["staff"]
         rev = self.projects.save(
-            project, data["config"], data["revision"], actor, rename_pipeline=data.get("rename_pipeline")
+            project,
+            data["config"],
+            data["revision"],
+            actor,
+            rename_pipeline=data.get("rename_pipeline"),
+            rename_pipelines=data.get("rename_pipelines"),
         )
         if data["config"].get("staff") != previous:
             self.update_profiles(project)

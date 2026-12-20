@@ -20,7 +20,23 @@ The separate [project-wide Architect job](SCHEDULES.md#scheduler-and-schedules) 
 
 ## Results and destinations
 
-Select a step in the diagram or choose **Edit pipeline → Step to edit**. Follow the incoming routes and inspect each possible result. Expand **View draft routes** to check your changes before saving.
+Select a pipeline name at the top. Each row shows a step, its possible results and where the card goes next. Follow the arrows from **Start**. A bent arrow leads to an earlier step or repeats the current one. **Open** follows a handoff to another pipeline.
+
+[![The standard pipeline with an editable destination beside every result, including report and blocked](images/pipeline.png)](images/pipeline.png)
+
+| To change the workflow | In the diagram |
+| --- | --- |
+| Redirect a result | Choose a destination next to that result. You can also send the same card to another compatible pipeline. |
+| Insert a step | Choose **+ Step** on a branch. Only that branch changes. The new step sends `ready` to the previous destination. If the branch had no destination, choose where `ready` should go. |
+| Start somewhere else | Choose **+ First step** to insert a step before the current entry. Use **Entry step** to start at an existing step. |
+| Change a Worker, instructions or prerequisites | Select the step’s title. Change the fields that open in that row. **Done** collapses the fields. |
+| Remove a step | Select its title, then **Remove step**. Check the incoming routes, choose their new destination and select **Remove from pipeline**. |
+| Add or remove a branch | Choose **+ Result** on a Worker step. Select an existing result or define a new one. To remove an optional branch, select its result name and choose **Remove result**. |
+| Rename or copy a pipeline | Select the pencil beside its name, or choose **Copy**. **New pipeline** starts with a copy of the default task pipeline. |
+
+All pipelines, **Results** and **Issue routing** share one draft. Switch between them freely. **Undo** and **Redo** apply across the whole draft. **Save changes** checks everything and records one revision in project Git. **Discard** drops the unsaved changes. If someone changes a schedule, model or Worker prompt, your draft stays open and the next save keeps both edits. If the pipelines, routing, results, Worker names or roles change, Galère stops the save. Keep a note of your changes and choose **Reload** to review the saved version before reapplying them.
+
+### Step types
 
 | Step type | What happens | What you configure |
 | --- | --- | --- |
@@ -28,12 +44,13 @@ Select a step in the diagram or choose **Edit pipeline → Step to edit**. Follo
 | Wait for a decision | The GitHub Manager checks the operator’s identity and the evidence for this decision. | Choose delivery, proposal or whole goal. Route approval, revision and any other listed outcomes. |
 | Built-in operation | Galère checks a condition or performs a verified action using the identity shown. | Choose the operation, review its inputs and route its declared outcomes. |
 
-**Results** holds the project vocabulary. Each Worker step chooses a subset. Add a result to a step with **Available result → Add result**, then choose its destination. A result can go to another step, repeat a step, transfer the card to another compatible pipeline or wait for resolution. A transfer preserves the source, dependencies, priority, history and existing sessions. Only verified closure completes the card.
+Changing the step type replaces its list of results. Check every new destination before saving. A transfer preserves the source, dependencies, priority, history and existing sessions. Only verified closure completes the card.
 
-- **Required fields** apply wherever a Worker returns this result. **Extra fields** apply only at the selected step. Enter comma-separated names such as `reason, links.benchmark`. The editor also shows fields the assignment requires. For a built-in result, **Always required** lists the evidence you must keep. You can add fields.
+**Results** holds the project vocabulary. Each Worker step uses a subset. Select a result in the diagram to see its meaning and configure the evidence for that step. **Change shared definition** updates the instructions and requirements everywhere this result is used. **Results** shows which steps use each definition. Remove those uses before deleting a custom definition.
+
+- **Required fields** apply wherever a Worker returns this result. **Extra fields** apply only at the selected step. Enter comma-separated names such as `reason, links.benchmark`. The editor also shows fields the assignment requires. For a built-in result, **Always required** lists the evidence you must keep. You can add fields. **Restore built-in definition** resets the shared instructions and fields. Extra fields on individual steps stay in place.
 - **Blocked** means the assignment is unfinished. Every Worker step has a `blocked` route and requires a reason. You can change its destination. The default destination waits for resolution, then retries the same step. An investigation with published findings is finished and can return `report`. A missing reply or temporary shortage of machine resources is handled automatically.
-- **Dependencies** controls when other cards can build on work at this step and when this card must wait for prerequisites to close. A specific dependency can still require closure. [See how stacking works](CARDS.md#priority-and-dependencies).
-- To move a step, change the destinations that lead to it and the destination it leads to. To remove it, redirect incoming results first and choose another entry if necessary.
+- **Stacking** lets dependent cards start before this card closes. A specific dependency can still require closure. [See how stacking works](CARDS.md#priority-and-dependencies).
 
 Galère checks for missing destinations, unreachable steps, incompatible inputs, unknown references and loops that can run indefinitely without a Worker or event. When a step has an error, the editor selects it and explains the problem. Choose a different Worker to review a delivery, propose a plan for a report or check an assessment. Workers may share a GitHub App. Galère also checks the evidence required before approval, integration and closure. An accepted code review cannot authorize merging. An approved report cannot close an umbrella. See the [operation contracts](CONTRACTS.md#built-in-operations).
 
@@ -58,16 +75,16 @@ For help choosing settings, open **Team → Project Manager → Chat**. Ask for 
 Suppose only changes to a hot path need a benchmark before review. Give the Developer a way to request one. The benchmark can run alongside other work, so choose a repeatable test that tolerates concurrent jobs.
 
 1. Choose **Team → Add Worker**. Name it `Tester`, choose **Custom**, and add a prompt such as “Fetch the exact revision in the linked PR. Run the benchmark in CONTRIBUTING.md and post the comparison on the PR. Keep all existing links.” Choose **Save changes**.
-2. In **Pipelines → Results → New result**, name the result `needs_benchmark`. For **When to return it**, enter “The change touches a hot path. Publish the proposed delivery and explain why it needs a benchmark before review.” Set **Required fields** to `links.delivery, reason`. Choose **Save result**.
-3. Edit `standard`. Select `develop` and choose `ready` under **Insert after result**. Choose **Add step**. Name it `measure`, select `Tester` and check that `ready` goes to `review`. Keep `blocked` set to wait for resolution. Add `decline` and send it to `develop` if you want the Tester to request fixes. Explain the threshold in **Step instructions**.
-4. Return to `develop`. Set **Destination for ready** back to `review`. Add `needs_benchmark` and set its destination to `measure`. This makes the benchmark conditional. Keep `report` routed to `Report`.
-5. [Test a reply](#test-a-reply) for both `ready` and `needs_benchmark`. Save changes. The diagram should show two ways to reach `review`.
+2. Open **Pipelines → standard**. On the Developer step `develop`, choose **+ Result → New result**. Name it `needs_benchmark`. In **When to return it**, enter “The change touches a hot path. Publish the proposed delivery and explain why it needs a benchmark before review.” Set **Required fields** to `links.delivery, reason`.
+3. Choose `review` as the destination of `needs_benchmark`, then choose **+ Step** on that same branch. Name the inserted step `measure` and choose `Tester` as its Worker. Its `ready` result now leads to `review`. Add the threshold in **Step instructions**. Keep `blocked` set to wait for resolution.
+4. To let the Tester request fixes, choose **+ Result** on `measure`, select `decline`, choose **Add result** and send it to `develop`.
+5. [Test a reply](#test-a-reply) on `develop`. Expect `ready` to go straight to `review`, `needs_benchmark` to go to `measure` and `report` to transfer to `Report`. Choose **Save changes**.
 
-To undo this change, remove the `needs_benchmark` result from `develop`, remove the unused `measure` step and save. You can delete an unused custom result in **Results**.
+To undo this setup after saving, select `needs_benchmark` on `develop` and choose **Remove result**. Remove the unused `measure` step. Delete the unused custom definition in **Results** if you no longer need it, then save.
 
 ## Test a reply
 
-In the pipeline editor, select a Worker step. Choose **Test reply**, then a **Sample result**. Inspect the example and choose **Check reply**. For the testing step above, use this reply at `develop`.
+Choose **Test reply** beside a Worker in the diagram, then choose a **Sample result**. Inspect the example and choose **Check reply**. For the testing step above, use this reply at `develop`.
 
 ```json
 {
@@ -89,7 +106,7 @@ The preview checks the draft and the JSON Schema. It runs locally without starti
 
 ## Route issues by label
 
-In **Pipelines → Issue routing**, select the default task pipeline and the umbrella pipeline. For a separate route for a class of issues, copy an existing pipeline, name and save the copy, then choose **Add rule**. Enter a label such as `release` and select that copy. Choose **Save routing**.
+In **Pipelines → Issue routing**, select the default task pipeline and the umbrella pipeline. For a separate route for a class of issues, copy an existing task pipeline and name the copy. Open **Issue routing** and choose **Add rule**. Enter a label such as `release`, select that copy and choose **Save changes**. The rule and its pipeline can be saved together.
 
 Apply the [intake label](CARDS.md#intake-label) and any routing labels before the Manager scans a new issue. The reserved `umbrella` label takes precedence. Otherwise the first matching rule wins. With no match, Galère uses the default. Removing a label after intake leaves the existing card in its pipeline.
 

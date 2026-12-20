@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build": "node build.mjs",
-    "test": "node build.mjs --check"
+    "test": "node build.mjs --check && node --test pipeline-draft.test.mjs"
   },
   "devDependencies": {
     "axe-core": "4.14.1",
