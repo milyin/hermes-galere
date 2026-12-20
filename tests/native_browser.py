@@ -181,6 +181,42 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             has("Developer")
             nav("Pipelines")
             has("standard")
+            # Exercise the installed renderer and the gateway's actual preview
+            # and configure commands. Keep the project's captured cards intact.
+            button("Copy pipeline standard")
+            app.get_by_label("Pipeline name", exact=True).fill("trial")
+            button("Insert step after develop · ready")
+            expect(app.get_by_role("dialog")).to_have_count(0)
+            app.get_by_label("Step name", exact=True).fill("measure")
+            app.get_by_label("Worker", exact=True).select_option("Developer")
+            expect(app.get_by_label("Destination for ready on measure", exact=True)).to_have_value(
+                "to.review"
+            )
+            button("Test reply for develop")
+            app.get_by_label("Sample result", exact=True).select_option("ready")
+            button("Check reply")
+            expect(app.locator(".gl-test")).to_contain_text("Valid reply → measure")
+            button("Save changes")
+            expect(app.get_by_role("button", name="Save changes", exact=True)).to_have_count(0)
+            nav("Team")
+            nav("Pipelines")
+            button("trial")
+            expect(app.get_by_label("Destination for ready on develop", exact=True)).to_have_value(
+                "to.measure"
+            )
+            button("Developer measure step")
+            button("Remove step")
+            expect(app.get_by_label("Send incoming routes to", exact=True)).to_have_value("review")
+            button("Remove from pipeline")
+            expect(app.get_by_label("Destination for ready on develop", exact=True)).to_have_value(
+                "to.review"
+            )
+            button("Delete pipeline trial")
+            button("Remove pipeline")
+            button("Save changes")
+            expect(app.get_by_role("button", name="Save changes", exact=True)).to_have_count(0)
+            expect(app.get_by_role("button", name="trial", exact=True)).to_have_count(0)
+            print("PASS inline pipeline editing, preview, save and removal in the installed WebApp")
             nav("Schedules")
             has("New schedule")
             nav("Activity")
