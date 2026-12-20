@@ -119,16 +119,20 @@
 <td>The converted configuration kept disabled jobs off. Existing holds, sessions and valid decisions survived a second startup. A review in flight under the old protocol could still finish. A prolonged simulated provider outage released the slot and retained the reply for rechecking.</td>
 </tr>
 <tr>
+<td><a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_pipelines.py">Changing the task list</a></td>
+<td>A Manager scan finished during a split. The Architect’s signed lists kept both cards waiting on a shared task. Reversing the parent relation in one pass avoided a false cycle. A separate <a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_reports.py">approved report</a> added required work before assessment could start.</td>
+</tr>
+<tr>
 <td><a href="https://github.com/milyin/hermes-galere/blob/main/tests/upgrade.py">Native Hermes upgrade</a></td>
 <td>A new WebApp installation, a live update from 0.1.8 and recovery from the earlier “Unknown operator command” failure each passed in a fresh browser and after gateway restart. The repair test also detected the old HTTP API and refreshed it without restarting the gateway.</td>
 </tr>
 <tr>
 <td><a href="/hermes-galere/docs/testing/#operator-tasks-and-accessibility">Browser checks</a></td>
-<td>Chromium and Firefox each passed 15 pipeline, 16 planning, 111 operator and 38 layout checkpoints. Both followed the public site and PR preview, including keyboard input during a delayed documentation search.</td>
+<td>Chromium and Firefox each passed 15 pipeline, 17 planning, 111 operator and 38 layout checkpoints. The archive test opened an investigation completed under the previous version and followed links to the original findings, proposal, operator approval and revised plan. Both followed the public site and PR preview, including keyboard input during a delayed documentation search.</td>
 </tr>
 </tbody>
 </table></div>
-<p>Python 3.11 and 3.14 each passed 414 tests. All seven systemd recovery checks passed. Each of the 13 simulation cases produced identical traces on two runs.</p>
+<p>Python 3.11 and 3.14 each passed 419 tests. All seven systemd recovery checks passed. Each of the 13 simulation cases produced identical traces on two runs.</p>
 <p>The tests prescribe model replies and operator decisions. They check routing, evidence and side effects. An independent reviewer can still miss a real integration problem. The earlier records below refer to the workflows and versions in use at their dates.</p>
 <h2 id="cleaning-up-a-closed-card-on-19-december-2026">Cleaning up a closed card on 19 December 2026<a class="permalink" href="#cleaning-up-a-closed-card-on-19-december-2026" aria-label="Link to Cleaning up a closed card on 19 December 2026">#</a></h2>
 <p>The <a href="https://github.com/milyin/hermes-galere/blob/main/tests/test_cards.py">workspace regression</a> reproduced a failure when a benchmark left nested read-only directories in two Worker checkouts. The closed card’s cleanup now retries once after restoring owner access on its directories. A symbolic link to an active card and a hard link to its input file left the active folder, content and permissions intact. An unrelated permission failure still stays queued for recovery and alerts the Technician once.</p>
@@ -419,7 +423,7 @@
 <li>Run the GitHub Manager's registered tool. The gateway's own cron dispatched the Developer with no browser open. The supervisor signed a short-lived GitHub App assertion and requested selected repository access. The fixture verified the assertion and scope.</li>
 <li>Stop the gateway during a Codex turn. Restart and check the same process, thread, one occupied slot and exactly one Developer request. Stop again, let the turn finish offline, restart and collect the saved result once. The service test also checked the Worker's independent systemd scope.</li>
 <li>Push a commit to a temporary bare Git repository. The real <code>gh</code> executable published a PR against the local HTTPS fixture. A Reviewer checked the exact revision in its own checkout. The Merger remained idle until the fixture operator approved the head. The test verified one merge, the target commit, source closure, card closure and workspace cleanup.</li>
-<li>Run the Architect schedule twice and QA once. Check three different harness threads and the absence of leftover scheduled workspaces. Only the second Architect run received the first run's project note.</li>
+<li>Run the Architect schedule twice and the test project’s separate Reviewer job once. Check three different harness threads and the absence of leftover scheduled workspaces. Only the second Architect run received the first run's project note.</li>
 <li>In the Hermes browser renderer, take control of a blocked card, send a message through the same Codex thread, inspect its reply and release it explicitly. Exercise the eight pages, configuration, statistics, card controls, project wizard, limited App permissions, activation, pause, removal and narrow layouts. The installed Prerequisites table checked the tools and GitHub App. App setup opened a prefilled registration in a separate tab and preserved input. The test intercepted the GitHub page before it reached GitHub. Separate profile-switch checks exercised the shared board from managed profiles.</li>
 <li>Disable cron, remove a project and verify removal of its profiles. Remove the plugin and reinstall it through Hermes. The shared profiles and installation database survived. An additional update exercise preserved an existing paused project and upgraded the run records from schema 1 to 2.</li>
 </ol>
