@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Galère 0.4 contracts · Galère</title>
+  <title>Runtime contracts · Galère</title>
   <meta name="description" content="Operator setup · Design · Regression tests">
   <meta name="theme-color" content="#105d55">
   
   <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/contracts/">
   <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/contracts/">
-  <meta property="og:title" content="Galère 0.4 contracts">
+  <meta property="og:title" content="Runtime contracts">
   <meta property="og:description" content="Operator setup · Design · Regression tests">
   <meta property="og:site_name" content="Galère">
   <meta property="og:type" content="article">
@@ -90,7 +90,7 @@
       </div>
       <main id="content" tabindex="-1">
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Reference</div>
-        <article class=""><h1 id="galère-04-contracts">Galère 0.4 contracts</h1>
+        <article class=""><h1 id="runtime-contracts">Runtime contracts</h1>
 <p><a href="/hermes-galere/docs/setup/">Operator setup</a> · <a href="https://github.com/milyin/hermes-galere/blob/main/DESIGN.md">Design</a> · <a href="/hermes-galere/docs/testing/">Regression tests</a></p>
 <h2 id="ownership-and-persistence">Ownership and persistence<a class="permalink" href="#ownership-and-persistence" aria-label="Link to Ownership and persistence">#</a></h2>
 <p>A Galère installation belongs to one default Hermes home. It uses <code>plugin_data_dir(&quot;galere&quot;)</code> under that owner. Managed Staff profiles resolve the same store using their registered profile names. Unregistered secondary profiles cannot join it. The operator uses authenticated Hermes WebApp routes. A Staff tool resolves the actual Hermes profile on each call and checks that registration again at execution. The profile's role and project cannot be chosen by the model.</p>
@@ -362,6 +362,18 @@
 <p>Use an ordinary full issue URL in every PR body. The signature is <code>Worker version+revision, harness, model, effort</code>. For example, <code>Developer 0.1.0+01933b6a, codex, example-model, high</code>. The version identifies the bundled prompts, and the revision identifies the project settings captured for that card. Both remain stable across a plugin update. A new card takes the updated versions at dispatch. The adapter separately checks the actual GitHub account, matching invocation settings and revision evidence.</p>
 <p>A Reviewer signs a review or comment identifying the full PR head SHA. Put the exact attribution on its own line. For a Developer report without a PR follow the discussion protocol below. The Manager interprets operator intent. It supplies a permalink to a clear issue comment, or uses the operator's current approvals on all PR heads. The adapter checks authorship, stores the evidence and rechecks it before handoff. Natural language still requires model judgment. A mechanical change to an approved head needs a signed Merger comment containing both full SHAs. The Manager checks merged target branches, later requests for changes and any participating peer deliveries before closing. A lost closure acknowledgement causes a fresh read.</p>
 <h3 id="report-discussions">Report discussions<a class="permalink" href="#report-discussions" aria-label="Link to Report discussions">#</a></h3>
+<p>Suppose a Developer posts an investigation as comment 1001. The Architect recommends keeping the current plan in a signed comment 1002 on the same issue. The <code>propose</code> operation declares <code>publish: proposal</code> on <code>ready</code>, so the reply must include <code>links.proposal</code>.</p>
+<pre><code class="language-json">{
+  &quot;request&quot;: &quot;ab26947d2e35b36d2d90&quot;,
+  &quot;status&quot;: &quot;ready&quot;,
+  &quot;links&quot;: {
+    &quot;task&quot;: &quot;https://github.com/acme/widget/issues/42&quot;,
+    &quot;report&quot;: &quot;https://github.com/acme/widget/issues/42#issuecomment-1001&quot;,
+    &quot;proposal&quot;: &quot;https://github.com/acme/widget/issues/42#issuecomment-1002&quot;
+  }
+}
+</code></pre>
+<p>Galère verifies the publication and follows the <code>ready</code> route straight to <code>decision</code>. If the Architect accidentally returns the report link as the proposal, the same session gets a correction request. The operator sees a decision request only once the proposal is verified.</p>
 <ul>
 <li><strong>Transfer.</strong> On a GitHub task, the supplied <code>develop</code> step returns <code>ready</code> with a delivery or <code>report</code> with the signed report permalink. The <code>report</code> route transfers the same card directly to <code>report</code>. A report link accompanying a PR can remain on the delivery path. Galère checks publication under the returning Worker’s identity. Only the upgrade adapter translates older replies that lacked explicit report signals.</li>
 <li><strong>Review.</strong> The Architect reads the task, report and discussion. It posts a short signed explanation on that issue and returns <code>ready</code> with the task, report and new <code>proposal</code> comment permalink. It describes the effect on current and proposed umbrellas in ordinary language. Galère does not parse a list of promises from that text. The card enters <code>report_decision</code> with a notice linking to the proposal. This wait consumes no Worker slot and cannot satisfy a downstream dependency.</li>
