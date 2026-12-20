@@ -2,13 +2,19 @@
 
 Open **Galère** in the Hermes sidebar. On your first visit, complete [Prerequisites](SETUP.md#prerequisites). Use **Set up GitHub App** in the table to give Galère a bot identity. Once the checks pass, choose **Connect a project** to [add a repository](SETUP.md#enter-repository-details) or **Restore backup** to [recover a configuration](SETUP.md#7-back-up-or-restore-configuration). The other project pages appear after you connect.
 
+## What belongs to a project?
+
+The row under the header follows the project selector. **Overview** highlights decisions and progress. **Cards** contains the work queue. **Activity** records what ran. **Workflow** defines how the team works. **Project** connects that workflow to repositories.
+
+**Service** and **Settings** in the header apply across projects. Service contains Installation and Repairs. Settings contains browser preferences, including text selection.
+
 ## Is this the right project?
 
 Choose the project at the top. Check the repository names and target branches under its name. One project can cover several repositories. Projects with identical names show a short ID in the selector.
 
 Use **Logs** at the top for [recent checks and background operations](SCHEDULES.md#diagnostic-log). In a dialog, **View diagnostic log** opens matching entries. Close the log to return to the same draft or progress checklist.
 
-The status beside **Docs** belongs to the whole installation. Select it to open **Settings → Installation**. The status beside the project name applies just to that project.
+The status beside **Docs** belongs to the whole installation. Select it to open **Service → Installation**. The status beside the project name applies just to that project.
 
 | What you see | What it means |
 | --- | --- |
@@ -32,32 +38,36 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 
 ## Where is my task?
 
-1. In **Overview**, select **Open cards** for current work, **Awaiting approval** for results or plans awaiting your decision, or **Blocked or waiting** for tasks with an obstacle. **Worker slots** opens **Stats**.
+1. In **Overview**, select **Open cards** for current work, **Awaiting approval** for results or plans awaiting your decision, or **Blocked or waiting** for tasks with an obstacle. **Worker slots** opens **Activity → Stats**.
 2. On **Cards**, search for a title, card ID or issue URL. If the task is missing, choose **All cards** under **Card status** to include closed and parked work. **Reset filters** returns to open cards.
 3. Open a card. Check its [status](CARDS.md#understand-a-cards-status), links and prerequisites. Expand **Current route** to see the [captured pipeline](PIPELINES.md#change-a-running-pipeline), the current step and each result. A transferred card also shows its original route. Under **Sessions and runs**, choose **View log** to read an agent’s work. [Take control](CARDS.md#talk-to-a-worker) only if you intend to hold the card and send a message.
-4. If there is no card, check the [issue’s label and author](CARDS.md#intake-label). Open **Schedules** and look at the last `intake` check. A new check can take several minutes.
+4. If there is no card, check the [issue’s label and author](CARDS.md#intake-label). Open **Activity → Runs** and choose `intake` in **Scheduled job**. A new check can take several minutes.
 
 [![Cards in a simulated project, including a task waiting on a prerequisite](images/cards.png)](images/cards.png)
 
 ## Why did work stop?
 
-- **Activity** shows recent decisions for the selected project and shared installation. **Filter activity** searches the loaded events. Try the card name or agent. Choose **Show earlier events** when available. Open a card title for its history. Choose **Log** beside a run to see its session or beside a background event to see the operation that produced it. The event stays visible when its diagnostic log expires.
-- **Schedules** shows when a job was due and whether it [ran or was skipped](SCHEDULES.md#scheduler-and-schedules). A manual run can use model credits and publish to GitHub.
-- **Stats** shows the [timeline, events and usage](SCHEDULES.md#activity-and-stats). Select **All projects** to compare busy periods. Machine readings apply to the whole gateway.
-- **Stats → Replies** lists invalid replies by Worker, model, step, field and attempt, including ones corrected on retry. Open the log for details. Use [Test reply](PIPELINES.md#test-a-reply) on a sample to reproduce a validation problem without running an agent.
+- In **Activity → Runs**, filter by **Status**, **Agent** or **Scheduled job**. Choose **View run** to inspect the result, session and log. Skips explain why no run began. Open **View log** beside a skip for the scheduling decision if it is still available.
+- Switch to **Event journal** to see card transitions, human decisions and service actions. **Filter activity** searches the loaded events. Try the card name or agent. Choose **Show earlier events** when available. Choose **Log** beside an event to inspect the operation that produced it.
+- **Workflow → Schedules** shows the next run time for each job. **History** opens Runs for that job. **Run now** can use model credits and publish to GitHub.
+- **Activity → Stats** shows the [timeline, events and usage](SCHEDULES.md#activity-and-stats). Select **All projects** to compare busy periods. Machine readings apply to the whole gateway.
+- **Activity → Stats → Replies** lists invalid replies by Worker, model, step, field and attempt, including ones corrected on retry. Open the log for details. Use [Test reply](PIPELINES.md#test-a-reply) on a sample to reproduce a validation problem without running an agent.
 
 ## Where do I change a setting?
 
 | I want to… | Open |
 | --- | --- |
-| Ask the Project Manager for help or edit a model | **Team** for [profiles, Workers and prompts](PIPELINES.md#choose-a-model-and-instructions) |
-| Change who works on certain issues | **Pipelines** for [steps and label rules](PIPELINES.md#route-issues-by-label) |
-| Change what happens after a Worker returns a result | **Pipelines** → choose a pipeline and change the [destination beside that result](PIPELINES.md#results-and-destinations). Select the result name to change required fields. |
-| Change how often GitHub is checked | **Schedules** for the [`intake` schedule](SCHEDULES.md#set-a-schedule) |
-| Change the operator, branch, label or Worker slots | **Settings → Project** for the [project configuration](CONFIGURATION.md) |
-| Verify repository access or replace a key | **Settings → GitHub access** for [App identities](SETUP.md#several-repositories-or-apps) and [key rotation](SETUP.md#storage-and-rotation) |
-| Keep a remote copy of settings and Worker notes | **Settings → Backup** for [Git sync](SETUP.md#7-back-up-or-restore-configuration) |
-| Check tools and GitHub Apps or change shared limits | **Settings → Installation** for [Prerequisites](SETUP.md#prerequisites) and [machine limits](SCHEDULES.md#machine-limits) |
+| Ask the Project Manager for help or edit a model | **Workflow → Team** for [profiles, Workers and prompts](PIPELINES.md#choose-a-model-and-instructions) |
+| Change who works on certain issues | **Workflow → Pipelines** for [steps and label rules](PIPELINES.md#route-issues-by-label) |
+| Change what happens after a Worker returns a result | **Workflow → Pipelines** → choose a pipeline and change the [destination beside that result](PIPELINES.md#results-and-destinations). |
+| Change a Worker’s instructions or available replies | **Workflow → Operations** for [prompts, choices and required fields](PIPELINES.md#edit-a-worker-step) |
+| Use an updated template | **Workflow → workflow.yaml** or **Project → project.yaml** for [three-way merge and conflict help](CONFIGURATION.md#merge-a-template-update) |
+| Change how often GitHub is checked | **Workflow → Schedules** for the [`intake` schedule](SCHEDULES.md#set-a-schedule) |
+| Change the operator, branch, label or Worker slots | **Project → General** for the [project configuration](CONFIGURATION.md) |
+| Verify repository access or replace a key | **Project → GitHub access** for [App identities](SETUP.md#several-repositories-or-apps) and [key rotation](SETUP.md#storage-and-rotation) |
+| Keep a remote copy of settings and Worker notes | **Project → Backup** for [Git sync](SETUP.md#7-back-up-or-restore-configuration) |
+| Check tools and GitHub Apps or change shared limits | **Service → Installation** for [Prerequisites](SETUP.md#prerequisites) and [machine limits](SCHEDULES.md#machine-limits) |
+| Review a local fix or its test evidence | **Service → Repairs** for the [repair record](SETUP.md#review-a-local-repair) |
 | Copy a message into a support request | **Settings → Developer settings** for [Allow text selection](CONFIGURATION.md#developer-settings) |
 
 The **Docs** link and linked terms open the public documentation separately. You can leave a setup form open while you read. Help links carry no project or form values. Remove private details from anything you share.

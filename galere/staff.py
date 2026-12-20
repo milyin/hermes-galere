@@ -146,6 +146,13 @@ def execute(service, staff, action, data):
     from .scheduler import incident
 
     role = staff["role"]
+    if role == "RepairService":
+        # A merge proposal is a text-only request, even if a prompt in the
+        # document asks the profile to start an installation repair.
+        with service.store.transaction(read=True) as tx:
+            if tx.one("""SELECT 1 FROM runs WHERE worker='RepairService' AND handled=0
+                         AND json_extract(config,'$.template_project') IS NOT NULL"""):
+                raise Error("Return the merge proposal directly. No Staff actions are needed for this turn.")
     project = staff["project"] or data.get("project", "")
     allowed = {**COMMON, **COMMANDS[role]}
     if action not in allowed:

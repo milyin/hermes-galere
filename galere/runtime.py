@@ -223,11 +223,15 @@ def _staff(store, run, log, check):
             run["worker"],
         )
     if not profile:
-        raise Error("Provision the managed Staff profiles in Settings")
+        raise Error(
+            "Create project profiles in Workflow → Team and shared profiles in Service → Installation."
+        )
     profiles.before_turn(store, profile, run, log)
     env = host.environment(host.home(store))
     toolsets = "galere,memory"
-    if run["worker"] == "RepairService":
+    if "merge" in run["context"]:
+        toolsets = "galere"
+    elif run["worker"] == "RepairService":
         toolsets += ",file,terminal"
     argv = [
         "hermes",
@@ -254,15 +258,21 @@ def _staff(store, run, log, check):
         argv, env=env, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
     log.write("progress", "Opening the Hermes profile")
+    prompt = prompts.staff(run)
+    if "merge" not in run["context"]:
+        log.prompt(prompt)
     try:
-        final, err = _staff_output(child, prompts.staff(run).encode(), store, run, log, check)
+        final, err = _staff_output(child, prompt.encode(), store, run, log, check)
     finally:
         if child.poll() is None:
             codex.shutdown(child)
     if child.returncode or not final or final["exit_code"]:
         log.write("error", (final or {}).get("error") or err.decode(errors="replace")[-2000:])
         raise Error("Hermes Staff turn failed. Check this profile's model and credentials.")
-    log.write("assistant", final["text"])
+    if "merge" in run["context"]:
+        log.write("progress", "Proposal received. Review it in the YAML editor.")
+    else:
+        log.write("assistant", final["text"])
     metrics = final.get("tokens", {})
     return final["text"], {
         "tokens": metrics.get("total", 0),

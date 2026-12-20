@@ -21,12 +21,15 @@ import {
   id,
   label,
   title,
+  Tabs,
   useApp,
   useDirty,
   useDismiss,
   validId,
 } from './common'
-import { Cron, validName } from './configuration'
+import { Cron, Team, validName } from './configuration'
+import { useDocument, SaveBar } from './document-draft'
+import { YamlEditor } from './yaml-editor'
 import { Prerequisites, ProjectChecks, projectReady } from './prerequisites'
 import {
   AccessGuide,
@@ -40,10 +43,9 @@ import {
   validSlug,
 } from './setup'
 
-const tabs = ['Project', 'GitHub access', 'Backup']
-const sections = [...tabs, 'Installation', 'Repairs', 'Developer settings']
+const tabs = ['General', 'GitHub access', 'Backup', 'project.yaml']
 const scopes = {
-  Project: 'Repository, operator and issue selection for this project.',
+  General: 'Repository, operator and issue selection for this project.',
   'GitHub access':
     'Choose the bot that acts for each repository. Private keys are shared by App ID on this installation.',
   Backup: 'Sync this project’s settings and Worker notes with a dedicated GitHub repository.',
@@ -55,54 +57,26 @@ const numeric = (value) => (validId(String(value)) ? Number(value) : value)
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 export function Settings() {
-  const { state, project, open, guard, destination, selection } = useApp()
-  const [section, show] = useState(destination || (project ? 'Project' : 'Installation'))
-  const [raw, editJSON] = useState(null)
-  const projectTab = tabs.includes(section)
-  const choose = (next) => {
-    if (next === section) return
-    if (projectTab && tabs.includes(next)) show(next)
-    else
-      guard(() => {
-        editJSON(null)
-        show(next)
-      })
-  }
+  const { selection } = useApp()
   return (
     <>
-      <Heading
-        name="Settings"
-        note={'Galère ' + state.version + (project ? ' · ' + project.config.name : '')}
-      >
-        {project && section !== 'Installation' && (
-          <>
-            <Button icon="plus" onClick={() => open('wizard')}>
-              Connect a project
-            </Button>
-            <Button onClick={() => open('wizard', { restore: true })}>Restore backup</Button>
-          </>
-        )}
-      </Heading>
-      <div className="gl-switch gl-settings" role="group" aria-label="Settings section">
-        {sections
-          .filter((s) => project || !tabs.includes(s))
-          .map((s) => (
-            <button
-              key={s}
-              disabled={raw !== null && tabs.includes(s)}
-              onClick={() => choose(s)}
-              aria-pressed={section === s}
-            >
-              {s}
-            </button>
-          ))}
-      </div>
-      <p>
-        {raw === null
-          ? scopes[section]
-          : 'Editing all project sections. Choose Back to form to return to individual fields.'}
-      </p>
-      {project && projectTab && <ProjectSettings {...{ section, show, raw, editJSON }} />}
+      <Heading name="Settings" note={scopes['Developer settings']} />
+      <DeveloperSettings selection={selection} />
+    </>
+  )
+}
+
+export function Service() {
+  const { state, destination, guard } = useApp()
+  const [section, show] = useState(destination === 'Repairs' ? 'Repairs' : 'Installation')
+  return (
+    <Tabs
+      items={['Installation', 'Repairs']}
+      selected={section}
+      label="Service"
+      choose={(tab) => guard(() => show(tab))}
+    >
+      <Heading name={section} note={scopes[section] + ' Galère ' + state.version} />
       {section === 'Installation' && (
         <>
           <Prerequisites />
@@ -124,12 +98,12 @@ export function Settings() {
             </p>
           </Help>
           <Scheduler />
+          <Team installation />
           <Limits />
         </>
       )}
       {section === 'Repairs' && <Repairs />}
-      {section === 'Developer settings' && <DeveloperSettings selection={selection} />}
-    </>
+    </Tabs>
   )
 }
 
@@ -150,7 +124,7 @@ export function DeveloperSettings({ selection, native = false }) {
       </section>
     )
   return (
-    <Panel name="Interface text">
+    <Panel name="Developer settings">
       <div className="gl-pad gl-stack">
         <Check checked={enabled} onChange={selection.set}>
           {label}
@@ -185,224 +159,146 @@ function normalize(cfg) {
   return next
 }
 
-function ProjectSettings({ section, show, raw, editJSON }) {
-  const { project, act, ask, read, perform, write, select, announce, pending, focusInvalid } = useApp()
-  const [draft, set] = useState()
+export function ProjectPage() {
+  const { project, act, ask, perform, write, select, pending, focusInvalid, open, destination } = useApp()
+  const [section, show] = useState(tabs.includes(destination) ? destination : 'General')
   const [verified, check] = useState()
   const [errors, mark] = useState({})
   const [issue, explain] = useState('')
   const [working, status] = useState('')
-  const cfg = draft?.config || project.config
-  const revision = draft?.revision || project.revision
-  const stale = revision !== project.revision
   useEffect(() => check(), [project.id, project.revision])
-  const advanced = raw !== null
-  const dirty = !same(cfg, project.config) || (advanced && raw !== JSON.stringify(cfg, null, 2))
-  useDirty(dirty)
   const clear = () => {
     check()
     mark({})
     explain('')
   }
-  const patch = (changes) => {
-    clear()
-    set({ config: { ...cfg, ...changes }, revision })
-  }
-  const reset = () => {
-    clear()
-    set()
-    editJSON(null)
-  }
   const error = (e) => {
-    if (e.checks && !advanced) {
+    if (e.checks) {
       check(e.checks)
       show('GitHub access')
-      explain(e.message)
-      focusInvalid()
-      return true
+    } else if (e.fields) {
+      const k = Object.keys(e.fields)[0] || ''
+      show(k.startsWith('apps.') ? 'GitHub access' : k.startsWith('backup') ? 'Backup' : 'General')
+      mark(e.fields)
     }
-    const fields = e.fields || {}
-    if (!advanced && Object.keys(fields).length) {
-      const k = Object.keys(fields)[0]
-      show(k.startsWith('apps.') ? 'GitHub access' : k.startsWith('backup') ? 'Backup' : 'Project')
-      mark(fields)
-    }
-    const field = advanced ? Object.keys(fields)[0] : null
-    explain((field ? field + ' · ' : '') + e.message)
+    explain(e.message)
     focusInvalid()
     return true
   }
-  const saveConfig = (fromJSON = false) =>
-    perform(async () => {
-      status(fromJSON ? 'Checking JSON…' : 'Saving…')
-      clear()
-      try {
-        let next
-        if (advanced) {
-          try {
-            next = JSON.parse(raw)
-          } catch (e) {
-            const position = e.message.match(/line \d+ column \d+|position \d+/)?.[0]
-            throw new Error(
-              'Invalid JSON' +
-                (position ? ' at ' + position : '') +
-                '. Check quotes, commas and matching brackets. Your draft is still here.',
-            )
-          }
-          next = await read('template', { config: next })
-        } else next = normalize(cfg)
-        if (fromJSON) {
-          set({ config: next, revision })
-          editJSON(null)
-          announce({ text: 'Applied JSON to the draft. Save to Git to activate changes.' })
-        } else {
-          await write('configure', { project: project.id, config: next, revision })
-          reset()
-          announce({ text: 'Saved to project Git', log: { action: 'configure' } })
-        }
-      } finally {
-        status('')
+  const editor = useDocument({
+    file: 'project',
+    view: section,
+    show: (next) => show(next || 'General'),
+    start: (config) => ({ cfg: config, peers: Object.entries(config.peers) }),
+    prepare: (form) => {
+      if (
+        form.peers.some(([label, branch]) => !label.trim() || !branch.trim()) ||
+        new Set(form.peers.map(([label]) => label.trim().toLowerCase())).size !== form.peers.length
+      ) {
+        show('General')
+        error(new Error('Give every peer a distinct label and a target branch.'))
+        return
       }
-    }, error)
-  const verify = () =>
+      return {
+        config: normalize({
+          ...form.cfg,
+          peers: Object.fromEntries(form.peers.map((row) => row.map((v) => v.trim()))),
+        }),
+      }
+    },
+    clear,
+    failure: error,
+    afterSave: clear,
+  })
+  const { cfg, peers } = editor.form
+  const patch = (changes) => editor.update({ ...editor.form, cfg: { ...cfg, ...changes } })
+  const verify = () => {
+    const config = normalize({ ...cfg, peers: Object.fromEntries(peers) })
     perform(async () => {
       status('Verifying…')
       clear()
       try {
-        check(await write('verify', { project: project.id, config: normalize(cfg) }))
+        check(await write('verify', { project: project.id, config }))
       } finally {
         status('')
       }
     }, error)
-  const model = { cfg, patch, errors, dirty, check, verify, verified, working }
+  }
+  const model = {
+    cfg,
+    patch,
+    errors,
+    dirty: editor.dirty,
+    check,
+    verify,
+    verified,
+    working,
+    peers,
+    updatePeers: (next) => editor.update({ ...editor.form, peers: next }),
+  }
   return (
-    <>
-      <div className="gl-row">
-        <small>
-          {dirty ? 'Unsaved changes · all three project sections' : 'Project Git · ' + id(revision)}
-        </small>
-        <span className="gl-spacer" />
-        <Button
-          tone="small"
-          onClick={() => {
-            if (advanced) saveConfig(true)
-            else {
-              clear()
-              set({ config: cfg, revision })
-              editJSON(JSON.stringify(cfg, null, 2))
-            }
-          }}
-        >
-          {advanced ? 'Back to form' : 'Edit JSON'}
-        </Button>
-      </div>
-      {stale && (
-        <Problem>
-          Project settings changed while you were editing. Keep a copy of your draft before reloading. Your
-          changes have not been saved.
-        </Problem>
-      )}
-      {issue && !advanced && (
-        <div tabIndex={-1} className="gl-form-error">
-          <Problem>{issue}</Problem>
-        </div>
-      )}
-      {advanced ? (
-        <Panel
-          name="Advanced project settings"
-          sub={
-            <>
-              JSON covers the <Doc topic="config">complete project configuration</Doc>. Back to form validates
-              and applies edits to the draft.
-            </>
-          }
-        >
-          <div className="gl-pad">
-            <Input
-              rows={20}
-              className="gl-mono"
-              label="Full project document"
-              spellCheck={false}
-              value={raw}
-              onChange={(v) => {
-                editJSON(v)
-                explain('')
-              }}
-              error={issue}
-              note="Use double quotes and no comments. Keep keys, tokens and credentials out of this file."
-            />
-            <Help title="How do I coordinate two installations?">
-              <p>
-                Map each other intake label to its target branch in <code>peers</code>. For example, use{' '}
-                <code>{'{"galere-lts":"release/1.x"}'}</code>. When both labels are present, GitHub Manager
-                checks both deliveries before closing the issue.
-              </p>
-            </Help>
-          </div>
-        </Panel>
-      ) : (
-        <>
-          {section === 'Project' && <Project {...model} />}
-          {section === 'GitHub access' && <GitHub {...model} />}
-          {section === 'Backup' && <Backup {...model} />}
-        </>
-      )}
-      <div className={'gl-row gl-save' + (dirty ? ' gl-saving' : '')}>
-        <Button
-          tone="primary"
-          disabled={!dirty || stale || !!(verified && !projectReady(verified, normalize(cfg)))}
-          onClick={() => saveConfig()}
-        >
-          {working && working !== 'Verifying…' ? working : 'Save to Git'}
-        </Button>
-        {(dirty || stale || advanced) && (
-          <Button
-            onClick={() =>
-              dirty
-                ? ask(
-                    'Discard edits',
-                    'Reload the project from local Git? This discards all unsaved changes in Project, GitHub access and Backup. Imported keys stay in Hermes.',
-                    reset,
-                  )
-                : reset()
-            }
-          >
-            {stale ? 'Reload project' : 'Discard edits'}
-          </Button>
+    <div className="gl-designer" {...editor.bind}>
+      <Tabs
+        label="Project"
+        items={tabs}
+        selected={section}
+        choose={(next) => editor.changeView(next, next === 'project.yaml')}
+      >
+        {editor.raw ? (
+          <YamlEditor editor={editor} />
+        ) : (
+          <>
+            <Heading name={section} note={scopes[section]}>
+              {section === 'General' && (
+                <>
+                  <Button icon="plus" onClick={() => open('wizard')}>
+                    Connect a project
+                  </Button>
+                  <Button onClick={() => open('wizard', { restore: true })}>Restore backup</Button>
+                </>
+              )}
+            </Heading>
+            {issue && (
+              <div tabIndex={-1} className="gl-form-error">
+                <Problem>{issue}</Problem>
+              </div>
+            )}
+            {section === 'General' && <Project {...model} />}
+            {section === 'GitHub access' && <GitHub {...model} />}
+            {section === 'Backup' && <Backup {...model} />}
+            {verified && !projectReady(verified, normalize(cfg)) && (
+              <Problem>Fix project prerequisites in GitHub access and verify again before saving.</Problem>
+            )}
+            {section === 'General' && (
+              <div className="gl-row">
+                <small>Project Git · {id(editor.revision)} · Worker memory is saved separately.</small>
+                <span className="gl-spacer" />
+                <Button
+                  tone="dangerText"
+                  disabled={pending || editor.dirty}
+                  onClick={() =>
+                    ask(
+                      'Remove project',
+                      'Stop work on ' +
+                        project.config.name +
+                        ' and remove its cards, checkouts, local settings, Worker notes and project Staff profiles. Verify your backup first. Remote repositories, shared Staff and imported keys stay in place.',
+                      () => act('remove', {}, () => select('')),
+                    )
+                  }
+                >
+                  Remove project
+                </Button>
+              </div>
+            )}
+          </>
         )}
-        <small>
-          {stale
-            ? 'Settings changed elsewhere. Copy your edits before reloading.'
-            : verified && !projectReady(verified, normalize(cfg))
-              ? 'Fix project prerequisites in GitHub access and verify again before saving.'
-              : 'Changes apply to future turns. Configured backups sync separately.'}
-        </small>
-      </div>
-      {section === 'Project' && !advanced && (
-        <div className="gl-row">
-          <span className="gl-spacer" />
-          <Button
-            tone="dangerText"
-            disabled={pending}
-            onClick={() =>
-              ask(
-                'Remove project',
-                'Stop work on ' +
-                  project.config.name +
-                  ' and remove its cards, checkouts, local settings, Worker notes and project Staff profiles. Verify your backup first. Remote repositories, shared Staff and imported keys stay in place.',
-                () => act('remove', {}, () => select('')),
-              )
-            }
-          >
-            Remove project
-          </Button>
-        </div>
-      )}
-    </>
+      </Tabs>
+      <SaveBar editor={editor} disabled={!!(verified && !projectReady(verified, normalize(cfg)))} />
+    </div>
   )
 }
 
-function Project({ cfg, patch, errors }) {
+function Project({ cfg, patch, errors, peers, updatePeers }) {
   const bind = (k) => ({ value: cfg[k], onChange: (v) => patch({ [k]: v }), error: errors[k] })
   const aliases = Object.keys(cfg.apps)
   return (
@@ -578,12 +474,47 @@ function Project({ cfg, patch, errors }) {
           <small>Verify access in GitHub access before starting new work.</small>
         </div>
       </Panel>
+      <Panel
+        name="Worker identities"
+        sub="Choose a default GitHub App for a Worker across repositories. An assignment on a specific repository takes precedence."
+      >
+        <div className="gl-pad gl-form">
+          {Object.entries(cfg.workers).map(([name, value]) => (
+            <Input
+              key={name}
+              label={name + ' App'}
+              options={[['', 'Repository default'], ...aliases]}
+              value={value.app || ''}
+              onChange={(v) => patch({ workers: { ...cfg.workers, [name]: { ...value, app: v || null } } })}
+            />
+          ))}
+        </div>
+      </Panel>
       <Help title="Sharing a repository with another installation?">
         <p>
-          Give each installation a distinct intake label. Removing one leaves existing cards intact but can
-          change the checks before closing an issue. Set up <Doc topic="peers">peer labels</Doc> (
-          <code>peers</code>) in Edit JSON to coordinate delivery across branches.
+          Give each installation a distinct intake label. Add <Doc topic="peers">peer labels</Doc> here to
+          check each target branch before closing a shared issue.
         </p>
+        {peers.map(([tag, branch], index) => (
+          <div className="gl-row" key={index}>
+            <Input
+              label={'Peer label ' + (index + 1)}
+              value={tag}
+              onChange={(v) => updatePeers(peers.map((row, i) => (i === index ? [v, branch] : row)))}
+            />
+            <Input
+              label={'Target branch for peer ' + (index + 1)}
+              value={branch}
+              onChange={(v) => updatePeers(peers.map((row, i) => (i === index ? [tag, v] : row)))}
+            />
+            <Button tone="small" onClick={() => updatePeers(peers.filter((_, i) => index !== i))}>
+              Remove peer
+            </Button>
+          </div>
+        ))}
+        <Button tone="small" onClick={() => updatePeers([...peers, ['', '']])}>
+          Add peer
+        </Button>
       </Help>
     </>
   )
@@ -682,8 +613,8 @@ function AddApp({ cfg, patch, close }) {
         onChange={enter}
       />
       <p>
-        Next, import a key if needed and find the installation. Assign the alias in Project, Team or Backup
-        before verifying.
+        Next, import a key if needed and find the installation. Assign the alias in General or Backup before
+        verifying.
       </p>
     </Sheet>
   )
@@ -784,7 +715,7 @@ function AppIdentity({ model, name, added, initialRepo }) {
           ? 'Used by ' +
             [...uses.map((r) => r.name), ...agents, ...(backup ? ['configuration backup'] : [])].join(', ') +
             '. To remove this alias, change its assignments first.'
-          : 'Choose this alias in Project, Team or Backup. Removing an alias leaves the key in Hermes.'}
+          : 'Choose this alias in General or Backup. Removing an alias leaves the key in Hermes.'}
       </p>
       <div className="gl-form">
         {input('id', 'App ID', 'Number next to App ID in the App’s General settings.')}

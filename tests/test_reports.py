@@ -8,7 +8,7 @@ from galere.manager import Manager
 from galere.projects import History
 from galere.store import Error, encode
 
-from .fake import ISSUE, PR, Lab, item
+from .fake import ISSUE, PR, Lab, item, legacy_document
 
 ROOT = ISSUE + "1"
 OTHER = ISSUE + "2"
@@ -55,7 +55,7 @@ def start(lab, *, legacy=False):
                 },
             )
             config["workers"]["QA"] = {**config["workers"]["Reviewer"], "role": "QA"}
-            rev = history.config(config)
+            rev = legacy_document(history, config)
             tx.execute("UPDATE projects SET config=?,revision=? WHERE id=?", encode(config), rev, lab.project)
             cards.change(
                 tx, row, pipeline="standard", links=dict(task=ISSUE, report=REPORT), snapshot=snapshot

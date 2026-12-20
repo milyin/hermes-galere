@@ -7,27 +7,14 @@ import re
 import shutil
 import subprocess
 
-from . import diagnostics, host, migration, pipelines, steps
+from . import diagnostics, documents, host, migration, pipelines, steps
 from .config import App, BackupSource, Project
-from .logs import ENCODED_KEY
+from .safe_text import public
 from .scheduler import set_jobs
 from .store import Error, encode
 
 DOCUMENT_LIMIT = 2_000_000
 MEMORY_LIMIT = 256_000
-_SECRET = re.compile(
-    r"-----BEGIN [\w ]*PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|(?<![a-z0-9])sk-)[A-Za-z0-9_-]{18,}"
-    r"|https?://[^/\s]+:[^/\s]+@",
-    re.I,
-)
-
-
-def public(text):
-    if _SECRET.search(text) or ENCODED_KEY.search(text):
-        raise Error(
-            "This looks like a credential. Remove it before saving. For GitHub keys use Import .pem in GitHub access."
-        )
-    return text
 
 
 def document_text(cfg):
@@ -110,11 +97,86 @@ class History:
             self.git("commit", "-q", "-m", summary, "--", file)
         return self.git("rev-parse", "HEAD")
 
-    def config(self, cfg):
-        return self.commit("project.json", document_text(cfg), "Update project settings")
+    def _file(self, name, template=False):
+        root = self.path / ".galere" / "templates" if template else self.path
+        if root.is_symlink() or root.parent.is_symlink():
+            raise Error("Invalid configuration directory.")
+        path = root / documents.file_name(name)
+        if path.is_symlink():
+            raise Error("Refusing to follow a link in the configuration tree")
+        return path
+
+    def files(self, *, templates=False):
+        result = {}
+        for name in documents.FILES:
+            path = self._file(name, templates)
+            if not path.is_file() or path.stat().st_size > DOCUMENT_LIMIT:
+                raise Error("Missing or invalid " + path.relative_to(self.path).as_posix())
+            try:
+                result[name] = documents.checked(path.read_bytes().decode())
+            except UnicodeError:
+                raise Error("Use UTF-8 in " + path.name) from None
+        return result
+
+    def config(self, cfg, files=None, merged=None):
+        """One commit for the affected documents and accepted template bases."""
+        document_text(cfg)
+        legacy = self.path / "project.json"
+        if legacy.is_symlink():
+            raise Error("Invalid project.json")
+        creating = not self._file("project").exists()
+        generated = files is None
+        if generated:
+            files = documents.render(cfg, None if creating else self.files())
+        if generated or creating:
+            actual = documents.parse(files)
+            if actual != cfg or list(actual["routes"]) != list(cfg["routes"]):
+                raise Error("The generated YAML changes the project. Check field values before saving.")
+        if merged is None:
+            merged = {}
+        if not isinstance(merged, dict) or merged.keys() - set(documents.FILES):
+            raise Error("Choose the template to accept.")
+        updates = {}
+        for name in documents.FILES:
+            updates[self._file(name)] = documents.checked(files[name])
+            if creating or name in merged:
+                text = documents.installed(name)
+                if name in merged and merged[name] != documents.digest(text):
+                    raise Error("Galère’s template changed. Merge again before saving.")
+                updates[self._file(name, True)] = text
+        names = [path.relative_to(self.path).as_posix() for path in updates]
+        if legacy.exists():
+            names.append("project.json")
+        old = {path: path.read_bytes() if path.exists() else None for path in (*updates, legacy)}
+        try:
+            for path, text in updates.items():
+                if old[path] != text.encode():
+                    _write(path, text)
+            if legacy.exists():
+                legacy.unlink()
+            self.git("add", "-A", "--", *names)
+            if self.git("diff", "--cached", "--quiet", "--", *names, check=False) is None:
+                title = "Store project and workflow as YAML" if creating else "Update Galère configuration"
+                self.git("commit", "-q", "-m", title, "--", *names)
+            return self.git("rev-parse", "HEAD")
+        except Exception:
+            self.git("reset", "-q", "--", *names, check=False)
+            for path, content in old.items():
+                if content is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    _write(path, content.decode())
+            raise
 
     def document(self):
         path = self.path / "project.json"
+        if not path.exists() and not path.is_symlink():
+            try:
+                return documents.parse(self.files())
+            except Error as exc:
+                raise Error(f"Invalid project.yaml or workflow.yaml. {exc}") from None
+        if self._file("project").exists() or self._file("workflow").exists():
+            raise Error("Keep only project.yaml and workflow.yaml after upgrading from project.json.")
         if path.is_symlink() or not path.is_file() or path.stat().st_size > DOCUMENT_LIMIT:
             raise Error("Missing or invalid project.json")
         try:
@@ -123,8 +185,11 @@ class History:
             raise Error("Invalid project.json. Check the project document before syncing.") from exc
 
     def normalized_revision(self, cfg):
-        raw = json.loads((self.path / "project.json").read_text(encoding="utf-8"))
-        return self.config(cfg) if raw.get("version", 1) in (1, 2) else self.git("rev-parse", "HEAD")
+        if (self.path / "project.json").exists():
+            return self.config(cfg)
+        for name, text in self.files(templates=True).items():
+            documents.validate_base(name, text)
+        return self.git("rev-parse", "HEAD")
 
     def memory(self, worker):
         if not re.fullmatch("[a-zA-Z][a-zA-Z0-9_-]{0,47}", worker):
@@ -145,12 +210,16 @@ class History:
                 mode != "100644"
                 or int(size) > DOCUMENT_LIMIT
                 or not re.fullmatch(
-                    r"project.json|memory/[a-zA-Z][a-zA-Z0-9_-]{0,47}\.md|README(?:\.md)?|LICENSE(?:\.md)?",
+                    r"project\.json|(?:\.galere/templates/)?(?:project|workflow)\.yaml|memory/[a-zA-Z][a-zA-Z0-9_-]{0,47}\.md|README(?:\.md)?|LICENSE(?:\.md)?",
                     filename,
                 )
             ):
                 raise Error(
-                    "Use a dedicated configuration repository with only project.json, memory, README and LICENSE"
+                    "Use a dedicated configuration repository with project.yaml, workflow.yaml, template bases, memory, README and LICENSE"
+                )
+            if filename.startswith(".galere/templates/"):
+                documents.validate_base(
+                    filename.split("/")[-1].removesuffix(".yaml"), self.git("show", ref + ":" + filename)
                 )
             if filename.startswith("memory/"):
                 if int(size) > MEMORY_LIMIT:
@@ -168,7 +237,8 @@ class Projects:
     def _upgrade(self):
         with self.store.transaction(read=True) as tx:
             pending = tx.all("""SELECT id FROM projects WHERE removed IS NULL
-                             AND coalesce(json_extract(config,'$.version'),1) IN (1,2)""")
+                             AND (coalesce(json_extract(config,'$.version'),1) IN (1,2) OR NOT EXISTS (
+                             SELECT 1 FROM options WHERE name='yaml-'||projects.id))""")
         for record in pending:
             project = record["id"]
             try:
@@ -183,31 +253,42 @@ class Projects:
                 )
                 with self.store.transaction("upgrade") as tx:
                     current = tx.one("SELECT * FROM projects WHERE id=? AND removed IS NULL", project)
-                    if not current or current["config"].get("version") == 3:
+                    if not current or (
+                        current["config"].get("version") == 3 and tx.option("yaml-" + project)
+                    ):
                         continue
                     key = "migration-" + project
                     if not tx.one("SELECT 1 FROM notices WHERE id=? AND resolved IS NULL", key):
                         tx.event("config.migration_failed", project, reason=problem)
                     tx.execute("UPDATE projects SET paused=1 WHERE id=?", project)
                     set_jobs(tx, project, {})
-                    tx.notice(key, "configuration", "Pipeline upgrade paused. " + problem, project=project)
+                    tx.notice(
+                        key, "configuration", "Configuration upgrade paused. " + problem, project=project
+                    )
 
     def _migrate(self, project):
         history = History(self.store, project)
         with host.lock(history.mutex):
             with self.store.transaction(read=True) as tx:
                 previous = tx.project(project)
-            old = previous["config"]
-            if old.get("version") == 3:
-                return
+                old = previous["config"]
+                if old.get("version") == 3 and tx.option("yaml-" + project):
+                    return
             cfg = Project.parse(old)
-            if history.document() != cfg:
+            source = history.document()
+            if (history.path / "project.json").exists() and source != cfg:
                 raise Error(
                     "Project settings differ from local Git. Reconcile project.json before migration."
                 )
-            revision = history.commit(
-                "project.json", document_text(cfg), "Store reusable Worker steps and their choices"
-            )
+            # Make the role goals visible in both the editor and the versioned file.
+            for worker in cfg["workers"].values():
+                if not worker["prompt"].strip():
+                    worker["prompt"] = steps.role_prompt(worker)
+            if not (history.path / "project.json").exists() and source != cfg:
+                raise Error(
+                    "Project settings differ from local Git. Review both YAML files before migration."
+                )
+            revision = history.normalized_revision(cfg)
             with self.store.transaction("upgrade") as tx:
                 if tx.project(project)["revision"] != previous["revision"]:
                     raise Error("Settings changed during upgrade. Retry the upgrade.")
@@ -216,7 +297,12 @@ class Projects:
                 if old.get("version", 1) == 1:
                     migration.migrate_cards(tx, project, old, cfg)
                 # Change the next starting point, never the active cursor or historical graph.
-                for source, target in pipelines.default_renames(pipelines.legacy(old)["pipelines"]).items():
+                renames = (
+                    pipelines.default_renames(pipelines.legacy(old)["pipelines"])
+                    if old.get("version") != 3
+                    else {}
+                )
+                for source, target in renames.items():
                     tx.execute(
                         "UPDATE cards SET pipeline=? WHERE project=? AND pipeline=? AND deleted IS NULL",
                         target,
@@ -227,17 +313,18 @@ class Projects:
                     "UPDATE projects SET config=?,revision=? WHERE id=?", encode(cfg), revision, project
                 )
                 set_jobs(tx, project, cfg["schedules"])
+                tx.set_option("yaml-" + project, True)
                 tx.clear("migration-" + project)
                 tx.event("config.migrated", project, revision=revision, previous=previous["revision"])
 
     @staticmethod
-    def _require_migrated(saved):
-        if saved["config"].get("version") != 3:
+    def _require_migrated(tx, saved):
+        if saved["config"].get("version") != 3 or not tx.option("yaml-" + saved["id"]):
             raise Error(
-                "The project is paused during its pipeline upgrade. Review the upgrade notice in Galère."
+                "The project is paused during its configuration upgrade. Review the upgrade notice in Galère."
             )
 
-    def create(self, raw, *, paused=True):
+    def create(self, raw, *, paused=True, files=None):
         cfg = Project.parse(raw)
         public(encode(cfg))
         history = History(self.store, self.store.ident())
@@ -245,7 +332,7 @@ class Projects:
         try:
             with host.lock(history.mutex):
                 history.init()
-                rev = history.config(cfg)
+                rev = history.config(cfg, files)
                 self._insert(history.id, cfg, rev, paused)
         except Exception:
             shutil.rmtree(history.path.parent, ignore_errors=True)
@@ -263,6 +350,7 @@ class Projects:
                 tx.at,
             )
             set_jobs(tx, project, cfg["schedules"])
+            tx.set_option("yaml-" + project, True)
             tx.event("project.created", project, revision=rev)
 
     def _activate(self, project, cfg, rev, actor, renames=None):
@@ -312,13 +400,26 @@ class Projects:
             set_jobs(tx, project, cfg["schedules"])
             tx.event("config.updated", project, revision=rev)
 
-    def save(self, project, raw, revision, actor="operator", *, rename_pipeline=None, rename_pipelines=None):
-        cfg = Project.parse(raw)
+    def save(
+        self,
+        project,
+        raw,
+        revision,
+        actor="operator",
+        *,
+        rename_pipeline=None,
+        rename_pipelines=None,
+        files=None,
+        merged=None,
+    ):
+        if files is not None and raw is not None:
+            raise Error("Save YAML files or a configuration object in one request.")
+        cfg = documents.parse(files) if files is not None else Project.parse(raw)
         history = History(self.store, project)
         with host.lock(history.mutex):
             with self.store.transaction(read=True) as tx:
                 saved = tx.project(project)
-                self._require_migrated(saved)
+                self._require_migrated(tx, saved)
                 if saved["revision"] != revision:
                     raise Error("Settings changed while you were editing. Reload before saving.")
                 steps.check_edit(saved["config"], cfg)
@@ -357,7 +458,7 @@ class Projects:
             diagnostics.step("Save settings to local Git")
             before = history.git("rev-parse", "HEAD")
             try:
-                rev = history.config(cfg)
+                rev = history.config(cfg, files, merged)
                 self._activate(project, cfg, rev, actor, rename_pipelines)
             except Exception:
                 # A subsequent sync must never push a rejected diagram. HEAD
@@ -365,7 +466,17 @@ class Projects:
                 # Roll back only our document, preserving unrelated staged work.
                 if history.git("rev-parse", "HEAD") != before:
                     history.git("reset", "--soft", before)
-                history.git("restore", "--source", before, "--staged", "--worktree", "--", "project.json")
+                history.git(
+                    "restore",
+                    "--source",
+                    before,
+                    "--staged",
+                    "--worktree",
+                    "--",
+                    "project.yaml",
+                    "workflow.yaml",
+                    ".galere/templates",
+                )
                 raise
         return rev
 
@@ -393,7 +504,7 @@ class Projects:
     def pause(self, project, paused, *, revision=None, require_scheduler=False):
         with self.store.transaction("operator") as tx:
             saved = tx.project(project)
-            self._require_migrated(saved)
+            self._require_migrated(tx, saved)
             if revision is not None and (saved["revision"] != revision or not saved["paused"]):
                 raise Error("Project settings or status changed. Review them before starting.")
             if require_scheduler and not tx.option("cron", {}).get("enabled"):
@@ -445,7 +556,7 @@ class Projects:
         with host.lock(history.mutex):
             with self.store.transaction(read=True) as tx:
                 current = tx.project(project)
-                self._require_migrated(current)
+                self._require_migrated(tx, current)
             cfg = current["config"]
             backup = cfg["backup"]
             if not backup:

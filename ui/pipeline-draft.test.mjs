@@ -275,12 +275,12 @@ test('a draft points to the exact definition, choice or loop limit that needs at
   def.choices.done.require = ['reason', 'reason']
   assert.equal(validate(d).field, 'require')
   def.choices.done.require = ['links.any']
-  assert.deepEqual(locate(d, 'Step build / done · Error'), {
+  assert.deepEqual(locate(d, 'Operation build / done · Error'), {
     page: 'steps',
     kind: 'step',
     id: 'build',
     choice: 'done',
-    message: 'Step build / done · Error',
+    message: 'Operation build / done · Error',
   })
   for (const n of [0, 1.5, '', 101]) {
     d.loop_limit = n

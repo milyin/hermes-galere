@@ -11,6 +11,8 @@ from tempfile import TemporaryDirectory
 
 from playwright.sync_api import sync_playwright
 
+from galere import diagnostics
+
 from .browser_engine import add_browser_options, browser_target
 from .fake import Forge
 from .usability import browser
@@ -109,10 +111,12 @@ def gallery(w, folder):
     def capture(name, height=900):
         w.page.mouse.move(1, 1)
         w.page.set_viewport_size(dict(width=1280, height=height))
-        if name != "setup":
+        if name not in ("setup", "workflow-yaml"):
             frame = w.root.locator(".gl-frame")
             full = frame.evaluate("(e)=>e.scrollHeight")
             w.page.set_viewport_size(dict(width=1280, height=max(full, height)))
+        w.root.locator(".gl-frame").evaluate("(e)=>e.scrollTo({top:0,behavior:'instant'})")
+        w.page.evaluate("document.activeElement?.blur()")
         w.audit(name)
         w.root.screenshot(path=folder / (name + ".png"))
 
@@ -135,6 +139,16 @@ def gallery(w, folder):
     w.nav("Stats")
     w.has("Machine health · shared")
     capture("stats")
+    project_id = w.home.overview()["project"]["id"]
+    with diagnostics.operation(w.home.store, "run", {"project": project_id, "job": "plan"}) as operation:
+        assert not w.home.engine.now(project_id, "plan")
+        operation.outcome(None)
+    w.nav("Runs")
+    w.contains("All Worker slots")
+    capture("runs")
+    w.nav("workflow.yaml")
+    w.has("Current template")
+    capture("workflow-yaml", 970)
     pipeline_guide(w, folder)
     assert not w.failures
 
@@ -158,25 +172,25 @@ def pipeline_guide(w, folder):
     w.nav("Pipelines")
     w.has("Check delivery links")
     capture("pipeline")
-    w.click("Open step for develop")
+    w.click("Open operation for develop")
     w.contains("develop / develop")
     capture("step")
     w.nav("Team")
     w.click("Add Worker")
     w.field("Name").fill("Tester")
-    w.field("Prompt override").fill("Run benchmarks and publish evidence.")
-    w.click("Save changes")
+    w.field("Role prompt").fill("Run benchmarks and publish evidence.")
+    w.click("Apply to draft")
     w.button("Edit Tester").wait_for()
     w.nav("Pipelines")
     library(w)
-    w.click("New step")
-    w.field("Step name").fill("measure")
+    w.click("New operation")
+    w.field("Operation name").fill("measure")
     w.field("Worker").select_option("Tester")
-    w.field("Step prompt").fill("Measure the proposed revision. {{choices}}")
+    w.field("Operation prompt").fill("Measure the proposed revision. {{choices}}")
     w.field("Prompt for ready").fill("Publish results tied to the exact revision.")
-    w.click("Step develop Developer")
-    w.click("Clone step develop")
-    w.field("Step name").fill("conditional")
+    w.click("Operation develop Developer")
+    w.click("Clone operation develop")
+    w.field("Operation name").fill("conditional")
     w.click("Add choice")
     w.field("Choice name").fill("needs_benchmark")
     w.field("Prompt for needs_benchmark").fill(
@@ -185,11 +199,11 @@ def pipeline_guide(w, folder):
     w.field("Required fields").fill("links.delivery, reason")
     pipelines(w)
     w.click("Developer develop step")
-    w.field("Choose step").select_option(label="conditional · Developer")
+    w.field("Choose operation").select_option(label="conditional · Developer")
     w.click("Replace step")
     w.field("Destination for needs_benchmark on develop").select_option(label="review")
     w.click("Insert step after develop · needs_benchmark")
-    w.field("Choose step").select_option(label="measure · Tester")
+    w.field("Choose operation").select_option(label="measure · Tester")
     w.field("Continue to review on").select_option(label="ready")
     w.click("Insert step")
     w.click("Test reply for develop")

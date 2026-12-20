@@ -51,6 +51,26 @@ def open_galere(native, page, *, reload=False):
         # only blocking prompts, not the similarly named optional sidebar offer.
         later = page.get_by_text("I'll choose a provider later", exact=True).filter(visible=True).first
         decline = page.get_by_role("dialog").get_by_role("button", name="No thanks", exact=True).first
+
+        # The host can keep a notice over the wizard footer, even after
+        # reloading a tab. Dismiss only these two non-error environment tips.
+        def dismiss_tip(button):
+            try:
+                button.click(timeout=1300)
+            except BrowserTimeout:
+                # A temporary toast can expire or move behind another one
+                # while its entrance animation is still running.
+                if button.is_visible():
+                    raise
+
+        notices = page.get_by_role("region", name="Notifications").locator("[role=status][aria-live=polite]")
+        for message in ("Software rendering active", "Update ready"):
+            button = (
+                notices.filter(has_text=message)
+                .locator('button[aria-label="Dismiss notification"]:enabled')
+                .first
+            )
+            page.add_locator_handler(button, dismiss_tip)
         for option in (later, decline):
             page.add_locator_handler(option, lambda button: button.click(), times=1)
         try:
@@ -118,28 +138,27 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
                 return app.get_by_text(text, exact=True).filter(visible=True).first.wait_for()
 
             def nav(name):
-                app.locator(".gl-nav").get_by_role(
-                    "button", name=re.compile("^" + re.escape(name) + r"\b")
-                ).click()
+                parent = {
+                    "Team": "Workflow",
+                    "Pipelines": "Workflow",
+                    "Schedules": "Workflow",
+                    "workflow.yaml": "Workflow",
+                    "Stats": "Activity",
+                    "project.yaml": "Project",
+                }.get(name)
+                if parent:
+                    nav(parent)
+                    app.get_by_role("tab", name=name, exact=True).click()
+                else:
+                    app.locator("nav").get_by_role(
+                        "button", name=re.compile("^" + re.escape(name) + r"\b")
+                    ).click()
 
             def button(name):
                 app.get_by_role("button", name=name, exact=True).last.click()
 
             def project_ready():
                 has("Port test")
-                # Only after the shell has connected. A remote-rendering notice
-                # can otherwise cover the lower-right controls after a reload.
-                rendering = (
-                    page.get_by_role("region", name="Notifications")
-                    .get_by_role("status")
-                    .filter(has_text="Software rendering active")
-                )
-                if rendering.is_visible():
-                    try:
-                        rendering.get_by_role("button", name="Dismiss notification").click(timeout=3000)
-                    except BrowserTimeout:
-                        if rendering.is_visible():
-                            raise
 
             project_ready()
             if upgrade:
@@ -184,11 +203,11 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             has("develop")
             # Exercise the installed renderer and both gateway preview paths.
             # No real repository is connected in this isolated Hermes home.
-            app.get_by_role("tab", name="Steps", exact=True).click()
-            button("New step")
-            app.get_by_label("Step name", exact=True).fill("measure")
+            app.get_by_role("tab", name="Operations", exact=True).click()
+            button("New operation")
+            app.get_by_label("Operation name", exact=True).fill("measure")
             app.get_by_label("Worker", exact=True).select_option("Developer")
-            app.get_by_label("Step prompt", exact=True).fill("Measure throughput. {{choices}}")
+            app.get_by_label("Operation prompt", exact=True).fill("Measure throughput. {{choices}}")
             app.get_by_label("Prompt for ready", exact=True).fill("Publish the throughput result.")
             button("Preview prompt")
             expect(app.locator(".gl-preview pre")).to_contain_text("Publish the throughput result.")
@@ -197,7 +216,7 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             app.get_by_label("Pipeline name", exact=True).fill("trial")
             button("Insert step after check_delivery · verified")
             expect(app.get_by_role("dialog")).to_have_count(0)
-            app.get_by_label("Choose step", exact=True).select_option(label="measure · Developer")
+            app.get_by_label("Choose operation", exact=True).select_option(label="measure · Developer")
             button("Insert step")
             expect(app.get_by_label("Destination for ready on measure", exact=True)).to_have_value(
                 "to.review"
@@ -226,16 +245,37 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             button("Save changes")
             expect(app.get_by_role("button", name="Save changes", exact=True)).to_have_count(0)
             expect(app.get_by_role("button", name="trial", exact=True)).to_have_count(0)
-            app.get_by_role("tab", name="Steps", exact=True).click()
-            button("Step measure Developer")
-            button("Delete step measure")
+            app.get_by_role("tab", name="Operations", exact=True).click()
+            button("Operation measure Developer")
+            button("Delete operation measure")
             button("Save changes")
             expect(app.get_by_role("button", name="Save changes", exact=True)).to_have_count(0)
-            expect(app.get_by_role("button", name="Step measure Developer", exact=True)).to_have_count(0)
-            print("PASS create and preview a step, insert it into a copy, save, reopen, detach and delete")
+            expect(app.get_by_role("button", name="Operation measure Developer", exact=True)).to_have_count(0)
+            nav("workflow.yaml")
+            workflow = app.get_by_role("textbox", name="workflow.yaml", exact=True)
+            text = workflow.input_value()
+            assert "operations:" in text and "repositories:" not in text
+            workflow.fill("# Keep my instructions\n" + text)
+            button("Validate")
+            has("Both files are valid. No changes were saved.")
+            button("Save changes")
+            has("Saved to project Git")
+            nav("project.yaml")
+            settings = app.get_by_role("textbox", name="project.yaml", exact=True)
+            assert "repositories:" in settings.input_value() and "operations:" not in settings.input_value()
+            button("Merge")
+            has("This draft already includes the installed template.")
+            nav("workflow.yaml")
+            assert workflow.input_value().startswith("# Keep my instructions\n")
+            print(
+                "PASS create and preview an operation, insert it into a copy, save, reopen, detach and delete"
+            )
+            print("PASS switch between workflow and project YAML, validate and save comments")
             nav("Schedules")
             has("New schedule")
             nav("Activity")
+            app.locator(".gl-history-table tbody tr").first.wait_for()
+            button("Event journal")
             app.locator(".gl-event").first.wait_for()
             nav("Stats")
             app.get_by_label("Scope").select_option("all")
@@ -251,7 +291,8 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             button("Close")
             button("Close")
             nav("Settings")
-            button("Installation")
+            has("Developer settings")
+            nav("Service")
             has("Prerequisites")
             app.get_by_text("Ready to connect.", exact=False).first.wait_for()
             button("Check again")
@@ -336,7 +377,7 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             button("Delete")
             button("Delete card")
             app.get_by_role("dialog").first.wait_for(state="hidden")
-            nav("Settings")
+            nav("Project")
             button("Connect a project")
             for name, value in {
                 "Project name (optional)": "Activation check",
@@ -386,8 +427,10 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             app.get_by_role("dialog").get_by_role(
                 "checkbox", name="Run automatically on this schedule"
             ).uncheck()
-            button("Save changes")
+            button("Apply to draft")
             job.get_by_text("Off", exact=True).wait_for()
+            button("Save changes")
+            has("Saved to project Git")
             nav("Overview")
             github.permissions["contents"] = "read"
             button("Start automation")
@@ -428,8 +471,10 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             button("Pause project")
             has("Paused")
             nav("Team")
-            assert app.get_by_role("button", name="Chat with ").count() == 4
-            nav("Settings")
+            assert app.get_by_role("button", name="Chat with ").count() == 2
+            nav("Service")
+            assert app.get_by_role("button", name="Chat with ").count() == 2
+            nav("Project")
             button("Remove project")
             button("Remove project")
             # Confirmation closes immediately. Wait for the operation itself
@@ -455,7 +500,11 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             page.set_viewport_size(dict(width=320, height=870))
             for tab in (
                 "Settings",
+                "Service",
+                "Project",
+                "project.yaml",
                 "Team",
+                "workflow.yaml",
                 "Cards",
                 "Stats",
                 "Pipelines",

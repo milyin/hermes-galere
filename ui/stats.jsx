@@ -431,7 +431,7 @@ function Timeline({ stats, projects, list }) {
               <div className="gl-group">Machine health · shared</div>
               {!stats.samples.length && (
                 <p>
-                  No measurements in this interval. Look at Settings → Installation for the scheduler and
+                  No measurements in this interval. Look at Service → Installation for the scheduler and
                   retention limits.
                 </p>
               )}
@@ -478,7 +478,7 @@ function Timeline({ stats, projects, list }) {
             <div className="gl-advice">
               {skipReason(selected.reason)}{' '}
               {selected.kind === 'refusal'
-                ? 'Review machine limits in Settings → Installation.'
+                ? 'Review machine limits in Service → Installation.'
                 : 'There is no backlog. Check Schedules to request a new run.'}
             </div>
           )}

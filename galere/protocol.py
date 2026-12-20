@@ -243,7 +243,7 @@ def preview(cfg, data):
             steps.check_definition("preview", state, cfg["workers"])
         except ValueError as exc:
             raise Error(str(exc)) from None
-        return _example({**state, "checks": {}}, step_contract(state), [], data)
+        return _example(cfg, {**state, "checks": {}}, step_contract(state), [], data)
     name, key = data.get("pipeline"), data.get("state")
     if not isinstance(name, str) or name not in cfg["pipelines"] or not isinstance(key, str):
         raise Error("Choose a pipeline and a Worker step.")
@@ -252,10 +252,10 @@ def preview(cfg, data):
     state = flow.definition(snap)["states"].get(key)
     if not state or "worker" not in state:
         raise Error("Choose a Worker step.")
-    return _example(state, contract(snap, external=True), flow.report_results(snap), data)
+    return _example(cfg, state, contract(snap, external=True), flow.report_results(snap), data)
 
 
-def _example(state, choices, reports, data):
+def _example(cfg, state, choices, reports, data):
     existing = data.get("links", {"task": "work:example"})
     if "links" not in data:
         seeds = {
@@ -294,6 +294,7 @@ def _example(state, choices, reports, data):
     }
     result = {"schema": schema(run), "contract": run["context"]["contract"], "links": existing}
     if "choices" in state:
+        result["role_prompt"] = steps.role_prompt(cfg["workers"][state["worker"]])
         result["prompt"] = steps.render(state["prompt"], result["contract"])
     if "reply" in data:
         try:

@@ -1,114 +1,174 @@
 # Configuration reference
 
-Galère 0.3.0 stores each project in its own local Git repository. The versioned document is `project.json`. Use **Settings → Project → Edit JSON** to inspect it. **Back to form** validates your edits and updates the draft. **Save to Git** commits and activates the draft. Project, GitHub access and Backup share that draft. Key imports take effect immediately.
+Galère stores two files in each project’s private Git history. The visual editors and the YAML tabs edit the **same files**. You can use either editor, switch between them, and review the result before saving.
+
+| To change | Open | File |
+| --- | --- | --- |
+| The people and agents assigned to work, instructions, replies, routing or timers | **Workflow** → Team, Operations, Pipelines or Schedules | [workflow.yaml](#workflow-fields) |
+| The project name, repositories, operator, intake label, capacity, identity assignments or backup | **Project** → General, GitHub access or Backup | [project.yaml](#project-fields) |
+| The shared scheduler, Technician, Repair Service, limits or log retention | **Service → Installation** | [Installation settings](#installation-settings) on this machine |
+| Text selection on all Galère pages | **Settings** | [Developer settings](#developer-settings) in this browser |
+
+## Edit and save
+
+1. Choose a project in the header. Open **Workflow** or **Project**. A change stays in that editor’s draft until you save. In a team or schedule form, choose **Apply to draft** first.
+2. Select **workflow.yaml** or **project.yaml** to inspect the text. **Go to section** finds a group of settings. **Wrap long lines** lets you read prompts without scrolling sideways. **Compare** shows edits since the last save and changes in the installed template. Expand the comparison to see every difference from the template.
+3. Edit the text or return to a visual tab. **Validate** checks both files, including references between them. Selecting a visual tab also validates the draft. If a check fails, use **Go to line** when available, correct the field and validate again.
+4. Choose **Save changes**. Galère checks permissions when access has changed, commits the files together and activates the new revision. **Undo**, **Redo** and **Discard** affect unsaved changes. If another editor saved first, copy your draft before choosing **Reload**.
+
+A Worker rename can also change `project.yaml` if it updates an identity assignment. The save bar lists both files in that case. Key imports and saved [Worker notes](PIPELINES.md#worker-memory) take effect independently.
+
+[![Workflow editor showing the same team, operations and schedules as YAML](images/workflow-yaml.png)](images/workflow-yaml.png)
+
+## Reuse a workflow
+
+Open **Workflow → workflow.yaml** in the source project and choose **Copy YAML**. You can also start with the [installed workflow template](../galere/templates/workflow.yaml). Only use workflows you trust. The prompts direct agents with access to the project.
+
+- **New project**. Connect the repository and [verify access](SETUP.md#review-the-connection). On the review page, select **Use an existing workflow.yaml**. Paste the text or choose the file. Select **Validate workflow**, check the default pipeline and the number of enabled schedules, then choose **Create project**. Review the team and routes while the project is paused. The chosen file defines the workflow from the first commit.
+- **Existing project**. Replace the text in **Workflow → workflow.yaml**. Validate the draft, compare it with the saved version, then save. The same [rules for operations in use](PIPELINES.md) apply as in the visual editor. The receiving project keeps its own operator, repositories, credentials, intake label and Worker notes.
+
+To use an identity override, keep the corresponding Worker name in the workflow or remove its override in **Project → General** before replacing the workflow. The same applies to a repository-specific assignment. Review prompts you wrote for project-specific details before sharing them.
+
+## Merge a template update
+
+An installation update makes new templates available. It leaves local customizations in place. To adopt a change, open the relevant YAML tab and choose **Compare**. Each file has its own **Base**, the last accepted template. **Installed template** identifies the version available on this machine.
+
+1. Choose **Merge**. Galère runs `git merge-file` on your current draft, its base and the installed template. You can include unsaved edits. Your running project continues to use the saved files.
+2. Review a clean result. If both sides changed the same lines, choose **Accept ours** for the project text or **Accept theirs** for the installed text in each block. You can also edit the lines directly. Remove all three marker lines in each block.
+3. For assistance, choose **Ask Repair Service** before editing the conflict blocks. Confirm to send the draft, base and installed template with the conflicts to the configured model. This needs the shared scheduler and a managed Repair Service profile in **Service → Installation**. Model charges may apply. **View run log** shows progress. Inspect **Review proposed YAML**, then choose **Use proposal in draft** or **Dismiss proposal**.
+4. Choose **Validate** and **Compare**. **Undo merge** restores the pre-merge draft. **Save changes** commits your chosen text and advances only this file’s template base. Galère blocks saving while markers remain or either file is invalid.
+
+For example, to keep a project’s two Worker slots after the default increases to three, retain the `slots: 2` line and remove the rest of this block.
+
+```text
+  <<<<<<< Project
+  slots: 2
+  =======
+  slots: 3
+  >>>>>>> Installed Galère
+```
+
+The accepted bases live in `.galere/templates/` in project Git, so a [backup](SETUP.md#7-back-up-or-restore-configuration) can restore them. **Sync now** uses your own Git remote. **Merge** works locally, even without a remote.
 
 ## Minimal project
 
-This example uses fictitious public identifiers. Replace them with [verified App details](SETUP.md#review-the-connection). When editing an existing project, preserve its full document. Omitting optional fields can reset them to defaults.
+The connection wizard creates both files. This is a minimal `project.yaml` for the supplied workflow. Replace the fictitious identifiers with [verified App details](SETUP.md#review-the-connection). When editing an existing project, keep the fields you still need. Omitting an optional field can restore its default.
 
-```json
-{
-  "name": "Widget",
-  "operator": "alex",
-  "apps": {
-    "default": { "id": 123456, "installation": 987654, "slug": "acme-galere" }
-  },
-  "repositories": [
-    { "name": "acme/widget", "branch": "main", "app": "default" }
-  ]
-}
+```yaml
+version: 1
+name: Widget
+operator: alex
+label: galere
+apps:
+  default:
+    id: 123456
+    installation: 987654
+    slug: acme-galere
+repositories:
+  - name: acme/widget
+    branch: main
+    app: default
 ```
 
-Never include secrets. Use the [key importer](SETUP.md#3-import-the-private-key) for GitHub and the provider’s own sign-in for models. The `template` [read action](API.md#read-actions) returns the expanded, validated project without contacting GitHub.
+Keep secrets out of both files, including comments. Use the [key importer](SETUP.md#3-import-the-private-key) and your model provider’s sign-in. Use YAML 1.2 with unique, case-sensitive keys and spaces for indentation. Quote dates, decimal values and boolean names when you mean text. Use one mapping per file. Aliases, anchors, explicit tags and unknown fields are rejected. Keep each file and the combined expanded configuration within 2 MB.
 
 ## Project fields
 
-Keys are case sensitive. Unknown fields are rejected. Keep the serialized project within 2 MB. A **name** used as a map key for an agent, App, step, choice, pipeline, position or schedule starts with an ASCII letter and contains up to 48 ASCII letters, digits, underscores or hyphens. A **label** has 1–50 characters and excludes commas and line breaks. Agent and project prompts allow 32,000 characters, step prompts 65,536 and choice prompts 4,096.
+A name for an agent, App, operation, choice, pipeline, position or schedule starts with an ASCII letter and contains up to 48 ASCII letters, digits, underscores or hyphens. A label allows 1–50 characters without commas or line breaks.
 
 | Field | Type and default | Meaning |
 | --- | --- | --- |
-| `version` | Integer `3` | Galère converts earlier projects once and commits the result to project Git. See [Upgrading](#upgrading). |
+| `version` | Integer `1` | File format of `project.yaml`. |
 | `name` | Required string | Display name, 1–100 characters. |
 | `operator` | Required string | Personal GitHub username without `@`. |
 | `label` | Label, `galere` | [Intake label](CARDS.md#intake-label) on open issues. |
 | `slots` | Integer, `1` | 1–128 simultaneous Worker invocations in this project. |
 | `external_issues` | `authorize` or `allow` | Defaults to requiring operator authorization for outside issues. |
-| `instructions` | Prompt, empty | Guidance shared by Workers. |
+| `instructions` | Prompt, empty | Guidance shared by Workers in this project. |
 | `apps` | Required map | 1–100 named App registrations and installations. |
 | `repositories` | Required list | 1–50 distinct work repositories. |
-| `workers` | Map of 1–100 Workers | Defaults to Developer, Reviewer, Merger and Architect. |
-| `staff` | Map of two profiles | `GitHubManager` and `ProjectManager`. |
-| `pipelines` | Map of 1–64 pipelines | The defaults are `develop`, `report` and `umbrella`. See [Pipelines](PIPELINES.md). |
-| `steps` | Map of up to 4,096 Worker steps | Reusable definitions for card work. Each sets a Worker, prompt and choices. |
-| `choice_presets` | Map of up to 128 choices, empty | Optional starting text and required fields for new choices. Copies remain independent. |
-| `loop_limit` | Integer, `3` | Allow 1–100 visits to the same position before [pausing a loop](PIPELINES.md#stop-repeated-work). |
-| `umbrella_pipeline` | Name, `umbrella` | The GitHub adapter uses this pipeline for [umbrella issues](CARDS.md#umbrella-issues). |
-| `default_pipeline` | Name, `develop` | Used if no route matches. |
-| `routes` | Label to pipeline map, empty | The reserved `umbrella` label selects the configured objective pipeline first. First matching label wins for ordinary tasks. Keep rule order when editing. |
-| `schedules` | Name to job map | Defaults to `intake` and `plan`, both enabled. |
+| `worker_apps` | Name to App alias map, empty | Default identity by Worker across repositories. |
 | `peers` | Label to target branch map, empty | [Other installations](SETUP.md#two-installations-on-the-same-repository) participating in closure. Use different labels. |
 | `backup` | Object or `null` | Optional [GitHub configuration backup](SETUP.md#7-back-up-or-restore-configuration). |
 
 ## Repositories and identities
 
-An App entry requires positive integer `id` and `installation` values and a `slug` string, the part after `github.com/apps/`. The App alias is local to the project. Separate installations under different owners can use the same App key.
+An App entry requires positive integer `id` and `installation` values and a `slug` string, the part after `github.com/apps/`. The alias is local to the project. Separate installations under different owners can use the same App key.
 
-A repository requires `name` in `owner/repository` form. Its `branch` defaults to `main` and its `app` alias defaults to `default`. Optional `identities` maps agent names to App aliases. A repository’s mapping overrides the Worker’s `app`, which overrides the repository default. Each referenced alias must exist.
+A repository requires `name` in `owner/repository` form. Its `branch` defaults to `main` and its `app` alias defaults to `default`. Optional `identities` maps agent names to App aliases. Galère tries the repository’s assignment for that agent first, then `worker_apps` for a Worker, then the repository default. Each referenced alias must exist.
 
 A backup uses the same fields. Its `branch` is the base to merge from. Its additional `backup` field names the branch to push to and defaults to `galere/active`. The two branches must differ. Use a private, dedicated repository.
+
+## Workflow fields
+
+| Field | Type and default | Meaning |
+| --- | --- | --- |
+| `version` | Integer `1` | File format of `workflow.yaml`. |
+| `workers` | Map of 1–100 Workers | The template includes Developer, Reviewer, Merger and Architect. |
+| `staff` | Map of two profiles | `GitHubManager` and `ProjectManager`. |
+| `operations` | Map of up to 4,096 Worker operations | Reusable definitions for card work. Each sets a Worker, prompt and choices. |
+| `choice_presets` | Map of up to 128 choices, empty | Starting text and required fields for new choices. Copies remain independent. |
+| `pipelines` | Map of 1–64 pipelines | The defaults are `develop`, `report` and `umbrella`. See [Pipelines](PIPELINES.md). |
+| `loop_limit` | Integer, `3` | Allow 1–100 visits to the same position before [pausing a loop](PIPELINES.md#stop-repeated-work). |
+| `umbrella_pipeline` | Name, `umbrella` | Pipeline for [umbrella issues](CARDS.md#umbrella-issues). |
+| `default_pipeline` | Name, `develop` | Used if no route matches. |
+| `routes` | Label to pipeline map, empty | The `umbrella` label selects the objective pipeline first. First matching label wins for ordinary tasks. Keep rule order when editing. |
+| `schedules` | Name to job map | The template enables `intake` and `plan`. Use `{}` to remove all project jobs. |
 
 ## Agents and jobs
 
 | Object | Fields |
 | --- | --- |
-| All agents | `model` defaults to the harness or profile default. `prompt` defaults to empty. `effort` accepts `none`, `minimal`, `low`, `medium`, `high` or `xhigh` and defaults to `high`. Check actual model support. |
-| Staff | `provider` defaults to the Hermes profile’s provider. Staff names are reserved. |
-| Worker | `harness` is `codex`. `role` is `Developer`, `Reviewer`, `Merger`, `Architect` or `Custom`. New definitions default to `Custom`. `app` is an alias or `null`. |
-| Pipeline | `input` is `task` by default, `objective` for an umbrella, or `report` for a handoff. `entry` names the first step. `states` holds 1–64 named steps with outcomes in `on`. [Edit steps and results](PIPELINES.md). |
-| Project job | Required `agent` identifies a Worker other than a Merger, or `GitHubManager`. Required `cron` uses [five numeric UTC fields](SCHEDULES.md#set-a-schedule). `prompt` defaults to empty. `enabled` defaults to `true`. `assignment` selects `routine` or `plan`. If omitted on an Architect job, it defaults to `plan`. For `plan`, `on_idle` and `on_evidence` enable additional triggers. Both default to true. |
+| All agents | Leave `model` empty for the harness or profile default. `effort` accepts `none`, `minimal`, `low`, `medium`, `high` or `xhigh` and defaults to `high`. Check actual model support. Role and schedule prompts allow 32,000 characters each. |
+| Staff | `provider` defaults to the Hermes profile’s provider. `prompt` adds to the role instructions. Staff names are reserved. |
+| Worker | `harness` is `codex`. `role` is `Developer`, `Reviewer`, `Merger`, `Architect` or `Custom`. The `prompt` describes the role’s goals. An empty prompt uses its default goal. Assign Apps in `project.yaml`. |
+| Pipeline | `input` is `task` by default, `objective` for an umbrella, or `report` for a handoff. `entry` names the first step. `states` holds 1–64 named positions with outcomes in `on`. |
+| Project job | Required `agent` identifies a Worker other than a Merger, or `GitHubManager`. Required `cron` uses [five numeric UTC fields](SCHEDULES.md#set-a-schedule). `prompt` defaults to empty. `enabled` defaults to `true`. `assignment` selects `routine` or `plan`. If omitted on an Architect job it defaults to `plan`. For `plan`, `on_idle` and `on_evidence` enable additional triggers. Both default to true. |
 
 ### Step and placement
 
-The editor keeps instructions and routing in separate parts of `project.json`. This example shows a shortened `steps.develop`. Keep `{{choices}}` once in the prompt. Write `\{{choices}}` to show that text literally in an example. Each of the 1–64 choices needs a prompt. Its optional `require` list can include `reason` and named links such as `links.report`.
+A Worker operation describes the work. A pipeline step places that operation in a route. The operation prompt accepts up to 65,536 characters. Include `{{choices}}` once. Write `\{{choices}}` to show that text literally in an example. Each of the 1–64 choices has a prompt up to 4,096 characters. The optional `require` list can include `reason` and named links such as `links.report`.
 
-```json
-{
-  "worker": "Developer",
-  "prompt": "Implement the task or publish findings. {{choices}}",
-  "choices": {
-    "ready": { "prompt": "Publish a tested delivery." },
-    "report": { "prompt": "Publish a signed investigation on the task.", "require": ["links.report"] },
-    "blocked": { "prompt": "Explain what prevents progress.", "require": ["reason"] }
-  }
-}
+This excerpt defines a reusable operation and a position that uses it. The other positions in this example already exist in the supplied `develop` pipeline.
+
+```yaml
+operations:
+  inspect:
+    worker: Reviewer
+    prompt: |-
+      Check the published revision against the acceptance criteria.
+      {{choices}}
+    choices:
+      accept:
+        prompt: Publish evidence for each criterion.
+      decline:
+        prompt: List the unmet criteria.
+        require: [reason]
+pipelines:
+  develop:
+    states:
+      review:
+        operation: inspect
+        on:
+          accept: {to: check_review}
+          decline: {to: develop}
 ```
 
-The corresponding position at `pipelines.develop.states.develop` names the reusable step. The `on` keys must match its choices. Each destination has just one instruction.
+Use `check` for a [built-in check](CONTRACTS.md#built-in-operations) and `wait` for a built-in wait. Positions can specify `stackable` and `requires_closed`. A check can add input requirements for this placement, such as a delivery link for a GitHub task.
 
-```json
-{
-  "step": "develop",
-  "on": {
-    "ready": { "to": "check_delivery" },
-    "report": { "to": "check_report" },
-    "blocked": { "wait": "resolution" }
-  }
-}
-```
-
-The `check_report` position is a [built-in operation](CONTRACTS.md#built-in-operations). Its `verified` outcome transfers the card to `report`. Positions can specify `stackable` and `requires_closed`. Built-in positions use `operation` or `wait` instead of `step`. A check can add input requirements for this placement, such as a delivery link for a GitHub task.
-
-To change an outcome or its required fields while a step is in use, [clone the step](PIPELINES.md#edit-a-worker-step) and select the new definition in the diagram. To delete a definition, save the pipelines without it first. To rename a pipeline that has open cards, use the diagram so Galère can update their next starting point. Git sync rejects an ambiguous removal and leaves the previous settings active.
+To change an outcome or its required fields while an operation is in use, [clone the operation](PIPELINES.md#edit-a-worker-step) and select the new definition in the diagram. To delete a definition, save the pipelines without it first. To rename a pipeline with open cards, use the visual editor so Galère can update their next starting point.
 
 ### Upgrading
 
-On upgrade Galère converts inline instructions and result descriptions into Worker steps. Identical definitions may be shared. Unused custom results remain available as choice presets. Publication checks become visible positions. `standard` becomes `develop` and `Report` becomes `report` unless the destination name is already in use. In that case both definitions keep their names.
+On first use after upgrading to Galère 0.4, Galère converts `project.json` into the two YAML files, records template bases and commits the change. The previous revision stays in Git. If local Git and the active configuration disagree, Galère pauses that project and shows an [upgrade notice](SETUP.md#9-troubleshooting). Preserve local edits and reconcile the reported file before restarting automation.
 
-Open cards with a captured graph keep the original steps and names until restart. Cards without a captured graph use the new settings at first dispatch. Review the [pipeline guide](PIPELINES.md) before restarting a card with existing publications.
+For older projects, inline instructions become reusable Worker operations. Unused custom results remain choice presets. Publication checks become visible positions. `standard` becomes `develop` and `Report` becomes `report` unless the destination name is already in use.
+
+Open cards with a captured graph keep their original steps and names until restart. Cards without a captured graph use the saved settings at first dispatch. Review the [pipeline guide](PIPELINES.md) before restarting a card with existing publications. The [operator API](API.md#connections-and-configuration) still accepts its expanded version 3 configuration object.
 
 ## Installation settings
 
-These settings apply across projects and stay on this installation. Edit them in **Settings → Installation** or use the [settings action](API.md#connections-and-configuration). Limits use integers. MiB means 1,048,576 bytes.
+These settings apply across projects and stay on this installation. Edit them in **Service → Installation** or use the [settings action](API.md#connections-and-configuration). Limits use integers. MiB means 1,048,576 bytes.
 
 | Key | Default | Meaning |
 | --- | --- | --- |

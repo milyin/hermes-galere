@@ -1,0 +1,489 @@
+"""Two editable YAML files. Keep the existing validated runtime and Staff API shape."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import re
+import subprocess
+import tempfile
+from copy import deepcopy
+from difflib import unified_diff
+from functools import lru_cache
+from pathlib import Path
+
+from ruamel.yaml import YAML
+from ruamel.yaml.comments import CommentedMap, CommentedSeq
+from ruamel.yaml.composer import Composer
+from ruamel.yaml.error import YAMLError
+from ruamel.yaml.scalarstring import LiteralScalarString
+
+from .store import Error
+
+FILES = ("project", "workflow")
+ROOT = Path(__file__).with_name("templates")
+LIMIT = 2_000_000
+MARKER = re.compile(r"^(?:<{7,}|={7,}|>{7,}|\|{7,})(?:[ \t].*)?\r?$", re.M)
+PROJECT = (
+    "name",
+    "operator",
+    "label",
+    "slots",
+    "external_issues",
+    "instructions",
+    "repositories",
+    "apps",
+    "worker_apps",
+    "peers",
+    "backup",
+)
+WORKFLOW = (
+    "workers",
+    "staff",
+    "operations",
+    "choice_presets",
+    "pipelines",
+    "default_pipeline",
+    "umbrella_pipeline",
+    "routes",
+    "loop_limit",
+    "schedules",
+)
+GROUPS = {"project": PROJECT, "workflow": WORKFLOW}
+
+
+def file_name(name):
+    if name not in FILES:
+        raise Error("Choose project.yaml or workflow.yaml.")
+    return name + ".yaml"
+
+
+def checked(text):
+    from .safe_text import public
+
+    if not isinstance(text, str) or "\0" in text:
+        raise Error("Supply a YAML document as text.")
+    try:
+        if len(text.encode()) > LIMIT:
+            raise Error("Keep each YAML file below 2 MB.")
+    except UnicodeError:
+        raise Error("Use UTF-8 text in the YAML file.") from None
+    return public(text)
+
+
+class _Composer(Composer):
+    """These documents are trees of simple values, without aliases, tags or includes."""
+
+    depth = 0
+    count = 0
+
+    def compose_node(self, parent, index):
+        event = self.parser.peek_event()
+        self.depth += 1
+        self.count += 1
+        if self.depth > 40 or self.count > 150000:
+            raise Error("Reduce YAML nesting or the number of fields.")
+        if getattr(event, "anchor", None) is not None or getattr(event, "tag", None) is not None:
+            raise Error(
+                f"Line {event.start_mark.line + 1} · Use plain values without anchors, aliases or tags."
+            )
+        result = super().compose_node(parent, index)
+        self.depth -= 1
+        return result
+
+
+def _yaml():
+    yaml = YAML(typ="rt")
+    yaml.Composer = _Composer
+    yaml.preserve_quotes = True
+    yaml.indent(mapping=2, sequence=4, offset=2)
+    yaml.width = 4096
+    return yaml
+
+
+def _tree(value):
+    if isinstance(value, dict):
+        if not all(isinstance(k, str) for k in value):
+            raise Error("Use text keys. Put numeric or boolean names in quotes.")
+        return {str(k): _tree(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_tree(v) for v in value]
+    if isinstance(value, str):
+        return str(value)
+    if value is None or type(value) is bool:
+        return value
+    if isinstance(value, int):
+        return int(value)
+    raise Error("Use text, integers, true, false or null. Quote dates and decimal values used as text.")
+
+
+def _load(name, text):
+    label = file_name(name)
+    checked(text)
+    if marker := MARKER.search(text):
+        line = text.count("\n", 0, marker.start()) + 1
+        raise Error(f"{label} · Line {line} · Resolve every merge conflict before saving.")
+    try:
+        yaml = _yaml()
+        obj = yaml.load(text)
+        if yaml.version and tuple(yaml.version) != (1, 2):
+            raise Error("Use YAML 1.2.")
+        if not isinstance(obj, dict):
+            raise Error("Start with a mapping of settings.")
+        if type(obj.get("version")) is not int or obj.get("version") != 1:
+            raise Error("Use version: 1 at the start of this file.")
+        for key in obj:
+            if key != "version" and key not in GROUPS[name]:
+                line = obj.lc.key(key)[0] + 1
+                raise Error(f"Line {line} · Unknown setting. Check the file and spelling.")
+        return obj, _tree(obj)
+    except Error as exc:
+        raise Error(f"{label} · {exc}") from None
+    except (
+        YAMLError,
+        ValueError,
+        UnicodeError,
+        IndexError,
+        TypeError,
+        KeyError,
+        OverflowError,
+        RecursionError,
+        AssertionError,
+    ) as exc:
+        mark = getattr(exc, "problem_mark", None)
+        here = f"Line {mark.line + 1}, column {mark.column + 1} · " if mark else ""
+        kind = "Duplicate key" if "duplicate" in type(exc).__name__.lower() else "Invalid YAML"
+        raise Error(f"{label} · {here}{kind}. Check indentation, quotes and field names.") from None
+
+
+def installed(name):
+    return (ROOT / file_name(name)).read_text(encoding="utf-8")
+
+
+@lru_cache(maxsize=6)
+def _values(name, text):
+    return _load(name, text)[1]
+
+
+def defaults(name):
+    return deepcopy(_values(name, installed(name)))
+
+
+def _positions(pipelines, keys):
+    if not isinstance(pipelines, dict):
+        raise Error("workflow.yaml · Supply named pipelines.")
+    for name, spec in pipelines.items():
+        if not isinstance(spec, dict) or not isinstance(spec.get("states"), dict):
+            raise Error(f"workflow.yaml · Supply positions under pipelines.{name}.states.")
+        for key, node in spec["states"].items():
+            if not isinstance(node, dict) or not set(node).isdisjoint(set(keys.values()) - set(keys)):
+                raise Error(f"workflow.yaml · Check {name} / {key}. Use operation, check or wait.")
+            spec["states"][key] = {keys.get(k, k): v for k, v in node.items()}
+
+
+def runtime(project, workflow):
+    """One explicit boundary between the public YAML and the in-memory card protocol."""
+    p, w = dict(project), deepcopy(workflow)
+    p.pop("version", None)
+    w.pop("version", None)
+    for k in ("workers", "staff", "operations", "pipelines", "schedules"):
+        if not isinstance(w.get(k), dict):
+            raise Error(f"workflow.yaml · Define {k} as a mapping.")
+    apps = p.pop("worker_apps", {})
+    if not isinstance(apps, dict) or apps.keys() - w["workers"].keys():
+        raise Error("project.yaml · Assign App aliases to existing Workers in worker_apps.")
+    for name, worker in w["workers"].items():
+        if not isinstance(worker, dict) or "app" in worker:
+            raise Error("workflow.yaml · Give each Worker a definition. Set App aliases in project.yaml.")
+        if name in apps:
+            worker["app"] = apps[name]
+    w["steps"] = w.pop("operations")
+    _positions(w["pipelines"], {"operation": "step", "check": "operation"})
+    return {**p, **w, "version": 3}
+
+
+def seed():
+    project = defaults("project")
+    for k in ("name", "operator", "apps", "repositories"):
+        project.pop(k, None)
+    return runtime(project, defaults("workflow"))
+
+
+def separate(cfg):
+    project = {"version": 1, **{k: cfg[k] for k in PROJECT if k != "worker_apps"}}
+    workflow = {"version": 1, **{k: cfg[k] for k in WORKFLOW if k != "operations"}}
+    project["worker_apps"] = {name: w["app"] for name, w in cfg["workers"].items() if w.get("app")}
+    workflow["workers"] = {
+        name: {k: v for k, v in w.items() if k != "app"} for name, w in cfg["workers"].items()
+    }
+    workflow["operations"] = cfg["steps"]
+    workflow["pipelines"] = deepcopy(workflow["pipelines"])
+    _positions(workflow["pipelines"], {"step": "operation", "operation": "check"})
+    return {"project": project, "workflow": workflow}
+
+
+def _location(roots, path, message):
+    keys = path.split(".")
+    # Cross-field graph validation has no Pydantic path. Locate the operation
+    # or the named position in the actual YAML instead of pointing to line 1.
+    if path == "config":
+        match = re.match(r"Operation ([\w-]+)(?: / ([\w-]+))?", message)
+        if match:
+            keys = ["operations", match[1]]
+            if match[2]:
+                keys += ["choices", match[2]]
+        else:
+            pipelines = roots["workflow"].get("pipelines")
+            if not isinstance(pipelines, dict):
+                return message
+            for name in pipelines:
+                if isinstance(name, str) and message.startswith(name + " / "):
+                    keys = ["pipelines", name, "states", message.split(" / ", 1)[1].split()[0]]
+                    break
+    if keys[0] == "steps":
+        keys[0] = "operations"
+    if keys[0] == "workers" and keys[-1] == "app":
+        keys = ["worker_apps", keys[1]]
+    name = next((k for k in FILES if keys[0] in GROUPS[k]), None)
+    if not name:
+        return message
+    node = roots[name]
+    line = None
+    for key in keys:
+        if isinstance(node, dict) and key in node:
+            line = node.lc.key(key)[0] + 1
+            node = node[key]
+        elif isinstance(node, list) and key.isdigit() and int(key) < len(node):
+            line = node.lc.item(int(key))[0] + 1
+            node = node[int(key)]
+        else:
+            break
+    number = f"Line {line} · " if line else ""
+    return f"{file_name(name)} · {number}{'.'.join(keys)} · {message}"
+
+
+def _pair(files):
+    if not isinstance(files, dict) or set(files) != set(FILES):
+        raise Error("Supply project.yaml and workflow.yaml together.")
+    roots, values = {}, {}
+    for key in FILES:
+        roots[key], values[key] = _load(key, files[key])
+    return roots, values
+
+
+def parse(files, previous=None):
+    return _validate(*_pair(files), previous)
+
+
+def _validate(roots, values, previous=None):
+    from .config import InvalidFields, Project
+    from .steps import check_edit
+
+    try:
+        cfg = Project.parse(runtime(**values))
+        if previous is not None:
+            check_edit(previous, cfg)
+        return cfg
+    except InvalidFields as exc:
+        raise InvalidFields({k: _location(roots, k, v) for k, v in exc.fields.items()}) from None
+    except Error as exc:
+        raise Error(_location(roots, "config", str(exc))) from None
+
+
+def _update(node, value, previous=None):
+    """Patch the round-trip tree. Avoid re-serializing an untouched file."""
+    if isinstance(value, dict):
+        if not isinstance(node, CommentedMap):
+            node = CommentedMap()
+        for key in list(node):
+            if key not in value:
+                del node[key]
+        for key, v in value.items():
+            known = isinstance(previous, dict) and key in previous
+            # A hand-written file may omit defaults. Keep them omitted on
+            # unrelated edits, including fields nested in Worker definitions.
+            if key not in node and known and previous[key] == v:
+                continue
+            node[key] = _update(node.get(key), v, previous[key] if known else None)
+        return node
+    if isinstance(value, list):
+        if not isinstance(node, CommentedSeq):
+            node = CommentedSeq()
+        del node[len(value) :]
+        for i, v in enumerate(value):
+            if i >= len(node):
+                node.append(_update(None, v))
+            else:
+                prior = previous[i] if isinstance(previous, list) and i < len(previous) else None
+                node[i] = _update(node[i], v, prior)
+        return node
+    if (
+        node == value
+        and (isinstance(node, str) == isinstance(value, str))
+        and (type(node) is bool) == (type(value) is bool)
+    ):
+        return node
+    if isinstance(value, str) and "\n" in value:
+        return LiteralScalarString(value)
+    return value
+
+
+def render(cfg, files=None):
+    values = separate(cfg)
+    if files:
+        roots, source = _pair(files)
+        previous = separate(_validate(roots, source))
+    else:
+        files = {name: installed(name) for name in FILES}
+        previous = {name: _values(name, text) for name, text in files.items()}
+        roots = {}
+    result = {}
+    for name in FILES:
+        text = files[name]
+        wanted, old = values[name], previous[name]
+        if old == wanted and (name != "workflow" or list(old.get("routes", {})) == list(cfg["routes"])):
+            result[name] = text
+            continue
+        tree = roots[name] if roots else _load(name, text)[0]
+        obj = _update(tree, wanted, old)
+        # Rule order changes behavior even when the keys and values match.
+        if name == "workflow":
+            for k in cfg["routes"]:
+                obj["routes"].move_to_end(k)
+        out = io.StringIO()
+        _yaml().dump(obj, out)
+        result[name] = checked(out.getvalue())
+    return result
+
+
+def initial(config, workflow=None):
+    """Use a portable workflow before any operation has been published to a pipeline."""
+    from .config import Project
+
+    cfg = Project.parse(config)
+    if workflow is None:
+        return cfg, None
+    files = render(cfg)
+    files["workflow"] = checked(workflow)
+    return parse(files), files
+
+
+def validate_base(name, text):
+    """The project template is intentionally unconfigured and cannot run as a project."""
+    try:
+        _, values = _load(name, text)
+        if missing := set(GROUPS[name]) - values.keys():
+            raise Error("Missing template field " + sorted(missing)[0])
+    except Error as exc:
+        raise Error(f"Invalid template base in .galere/templates/{file_name(name)}. {exc}") from None
+
+
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def diff(left, right, a, b):
+    return "".join(
+        unified_diff(left.splitlines(keepends=True), right.splitlines(keepends=True), fromfile=a, tofile=b)
+    )
+
+
+def merge(name, ours, base, template):
+    """Git's three-way file merge prints conflicts without touching the live checkout."""
+    file_name(name)
+    with tempfile.TemporaryDirectory(prefix="galere-merge-") as folder:
+        paths = []
+        for i, body in enumerate((ours, base, template)):
+            path = Path(folder) / str(i)
+            path.write_bytes(checked(body).encode())
+            paths.append(path)
+        try:
+            proc = subprocess.run(
+                [
+                    "git",
+                    "-c",
+                    "merge.conflictStyle=merge",
+                    "merge-file",
+                    "-p",
+                    "-L",
+                    "Project",
+                    "-L",
+                    "Previous template",
+                    "-L",
+                    "Installed Galère",
+                    *paths,
+                ],
+                cwd=folder,
+                capture_output=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            raise Error("Could not run git merge-file. Check Git on the Hermes computer.") from None
+    # merge-file reports the conflict count (capped at 127), or a negative
+    # error status converted by the shell to 255.
+    if not 0 <= proc.returncode <= 127:
+        raise Error("Git could not merge the template. Check file size and encoding.")
+    result = checked(proc.stdout.decode())
+    if bool(proc.returncode) != bool(MARKER.search(result)):
+        raise Error("Unexpected Git conflict markers. Check the YAML files before merging.")
+    return result
+
+
+def snapshot(store, data):
+    from . import host
+    from .projects import History
+
+    history = History(store, data["project"])
+    with host.lock(history.mutex):
+        with store.transaction(read=True) as tx:
+            current = tx.project(data["project"])
+            if data.get("revision", current["revision"]) != current["revision"]:
+                raise Error("Configuration changed while you were editing. Reload before continuing.")
+        return current, history.files(), history.files(templates=True)
+
+
+def edit(store, data):
+    """Preview only. No draft or conflict marker ever enters the Git worktree."""
+    from .config import Project
+
+    current, saved, bases = snapshot(store, data)
+    templates = {name: installed(name) for name in FILES}
+    op = data.get("op", "open")
+    if op == "open":
+        return {
+            "files": saved,
+            "revision": current["revision"],
+            "templates": {k: {"base": digest(bases[k]), "installed": digest(templates[k])} for k in FILES},
+        }
+    files = data.get("files", saved)
+    if not isinstance(files, dict) or set(files) != set(FILES):
+        raise Error("Supply both YAML files.")
+    if op == "format":
+        cfg = Project.parse(data["config"])
+        files = render(cfg, files)
+        actual = parse(files)
+        if actual != cfg or list(actual["routes"]) != list(cfg["routes"]):
+            raise Error("Could not display this configuration as YAML. Review the draft.")
+        return {"files": files}
+    if op == "validate":
+        return {"config": parse(files, current["config"])}
+    name = data.get("file")
+    label = file_name(name)
+    text = checked(files[name])
+    template = templates[name]
+    if op == "compare":
+        return {
+            "changes": diff(saved[name], text, "Saved " + label, "Draft " + label),
+            "template": diff(bases[name], template, "Previous template", "Installed template"),
+            "local": diff(template, text, "Installed template", "Draft " + label),
+        }
+    if op == "merge":
+        parse(files)
+        merged = merge(name, text, bases[name], template)
+        return {"text": merged, "template": digest(template), "conflicts": len(CONFLICT.findall(merged))}
+    raise Error("Choose open, validate, format, compare or merge.")
+
+
+CONFLICT = re.compile(
+    r"^<<<<<<< Project\r?\n(.*?)^=======\r?\n(.*?)^>>>>>>> Installed Galère(?:\r?\n|\Z)", re.M | re.S
+)

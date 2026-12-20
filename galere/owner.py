@@ -18,6 +18,7 @@ OPERATOR = {
     "create",
     "resume",
     "configure",
+    "request_merge",
     "verify",
     "discover_app",
     "sync",

@@ -57,7 +57,10 @@ const activityNames = {
   'pipeline.preflight': 'Evidence changed before a turn',
   'pipeline.migrated': 'Pipeline upgraded',
   'pipeline.renamed': 'Pipeline renamed for future starts',
-  'config.migrated': 'Project pipelines upgraded',
+  'config.migrated': 'Project configuration upgraded',
+  'template.requested': 'Requested template merge help',
+  'template.proposed': 'Repair Service proposal ready',
+  'template.failed': 'Template proposal failed',
   'config.migration_failed': 'Project upgrade paused',
   'verification.pending': 'Reply saved for another GitHub check',
   'verification.resumed': 'Rechecking the saved reply',
@@ -180,10 +183,8 @@ function EventList({ events }) {
     <Empty>No events in this view.</Empty>
   )
 }
-export function Activity() {
+export function Events({ search: [filter, set], windowSize: [limit, more] }) {
   const { project, state, go } = useApp()
-  const [limit, more] = useState(80)
-  const [filter, set] = useState('')
   const events = useQuery('activity', { project: project.id, limit }, 8000)
   const cards = new Map(state.cards.map((c) => [c.id, c.title]))
   const rows = events?.filter((e) =>
@@ -202,7 +203,7 @@ export function Activity() {
   return (
     <>
       <Heading
-        name="Activity"
+        name="Events"
         note={
           <>
             Recent <Doc topic="stats">events</Doc> for {project.config.name} and this installation, newest
@@ -211,7 +212,7 @@ export function Activity() {
         }
       >
         <LogLink />
-        <Button onClick={() => go('Schedules')}>Check schedules</Button>
+        <Button onClick={() => go('Workflow', 'Schedules')}>Check schedules</Button>
       </Heading>
       <div className="gl-row gl-filters gl-activity-filters">
         <Input
@@ -249,7 +250,7 @@ export function Activity() {
       )}
       <p>
         Open a card by its title. Choose Log on a run to read its session. A skipped job waits for the next
-        scheduled time. See Schedules for the reason or use Run now when capacity is available.
+        scheduled time. See Runs for the reason. Run now in Workflow → Schedules requests a new turn.
       </p>
     </>
   )
@@ -325,7 +326,7 @@ function Intake() {
                     : 'Next scan · ' + format(scans[0].due, true) + ' local time'}
         </small>
         {scanning && <RunLink run={scanning.id}>View scan log</RunLink>}
-        <button className="gl-text-btn" onClick={() => go('Schedules')}>
+        <button className="gl-text-btn" onClick={() => go('Workflow', 'Schedules')}>
           View schedules
         </button>
       </div>
@@ -357,9 +358,9 @@ function ProjectStatus() {
             <p>{message}</p>
           </div>
           {state.hermes_paused || (!project.paused && !live) ? (
-            <Button onClick={() => go('Settings', 'Installation')}>View installation</Button>
+            <Button onClick={() => go('Service', 'Installation')}>View installation</Button>
           ) : (
-            <Button onClick={() => go('Team')}>Review team</Button>
+            <Button onClick={() => go('Workflow', 'Team')}>Review team</Button>
           )}
         </div>
       )}
@@ -368,7 +369,7 @@ function ProjectStatus() {
           <div className="gl-grow">
             <IntakeOff />
           </div>
-          <Button onClick={() => go('Schedules')}>View schedules</Button>
+          <Button onClick={() => go('Workflow', 'Schedules')}>View schedules</Button>
         </div>
       )}
       {first && (
@@ -449,7 +450,7 @@ function Objectives() {
         </>
       }
       action={
-        <Button tone="small" onClick={() => go('Schedules')}>
+        <Button tone="small" onClick={() => go('Workflow', 'Schedules')}>
           Planning schedule
         </Button>
       }
@@ -501,7 +502,7 @@ export function Overview() {
   const background = (state.background || []).filter((x) => !x.project || x.project === project.id)
   const metrics = [
     ['Open cards', cards.filter(currentCard).length, 'Cards', 'Current'],
-    ['Worker slots', project.used + ' / ' + p.slots, 'Stats'],
+    ['Worker slots', project.used + ' / ' + p.slots, 'Activity', 'Stats'],
     ['Awaiting approval', cards.filter(needsApproval).length, 'Cards', 'approval'],
     ['Blocked or waiting', cards.filter(blockedCard).length, 'Cards', 'Blocked or waiting'],
   ]
@@ -576,7 +577,7 @@ export function Overview() {
                       </button>
                     )}
                     {n.kind === 'repair' && (
-                      <button className="gl-text-btn" onClick={() => go('Settings', 'Repairs')}>
+                      <button className="gl-text-btn" onClick={() => go('Service', 'Repairs')}>
                         Repair notes
                       </button>
                     )}
@@ -610,7 +611,7 @@ export function Overview() {
         <Panel
           name="In progress"
           action={
-            <button className="gl-text-btn" onClick={() => go('Stats')}>
+            <button className="gl-text-btn" onClick={() => go('Activity', 'Stats')}>
               Timeline →
             </button>
           }
@@ -635,7 +636,7 @@ export function Overview() {
       <Panel
         name="Latest activity"
         action={
-          <button className="gl-text-btn" onClick={() => go('Activity')}>
+          <button className="gl-text-btn" onClick={() => go('Activity', 'Events')}>
             View all →
           </button>
         }
@@ -703,7 +704,7 @@ function Captured({ row, events }) {
         Execution {row.generation} · <Doc topic="snapshot">Captured pipeline</Doc> {id(snapshot.revision)}{' '}
         {snapshot.loop_limit && ' · Pause after ' + snapshot.loop_limit + ' visits to a Worker step'}
         {Object.hasOwn(project.config.pipelines, configured) && (
-          <Button tone="small ghost" onClick={() => go('Pipelines', configured)}>
+          <Button tone="small ghost" onClick={() => go('Workflow', { pipeline: configured })}>
             Open project pipeline · {configured}
           </Button>
         )}
@@ -1353,7 +1354,7 @@ function NextAction({ row, queued }) {
         <p>
           {owner?.paused
             ? 'Start this project from Overview to run new work.'
-            : 'Check the shared scheduler in Settings → Installation.'}
+            : 'Check the shared scheduler in Service → Installation.'}
         </p>
       )}
       {row.reason && (
@@ -1646,7 +1647,7 @@ export function CardSheet({ card }) {
 }
 
 export function Session({ run, card, info }) {
-  const { state, close, act, read, ask, live } = useApp()
+  const { state, project, close, act, read, ask, live, go, open } = useApp()
   const [lines, show] = useState([])
   const [text, set] = useState('')
   const [meta, update] = useState(info)
@@ -1680,7 +1681,7 @@ export function Session({ run, card, info }) {
         const data = await read('session', { run: active, offset })
         if (!alive) return
         offline(false)
-        update((old) => ({ ...old, ...data.run }))
+        update((old) => ({ ...old, ...data.run, events: data.events }))
         const delta = data.offset - offset
         offset = data.offset
         if (data.items.length)
@@ -1709,6 +1710,11 @@ export function Session({ run, card, info }) {
       setWatch(true)
     })
   const cfg = meta?.config
+  const prompt = lines
+    .filter((x) => x.run === active && x.kind === 'prompt')
+    .map((x) => x.text)
+    .join('')
+  const output = lines.filter((x) => x.kind !== 'prompt')
   return (
     <Sheet name={label(meta?.worker || 'Session') + ' · ' + id(active)} close={dismiss} wide>
       {row && <h3>{row.title}</h3>}
@@ -1724,16 +1730,62 @@ export function Session({ run, card, info }) {
           {cfg && (
             <Pairs
               items={[
+                [
+                  'Trigger',
+                  meta.purpose === 'dialogue'
+                    ? 'Operator chat'
+                    : meta.card
+                      ? 'Card · ' + (meta.purpose === 'resend' ? 'Retry' : 'Pipeline')
+                      : cfg.trigger || 'Job',
+                ],
+                ['Scheduled job', meta.job],
+                ['Due', meta.due && format(meta.due, true)],
+                ['Pipeline', cfg.pipeline],
+                ['Position', cfg.step],
+                ['Operation', cfg.definition || cfg.assignment || cfg.template_file],
+                ['Captured revision', cfg.graph_revision],
                 ['Harness', cfg.harness],
                 ['Model', (cfg.model || 'Profile default') + ' · ' + cfg.effort],
                 ['Revision', cfg.version],
                 ['Identity', Object.values(cfg.identity || {}).join(', ') || 'Hermes profile'],
                 ['Session', session?.thread || meta.session],
                 ['Tokens', meta.metrics?.tokens],
-              ]}
+              ].filter(([, v]) => v != null)}
             />
           )}
           {meta.message && <div className="gl-callout">{meta.message}</div>}
+          <div className="gl-row">
+            {row && (
+              <Button tone="small" onClick={() => open('card', { card })}>
+                Open card
+              </Button>
+            )}
+            {cfg?.pipeline && project && Object.hasOwn(project.config.pipelines, cfg.pipeline) && (
+              <Button tone="small" onClick={() => go('Workflow', { pipeline: cfg.pipeline })}>
+                Current pipeline
+              </Button>
+            )}
+            {meta.job &&
+              project &&
+              Object.hasOwn(project.config.schedules, meta.job) &&
+              meta.project === project.id && (
+                <Button tone="small" onClick={() => go('Workflow', 'Schedules')}>
+                  Current schedule
+                </Button>
+              )}
+          </div>
+          {prompt && (
+            <Help title="Prompt sent to the agent">
+              <pre className="gl-run-prompt" tabIndex={0}>
+                {prompt}
+              </pre>
+            </Help>
+          )}
+          {meta.events?.length > 0 && (
+            <Help title="Run events">
+              <EventList events={meta.events.map((x) => ({ ...x, run: null }))} />
+            </Help>
+          )}
         </>
       )}
       <div className="gl-row">
@@ -1755,8 +1807,8 @@ export function Session({ run, card, info }) {
           if (el.scrollHeight - el.scrollTop - el.clientHeight > 32) auto(false)
         }}
       >
-        {lines.length ? (
-          lines.map((x, i) => (
+        {output.length ? (
+          output.map((x, i) => (
             <div key={i}>
               <span>
                 {format(x.at)} · {x.kind} · {id(x.run)}
@@ -1796,7 +1848,7 @@ export function Session({ run, card, info }) {
             <p>
               <Doc topic="conversation">Operator control</Doc> freezes automatic progression.{' '}
               {!live
-                ? 'Check Settings → Installation. An active scheduler delivers queued messages.'
+                ? 'Check Service → Installation. An active scheduler delivers queued messages.'
                 : state.projects.find((p) => p.id === row.project)?.paused
                   ? 'Resume the project to deliver messages.'
                   : 'Messages run in this session after the active turn finishes and a slot is available.'}

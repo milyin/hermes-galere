@@ -1,8 +1,18 @@
-# Galère 0.3.0 verification
+# Galère 0.4.0 verification
 
 Use [Verify an update](SETUP.md#verify-an-update) to check your own installation. The following results come from isolated test homes on Linux under WSL2. See [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
 
+## Project and workflow editors on 20 December 2026
+
+The [configuration walkthrough](../tests/document_browser.py) edited a Worker’s goal and instructions in the forms, changed the same draft in YAML, navigated to a duplicate key and used Undo and Redo across tabs. Chromium and Firefox both preserved the saved comments and showed the updated values after reopening.
+
+The same test installed a different template in the fixture. The workflow merged cleanly. The project had a real `git merge-file` conflict. Both browsers blocked saving it, exercised each side of the conflict and requested a simulated Repair Service proposal. The proposal changed neither Git file until the operator explicitly saved. The [native test](../tests/native.py) also collected a proposal through the installed managed Hermes profile using a loopback model provider.
+
+The [document tests](../tests/test_documents.py) cover migration while a card is running, malformed files, stale revisions, independent template bases, recovery from local configuration drift and restoring a Git backup. The [history tests](../tests/test_history.py) cover skipped starts, completed jobs removed from the schedule, pagination and redaction.
+
 ## Reusable steps on 20 December 2026
+
+This section records version 0.3.0.
 
 The [step tests](../tests/test_steps.py) exercised independent prompts for the same Worker, shared definitions with different destinations, renamed outcomes, explicit publication checks and an interrupted upgrade. They checked linked choice protection in project edits and Git sync. Invalid publication links went back for correction or followed a configured alternate route. A transient provider failure retained the answer.
 

@@ -1,9 +1,9 @@
-import json
 import os
 import subprocess
 
 import pytest
 
+from galere import documents
 from galere.config import InvalidFields
 from galere.projects import History
 from galere.store import Error
@@ -55,10 +55,11 @@ def setup(tmp_path):
 
 
 def upstream(seed, *, key="slots", value=7):
-    file = seed / "project.json"
-    cfg = json.loads(file.read_text())
+    files = {name: (seed / documents.file_name(name)).read_text() for name in documents.FILES}
+    cfg = documents.parse(files)
     cfg[key] = value
-    file.write_text(json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
+    for name, text in documents.render(cfg, files).items():
+        (seed / documents.file_name(name)).write_text(text)
     git(seed, "commit", "-am", "Upstream edit")
     git(seed, "push", "origin", "main")
 
@@ -200,10 +201,10 @@ def test_invalid_upstream_cannot_replace_active_project(tmp_path):
     git(seed, "pull", "--ff-only", "origin", "galere/active")
     before = config(lab)
     upstream(seed, value=-1)
-    assert "Invalid project.json" in lab.operator("sync")
+    assert "Invalid project.yaml" in lab.operator("sync")
     assert config(lab)["config"] == before["config"]
     (seed / "memory").mkdir(exist_ok=True)
-    (seed / "memory" / "Reviewer.md").symlink_to("../project.json")
+    (seed / "memory" / "Reviewer.md").symlink_to("../project.yaml")
     git(seed, "add", "memory/Reviewer.md")
     git(seed, "commit", "-m", "Invalid link")
     git(seed, "push", "origin", "main")

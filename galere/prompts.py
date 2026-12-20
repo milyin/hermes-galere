@@ -40,7 +40,7 @@ def worker(run, memory, directories):
             ctx["input"],
         ]
         return "\n\n".join(blocks)
-    blocks += [p["instructions"], cfg["prompt"], cfg["cron_prompt"]]
+    blocks += [p["instructions"], "Role prompt\n" + steps.role_prompt(cfg), cfg["cron_prompt"]]
     if "planning" in ctx:
         blocks.extend([base("planning"), "Planning context\n" + encode(ctx["planning"])])
     if stage:
@@ -50,7 +50,7 @@ def worker(run, memory, directories):
             "Reason to revisit\n" + ctx["report_reason"] if ctx.get("report_reason") else "",
         ]
     if template:
-        blocks.append(steps.render(template, ctx["contract"]))
+        blocks.append("Operation prompt\n" + steps.render(template, ctx["contract"]))
     elif ctx.get("assignment_prompt"):
         blocks.append("Instructions for this step\n" + ctx["assignment_prompt"])
     if ctx.get("reason") and not stage:
@@ -132,6 +132,10 @@ def worker(run, memory, directories):
 
 def staff(run):
     cfg, ctx = run["config"], run["context"]
+    if "merge" in ctx:
+        from .merge_help import prompt
+
+        return prompt(ctx["merge"]["case"])
     project = ctx.get("project")
     blocks = [base(cfg["role"]), cfg["prompt"], cfg["cron_prompt"]]
     if project:

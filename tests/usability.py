@@ -246,7 +246,29 @@ class Walk:
     def click(self, name):
         self.button(name).click()
 
+    def tab(self, name):
+        self.root.get_by_role("tab", name=name, exact=True).click()
+
     def nav(self, name):
+        parent = {
+            "Team": "Workflow",
+            "Operations": "Workflow",
+            "Pipelines": "Workflow",
+            "Schedules": "Workflow",
+            "workflow.yaml": "Workflow",
+            "Runs": "Activity",
+            "Stats": "Activity",
+            "General": "Project",
+            "GitHub access": "Project",
+            "Backup": "Project",
+            "project.yaml": "Project",
+            "Installation": "Service",
+            "Repairs": "Service",
+        }.get(name)
+        if parent:
+            self.nav(parent)
+            self.tab(name)
+            return
         self.root.locator("nav").get_by_role("button", name=re.compile("^" + re.escape(name) + r"\b")).click()
 
     def field(self, name):
@@ -379,7 +401,6 @@ def text_selection(w):
     title = w.root.get_by_role("heading", name="Connect your first repository")
     assert not drag_text(title, "your first")
     w.nav("Settings")
-    w.click("Developer settings")
     toggle = w.field("Allow text selection")
     expect(toggle).not_to_be_checked()
     toggle.check()
@@ -424,7 +445,6 @@ def text_selection(w):
     w.click("Cancel")
     w.click("Discard changes")
     w.nav("Settings")
-    w.click("Developer settings")
     toggle.uncheck()
     w.nav("Overview")
     assert not drag_text(title, "your first")
@@ -469,7 +489,7 @@ def prerequisites(w):
     w.page.set_viewport_size(dict(width=320, height=670))
     w.audit("prerequisites-phone")
     w.page.set_viewport_size(dict(width=1280, height=860))
-    w.nav("Settings")
+    w.nav("Service")
     w.has("No key")
     blocked()
     w.home.failure = "check_prerequisites"
@@ -581,7 +601,7 @@ def prerequisites(w):
     expect(w.button("Restore backup")).to_be_disabled()
     w.audit("checking-prerequisites")
     w.home.login = False
-    w.nav("Settings")
+    w.nav("Service")
     w.contains("codex login")
     w.page.evaluate("window.resumeCheck()")
     w.audit("prerequisites-after-navigation")
@@ -682,7 +702,7 @@ def connect(w):
 
 
 def settings(w):
-    w.nav("Settings")
+    w.nav("Project")
     w.audit("project")
     w.field("Project name").fill("Edited project")
     w.nav("Overview")
@@ -690,25 +710,26 @@ def settings(w):
     w.audit("discard")
     w.page.keyboard.press("Escape")
     expect(w.field("Project name")).to_have_value("Edited project")
-    w.click("Edit JSON")
-    f = w.field("Full project document")
+    w.tab("project.yaml")
+    f = w.root.get_by_role("textbox", name="project.yaml", exact=True)
     raw = f.input_value()
-    f.fill(raw[:-1])
-    w.click("Back to form")
-    w.contains("Invalid JSON")
-    expect(f).to_have_value(raw[:-1])
-    w.audit("json-invalid")
-    f.fill(raw.replace("Edited project", "Edited via JSON"))
-    w.click("Back to form")
-    expect(w.field("Project name")).to_have_value("Edited via JSON")
-    w.click("GitHub access")
+    invalid = raw + "\nbad: ["
+    f.fill(invalid)
+    w.tab("General")
+    w.contains("Invalid YAML")
+    expect(f).to_have_value(invalid)
+    w.audit("yaml-invalid")
+    f.fill(raw.replace("Edited project", "Edited via YAML"))
+    w.tab("General")
+    expect(w.field("Project name")).to_have_value("Edited via YAML")
+    w.tab("GitHub access")
     w.audit("github")
     w.click("Find installation")
     w.contains("Found example on demo/project")
     w.home.label = False
     w.click("Verify access")
     w.contains("Cannot find the intake label")
-    expect(w.button("Save to Git")).to_be_disabled()
+    expect(w.button("Save changes")).to_be_disabled()
     w.home.label = True
     w.click("Verify access")
     w.has("Access verified")
@@ -725,42 +746,42 @@ def settings(w):
     w.click("Add to draft")
     w.field("review · App slug").fill("example-review")
     w.field("review · Installation ID").fill("987")
-    w.click("Project")
+    w.tab("General")
     w.root.get_by_text("Assign Apps by agent", exact=False).first.click()
     w.field("Reviewer identity").select_option("review")
     w.audit("identities")
-    w.click("Backup")
+    w.tab("Backup")
     w.field("Sync this project with GitHub").check()
     w.field("Configuration repository").fill("demo/config")
     w.field("Back up to").fill("main")
-    w.click("Save to Git")
+    w.click("Save changes")
     w.contains("base branches must differ")
     w.audit("backup")
     w.field("Back up to").fill("galere/active")
     w.field("Sync this project with GitHub").uncheck()
-    w.click("Project")
-    expect(w.field("Project name")).to_have_value("Edited via JSON")
+    w.tab("General")
+    expect(w.field("Project name")).to_have_value("Edited via YAML")
     w.root.get_by_text("Assign Apps by agent", exact=False).first.click()
     expect(w.field("Reviewer identity")).to_have_value("review")
     w.field("Reviewer identity").select_option("")
-    w.click("GitHub access")
+    w.tab("GitHub access")
     w.click("Remove alias")
-    w.click("Save to Git")
+    w.click("Save changes")
     w.has("Saved to project Git")
-    assert w.home.overview()["project"]["config"]["name"] == "Edited via JSON"
-    w.click("Project")
+    assert w.home.overview()["project"]["config"]["name"] == "Edited via YAML"
+    w.tab("General")
     w.field("Project name").fill("Keep this draft")
     p = w.home.overview()["project"]
     w.home.service.projects.save(p["id"], {**p["config"], "name": "Portside"}, p["revision"])
     w.click("Refresh")
     w.contains("Project settings changed")
     expect(w.field("Project name")).to_have_value("Keep this draft")
-    expect(w.button("Save to Git")).to_be_disabled()
+    expect(w.button("Save changes")).to_be_disabled()
     w.audit("stale")
-    w.click("Reload project")
-    w.click("Discard edits")
+    w.click("Reload")
+    w.click("Discard changes")
     expect(w.field("Project name")).to_have_value("Portside")
-    w.click("Installation")
+    w.nav("Service")
     w.root.get_by_text("Verify a Galère update", exact=True).click()
     w.has(api.LOADED_BUILD)
     w.has("hermes galere-check")
@@ -799,7 +820,7 @@ def settings(w):
     w.has("Scheduler active")
     assert w.home.overview()["project"]["paused"]
     assert "resume" not in w.home.actions
-    w.click("Repairs")
+    w.tab("Repairs")
     w.audit("repairs")
 
 
@@ -885,32 +906,42 @@ def team_and_routes(w):
     w.click("Chat with Project Manager")
     assert w.page.evaluate("window.lastChat").startswith("fixture-projectmanager")
     w.click("Edit Developer")
-    w.contains("In use · Step develop")
+    w.contains("In use · Operation develop")
+    default_goal = w.field("Role prompt").input_value()
+    assert "maintainable changes" in default_goal
+    w.field("Role prompt").fill("Preserve backward compatibility.")
+    w.click("Use default role prompt")
+    expect(w.field("Role prompt")).to_have_value(default_goal)
     expect(w.button("Delete")).to_be_disabled()
     w.field("Model").fill("not a model")
-    w.click("Save changes")
+    w.click("Apply to draft")
     w.contains("Use the model identifier without spaces")
     expect(w.field("Model")).to_be_focused()
     w.audit("invalid-model")
     w.field("Model").fill("gpt-6..3-astra")
-    w.click("Save changes")
+    w.click("Apply to draft")
     w.contains("model version has consecutive dots")
     expect(w.field("Model")).to_be_focused()
     w.click("Cancel")
     w.click("Discard changes")
+    w.nav("Service")
     w.click("Edit Technician")
     w.contains("Shared across every project")
     w.audit("technician")
     w.click("Cancel")
+    w.nav("Team")
     w.click("Add Worker")
     w.field("Name").fill("Developer")
-    w.click("Save changes")
+    w.click("Apply to draft")
     w.contains("This name is in use")
     w.field("Name").fill("Tester")
-    w.field("Prompt override").fill("Run the tests specified by the issue.")
+    w.field("Role prompt").fill("Run the tests specified by the issue.")
     w.audit("worker")
-    w.click("Save changes")
+    w.click("Apply to draft")
     w.has("Tester")
+    expect(w.button("Memory · Tester")).to_have_count(0)
+    w.click("Save changes")
+    w.has("Saved to project Git")
     w.click("Memory · Tester")
     w.field("Project notes").fill("Use temporary data.")
     w.audit("memory")
@@ -932,17 +963,17 @@ def team_and_routes(w):
     w.nav("Pipelines")
     w.contains("Default pipeline")
     expect(w.button("Delete pipeline develop")).to_be_disabled()
-    w.root.get_by_role("tab", name="Steps", exact=True).click()
-    w.click("New step")
-    w.field("Step name").fill("test")
+    w.root.get_by_role("tab", name="Operations", exact=True).click()
+    w.click("New operation")
+    w.field("Operation name").fill("test")
     w.field("Worker").select_option("Tester")
-    w.field("Step prompt").fill("Check the change before review. {{choices}}")
+    w.field("Operation prompt").fill("Check the change before review. {{choices}}")
     w.root.get_by_role("tab", name="Pipelines", exact=True).click()
     w.click("New pipeline")
     expect(w.root.get_by_role("dialog")).to_have_count(0)
     w.field("Pipeline name").fill("checked")
     w.click("Insert step after check_delivery · verified")
-    w.field("Choose step").select_option(label="test · Tester")
+    w.field("Choose operation").select_option(label="test · Tester")
     w.click("Insert step")
     expect(w.field("Destination for ready on test")).to_have_value("to.review")
     expect(w.field("Destination for verified on check_delivery").locator("option:checked")).to_have_text(
@@ -973,7 +1004,9 @@ def schedules(w):
     w.nav("Schedules")
     w.click("Edit schedule intake")
     w.field("Run automatically on this schedule").uncheck()
+    w.click("Apply to draft")
     w.click("Save changes")
+    w.has("Saved to project Git")
     w.has("Automatic GitHub checks are off")
     w.nav("Overview")
     w.has("Automatic GitHub checks are off")
@@ -981,6 +1014,7 @@ def schedules(w):
     w.click("View schedules")
     w.click("Edit schedule intake")
     w.field("Run automatically on this schedule").check()
+    w.click("Apply to draft")
     w.click("Save changes")
     expect(w.root.get_by_text("Automatic GitHub checks are off", exact=True)).not_to_be_visible()
     w.has("Saved to project Git")
@@ -995,32 +1029,58 @@ def schedules(w):
     w.contains("9:00 AM")
     w.audit("schedule")
     w.field("Run automatically on this schedule").uncheck()
+    w.click("Apply to draft")
+    expect(w.button("Run now · weekly")).to_be_disabled()
     w.click("Save changes")
+    w.has("Saved to project Git")
     w.has("weekly · Tester")
     w.click("Run now · weekly")
     w.dialog("Run weekly").wait_for()
     w.audit("manual-run")
     w.click("Run weekly")
-    w.has("Run started · follow it in Activity")
+    w.has("Run started · follow it in Activity → Runs")
     assert w.home.pending[0]["worker"] == "Tester"
     w.home.now += 2
     w.click("Run now · weekly")
     w.click("Run weekly")
-    w.contains("A previous turn was still running.")
+    w.has("Run skipped · see Activity → Runs for the reason")
     assert len(w.home.pending) == 1
     w.audit("skipped")
     w.home.finish()
     w.home.metrics["disk_mib"] = 45
     w.click("Run now · weekly")
     w.click("Run weekly")
-    w.contains("Free disk space was below")
+    w.has("Run skipped · see Activity → Runs for the reason")
     assert not w.home.pending
     w.home.metrics["disk_mib"] = 65536
-    w.click("View run log")
+    w.click("Run history · weekly")
+    w.contains("Free disk space was below")
+    w.contains("A previous turn was still running.")
+    expect(w.field("Scheduled job")).to_have_value("weekly")
+    w.audit("runs")
+    w.click("View run")
     w.contains("Scheduled runs start a new session")
     w.audit("schedule-log")
     w.close()
-    w.nav("Activity")
+    w.field("Status").select_option("skipped")
+    expect(w.root.locator(".gl-history-table tbody tr")).to_have_count(2)
+    w.click("Event journal")
+    w.field("Filter activity").fill("Tester")
+    w.tab("Stats")
+    w.tab("Runs")
+    expect(w.field("Filter activity")).to_have_value("Tester")
+    w.click("Clear filter")
+    w.click("Runs and skips")
+    expect(w.field("Status")).to_have_value("skipped")
+    expect(w.field("Scheduled job")).to_have_value("weekly")
+    expect(w.root.locator(".gl-history-table tbody tr")).to_have_count(2)
+    w.field("Find runs").fill("NOTHING-FITS")
+    w.contains("No runs match these filters")
+    w.click("Clear filters")
+    w.click("View log")
+    expect(w.dialog("Diagnostic log")).to_contain_text("Skipped")
+    w.click("Close log")
+    w.click("Event journal")
     w.root.get_by_role("button", name="View diagnostic log for Scheduled run skipped").first.click()
     skipped = w.dialog("Diagnostic log")
     expect(skipped).to_contain_text("Starting a scheduled job")
@@ -1240,17 +1300,33 @@ def statistics(w):
 def narrow(w):
     w.page.set_viewport_size(dict(width=320, height=700))
     w.page.emulate_media(color_scheme="dark", reduced_motion="reduce")
-    for section in ["Stats", "Settings", "Team", "Cards", "Pipelines", "Schedules", "Activity", "Overview"]:
+    for section in [
+        "Stats",
+        "Settings",
+        "Project",
+        "Team",
+        "Cards",
+        "Pipelines",
+        "Schedules",
+        "Activity",
+        "Overview",
+    ]:
         w.nav(section)
         w.audit(section + "-phone")
         assert w.root.locator(".gl-nav").evaluate("(el)=>el.scrollWidth<=el.clientWidth+1")
+        if section == "Activity":
+            rows = w.root.get_by_role("region", name="Run history")
+            rows.wait_for()
+            assert rows.evaluate("e => e.scrollWidth <= e.clientWidth+1")
+            w.root.locator(".gl-history-table tbody tr").first.scroll_into_view_if_needed()
+            w.audit("runs-phone")
         if section == "Stats":
             w.click("Usage")
             w.audit("usage-phone")
-        if section == "Settings":
-            w.click("GitHub access")
+        if section == "Project":
+            w.nav("GitHub access")
             w.audit("github-phone")
-            w.click("Installation")
+            w.nav("Installation")
             w.audit("installation-phone")
         if section == "Team":
             w.click("Add Worker")
@@ -1323,17 +1399,17 @@ def recovery(w):
     expect(w.button("Try again")).not_to_be_visible()
     w.click("Scheduler active")
     w.has("Save installation settings")
-    w.click("GitHub access")
+    w.nav("GitHub access")
     w.click("Scheduler active")
     w.has("Save installation settings")
-    w.click("GitHub access")
+    w.nav("GitHub access")
     w.home.tools["gh"] = False
     w.home.staff = {"role": "Technician", "name": "fixture-technician", "project": ""}
     w.click("Refresh")
     w.contains("Switch to the default Hermes profile to import private keys")
     expect(w.button("Import .pem")).not_to_be_visible()
     w.audit("staff")
-    w.click("Installation")
+    w.nav("Installation")
     w.has("Install GitHub CLI (gh)")
     expect(w.button("Connect a project")).to_be_disabled()
     w.click("Add project")
@@ -1345,7 +1421,7 @@ def recovery(w):
     w.home.staff = None
     w.click("Refresh")
     w.contains("Can use App credentials.")
-    w.click("GitHub access")
+    w.nav("GitHub access")
     secret = w.home.secret
     pem = key()[1]
     raw = base64.b64decode(pem)
@@ -1364,9 +1440,11 @@ def recovery(w):
             assert all(x not in content for x in (pem.encode(), raw, b"example-secret-try-123.pem")), (
                 path.name
             )
+    w.tab("General")
     w.click("Connect a project")
-    w.field("Repository").fill("demo/project")
-    w.field("Operator account").fill("operator")
+    wizard = w.dialog("Connect a project")
+    wizard.get_by_label("Repository", exact=True).fill("demo/project")
+    wizard.get_by_label("Operator account", exact=True).fill("operator")
     expect(w.field("GitHub App")).to_have_value("1")
     w.field("Enter App details manually").check()
     w.field("App slug").fill("https://github.com/apps/example")
@@ -1390,6 +1468,7 @@ def recovery(w):
     assert w.home.actions[before:] == ["verify"]
     w.close()
     w.click("Discard changes")
+    w.tab("GitHub access")
     w.has("Find installation")
 
 
@@ -1399,10 +1478,10 @@ def backup_and_restore(w, folder):
         patch.object(w.home.service.projects, "remote", lambda cfg, backup: (remote.url, {})),
     ):
         old = w.home.overview()["project"]
-        w.click("Backup")
+        w.tab("Backup")
         w.field("Sync this project with GitHub").check()
         w.field("Configuration repository").fill("demo/config")
-        w.click("Save to Git")
+        w.click("Save changes")
         w.has("Saved to project Git")
         w.click("Sync now")
         w.dialog("Sync now").wait_for()
@@ -1415,6 +1494,7 @@ def backup_and_restore(w, folder):
         # A restore started from another Settings section can encounter a missing
         # prerequisite too. It should never ask for issue or PR permissions.
         with patch.object(w.home, "permissions", {"contents": "read"}):
+            w.tab("General")
             w.click("Restore backup")
             gate = w.dialog("Restore from GitHub")
             expect(gate.get_by_role("table")).to_contain_text("Contents read and write")
@@ -1459,11 +1539,11 @@ def backup_and_restore(w, folder):
         assert overview["project"]["config"] == saved["config"]
         assert overview["project"]["revision"] == saved["revision"]
         assert not any(path.endswith("git-receive-pack") for method, path in remote.commands[before:])
-        picker = w.field("Project")
+        picker = w.root.get_by_role("combobox", name="Project", exact=True)
         expect(picker).to_have_value(restored)
         assert len(set(picker.locator("option").all_text_contents())) == 2
         w.audit("restored")
-        w.nav("Settings")
+        w.nav("Project")
         w.field("Project name").fill("Separate the restored project")
         picker.select_option(old["id"])
         w.dialog("Discard changes").wait_for()

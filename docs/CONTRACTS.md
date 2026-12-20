@@ -24,20 +24,20 @@ SQLite serializes changes with short transactions. A partial unique index allows
 **Storage versions.** `galere.sqlite3` uses SQLite `user_version` 2. A new store creates the current tables. Version 1 upgrades in one write transaction by adding a nullable process identity to existing runs. Newer unknown versions are refused. Project documents have their own `version: 2` and strict typed fields in [config.py](../galere/config.py). Keep a consistent data snapshot with its matching code before downgrading.
 
 - `GALERE_GITHUB_KEYS` belongs to the default Hermes profile. The authenticated `POST /github-key` route and `hermes galere-import-key` import a single RSA PEM per App ID. Replacing a different key requires confirmation. Neither the file path nor the key enters project actions, Staff requests, Git or SQLite.
-- `projects/<id>/configuration` contains `project.json` and Worker notes under `memory/`. The Git branch `galere-active` is local. The optional backup branch is push-only during operation. The configured base branch supplies reviewed upstream changes. Restore explicitly reads the backup. A merge error leaves the last working document active.
+- `projects/<id>/configuration` contains `project.yaml`, `workflow.yaml`, their last accepted templates under `.galere/templates/` and Worker notes under `memory/`. The Git branch `galere-active` is local. The optional backup branch is push-only during operation. The configured base branch supplies reviewed upstream changes. Restore explicitly reads the backup. A merge error leaves the last working document active.
 - `work/cards/<card>/<Worker>` and `work/jobs/<run>` contain separate checkouts. Session history is owned by Codex. Staff use Hermes profile memory.
-- `detail/<run>.jsonl` holds a filtered transcript of commands, completion messages, errors and operator conversation. Logs and resource samples share an age and space budget, initially 30 days and 512 MiB. Active logs are protected. Administrative events, execution summaries, costs where reported and timestamps survive pruning. Treat local data, Codex history and backups as sensitive.
+- `detail/<run>.jsonl` holds a filtered transcript of commands, completion messages, errors and operator conversation. New non-dialogue runs also log the redacted prompt, except for template merge proposals. Logs and resource samples share an age and space budget, initially 30 days and 512 MiB. Active logs are protected. Administrative events, execution summaries, costs where reported and timestamps survive pruning. Treat local data, Codex history and backups as sensitive.
 - `repairs/<id>/candidate` and `repair.patch` are local proposals. Changing versions triggers assessment of existing records by the Repair Service. No patch is auto-installed.
 
 ## Pipeline definitions
 
-Project document version 3 stores `steps` and `pipelines` in project Git. See the [two JSON fragments](CONFIGURATION.md#step-and-placement). Each Worker definition has a named `worker`, a `prompt` containing one literal `{{choices}}` slot, and `choices`. Each choice supplies its own `prompt` and optional `require` fields. Only the step prompt expands the slot. The renderer copies choice text verbatim. See [steps.py](../galere/steps.py).
+The Git file `workflow.yaml` stores `operations` and `pipelines`. See the [YAML example](CONFIGURATION.md#step-and-placement). The version 3 runtime and API call the Worker definitions `steps`. [The file adapter](../galere/documents.py) translates selectors and moves App assignments to `project.yaml`. Each Worker operation has a named `worker`, a `prompt` containing one literal `{{choices}}` slot, and `choices`. Each choice supplies its own `prompt` and optional `require` fields. Only the operation prompt expands the slot. The renderer copies choice text verbatim. See [steps.py](../galere/steps.py).
 
 Each pipeline declares an `entry`, a map of `states` and an input of `task` (default), `report` or `objective`. A position has a unique name within the pipeline and exactly one selector.
 
-- `step` names a reusable Worker definition. Keys in `on` match the choices exactly. The same step can occupy multiple positions with different destinations, `stackable` and `requires_closed` settings.
+- `operation` (`step` in the runtime API) names a reusable Worker operation. Keys in `on` match the choices exactly. The same step can occupy multiple positions with different destinations, `stackable` and `requires_closed` settings.
 - `wait` selects a verified decision. Delivery uses `approve`, `approve_local` for a result without integration, or `revise`. Proposal and objective decisions use `approve`, `revise` and `stale`. The adapter verifies the subject, identity, revisions and currency of a decision.
-- `operation` selects a supplied [operation](#built-in-operations). Its complete result set must be present.
+- `check` (`operation` in the runtime API) selects a supplied [check](#built-in-operations). Its complete result set must be present.
 
 Each `on` value has exactly one destination. Use `{"to":"review"}`, `{"pipeline":"report"}`, `{"wait":"resolution"}` to retry the same Worker after a block, `{"wait":"event"}` for a pending operation, or `{"complete":true}` after a successful close. Transfers retain the same card, generation, links, sessions and dependencies. The `verified` outcome of `check_report` can transfer a task to a report pipeline. All other transfers preserve the input type.
 
@@ -153,7 +153,7 @@ Keep migration time below the agreed limit. The benchmark exposed a regression.
 - [x] https://github.com/acme/widget/issues/41 Measure the current migration
 - [ ] https://github.com/acme/widget/issues/42 Reduce the number of copies
 
-Architect 0.3.0+01933b6a, codex, example-model, high
+Architect 0.4.0+01933b6a, codex, example-model, high
 ```
 
 The Manager matches the exact first line, App account and attribution of a completed Architect pass for this project. The Architect assigns distinct priorities from 1 through 9999, highest first. A new tie or an absent or malformed publication after a successful pass triggers reassessment. Checklist URLs identify required issues in configured repositories. Each must be unique. For a planned source, `scan` returns `plan_priority` and the one-based `position` before intake. Ordering these results protects the next dispatch while a large set of issues is still arriving.

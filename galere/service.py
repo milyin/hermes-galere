@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import shutil
 
-from . import cards, channel, diagnostics, host, prerequisites, staff, views
-from .config import STAFF, InvalidFields, Project, Settings, schedule_preview, settings
+from . import cards, channel, diagnostics, documents, host, merge_help, prerequisites, staff, views
+from .config import STAFF, InvalidFields, Project, Settings, Worker, schedule_preview, settings
 from .github import LINK, Apps, GitHub, access_scope, canonical, require_access
 from .manager import Manager
 from .projects import History, Projects, document_text
@@ -83,13 +83,17 @@ class Service:
             previous = tx.project(project)["config"]["staff"]
         rev = self.projects.save(
             project,
-            data["config"],
+            data.get("config"),
             data["revision"],
             actor,
             rename_pipeline=data.get("rename_pipeline"),
             rename_pipelines=data.get("rename_pipelines"),
+            files=data.get("files"),
+            merged=data.get("merged"),
         )
-        if data["config"].get("staff") != previous:
+        with self.store.transaction(read=True) as tx:
+            updated = tx.project(project)["config"]["staff"]
+        if updated != previous:
             self.update_profiles(project)
         return rev
 
@@ -111,7 +115,13 @@ class Service:
         return self.scheduler
 
     def read(self, action, data, profile=None):
+        from . import history
+
+        if action == "documents":
+            return documents.edit(self.store, data)
         with self.store.transaction(read=True) as tx:
+            if action == "merge_proposal":
+                return merge_help.result(tx, data)
             if action == "overview":
                 return {
                     **views.summary(tx, data.get("project", ""), profile),
@@ -129,6 +139,8 @@ class Service:
                 return views.stats(tx, data.get("project", ""), data.get("start"), data.get("end"))
             if action == "detail":
                 return views.detail(tx, data["card"])
+            if action == "runs":
+                return history.search(tx, data)
             if action == "activity":
                 return views.activity(
                     tx, data.get("project", ""), data.get("card"), data.get("limit", 120), data.get("before")
@@ -139,7 +151,12 @@ class Service:
                 run = tx.one(f"SELECT {views.RUN_FIELDS} FROM runs WHERE id=?", data["run"])
                 if not run:
                     raise Error("Run not found")
-                return {**transcript(self.store, run, data.get("offset", 0)), "run": views.run_view(run)}
+                events = tx.all("SELECT * FROM events WHERE run=? ORDER BY seq DESC LIMIT 100", run["id"])
+                return {
+                    **transcript(self.store, run, data.get("offset", 0)),
+                    "run": views.run_view(run),
+                    "events": events,
+                }
             if action == "memory":
                 tx.project(data["project"])
                 return History(self.store, data["project"]).memory(data["worker"])
@@ -147,24 +164,31 @@ class Service:
                 from .protocol import preview
 
                 if "definition" in data:
-                    return preview(tx.project(data["project"])["config"], data)
+                    cfg = tx.project(data["project"])["config"]
+                    if "worker_config" in data and isinstance(data["definition"], dict):
+                        name = data["definition"].get("worker")
+                        if isinstance(name, str):
+                            cfg["workers"][name] = Worker.parse(data["worker_config"])
+                    return preview(cfg, data)
                 return preview(Project.parse(data["config"]), data)
             if action == "template":
-                return Project.parse(data["config"])
+                return documents.initial(data["config"], data.get("workflow"))[0]
         raise Error(
-            "Unknown view. Try overview, detail, session, activity, diagnostics, stats, memory, template, preview or schedule_preview."
+            "Unknown view. Try overview, detail, session, activity, runs, diagnostics, stats, memory, documents, template, preview or schedule_preview."
         )
 
     def operator(self, action, data):
         p = data.get("project", "")
+        if action == "request_merge":
+            return merge_help.request(self, data)
         if action == "create":
-            cfg = Project.parse(data["config"])
+            cfg, files = documents.initial(data["config"], data.get("workflow"))
             document_text(cfg)
             prerequisites.require_tools(self.store)
             # A fresh, repository-scoped grant is stronger than an earlier App readiness result.
             require_access(cfg, self.apps.verify(cfg))
             diagnostics.step("Save a paused project in local Git")
-            return self.projects.create(cfg)
+            return self.projects.create(cfg, files=files)
         if action == "restore":
             prerequisites.require_tools(self.store)
             # Restoration obtains its own scoped grant before fetching the backup.

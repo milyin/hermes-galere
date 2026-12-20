@@ -7,7 +7,6 @@ import json
 import re
 from pathlib import Path
 
-from .config import settings
 from .store import Error, encode
 
 
@@ -50,6 +49,12 @@ class Log:
         self.secrets = tuple(set(secrets))
         self.path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
 
+    def prompt(self, text):
+        """Redact before splitting so no credential can span two records."""
+        filtered = redact(text, self.secrets)
+        for start in range(0, len(filtered), 15000):
+            self.write("prompt", filtered[start : start + 15000])
+
     def write(self, kind, text):
         value = redact(str(text), self.secrets)[:16000]
         with self.path.open("a", encoding="utf-8") as file:
@@ -87,6 +92,8 @@ def transcript(store, run, offset=0):
 
 def prune(store):
     """Oldest first across all projects, counting fine samples and run logs together."""
+    from .config import settings
+
     with store.transaction(read=True) as tx:
         limits = settings(tx)
         expiry = tx.at - 86400 * limits["detail_days"]

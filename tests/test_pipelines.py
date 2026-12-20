@@ -12,7 +12,7 @@ from galere.github import GitHubResponseError, Unavailable
 from galere.projects import History
 from galere.store import Error, encode
 
-from .fake import HEAD, ISSUE, PR, Lab, project
+from .fake import HEAD, ISSUE, PR, Lab, legacy_document, project
 from .test_manager import deliver, intake
 from .test_planning import CHILD, SECOND, approve, assessment, candidate, objective
 from .test_projects import config
@@ -201,8 +201,8 @@ def test_bad_envelope_is_recoverable(raw):
     [
         ("entry", "missing", "entry"),
         ("states.develop.on.ready.to", "missing", "destination"),
-        ("states.audit.step", "missing", "exists in Steps"),
-        ("states.audit.worker", "Builder", "Edit instructions in Steps"),
+        ("states.audit.step", "missing", "exists in Operations"),
+        ("states.audit.worker", "Builder", "Edit instructions in Operations"),
         ("states.develop.on", {"ready": {"to": "audit"}}, "destination for blocked"),
         (
             "states.develop.on.report",
@@ -220,7 +220,7 @@ def test_bad_envelope_is_recoverable(raw):
         ("states.check.on.satisfied", {"to": "verify"}, "Unreachable"),
         ("states.check.on", {"satisfied": {"to": "merge"}}, "every declared"),
         ("states.audit.on.decline", {"to": "decision"}, "declined review"),
-        ("states.develop.assignment", ["develop"], "Edit instructions in Steps"),
+        ("states.develop.assignment", ["develop"], "Edit instructions in Operations"),
     ],
 )
 def test_invalid_graph_paths_rejected_before_save(path, replacement, message):
@@ -528,7 +528,7 @@ def legacy_config(lab, card, *, snapshot=None):
         "plan": dict(agent="Architect", cron="0 8 * * *", enabled=False),
         "qa": dict(agent="QA", cron="0 6 * * *", enabled=True),
     }
-    rev = History(lab.store, lab.project).config(cfg)
+    rev = legacy_document(History(lab.store, lab.project), cfg)
     with lab.store.transaction() as tx:
         tx.execute("UPDATE projects SET config=?,revision=? WHERE id=?", encode(cfg), rev, lab.project)
         cards.change(tx, tx.card(card), pipeline="standard", snapshot=snapshot or old)

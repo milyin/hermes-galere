@@ -1,6 +1,6 @@
 # Schedule work and read Stats
 
-Use **Schedules** to control when agents check a project. Use **Activity** to follow decisions and **Stats** to investigate delays, machine use and reported costs.
+Set recurring jobs under **Workflow → Schedules**. Follow executions in **Activity → Runs**. Use **Activity → Stats** to investigate delays, machine use and reported costs.
 
 ## Scheduler and schedules
 
@@ -16,21 +16,21 @@ The Architect compares all goals, orders shared work and checks for broken stack
 
 A [report discussion](CARDS.md#decide-what-to-do-with-a-report) runs on its card, even when daily planning is off. The Architect’s turns share the project’s Worker slots and run separately from its scheduled planning pass. The Manager still needs to check GitHub for your reply. Scheduled planning leaves open investigations to their own discussions. When a report closes, the next assessment can use the recorded decision. A verified change to a waiting umbrella’s task list takes effect before the next dispatch. New umbrellas enter the project at the next Manager scan.
 
-**Overview → Project direction** shows the ranked goals. **Latest planning log** opens the most recent available run. **Schedules → plan → Run now** requests a fresh assessment without changing the schedule. Disabling the Architect job also stops its automatic reactions. Each [umbrella card](CARDS.md#umbrella-issues) runs its own assessment when the last subtask closes or is deleted, even with no planning schedule. The Reviewer independently checks the integrated goal before you decide whether to close it.
+**Overview → Project direction** shows the ranked goals. **Latest planning log** opens the most recent available run. **Workflow → Schedules → plan → Run now** requests a fresh assessment without changing the schedule. Disabling the Architect job also stops its automatic reactions. Each [umbrella card](CARDS.md#umbrella-issues) runs its own assessment when the last subtask closes or is deleted, even with no planning schedule. The Reviewer independently checks the integrated goal before you decide whether to close it.
 
-Turning off `intake` pauses automatic GitHub checks including approvals. It leaves existing card work eligible. **Overview → Pause project** stops new project work and lets active turns finish. Backups can still sync. **Settings → Installation → Disable scheduler** affects every project, including collecting results. See [maintenance and repair](SETUP.md#8-maintenance-and-repair) before disabling it.
+Turning off `intake` pauses automatic GitHub checks including approvals. It leaves existing card work eligible. **Overview → Pause project** stops new project work and lets active turns finish. Backups can still sync. **Service → Installation → Disable scheduler** affects every project, including collecting results. See [maintenance and repair](SETUP.md#8-maintenance-and-repair) before disabling it.
 
 ## Set a schedule
 
-1. Choose **Schedules → New schedule** or **Edit** beside a job. Pick the GitHub Manager or a project Worker. The Merger needs an approved card. Configure the shared Technician separately in **Settings → Installation**. For a Worker, choose **Scheduled assignment**. Use **Run the scheduled prompt** for an ordinary job. Choose **Review project plans and priorities** for a project-wide pass, then set the extra triggers for new evidence during active work and when the queue becomes idle.
+1. Choose **Workflow → Schedules → New schedule** or **Edit** beside a job. Pick the GitHub Manager or a project Worker. The Merger needs an approved card. Configure the shared Technician separately in **Service → Installation**. For a Worker, choose **Scheduled assignment**. Use **Run the scheduled prompt** for an ordinary job. Choose **Review project plans and priorities** for a project-wide pass, then set the extra triggers for new evidence during active work and when the queue becomes idle.
 2. Choose a preset or enter **Cron in UTC**. A cron expression has five fields, in order, for minute, hour, day of month, month and day of week. For example, `0 8 * * 1-5` means 08:00 UTC every weekday. `*/10 * * * *` means every ten minutes.
 3. Check the next three times in your local time zone. Fixed UTC times can shift by an hour locally when daylight saving time changes.
-4. Add a **Scheduled prompt** with the purpose of this run and the evidence to publish. A scheduled Worker starts a fresh session with its [project memory](PIPELINES.md#worker-memory). Clear **Run automatically on this schedule** to test a job manually first. Choose **Save changes**.
-5. On an active project, **Run now** requests a real turn, even for an off schedule. Check for model charges and possible GitHub writes first. Check **Recent runs and skips** and **Activity** for the outcome.
+4. Add a **Scheduled prompt** with the purpose of this run and the evidence to publish. A scheduled Worker starts a fresh session with its [project memory](PIPELINES.md#worker-memory). Clear **Run automatically on this schedule** to test a job manually first. Choose **Apply to draft**, then **Save changes**.
+5. On an active project, **Run now** requests a real turn, even for an off schedule. Check for model charges and possible GitHub writes first. Use **History** beside the job to open its entries in **Activity → Runs**.
 
 ## Worker slots
 
-A **slot** is capacity for one Worker invocation in a project. **Settings → Project → Worker slots** defaults to one. Card turns, scheduled Workers and conversations use slots. Staff run separately. Projects have independent limits. Extra slots can increase machine use and cost.
+A **slot** is capacity for one Worker invocation in a project. **Project → General → Worker slots** defaults to one. Card turns, scheduled Workers and conversations use slots. Staff run separately. Projects have independent limits. Extra slots can increase machine use and cost.
 
 If all slots are busy, a ready card waits. A scheduled occurrence that cannot start is skipped. When the previous instance of a job is still running, Galère also skips the next occurrence. Skips create no backlog. Check the reason before choosing **Run now**.
 
@@ -38,7 +38,7 @@ The gateway can check just before a job becomes due. Galère allows the next che
 
 ## Machine limits
 
-**Settings → Installation** applies to all projects. The default limits prevent new Staff and Worker starts when available memory is below 1,024 MiB, free disk space is below 2,048 MiB or CPU use reaches 95%. Active turns can finish. Check machine use before increasing the slot count.
+**Service → Installation** applies to all projects. The default limits prevent new Staff and Worker starts when available memory is below 1,024 MiB, free disk space is below 2,048 MiB or CPU use reaches 95%. Active turns can finish. Check machine use before increasing the slot count.
 
 A missing or invalid Worker reply triggers up to two resends by default. The Worker checks its session, workspace and publications first. It returns an existing result or finishes any missing work. If the attempts fail, the card stalls. Check the log, correct the cause and choose **Retry step** to preserve its session. The default turn timeout is 50 minutes. Increasing it can outlast the one-hour GitHub installation token.
 
@@ -46,7 +46,19 @@ Galère counts scheduled failures and skips across services, excluding skips due
 
 ## Activity and Stats
 
-Use **Activity** to trace what happened to a card or a job. Check timestamps, the named agent and the last result before retrying. In **Stats**, choose the project or **All projects**, an interval and an earlier time window. Use **Now** to return to the current interval.
+### Find a run
+
+Open **Activity → Runs**. **Runs and skips** lists the newest starts first, one row per actual turn or skipped occurrence. A retry or a conversation with a Worker can add another row to the same card. The latest page updates automatically. Choose **Earlier runs** to inspect older entries.
+
+- Use **Find runs** to search the history for a card title, ID, link, pipeline, operation, result or error. Narrow the list by agent, trigger, status, scope and scheduled job. Switching to **Event journal** or **Stats** and back keeps the run filters and page. **Clear filters** returns to the complete list.
+- Choose **View run** for the log, events, model, input and result details. Open a card from its title. **Skipped** means the job never started. Read the reason and follow **View log** if the diagnostic entry is still available.
+- Use **Event journal** for changes between runs, such as a card being parked, a dependency update or a backup. **Filter activity** searches the events already loaded. Load earlier events to search further back.
+
+[![Runs and skipped starts for a simulated project, with filters and log links](images/runs.png)](images/runs.png)
+
+### Investigate a time interval
+
+In **Activity → Stats**, choose the project or **All projects**, an interval and an earlier time window. Use **Now** to return to the current interval.
 
 - **Timeline** places time across the screen. Each card or job has a lane. Inspect a block to see which agent ran. Compare gaps with skipped starts, available slots and machine readings.
 - **Events** gives a list for the same interval. Use it when blocks overlap or when you prefer text.
@@ -62,18 +74,18 @@ Choose **Logs** in the header to see recent operations across the installation. 
 | To investigate | Where to look |
 |---|---|
 | Startup stopped | Open the log in **Start automation**. Find the first failed step in the checklist. Check its time, build and result. Follow the fix beside the failed item. |
-| No new tasks | Choose **Settings → Installation → View scheduler log**. Then check **Schedules → Recent runs and skips** for the intake job, including reasons for skipped runs. |
-| A profile still runs the earlier version | Open **Settings → Installation → View profile reloads**. Wait for any active turn to finish and [verify the update](SETUP.md#verify-an-update). |
-| An agent is busy or failed | Choose **View log** on the run in Overview or on the card. In **Activity**, use **Log** beside the event. **View run log** in Schedules opens the same output. |
+| No new tasks | Choose **Service → Installation → View scheduler log**. Then check **Activity → Runs** for the intake job, including reasons for skipped runs. |
+| A profile still runs the earlier version | Open **Service → Installation → View profile reloads**. Wait for any active turn to finish and [verify the update](SETUP.md#verify-an-update). |
+| An agent is busy or failed | Choose **View log** on the run in Overview or on the card. In **Activity → Runs**, choose **View run**. **History** in Schedules filters the list for that job. |
 | Reply received | The supervisor has saved the result. Wait for the next scheduler check to apply it and release the slot. |
-| Backup failed | Choose **Settings → Backup → View sync log**. Review the failed Git step and the sync status before retrying. |
+| Backup failed | Choose **Project → Backup → View sync log**. Review the failed Git step and the sync status before retrying. |
 
-In **Activity**, **Log** beside a background event opens the exact operation that produced it. A skipped job can link to the scheduler check or manual start that recorded the skip. The link disappears once the entry expires.
+In **Activity → Runs → Event journal**, **Log** beside a background event opens the exact operation that produced it. A skipped job can link to the scheduler check or manual start that recorded the skip. The link disappears once the entry expires.
 
 The operation history keeps the latest 100 actions and eight scheduler checks. It lists step names, timing, outcomes and build identifiers. **No confirmation** means the WebApp lost the reply or an operation has gone three minutes without a progress update. Check the current state before repeating an action. Key import status stays in the current tab. The operation history omits file contents, prompts, credentials and external responses. Agent session output can contain private repository details.
 
 ## History and retention
 
-The installation keeps local session output and resource samples for up to 30 days within a shared 512 MiB budget by default. Active logs are protected. Older details can expire before their administrative events and run summaries. Codex maintains its own history. Treat all logs as sensitive and remove private information before sharing them.
+The installation keeps local session output and resource samples for up to 30 days within a shared 512 MiB budget by default. Session logs for new turns include the prompt sent to the agent when available. Galère redacts known credentials and omits the prompt for operator conversations and template resolution. Active logs are protected. A [merge proposal](CONFIGURATION.md#merge-a-template-update) is available for up to 24 hours for the same draft and saved revision. Older details can expire before their administrative events and run summaries. Codex maintains its own history. Treat all logs as sensitive and remove private information before sharing them.
 
-If the gateway restarts, allow it to reconcile active processes before retrying work. A Worker can survive the restart. Check **Settings → Installation**, then **Activity**. If the gateway has stopped checking in, [troubleshoot the scheduler](SETUP.md#9-troubleshooting).
+If the gateway restarts, allow it to reconcile active processes before retrying work. A Worker can survive the restart. Check **Service → Installation**, then **Activity**. If the gateway has stopped checking in, [troubleshoot the scheduler](SETUP.md#9-troubleshooting).

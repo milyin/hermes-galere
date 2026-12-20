@@ -12,7 +12,7 @@ from galere.manager import Manager
 from galere.projects import History
 from galere.store import Error, encode
 
-from .fake import ISSUE, PR, Lab, project
+from .fake import ISSUE, PR, Lab, legacy_document, project
 from .test_manager import intake
 from .test_projects import config, git, setup, upstream
 from .test_reports import REPORT, comment, propose, start
@@ -51,13 +51,15 @@ def test_seven_concrete_steps_fixed_checks_and_no_assigned_instructions():
             assert spec["choices"].keys() == node["on"].keys()
             assert spec["worker"] in cfg["workers"] and spec["prompt"].count("{{choices}}") == 1
             reply = protocol.preview(cfg, dict(pipeline=name, state=key))
+            assert reply["role_prompt"] == catalog["role_prompts"][cfg["workers"][spec["worker"]]["role"]]
+            assert "{{choices}}" not in reply["role_prompt"]
             assert reply["prompt"] == steps.render(spec["prompt"], reply["contract"])
             for status, choice in spec["choices"].items():
                 assert choice["prompt"] in reply["prompt"]
                 assert reply["contract"][status]["description"] == choice["prompt"]
 
 
-def test_unlinked_preview_accepts_no_hidden_role_or_destination(tmp_path):
+def test_unlinked_preview_separates_role_from_steps_and_has_no_destination(tmp_path):
     lab = Lab(tmp_path)
     before = config(lab)
     definition = {
@@ -68,6 +70,7 @@ def test_unlinked_preview_accepts_no_hidden_role_or_destination(tmp_path):
     request = {"project": lab.project, "definition": definition}
     read = lab.service.read
     preview = read("preview", request)
+    assert preview["role_prompt"] == steps.ROLE_PROMPTS["Developer"]
     assert (
         preview["prompt"]
         == "Check facts.\nChoose one result\n- evidence — Keep {{choices}} literal.\n  Required fields · links.proof\nReturn an example."
@@ -131,6 +134,9 @@ def test_choice_is_local_and_names_do_not_change_instructions_or_route(tmp_path)
     assert "signed report comment" not in prompt
     exact = lab.service.read("preview", dict(config=cfg, pipeline="develop", state="precheck"))
     assert exact["prompt"] in prompt and run["context"]["contract"] == exact["contract"]
+    assert exact["role_prompt"] == "Shared notes."
+    assert steps.ROLE_PROMPTS["Custom"] not in prompt
+    assert "Role prompt\nShared notes.\n\nOperation prompt\n" + exact["prompt"] in prompt
     lab.act("Scout", "report", reason="A test is available.")
     assert lab.active("Developer")["card"] == card
     assert lab.board()[card]["active_pipeline"] == "develop"
@@ -174,10 +180,13 @@ def test_locked_step_changes_are_shared_only_by_future_cards(tmp_path):
     edited["steps"]["review"]["prompt"] = "Read the specification carefully. {{choices}}"
     edited["steps"]["review"]["choices"]["accept"]["prompt"] = "Test the failure path."
     edited["workers"]["Reviewer"]["effort"] = "low"
+    edited["workers"]["Reviewer"]["prompt"] = "Prioritize backwards compatibility."
     edited["loop_limit"] = 9
     lab.operator("configure", **edit)
     lab.act("Developer")
     old = lab.active("Reviewer")
+    assert "Role prompt\nPrioritize backwards compatibility." in lab.trace[-1]["prompt"]
+    assert steps.ROLE_PROMPTS["Reviewer"] not in lab.trace[-1]["prompt"]
     assert old["config"]["effort"] == "low"
     assert pinned["steps"]["review"]["prompt"] == old["context"]["step_prompt"]
     assert "Test the failure path." not in lab.trace[-1]["prompt"]
@@ -187,6 +196,7 @@ def test_locked_step_changes_are_shared_only_by_future_cards(tmp_path):
     new = lab.active("Reviewer")
     assert new["card"] == second and new["config"]["pipeline"] == "urgent"
     assert "Test the failure path." in lab.trace[-1]["prompt"]
+    assert "Role prompt\nPrioritize backwards compatibility." in lab.trace[-1]["prompt"]
     assert lab.board()[second]["snapshot"]["loop_limit"] == 9
 
 
@@ -217,7 +227,7 @@ def test_locked_choices_apply_to_all_write_interfaces(tmp_path, kind, actor):
         with lab.store.transaction() as tx:
             tx.execute("INSERT INTO profiles VALUES(?,?,?,1)", "pm", actor, lab.project)
         profile = {"name": "pm", "project": lab.project, "role": actor}
-    with pytest.raises(Error, match="Step review .*develop / review"):
+    with pytest.raises(Error, match="Operation review .*develop / review"):
         if actor == "operator":
             lab.operator("configure", **edit)
         else:
@@ -235,7 +245,7 @@ def test_git_sync_enforces_choice_lock_and_rolls_back(tmp_path):
     registry["review"]["choices"]["accept"]["require"] = ["reason"]
     upstream(seed, key="steps", value=registry)
     message = lab.operator("sync")
-    assert "Step review" in message and "Clone" in message
+    assert "Operation review" in message and "Clone" in message
     local = History(lab.store, lab.project)
     assert local.git("rev-parse", "HEAD") == baseline["revision"] and local.document() == baseline["config"]
     assert local.git("status", "--short") == ""
@@ -591,7 +601,7 @@ def test_upgrade_v2_while_working_keeps_original_graph_until_restart(tmp_path):
     snap = flow.capture(old, "standard")
     snap.pop("loop_limit")
     history = History(lab.store, lab.project)
-    rev = history.config(old)
+    rev = legacy_document(history, old)
     with lab.store.transaction() as tx:
         tx.execute("UPDATE projects SET config=?,revision=? WHERE id=?", encode(old), rev, lab.project)
         cards.change(tx, tx.card(card), pipeline="standard", snapshot=snap)

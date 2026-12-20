@@ -8,9 +8,9 @@ Use a **trusted test repository** with a README and a branch called `main`. Thes
 
 1. Create both `galere` and `umbrella` labels in GitHub if needed. Leave `umbrella` off this small task. Check that no other open issues carry it. Use a project with no other automation that automatically merges PRs or closes issues.
 2. [Install Galère](SETUP.md) and [connect the repository](SETUP.md#enter-repository-details). Use your own GitHub login as the [operator](TEAM.md#operator), the existing `galere` label and the standard Developer → Reviewer pipeline. When all checks pass, choose **Create project → Keep paused**.
-3. Open **Galère → Team**. Beside **GitHub Manager**, choose **Create profile** if needed, then **Chat**. Ask for a short reply without taking any actions. If the profile cannot reply, [configure its model access](SETUP.md#give-staff-access-to-models) before continuing.
-4. Choose **Settings → Installation → Prerequisites → Check again**. Confirm that Codex is ready. It runs commands with [the same access as Hermes](SETUP.md#how-codex-runs) and can make changes outside the checkout.
-5. In **Schedules**, check that `intake` is on. Keep the optional jobs off for this exercise.
+3. Open **Workflow → Team**. Beside **GitHub Manager**, choose **Create profile** if needed, then **Chat**. Ask for a short reply without taking any actions. If the profile cannot reply, [configure its model access](SETUP.md#give-staff-access-to-models) before continuing.
+4. Choose **Service → Installation → Prerequisites → Check again**. Confirm that Codex is ready. It runs commands with [the same access as Hermes](SETUP.md#how-codex-runs) and can make changes outside the checkout.
+5. In **Workflow → Schedules**, check that `intake` is on. Keep the optional jobs off for this exercise.
 
 ## 1. Give the team one task
 
@@ -24,9 +24,9 @@ Apply the `galere` label. Back in **Overview**, open the list of labeled issues 
 
 Choose **Overview → Start automation**. Check the repository, branch, operator and any other projects affected. Choose **Enable scheduler and start** or **Start project** if the scheduler is already on. On **Automation started**, choose **Done**. Wait for the gateway to check in.
 
-The [GitHub Manager](TEAM.md#github-manager) checks for work every ten minutes by default. To request a check now, open **Schedules**, find `intake` and choose **Run now**. If a check is running, let it finish.
+The [GitHub Manager](TEAM.md#github-manager) checks for work every ten minutes by default. To request a check now, open **Workflow → Schedules**, find `intake` and choose **Run now**. If a check is running, let it finish.
 
-Open **Cards**. Look for one card with a link to your issue. If you [can’t find the card](WEBAPP.md#where-is-my-task), look at **Activity** for the last Manager run and [check intake](SETUP.md#9-troubleshooting).
+Open **Cards**. Look for one card with a link to your issue. If you [can’t find the card](WEBAPP.md#where-is-my-task), look at **Activity → Runs** for the last Manager run and [check intake](SETUP.md#9-troubleshooting).
 
 ## 3. Check the work
 
@@ -48,7 +48,7 @@ The Manager checks your agreement, the Merger integrates the PR, and a later Man
 
 ## 5. Verify the result and pause
 
-Check the link on `main`, the merged PR, the closed issue and the closed card. In **Stats**, inspect the Developer, Reviewer and Merger runs on the card’s timeline.
+Check the link on `main`, the merged PR, the closed issue and the closed card. In **Activity → Stats**, inspect the Developer, Reviewer and Merger runs on the card’s timeline.
 
 Choose **Overview → Pause project** to stop new work. Let any active runs finish. Closing the browser alone leaves the project active. If you want to undo the example, use the repository’s normal revert process. Restarting a card cannot undo a merge.
 

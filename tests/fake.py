@@ -28,6 +28,17 @@ async def webapp_request(application, route, *, json=None):
         return await client.post(route, json=json)
 
 
+def legacy_document(history, cfg):
+    """Make an earlier installation's Git tree for the migration replay."""
+    from galere.projects import document_text
+
+    history.git("rm", "-rq", "--", "workflow.yaml", "project.yaml", ".galere")
+    (history.path / "project.json").write_text(document_text(cfg))
+    history.git("add", "project.json")
+    history.git("commit", "-qm", "Historical project configuration")
+    return history.git("rev-parse", "HEAD")
+
+
 def project(**overrides):
     cfg = dict(
         name="Test",

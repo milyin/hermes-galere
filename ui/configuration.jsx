@@ -11,7 +11,6 @@ import {
   Input,
   IntakeOff,
   hasIntake,
-  LogLink,
   RunLink,
   Panel,
   Problem,
@@ -25,12 +24,10 @@ import {
   useApp,
   useQuery,
   useDismiss,
-  skipReason,
 } from './common'
 import { refactorWorker } from './pipelines'
 import { validName, nameHelp } from './pipeline-draft.mjs'
 export { validName }
-export { Pipelines } from './pipeline-editor'
 
 const description = {
   GitHubManager: 'Checks issues, comments and approvals. Creates cards and keeps them aligned with GitHub.',
@@ -41,11 +38,12 @@ const description = {
   Reviewer: 'Checks a delivery or challenges the Architect’s assessment of the whole goal.',
   Merger: 'Merges approved changes in dependency order.',
   Architect: 'Orders objectives, discusses reports with you and updates the project plan.',
-  Custom: 'Define the work in this Worker’s prompt and assign it to a step or schedule.',
+  Custom: 'Define the work in this Worker’s prompt and assign it to an operation or schedule.',
 }
 
-function useConfig() {
-  const { project, state, act } = useApp()
+function useConfig(workflow) {
+  const { project, state, read, perform } = useApp()
+  const cfg = workflow?.cfg || project?.config
   const [draft, setDraft] = useState()
   const edit = (key, name, value, installation = false) =>
     setDraft({
@@ -56,8 +54,8 @@ function useConfig() {
       installation,
       value: copy(value),
       initial: value,
-      cfg: project.config,
-      revision: project.revision,
+      cfg,
+      revision: workflow?.revision || project?.revision,
       settings: state.settings,
     })
   const close = () => setDraft()
@@ -65,9 +63,17 @@ function useConfig() {
     !!draft &&
     (draft.original !== draft.name || JSON.stringify(draft.initial) !== JSON.stringify(draft.value))
   const dismiss = useDismiss(changed, close)
-  const save = (value, done = close, revision = draft?.revision || project.revision, onError) =>
-    act('configure', { config: value, revision }, done, onError)
-  return { cfg: project.config, draft, edit, save, close, setDraft, dismiss }
+  const save = (value, done, revision, onError) =>
+    perform(async () => {
+      if (project.revision !== revision)
+        throw new Error(
+          'Project settings changed while you were editing. Reopen this form and review the current version.',
+        )
+      const normalized = await read('template', { config: value })
+      workflow.apply(normalized)
+      done()
+    }, onError)
+  return { cfg, draft, edit, save, close, setDraft, dismiss }
 }
 
 function useEditMap(model) {
@@ -106,7 +112,7 @@ function useEditMap(model) {
       note={
         d.existing
           ? d.key === 'workers'
-            ? 'Renaming updates steps, schedules and App assignments. Started cards and memory keep the previous name.'
+            ? 'Renaming updates operations, schedules and App assignments. Started cards and memory keep the previous name.'
             : 'Names are fixed because other settings refer to them.'
           : nameHelp
       }
@@ -149,7 +155,7 @@ function assignments(cfg, name) {
   return [
     ...Object.entries(cfg.steps)
       .filter(([, s]) => s.worker === name)
-      .map(([k]) => 'Step ' + k),
+      .map(([k]) => 'Operation ' + k),
     ...Object.entries(cfg.schedules)
       .filter(([, j]) => j.agent === name)
       .map(([k, j]) => 'Schedule ' + k + (j.enabled ? '' : ' (off)')),
@@ -166,7 +172,9 @@ function References({ draft }) {
   return uses.length ? (
     <div className="gl-advice">
       <b>In use · {uses.join(' · ')}</b>
-      <p>Before deleting this Worker, change its assignments in Steps, Schedules or Settings → Project.</p>
+      <p>
+        Before deleting this Worker, change its assignments in Operations, Schedules or Project → General.
+      </p>
     </div>
   ) : null
 }
@@ -175,7 +183,7 @@ function EditActions({ model, commit, allowDelete = true }) {
   const { draft: d, dismiss } = model
   const warning = {
     workers:
-      'First remove this Worker from steps, schedules and repository identities. In-progress cards still reference the Worker and may need a restart. Its saved memory remains in project Git.',
+      'First remove this Worker from operations, schedules and repository identities. In-progress cards still reference the Worker and may need a restart. Its saved memory remains in project Git.',
     schedules: 'Stop future scheduled turns. This leaves any current run and its history in place.',
   }[d.key]
   return (
@@ -192,16 +200,18 @@ function EditActions({ model, commit, allowDelete = true }) {
       <span className="gl-spacer" />
       <Button onClick={dismiss}>Cancel</Button>
       <Button tone="primary" onClick={() => commit(false)}>
-        Save changes
+        {d.installation ? 'Save changes' : 'Apply to draft'}
       </Button>
     </>
   )
 }
 
 function AgentForm({ model }) {
-  const { act } = useApp()
+  const { act, state } = useApp()
   const { d, bind, commit, keyField, update, showFields, pinned } = useEditMap(model)
   const isStaff = d.key === 'staff'
+  const [editingGoal, editGoal] = useState(false)
+  const roleDefault = state.catalog.role_prompts[d.value.role]
   const renaming = d.name.trim() !== d.original
   const save = d.installation
     ? () =>
@@ -249,8 +259,17 @@ function AgentForm({ model }) {
         {!isStaff && (
           <Input
             label="Role"
-            note="Sets the role for scheduled work. Choose this Worker in Steps to give it tasks and choices on cards."
+            note="Sets the default goal and scheduled duties. Each operation defines the actions and possible replies for a card."
             {...bind('role')}
+            onChange={(role) => {
+              editGoal(false)
+              update({
+                role,
+                ...(!d.value.prompt.trim() || d.value.prompt === roleDefault
+                  ? { prompt: state.catalog.role_prompts[role] }
+                  : {}),
+              })
+            }}
             disabled={!!pinned.length && !renaming}
             options={['Developer', 'Reviewer', 'Merger', 'Architect', 'Custom']}
           />
@@ -290,27 +309,60 @@ function AgentForm({ model }) {
           options={['none', 'minimal', 'low', 'medium', 'high', 'xhigh']}
           {...bind('effort')}
         />
-        {!isStaff && (
-          <Input
-            label="App identity"
-            note="Use a specific bot across repositories. A repository’s per-agent assignment takes precedence."
-            options={[['', 'Repository default'], ...Object.keys(d.cfg.apps)]}
-            value={d.value.app}
-            onChange={(v) => update({ app: v || null })}
-          />
-        )}
       </div>
-      <Input
-        label="Prompt override"
-        rows={10}
-        {...bind('prompt')}
-        note="Added to the base instructions for this role. Keep secrets out of prompts."
-        maxLength={32000}
-      />
+      {isStaff ? (
+        <Input
+          label="Prompt override"
+          rows={10}
+          {...bind('prompt')}
+          note="Added to the base instructions for this role. Keep secrets out of prompts."
+          maxLength={32000}
+        />
+      ) : (
+        <>
+          <Input
+            label="Role prompt"
+            rows={5}
+            {...bind('prompt')}
+            value={editingGoal || d.value.prompt.trim() ? d.value.prompt : roleDefault}
+            onChange={(prompt) => {
+              editGoal(true)
+              update({ prompt })
+            }}
+            note={
+              <>
+                Describe this Worker’s overall goals. Each operation and scheduled run uses this prompt. Set
+                specific actions and outcomes in <Doc topic="steps">Workflow → Operations</Doc>. Keep secrets
+                out of prompts.
+              </>
+            }
+            maxLength={32000}
+          />
+          <div className="gl-row">
+            <Button
+              tone="small"
+              disabled={!editingGoal && (!d.value.prompt.trim() || d.value.prompt === roleDefault)}
+              onClick={() => {
+                editGoal(false)
+                update({ prompt: roleDefault })
+              }}
+            >
+              Use default role prompt
+            </Button>
+            <small>
+              {d.value.prompt.trim() && d.value.prompt !== roleDefault
+                ? 'Custom goal'
+                : editingGoal
+                  ? 'An empty prompt restores the default on save.'
+                  : 'Using the default goal'}
+            </small>
+          </div>
+        </>
+      )}
       <p>
         {d.installation
           ? 'Saved in this installation’s settings. Existing turns keep their configuration.'
-          : 'Saved to project Git. The next turn uses these settings. Add new Workers to a step or schedule to assign work.'}
+          : 'Apply to draft, then save the workflow. Future turns use the new settings.'}
       </p>
     </Sheet>
   )
@@ -365,12 +417,19 @@ function MemoryEdit({ text, name, close }) {
   )
 }
 
-export function Team() {
+export function Team({ workflow, installation = false }) {
   const { state, project, act, fail } = useApp()
-  const model = useConfig()
+  const model = useConfig(workflow)
   const { cfg, edit, draft } = model
   const [memory, view] = useState()
-  const fresh = { harness: 'codex', role: 'Custom', model: '', effort: 'high', prompt: '', app: null }
+  const fresh = {
+    harness: 'codex',
+    role: 'Custom',
+    model: '',
+    effort: 'high',
+    prompt: state.catalog.role_prompts.Custom,
+    app: null,
+  }
   const agents = (group, staff, global = false) =>
     Object.entries(group).map(([name, value]) => {
       const assigned = staff ? [] : assignments(cfg, name)
@@ -389,14 +448,16 @@ export function Team() {
               {staff ? profile?.name || 'Profile not created' : value.role + ' · codex'} ·{' '}
               {value.model || 'Default model'} · {value.effort}
             </p>
-            {!staff && <small>{assigned.join(' · ') || 'Unassigned · add to a step or schedule'}</small>}
-            {!!value.prompt && (
+            {!staff && (
+              <small>{assigned.join(' · ') || 'Unassigned · add to an operation or schedule'}</small>
+            )}
+            {!!value.prompt && value.prompt !== state.catalog.role_prompts[value.role] && (
               <div>
                 <small>Custom instructions</small>
               </div>
             )}
           </div>
-          {!staff && (
+          {!staff && Object.hasOwn(project.config.workers, name) && (
             <Button tone="small" aria-label={'Memory · ' + label(name)} onClick={() => view(name)}>
               Memory
             </Button>
@@ -442,6 +503,18 @@ export function Team() {
         </div>
       )
     })
+  if (installation)
+    return (
+      <>
+        <Panel
+          name="Installation Staff"
+          sub="These managed profiles serve all projects. The Technician checks machine health. Repair Service also helps with template conflicts."
+        >
+          {agents(state.settings.staff, true, true)}
+        </Panel>
+        {draft && <AgentForm model={model} />}
+      </>
+    )
   return (
     <>
       <Heading
@@ -479,12 +552,7 @@ export function Team() {
       >
         {agents(cfg.staff, true)}
       </Panel>
-      <Panel
-        name="Installation Staff"
-        sub="Updates to these profiles affect every project. Choose when the Technician runs in Settings → Installation."
-      >
-        {agents(state.settings.staff, true, true)}
-      </Panel>
+
       {draft && <AgentForm model={model} />}
       {memory && <Memory name={memory} close={() => view()} />}
     </>
@@ -627,21 +695,26 @@ function JobEdit({ model }) {
           </div>
         </Panel>
       )}
-      <p>Saving updates project Git. Run now can start a single turn even if automatic runs are off.</p>
+      <p>
+        Apply to draft, then save the workflow. Run now uses the saved schedule, even if automatic runs are
+        off.
+      </p>
     </Sheet>
   )
 }
-export function Schedules() {
+export function Schedules({ workflow }) {
   const { state, project, act, ask, go, live } = useApp()
-  const model = useConfig()
+  const model = useConfig(workflow)
   const { cfg, draft, edit } = model
-  const reason = state.hermes_paused
-    ? 'Hermes is paused. Resume it before running jobs.'
-    : project.paused
-      ? 'Start the project in Overview to run jobs.'
-      : !state.cron.enabled
-        ? 'Enable the scheduler in Settings → Installation to run jobs.'
-        : ''
+  const reason = workflow.dirty
+    ? 'Save or discard workflow changes before running a schedule.'
+    : state.hermes_paused
+      ? 'Hermes is paused. Resume it before running jobs.'
+      : project.paused
+        ? 'Start the project in Overview to run jobs.'
+        : !state.cron.enabled
+          ? 'Enable the scheduler in Service → Installation to run jobs.'
+          : ''
   return (
     <>
       <Heading
@@ -675,10 +748,10 @@ export function Schedules() {
       {(reason || !live) && (
         <div className="gl-row gl-advice">
           {reason || 'The gateway hasn’t checked in recently. Automatic runs may be delayed.'}
-          {project.paused && !state.hermes_paused ? (
+          {workflow.dirty ? null : project.paused && !state.hermes_paused ? (
             <Button onClick={() => go('Overview')}>Open Overview</Button>
           ) : (
-            <Button onClick={() => go('Settings', 'Installation')}>View installation</Button>
+            <Button onClick={() => go('Service', 'Installation')}>View installation</Button>
           )}
         </div>
       )}
@@ -735,6 +808,13 @@ export function Schedules() {
                 </RunLink>
               )}
               <Button
+                tone="small ghost"
+                aria-label={'Run history · ' + name}
+                onClick={() => go('Activity', { job: name })}
+              >
+                History
+              </Button>
+              <Button
                 tone="small"
                 aria-label={'Run now · ' + name}
                 disabled={!!reason}
@@ -766,25 +846,11 @@ export function Schedules() {
           )
         })}
       </Panel>
-      <Panel
-        name="Recent runs and skips"
-        sub="This project and installation jobs · latest 50 occurrences"
-        action={<LogLink action="pulse">View scheduler log</LogLink>}
-      >
-        {state.occurrences.map((x) => (
-          <div key={x.project + x.job + x.at} className="gl-line">
-            <time>{format(x.at, true)}</time>
-            <b className="gl-grow">
-              {x.job}
-              {!x.project && ' · Installation'}
-            </b>
-            <Tag value={x.outcome} />
-            <small>{skipReason(x.reason)}</small>
-            {x.run && <RunLink run={x.run} />}
-          </div>
-        ))}
-        {!state.occurrences.length && <Empty>No runs yet. Scheduled and manual runs will appear here.</Empty>}
-      </Panel>
+      <div className="gl-row">
+        <Button tone="ghost" onClick={() => go('Activity')}>
+          View all runs and skips
+        </Button>
+      </div>
       {draft && <JobEdit model={model} />}
     </>
   )

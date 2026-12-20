@@ -500,10 +500,123 @@ const fieldFor = {
   'apps.default.slug': 'slug',
   'apps.default.installation': 'install',
 }
+function InitialWorkflow({ config, value, change }) {
+  const { perform, read } = useApp()
+  const picker = useRef()
+  const [busy, checking] = useState(false)
+  const { enabled, text, preview, error } = value
+  const edit = (text) => change({ enabled: true, text })
+  const load = async (file) => {
+    if (!file) return
+    edit(text)
+    checking(true)
+    try {
+      if (!file.size || file.size > 2000000) throw new Error()
+      const bytes = await file.arrayBuffer()
+      edit(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
+    } catch {
+      change({
+        enabled: true,
+        text,
+        error: 'Choose a UTF-8 workflow.yaml file up to 2 MB, or paste its text.',
+      })
+    } finally {
+      checking(false)
+    }
+  }
+  const validate = () =>
+    perform(
+      async () => {
+        checking(true)
+        try {
+          const cfg = await read('template', { config, workflow: text })
+          change({
+            enabled: true,
+            text,
+            preview: {
+              pipeline: cfg.default_pipeline,
+              workers: Object.keys(cfg.workers).length,
+              jobs: Object.values(cfg.schedules).filter((job) => job.enabled).length,
+            },
+          })
+        } finally {
+          checking(false)
+        }
+      },
+      (e) => {
+        change({ enabled: true, text, error: e.message })
+        return true
+      },
+    )
+  return (
+    <div className="gl-stack">
+      <Check disabled={busy} checked={enabled} onChange={(enabled) => change({ enabled, text })}>
+        Use an existing workflow.yaml
+      </Check>
+      {enabled && (
+        <>
+          <p>
+            Choose a file or paste the text from another project’s <Doc topic="config">workflow.yaml</Doc>.
+            Review the prompts and schedules before starting. Use only a workflow you trust. Keep keys and
+            repository settings out of this file.
+          </p>
+          <div>
+            <input
+              hidden
+              ref={picker}
+              type="file"
+              aria-label="Workflow file"
+              accept=".yaml,.yml"
+              onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                load(file)
+              }}
+            />
+            <Button disabled={busy} onClick={() => picker.current.click()}>
+              Choose workflow.yaml
+            </Button>
+          </div>
+          <Input
+            label="Workflow YAML"
+            rows={7}
+            className="gl-config-text"
+            spellCheck={false}
+            autoCorrect="off"
+            autoCapitalize="off"
+            value={text}
+            error={error}
+            readOnly={busy}
+            onChange={edit}
+          />
+          <div className="gl-row">
+            <Button disabled={!text.trim() || busy} onClick={validate}>
+              Validate workflow
+            </Button>
+            <span role="status">
+              {busy ? (
+                'Checking workflow…'
+              ) : preview ? (
+                <>
+                  <Tag tone="good">Valid workflow</Tag> Default pipeline {preview.pipeline} · Workers{' '}
+                  {preview.workers} · Enabled schedules {preview.jobs}
+                </>
+              ) : (
+                'Validate the workflow to enable Create project.'
+              )}
+            </span>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}
+
 export function Wizard({ restore = false, checked = false }) {
   const { setup, write, perform, pending, recovery, open, close, select, focusInvalid } = useApp()
   const formId = useId()
   const [values, set] = useState(initial)
+  const [workflow, changeWorkflow] = useState({ enabled: false, text: '' })
   const [step, advance] = useState(0)
   const [manual, enter] = useState(false)
   const [errors, mark] = useState({})
@@ -574,6 +687,7 @@ export function Wizard({ restore = false, checked = false }) {
   const jump = (n) => {
     mark({})
     explain('')
+    if (!n) changeWorkflow(({ enabled, text }) => ({ enabled, text }))
     advance(n)
   }
   const validate = () => {
@@ -659,6 +773,7 @@ export function Wizard({ restore = false, checked = false }) {
     return true
   }
   const canCreate = restore || projectReady(checks, config(app))
+  const readyToSave = canCreate && (!workflow.enabled || !!workflow.preview)
   const verifyProject = async (details) => {
     setPhase('Checking access…')
     remember('verify')
@@ -687,14 +802,17 @@ export function Wizard({ restore = false, checked = false }) {
     perform(lookup, failed)
   }
   const next = () => {
-    if (!ready || pending || !validate() || (step === 1 && !canCreate)) return
+    if (!ready || pending || !validate() || (step === 1 && !readyToSave)) return
     explain('')
     perform(async () => {
       if (step === 0) return lookup()
       else {
         remember(restore ? 'restore' : 'create')
         setPhase(restore ? 'Restoring…' : 'Creating project…')
-        const project = await write(restore ? 'restore' : 'create', { config: config(app) })
+        const project = await write(restore ? 'restore' : 'create', {
+          config: config(app),
+          workflow: workflow.enabled ? workflow.text : undefined,
+        })
         select(project)
         open('activation', { project, created: true, restore })
       }
@@ -724,7 +842,7 @@ export function Wizard({ restore = false, checked = false }) {
               icon="check"
               type="submit"
               form={formId}
-              disabled={step === 1 && !canCreate}
+              disabled={step === 1 && !readyToSave}
             >
               {phase && !(step === 1 && last === 'verify') ? phase : actions[step]}
             </Button>
@@ -940,7 +1058,7 @@ export function Wizard({ restore = false, checked = false }) {
                     <>
                       <p>
                         Galère will fetch the backup and load its saved settings into a new local project.
-                        Import any other required App keys under Settings → GitHub access.
+                        Import any other required App keys under Project → GitHub access.
                       </p>
                       <div className="gl-advice">
                         <h4>Check which installation will sync this backup</h4>
@@ -952,11 +1070,16 @@ export function Wizard({ restore = false, checked = false }) {
                       </div>
                     </>
                   ) : canCreate ? (
-                    <p>
-                      Galère checks for labeled issues every 10 minutes by default. It creates a{' '}
-                      <Doc topic="cards">card</Doc> for each task and waits for{' '}
-                      <Doc topic="approval">your approval on GitHub</Doc> before merging.
-                    </p>
+                    <>
+                      {!workflow.enabled && (
+                        <p>
+                          Galère checks for labeled issues every 10 minutes by default. It creates a{' '}
+                          <Doc topic="cards">card</Doc> for each task and waits for{' '}
+                          <Doc topic="approval">your approval on GitHub</Doc> before merging.
+                        </p>
+                      )}
+                      <InitialWorkflow config={config(app)} value={workflow} change={changeWorkflow} />
+                    </>
                   ) : (
                     <p>Use Back to change the repository, branch, operator, intake label or App.</p>
                   )}
@@ -1087,7 +1210,11 @@ export function Activation({ project, created = false, restore = false }) {
               throw new Error('All repository prerequisites must pass. Fix the items below and retry.')
           },
         ],
-        ...staffRoles.map((role) => ['Preparing ' + label(role), 'Team', () => task('profile', { role })]),
+        ...staffRoles.map((role) => [
+          'Preparing ' + label(role),
+          ['RepairService', 'Technician'].includes(role) ? 'Installation' : 'Team',
+          () => task('profile', { role }),
+        ]),
         [
           'Checking project settings',
           '',
@@ -1177,7 +1304,16 @@ export function Activation({ project, created = false, restore = false }) {
           {attempt && (
             <StartupProgress
               attempt={attempt}
-              review={() => go(attempt.target === 'Team' ? 'Team' : 'Settings', attempt.target)}
+              review={() =>
+                go(
+                  attempt.target === 'Team'
+                    ? 'Workflow'
+                    : attempt.target === 'Installation'
+                      ? 'Service'
+                      : 'Project',
+                  attempt.target,
+                )
+              }
             />
           )}
           {attempt?.state === 'failed' && current.paused && (

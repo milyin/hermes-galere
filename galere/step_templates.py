@@ -1,4 +1,4 @@
-"""Seed text for project steps. Copied into project Git once, never read at dispatch."""
+"""Original wording used only to translate pre-v3 projects with historical assignments."""
 
 from pathlib import Path
 
@@ -67,31 +67,6 @@ CHOICES = {
         "blocked": "Only for an operational obstacle or a necessary operator decision. Explain the obstacle.",
     },
 }
-
-
-def definitions():
-    def define(name, worker, **fields):
-        wording = {**CHOICES[name]}
-        wording.setdefault("blocked", "Cannot proceed. Explain what is missing.")
-        fields["blocked"] = "reason"
-        return {
-            "worker": worker,
-            "prompt": INSTRUCTIONS[name] + "\n\n" + SLOT,
-            "choices": {
-                key: {"prompt": text, **({"require": [fields[key]]} if key in fields else {})}
-                for key, text in wording.items()
-            },
-        }
-
-    return {
-        "develop": define("develop", "Developer", report="links.report"),
-        "review": define("review", "Reviewer"),
-        "merge": define("merge", "Merger"),
-        "propose": define("propose", "Architect", ready="links.proposal"),
-        "apply": define("apply", "Architect", ready="links.plan"),
-        "assess": define("assess", "Architect", ready="links.plan", more_work="links.plan"),
-        "verify_goal": define("verify_goal", "Reviewer", accept="links.report", decline="links.report"),
-    }
 
 
 def template(assignment, role, extra=""):

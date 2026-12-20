@@ -3,14 +3,14 @@ import { host, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugi
 import { Brand, Button, Context, Doc, Icon, Message, Problem, Sheet, kinds, useInvalidFocus } from './common'
 import { Activation, AppSetup, Wizard } from './setup'
 import { usePrerequisites, Welcome } from './prerequisites'
-import { Activity, CardEditor, CardSheet, Cards, Overview, Session } from './work'
-import { Pipelines, Schedules, Team } from './configuration'
-import { DeveloperSettings, Settings } from './settings'
-import { Stats } from './stats'
+import { CardEditor, CardSheet, Cards, Overview, Session } from './work'
+import { Activity } from './activity'
+import { Workflow } from './pipeline-editor'
+import { DeveloperSettings, ProjectPage, Service, Settings } from './settings'
 import { Diagnostics, operationName, traceId } from './diagnostics'
 import styles from './styles.css'
 
-const pages = { Overview, Cards, Team, Pipelines, Schedules, Activity, Stats, Settings }
+const pages = { Overview, Cards, Activity, Workflow, Project: ProjectPage, Service, Settings }
 
 // GALERE_BUILD is stamped into the installed bundle by build.mjs. Pre-0.1.1
 // routers have no build identity and may not know the new action names.
@@ -299,7 +299,9 @@ function App({ ctx, selection }) {
       then?.(reply)
       const messages = {
         check_tools: 'Codex ready · ' + reply?.model,
-        run: reply ? 'Run started · follow it in Activity' : 'Run skipped · see Schedules for the reason',
+        run: reply
+          ? 'Run started · follow it in Activity → Runs'
+          : 'Run skipped · see Activity → Runs for the reason',
         sync: reply || 'Configuration synchronized',
         configure: 'Saved to project Git',
         say: 'Message queued · the card stays under your control',
@@ -470,33 +472,55 @@ function App({ ctx, selection }) {
                 </>
               )}
               <span className="gl-spacer" />
-              <button type="button" className="gl-text-btn" onClick={() => showLogs({ filter: 'all' })}>
-                Logs
-              </button>
-              <Doc topic="home" standalone>
-                Docs
-              </Doc>
-              <button
-                className="gl-signal"
-                title="View scheduling for this installation"
-                onClick={() => go('Settings', 'Installation')}
-              >
-                <i className={live ? 'on' : ''} />
-                <span>{status}</span>
-              </button>
-              <Button
-                tone="ghost"
-                icon="refresh"
-                aria-label="Refresh"
-                title="Refresh current data"
-                onClick={retryRead}
-              />
+              <div className="gl-head-tools">
+                <button type="button" className="gl-text-btn" onClick={() => showLogs({ filter: 'all' })}>
+                  Logs
+                </button>
+                <Doc topic="home" standalone>
+                  Docs
+                </Doc>
+                <button
+                  className="gl-signal"
+                  disabled={pending}
+                  title="View scheduling for this installation"
+                  onClick={() => go('Service', 'Installation')}
+                >
+                  <i className={live ? 'on' : ''} />
+                  <span>{status}</span>
+                </button>
+                <Button
+                  tone="ghost"
+                  icon="refresh"
+                  aria-label="Refresh"
+                  title="Refresh current data"
+                  onClick={retryRead}
+                />
+              </div>
+              <nav className="gl-global" aria-label="Galère installation">
+                {['Service', 'Settings'].map((name) => (
+                  <button
+                    type="button"
+                    key={name}
+                    disabled={pending}
+                    onClick={() => go(name)}
+                    aria-current={page === name ? 'page' : undefined}
+                  >
+                    <Icon name={name} />
+                    {name}
+                  </button>
+                ))}
+              </nav>
             </div>
             <nav className="gl-nav" aria-label="Galère">
               {kinds
-                .filter((k) => current || ['Overview', 'Settings'].includes(k))
+                .filter((k) => current || k === 'Overview')
                 .map((k) => (
-                  <button key={k} aria-current={page === k ? 'page' : undefined} onClick={() => go(k)}>
+                  <button
+                    key={k}
+                    aria-current={page === k ? 'page' : undefined}
+                    disabled={pending}
+                    onClick={() => go(k)}
+                  >
                     <Icon name={k} />
                     <span>{k}</span>
                     {k === 'Overview' && state.notices.length > 0 && (
@@ -513,7 +537,7 @@ function App({ ctx, selection }) {
             <main className="gl-body" key={visit + '-' + page + current?.id}>
               {project && current?.id !== project ? (
                 <p role="status">Opening project…</p>
-              ) : !current && page !== 'Settings' ? (
+              ) : !current && kinds.includes(page) ? (
                 <Welcome />
               ) : (
                 <Page />

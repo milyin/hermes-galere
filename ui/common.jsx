@@ -81,13 +81,13 @@ export const names = {
   RepairService: 'red',
 }
 export const paint = (name) => 'var(--gl-' + (Object.hasOwn(names, name) ? names[name] : 'teal') + ')'
-export const kinds = ['Overview', 'Cards', 'Team', 'Pipelines', 'Schedules', 'Activity', 'Stats', 'Settings']
+export const kinds = ['Overview', 'Cards', 'Activity', 'Workflow', 'Project']
 
 export function skipReason(reason) {
   const reasons = {
     paused: 'The project was paused.',
     running: 'A previous turn was still running. Check Activity.',
-    missed: 'The scheduler missed this time. Check gateway status in Settings → Installation.',
+    missed: 'The scheduler missed this time. Check gateway status in Service → Installation.',
     slots: 'All Worker slots were in use. Wait for a slot or review the project limit.',
     memory: 'Available memory was below the installation minimum.',
     disk: 'Free disk space was below the installation minimum.',
@@ -100,6 +100,9 @@ const shapes = {
   Overview: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   Cards: 'M4 5h16v15H4z M8 2v5m8-5v5M7 11h10M7 15h7',
   Team: 'M16 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M9 3a4 4 0 1 1 0 8a4 4 0 0 1 0-8 M16 4a4 4 0 0 1 0 7m2 3q4 1 4 6',
+  Project: 'M3 5h7l2 3h9v12H3z M3 11h18',
+  Service: 'M3 4h18v6H3z M3 14h18v6H3z M6 7h1 M6 17h1',
+  Workflow: 'M4 5h6v6H4zM14 13h6v6h-6zM10 8h7v5M7 11v5h7',
   Pipelines: 'M4 5h6v6H4zM14 13h6v6h-6zM10 8h7v5M7 11v5h7',
   Schedules: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18M12 7v5l4 2',
   Activity: 'M2 12h5l3-8 4 16 3-8h5',
@@ -663,7 +666,7 @@ export function Sheet({ name, close, children, footer, wide = false, inspecting 
     </div>
   )
 }
-export function useQuery(action, params, interval = 0) {
+export function useQuery(action, params, interval = 0, delay = 0) {
   const { read, revision, fail, retryRead } = useApp()
   const [data, setData] = useState()
   const key = JSON.stringify(params)
@@ -679,11 +682,58 @@ export function useQuery(action, params, interval = 0) {
       }
       if (alive && interval) timer = setTimeout(load, interval)
     }
-    load()
+    if (delay) timer = setTimeout(load, delay)
+    else load()
     return () => {
       alive = false
       clearTimeout(timer)
     }
-  }, [key, action, interval, revision])
+  }, [key, action, interval, delay, revision])
   return data?.key === key && data.action === action ? data.value : undefined
+}
+
+export function Tabs({ label, items, selected, choose, children }) {
+  const key = useId()
+  return (
+    <>
+      <div className="gl-subtabs" role="tablist" aria-label={label}>
+        {items.map((item, i) => (
+          <Button
+            key={item}
+            id={key + i}
+            role="tab"
+            tone="ghost"
+            aria-selected={item === selected}
+            aria-controls={key + 'panel'}
+            tabIndex={item === selected ? 0 : -1}
+            onClick={() => {
+              if (item !== selected) choose(item)
+            }}
+            onKeyDown={(e) => {
+              let n = {
+                Home: 0,
+                End: items.length - 1,
+                ArrowRight: (i + 1) % items.length,
+                ArrowLeft: (i + items.length - 1) % items.length,
+              }[e.key]
+              if (n === undefined) return
+              e.preventDefault()
+              document.getElementById(key + n)?.focus()
+              if (items[n] !== selected) choose(items[n])
+            }}
+          >
+            {item}
+          </Button>
+        ))}
+      </div>
+      <div
+        role="tabpanel"
+        className="gl-stack"
+        id={key + 'panel'}
+        aria-labelledby={key + items.indexOf(selected)}
+      >
+        {children}
+      </div>
+    </>
+  )
 }

@@ -140,7 +140,7 @@ function Choose({ id, result, replace = false }) {
       )}
       <div className="gl-form">
         <Input
-          label="Choose step"
+          label="Choose operation"
           value={value}
           options={options}
           onChange={(v) => {
@@ -161,12 +161,12 @@ function Choose({ id, result, replace = false }) {
           />
         )}
       </div>
-      {beforeCheck && <small>The next check needs a reply, so only a Worker step can go here.</small>}
+      {beforeCheck && <small>The next check needs a reply, so only a Worker operation can go here.</small>}
       {problem && (
         <div className="gl-row">
           <Problem>{problem.message}</Problem>
           <Button tone="small" onClick={() => reject({ ...problem, page: 'steps', kind: 'step', id: key })}>
-            Fix in Steps
+            Fix in Operations
           </Button>
         </div>
       )}
@@ -312,7 +312,8 @@ function StepFields({ id }) {
           Remove step
         </Button>
         <small className="gl-grow">
-          Removing a position keeps the step in Steps. <Doc topic="priority">Dependencies and stacking</Doc>
+          Removing a position keeps its definition in Operations.{' '}
+          <Doc topic="priority">Dependencies and stacking</Doc>
         </small>
         <Button tone="small" disabled={!!invalid} onClick={done}>
           Done
@@ -463,7 +464,7 @@ function Route({ id, k, sequence }) {
                 show({ page: 'steps', kind: 'step', id: node.step }, '[data-choice="' + k + '"] textarea')
               }
             >
-              Open choice in Steps
+              Open choice in Operations
             </Button>
           </div>
         </div>
@@ -508,7 +509,7 @@ function Step({ id, sequence }) {
         <small>
           {p.entry === id && <strong>Start · </strong>}
           {node.step
-            ? 'Step · ' + display(d.steps[node.step])
+            ? 'Operation · ' + display(d.steps[node.step])
             : node.wait
               ? 'Wait for a decision'
               : 'Automatic check'}
@@ -518,10 +519,10 @@ function Step({ id, sequence }) {
         <div className="gl-step-actions">
           <Button
             tone="ghost small"
-            aria-label={(node.step ? 'Open step for ' : 'Inputs & outcomes for ') + label}
+            aria-label={(node.step ? 'Open operation for ' : 'Inputs & outcomes for ') + label}
             onClick={() => show({ page: 'steps', kind, id: node[kind] }, '.gl-definition')}
           >
-            {node.step ? 'Open step' : 'Inputs & outcomes'}
+            {node.step ? 'Open operation' : 'Inputs & outcomes'}
           </Button>
           {node.step && (
             <Button

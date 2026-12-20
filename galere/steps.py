@@ -4,12 +4,25 @@ from __future__ import annotations
 
 import re
 
+from . import documents
 from .step_templates import SLOT
 from .store import Error
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,47}")
 FIELD = re.compile(r"reason|links\.[A-Za-z][A-Za-z0-9_-]{0,63}")
 PLACEHOLDER = re.compile(r"(?<!\\)" + re.escape(SLOT))
+
+
+ROLE_PROMPTS = {
+    **{w["role"]: w["prompt"] for w in documents.defaults("workflow")["workers"].values()},
+    "Custom": "Contribute your specialist expertise to the project and make your findings reproducible.",
+}
+
+
+def role_prompt(worker):
+    """The operator can replace the shared goal independently of any card's steps."""
+    prompt = worker.get("prompt", "")
+    return prompt if prompt.strip() else ROLE_PROMPTS.get(worker.get("role"), ROLE_PROMPTS["Custom"])
 
 
 def render(template, contract):
@@ -39,19 +52,19 @@ def interface(step):
 
 
 def check_edit(previous, new):
-    # The WebApp, raw JSON, Staff and upstream sync must agree. Checking
+    # The WebApp, YAML, Staff and upstream sync must agree. Checking
     # references in the new graph alone would allow an edit plus a mass
     # rewrite of routes to bypass the published choices.
     for name, paths in uses(previous).items():
         if name not in new["steps"]:
             raise Error(
-                f"Step {name} · In use by {', '.join(paths[:5])}. "
-                "Save the pipelines without this step before deleting it."
+                f"Operation {name} · In use by {', '.join(paths[:5])}. "
+                "Save the pipelines without this operation before deleting it."
             )
         if interface(previous["steps"][name]) != interface(new["steps"][name]):
             raise Error(
-                f"Step {name} · Choices are in use by {', '.join(paths[:5])}. "
-                "Clone this step, edit its choices and select the copy in the affected pipelines."
+                f"Operation {name} · Choices are in use by {', '.join(paths[:5])}. "
+                "Clone this operation, edit its choices and select the copy in the affected pipelines."
             )
 
 
@@ -72,7 +85,7 @@ def bind(placement, definitions):
 
 
 def check_definition(name, definition, workers):
-    path = f"Step {name}"
+    path = f"Operation {name}"
     if not isinstance(definition, dict) or set(definition) != {"worker", "prompt", "choices"}:
         raise ValueError(f"{path} · Supply a Worker, a prompt and its choices.")
     worker = definition["worker"]
@@ -80,7 +93,7 @@ def check_definition(name, definition, workers):
         raise ValueError(f"{path} references an unknown Worker.")
     prompt = definition["prompt"]
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 65536:
-        raise ValueError(f"{path} · Write a step prompt of up to 65,536 characters.")
+        raise ValueError(f"{path} · Write an operation prompt of up to 65,536 characters.")
     if len(PLACEHOLDER.findall(prompt)) != 1:
         raise ValueError(f"{path} · Include {SLOT} exactly once in the prompt.")
     choices = definition["choices"]

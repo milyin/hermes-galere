@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import psutil
 from croniter import croniter
 
-from . import cards, logs, loops, migration, protocol, runs
+from . import cards, logs, loops, merge_help, migration, protocol, runs
 from . import pipelines as flow
 from . import steps as library
 from .config import STAFF, can_assign, selected_app, settings
@@ -264,7 +264,18 @@ class Scheduler:
         return value
 
     def _reserve(
-        self, tx, project, name, *, card=None, job=None, due=None, prompt="", message=None, trigger="schedule"
+        self,
+        tx,
+        project,
+        name,
+        *,
+        card=None,
+        job=None,
+        due=None,
+        prompt="",
+        message=None,
+        trigger="schedule",
+        merge=None,
     ):
         ident = self.store.ident
         cfg = tx.project(project)["config"] if project else settings(tx)
@@ -284,6 +295,12 @@ class Scheduler:
             links=card["links"] if card else {},
             roles={k: v["role"] for k, v in cfg.get("workers", {}).items()},
         )
+        if job:
+            agent["trigger"] = trigger
+        if merge:
+            agent["template_project"] = merge["project"]
+            agent["template_file"] = merge["case"]["file"]
+            context["merge"] = merge
         if project:
             # Snapshot only non-secret execution inputs. Credentials are scoped
             # and exchanged at launch. No model prompt or raw output in events.
@@ -299,7 +316,6 @@ class Scheduler:
                 agent["assignment"] = cfg["schedules"][job]["assignment"]
             if agent.get("assignment") == "plan":
                 context["planning"] = planning_context(tx, project, name, trigger)
-                agent["trigger"] = trigger
         if card and not message:
             snap = card["snapshot"]
             state = flow.step(snap)
@@ -528,7 +544,9 @@ class Scheduler:
             run and run["id"],
         )
         if reason:
-            tx.event("schedule.skipped", project, job=name, due=due, reason=reason)
+            tx.event(
+                "schedule.skipped", project, job=name, worker=agent, trigger=trigger, due=due, reason=reason
+            )
         return run
 
     def timers(self, *, checked_at=None):
@@ -678,8 +696,15 @@ class Scheduler:
                 if reason == "terminate" and row and row["generation"] == run["generation"]:
                     cards.change(tx, row, phase="stalled", reason="Terminated by Technician")
             elif run["kind"] == "staff":
+                if "merge" in run["context"] and not reason:
+                    try:
+                        merge_help.record(tx, run, reply["raw"])
+                    except Error as exc:
+                        reason = str(exc)
                 outcome = "error" if reason else "ready"
-                if reason and run["worker"] == "RepairService":
+                if reason and "merge" in run["context"]:
+                    tx.event("template.failed", run["context"]["merge"]["project"], run=key, reason=reason)
+                elif reason and run["worker"] == "RepairService":
                     tx.notice(
                         "repair-service", "repair", "Repair Service failed. Check its profile and model."
                     )
@@ -940,6 +965,10 @@ class Scheduler:
     def health(self):
         with self.store.transaction() as tx:
             limits = settings(tx)
+            tx.execute(
+                "DELETE FROM options WHERE name GLOB 'merge-proposal-*' AND json_extract(settings,'$.at')<=?",
+                tx.at - 86400,
+            )
             cursor = max(tx.at - limits["miss_minutes"] * 60, tx.option("counted-through", 0))
             count = tx.one(
                 """SELECT count(*) AS n FROM occurrences WHERE at>? AND

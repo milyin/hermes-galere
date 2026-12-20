@@ -22,7 +22,7 @@ const { outputFiles } = await build({
 const source = outputFiles[0].text
 const digest = createHash('sha256').update(source)
 const runtime = readdirSync(join(root, 'galere'), { recursive: true })
-  .filter((name) => /\.(py|md)$/.test(name))
+  .filter((name) => /\.(py|md|yaml)$/.test(name))
   .sort()
 for (const name of ['plugin.yaml', '__init__.py', 'dashboard/plugin_api.py', ...runtime.map((f) => 'galere/' + f)]) {
   digest.update('\0' + name + '\0').update(readFileSync(join(root, name)))

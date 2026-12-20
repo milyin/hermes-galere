@@ -40,21 +40,21 @@ def activity(tx, project="", card=None, limit=120, before=None):
 
 
 def summary(tx, project="", staff=None):
-    choices = tx.all("""SELECT id,config,revision,paused,created,last_sync,sync_message
+    rows = tx.all("""SELECT id,config,revision,paused,created,last_sync,sync_message
         FROM projects WHERE removed IS NULL ORDER BY created,id""")
-    upgrades = []
-    for row in choices:
-        if row["config"].get("version") == 3:
+    upgrades, choices = [], []
+    for row in rows:
+        if row["config"].get("version") == 3 and tx.option("yaml-" + row["id"]):
+            choices.append(row)
             continue
         note = tx.one("SELECT title FROM notices WHERE id=? AND resolved IS NULL", "migration-" + row["id"])
         upgrades.append(
             {
                 "id": row["id"],
                 "name": row["config"].get("name", row["id"]),
-                "problem": note["title"] if note else "Pipeline upgrade in progress.",
+                "problem": note["title"] if note else "Configuration upgrade in progress.",
             }
         )
-    choices = [p for p in choices if p["config"].get("version") == 3]
     selected = project or (choices[0]["id"] if choices else "")
     if project:
         tx.project(project)

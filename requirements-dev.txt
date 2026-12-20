@@ -9,6 +9,7 @@ pydantic>=2.7,<3
 pytest>=8.2,<10
 jsonschema>=4.21,<5
 PyYAML>=6,<7
+ruamel.yaml==0.18.16
 ruff>=0.11,<1
 # Only needed for the opt-in browser walkthroughs and gallery.
 playwright>=1.51,<2

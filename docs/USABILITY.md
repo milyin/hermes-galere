@@ -34,10 +34,20 @@ Test from a new install, a returning operator, a managed profile and an installa
 | Inspect or join a Worker | Opening a session, taking control and returning have different effects. | Trace the same thread, identify queued messages, wait or discard, explicitly release. A viewing action never takes control. |
 | Manage the team | Similar controls hide the difference between Staff, Workers and installation-wide edits. | Find the correct role, chat or memory. Explain the scope and persistence of a change before saving. |
 | Define a pipeline and route | Rule order and duplicate labels are easy to miss. | Use named Workers and a Merger, see the approval gate, predict the first matching rule and reject duplicate routes. |
+| Edit a workflow in two representations | Changing tabs may discard an edit or appear to have already changed running work. | Edit a role and an operation, inspect YAML, introduce and locate a duplicate, correct it, undo across tabs and compare the saved file byte for byte. |
+| Reuse a workflow | A template can include unfamiliar instructions or an invalid field. | Before creation, load a local file or paste its text. Correct the error, revalidate and check that only the workflow travels to the new paused project. |
+| Merge updated defaults | It can be unclear which side belongs to the project or whether an agent can save for you. | Force a real conflict. Verify labels, markers, keyboard navigation, disabled save and both manual choices. Request a proposal and check that Git changes only on explicit save. |
+| Investigate a skip | Repeated events for one job can obscure the cause. | Open History on a job. Compare the rows for one execution, a busy skip and a disk skip. Open the appropriate diagnostic record. |
 | Schedule an agent | UTC expressions, local run times and inactive jobs are ambiguous. | Preview a valid time, correct invalid syntax, understand a disabled Run now control and identify a skipped occurrence. |
 | Diagnose Activity and Stats | Hover-only chart readings, markers and unexplained totals hinder diagnosis. | Trace an event to a session, identify refusal or skip reasons, inspect usage and time range by keyboard and recover from empty filters. |
-| Set up backup, edit settings and repair | Raw edits and polling can silently erase drafts. Local, remote and shared changes look alike. | Safely switch form and JSON, retain stale edits, separate project and shared controls, identify sync direction and review local repair proposals. Explain removal before confirmation. |
+| Set up backup, edit settings and repair | Raw edits and polling can silently erase drafts. Local, remote and shared changes look alike. | Safely switch between forms and YAML, retain stale edits, separate project and shared controls, identify sync direction and review local repair proposals. Explain removal before confirmation. |
 | Use CLI, scoped API, Staff help and documentation | Generic errors and terse option names provide little recovery guidance. | Help works without secrets. Invalid input gets a field or action and a correction. Role boundaries hold. Examples and on-screen terms agree in all three introductions. |
+
+## Configuration and history on 20 December 2026
+
+The [configuration walkthrough](../tests/document_browser.py) switches between forms and YAML, including after a rename. It verifies that the editor never applies a change just because the operator switched tabs. A persistent Hermes notification covered a save action in an installed test. The save bar now sits on the left. A simulated notification checks that the editing actions stay reachable at desktop width.
+
+The [activity walkthrough](../tests/usability.py) follows a scheduled job to a successful run and two skipped starts. The operator can compare a skip with its event, switch to Stats and return to the same filtered list. At 320 pixels the rows stack to keep outcomes and links visible without scrolling sideways.
 
 ## Repository setup on 19 December 2026
 

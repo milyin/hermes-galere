@@ -113,7 +113,7 @@ export function TestReply({ id }) {
             )}
           </div>
           <details>
-            <summary>Rendered step prompt</summary>
+            <summary>Rendered operation prompt</summary>
             <pre tabIndex={0}>{test.meta.prompt}</pre>
           </details>
           <details>

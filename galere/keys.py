@@ -259,7 +259,7 @@ def import_command(args):
         print(
             "Open hermes webapp → Galère → Prerequisites → Check again.\n"
             "For a new project choose Connect a project → Verify access. "
-            "For an existing one use Settings → GitHub access → Verify access."
+            "For an existing one use Project → GitHub access → Verify access."
         )
     except (EOFError, KeyboardInterrupt):
         raise SystemExit("Import cancelled.") from None

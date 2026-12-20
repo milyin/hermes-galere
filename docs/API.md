@@ -1,6 +1,6 @@
 # Galère interfaces
 
-Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.3.0.
+Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.4.0.
 
 | Goal | Start here |
 |---|---|
@@ -74,11 +74,14 @@ Times are Unix seconds. Cron expressions use five numeric fields in UTC. Convert
 | `/view` action | `data` and result |
 |---|---|
 | `overview` | Optional `project`. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, notices, resource sample and installation state. `catalog` describes the built-in checks, waits, required inputs and outcomes. `upgrades` lists projects paused during migration. Without a selection the first available project opens. The `prerequisites` flags cover executable discovery only. Use `check_prerequisites` to test configuration. `background` lists active installation operations. `awaiting_collection` on a run means a reply awaits reconciliation. |
-| `template` | `config`. Validate and expand project defaults in memory. Use the complete result as an editable draft. |
+| `template` | `config` and optional `workflow` text. Validate and expand project defaults in memory. Use the complete result as an editable draft. |
 | `preview` | For one Worker step, send `project` and `definition`. For a position, send `config`, `pipeline` and `state`. Both accept optional sample `links` and a serialized `reply` with request ID `preview`. Returns `prompt`, `contract`, `schema`, `links` and any reply validation result. Only a position can return a `destination`. No model or GitHub call. |
+| `documents` | `project`, `revision` and `op`, default `open`. [Read or preview the YAML pair](#preview-a-configuration-edit) without touching Git. |
+| `merge_proposal` | `project`, `run` and original conflicted `text`. Returns `status` of `running` or `ready`. The latter includes `reason` and proposed `text`. A stale revision or draft is rejected. |
 | `schedule_preview` | `cron`. Next three timestamps. No job is scheduled. |
 | `detail` | `card`. Card status, dependencies, events, sessions, runs and queued message IDs. |
 | `session` | `run` and optional byte `offset`, initially 0. Append `items`, then pass the returned `offset` on the next read. Drain remaining items after `done`. An expired log may be empty. Reading never takes control. |
+| `runs` | Required `project`. Returns `rows` for the project and shared jobs, with one entry per execution or skipped occurrence. Optional `scope` is `project` or `installation`. See [run filters](#read-run-history). |
 | `activity` | Optional `project`, `card`, `limit` (default 120, maximum 500) and `before` (exclusive event sequence). Newest first. A background event can carry `log_id` and `log_action` while the matching entry remains in `diagnostics`. Use `run` for agent session logs. |
 | `diagnostics` | No fields. Recent operation logs across the installation. Each entry has an ID, action, state, build, start time, update time and steps. Completed operations include a finish time. A manual job can include its run ID. See [Diagnostic log](SCHEDULES.md#diagnostic-log). |
 | `stats` | Optional `project`, otherwise all. Use `start` and `end` or `span` in seconds and `step` windows back (0 for current). Returns timeline, usage and `validation` data. Each rejected reply records the field, category, attempt, Worker settings, pipeline revision, step, run and eventual outcome. Machine readings are shared. |
@@ -100,6 +103,26 @@ Try this minimal `template` request without credentials. It validates the docume
   }
 }
 ```
+
+### Read run history
+
+Call `runs` with the project ID. The newest page comes first. Filter by `worker`, `job`, `cause`, `state`, `result`, a text `query` and an inclusive Unix timestamp `since`. The `active` state includes all unfinished runs. Causes include `card`, `dialogue`, `schedule`, `manual`, `idle`, `evidence`, `incident` and `template`. Older jobs may have no recorded trigger. A skipped start has `state: skipped`, a reason and no run ID. If `log_id` is available, open its diagnostic entry. Use `session` for actual run IDs.
+
+Set `limit` between 1 and 500, default 80. For the next page, send back `before` exactly as returned, including its cursor string. Keep the same filters. A null cursor means the end of the list.
+
+### Preview a configuration edit
+
+Use `documents` with the selected project and its latest configuration revision. The editor works with two strings in `files`, keyed by `project` and `workflow`. The `file` selector uses the same keys without an extension.
+
+| `op` | Input and result |
+| --- | --- |
+| `open` | Returns the exact saved `files`, `revision` and the `base` and `installed` template IDs for each file under `templates`. |
+| `validate` | Send `files`. Returns the expanded `config` for the two documents and checks linked choices. |
+| `format` | Send `files` and the expanded `config` from a visual edit. Returns patched `files`. Keep the returned text for subsequent edits. |
+| `compare` | Send `files` and `file`. Returns unified diffs for `changes` since save, `template` changes since acceptance, and the `local` draft compared with the installation. |
+| `merge` | Send `files` and `file`. Returns proposed `text`, the installed `template` ID and a count of `conflicts`. The caller retains the original draft and resolves conflicts before saving. |
+
+See the [file format](CONFIGURATION.md) for YAML examples. The expanded version 3 API object keeps the `steps` key for Worker operations. A pipeline position uses `step` for a Worker operation, `operation` for a built-in check or `wait` for a wait. The corresponding YAML keys are `operation`, `check` and `wait`. The API carries a Worker’s App alias in its `app` field. Project YAML stores these in `worker_apps`.
 
 ### Inspect a route
 
@@ -132,9 +155,10 @@ The `apps` list contains numeric IDs. An inspected entry can include a verified 
 | `verify` | Either a `config` draft or stored `project`. Returns one report per repository and assigned App with `repository`, `identity`, `ready` and `checks`. Each of `app`, `permissions`, `branch`, `operator` and the GitHub Manager’s `label` and `umbrella` has a `status` (`ready`, `missing`, `unknown` or `blocked`) and an optional `message`. The label is always checked, including with a legacy `check_label: false`. Backup access is separate. |
 | `check_tools` | No fields. Checks executables, Codex sign-in and [session access](SETUP.md#how-codex-runs) without sending a model task. Success returns `model`, `access: "dangerFullAccess"` and `approval: "never"`. |
 | `check_start` | `project`, reviewed `revision`, current scheduler `enabled` flag and `affected` list of active project IDs. Checks for changes while profiles were being prepared, before enabling a shared scheduler. Returns `true` if the reviewed state still applies. |
-| `create` | `config`. Rechecks tools, scoped role grants, branches, operator and every repository’s intake and umbrella labels before writing a project. Creates local configuration Git and a paused project. Returns its ID. |
+| `create` | `config` and optional `workflow` text. Supply the entire contents of a trusted `workflow.yaml` to use it from the first commit. Rechecks tools, scoped role grants, branches, operator and every repository’s intake and umbrella labels before writing a project. Creates local configuration Git and a paused project. Returns its ID. |
 | `restore` | `config` with `apps` and `backup`. Supply a backup repository `name`, `backup` branch and `app` alias (default `default`). Checks tools and backup access, fetches settings and Worker notes, returns a new paused project ID. The saved document supplies the base branch. |
-| `configure` | `project`, current `revision` and complete `config`. Changes to the access requirements must pass a new repository check. Commits and returns the revision. Refresh and reconcile a stale draft before resubmitting. Preserve route order and unrelated fields. For a single pipeline rename, include `rename_pipeline: {"from":"develop","to":"build"}`. For a combined edit, use `rename_pipelines: {"develop":"build","report":"analysis"}` instead. Each source must be removed, and each target must be a distinct new name with the same input type. Both forms update queued cards and future restarts while preserving active snapshots. |
+| `request_merge` | Send `project`, `revision`, `file`, the pre-merge string `ours` and the exact `text` and `template` from a conflicted merge. Starts a metered Repair Service turn and returns its run ID. Poll `merge_proposal` for up to 24 hours. Review the result before saving. |
+| `configure` | `project`, current `revision` and either complete `config` or both YAML strings in `files`. Only with `files`, supply `merged` to accept template IDs for the corresponding keys after review, for example `{"workflow":"<template ID>"}`. Changes to the access requirements must pass a new repository check. Commits and returns the revision. Refresh and reconcile a stale draft before resubmitting. Preserve route order and unrelated fields. For a single pipeline rename, include `rename_pipeline: {"from":"develop","to":"build"}`. For a combined edit, use `rename_pipelines: {"develop":"build","report":"analysis"}` instead. Each source must be removed, and each target must be a distinct new name with the same input type. Both forms update queued cards and future restarts while preserving active snapshots. |
 | `memory` | `project`, `worker` and replacement `text`. Include `expected` with the previous note, even if empty, to detect intervening edits. Commits to project Git. |
 | `sync` | `project`. Pushes backup and merges from the configured base. Empty string means success. On a nonempty message review the warning and backup state. |
 | `settings` | Complete installation `settings`. Supply `expected` with the previous settings to prevent overwrites. Changes affect all projects. |

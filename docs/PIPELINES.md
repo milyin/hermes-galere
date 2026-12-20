@@ -1,11 +1,14 @@
 # Configure the team and pipelines
 
-Open **Pipelines** in the WebApp. Its two tabs share one draft.
+Open **Workflow**. All five tabs edit [one Git file](CONFIGURATION.md#edit-and-save) for this project.
 
-- In **Steps**, give a Worker instructions and define the choices it can return. You can also inspect each automatic check and operator decision here.
-- In **Pipelines**, put those steps in order. Decide what happens for every outcome. The same step can lead to different destinations in different pipelines.
+- **Team** defines named agents, their models and overall goals.
+- **Operations** defines reusable Worker instructions and the choices each Worker can return. It also lists the inputs and outcomes of built-in checks and waits.
+- **Pipelines** places operations in order and decides what happens after each outcome. The same operation can lead to different destinations in different pipelines.
+- **Schedules** defines [recurring work](SCHEDULES.md#set-a-schedule).
+- **workflow.yaml** shows the file behind the other four tabs. Use it to compare, copy or [merge an updated template](CONFIGURATION.md#merge-a-template-update).
 
-Open **Cards** and choose a card to see what actually ran.
+Open **Cards** to follow a particular task. **Activity → Runs** shows what actually ran.
 
 ## Follow the three supplied pipelines
 
@@ -25,34 +28,34 @@ The separate [project-wide Architect job](SCHEDULES.md#scheduler-and-schedules) 
 
 ## Edit a Worker step
 
-In **Steps**, search for a step name or a Worker. In the diagram, **Open step** takes you to the same place. Under **Edits affect**, each link leads to a pipeline and the position where it uses this step.
+In **Workflow → Operations**, search for an operation name or a Worker. In the diagram, **Open operation** takes you to the same place. Under **Edits affect**, each link leads to a pipeline and the position where it uses this operation.
 
-1. Choose **New step**, **Clone** on a similar step, or select an existing one. Give a new step a name such as `measure`. A clone starts unused. Existing routes keep their original step until you explicitly replace it.
-2. Select a **Worker** from [Team](#choose-a-model-and-instructions). In **Step prompt**, describe the task, scope and output. Place `{{choices}}` exactly once where the possible replies should appear. Write `\{{choices}}` to show a literal example. Galère inserts the choice instructions as plain text.
-3. For each choice, explain **when to select it** and **what to publish**. An unused step can add, rename or remove choices. Enter required fields as a comma-separated list such as `reason, links.benchmark`. To keep the reason optional, omit `reason`. A route that waits for resolution always needs a reason.
-4. Choose **Preview prompt**. Select a pipeline position to see any fields its checks add for GitHub tasks. Choose **Step alone** to review just the definition. At dispatch, Galère also supplies shared instructions, project notes, links, approval evidence where applicable and the JSON reply format.
-5. Choose **Save changes** or switch to **Pipelines** to connect the step in the same draft.
+1. Choose **New operation**, **Clone** on a similar operation, or select an existing one. Give a new operation a name such as `measure`. A clone starts unused. Existing routes keep their original operation until you explicitly replace it.
+2. Select a **Worker** from [Team](#choose-a-model-and-instructions). In **Operation prompt**, describe the task, scope and output. Place `{{choices}}` exactly once where the possible replies should appear. Write `\{{choices}}` to show a literal example. Galère inserts the choice instructions as plain text.
+3. For each choice, explain **when to select it** and **what to publish**. On an unused operation you can add, rename or remove choices. Enter required fields as a comma-separated list such as `reason, links.benchmark`. To keep the reason optional, omit `reason`. A route that waits for resolution always needs a reason.
+4. Choose **Preview prompt**. Select a pipeline position to see any fields its checks add for GitHub tasks. Choose **Operation alone** to review just the definition. At dispatch, Galère also supplies shared instructions, project notes, links, approval evidence where applicable and the JSON reply format.
+5. Choose **Save changes** or switch to **Pipelines** to place the operation in the same draft.
 
-[![Developer step with its prompt, choices and link to the affected pipeline](images/step.png)](images/step.png)
+[![Developer operation with its prompt, choices and link to the affected pipeline](images/step.png)](images/step.png)
 
-A linked step lets you change its Worker, prompt and choice wording for all uses. To change the names, number or required fields of its choices, **clone it**, change the copy and replace the old step in each intended pipeline. To delete a previously linked step, remove every use, save, then select **Delete** in Steps. These safeguards apply to project JSON, Staff edits and Git sync too. Started cards keep their [captured steps](#change-a-running-pipeline).
+You can change a linked operation’s Worker, prompt and choice wording for all uses. The controls to add, delete or rename choices or change required fields stay visible and disabled while a pipeline uses that operation. To change the available choices, **Clone** the operation, edit the copy and replace the old operation in the intended pipelines. To delete a previously linked operation, remove every use, save, then select **Delete** in Operations. These safeguards apply to YAML, Staff edits and Git sync too. Started cards keep their [captured steps](#change-a-running-pipeline).
 
 ## Results and destinations
 
-Select a pipeline name. Start at its **Entry step**. Each row shows the position, the outcomes, their current destinations and any required fields. A bent arrow goes to an earlier position or repeats this one. **Open** follows a transfer to another pipeline. A transfer keeps the same card, source, dependencies, priority, history and sessions.
+In **Workflow → Pipelines**, select a pipeline name. Start at its **Entry step**. Each row shows the position, the outcomes, their current destinations and any required fields. A bent arrow goes to an earlier position or repeats this one. **Open** follows a transfer to another pipeline. A transfer keeps the same card, source, dependencies, priority, history and sessions.
 
 [![The develop pipeline routes ready to Check delivery links and report to Check investigation report](images/pipeline.png)](images/pipeline.png)
 
 | To do this | In the diagram |
 | --- | --- |
 | Change a destination | Choose a position, another compatible pipeline or **Wait for resolution** beside a Worker choice. Select a choice to read its instructions. |
-| Add one step to a branch | Choose **+ Step** on that branch. Select a step and choose which outcome continues to the old destination. Choose **Insert step** and fill any missing destinations. Use **+ First step** to insert at the start. |
-| Replace a step | Select its title, choose a different step and inspect the affected outcomes. **Replace step** keeps matching destinations. Set the destinations for new choices. |
+| Add one step to a branch | Choose **+ Step** on that branch. Select an operation and choose which outcome continues to the old destination. Choose **Insert step** and fill any missing destinations. Use **+ First step** to insert at the start. |
+| Replace a step | Select its title, choose a different operation and inspect the affected outcomes. **Replace step** keeps matching destinations. Set the destinations for new choices. |
 | Reuse a step twice | Give each use a different **Position name**. The instructions are shared. Destinations, stacking and prerequisite rules belong to each position. |
-| Remove a position | Select the title and **Remove step**. Redirect the incoming routes and choose **Remove from pipeline**. The definition stays available in Steps. |
+| Remove a position | Select the title and **Remove step**. Redirect the incoming routes and choose **Remove from pipeline**. The definition stays available in Operations. |
 | Create a different pipeline | **Copy** duplicates the selected diagram. **New pipeline** starts from the default. Change its name, edit the routes and connect it with a handoff or an [issue rule](#route-issues-by-label). |
 
-Use **Undo** and **Redo** across both tabs. Outside text fields, use Ctrl or ⌘ with Z to undo and Shift+Z to redo. Escape closes an inline editor and keeps draft changes. **Save changes** validates the whole draft and commits one revision to project Git. **Discard** drops the unsaved changes. If another edit only changes a schedule, model or shared Worker prompt, the next save keeps both edits. If the steps, pipelines, routing, loop limit, Worker names or roles change, Galère stops the save. Copy text you want to keep, choose **Reload** and review the saved version before reapplying your edits.
+Use **Undo** and **Redo** across all Workflow tabs. Outside text fields, use Ctrl or ⌘ with Z to undo and Shift+Z to redo. Escape closes an inline editor and keeps draft changes. **Save changes** validates the whole draft and commits one revision to project Git. **Discard** drops the unsaved changes. Galère can keep an independent pipeline edit across a refresh that only changed a schedule, model or shared role prompt. If you see a revision warning, copy text you want to keep, choose **Reload** and review the saved version before reapplying your edits.
 
 ### Step types
 
@@ -71,32 +74,32 @@ Galère rejects missing destinations, unreachable positions, incompatible inputs
 
 ## Choose a model and instructions
 
-Open **Team → Edit** beside the agent you want to configure. Changes apply on the next turn. Project settings go into the project’s local Git history. Changes to **Installation Staff** apply across all projects.
+Open **Workflow → Team** and choose **Edit** beside a project agent. Choose **Apply to draft** and **Save changes**. Future turns pick up the saved settings. For the shared Technician and Repair Service, use **Service → Installation → Installation Staff**.
 
-- **Role** selects instructions for routine scheduled work. The Merger role is reserved for approved integration. A card gets its instructions from **Steps**. The Worker’s name identifies it in steps, schedules, sessions and memory.
+- **Role** selects scheduled duties and the default goal. **Role prompt** describes what the Worker should achieve across assignments. Use **Use default role prompt** to restore the supplied goal. The Merger role is reserved for approved integration.
 - **Harness** runs a Worker. Use Codex CLI. For a Staff profile, set its **Hermes provider** to override the profile default.
 - **Model** accepts a model ID available to that account. Leave it empty for the default. Choose a supported **Reasoning** effort. Higher effort may increase cost and run time.
-- **Prompt override** adds guidance shared across that agent’s work. **Step prompt** applies wherever that step is used. Keep task requirements in the issue. Galère generates the [result format](CONTRACTS.md#worker-protocol) automatically.
+- For a Staff member, **Prompt override** adds to the profile’s base instructions. For a Worker, **Operations → Operation prompt** defines what to do on that step. Keep task requirements in the issue. Galère generates the [result format](CONTRACTS.md#worker-protocol).
 - A Worker can use its own [GitHub App](SETUP.md#several-repositories-or-apps). A repository’s assignment for that agent takes precedence.
 
 If Codex cannot use a model, open the run log to check which model was selected. Correct the ID in **Team** or clear it for the default. Choose **Retry step** on the affected card. Only the provider can confirm account access for a specific model.
 
-Use **Settings → Project → Project instructions** for shared guidance, such as a test command or coding convention. Use **Scheduled prompt** for one recurring job. Keep credentials and private keys out of all prompts.
+Use **Project → General → Project instructions** for shared guidance, such as a test command or coding convention. Use **Scheduled prompt** for one recurring job. Keep credentials and private keys out of all prompts.
 
-For help choosing settings, open **Team → Project Manager → Chat**. Ask for a proposal such as “Review recent retries and suggest changes to the Reviewer instructions. Leave settings unchanged.” Check the resulting configuration after requesting an edit.
+For help choosing settings, open **Workflow → Team → Project Manager → Chat**. Ask for a proposal such as “Review recent retries and suggest changes to the Reviewer instructions. Leave settings unchanged.” Check the resulting configuration after requesting an edit.
 
 ## Add a testing step
 
 Suppose only changes to a hot path need a benchmark before review. Give the Developer a way to request one. The benchmark can run alongside other work, so choose a repeatable test that tolerates concurrent jobs.
 
-1. In **Team**, add a Worker named `Tester` with the **Custom** role. Give it your benchmark command and instructions for publishing results.
-2. In **Pipelines → Steps**, choose **New step**. Name it `measure`, choose `Tester` and enter “Measure the proposed revision. {{choices}}” in **Step prompt**. Set **Prompt for ready** to “Publish results tied to the exact revision.” Keep `blocked` for a machine or data problem.
-3. Select `develop` in **Steps**, choose **Clone** and name the copy `conditional`. Choose **Add choice**. Name it `needs_benchmark`. Set its prompt to “The change touches a hot path. Publish the proposed delivery and explain why it needs a benchmark before review.” Set **Required fields** to `links.delivery, reason`.
+1. In **Workflow → Team**, add a Worker named `Tester` with the **Custom** role. Give it your benchmark command and instructions for publishing results. Choose **Apply to draft**.
+2. In **Workflow → Operations**, choose **New operation**. Name it `measure`, choose `Tester` and enter “Measure the proposed revision. {{choices}}” in **Operation prompt**. Set **Prompt for ready** to “Publish results tied to the exact revision.” Keep `blocked` for a machine or data problem.
+3. Select `develop` in **Operations**, choose **Clone** and name the copy `conditional`. Choose **Add choice**. Name it `needs_benchmark`. Set its prompt to “The change touches a hot path. Publish the proposed delivery and explain why it needs a benchmark before review.” Set **Required fields** to `links.delivery, reason`.
 4. Switch to **Pipelines** and select `develop`. Select the Developer’s title at the start, choose `conditional` and select **Replace step**. The position keeps the name `develop`. Its old choices keep their destinations.
 5. Beside `needs_benchmark`, choose `review` as the destination, then **+ Step**. Choose `measure` with `ready` continuing to `review` and select **Insert step**. The `blocked` choice already waits for resolution. Check that the ordinary `ready` path still goes to `check_delivery`.
 6. [Test a reply](#test-a-reply) on `develop` and choose **Save changes**. The [offline scenario](scenarios/conditional-testing.yaml) demonstrates this route across a gateway restart.
 
-To remove the benchmark path, replace `conditional` with the original `develop` step, remove the `measure` position and save. Delete unused definitions in **Steps** if you no longer need them.
+To remove the benchmark path, replace `conditional` with the original `develop` step, remove the `measure` position and save. Delete unused operations in **Operations** if you no longer need them.
 
 ## Test a reply
 
@@ -118,17 +121,17 @@ Expect `measure`. Remove `reason` and try again. The error should point to `/rea
 
 [![A sample needs_benchmark reply in the pipeline editor routes the card to measure](images/test-reply.png)](images/test-reply.png)
 
-The preview checks the draft and the JSON Schema. It runs locally without starting a Worker, creating a card or contacting GitHub. A live run separately verifies publications, target revisions and operator decisions. Expand **JSON Schema for this step** for the exact contract. See **Stats → Replies** for validation errors from real runs.
+The preview checks the draft and the JSON Schema. It runs locally without starting a Worker, creating a card or contacting GitHub. A live run separately verifies publications, target revisions and operator decisions. Expand **JSON Schema for this step** for the exact contract. See **Activity → Stats → Replies** for validation errors from real runs.
 
 ## Stop repeated work
 
-In **Pipelines → Issue routing & limits**, set **Maximum visits to the same Worker step** (1–100, default 3). If development and review keep sending the card back to one another, Galère pauses it before a fourth development turn and alerts the Technician. Each position has its own count. Changing pipelines or restarting the gateway keeps the counts. A new operator decision or a wait for unfinished subtasks starts a fresh count. Repeated reads of one approval and pauses on a prerequisite keep the count. During umbrella review, a change to the integrated target detected by the Manager starts a new assessment budget. Reply corrections have their own [retry limit](CONFIGURATION.md#installation-settings).
+In **Workflow → Pipelines → Issue routing & limits**, set **Maximum visits to the same Worker step** (1–100, default 3). If development and review keep sending the card back to one another, Galère pauses it before a fourth development turn and alerts the Technician. Each position has its own count. Changing pipelines or restarting the gateway keeps the counts. A new operator decision or a wait for unfinished subtasks starts a fresh count. Repeated reads of one approval and pauses on a prerequisite keep the count. During umbrella review, a change to the integrated target detected by the Manager starts a new assessment budget. Reply corrections have their own [retry limit](CONFIGURATION.md#installation-settings).
 
 Open the stalled card. Compare the route in **Activity** with the last replies. **Retry step** starts a fresh count on the captured workflow. If you fixed the workflow itself, use [Restart card](CARDS.md#retry-park-restart-or-delete) to capture the corrected version.
 
 ## Route issues by label
 
-In **Pipelines → Issue routing & limits**, select the default task pipeline and the umbrella pipeline. For a separate route for a class of issues, copy an existing task pipeline and name the copy. Open **Issue routing & limits** and choose **Add rule**. Enter a label such as `release`, select that copy and choose **Save changes**. The rule and its pipeline can be saved together.
+In **Workflow → Pipelines → Issue routing & limits**, select the default task pipeline and the umbrella pipeline. For a separate route for a class of issues, copy an existing task pipeline and name the copy. Open **Issue routing & limits** and choose **Add rule**. Enter a label such as `release`, select that copy and choose **Save changes**. The rule and its pipeline can be saved together.
 
 Apply the [intake label](CARDS.md#intake-label) and any routing labels before the Manager scans a new issue. The reserved `umbrella` label takes precedence. Otherwise the first matching rule wins. With no match, Galère uses the default. Removing a label after intake leaves the existing card in its pipeline.
 
@@ -142,7 +145,7 @@ When a card starts, Galère captures its entry pipeline, all reachable transfers
 
 ## Worker memory
 
-Open **Team → Memory** for a Worker. Review its notes, correct outdated advice and choose **Save to Git**. Keep reusable notes about the project, such as a test that needs a local service.
+Open **Workflow → Team → Memory** for a Worker. Review its notes, correct outdated advice and choose **Save to Git**. Keep reusable notes about the project, such as a test that needs a local service.
 
 Each named Worker in each project has a separate `memory/<Worker>.md` file. A Worker can add notes with its result. Only the last 12,000 characters enter work prompts. The file can hold up to 256 KB. Notes enter the project’s Git history and [optional backup](SETUP.md#7-back-up-or-restore-configuration). Editing the current file does not erase older commits.
 

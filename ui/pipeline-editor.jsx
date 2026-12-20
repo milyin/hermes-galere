@@ -1,5 +1,8 @@
-import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, Doc, Heading, Icon, Input, Panel, Problem, copy, useApp, useDirty } from './common'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Button, Doc, Heading, Icon, Input, Panel, Problem, copy, useApp, Tabs } from './common'
+import { useDocument, SaveBar } from './document-draft'
+import { YamlEditor } from './yaml-editor'
+import { Team, Schedules } from './configuration'
 import { validLabel } from './setup'
 import {
   compatibleRevision,
@@ -23,75 +26,86 @@ import { StepList } from './pipeline-steps'
 
 // The whole page is a single Git edit. A handoff can refer to an unsaved copy
 // and a new step may be used in several pipelines before it is committed.
-export function Pipelines() {
+const tabs = ['Team', 'Operations', 'Pipelines', 'Schedules', 'workflow.yaml']
+const pages = {
+  Team: 'team',
+  Operations: 'steps',
+  Pipelines: 'pipeline',
+  Schedules: 'schedules',
+  'workflow.yaml': 'yaml',
+}
+function identities(cfg) {
+  return JSON.stringify([
+    cfg.repositories,
+    cfg.backup,
+    Object.entries(cfg.workers)
+      .filter(([, v]) => v.app)
+      .map(([k, v]) => [k, v.app]),
+  ])
+}
+export function Workflow() {
   const {
     project,
-    act,
-    ask,
     state: { catalog, cards },
     destination,
     pipelineSelection,
     pending,
   } = useApp()
-  const [history, remember] = useState()
-  const [view, choose] = useState(() =>
-    destination ? { pipe: destination } : pipelineSelection.current.get(project.id) || {},
-  )
-  const tabId = useId()
+  const [view, choose] = useState(() => {
+    const last = pipelineSelection.current.get(project.id)
+    if (destination?.pipeline) return { pipe: destination.pipeline }
+    if (Object.hasOwn(pages, destination)) return { page: pages[destination] }
+    return last || { page: 'team' }
+  })
   const savedStep = useRef({ kind: view.kind, id: view.id })
-  const focusSession = useRef(0)
   const [problem, warn] = useState()
   const section = useRef()
   const [target, focus] = useState()
-  const initial = useMemo(() => draftFor(project.config), [project.config])
-  const saving = history?.submitted === project.revision
-  const accepted = history?.submitted && !saving
-  const obsolete =
-    history &&
-    !saving &&
-    history.revision !== project.revision &&
-    JSON.stringify(history.d) === JSON.stringify(history.base)
-  const refresh =
-    history &&
-    !accepted &&
-    !obsolete &&
-    !saving &&
-    history.revision !== project.revision &&
-    compatibleRevision(history.base, initial, history.cfg, project.config)
-  const current =
-    accepted || obsolete
-      ? null
-      : refresh
-        ? { ...history, cfg: project.config, revision: project.revision, base: initial }
-        : history
-  const {
-    base = initial,
-    cfg = project.config,
-    revision = project.revision,
-    d = initial,
-    past = [],
-    future = [],
-  } = current || {}
-  const dirty = !!current && JSON.stringify(d) !== JSON.stringify(base)
-  const stale = dirty && project.revision !== revision && !saving
-  const selected = accepted ? history.selected : view.pipe
-  const pipe = selected && Object.hasOwn(d.pipelines, selected) ? selected : d.default_pipeline
-  const p = d.pipelines[pipe]
   const page = view.page || 'pipeline'
   const library = page === 'steps'
-  const tab = library ? 'steps' : 'pipelines'
-  useDirty(dirty && !saving)
+  const tab = Object.keys(pages).find((key) => pages[key] === page) || 'Pipelines'
+  const editor = useDocument({
+    file: 'workflow',
+    view: view.editor === 'test' ? { pipe: view.pipe } : view,
+    show: (next) =>
+      choose(
+        next || { page: page === 'yaml' ? 'team' : page, pipe: view.pipe, kind: view.kind, id: view.id },
+      ),
+    start: (cfg) => ({ cfg, d: draftFor(cfg) }),
+    prepare: () => prepare(),
+    failure: (e) => failure(e),
+    clear: () => warn(),
+    compatible: (before, after, history) =>
+      [history, ...history.past, ...history.future].every(
+        (x) => x.entry.form.cfg === before.cfg && !x.entry.yaml,
+      ) && compatibleRevision(before.d, after.d, before.cfg, after.cfg),
+    afterSave: () => {
+      warn()
+      if (page === 'yaml') return
+      const last = library ? view : savedStep.current
+      savedStep.current = {
+        kind: last.kind,
+        id: last.kind === 'step' && d.steps[last.id] ? display(d.steps[last.id]) : last.id,
+      }
+      choose({ page, pipe: display(p), ...(library ? savedStep.current : {}) })
+    },
+  })
+  const {
+    form: { cfg, d },
+    revision,
+    dirty,
+    saving,
+  } = editor
+  const pipe = view.pipe && Object.hasOwn(d.pipelines, view.pipe) ? view.pipe : d.default_pipeline
+  const p = d.pipelines[pipe]
   useEffect(() => {
-    if (!dirty && !saving && !accepted)
+    if (!dirty && !saving && page !== 'yaml')
       pipelineSelection.current.set(project.id, { page, pipe, kind: view.kind, id: view.id })
-  }, [dirty, saving, accepted, project.id, page, pipe, view.kind, view.id])
-  useEffect(() => {
-    if (accepted) choose({ page, pipe, ...history.library })
-    if (accepted || obsolete) remember()
-  }, [accepted, obsolete, page, pipe])
+  }, [dirty, saving, project.id, page, pipe, view.kind, view.id])
   useLayoutEffect(() => {
     if (!target || pending) return
     const here = section.current
+    if (!here) return
     const field =
       here.querySelector(target.selector) ||
       here.querySelector('[aria-invalid=true]') ||
@@ -111,49 +125,13 @@ export function Pipelines() {
     choose({ pipe, ...next })
     if (selector) focus({ selector, select })
   }
-  // A test is a temporary view of one exact draft. Never resurrect its
-  // request or sample when undoing or redoing an edit.
-  const origin = view.editor === 'test' ? { pipe } : { ...view, pipe }
   const action = (mutate, next, selector, select) => {
     if (pending || saving) return
     const draft = copy(d)
     mutate(draft)
-    const active = document.activeElement
-    const editing = active?.matches('input[type=text],input[type=number],textarea') ? active : null
-    const group = editing && editing === current?.editing && current.focusSession === focusSession.current
-    remember({
-      base,
-      cfg,
-      revision,
-      d: draft,
-      editing,
-      focusSession: focusSession.current,
-      past: group ? past : [...past.slice(-39), { d, view: origin }],
-      future: [],
-    })
-    warn()
+    editor.update({ cfg, d: draft })
     if (next) show(next, selector, select)
     else if (view.editor === 'test') show({})
-  }
-  const travel = (redo) => {
-    const dest = (redo ? future : past).at(-1)
-    if (!dest || saving) return
-    const now = { d, view: origin }
-    remember({
-      base,
-      cfg,
-      revision,
-      d: dest.d,
-      past: redo ? [...past, now] : past.slice(0, -1),
-      future: redo ? future.slice(0, -1) : [...future, now],
-    })
-    warn()
-    choose(dest.view)
-  }
-  const reset = () => {
-    remember()
-    warn()
-    show({ page, pipe, kind: view.kind, id: view.id }, library ? '.gl-definition' : '.gl-design-section')
   }
   const reject = (err) => {
     warn(err)
@@ -179,34 +157,16 @@ export function Pipelines() {
     }
     return materialize(d, cfg)
   }
-  const save = () => {
-    if (!dirty || stale || saving) return
-    const value = prepare()
-    if (!value) return
-    act(
-      'configure',
-      { ...value, revision },
-      (next) => {
-        warn()
-        // Retain the just-saved diagram until the overview poll returns with
-        // the new revision. Never flash the old graph after a successful save.
-        const last = library ? view : savedStep.current
-        const saved = last?.kind === 'step' && Object.hasOwn(d.steps, last.id)
-        savedStep.current = { kind: last?.kind, id: saved ? display(d.steps[last.id]) : last?.id }
-        const selection = library ? savedStep.current : {}
-        remember(
-          next === revision
-            ? undefined
-            : { ...current, submitted: revision, selected: display(p), library: selection },
-        )
-        choose({
-          page,
-          pipe: next === revision ? display(p) : pipe,
-          ...(next === revision ? selection : { id: view.id, kind: view.kind }),
-        })
-      },
-      failure,
-    )
+  const workflow = {
+    dirty,
+    revision,
+    cfg: tab === 'Team' || tab === 'Schedules' ? materialize(d, cfg).config : cfg,
+    apply: (next) => {
+      const { workers, staff, schedules, repositories, backup } = next
+      const draft = copy(d)
+      for (const op of Object.values(draft.steps)) op.worker = next.steps[display(op)].worker
+      editor.update({ cfg: { ...cfg, workers, staff, schedules, repositories, backup }, d: draft }, false)
+    },
   }
   const open = (dest) => show(dest, '.gl-design-section')
   const create = (from) => {
@@ -241,10 +201,11 @@ export function Pipelines() {
     warn,
     open,
   }
-  const switchTab = (target, move = false) => {
-    if (target === tab) return
-    show(target === 'steps' ? { ...savedStep.current, page: 'steps' } : { page: 'pipeline' })
-    if (move) document.getElementById(tabId + target)?.focus()
+  const switchTab = (key) => {
+    if (library) savedStep.current = { kind: view.kind, id: view.id }
+    const next = { pipe, page: pages[key], ...(key === 'Operations' ? savedStep.current : {}) }
+    if (!editor.raw && (key === 'Team' || key === 'Schedules') && !prepare()) return
+    editor.changeView(next, key === 'workflow.yaml')
   }
   const shortcut = (event) => {
     if (pending || saving || event.defaultPrevented || event.isComposing) return
@@ -263,10 +224,7 @@ export function Pipelines() {
       show({}, trigger || step + '.gl-step-trigger')
       return
     }
-    if (!(event.metaKey || event.ctrlKey) || event.altKey || !['y', 'z'].includes(key)) return
-    if (event.target.matches('input,textarea,[contenteditable=true]')) return
-    event.preventDefault()
-    travel(event.shiftKey || key === 'y')
+    editor.bind.onKeyDown(event)
   }
   const stored = Object.hasOwn(cfg.pipelines, pipe)
   const refs = uses(d, pipe)
@@ -279,286 +237,200 @@ export function Pipelines() {
   const nameIssue = nameError(d.pipelines, pipe, 'pipeline', cfg.pipelines)
   return (
     <Designer.Provider value={model}>
-      <Heading
-        name="Pipelines"
-        note={
-          <>
-            {library
-              ? 'Define a Worker’s task and the choices it can return. Inspect built-in checks and waits here.'
-              : 'Choose existing steps and set where each outcome sends the card.'}{' '}
-            {library ? (
-              <Doc topic="steps">How to edit a step</Doc>
-            ) : (
-              <Doc topic="pipeline">Pipeline guide</Doc>
-            )}
-          </>
-        }
-      >
-        {library ? (
-          <NewStep />
-        ) : (
-          <Button icon="plus" onClick={() => create()} disabled={!canAdd}>
-            New pipeline
-          </Button>
-        )}
-      </Heading>
-      <div
-        className="gl-designer"
-        onKeyDown={shortcut}
-        onFocusCapture={(e) => {
-          focusSession.current++
-          if (e.target.matches(':focus-visible') && !e.target.closest('.gl-save-bar'))
-            e.target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-        }}
-      >
-        <div className="gl-subtabs" role="tablist" aria-label="Steps and pipelines">
-          {['steps', 'pipelines'].map((key) => (
-            <Button
-              key={key}
-              id={tabId + key}
-              role="tab"
-              tone="ghost"
-              aria-selected={tab === key}
-              aria-controls={tabId + 'panel'}
-              tabIndex={key === tab ? 0 : -1}
-              onClick={() => switchTab(key)}
-              onKeyDown={(e) => {
-                if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
-                  e.preventDefault()
-                  switchTab(
-                    e.key === 'Home'
-                      ? 'steps'
-                      : e.key === 'End'
-                        ? 'pipelines'
-                        : library
-                          ? 'pipelines'
-                          : 'steps',
-                    true,
-                  )
+      <div className="gl-designer" {...editor.bind} onKeyDown={shortcut}>
+        <Tabs label="Workflow" items={tabs} selected={tab} choose={switchTab}>
+          {editor.raw ? (
+            <YamlEditor editor={editor} />
+          ) : page === 'team' ? (
+            <Team workflow={workflow} />
+          ) : page === 'schedules' ? (
+            <Schedules workflow={workflow} />
+          ) : (
+            <>
+              <Heading
+                name={library ? 'Operations' : 'Pipelines'}
+                note={
+                  <>
+                    {library
+                      ? 'Define a Worker’s task and the choices it can return. Inspect built-in checks and waits here.'
+                      : 'Choose an operation for each position and set where its outcomes send the card.'}{' '}
+                    {library ? (
+                      <Doc topic="steps">How to edit an operation</Doc>
+                    ) : (
+                      <Doc topic="pipeline">Pipeline guide</Doc>
+                    )}
+                  </>
                 }
-              }}
-            >
-              {key === 'steps' ? 'Steps' : 'Pipelines'}
-            </Button>
-          ))}
-        </div>
-        <div role="tabpanel" id={tabId + 'panel'} aria-labelledby={tabId + tab} className="gl-stack">
-          {!library && (
-            <div className="gl-design-tabs" role="group" aria-label="Pipelines and rules">
-              {Object.entries(d.pipelines).map(([k, row]) => (
-                <Button
-                  key={k}
-                  aria-pressed={page === 'pipeline' && pipe === k}
-                  onClick={() => open({ pipe: k })}
-                >
-                  {display(row)}
-                </Button>
-              ))}
-              <span className="gl-spacer" />
+              >
+                {library ? (
+                  <NewStep />
+                ) : (
+                  <Button icon="plus" onClick={() => create()} disabled={!canAdd}>
+                    New pipeline
+                  </Button>
+                )}
+              </Heading>
+              {!library && (
+                <div className="gl-design-tabs" role="group" aria-label="Pipelines and rules">
+                  {Object.entries(d.pipelines).map(([k, row]) => (
+                    <Button
+                      key={k}
+                      aria-pressed={page === 'pipeline' && pipe === k}
+                      onClick={() => open({ pipe: k })}
+                    >
+                      {display(row)}
+                    </Button>
+                  ))}
+                  <span className="gl-spacer" />
 
-              <Button aria-pressed={page === 'routing'} onClick={() => open({ page: 'routing' })}>
-                Issue routing &amp; limits
-              </Button>
-            </div>
-          )}
-          <div className="gl-design-section" tabIndex={-1} ref={section}>
-            {stale && (
-              <Problem>
-                Project settings changed while you were editing. Copy changes you want to keep, then choose
-                Reload to see the saved version.
-              </Problem>
-            )}
-            {problem &&
-              !problem.step &&
-              problem.rule == null &&
-              !problem.id &&
-              problem.field !== 'limit' &&
-              problem.editor !== 'name' && (
-                <div className="gl-design-error" tabIndex={-1}>
-                  <Problem>{problem.message}</Problem>
+                  <Button aria-pressed={page === 'routing'} onClick={() => open({ page: 'routing' })}>
+                    Issue routing &amp; limits
+                  </Button>
                 </div>
               )}
-            {library ? (
-              <Library />
-            ) : page === 'routing' ? (
-              <Routing {...model} />
-            ) : (
-              <section className="gl-panel gl-pipeline" aria-label={'Pipeline ' + display(p)}>
-                <div className="gl-pipe-head">
-                  <div className="gl-pipe-title">
-                    {view.editor === 'name' ? (
-                      <div className="gl-rename">
+              <div className="gl-design-section" tabIndex={-1} ref={section}>
+                {problem &&
+                  !problem.step &&
+                  problem.rule == null &&
+                  !problem.id &&
+                  problem.field !== 'limit' &&
+                  problem.editor !== 'name' && (
+                    <div className="gl-design-error" tabIndex={-1}>
+                      <Problem>{problem.message}</Problem>
+                    </div>
+                  )}
+                {library ? (
+                  <Library />
+                ) : page === 'routing' ? (
+                  <Routing {...model} />
+                ) : (
+                  <section className="gl-panel gl-pipeline" aria-label={'Pipeline ' + display(p)}>
+                    <div className="gl-pipe-head">
+                      <div className="gl-pipe-title">
+                        {view.editor === 'name' ? (
+                          <div className="gl-rename">
+                            <Input
+                              label="Pipeline name"
+                              value={p.name}
+                              error={nameIssue}
+                              maxLength={48}
+                              onChange={(v) =>
+                                action((x) => {
+                                  x.pipelines[pipe].name = v
+                                })
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && !nameIssue) show({}, '.gl-pipe-title button')
+                              }}
+                            />
+                            <Button
+                              tone="small"
+                              disabled={!!nameIssue}
+                              onClick={() => show({}, '.gl-pipe-title button')}
+                            >
+                              Done
+                            </Button>
+                          </div>
+                        ) : (
+                          <h3>
+                            <Button
+                              tone="ghost"
+                              aria-label={'Rename pipeline ' + display(p)}
+                              onClick={() => show({ editor: 'name' }, '.gl-rename input', true)}
+                            >
+                              {display(p)} <Icon name="edit" size={14} />
+                            </Button>
+                          </h3>
+                        )}
+                        <p>
+                          {catalog.inputs[inputOf(p)]} · {refs.join(' · ') || 'No incoming rule yet'}
+                        </p>
+                        {!!openCount && (
+                          <small>
+                            {openCount} open {openCount === 1 ? 'card' : 'cards'} assigned.{' '}
+                            {!refs.length && deleteHint}
+                          </small>
+                        )}
+                      </div>
+                      <div className="gl-row">
                         <Input
-                          label="Pipeline name"
-                          value={p.name}
-                          error={nameIssue}
-                          maxLength={48}
-                          onChange={(v) =>
+                          label="Entry step"
+                          value={p.entry}
+                          options={Object.entries(p.states)
+                            .filter(([id, node]) => id === p.entry || !needsWorker(catalog, node))
+                            .map(([id, node]) => [id, display(node)])}
+                          onChange={(id) =>
                             action((x) => {
-                              x.pipelines[pipe].name = v
+                              x.pipelines[pipe].entry = id
                             })
                           }
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' && !nameIssue) show({}, '.gl-pipe-title button')
-                          }}
                         />
                         <Button
                           tone="small"
-                          disabled={!!nameIssue}
-                          onClick={() => show({}, '.gl-pipe-title button')}
+                          disabled={!canAdd}
+                          aria-label={'Copy pipeline ' + display(p)}
+                          onClick={() => create(pipe)}
                         >
-                          Done
+                          Copy
+                        </Button>
+                        <Button
+                          tone="small dangerText"
+                          disabled={!!deleteHint}
+                          aria-label={'Delete pipeline ' + display(p)}
+                          title={deleteHint || 'Delete this pipeline from the draft'}
+                          onClick={() => show({ editor: 'delete' }, '.gl-delete button')}
+                        >
+                          Delete
                         </Button>
                       </div>
-                    ) : (
-                      <h3>
-                        <Button
-                          tone="ghost"
-                          aria-label={'Rename pipeline ' + display(p)}
-                          onClick={() => show({ editor: 'name' }, '.gl-rename input', true)}
-                        >
-                          {display(p)} <Icon name="edit" size={14} />
+                    </div>
+                    {view.editor === 'delete' && !deleteHint && (
+                      <div className="gl-delete gl-line">
+                        <p className="gl-grow">
+                          Remove {display(p)} from this draft? Its operations stay available in Operations.
+                          Completed cards keep their captured routes.
+                        </p>
+                        <Button tone="small" onClick={() => show({})}>
+                          Keep pipeline
                         </Button>
-                      </h3>
+                        <Button
+                          tone="small dangerText"
+                          onClick={() =>
+                            action(
+                              (x) => {
+                                delete x.pipelines[pipe]
+                              },
+                              { pipe: d.default_pipeline },
+                              '.gl-design-section',
+                            )
+                          }
+                        >
+                          Remove pipeline
+                        </Button>
+                      </div>
                     )}
-                    <p>
-                      {catalog.inputs[inputOf(p)]} · {refs.join(' · ') || 'No incoming rule yet'}
-                    </p>
-                    {!!openCount && (
-                      <small>
-                        {openCount} open {openCount === 1 ? 'card' : 'cards'} assigned.{' '}
-                        {!refs.length && deleteHint}
-                      </small>
+                    {view.editor === 'name' && (
+                      <p className="gl-name-note">
+                        {stored
+                          ? 'Intake, handoffs and future restarts follow a new name. Started cards keep their captured steps.'
+                          : 'Copy of ' +
+                            (view.copyOf || 'an existing pipeline') +
+                            '. Set a handoff or an issue rule to start cards here.'}{' '}
+                        {nameHelp}
+                      </p>
                     )}
-                  </div>
-                  <div className="gl-row">
-                    <Input
-                      label="Entry step"
-                      value={p.entry}
-                      options={Object.entries(p.states)
-                        .filter(([id, node]) => id === p.entry || !needsWorker(catalog, node))
-                        .map(([id, node]) => [id, display(node)])}
-                      onChange={(id) =>
-                        action((x) => {
-                          x.pipelines[pipe].entry = id
-                        })
-                      }
-                    />
-                    <Button
-                      tone="small"
-                      disabled={!canAdd}
-                      aria-label={'Copy pipeline ' + display(p)}
-                      onClick={() => create(pipe)}
-                    >
-                      Copy
-                    </Button>
-                    <Button
-                      tone="small dangerText"
-                      disabled={!!deleteHint}
-                      aria-label={'Delete pipeline ' + display(p)}
-                      title={deleteHint || 'Delete this pipeline from the draft'}
-                      onClick={() => show({ editor: 'delete' }, '.gl-delete button')}
-                    >
-                      Delete
-                    </Button>
-                  </div>
-                </div>
-                {view.editor === 'delete' && !deleteHint && (
-                  <div className="gl-delete gl-line">
-                    <p className="gl-grow">
-                      Remove {display(p)} from this draft? Its reusable steps stay in Steps. Completed cards
-                      keep their captured routes.
-                    </p>
-                    <Button tone="small" onClick={() => show({})}>
-                      Keep pipeline
-                    </Button>
-                    <Button
-                      tone="small dangerText"
-                      onClick={() =>
-                        action(
-                          (x) => {
-                            delete x.pipelines[pipe]
-                          },
-                          { pipe: d.default_pipeline },
-                          '.gl-design-section',
-                        )
-                      }
-                    >
-                      Remove pipeline
-                    </Button>
-                  </div>
+                    <StepList />
+                  </section>
                 )}
-                {view.editor === 'name' && (
-                  <p className="gl-name-note">
-                    {stored
-                      ? 'Intake, handoffs and future restarts follow a new name. Started cards keep their captured steps.'
-                      : 'Copy of ' +
-                        (view.copyOf || 'an existing pipeline') +
-                        '. Set a handoff or an issue rule to start cards here.'}{' '}
-                    {nameHelp}
-                  </p>
-                )}
-                <StepList />
-              </section>
-            )}
-          </div>
-        </div>
-        <p>
-          Save changes to project Git when you’re ready. Started cards keep their{' '}
-          <Doc topic="snapshot">captured steps</Doc>.
-        </p>
-        {(dirty || past.length > 0 || future.length > 0) && (
-          <div className="gl-save-bar">
-            <span role="status">
-              {saving
-                ? 'Loading saved changes…'
-                : stale
-                  ? 'Settings have changed'
-                  : dirty
-                    ? 'Unsaved changes'
-                    : 'No changes'}
-            </span>
-            <Button
-              tone="small"
-              icon="undo"
-              aria-label="Undo"
-              title="Undo"
-              disabled={!past.length || saving}
-              onClick={() => travel(false)}
-            >
-              Undo
-            </Button>
-            <Button
-              tone="small"
-              icon="redo"
-              aria-label="Redo"
-              title="Redo"
-              disabled={!future.length || saving}
-              onClick={() => travel(true)}
-            >
-              Redo
-            </Button>
-            <span className="gl-spacer" />
-            <Button
-              tone="small ghost"
-              disabled={saving}
-              onClick={() =>
-                dirty
-                  ? ask(
-                      'Discard changes',
-                      'Reload all steps, pipelines and routing rules from the project. This removes every unsaved change on this page.',
-                      reset,
-                    )
-                  : reset()
-              }
-            >
-              {stale ? 'Reload' : 'Discard'}
-            </Button>
-            <Button tone="primary" icon="check" disabled={!dirty || stale || saving} onClick={save}>
-              Save changes
-            </Button>
-          </div>
-        )}
+              </div>
+              <p>
+                Save changes to project Git when you’re ready. Started cards keep their{' '}
+                <Doc topic="snapshot">captured steps</Doc>.
+              </p>
+            </>
+          )}
+        </Tabs>
+        <SaveBar editor={editor} alsoProject={identities(cfg) !== identities(project.config)} />
       </div>
     </Designer.Provider>
   )

@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
 
@@ -244,7 +245,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
     package = agent / "plugins/galere"
     assert (package / "plugin.yaml").is_file()
     sys.path.insert(0, str(package))
-    from galere import host, logs, prompts, runtime, workspace
+    from galere import documents, host, logs, prompts, runtime, workspace
     from galere.projects import History
     from galere.scheduler import slots
     from galere.service import Service
@@ -308,6 +309,8 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
 
     def staff(request):
         last = request["messages"][-1]
+        if "Operator request to reconcile a YAML template merge" in str(last):
+            return json.dumps(dict(reason="Respect the project capacity.", resolutions=["slots: 2"]))
         if last["role"] == "tool":
             try:
                 result = json.loads(last["content"])
@@ -458,6 +461,25 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             assert (candidate / "plugin.yaml").read_bytes() == (package / "plugin.yaml").read_bytes()
             print("PASS Technician escalated to Repair Service and prepared an isolated local checkout")
             app.operator("scheduler", dict(enabled=True))
+            # An installed template changes the same field as our local draft.
+            # Only the installation-side template is substituted. Run a real managed
+            # Hermes profile against the isolated provider and collect its text.
+            history = History(store, project_id)
+            pair = history.files()
+            templates = history.files(templates=True)
+            templates["project"] = templates["project"].replace("slots: 1", "slots: 3")
+            info = dict(project=project_id, revision=changed["revision"], file="project")
+            ours = pair["project"].replace("slots: 1", "slots: 2")
+            with patch.object(documents, "installed", templates.__getitem__):
+                merged = app.read("documents", {**info, "op": "merge", "files": {**pair, "project": ours}})
+                assert merged.pop("conflicts") == 1
+                request = app.operator("request_merge", {**info, **merged, "ours": ours})
+            successful(state("SELECT * FROM runs WHERE id=?", request))
+            app.engine().reconcile()
+            proposal = app.read("merge_proposal", dict(project=project_id, run=request, text=merged["text"]))
+            assert proposal["status"] == "ready" and proposal["text"] == ours
+            assert history.files() == pair and history.git("rev-parse", "HEAD") == changed["revision"]
+            print("PASS Repair Service proposed a YAML conflict resolution without writing either file")
             # Unlike the subprocesses, this test process predates the CLI key import.
             # Bind the same isolated profile scope that Hermes uses for a new request.
             from agent.secret_scope import build_profile_secret_scope, reset_secret_scope, set_secret_scope

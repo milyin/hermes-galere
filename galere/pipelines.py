@@ -6,7 +6,7 @@ import hashlib
 import re
 from copy import deepcopy
 
-from . import step_templates, steps
+from . import documents, step_templates, steps
 from .steps import NAME
 from .store import Error, encode
 
@@ -132,6 +132,7 @@ EXTERNAL = {"develop": {"ready": ["links.delivery"]}}
 
 def catalog():
     return {
+        "role_prompts": steps.ROLE_PROMPTS,
         "inputs": INPUTS,
         "publication_checks": sorted(steps.REPLY_CHECKS),
         "inputs_required": steps.REQUIRED,
@@ -176,61 +177,6 @@ def operation(name, **on):
 
 def close(reassess):
     return operation("close", closed={"complete": True}, stale=reassess)
-
-
-def default_graph():
-    """The same reusable steps and explicit routes as those in the editor."""
-
-    def place(step, **on):
-        return node({"step": step}, **on, blocked={"wait": "resolution"})
-
-    develop = {
-        "develop": place("develop", ready="check_delivery", report="check_report"),
-        "check_delivery": operation("check_delivery", verified="review", invalid="develop"),
-        "check_report": operation("check_report", verified={"pipeline": "report"}, invalid="develop"),
-        "review": place("review", accept="check_review", decline="develop"),
-        "check_review": operation("check_review", verified="decision", invalid="review"),
-        "decision": node({"wait": "delivery"}, approve="check", revise="develop", approve_local="verify"),
-        "check": operation("prerequisites", satisfied="merge"),
-        "merge": place("merge", ready="verify", decline="develop", stale="decision"),
-        "verify": operation("verify_delivery", verified="close", stale="decision"),
-        "close": close("decision"),
-    }
-    for key in ("decision", "check", "merge", "verify"):
-        develop[key]["stackable"] = True
-    develop["merge"]["requires_closed"] = True
-    report = {
-        "propose": place("propose", ready="check_proposal"),
-        "check_proposal": operation(
-            "check_proposal", verified="decision", invalid="propose", stale="propose"
-        ),
-        "decision": node({"wait": "proposal"}, approve="apply", revise="propose", stale="propose"),
-        "apply": place("apply", ready="verify", stale="propose"),
-        "verify": operation("verify_plans", verified="close", incomplete="apply", stale="propose"),
-        "close": close("propose"),
-    }
-    umbrella = {
-        "tasks": operation("subtasks", done="assess"),
-        "assess": place("assess", ready="targets", more_work="check_tasks"),
-        "check_tasks": operation("check_tasks", verified="tasks", invalid="assess"),
-        "targets": operation(
-            "targets", verified="review", incomplete="tasks", stale="assess", invalid="assess"
-        ),
-        "review": place("verify_goal", accept="check_goal", decline="check_findings"),
-        "check_goal": operation("check_goal", verified="decision", invalid="review", stale="assess"),
-        "check_findings": operation("check_findings", verified="assess", invalid="review", stale="assess"),
-        "decision": node({"wait": "objective"}, approve="verify", revise="assess", stale="assess"),
-        "verify": operation("verify_objective", verified="close", incomplete="tasks", stale="assess"),
-        "close": close("assess"),
-    }
-    return {
-        "steps": step_templates.definitions(),
-        "pipelines": {
-            "develop": {"entry": "develop", "states": develop},
-            "report": {"input": "report", "entry": "propose", "states": report},
-            "umbrella": {"input": "objective", "entry": "tasks", "states": umbrella},
-        },
-    }
 
 
 # The following constructors are only for old project documents and cards.
@@ -553,10 +499,10 @@ def project_graph(raw):
         "routes",
         "default_pipeline",
     }.intersection(raw):
-        return {**raw, **default_graph()}
+        return {**documents.seed(), **raw}
     if raw.get("version") == 3 or ("steps" in raw and "version" not in raw):
         if "steps" not in raw and "pipelines" not in raw:
-            return {**raw, **default_graph()}
+            return {**documents.seed(), **raw}
         return raw
     if raw.get("version", 1) not in (1, 2):
         return raw
@@ -641,7 +587,7 @@ def _node(key, state, registry, kind):
         "requires_closed",
     }:
         raise ValueError(
-            f"{key} · Select a step and configure its destinations here. Edit instructions in Steps."
+            f"{key} · Choose an operation and configure its destinations here. Edit instructions in Operations."
         )
     selectors = state.keys() & {"step", "operation", "wait"}
     if len(selectors) != 1 or not isinstance(state[next(iter(selectors))], str):
@@ -653,7 +599,7 @@ def _node(key, state, registry, kind):
         raise ValueError(f"{key} · Add a destination for each choice.")
     if "step" in state:
         if state["step"] not in registry:
-            raise ValueError(f"{key} · Select a step that exists in Steps.")
+            raise ValueError(f"{key} · Select an operation that exists in Operations.")
         step = registry[state["step"]]
         missing = step["choices"].keys() - routes.keys()
         if missing:
@@ -697,7 +643,7 @@ def validate(pipes, registry, workers):
                     raise ValueError(f"{where} · Choose a destination.")
                 if len(route) != 1 or not route.keys() <= {"to", "pipeline", "wait", "complete"}:
                     raise ValueError(
-                        f"{where} · Choose exactly one destination. Set required fields in Steps."
+                        f"{where} · Choose exactly one destination. Set required fields in Operations."
                     )
                 if "to" in route:
                     if not isinstance(route["to"], str) or route["to"] not in states:

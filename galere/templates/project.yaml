@@ -1,0 +1,24 @@
+version: 1
+
+# Use the operator’s personal GitHub login to recognize human decisions.
+name: ''
+operator: ''
+label: galere
+
+# Local capacity and intake policy.
+slots: 1
+external_issues: authorize
+
+# Guidance for every Worker in this project.
+instructions: ''
+
+# Work repositories, registered App aliases and per-Worker defaults. Keep keys in Hermes.
+repositories: []
+apps: {}
+
+# Default App alias by Worker. Repository assignments take precedence.
+worker_apps: {}
+
+# Other installations participating in closure, keyed by their intake labels.
+peers: {}
+backup:

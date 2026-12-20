@@ -320,7 +320,7 @@ export function firstError(d, cfg, validLabel) {
 // Map a schema error back to the exact draft element, including renamed steps.
 export function locate(d, message) {
   const find = (rows, label) => entries(rows).find(([, row]) => display(row) === label)?.[0]
-  const definition = message.match(/^Step ([\w-]+)(?: \/ ([\w-]+))?/)
+  const definition = message.match(/^Operation ([\w-]+)(?: \/ ([\w-]+))?/)
   const id = definition && find(d.steps, definition[1])
   if (id)
     return { page: 'steps', kind: 'step', id, choice: find(d.steps[id].choices, definition[2]), message }

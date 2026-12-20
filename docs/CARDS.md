@@ -7,7 +7,7 @@ Open **Cards** to find a task, check its next step or intervene. A **card** is G
 The **intake label** is the GitHub label that selects open issues for this installation. The default is `galere`. [Create it in every project repository](SETUP.md#enter-repository-details) before verifying access. The label must exist even when no issue carries it. The [GitHub Manager](TEAM.md#github-manager) checks all repositories configured for the project. Each eligible issue gets one card in that project.
 
 - For your own issues or issues from the configured bots, apply the label when you are ready. Check issues already carrying it before you start the project.
-- For an outside issue, review it and add a comment from your operator account explicitly authorizing work. For example, “I authorize Galère to work on this issue.” The label is still required. **Settings → Project → Outside contributions** can relax the comment requirement. Only allow this for trusted contributors.
+- For an outside issue, review it and add a comment from your operator account explicitly authorizing work. For example, “I authorize Galère to work on this issue.” The label is still required. **Project → General → Outside contributions** can relax the comment requirement. Only allow this for trusted contributors.
 - Removing the label after intake leaves the card active. **Park** it to stop work and reserve the issue. Closed issues cannot enter. If you reopen a closed issue with the label, the Manager can restart its closed card with fresh sessions.
 - To select a different pipeline, add a separate [routing label](PIPELINES.md#route-issues-by-label). If several installations share a repository, check the [peer label rules](SETUP.md#two-installations-on-the-same-repository) before removing labels.
 
@@ -17,7 +17,7 @@ Use an **umbrella issue** for a goal that needs several deliveries or repeated i
 
 1. [Create two labels](SETUP.md#enter-repository-details) in each participating repository. Apply **both** the intake label and `umbrella` to the open goal before the next scan. The intake label selects this installation. The reserved `umbrella` label selects the [umbrella pipeline](PIPELINES.md#follow-the-three-supplied-pipelines) ahead of other routing rules.
 2. Open **Overview → Project direction**. Follow **Read plan** for the strategy, evidence and next decisions. Open the card to see required issues in execution order and inspect their current status. **Waiting for subtasks** uses no Worker slot. The ordinary tasks can proceed independently.
-3. Use **Latest planning log** to see how the Architect assessed the project. The [planning schedule](SCHEDULES.md#scheduler-and-schedules) also responds to changes. For a project-wide review choose **Schedules → plan → Run now**. Galère records verified changes to waiting plans before it starts another assessment. The GitHub Manager’s next scan picks up new issues and checks for external edits.
+3. Use **Latest planning log** to see how the Architect assessed the project. The [planning schedule](SCHEDULES.md#scheduler-and-schedules) also responds to changes. For a project-wide review choose **Workflow → Schedules → plan → Run now**. Galère records verified changes to waiting plans before it starts another assessment. The GitHub Manager’s next scan picks up new issues and checks for external edits.
 4. Put lasting direction in a GitHub comment from your operator account. Use **Request reassessment** on the card to withdraw an existing closure decision and ask for another assessment. The card’s own assessment works even when the scheduled job is off.
 
 ![An umbrella on the project overview with a link to the plan and the latest planning log](images/planning.png)
@@ -50,7 +50,7 @@ Read the plan and the Reviewer’s findings. Once satisfied, comment on the umbr
 
 ### Adopt a plan from an earlier version
 
-Create the required `umbrella` label, save project settings and check **Pipelines** for `umbrella`. Existing plans migrate automatically. A pre-existing custom name is preserved. To enable project-wide reviews, choose **Schedules → plan** and a daily time such as `0 8 * * *`. For an existing ordinary card, add `umbrella` on GitHub, then choose **Track as umbrella** on the idle card. This explicit conversion keeps the card ID and history, withdraws the old approval request and frees its checkouts. It requires an open issue without a current operator agreement or hold. Label changes alone leave an existing card's pipeline intact.
+Create the required `umbrella` label, save project settings and check **Pipelines** for `umbrella`. Existing plans migrate automatically. A pre-existing custom name is preserved. To enable project-wide reviews, choose **Workflow → Schedules → plan** and a daily time such as `0 8 * * *`. For an existing ordinary card, add `umbrella` on GitHub, then choose **Track as umbrella** on the idle card. This explicit conversion keeps the card ID and history, withdraws the old approval request and frees its checkouts. It requires an open issue without a current operator agreement or hold. Label changes alone leave an existing card's pipeline intact.
 
 ## Create or edit a card
 
@@ -113,7 +113,7 @@ A notice in **Overview** calls for attention. Clearing a notice only dismisses t
 An investigation can finish with measurements, an audit or an explanation. In the supplied `develop` pipeline, the Developer publishes findings and returns `report` to transfer the same card to `report`. The Architect reviews the evidence and comments on the **original GitHub issue**. You decide what to do with the findings. The card skips the code review and merge steps.
 
 1. Open **Overview → Needs your decision → Read proposal and reply**. On the card, **Read report** opens the underlying evidence. The proposal should explain the problem, its impact, what is already underway, what would change and which [umbrella plans](#umbrella-issues) are affected.
-2. **Post a new comment on that issue** from the configured operator account. Use ordinary language. Ask a question, reject the direction or propose a correction. The GitHub Manager forwards your reply to the same Architect. Give the Manager time to check GitHub, or choose **Schedules → intake → Run now**.
+2. **Post a new comment on that issue** from the configured operator account. Use ordinary language. Ask a question, reject the direction or propose a correction. The GitHub Manager forwards your reply to the same Architect. Give the Manager time to check GitHub, or choose **Workflow → Schedules → intake → Run now**.
 3. Read the Architect’s new comment. Continue the discussion there until you agree. Explicitly approve the latest proposal. A reaction, private chat or agreement with the measurements alone leaves the plan undecided.
 4. The Architect records the approved decision in each affected umbrella, creating one if agreed. Each updated plan links to the report and your approval. Once Galère verifies these updates, the Architect closes the investigation. The card links to the updated plans. Follow-up tasks and the umbrellas have their own completion checks.
 

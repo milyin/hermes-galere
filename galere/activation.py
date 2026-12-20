@@ -39,7 +39,7 @@ def file_build(root=None):
     runtime = sorted(
         path.relative_to(root).as_posix()
         for path in (root / "galere").rglob("*")
-        if path.suffix in {".md", ".py"} and path.is_file()
+        if path.suffix in {".md", ".py", ".yaml"} and path.is_file()
     )
     for name in ("plugin.yaml", "__init__.py", "dashboard/plugin_api.py", *runtime):
         digest.update(f"\0{name}\0".encode())
@@ -220,7 +220,7 @@ def _refresh_http(attachment):
             return plugin, http
     except Exception:
         raise SystemExit(
-            "Could not confirm the HTTP API update. See Settings → Installation → Verify a Galère update "
+            "Could not confirm the HTTP API update. See Service → Installation → Verify a Galère update "
             "→ View API reloads. If necessary, run hermes gateway restart when safe."
         ) from None
 

@@ -48,6 +48,7 @@ export const topics = {
   cron: 'schedules/#set-a-schedule',
   slots: 'schedules/#worker-slots',
   limits: 'schedules/#machine-limits',
+  runs: 'schedules/#find-a-run',
   stats: 'schedules/#activity-and-stats',
   logs: 'schedules/#diagnostic-log',
   retention: 'schedules/#history-and-retention',
@@ -59,5 +60,6 @@ export const topics = {
   repair: 'maintenance/#review-a-local-repair',
   troubleshooting: 'troubleshooting/',
   config: 'configuration/',
+  merge: 'configuration/#merge-a-template-update',
   developer: 'configuration/#developer-settings',
 }

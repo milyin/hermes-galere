@@ -1,0 +1,342 @@
+"""Replay a local template upgrade without any network or real agent credentials."""
+
+import json
+
+import pytest
+
+from galere import documents
+from galere.config import Project
+from galere.projects import History
+from galere.store import Error, encode
+
+from .fake import Lab, legacy_document, project
+from .test_projects import config, setup
+
+
+def edit(lab, op="open", **kw):
+    return lab.service.read(
+        "documents", dict(project=lab.project, revision=config(lab)["revision"], op=op, **kw)
+    )
+
+
+def save(lab, files, **kw):
+    return lab.operator("configure", files=files, revision=config(lab)["revision"], **kw)
+
+
+def test_choose_portable_workflow_before_first_commit(tmp_path):
+    lab = Lab(tmp_path)
+    custom = "# team policy\n" + documents.installed("workflow").replace("ready:", "deliver:", 1).replace(
+        "        on:\n          ready:", "        on:\n          deliver:", 1
+    )
+    cfg = project(name="New", operator="pat", label="new")
+    supplied = dict(config=cfg, workflow=custom)
+    draft, files = documents.initial(**supplied)
+    assert lab.service.read("template", supplied) == draft
+    assert "deliver" in draft["steps"]["develop"]["choices"]
+    assert draft["operator"] == "pat" and draft["label"] == "new"
+    created = lab.service.projects.create(draft, files=files)
+    h = History(lab.store, created)
+    assert h.document() == draft
+    assert h.files()["workflow"] == custom
+    assert h.files(templates=True)["workflow"] == documents.installed("workflow")
+    assert h.git("rev-list", "--count", "HEAD") == "1"
+    with pytest.raises(Error, match="Unknown setting"):
+        lab.service.operator("create", {**supplied, "workflow": custom + "operator: someone\n"})
+    with lab.store.transaction(read=True) as tx:
+        assert tx.project(created)["paused"]
+        assert len(tx.all("SELECT id FROM projects")) == 2
+
+
+def test_same_workflow_independent_installations_and_exact_yaml(tmp_path):
+    p = project()
+    p.pop("schedules")
+    lab = Lab(tmp_path, schedules=Project.parse(p)["schedules"])
+    h = History(lab.store, lab.project)
+    files = edit(lab)["files"]
+    assert files["workflow"] == documents.installed("workflow")
+    assert h.git("ls-files").splitlines() == [
+        ".galere/templates/project.yaml",
+        ".galere/templates/workflow.yaml",
+        "project.yaml",
+        "workflow.yaml",
+    ]
+    assert "operation: develop" in files["workflow"] and "check: check_delivery" in files["workflow"]
+    assert "apps:" not in files["workflow"] and "worker_apps:" in files["project"]
+    assert "operations:" not in files["project"]
+    other = lab.service.projects.create(
+        {**p, "name": "Other", "label": "beta", "operator": "sam", "repositories": [dict(name="org/other")]}
+    )
+    assert History(lab.store, other).files()["workflow"] == files["workflow"]
+
+    original = files["project"]
+    files["workflow"] = "# my note\n" + files["workflow"].replace("high", "medium", 1)
+    cfg = edit(lab, "validate", files=files)["config"]
+    assert cfg["workers"]["Developer"]["effort"] == "medium"
+    assert config(lab)["config"]["workers"]["Developer"]["effort"] == "high"
+    save(lab, files)
+    assert h.files() == files and cfg == config(lab)["config"]
+    cfg["workers"]["Developer"]["prompt"] = "First line\nSecond line.\n"
+    cfg["workers"]["Developer"]["app"] = "default"
+    text = edit(lab, "format", files=files, config=cfg)["files"]
+    assert text["workflow"].startswith("# my note\n")
+    assert "First line\n      Second line." in text["workflow"]
+    assert "Developer: default" in text["project"] != original
+    assert "app:" not in text["workflow"]
+    rev = config(lab)["revision"]
+    lab.operator("configure", config=cfg, revision=rev)
+    assert h.git("rev-parse", "HEAD^") == rev
+    assert h.files() == text and h.document() == cfg
+    with pytest.raises(Error, match="Reload"):
+        lab.operator("configure", files=text, revision=rev)
+
+
+@pytest.mark.parametrize(
+    ("file", "value", "why"),
+    [
+        ("project", "version: 1\nname: a\nname: b", "Duplicate key"),
+        ("project", "version: 1\nlabel: [", "Invalid YAML"),
+        ("project", "version: 1\nworkers: {}", "Unknown setting"),
+        ("workflow", "version: 1\nsteps: {}", "Unknown setting"),
+        ("workflow", "version: 1\n", "Define workers"),
+        ("workflow", "version: 1\npipelines: null\n", "Define workers"),
+        ("workflow", "version: 1\nworkers: &w [a]\nstaff: *w", "aliases"),
+        ("project", "version: 1\nname: !!str x", "tags"),
+        ("project", "version: 1\nname: 2026-01-01", "Quote dates"),
+        ("project", "version: 1\n---\nname: new", "Invalid YAML"),
+        ("project", "version: 1\n# ghs_" + "x" * 35, "credential"),
+        ("workflow", "version: 1\n<<<<<<< Project\nname: a\n=======\nname: b\n>>>>>>> Installed", "conflict"),
+        ("workflow", "version: 1\n=======\n", "conflict"),
+        ("project", "version: 1\nlabel: " + "[" * 50 + "]" * 50, "nesting"),
+    ],
+)
+def test_bad_files_never_replace_saved_pair(tmp_path, file, value, why):
+    lab = Lab(tmp_path)
+    row = config(lab)
+    h = History(lab.store, lab.project)
+    pair = h.files()
+    draft = {**pair, file: value}
+    with pytest.raises(Error, match=why):
+        edit(lab, "validate", files=draft)
+    with pytest.raises(Error, match=why):
+        save(lab, draft)
+    assert config(lab) == row and h.files() == pair and not h.git("status", "--short")
+
+
+def test_locked_outcomes_and_cross_file_validation(tmp_path):
+    lab = Lab(tmp_path)
+    before = config(lab)
+    files = edit(lab)["files"]
+    bad = files["workflow"].replace("Developer", "X", 1)
+    with pytest.raises(Error, match="unknown Worker"):
+        save(lab, {**files, "workflow": bad})
+    with pytest.raises(Error, match="worker_apps"):
+        save(
+            lab,
+            {
+                **files,
+                "project": files["project"].replace("worker_apps: {}", "worker_apps: {Stranger: default}"),
+            },
+        )
+    bad = (
+        files["workflow"]
+        .replace("ready:", "deliver:", 1)
+        .replace("        on:\n          ready:", "        on:\n          deliver:", 1)
+    )
+    with pytest.raises(Error, match="Choices are in use"):
+        edit(lab, "validate", files={**files, "workflow": bad})
+    with pytest.raises(Error, match="Choices are in use"):
+        save(lab, {**files, "workflow": bad})
+    with pytest.raises(Error, match="project.yaml · Line .*slots"):
+        edit(lab, "validate", files={**files, "project": files["project"].replace("slots: 1", "slots: 999")})
+    assert config(lab) == before
+
+
+def new_templates(monkeypatch, changes):
+    originals = {k: documents.installed(k) for k in documents.FILES}
+    templates = {**originals, **changes}
+    monkeypatch.setattr(documents, "installed", templates.__getitem__)
+
+
+@pytest.mark.parametrize("file", documents.FILES)
+def test_independent_three_way_bases_committed_only_on_save(tmp_path, monkeypatch, file):
+    lab, _, _ = setup(tmp_path)
+    before = edit(lab)
+    orig = before["files"]
+    draft = {**orig, file: "# local note\n" + orig[file]}
+    change = documents.installed(file)
+    change = (
+        change.replace("slots: 1", "slots: 3")
+        if file == "project"
+        else change.replace("loop_limit: 3", "loop_limit: 6")
+    )
+    new_templates(monkeypatch, {file: change})
+    compare = edit(lab, "compare", file=file, files=draft)
+    assert "local note" in compare["changes"] and "local note" not in compare["template"]
+    result = edit(lab, "merge", file=file, files=draft)
+    assert not result["conflicts"] and result["text"].startswith("# local note\n")
+    assert ("slots: 3" if file == "project" else "loop_limit: 6") in result["text"]
+    assert edit(lab)["files"] == orig
+    assert edit(lab)["templates"][file]["base"] != result["template"]
+    pair = {**orig, file: result["text"]}
+    with pytest.raises(Error, match="template changed"):
+        save(lab, pair, merged={file: "expired"})
+    assert edit(lab)["files"] == orig
+    save(lab, pair, merged={file: result["template"]})
+    after = edit(lab)
+    assert after["files"] == pair and after["templates"][file]["base"] == result["template"]
+    assert edit(lab, "merge", file=file, files=pair)["text"] == result["text"]
+    assert not lab.operator("sync")
+    restored = lab.service.projects.restore(
+        {"apps": config(lab)["config"]["apps"], "backup": {"name": "demo/config"}}
+    )
+    assert History(lab.store, restored).files(templates=True)[file] == change
+
+
+def conflict(lab, monkeypatch):
+    prior = edit(lab)
+    ours = prior["files"]["project"].replace("slots: 1", "slots: 2")
+    chosen = documents.installed("project").replace("slots: 1", "slots: 3")
+    new_templates(monkeypatch, {"project": chosen})
+    result = edit(lab, "merge", files={**prior["files"], "project": ours}, file="project")
+    assert result.pop("conflicts") == 1
+    assert "<<<<<<< Project\nslots: 2\n=======\nslots: 3\n>>>>>>> Installed Galère" in result["text"]
+    return dict(revision=prior["revision"], file="project", ours=ours, **result)
+
+
+def repair_profile(lab):
+    with lab.store.transaction() as tx:
+        tx.set_option("cron", {"enabled": True})
+        tx.execute("INSERT INTO profiles VALUES('service','RepairService','',1)")
+
+
+def test_repair_service_can_only_propose_conflict_blocks(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    original = edit(lab)
+    case = conflict(lab, monkeypatch)
+    with pytest.raises(Error, match="scheduler"):
+        lab.operator("request_merge", **case)
+    repair_profile(lab)
+    run = lab.operator("request_merge", **case)
+    request = dict(run=run, project=lab.project, text=case["text"])
+    assert "slots: 2" in lab.trace[-1]["prompt"] and "resolutions" in lab.trace[-1]["prompt"]
+    assert lab.service.read("merge_proposal", request) == {"status": "running"}
+    profile = dict(name="service", role="RepairService", project="")
+    with pytest.raises(Error, match="merge proposal directly"):
+        lab.service.staff(profile, "prepare", {"title": "Unexpected repair"})
+    with pytest.raises(Error, match="busy"):
+        lab.operator("request_merge", **case)
+    lab.act("RepairService", raw=json.dumps({"resolutions": ["slots: 4"], "reason": "Use four slots."}))
+    assert lab.service.staff(profile, "repairs", {}) == []
+    proposed = lab.service.read("merge_proposal", request)
+    assert proposed["text"] == original["files"]["project"].replace("slots: 1", "slots: 4")
+    assert proposed["status"] == "ready" and proposed["reason"] == "Use four slots."
+    assert edit(lab)["files"] == original["files"]
+    with pytest.raises(Error, match="draft changed"):
+        lab.service.read("merge_proposal", {**request, "text": "edited"})
+    save(lab, {**original["files"], "project": proposed["text"]}, merged={"project": case["template"]})
+    assert config(lab)["config"]["slots"] == 4
+    with pytest.raises(Error, match="draft changed"):
+        lab.service.read("merge_proposal", request)
+
+
+def test_invalid_proposal_preserves_draft(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    repair_profile(lab)
+    case = conflict(lab, monkeypatch)
+    run = lab.operator("request_merge", **case)
+    lab.act("RepairService", raw='{"resolutions": [], "reason": "oops"}')
+    with pytest.raises(Error, match="one replacement"):
+        lab.service.read("merge_proposal", dict(run=run, project=lab.project, text=case["text"]))
+    assert config(lab)["config"]["slots"] == 1
+
+
+def test_v3_json_to_yaml_preserves_running_work_and_worker_notes(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.tick()
+    before = lab.service.read("detail", {"card": card})
+    row = config(lab)
+    h = History(lab.store, lab.project)
+    old = row["config"]
+    old["workers"]["Developer"]["prompt"] = ""
+    old["workers"]["Reviewer"]["prompt"] = "Keep my instructions."
+    old["workers"]["Developer"]["app"] = "default"
+    rev = legacy_document(h, old)
+    with lab.store.transaction() as tx:
+        tx.execute("UPDATE projects SET config=?,revision=? WHERE id=?", encode(old), rev, lab.project)
+        tx.execute("DELETE FROM options WHERE name=?", "yaml-" + lab.project)
+    lab.service.projects.remember(lab.project, "Developer", "Keep this.")
+    lab.boot()
+    new = config(lab)
+    assert not new["paused"] and new["revision"] != rev and h.document() == new["config"]
+    assert new["config"]["workers"]["Developer"]["prompt"]
+    assert new["config"]["workers"]["Reviewer"]["prompt"] == "Keep my instructions."
+    assert "Developer: default" in h.files()["project"]
+    assert h.memory("Developer") == "Keep this.\n"
+    assert lab.service.read("detail", {"card": card}) == before
+    assert not (h.path / "project.json").exists()
+    lab.boot()
+    assert config(lab) == new
+    lab.act("Developer")
+    assert lab.active("Reviewer")["card"] == card
+
+
+def test_v3_json_local_changes_hold_automation_until_reconciled(tmp_path):
+    lab = Lab(tmp_path)
+    h = History(lab.store, lab.project)
+    old = config(lab)["config"]
+    rev = legacy_document(h, old)
+    with lab.store.transaction() as tx:
+        tx.execute("UPDATE projects SET revision=? WHERE id=?", rev, lab.project)
+        tx.execute("DELETE FROM options WHERE name=?", "yaml-" + lab.project)
+    path = h.path / "project.json"
+    original = path.read_text()
+    path.write_text(original.replace('"name": "Test"', '"name": "Local edit"'))
+    lab.boot()
+    view = lab.service.read("overview", {})
+    assert not view["project"] and len(view["upgrades"]) == 1
+    assert "differ" in view["upgrades"][0]["problem"]
+    assert config(lab)["paused"]
+    for fn in (
+        lambda: lab.service.projects.pause(lab.project, False),
+        lambda: lab.service.projects.save(lab.project, old, rev),
+    ):
+        with pytest.raises(Error, match="upgrade"):
+            fn()
+    assert "Local edit" in path.read_text()
+    path.write_text(original)
+    lab.boot()
+    assert config(lab)["paused"] and h.document() == config(lab)["config"]
+    assert not lab.service.read("overview", {})["upgrades"]
+
+
+@pytest.mark.parametrize("target", ["workflow", "project"])
+def test_visual_edit_does_not_expand_other_file_or_omitted_defaults(tmp_path, target):
+    lab = Lab(tmp_path)
+    files = edit(lab)["files"]
+    files["workflow"] = "# local defaults\n" + files["workflow"].replace("    model: ''\n", "").replace(
+        "routes: {}\n", ""
+    )
+    files["project"] = "# local branch\n" + files["project"].replace("slots: 1\n", "").replace(
+        "    branch: main\n", ""
+    )
+    rev = save(lab, files)
+    cfg = config(lab)["config"]
+    if target == "workflow":
+        cfg["workers"]["Developer"]["effort"] = "low"
+        expected = files["workflow"].replace("effort: high", "effort: low", 1)
+    else:
+        cfg["name"] = "Different"
+        expected = files["project"].replace("name: 'Test'", "name: 'Different'")
+    draft = edit(lab, "format", config=cfg, files=files)["files"]
+    assert draft == {**files, target: expected}
+    lab.operator("configure", revision=rev, config=cfg)
+    assert edit(lab)["files"] == draft
+
+
+def test_reject_older_yaml_directive(tmp_path):
+    lab = Lab(tmp_path)
+    files = edit(lab)["files"]
+    files["workflow"] = "%YAML 1.1\n---\n" + files["workflow"]
+    with pytest.raises(Error, match="YAML 1.2|text keys"):
+        save(lab, files)

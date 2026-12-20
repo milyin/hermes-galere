@@ -269,6 +269,7 @@ def execute(store, run, workspace, log, check, timeout):
             log.write("operator", run["context"]["input"])
         else:
             log.write("system", f"{run['purpose']} · {prompts.signature(run)}")
+            log.prompt(prompt)
         check()
         result = client.rpc(
             "turn/start",

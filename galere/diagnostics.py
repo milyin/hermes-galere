@@ -33,6 +33,7 @@ ACTIONS = {
     "pause",
     "sync",
     "configure",
+    "request_merge",
     "settings",
     "run",
     "memory",
@@ -126,7 +127,7 @@ class Operation:
             ]
         if (action == "sync" and value) or self.item.get("issues"):
             self.item["state"] = "attention"
-        if action == "run":
+        if action in ("run", "request_merge"):
             if value:
                 self.item["run"] = value
             else:

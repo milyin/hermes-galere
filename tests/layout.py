@@ -146,21 +146,34 @@ def layout(w):
     w.click("Refresh")
     w.contains("A" * 65)
     navigation_widths(w)
-    for name in ("Overview", "Cards", "Team", "Schedules", "Stats", "Settings", "Activity", "Pipelines"):
+    for name in (
+        "Overview",
+        "Cards",
+        "Team",
+        "Schedules",
+        "Stats",
+        "Settings",
+        "Service",
+        "Project",
+        "Runs",
+        "Pipelines",
+        "workflow.yaml",
+        "project.yaml",
+    ):
         w.nav(name)
-        if name == "Settings":
+        if name == "Project":
             w.field("Project name").fill("draft")
         for width, height in ((320, 560), (640, 426), (840, 470)):
             w.page.set_viewport_size(dict(width=width, height=height))
             w.audit(f"{name}-{width}")
             clipped = w.page.evaluate("""() => [...document.querySelectorAll(
-                '.gl-nav,.gl-sheet-body,.gl-overlay,.gl-card-table,.gl-setup-progress,.gl-form'
+                '.gl-nav,.gl-global,.gl-subtabs,.gl-sheet-body,.gl-overlay,.gl-card-table,.gl-setup-progress,.gl-form'
             )].filter(e => e.offsetWidth > 0 && e.scrollWidth > e.clientWidth+1).map(e => e.className)""")
             assert not clipped, (name, width, clipped)
         tab_through(w)
-        if name == "Settings":
-            w.click("Discard edits")
-            w.click("Discard edits")
+        if name == "Project":
+            w.click("Discard")
+            w.click("Discard changes")
     setup(w, 320, 320)
 
 
