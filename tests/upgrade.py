@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import tempfile
 import time
-from contextlib import chdir
+from contextlib import chdir, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
@@ -31,16 +31,40 @@ def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args], text=True, timeout=60).strip()
 
 
-def request_for(route, action):
-    def matches(response):
-        req = response.request
-        return (
-            req.method == "POST"
-            and urlsplit(response.url).path.endswith("/api/plugins/galere/" + route)
-            and req.post_data_json.get("action") == action
-        )
+@contextmanager
+def document_requests(page):
+    """Match only Galère requests that started in the new main document.
 
-    return matches
+    The previous tab keeps polling during a CLI reinstall. Its queued overview
+    response can be delivered during reload, after Chromium has discarded the
+    body. A completion time or the main Frame alone cannot identify its document.
+    """
+    mounted = False
+    observed = {}
+
+    def navigated(frame):
+        nonlocal mounted
+        if frame == page.main_frame:
+            mounted = True
+
+    def sent(req):
+        if not mounted or req.method != "POST":
+            return
+        path = urlsplit(req.url).path
+        if "/api/plugins/galere/" in path:
+            observed[req] = path.rsplit("/", 1)[-1], req.post_data_json.get("action")
+
+    def request_for(route, action):
+        return lambda response: observed.get(response.request) == (route, action)
+
+    page.on("framenavigated", navigated)
+    page.on("request", sent)
+    try:
+        yield request_for
+    finally:
+        page.remove_listener("request", sent)
+        page.remove_listener("framenavigated", navigated)
+        observed.clear()
 
 
 def value(response):
@@ -109,13 +133,26 @@ def capture(app, shots, label):
 
 def check_page(native, page, build, label, shots, *, reload=False):
     """Check both the automatic request and the operator's Check again action."""
-    automatic = request_for("action", "check_prerequisites")
-    http = []
-    rpc = observe_gateway(page)
-    page.on("response", lambda r: http.append(r) if automatic(r) else None)
-    with page.expect_response(request_for("view", "overview"), timeout=60000) as initial:
-        app = open_galere(native, page, reload=reload)
-    mounted = value(initial.value)
+    with document_requests(page) as request_for:
+        automatic = request_for("action", "check_prerequisites")
+        http = []
+        rpc = observe_gateway(page)
+
+        def collect(response):
+            if automatic(response):
+                http.append(response)
+
+        page.on("response", collect)
+        try:
+            with page.expect_response(request_for("view", "overview"), timeout=60000) as initial:
+                app = open_galere(native, page, reload=reload)
+            mounted = value(initial.value)
+            return verify_setup(native, app, page, build, label, shots, mounted, http, rpc)
+        finally:
+            page.remove_listener("response", collect)
+
+
+def verify_setup(native, app, page, build, label, shots, mounted, http, rpc):
     direct = not (mounted.get("build") == mounted.get("installed_build") == build)
     if label.startswith("fresh-") or label.endswith("-restarted"):
         assert not direct, "The dashboard must be current on a clean start"
@@ -175,8 +212,9 @@ def check_page(native, page, build, label, shots, *, reload=False):
 
 def previous_release(native, page, shots):
     """Observe the original failed response, then repair this same live installation."""
-    with page.expect_response(request_for("action", "check_prerequisites"), timeout=95000) as first:
-        app = open_galere(native, page, reload=True)
+    with document_requests(page) as request_for:
+        with page.expect_response(request_for("action", "check_prerequisites"), timeout=95000) as first:
+            app = open_galere(native, page, reload=True)
     response = first.value
     assert response.status == 200
     body = response.json()
@@ -244,8 +282,9 @@ def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, pub
             opened = case in ("force", "update", "repair")
             if opened:
                 # The old service must have processed a request before the files change.
-                with page.expect_response(request_for("view", "overview"), timeout=60000) as before:
-                    app = open_galere(native, page)
+                with document_requests(page) as request_for:
+                    with page.expect_response(request_for("view", "overview"), timeout=60000) as before:
+                        app = open_galere(native, page)
                 value(before.value)
                 expect(app.get_by_role("heading", name="Connect your first repository")).to_be_visible()
                 if app.get_by_role("table", name="Prerequisites").count():
