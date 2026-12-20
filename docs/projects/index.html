@@ -60,6 +60,8 @@
     
     <a href="/hermes-galere/docs/cards/" >Cards and approvals</a>
     
+    <a href="/hermes-galere/docs/forum/" >Forum and Staff messages</a>
+    
     <a href="/hermes-galere/docs/delivery/" >Follow a delivery</a>
     
     <a href="/hermes-galere/docs/pipelines/" >Team and pipelines</a>
@@ -94,7 +96,7 @@
 <p>Start with a connected project. You can <a href="/hermes-galere/docs/pipelines/">define the team and pipelines</a>, <a href="/hermes-galere/docs/schedules/">change schedules</a> and assign separate Apps to roles. See the <a href="/hermes-galere/docs/configuration/">configuration reference</a> for all fields and defaults.</p>
 <p>Use <strong>Workflow → Team</strong> for named Workers, their role, harness, model, reasoning level, instructions and memory. Assign Apps in <strong>Project → General</strong>. Scheduled Workers get a new thread each time. The most recent 12,000 characters of their own project memory are included in work prompts. Use <strong>Memory</strong> to review, correct or shorten the notes. Each Worker has a separate file in the project's configuration Git. A Worker can also return a short memory update with a result.</p>
 <p>In <a href="/hermes-galere/docs/pipelines/"><strong>Workflow</strong></a>, open <strong>Operations</strong> to review each Worker’s prompt, choices and evidence requirements. Open <strong>Pipelines</strong> to follow the routes. <code>develop</code> takes a delivery through development, review, your decision and integration. A <code>report</code> result transfers the card to <code>report</code> for discussion. The <code>umbrella</code> label selects the objective pipeline before any other routing rule. The first matching rule wins for ordinary tasks. Use distinct labels for routing and intake. The first dispatch captures the routes, Worker settings and prompts for the whole card. Waiting cards still pick up changes. See <a href="/hermes-galere/docs/pipelines/#change-a-running-pipeline">when workflow edits apply</a>.</p>
-<p>In <strong>Workflow → Schedules</strong>, use a preset or enter five numeric cron fields in UTC. Check the preview of the next three times in your local time zone. For example, <code>0 8 * * 1-5</code> runs at 08:00 UTC on weekdays. Customize the Architect’s instructions, choose when to revisit plans or add other Worker jobs. Choose <strong>Apply to draft</strong> and <strong>Save changes</strong>. <strong>Run now</strong> works on disabled schedules when the project is active. Each Worker consumes one project slot. Staff use their own Hermes processes. Read skip reasons under <strong>Activity → Runs</strong>. Skipped occurrences create no backlog. Keep the one-minute Hermes scheduler enabled for dispatch, result collection, maintenance and sync.</p>
+<p>In <strong>Workflow → Schedules</strong>, use a preset or enter five numeric cron fields in UTC. Check the preview of the next three times in your local time zone. For example, <code>0 8 * * 1-5</code> runs at 08:00 UTC on weekdays. Customize the Architect’s instructions, choose when to revisit plans or add other Worker jobs. Choose <strong>Apply to draft</strong> and <strong>Save changes</strong>. <strong>Run now</strong> works on disabled schedules when the project is active. Each Worker consumes one project slot. Staff use their own Hermes processes. Read skip reasons under <strong>Runs</strong>. Skipped occurrences create no backlog. Keep the one-minute Hermes scheduler enabled for dispatch, result collection, maintenance and sync.</p>
 <h2 id="several-repositories-or-apps">Several repositories or Apps<a class="permalink" href="#several-repositories-or-apps" aria-label="Link to Several repositories or Apps">#</a></h2>
 <p>Add repositories in <strong>Project → General</strong>. A Worker receives a separate checkout for each repository in its workspace. Its prompt lists the target branches, checkout names, identities and environment variable names for Git and <code>gh</code>. A single issue can cover coordinated PRs in several repositories. Each PR body must include that issue's full URL. Use separate issues with explicit dependencies for separate tasks.</p>
 <p>To assign a separate identity to the Reviewer, open <strong>Project → GitHub access → Add App</strong>.</p>
@@ -133,7 +135,7 @@ repositories:
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.5.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.6.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

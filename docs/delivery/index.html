@@ -60,6 +60,8 @@
     
     <a href="/hermes-galere/docs/cards/" >Cards and approvals</a>
     
+    <a href="/hermes-galere/docs/forum/" >Forum and Staff messages</a>
+    
     <a href="/hermes-galere/docs/delivery/" aria-current="page">Follow a delivery</a>
     
     <a href="/hermes-galere/docs/pipelines/" >Team and pipelines</a>
@@ -94,11 +96,11 @@
 <p>For a complete exercise, <a href="/hermes-galere/docs/first-issue/">follow your first issue</a>. For questions about an existing task, see <a href="/hermes-galere/docs/cards/#understand-a-cards-status">card states and approvals</a>.</p>
 <p>Start with a small, testable issue that you write as the configured operator. For example, document a missing command in the repository README and check that it works in a clean checkout. State the expected evidence. Apply the intake label.</p>
 <ol>
-<li>Wait for the next Manager pass or select <strong>Workflow → Schedules → intake → Run now</strong>. <strong>Activity</strong> records intake. <strong>Cards</strong> shows a single card for the issue. If a Manager pass is already running, the next occurrence is skipped.</li>
+<li>Wait for the next Manager pass or select <strong>Workflow → Schedules → intake → Run now</strong>. <strong>Runs</strong> records intake. <strong>Cards</strong> shows a single card for the issue. If a Manager pass is already running, the next occurrence is skipped.</li>
 <li>The Developer works from the issue, publishes a branch and signed PR and checks the published revision. The Reviewer checks it in a separate checkout. Open the card to follow each invocation and its transcript. Requested changes return to development.</li>
 <li>When <strong>Overview</strong> asks for approval, review the PR, its base branch, automated checks and the independent review. Approve the current PR head from the operator account to tie your approval to that commit. For several PRs, approve each current head. You can also explicitly accept the complete set in an <a href="/hermes-galere/docs/cards/#approval-and-delivery">issue comment</a>. Give change requests on GitHub if more work is needed.</li>
 <li>On the next Manager pass the operator's agreement is checked. The Merger waits for unresolved prerequisites. It checks the integration locally before pushing. The Manager verifies delivery and closes the issue on a later pass.</li>
-<li>Check the merged revision in GitHub and the closed card under <strong>Cards</strong>. <strong>Activity → Stats</strong> shows the Developer, Reviewer, scheduling and merge records, including time spent waiting for approval.</li>
+<li>Check the merged revision in GitHub and the closed card under <strong>Cards</strong>. <strong>Stats</strong> shows the Developer, Reviewer, scheduling and merge records, including time spent waiting for approval.</li>
 </ol>
 <p><strong>Did you receive a report without a PR?</strong> Wait for the Architect’s proposed next steps. <a href="/hermes-galere/docs/cards/#decide-what-to-do-with-a-report">Discuss the plan on the original issue</a>. Your final approval authorizes the Architect to update the affected umbrellas and close that investigation.</p>
 <p>Use ordinary issue URLs in PRs. Avoid closing keywords such as <code>Fixes #12</code>, automatic merge rules and competing automations that could close issues before the Manager verifies all deliveries. Keep your repository's own protections. Bot role boundaries are instructions and workflow checks. A Worker that has repository write access can act directly through GitHub.</p>
@@ -109,7 +111,7 @@
 </article>
         <a class="source" href="https://github.com/milyin/hermes-galere/blob/main/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
-          <a href="/hermes-galere/docs/cards/"><span>Previous</span>Cards and approvals</a><a href="/hermes-galere/docs/pipelines/"><span>Next</span>Team and pipelines</a>
+          <a href="/hermes-galere/docs/forum/"><span>Previous</span>Forum and Staff messages</a><a href="/hermes-galere/docs/pipelines/"><span>Next</span>Team and pipelines</a>
         </nav>
       </main>
       <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#taking-control">Taking control</a></nav></aside>
@@ -117,7 +119,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.5.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.6.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

@@ -60,6 +60,8 @@
     
     <a href="/hermes-galere/docs/cards/" >Cards and approvals</a>
     
+    <a href="/hermes-galere/docs/forum/" >Forum and Staff messages</a>
+    
     <a href="/hermes-galere/docs/delivery/" >Follow a delivery</a>
     
     <a href="/hermes-galere/docs/pipelines/" >Team and pipelines</a>
@@ -135,15 +137,15 @@
 <p>A GitHub App gives the team a bot identity, such as <code>acme-galere[bot]</code>. It keeps automated publications distinct from your instructions. One App can serve all roles. Galère supplies short-lived tokens to Git and <code>gh</code> for the relevant repositories. You do not need to run <code>gh auth login</code> for Galère.</p>
 <p>The <strong>App ID</strong> identifies the bot registration. An <strong>installation</strong> grants it permissions on repositories belonging to one owner. The downloaded <strong>private key</strong> (<code>.pem</code>) lets the gateway request tokens for that App. <a href="/hermes-galere/docs/github-app/#register-the-bot">Register and install the App</a> or <a href="/hermes-galere/docs/github-app/#use-an-existing-app">connect an existing App</a>.</p>
 <h2 id="staff">Staff<a class="permalink" href="#staff" aria-label="Link to Staff">#</a></h2>
-<p>Staff are Hermes profiles with access to Galère’s administrative tools. Galère creates them when you start automation, or you can create project profiles in <strong>Workflow → Team</strong> and shared profiles in <strong>Service → Installation</strong>. Use <strong>Chat</strong> beside a profile to talk to it.</p>
+<p>Staff are Hermes profiles with access to Galère’s administrative tools. Galère creates them when you start automation, or you can create project profiles in <strong>Workflow → Team</strong> and shared profiles in <strong>Service → Installation</strong>. Use <strong>New topic</strong> beside a profile to start a shared <a href="/hermes-galere/docs/forum/">Forum discussion</a>. Use <strong>Chat</strong> for a direct Hermes conversation, including checking model access before enabling automation.</p>
 <h3 id="github-manager">GitHub Manager<a class="permalink" href="#github-manager" aria-label="Link to GitHub Manager">#</a></h3>
-<p>One per project. Checks the project’s repositories, turns eligible issues into cards, reconciles dependencies, routes your replies, verifies your approval and checks the result before closing the issue. This profile handles administration. Workers decide how to implement, review and integrate changes.</p>
+<p>One per project. Checks the project’s repositories, turns eligible issues into cards, reconciles dependencies, routes your replies, verifies your approval and checks the result before closing the issue. This profile handles administration. Workers decide how to implement, review and integrate changes. The Manager asks you about discrepancies in a card-linked Forum topic.</p>
 <h3 id="project-manager">Project Manager<a class="permalink" href="#project-manager" aria-label="Link to Project Manager">#</a></h3>
-<p>One per project. Helps you adjust the team, prompts, schedules and pipelines in chat. Ask for a proposal or explicitly request a change. It has no scheduled job. Asking it to apply an intake label can start work.</p>
+<p>One per project. Helps you adjust the team, prompts, schedules and pipelines through chat or Forum. Ask for a proposal or explicitly request a change. It has no scheduled job. Asking it to apply an intake label can start work.</p>
 <h3 id="technician">Technician<a class="permalink" href="#technician" aria-label="Link to Technician">#</a></h3>
-<p>Shared by all projects. Investigates stalled work and broken pipelines. It can stop an unresponsive run, repair an invalid pipeline and request a repair. You can also enable periodic checks in <strong>Service → Installation</strong>.</p>
+<p>Shared by all projects. Investigates stalled work and broken pipelines. It can stop an unresponsive run, repair an invalid pipeline and mention <code>@RepairService</code> in Forum with a description of a problem it cannot resolve. You can also enable periodic checks in <strong>Service → Installation</strong>.</p>
 <h3 id="repair-service">Repair Service<a class="permalink" href="#repair-service" aria-label="Link to Repair Service">#</a></h3>
-<p>Shared by all projects. Investigates faults in Galère and can prepare a patch in a separate local checkout. You decide whether to install it. You can also ask this profile to <a href="/hermes-galere/docs/configuration/#merge-a-template-update">suggest a template conflict resolution</a>. That request produces text for review without installing a patch or saving configuration. <a href="/hermes-galere/docs/maintenance/#review-a-local-repair">Inspect a repair and plan a rollback</a>.</p>
+<p>Shared by all projects. Investigates faults in Galère and can prepare a patch in a separate local checkout. It can mention <code>@Operator</code> in Forum and link the repair record. You decide whether to install it. You can also ask this profile to <a href="/hermes-galere/docs/configuration/#merge-a-template-update">suggest a template conflict resolution</a>. That request produces text for review without installing a patch or saving configuration. <a href="/hermes-galere/docs/maintenance/#review-a-local-repair">Inspect a repair and plan a rollback</a>.</p>
 <h2 id="workers">Workers<a class="permalink" href="#workers" aria-label="Link to Workers">#</a></h2>
 <p>Workers are named coding agents. Galère starts Codex, the program that runs each Worker, and passes links to the issue and relevant material. A Worker reads the sources, works in its own local checkout and uses regular project tools such as Git, <code>gh</code> and your test commands. It returns a result and links. Galère updates the card.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
@@ -177,7 +179,7 @@
 </tr>
 </tbody>
 </table></div>
-<p>A <strong>harness</strong> is the program Galère uses to start and resume a Worker. Galère 0.5.0 supports Codex CLI. A <strong>model</strong> is the AI that program calls. <strong>Reasoning effort</strong> is a request to that model for how much reasoning to use. Check model support before overriding the default.</p>
+<p>A <strong>harness</strong> is the program Galère uses to start and resume a Worker. Galère 0.6.0 supports Codex CLI. A <strong>model</strong> is the AI that program calls. <strong>Reasoning effort</strong> is a request to that model for how much reasoning to use. Check model support before overriding the default.</p>
 <p>A Worker keeps a <a href="/hermes-galere/docs/cards/#sessions-and-workspaces">session and workspace</a> for each active card. A scheduled Worker starts a new session each time. <a href="/hermes-galere/docs/pipelines/#worker-memory">Worker memory</a> carries notes between tasks in the same project.</p>
 <h2 id="what-runs-with-your-permissions">What runs with your permissions<a class="permalink" href="#what-runs-with-your-permissions" aria-label="Link to What runs with your permissions">#</a></h2>
 <p>Use trusted repositories and protect the gateway account. Workers can run commands without asking, use the network and change any file the Hermes account can change, including files outside their checkouts. Galère sets <a href="/hermes-galere/docs/setup/#how-codex-runs">full access</a> for its own Codex sessions. Workers publish through the App. Limit the App’s permissions and keep branch protections in place. Both Hermes and Codex can incur charges while the WebApp is closed.</p>
@@ -193,7 +195,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.5.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.6.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

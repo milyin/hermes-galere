@@ -60,6 +60,8 @@
     
     <a href="/hermes-galere/docs/cards/" >Cards and approvals</a>
     
+    <a href="/hermes-galere/docs/forum/" >Forum and Staff messages</a>
+    
     <a href="/hermes-galere/docs/delivery/" >Follow a delivery</a>
     
     <a href="/hermes-galere/docs/pipelines/" aria-current="page">Team and pipelines</a>
@@ -99,7 +101,7 @@
 <li><strong>Schedules</strong> defines <a href="/hermes-galere/docs/schedules/#set-a-schedule">recurring work</a>.</li>
 <li><strong>workflow.yaml</strong> shows the file behind the other four tabs. Use it to compare, copy or <a href="/hermes-galere/docs/configuration/#merge-a-template-update">merge an updated template</a>.</li>
 </ul>
-<p>Open <strong>Cards</strong> to follow a particular task. <strong>Activity → Runs</strong> shows what actually ran.</p>
+<p>Open <strong>Cards</strong> to follow a particular task. <strong>Runs</strong> shows what actually ran.</p>
 <h2 id="follow-the-three-supplied-pipelines">Follow the three supplied pipelines<a class="permalink" href="#follow-the-three-supplied-pipelines" aria-label="Link to Follow the three supplied pipelines">#</a></h2>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
@@ -250,10 +252,10 @@
 </code></pre>
 <p>Expect <code>measure</code>. Remove <code>reason</code> and try again. The error should point to <code>/reason</code>. Restore it and change the status to <code>ready</code> to see <code>review</code>. Keep the sample task link and request ID intact.</p>
 <p><a href="/hermes-galere/docs/images/test-reply.png"><img src="/hermes-galere/docs/images/test-reply.png" alt="A sample needs_benchmark reply in the pipeline editor routes the card to measure" width="1280" height="1247" loading="lazy"></a></p>
-<p>The preview checks the draft and the JSON Schema. It runs locally without starting a Worker, creating a card or contacting GitHub. A live run separately verifies publications, target revisions and operator decisions. Expand <strong>JSON Schema for this step</strong> for the exact contract. See <strong>Activity → Stats → Replies</strong> for validation errors from real runs.</p>
+<p>The preview checks the draft and the JSON Schema. It runs locally without starting a Worker, creating a card or contacting GitHub. A live run separately verifies publications, target revisions and operator decisions. Expand <strong>JSON Schema for this step</strong> for the exact contract. See <strong>Stats → Replies</strong> for validation errors from real runs.</p>
 <h2 id="stop-repeated-work">Stop repeated work<a class="permalink" href="#stop-repeated-work" aria-label="Link to Stop repeated work">#</a></h2>
 <p>In <strong>Workflow → Pipelines → Issue routing &amp; limits</strong>, set <strong>Maximum visits to the same Worker step</strong> (1–100, default 3). If development and review keep sending the card back to one another, Galère pauses it before a fourth development turn and alerts the Technician. Each position has its own count. Changing pipelines or restarting the gateway keeps the counts. A new operator decision or a wait for unfinished subtasks starts a fresh count. Repeated reads of one approval and pauses on a prerequisite keep the count. During umbrella review, a change to the integrated target detected by the Manager starts a new assessment budget. Reply corrections have their own <a href="/hermes-galere/docs/configuration/#installation-settings">retry limit</a>.</p>
-<p>Open the stalled card. Compare the route in <strong>Activity</strong> with the last replies. <strong>Retry step</strong> starts a fresh count on the captured workflow. If you fixed the workflow itself, use <a href="/hermes-galere/docs/cards/#retry-park-restart-or-delete">Restart card</a> to capture the corrected version.</p>
+<p>Open the stalled card. Compare the route in <strong>Runs</strong> with the last replies. <strong>Retry step</strong> starts a fresh count on the captured workflow. If you fixed the workflow itself, use <a href="/hermes-galere/docs/cards/#retry-park-restart-or-delete">Restart card</a> to capture the corrected version.</p>
 <h2 id="route-issues-by-label">Route issues by label<a class="permalink" href="#route-issues-by-label" aria-label="Link to Route issues by label">#</a></h2>
 <p>In <strong>Workflow → Pipelines → Issue routing &amp; limits</strong>, select the default task pipeline and the umbrella pipeline. For a separate route for a class of issues, copy an existing task pipeline and name the copy. Open <strong>Issue routing &amp; limits</strong> and choose <strong>Add rule</strong>. Enter a label such as <code>release</code>, select that copy and choose <strong>Save changes</strong>. The rule and its pipeline can be saved together.</p>
 <p>Apply the <a href="/hermes-galere/docs/cards/#intake-label">intake label</a> and any routing labels before the Manager scans a new issue. The reserved <code>umbrella</code> label takes precedence. Otherwise the first matching rule wins. With no match, Galère uses the default. Removing a label after intake leaves the existing card in its pipeline.</p>
@@ -300,7 +302,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.5.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.6.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

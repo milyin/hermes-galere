@@ -60,6 +60,8 @@
     
     <a href="/hermes-galere/docs/cards/" >Cards and approvals</a>
     
+    <a href="/hermes-galere/docs/forum/" >Forum and Staff messages</a>
+    
     <a href="/hermes-galere/docs/delivery/" >Follow a delivery</a>
     
     <a href="/hermes-galere/docs/pipelines/" >Team and pipelines</a>
@@ -107,7 +109,7 @@
 <pre><code class="language-sh">hermes galere-check --refresh-staff
 </code></pre>
 <p>This requests a plugin reload for each outdated, idle managed profile, then checks the response from that profile. It leaves other profiles and project settings alone.</p>
-<p>If work was running during the update, check <strong>Overview → In progress</strong> and <strong>View log</strong>. A running turn can finish on the earlier build. <strong>Reply received</strong> means Galère is waiting for the next scheduler check to apply its result. Follow <strong>Activity → Runs</strong> to confirm the next step. Avoid retrying a turn just because you reloaded the WebApp. Use <a href="/hermes-galere/docs/schedules/#diagnostic-log">the scheduler log</a> if results stop arriving.</p>
+<p>If work was running during the update, check <strong>Overview → In progress</strong> and <strong>View log</strong>. A running turn can finish on the earlier build. <strong>Reply received</strong> means Galère is waiting for the next scheduler check to apply its result. Follow <strong>Runs</strong> to confirm the next step. Avoid retrying a turn just because you reloaded the WebApp. Use <a href="/hermes-galere/docs/schedules/#diagnostic-log">the scheduler log</a> if results stop arriving.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -143,6 +145,7 @@
 <p>If the source was pinned with <code>--ref</code>, Hermes can retain that commit even after <code>--force</code>. To move a deliberate GitHub pin, review the new commit first, then include <code>--ref</code> and its full 40-character SHA on the install command. Check the result with <code>hermes galere-check --expect</code> followed by that SHA. Leave <code>--ref</code> off ordinary first installs to follow upstream updates.</p>
 <p>If <code>hermes galere-check</code> itself is unknown, check the installed source and version with <code>hermes plugins list</code> and <code>hermes plugins doctor galere</code>. The check is available from Galère 0.1.1 in the default in-process plugin mode. A successful Plugin Doctor run checks code in a separate process. The live gateway can still have an earlier API loaded.</p>
 <h2 id="which-workflow-will-my-existing-cards-use">Which workflow will my existing cards use?<a class="permalink" href="#which-workflow-will-my-existing-cards-use" aria-label="Link to Which workflow will my existing cards use?">#</a></h2>
+<p>Version 0.6.0 moves saved questions and repair requests to <a href="/hermes-galere/docs/forum/#after-an-update">Forum</a>. Open <strong>Runs</strong> and <strong>Stats</strong> directly in the main navigation. Keep an offline backup before upgrading. Earlier builds reject the new SQLite schema.</p>
 <p>Updating the plugin leaves your project’s <code>workflow.yaml</code> in place. To adopt the shorter pipelines supplied with 0.5.0, open <strong>Workflow → workflow.yaml</strong>, choose <strong>Merge</strong>, review the changes and <strong>Save changes</strong>. If the file contains custom routes, <a href="/hermes-galere/docs/configuration/#merge-a-template-update">resolve any conflicts</a> before saving. In <strong>Workflow → Pipelines</strong>, the supplied <code>report</code> route now goes from <code>propose</code> straight to <code>decision</code>. Open the <code>propose</code> operation to see which comment link the Architect must return.</p>
 <p>Open a card and look for <strong>Waiting to start</strong> or <strong>Captured pipeline</strong>. Each waiting card takes the latest definition when it <a href="/hermes-galere/docs/pipelines/#change-a-running-pipeline">gets its first slot</a>. Older releases saved the selected pipeline name without the original issue labels. Those tasks keep their selected name. To follow future changes to the project default, choose <strong>Edit → Pipeline → Project default</strong>. Unstarted umbrellas follow the umbrella rule.</p>
 <p>For a card that had already started before 0.4.0, Galère keeps its existing route and fills in any missing Worker settings from the project as it was at upgrade. A later edit to that project has no effect on the saved instructions. Use <strong>Restart card</strong> only when you want to start over with fresh sessions.</p>
@@ -154,7 +157,7 @@
 <h2 id="remove-the-plugin">Remove the plugin<a class="permalink" href="#remove-the-plugin" aria-label="Link to Remove the plugin">#</a></h2>
 <p>Disable the scheduler first. Removing the plugin code through <code>hermes plugins remove galere</code> preserves its local plugin data on the verified Hermes version.</p>
 <h2 id="review-a-local-repair">Review a local repair<a class="permalink" href="#review-a-local-repair" aria-label="Link to Review a local repair">#</a></h2>
-<p>The Technician can stop unresponsive project invocations and calls the Repair Service when it cannot recover. Review <strong>Service → Repairs</strong> for the diagnosis, candidate path, test command, failing and passing observations and rollback plan. The Repair Service works in its own local Git checkout. Test observations are reported by the model. Review the diff and reproduce its test before adopting it.</p>
+<p>The Technician can stop unresponsive project invocations. When it cannot restore progress, it describes the problem in <a href="/hermes-galere/docs/forum/">Forum</a> and mentions <code>@RepairService</code>. Open the topic to follow the investigation or answer a request addressed to you. Review <strong>Service → Repairs</strong> for the diagnosis, candidate path, test command, failing and passing observations and rollback plan. The Repair Service works in its own local Git checkout. Test observations are reported by the model. Review the diff and reproduce its test before adopting it.</p>
 <p>After an update, the Repair Service checks earlier fixes against the installed build. It keeps records for future use and clears review requests for fixes the update covers. A proposed replacement must be based on the installed build. If the plugin changes while a record is being saved, follow <a href="/hermes-galere/docs/maintenance/#verify-an-update">Verify an update</a> to refresh the running profiles before retrying.</p>
 <p>For a proposed local replacement, pause the projects and disable the scheduler after outstanding work finishes. Record the original plugin source and exact revision and make an offline copy of the owner's plugin data before switching versions. In particular, keep the data snapshot with its matching plugin if a schema migration is involved. Review the candidate before running anything in it.</p>
 <pre><code class="language-sh">candidate=/absolute/path/from/the/repair/notebook/candidate
@@ -178,7 +181,7 @@ hermes plugins install &quot;file://$candidate&quot; --enable --yes-deps
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.5.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.6.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

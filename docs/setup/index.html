@@ -60,6 +60,8 @@
     
     <a href="/hermes-galere/docs/cards/" >Cards and approvals</a>
     
+    <a href="/hermes-galere/docs/forum/" >Forum and Staff messages</a>
+    
     <a href="/hermes-galere/docs/delivery/" >Follow a delivery</a>
     
     <a href="/hermes-galere/docs/pipelines/" >Team and pipelines</a>
@@ -96,14 +98,14 @@
 <p><strong>At the installer prompt?</strong> Press Enter at <strong>Edit these now?</strong> to skip. If you already opened <strong>GitHub keys</strong>, leave it unchanged and choose <strong>Done</strong>. <a href="/hermes-galere/docs/keys/#3-import-the-private-key">Import a downloaded key</a> from the WebApp or terminal later.</p>
 <p><a href="/hermes-galere/docs/setup/#prerequisites">Check prerequisites</a> · <a href="/hermes-galere/docs/github-app/#register-the-bot">Register an App</a> · <a href="/hermes-galere/docs/github-app/#use-an-existing-app">Use an existing App</a> · <a href="/hermes-galere/docs/keys/#storage-and-rotation">Rotate a key</a> · <a href="/hermes-galere/docs/connect/#start-automation">Start</a> · <a href="/hermes-galere/docs/backup/#7-back-up-or-restore-configuration">Restore</a> · <a href="/hermes-galere/docs/troubleshooting/#9-troubleshooting">Troubleshooting</a></p>
 <h2 id="1-install-galère-and-open-the-webapp">1. Install Galère and open the WebApp<a class="permalink" href="#1-install-galère-and-open-the-webapp" aria-label="Link to 1. Install Galère and open the WebApp">#</a></h2>
-<p>Run the following in the default Hermes profile on the <a href="/hermes-galere/docs/team/#gateway">gateway machine</a>, the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.5.0 uses GitHub.com and Codex CLI. It targets Linux and macOS. See <a href="/hermes-galere/docs/verification/">verified environments and limits</a>.</p>
+<p>Run the following in the default Hermes profile on the <a href="/hermes-galere/docs/team/#gateway">gateway machine</a>, the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.6.0 uses GitHub.com and Codex CLI. It targets Linux and macOS. See <a href="/hermes-galere/docs/verification/">verified environments and limits</a>.</p>
 <p>Use <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a> 1.0.5 or later. Check that you can chat in the default profile. Review the source and permissions when Hermes asks. If Galère is already installed, use the second command to open it. For a newer release, follow <a href="/hermes-galere/docs/maintenance/#verify-an-update">Verify an update</a>.</p>
 <pre><code class="language-sh">hermes plugins install milyin/hermes-galere --enable
 hermes webapp
 </code></pre>
 <details>
 <summary>Install from a local checkout or Git bundle</summary>
-<p>If you received a Git bundle, first run <code>git clone /path/to/hermes-galere-0.5.0.bundle hermes-galere</code> and <code>cd hermes-galere</code>. From the checkout root, run <code>hermes plugins install &quot;file://$PWD&quot; --enable</code>. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.</p>
+<p>If you received a Git bundle, first run <code>git clone /path/to/hermes-galere-0.6.0.bundle hermes-galere</code> and <code>cd hermes-galere</code>. From the checkout root, run <code>hermes plugins install &quot;file://$PWD&quot; --enable</code>. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.</p>
 <p>Hermes asks you to review a source installation. The public catalog uses separate, maintainer-reviewed pins. See <a href="https://github.com/milyin/hermes-galere/blob/main/docs/CATALOG.md">catalog preparation</a>.</p>
 </details>
 <p>Open <strong>Galère</strong> in the sidebar. If the entry is missing, go to <strong>Hermes Market → Galère</strong>, check that <strong>Agent</strong> is enabled and turn on <strong>Desktop</strong>. This switch also enables the browser interface. You can use it without Electron.</p>
@@ -174,7 +176,7 @@ codex login status
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.5.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.6.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
