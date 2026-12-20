@@ -32,8 +32,8 @@ export const requirements = (node, key, signals, catalog) => {
 }
 export function chosen(value) {
   if (value === 'complete') return { complete: true }
-  const [kind, key] = value.split('.')
-  return value ? { [kind]: key } : {}
+  const dot = value.indexOf('.')
+  return dot >= 0 ? { [value.slice(0, dot)]: value.slice(dot + 1) } : {}
 }
 
 const entries = Object.entries
@@ -92,7 +92,13 @@ export const uses = (d, key) => [
 ]
 
 export function fresh(map, base, reserved = {}) {
-  const prefix = base.slice(0, 43)
+  // A copy may be made while the original label is still being typed.
+  // Never turn punctuation in that label into part of a reference.
+  const prefix =
+    base
+      .replace(/[^a-zA-Z0-9_-]+/g, '-')
+      .replace(/^[^a-zA-Z]+/, '')
+      .slice(0, 43) || 'copy'
   let key = prefix
   const taken = new Set([...Object.keys(map), ...Object.keys(reserved), ...Object.values(map).map(display)])
   for (let index = 2; taken.has(key); index++) key = prefix + index

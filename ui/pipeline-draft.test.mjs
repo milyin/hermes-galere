@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  chosen,
   compatibleRevision,
   draftFor,
   materialize,
@@ -92,7 +93,10 @@ test('names can be temporarily blank or collide without changing references', ()
 })
 test('copy and insert keep local loops, evidence and remote transfers on the right result', () => {
   const d = draftFor(cfg)
-  const id = fresh(d.pipelines, 'build')
+  const id = fresh(d.pipelines, '2.0 build.testCopy')
+  assert.equal(id, 'build-testCopy')
+  assert.deepEqual(chosen('pipeline.' + id), { pipeline: id })
+  assert.deepEqual(chosen('pipeline.build.test'), { pipeline: 'build.test' })
   duplicate(d, 'build', id)
   const p = d.pipelines[id]
   assert.equal(p.states.finish.on.approve.pipeline, id)

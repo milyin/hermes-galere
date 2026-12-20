@@ -65,7 +65,7 @@ export function Pipelines() {
   const dirty = !!current && JSON.stringify(d) !== JSON.stringify(base)
   const stale = dirty && project.revision !== revision && !saving
   const selected = accepted ? history.selected : view.pipe
-  const pipe = Object.hasOwn(d.pipelines, selected) ? selected : d.default_pipeline
+  const pipe = selected && Object.hasOwn(d.pipelines, selected) ? selected : d.default_pipeline
   const p = d.pipelines[pipe]
   const page = view.page || 'pipeline'
   useDirty(dirty && !saving)
@@ -182,7 +182,11 @@ export function Pipelines() {
   }
   const open = (dest) => show(dest, '.gl-design-section')
   const create = (from) => {
-    const id = fresh(d.pipelines, from ? display(d.pipelines[from]) + 'Copy' : 'pipeline', cfg.pipelines)
+    const id = fresh(
+      d.pipelines,
+      from ? display(d.pipelines[from]).slice(0, 39) + 'Copy' : 'pipeline',
+      cfg.pipelines,
+    )
     const src = from || d.default_pipeline
     action(
       (next) => duplicate(next, src, id),

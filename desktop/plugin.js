@@ -1,4 +1,4 @@
-const GALERE_BUILD = "242914a072298ac9";
+const GALERE_BUILD = "e2879c2852c6c51d";
 // main.jsx
 import React13, { useCallback as useCallback2, useEffect as useEffect10, useRef as useRef8, useState as useState12, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -1567,8 +1567,8 @@ var requirements = (node, key, signals, catalog) => {
 };
 function chosen(value) {
   if (value === "complete") return { complete: true };
-  const [kind, key] = value.split(".");
-  return value ? { [kind]: key } : {};
+  const dot = value.indexOf(".");
+  return dot >= 0 ? { [value.slice(0, dot)]: value.slice(dot + 1) } : {};
 }
 var entries = Object.entries;
 var named = (map, extend = () => ({})) => Object.fromEntries(entries(map).map(([id2, value]) => [id2, { ...value, name: id2, ...extend(value) }]));
@@ -1605,7 +1605,7 @@ var uses = (d, key) => [
   )
 ];
 function fresh(map, base, reserved = {}) {
-  const prefix = base.slice(0, 43);
+  const prefix = base.replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^[^a-zA-Z]+/, "").slice(0, 43) || "copy";
   let key = prefix;
   const taken = /* @__PURE__ */ new Set([...Object.keys(map), ...Object.keys(reserved), ...Object.values(map).map(display)]);
   for (let index = 2; taken.has(key); index++) key = prefix + index;
@@ -3304,7 +3304,7 @@ function Pipelines() {
   const dirty = !!current && JSON.stringify(d) !== JSON.stringify(base);
   const stale = dirty && project.revision !== revision && !saving;
   const selected = accepted ? history.selected : view.pipe;
-  const pipe = Object.hasOwn(d.pipelines, selected) ? selected : d.default_pipeline;
+  const pipe = selected && Object.hasOwn(d.pipelines, selected) ? selected : d.default_pipeline;
   const p = d.pipelines[pipe];
   const page = view.page || "pipeline";
   useDirty(dirty && !saving);
@@ -3411,7 +3411,11 @@ function Pipelines() {
   };
   const open = (dest) => show(dest, ".gl-design-section");
   const create = (from) => {
-    const id2 = fresh(d.pipelines, from ? display(d.pipelines[from]) + "Copy" : "pipeline", cfg.pipelines);
+    const id2 = fresh(
+      d.pipelines,
+      from ? display(d.pipelines[from]).slice(0, 39) + "Copy" : "pipeline",
+      cfg.pipelines
+    );
     const src = from || d.default_pipeline;
     action(
       (next) => duplicate(next, src, id2),

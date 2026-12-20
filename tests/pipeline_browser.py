@@ -306,6 +306,22 @@ def inline_branches(w):
     """Build and remove a private branch without ever leaving the diagram."""
     home = w.home
     w.nav("Pipelines")
+    # Copy while the original name is temporarily invalid. Correct both names
+    # and reference the copy. A draft key must never be split on punctuation.
+    w.click("Rename pipeline build")
+    w.field("Pipeline name").fill("build.v2")
+    w.click("Copy pipeline build.v2")
+    w.field("Pipeline name").fill("trial")
+    w.click("Done")
+    w.click("build.v2")
+    w.click("Rename pipeline build.v2")
+    w.field("Pipeline name").fill("build")
+    w.click("Done")
+    w.field("Destination for ready on develop").select_option(label="Pipeline trial")
+    w.click("Open pipeline trial from develop")
+    w.contains("From build / develop · ready")
+    w.click("Discard")
+    w.click("Discard changes")
     w.click("Copy pipeline build")
     w.field("Pipeline name").fill("build")
     w.click("Save changes")
