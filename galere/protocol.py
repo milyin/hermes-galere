@@ -5,14 +5,18 @@ from __future__ import annotations
 import json
 import re
 
-from jsonschema import Draft202012Validator
+from pydantic.json_schema import GenerateJsonSchema
+from pydantic_core import SchemaValidator, ValidationError
+from pydantic_core import core_schema as c
 
 from . import pipelines as flow
 from .store import Error
 
-TEXT = {"type": "string", "maxLength": 4096}
-URL = {"type": "string", "minLength": 1, "maxLength": 2048, "pattern": r"^(?!.*[\x00-\x1f])(?=.*\S)"}
-LINK_NAME = r"^[\w .:/-]{1,100}$"
+URL = c.str_schema(
+    min_length=1, max_length=2048, pattern=r"^(?!.*[\x00-\x1f])(?=.*\S)", regex_engine="python-re"
+)
+LINK_NAME = r"^(?!.*[\x00-\x1f])[\w .:/-]{1,100}$"
+NO_DELIVERY = r"^(?!delivery(?:-\d+)?$)" + LINK_NAME[1:]
 
 
 class InvalidReply(Error):
@@ -43,71 +47,81 @@ def schedule():
     return {k: signals[k] for k in ("ready", "blocked")}
 
 
-def schema(run):
-    context = run["context"]
-    allowed = context["contract"]
-    props = {
-        "request": {"const": run["request"]},
-        "status": {"type": "string", "enum": list(allowed)},
-        "reason": TEXT,
-        "memory": TEXT,
-    }
-    rules = []
-    if run["card"]:
-        assignment = run["config"].get("assignment")
-        frozen = {"task"}
-        if assignment in {"propose", "apply"}:
-            frozen.add("report")
-            if assignment == "apply":
-                frozen.update(("proposal", "approval"))
-        if assignment == "verify_goal":
-            frozen.add("plan")
-        existing = context["links"]
-        required = sorted(frozen & existing.keys())
-        props["links"] = {
-            "type": "object",
-            "minProperties": 1,
-            "maxProperties": 64,
-            "propertyNames": {"pattern": LINK_NAME},
-            "required": required,
-            "properties": {k: {"const": existing[k]} for k in required},
-            "additionalProperties": URL,
-        }
-    elif "planning" in context:
-        props["updates"] = {
-            "type": "array",
-            "maxItems": 100,
-            "items": {
-                "type": "object",
-                "required": ["source", "plan"],
-                "additionalProperties": False,
-                "properties": {"source": URL, "plan": URL},
-            },
-        }
-    for status, spec in allowed.items():
+class ReplySchema(GenerateJsonSchema):
+    """Emit the same constraints as the strict, non-coercing runtime checks."""
+
+    def dict_schema(self, schema):
+        # A regex on a dict key becomes patternProperties. JSON Schema allows
+        # unmatched keys by default. The runtime forbids them.
+        shape = super().dict_schema(schema)
+        if "patternProperties" in shape:
+            shape["additionalProperties"] = False
+        return shape
+
+    def chain_schema(self, schema):
+        # Both validators constrain the same value without transforming it.
+        return {"allOf": [self.generate_inner(step) for step in schema["steps"]]}
+
+
+def _links(run, status, fields):
+    cfg = run["config"]
+    existing = run["context"]["links"]
+    report = status == "report" or status in cfg.get("report_results", [])
+    keep = {"task"}
+    if cfg.get("assignment") in {"propose", "apply"}:
+        keep.add("report")
+        if cfg["assignment"] == "apply":
+            keep.update(("proposal", "approval"))
+    if cfg.get("assignment") == "verify_goal":
+        keep.add("plan")
+    if not report and cfg.get("assignment") in {"review", "merge"}:
+        keep.update(k for k in existing if re.fullmatch(r"delivery(?:-\d+)?", k))
+    required = {k[6:]: c.typed_dict_field(URL) for k in fields if k.startswith("links.")}
+    for k in sorted(keep & existing.keys()):
+        required[k] = c.typed_dict_field(c.literal_schema([existing[k]]))
+    pattern = NO_DELIVERY if report else LINK_NAME
+    return c.chain_schema(
+        [
+            c.dict_schema(
+                c.str_schema(pattern=pattern, regex_engine="python-re"), URL, min_length=1, max_length=64
+            ),
+            c.typed_dict_schema(required, extra_behavior="allow"),
+        ]
+    )
+
+
+def _envelope(run):
+    """Generate a discriminated union for this exact request and its possible results."""
+    forms = {}
+    for status, spec in run["context"]["contract"].items():
         fields = spec.get("require", [])
-        links = [f[6:] for f in fields if f.startswith("links.")]
-        check = {"required": [], "properties": {}}
-        if "reason" in fields:
-            check["required"].append("reason")
-            check["properties"]["reason"] = {"pattern": r"\S"}
-        if links:
-            check["required"].append("links")
-            check["properties"]["links"] = {"required": links}
-        if status == "report" or status in run["config"].get("report_results", []):
-            check["properties"].setdefault("links", {})["propertyNames"] = {
-                "not": {"pattern": r"^delivery(?:-\d+)?$"}
-            }
-        if check["required"] or check["properties"]:
-            rules.append({"if": {"properties": {"status": {"const": status}}}, "then": check})
-    return {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "type": "object",
-        "required": ["request", "status"],
-        "additionalProperties": False,
-        "properties": props,
-        **({"allOf": rules} if rules else {}),
-    }
+        reason = "reason" in fields
+        props = {
+            "request": c.typed_dict_field(c.literal_schema([run["request"]])),
+            "status": c.typed_dict_field(c.literal_schema([status])),
+            "reason": c.typed_dict_field(
+                c.str_schema(pattern=r"\S" if reason else None, max_length=4096), required=reason
+            ),
+            "memory": c.typed_dict_field(c.str_schema(max_length=4096), required=False),
+        }
+        if run["card"]:
+            props["links"] = c.typed_dict_field(
+                _links(run, status, fields), required=any(k.startswith("links.") for k in fields)
+            )
+        elif "planning" in run["context"]:
+            update = c.typed_dict_schema(
+                {k: c.typed_dict_field(URL) for k in ("source", "plan")}, extra_behavior="forbid"
+            )
+            props["updates"] = c.typed_dict_field(c.list_schema(update, max_length=100), required=False)
+        forms[status] = c.typed_dict_schema(props, extra_behavior="forbid")
+    return c.tagged_union_schema(forms, discriminator="status")
+
+
+def schema(run):
+    doc = ReplySchema().generate(_envelope(run))
+    # The OpenAPI routing hint duplicates the bodies of all inline branches.
+    doc.pop("discriminator", None)
+    return {"$schema": "https://json-schema.org/draft/2020-12/schema", **doc}
 
 
 def _unique(items):
@@ -131,21 +145,29 @@ def _parse(raw):
 
 
 def _violation(err, run, result):
-    path = "/" + "/".join(str(p) for p in err.absolute_path)
-    if err.validator == "required":
-        field = next(k for k in err.validator_value if k not in err.instance)
-        path = path.rstrip("/") + "/" + field
-        if field == "links":
-            missing = next(
-                (
-                    k
-                    for k in run["context"]["contract"].get(result.get("status"), {}).get("require", [])
-                    if k.startswith("links.")
-                ),
-                None,
-            )
-            if missing:
-                path = "/" + missing.replace(".", "/")
+    kind = err["type"]
+    # Locations start with the matched branch name. Never copy unknown field
+    # names, arbitrary model text or link values into the retained event.
+    parts = err["loc"][1:]
+    path = "/" + "/".join(map(str, parts))
+    if kind in {"union_tag_invalid", "union_tag_not_found"}:
+        path = "/status"
+    if kind == "missing" and path == "/links":
+        required = run["context"]["contract"][result["status"]]["require"]
+        field = next(k for k in required if k.startswith("links."))
+        path = "/" + field.replace(".", "/")
+    if kind == "extra_forbidden":
+        if parts and parts[0] == "updates":
+            return InvalidReply("/updates", "Remove unknown fields. Each update needs source and plan.")
+        return InvalidReply(
+            "/", "Remove unknown fields. Return only the fields listed in the reply contract."
+        )
+    if parts and parts[-1] == "[key]":
+        if len(parts) == 3 and re.fullmatch(r"delivery(?:-\d+)?", str(parts[1])):
+            return InvalidReply("/links", "Keep deliveries separate from a report-only result.")
+        return InvalidReply(
+            "/links", "Give each link a short name using letters, numbers, spaces or .:/_- characters."
+        )
     special = {
         "/request": "Result does not identify this request. Copy the current request ID exactly.",
         "/status": "Unexpected verdict. Choose " + ", ".join(run["context"]["contract"]) + ".",
@@ -155,19 +177,17 @@ def _violation(err, run, result):
         "/links/plan": "Include the updated plan comment link.",
         "/links/delivery": "Return the published delivery link, or choose report for findings without a delivery.",
     }
-    if err.validator == "additionalProperties":
-        msg = "Remove unknown fields. Allowed fields are " + ", ".join(err.schema["properties"]) + "."
-    elif err.validator == "not":
-        msg = "Keep deliveries separate from a report-only result."
+    if path.startswith("/links/") and kind == "literal_error":
+        msg = "Keep the original link. Omit links if the whole map is unchanged."
     elif path == "/reason" and result.get("status") == "blocked":
         msg = "Blocked result needs a reason."
     else:
         msg = special.get(
             path,
             "Include this required field."
-            if err.validator == "required"
+            if kind == "missing"
             else "Keep the original link."
-            if err.validator == "const"
+            if kind == "literal_error"
             else "Check the type, length and format of this field.",
         )
     if (
@@ -186,9 +206,11 @@ def _violation(err, run, result):
 
 def decode(raw, run):
     result = _parse(raw)
-    error = next(Draft202012Validator(schema(run)).iter_errors(result), None)
-    if error:
-        raise _violation(error, run, result if isinstance(result, dict) else {})
+    try:
+        SchemaValidator(_envelope(run)).validate_python(result, strict=True)
+    except ValidationError as exc:
+        error = exc.errors(include_url=False, include_context=False, include_input=False)[0]
+        raise _violation(error, run, result if isinstance(result, dict) else {}) from None
     if run["card"]:
         previous = run["context"]["links"]
         refs = result.get("links", previous)

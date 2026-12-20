@@ -574,7 +574,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
                     assert head != first
                     # A successful forced reinstall of a pinned source can keep
                     # the original commit. A consistency check alone cannot tell.
-                    force = ("plugins", "install", local.as_uri(), "--enable", "--force", "--yes-deps")
+                    force = ("plugins", "install", local.as_uri(), "--enable", "--force")
                     native.command(*force, timeout=180)
                     mismatch = subprocess.run(
                         [hermes, "galere-check", "--expect", head],
@@ -611,9 +611,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             project_row = "SELECT revision,paused,config FROM projects WHERE id=? AND removed IS NULL"
             before = state(project_row, project_id)
             assert before
-            native.command(
-                "plugins", "install", local.as_uri(), "--enable", "--force", "--yes-deps", timeout=180
-            )
+            native.command("plugins", "install", local.as_uri(), "--enable", "--force", timeout=180)
             assert state(project_row, project_id) == before
             assert History(store, project_id).document() == before["config"]
             assert state("SELECT phase FROM cards WHERE id=?", card)["phase"] == "closed"

@@ -21,7 +21,7 @@ hermes plugins install milyin/hermes-galere --enable
 hermes webapp
 ```
 
-Si Hermes vous propose de préparer `jsonschema`, acceptez. Galère utilise cette bibliothèque pour vérifier les réponses des agents. Si Hermes propose de modifier les réglages, appuyez sur Entrée pour passer cette étape. Laissez **GitHub keys** tel quel. Ouvrez **Galère** dans l’interface web. Si Galère n’apparaît pas dans la barre latérale, activez **Hermes Market → Galère → Desktop**. Ce réglage s’applique aussi au navigateur.
+Si Hermes propose de modifier les réglages, appuyez sur Entrée pour passer cette étape. Laissez **GitHub keys** tel quel. Ouvrez **Galère** dans l’interface web. Si Galère n’apparaît pas dans la barre latérale, activez **Hermes Market → Galère → Desktop**. Ce réglage s’applique aussi au navigateur.
 
 **Galère est déjà installée ?** Dans le profil par défaut, lancez `hermes plugins update galere`, rechargez la page de Galère puis lancez `hermes galere-check`. Si le tableau reste vide ou si Hermes signale une commande inconnue, consultez le [guide de vérification des mises à jour](docs/SETUP.md#verify-an-update).
 

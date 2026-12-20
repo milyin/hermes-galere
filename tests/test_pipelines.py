@@ -999,3 +999,120 @@ def test_rework_from_active_pre_upgrade_developer_resumes_same_session(tmp_path)
     assert again["session"] == dev["session"]
     assert again["purpose"] == "task" and again["context"]["reason"] == "Rebuild the library."
     assert not lab.board()[card]["failures"]
+
+
+def test_json_schema_agrees_with_runtime_on_every_worker_step_and_schedule():
+    """Compare the exported draft to a separate validator over valid and invalid envelopes."""
+
+    cfg = named()
+    for graph, pipe in cfg["pipelines"].items():
+        for key, state in pipe["states"].items():
+            if not state.get("worker"):
+                continue
+            snap = flow.capture(cfg, graph)
+            snap["state"] = key
+            sample = protocol.preview(cfg, {"pipeline": graph, "state": key})
+            run = {
+                "config": {**state, "report_results": flow.report_results(snap)},
+                "context": {"contract": sample["contract"], "links": sample["links"]},
+                "card": "preview",
+                "request": "preview",
+            }
+            assert protocol.schema(run) == sample["schema"]
+            check_form_consistency(run, sample["schema"])
+    for planning in (True, False):
+        ctx = {"contract": protocol.schedule(), "links": {}}
+        if planning:
+            ctx["planning"] = {}
+        run = {"config": {}, "context": ctx, "card": None, "request": "test"}
+        check_form_consistency(run, protocol.schema(run))
+
+
+def check_form_consistency(run, schema):
+    from pydantic_core import SchemaValidator, ValidationError
+
+    Draft202012Validator.check_schema(schema)
+    reference = Draft202012Validator(schema)
+    compiled = SchemaValidator(protocol._envelope(run))
+
+    def verify(value, expected):
+        try:
+            actual = compiled.validate_python(value, strict=True)
+        except ValidationError:
+            valid = False
+        else:
+            assert actual == value
+            valid = True
+        assert valid == expected, (value, expected)
+        assert reference.is_valid(value) == expected, value
+
+    for result, spec in run["context"]["contract"].items():
+        fields = spec.get("require", [])
+        body = {"request": run["request"], "status": result}
+        if run["card"]:
+            body["links"] = dict(run["context"]["links"])
+        for field in fields:
+            if field == "reason":
+                body["reason"] = "Missing access"
+            else:
+                body["links"].setdefault(field[6:], "work:valid")
+        verify(body, True)
+        verify({**body, "memory": "Updated note"}, True)
+        for key in ["status", "request"]:
+            verify({k: v for k, v in body.items() if k != key}, False)
+        for k, bad in (
+            ("status", "undefined"),
+            ("status", {}),
+            ("request", "wrong"),
+            ("extra", "unexpected"),
+            ("reason", True),
+            ("memory", None),
+            ("memory", "x" * 4097),
+            ("reason", "x" * 4097),
+        ):
+            verify({**body, k: bad}, False)
+        if "reason" in fields:
+            verify({**body, "reason": " "}, False)
+            verify({k: v for k, v in body.items() if k != "reason"}, False)
+        if run["card"]:
+            for name in body["links"]:
+                verify({**body, "links": {k: v for k, v in body["links"].items() if k != name}}, False)
+            verify({**body, "links": {**body["links"], "task": "changed"}}, False)
+            verify({**body, "links": {**body["links"], "detail": "work:more"}}, True)
+            for k, v in [
+                ("", "url"),
+                ("invalid*", "url"),
+                ("good", ""),
+                ("good", "x\ny"),
+                ("good", "y" * 2049),
+                ("good", 42),
+                ("good", " "),
+            ]:
+                verify({**body, "links": {**body["links"], k: v}}, False)
+            verify({**body, "links": {**body["links"], **{f"key-{i}": "x" for i in range(65)}}}, False)
+            if result == "report" or result in run["config"]["report_results"]:
+                for k in ("delivery", "delivery-2"):
+                    verify({**body, "links": {**body["links"], k: "work:pr"}}, False)
+            verify({**body, "updates": []}, False)
+        else:
+            update = {"source": "work:t", "plan": "work:p"}
+            verify({**body, "updates": [update]}, "planning" in run["context"])
+            for bad in ([{}], [{"source": "work:t"}], [{**update, "extra": True}], [update] * 101):
+                verify({**body, "updates": bad}, False)
+            verify({**body, "links": {}}, False)
+
+
+@pytest.mark.parametrize(("state", "result"), [("audit", "accept"), ("merge", "ready")])
+def test_review_and_merge_keep_all_original_deliveries(state, result):
+    cfg = named()
+    links = {"task": ISSUE, "delivery": PR, "delivery-2": PR + "4"}
+    data = {"pipeline": "ship", "state": state, "links": links}
+
+    def check(refs):
+        body = {"request": "preview", "status": result, "links": refs}
+        return protocol.preview(cfg, {**data, "reply": encode(body)})
+
+    assert check(links)["destination"]
+    for k in ("delivery", "delivery-2"):
+        for bad in [{**links, k: "work:other"}, {f: v for f, v in links.items() if f != k}]:
+            assert check(bad)["field"] == "/links/" + k

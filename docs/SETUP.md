@@ -4,7 +4,7 @@ Start with a repository you trust and one small GitHub issue. You’ll decide wh
 
 Use trusted projects only. Agents can run repository code with the gateway user’s permissions, publish changes and incur model charges. Review [what you authorize](TEAM.md#what-runs-with-your-permissions) before starting.
 
-**At the installer prompt?** If Hermes asks to prepare `jsonschema`, choose **Yes**. This library checks agent replies against the rules in your pipelines. Press Enter at **Edit these now?** to skip. If you already opened **GitHub keys**, leave it unchanged and choose **Done**. [Import a downloaded key](#3-import-the-private-key) from the WebApp or terminal later.
+**At the installer prompt?** Press Enter at **Edit these now?** to skip. If you already opened **GitHub keys**, leave it unchanged and choose **Done**. [Import a downloaded key](#3-import-the-private-key) from the WebApp or terminal later.
 
 [Check prerequisites](#prerequisites) · [Register an App](#register-the-bot) · [Use an existing App](#use-an-existing-app) · [Rotate a key](#storage-and-rotation) · [Start](#start-automation) · [Restore](#7-back-up-or-restore-configuration) · [Troubleshooting](#9-troubleshooting)
 
@@ -344,7 +344,7 @@ This restores project settings and Worker memory. Local cards, histories, holds,
 
 Starting in 0.1.2, the next Codex turn in an existing project also gets the [Hermes account’s full access](#how-codex-runs). A turn already in progress keeps its original permissions. You can pause a project before updating if you want to review its eligible work first.
 
-1. Save any edits in the WebApp. In the default profile on the gateway machine, run `hermes plugins update galere`. This follows the original source. If Hermes asks to prepare `jsonschema` for reply validation, accept the prompt.  For a local installation, keep the original checkout available and commit changes there first. If you already installed the intended revision with `hermes plugins install milyin/hermes-galere --enable --force`, go to step 2.
+1. Save any edits in the WebApp. In the default profile on the gateway machine, run `hermes plugins update galere`. This follows the original source. For a local installation, keep the original checkout available and commit changes there first. If you already installed the intended revision with `hermes plugins install milyin/hermes-galere --enable --force`, go to step 2.
 2. Reload the Galère tab. If you have no projects, wait for **Prerequisites**. Otherwise open **Settings → Installation**. Choose **Check again**. Each row should show a result. **No key** is expected until you import a GitHub App key.
 3. Check what Hermes is actually running.
 

@@ -219,7 +219,7 @@ def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, pub
             # A --ref pin would persist when the operator runs --force.
             git(remote, "update-ref", "refs/heads/main", commit)
             origin = remote.as_uri()
-        native.command("plugins", "install", origin, "--enable", "--yes-deps", *flags, timeout=300)
+        native.command("plugins", "install", origin, "--enable", *flags, timeout=180)
         assert git(package, "rev-parse", "HEAD") == commit, "Wrong Git revision on disk"
 
     def verify_disk():
@@ -232,7 +232,7 @@ def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, pub
             base = BASE
         old = git(remote, "rev-parse", "--verify", "--end-of-options", base + "^{commit}")
         assert old != target, "Use a different base for a live upgrade"
-        install(commit=old)
+        install("--yes-deps", commit=old)
     native.command("config", "set", "webapp.enabled", "true")
     with endpoint(lambda _: "unexpected turn") as (port, calls), sync_playwright() as pw:
         codex_home(home / ".codex", port)
