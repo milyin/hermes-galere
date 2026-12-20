@@ -1,8 +1,18 @@
-# Galère 0.4.0 verification
+# Galère 0.5.0 verification
 
 Use [Verify an update](SETUP.md#verify-an-update) to check your own installation. The following results come from isolated test homes on Linux under WSL2. See [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
 
+## Shorter pipelines on 20 December 2026
+
+A [report replay](../tests/test_reports.py) sent one card through `develop → propose → decision → apply → close`. The proposal quoted an old list of possible changes. The final update was a signed comment in French. Galère followed the Architect’s result and checked the supplied publication. The test rejected wrong authors, missing updates and withdrawn approvals in separate cases.
+
+The [umbrella tests](../tests/test_planning.py) completed an independent review without requiring the participants to copy commit IDs into their comments. A change to the goal or integrated revision during assessment returned the card to the Architect. An invalid replacement checklist preserved the last valid task list until the next correction.
+
+The [template upgrade test](../tests/test_documents.py) saved the shorter routes while a Developer was working. The running card kept the original checks. A queued card picked up the replacement operations at dispatch. A second merge produced the same file. All 14 [editor tests](../ui/pipeline-draft.test.mjs) passed.
+
 ## Project and workflow editors on 20 December 2026
+
+This section records version 0.4.0.
 
 The [configuration walkthrough](../tests/document_browser.py) edited a Worker’s goal and instructions in the forms, changed the same draft in YAML, navigated to a duplicate key and used Undo and Redo across tabs. Chromium and Firefox both preserved the saved comments and showed the updated values after reopening.
 

@@ -370,7 +370,7 @@ def test_published_read_examples_use_live_handlers(browser):
         "data": {"config": template, "pipeline": "develop", "state": "develop", "reply": json.dumps(reply)},
     }
     checked = client("/view", json=request).json()["value"]
-    assert checked["destination"] == {"to": "check_report"}
+    assert checked["destination"] == {"pipeline": "report"}
     assert "Choose one result" in checked["prompt"]
     assert json.loads(staff.handle(help_request, lambda: (lab.service, lab.profile)))["result"][
         "first_read"
@@ -397,9 +397,7 @@ def test_documented_configuration_matches_the_project_template():
     parsed = documents.parse({"project": example, "workflow": workflow})
     assert parsed["label"] == "galere"
     assert parsed["version"] == 3
-    assert parsed["pipelines"]["develop"]["states"]["check_report"]["on"]["verified"] == {
-        "pipeline": "report"
-    }
+    assert parsed["pipelines"]["develop"]["states"]["develop"]["on"]["report"] == {"pipeline": "report"}
     assert parsed["pipelines"]["umbrella"]["states"]["review"]["step"] == "verify_goal"
     assert parsed["steps"]["verify_goal"]["worker"] == "Reviewer"
     assert parsed["umbrella_pipeline"] == "umbrella"

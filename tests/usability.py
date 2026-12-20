@@ -26,7 +26,7 @@ from galere.service import Service
 from galere.store import Error, Store
 
 from .browser_engine import add_browser_options, browser_target, drag_text, launch
-from .fake import Forge, begin_report, project, reply_evidence, webapp_request
+from .fake import Forge, begin_turn, project, reply_evidence, webapp_request
 from .local_git import local_git
 from .test_github import key
 
@@ -95,7 +95,7 @@ class BrowserHome:
         claimed = runs.claim(self.store, r["id"], 42, self.now)
         assert claimed
         if claimed["kind"] == "worker":
-            if not begin_report(self.store, claimed, self.service.github):
+            if not begin_turn(self.store, claimed, self.service.github):
                 return
             runs.identify(self.store, claimed, "fixture-model", thread="test-thread-" + claimed["session"])
         Log(self.store, claimed).write("start", "Working on the test task")
@@ -999,13 +999,11 @@ def team_and_routes(w):
     w.click("New pipeline")
     expect(w.root.get_by_role("dialog")).to_have_count(0)
     w.field("Pipeline name").fill("checked")
-    w.click("Insert step after check_delivery · verified")
+    w.click("Insert step after develop · ready")
     w.field("Choose operation").select_option(label="test · Tester")
     w.click("Insert step")
     expect(w.field("Destination for ready on test")).to_have_value("to.review")
-    expect(w.field("Destination for verified on check_delivery").locator("option:checked")).to_have_text(
-        "test"
-    )
+    expect(w.field("Destination for ready on develop").locator("option:checked")).to_have_text("test")
     w.audit("pipeline")
     w.click("Issue routing & limits")
     w.click("Add rule")

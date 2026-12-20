@@ -220,7 +220,7 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             app.get_by_role("tab", name="Pipelines", exact=True).click()
             button("Copy pipeline develop")
             app.get_by_label("Pipeline name", exact=True).fill("trial")
-            button("Insert step after check_delivery · verified")
+            button("Insert step after develop · ready")
             expect(app.get_by_role("dialog")).to_have_count(0)
             app.get_by_label("Choose operation", exact=True).select_option(label="measure · Developer")
             button("Insert step")
@@ -236,14 +236,14 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             nav("Team")
             nav("Pipelines")
             button("trial")
-            expect(app.get_by_label("Destination for verified on check_delivery", exact=True)).to_have_value(
+            expect(app.get_by_label("Destination for ready on develop", exact=True)).to_have_value(
                 "to.measure"
             )
             button("Developer measure step")
             button("Remove step")
             expect(app.get_by_label("Send incoming routes to", exact=True)).to_have_value("review")
             button("Remove from pipeline")
-            expect(app.get_by_label("Destination for verified on check_delivery", exact=True)).to_have_value(
+            expect(app.get_by_label("Destination for ready on develop", exact=True)).to_have_value(
                 "to.review"
             )
             button("Delete pipeline trial")

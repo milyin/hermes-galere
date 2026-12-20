@@ -18,16 +18,13 @@ from .github import (
     pull_links,
     reference,
     report_only,
+    signed_by,
 )
 from .store import Error
 
 
 def _note(issue, url):
     return next((c for c in issue["comments_log"] if url and c["html_url"] == url), None)
-
-
-def _contains(note, url):
-    return bool(re.search(re.escape(url) + r"(?![\w-])", note.get("body") or ""))
 
 
 def _version(note):
@@ -38,12 +35,12 @@ def check_developer(gh, run, raw):
     """Keep missing publication links on the author's own session for correction."""
     result = cards.decode(raw, run)
     cfg = run["config"]
-    operation = steps.check_for(cfg, result["status"])
-    report_result = operation == "check_report" or ("checks" not in cfg and result["status"] == "report")
+    operation = steps.publication(cfg, result["status"])
+    report_result = operation == "report" or (not steps.structured(cfg) and result["status"] == "report")
     if (
-        operation != "check_delivery"
+        operation != "delivery"
         and not report_result
-        and ("checks" in cfg or result["status"] != "ready")
+        and (steps.structured(cfg) or result["status"] != "ready")
     ):
         return
     refs = result.get("links", run["context"]["links"])
@@ -52,8 +49,8 @@ def check_developer(gh, run, raw):
             raise Error("The report result cannot include PR deliveries.")
         return
     if not report_result and "contract" in run["context"]:
-        if "checks" in cfg:
-            raise Error("This check requires a pull request in links.delivery.")
+        if steps.structured(cfg):
+            raise Error("Return the pull request in links.delivery.")
         raise Error("Return a delivery for ready, or report for an investigation.")
     if not refs.get("report"):
         raise Error("Return the full PR link or the signed issue comment permalink named report.")
@@ -74,7 +71,7 @@ def _later(issue, note, earlier):
 
 
 def _publication(manager, row, issue, run=None, refs=None):
-    """Validate the cited report and exactly the proposal shown to the operator."""
+    """Bind the decision to the exact publications. Their meaning belongs to the participants."""
     refs = refs or row["links"]
     repo = reference(manager.cfg, row["source"], "issues")[0]["name"]
     manager._scope(row, issue, [])
@@ -85,43 +82,27 @@ def _publication(manager, row, issue, run=None, refs=None):
         )
     manager._signed(row, "Developer", repo, [report])
     proposal = _note(issue, refs.get("proposal"))
-    if not proposal or not _later(issue, proposal, report) or not _contains(proposal, refs["report"]):
-        raise InvalidAgreement("Publish a fresh proposal on this issue with the full report permalink.")
+    if not proposal or not _later(issue, proposal, report):
+        raise InvalidAgreement("Publish a fresh proposal on this issue after the report.")
     if run:
         _attribution(run, repo, proposal)
     else:
         manager._signed(row, "Architect", repo, [proposal])
-    targets = []
-    for line in (proposal["body"] or "").splitlines():
-        if line.strip().lower().startswith("umbrella:"):
-            value = line.split(":", 1)[1].strip()
-            if value.lower() == "new":
-                targets.append("new")
-                continue
-            try:
-                url = canonical(manager.cfg, value, "issues")
-            except Error as exc:
-                raise InvalidAgreement("List the full URL of an umbrella in this project.") from exc
-            if value != url or url == row["source"] or url in targets:
-                raise InvalidAgreement("List each affected umbrella once using its full issue URL.")
-            targets.append(url)
-    if not 1 <= len(targets) <= 56:
-        raise InvalidAgreement("Include one Umbrella line for each affected plan, using a full URL or new.")
-    return dict(report=_version(report), proposal=_version(proposal), umbrellas=targets)
+    return dict(report=_version(report), proposal=_version(proposal))
 
 
 def _attribution(run, repo, note):
     cfg = run["config"]
-    if actor(note) != cfg["identity"][repo].casefold() or cfg.get("signature") not in {
-        line.strip() for line in (note.get("body") or "").splitlines()
-    }:
+    if not signed_by(note, cfg, repo):
         raise Error(f"Publish the {cfg['role']} comment with the configured App and this turn’s attribution.")
 
 
 def current(manager, row, issue):
     with manager.store.transaction(read=True) as tx:
         saved = tx.option("proposal-" + row["id"])
-    if not saved or _publication(manager, row, issue) != saved:
+    # A decision recorded by an earlier release may also contain a list
+    # parsed from the proposal. Preserve the receipt without parsing prose.
+    if not saved or any(saved.get(key) != value for key, value in _publication(manager, row, issue).items()):
         raise InvalidAgreement("The report or proposal changed. The Architect must ask for a new decision.")
     return saved
 
@@ -231,11 +212,10 @@ def before_turn(manager, run):
 
 
 def _check_plans(manager, row, run, refs):
-    expected = list(row["acceptance"]["umbrellas"])
-    names = ["plan", *(f"plan-{n}" for n in range(2, len(expected) + 1))]
+    """Verify each returned publication. The applying Worker owns scope and completeness."""
     plans = {k: v for k, v in refs.items() if k == "plan" or k.startswith("plan-")}
-    if plans.keys() != set(names):
-        raise Error("Return one updated signed plan comment for each approved umbrella.")
+    if "plan" not in plans or any(not re.fullmatch(r"plan(?:-(?:[2-9]|[1-9]\d+))?", k) for k in plans):
+        raise Error("Return signed plan comment links as plan, plan-2 and so on.")
     with manager.store.transaction(read=True) as tx:
         tracked = {r["source"]: r for r in cards.board(tx, manager.project).values() if r["source"]}
     seen, lists = set(), {}
@@ -256,34 +236,14 @@ def _check_plans(manager, row, run, refs):
         ):
             raise Error("Update an open umbrella. Newly admitted plans need both labels.")
         repo = reference(manager.cfg, source, "issues")[0]["name"]
-        if source in expected:
-            expected.remove(source)
-        elif (
-            "new" in expected
-            and actor(issue) == run["config"]["identity"][repo].casefold()
-            and (issue.get("created_at") or "") >= row["acceptance"]["at"]
-        ):
-            expected.remove("new")
-        else:
-            raise Error("The updated umbrellas must match the approved proposal.")
         note = _note(issue, url)
-        if (
-            not note
-            or edited(note) < row["acceptance"]["at"]
-            or not _contains(note, row["links"]["report"])
-            or not _contains(note, row["links"]["approval"])
-            or (note.get("body") or "").strip().splitlines()[0].strip()
-            != roadmap.marker(manager.cfg["label"])
-        ):
-            raise Error(
-                "Each updated plan must cite the exact report and operator approval after the decision."
-            )
+        if not note or edited(note) < row["acceptance"]["at"]:
+            raise Error("Supply a comment published or updated on the umbrella after approval.")
         _attribution(run, repo, note)
-        parsed = roadmap.parse(manager.cfg, source, issue, note)
-        if parsed["status"] != "tracking":
-            raise Error("Keep the updated umbrella in tracking until its own assessment requests review.")
-        roadmap.outcomes(manager, parsed)
-        lists[source] = parsed
+        # Import administrative data when supplied. Free-form notes can
+        # record a decision without replacing the umbrella's task list.
+        if plan := roadmap.published_list(manager, source, issue, note):
+            lists[source] = plan
     return plans, lists
 
 
@@ -291,15 +251,15 @@ def verify_reply(manager, run, raw, *, original=None, check=lambda: None):
     """The Architect's supervisor validates external evidence using that Worker's App."""
     result = cards.decode(raw, run)
     if (
-        "checks" in run["config"]
-        and steps.check_for(run["config"], result["status"]) not in {"check_proposal", "verify_plans"}
-    ) or ("checks" not in run["config"] and result["status"] != "ready"):
+        steps.structured(run["config"])
+        and steps.publication(run["config"], result["status"]) not in {"proposal", "plan"}
+    ) or (not steps.structured(run["config"]) and result["status"] != "ready"):
         return None
     refs = result["links"]
     try:
         row, issue = preflight(manager, run)
     except InvalidAgreement as exc:
-        if run["config"]["report_stage"] == "apply":
+        if run["config"]["report_stage"] == "apply" and "publications" not in run["config"]:
             return {"plans": {}, "check": "stale", "reason": str(exc)}
         raise
     if not report_only(refs):
@@ -323,19 +283,25 @@ def verify_reply(manager, run, raw, *, original=None, check=lambda: None):
         return proof
 
     path = run["context"].get("operations", {}).get(result["status"], [])
-    if not path or path[0] != "verify_plans":
+    direct = "publications" in run["config"]
+    if direct:
+        if path != ["close"]:
+            raise Error("The plan update must lead to the close operation.")
+    elif not path or path[0] != "verify_plans":
         return {"plans": {}, "closed": False}
     try:
         plans, lists = _check_plans(manager, row, run, refs)
     except GitHubResponseError as exc:
-        if exc.status != 404 or "checks" not in run["config"]:
+        if direct or exc.status != 404 or not steps.structured(run["config"]):
             raise
         return {"plans": {}, "check": "incomplete", "reason": str(exc)}
     except Unavailable:
         raise
     except Error as exc:
+        if direct:
+            raise
         return {"plans": {}, "check": "incomplete", "reason": str(exc)}
-    if path[1:] != ["close"]:
+    if not direct and path[1:] != ["close"]:
         return {"plans": plans, "closed": False, "published_lists": lists}
     if not manager._peers_landed(issue, []):
         raise Unavailable("Waiting for other participating installations to land.")
@@ -345,6 +311,8 @@ def verify_reply(manager, run, raw, *, original=None, check=lambda: None):
     try:
         row, _ = preflight(manager, run)
     except InvalidAgreement as exc:
+        if direct:
+            raise
         return {"plans": plans, "closure": "stale", "reason": str(exc)}
     _active(manager, run)
     manager.gh.close(row["source"])

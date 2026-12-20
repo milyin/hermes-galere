@@ -54,6 +54,17 @@ def actor(item):
     return (item.get("user") or {}).get("login", "").casefold()
 
 
+def signed(item, identity, signature):
+    """Match the GitHub App and the Worker's attribution line without interpreting the publication."""
+    if not item or not identity or not signature or actor(item) != identity.casefold():
+        return False
+    return any(line.strip() == signature for line in (item.get("body") or "").splitlines())
+
+
+def signed_by(item, cfg, repo):
+    return signed(item, cfg["identity"].get(repo), cfg.get("signature"))
+
+
 def labels(issue):
     return {i["name"].casefold() for i in issue["labels"]}
 
@@ -408,7 +419,7 @@ def _workflow_duties(cfg, duties):
         for state in pipeline.get("states", {}).values():
             if "step" in state:
                 record = cfg["steps"][state["step"]]
-                phases = steps.linked_checks(cfg["pipelines"], key, state)
+                phases = steps.publications(steps.placement(cfg["pipelines"], key, state, cfg["steps"]))
                 duties.setdefault(record["worker"], set()).update(
                     steps.role_for(op) for op in phases.values()
                 )

@@ -187,6 +187,25 @@ def test_authenticated_source_only_and_priority_recovery(tmp_path):
     assert lab.board()[parent]["effective"] == 800
 
 
+def test_invalid_list_preserves_membership_until_an_explicit_correction(tmp_path):
+    lab = Lab(tmp_path, schedules=PLAN_JOB)
+    parent = objective(lab)
+    lab.forge.open(CHILD)
+    lab.forge.open(SECOND)
+    note = publish(lab)
+    prior = note["body"]
+    assert lab.board()[parent]["unfinished"] == [CHILD]
+    note["body"] = prior.replace("Priority: 900", "Priority: ???")
+    lab.tool("scan")
+    lab.engine.tick(timers=False)
+    row = lab.board()[parent]
+    assert not lab.pending and row["unfinished"] == [CHILD] and row["effective"] == 900
+    note["body"] = prior.replace(CHILD, SECOND).replace("Priority: 900", "Priority: 123")
+    lab.tool("scan")
+    row = lab.board()[parent]
+    assert row["unfinished"] == [SECOND] and row["effective"] == 123
+
+
 def test_manager_sees_planned_work_in_dispatch_order_before_intake(tmp_path):
     lab = Lab(tmp_path, schedules=PLAN_JOB)
     parent = objective(lab)
@@ -286,6 +305,49 @@ def test_reviewed_delivery_wakes_planner_empty_board_does_not_repeat(tmp_path):
     assert lab.active("Architect")
 
 
+@pytest.mark.parametrize("change", ["", "objective", "revision"])
+def test_plain_language_assessment_is_bound_to_the_actual_integrated_revisions(tmp_path, change):
+    lab = Lab(tmp_path)
+    parent = objective(lab)
+    lab.engine.tick()
+    run = lab.active("Architect")
+    assert run["context"]["assessment"]["targets"] == {"demo/project": HEAD}
+    notes = lab.forge.issues[ISSUE]["comments_log"]
+    notes.append(
+        item(
+            "example[bot]",
+            PLAN,
+            "Les deux adaptateurs fonctionnent ensemble.\n" + prompts.signature(run),
+            updated_at="2026-01-01T04:00:00Z",
+        )
+    )
+    if change == "revision":
+        lab.forge.targets["demo/project"] = "2" * 40
+    elif change == "objective":
+        lab.forge.issues[ISSUE]["body"] = "Support a third adapter."
+    lab.act("Architect", links=dict(task=ISSUE, plan=PLAN))
+    if change:
+        assert lab.board()[parent]["node"] == "assess"
+        assert lab.active("Architect")["context"]["assessment"]["targets"] == lab.forge.targets
+        assert not lab.service.read("overview", {})["notices"]
+        return
+    reviewer = lab.active("Reviewer")
+    assert reviewer["context"]["verification"]["targets"] == {"demo/project": HEAD}
+    notes.append(
+        item(
+            "example[bot]",
+            REVIEW,
+            "I tested both adapters together and independently.\n" + prompts.signature(reviewer),
+            updated_at="2026-01-01T04:10:00Z",
+        )
+    )
+    approve(lab, parent)
+    lab.tool("scan")
+    lab.tool("confirm", card=parent, comment=DECISION)
+    lab.tool("close", card=parent)
+    assert lab.board()[parent]["closed"] and lab.forge.issues[ISSUE]["state"] == "closed"
+
+
 def test_empty_list_assesses_once_and_more_work_waits_for_closure(tmp_path):
     lab = Lab(tmp_path, schedules={})
     parent = objective(lab)
@@ -340,7 +402,7 @@ def test_final_agreement_must_follow_verified_review(tmp_path):
     decision["updated_at"] = "2026-01-01T05:00:00Z"
     body = report["body"]
     report["body"] = body.replace(HEAD, "outdated")
-    with pytest.raises(Error, match="verified revisions"):
+    with pytest.raises(Error, match="independent review changed"):
         lab.tool("confirm", card=parent, comment=DECISION)
     report["body"] = body
     lab.tool("confirm", card=parent, comment=DECISION)
@@ -411,7 +473,8 @@ def test_scheduled_verify_cannot_bypass_card_assessment(tmp_path):
     assert "Reviewer" not in [r["worker"] for r in lab.pending.values()]
     note["body"] = note["body"].replace("- [x]", "- [ ]")
     lab.act("Architect", links=dict(task=ISSUE, plan=PLAN))
-    assert "checklist" in lab.board()[parent]["reason"]
+    # The card and source are closed even if a stale checkbox is unchecked.
+    assert lab.active("Reviewer")["card"] == parent
 
 
 def test_reactive_planning_honors_pause_pressure_overlap_and_job_toggle(tmp_path):
@@ -542,7 +605,7 @@ def test_closed_without_completion_counts_but_goal_still_requires_review(tmp_pat
     note = assessment(lab, run, verify=True)
     note["body"] += f"\n* [ ] {SECOND} Further work"
     lab.act("Architect", links=dict(task=ISSUE, plan=PLAN))
-    assert "checklist" in lab.board()[key]["reason"]
+    assert "subtask lookup" in lab.board()[key]["reason"]
     assessment(lab, lab.active("Architect"), verify=True, extra="No change was needed.")
     lab.act("Architect", links=dict(task=ISSUE, plan=PLAN))
     assert lab.active("Reviewer")["card"] == key

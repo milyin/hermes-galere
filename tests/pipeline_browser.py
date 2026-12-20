@@ -8,7 +8,7 @@ from galere.manager import Manager
 from galere.prompts import signature
 from galere.scheduler import complete
 
-from .fake import HEAD, ISSUE, PR, Forge, item, reply_evidence
+from .fake import ISSUE, PR, Forge, item, reply_evidence
 from .layout import tab_through
 from .usability import run_browser_tasks
 
@@ -66,29 +66,31 @@ def scenarios(w):
     tabs = w.root.get_by_role("tab")
     expect(tabs).to_have_text(["Team", "Operations", "Pipelines", "Schedules", "workflow.yaml"])
     expect(w.root.get_by_role("button", name="Edit pipeline develop")).to_have_count(0)
-    w.click("Open pipeline report from check_report")
-    w.contains("From develop / check_report · verified")
+    w.click("Open pipeline report from develop")
+    w.contains("From develop / develop · report")
     w.nav("Cards")
     w.nav("Pipelines")
-    w.contains("From develop / check_report · verified")
-    w.click("Inputs & outcomes for check_proposal")
+    w.contains("From develop / develop · report")
+    expect(w.root.locator("[data-node]")).to_have_count(4)
+    w.click("Inputs & outcomes for decision")
     w.has("Built-in · read only")
-    w.has("Proposing Worker")
-    w.has("links.proposal")
-    w.has("verified")
-    w.has("invalid")
-    w.has("stale")
-    expect(w.field("Operation prompt")).to_have_count(0)
-    w.audit("fixed-evidence")
-    w.click("Operation Proposal decision")
     w.has("approve")
     w.has("revise")
-    w.click("Operation Verify plan updates")
-    w.contains("before the Worker updates a plan")
-    w.click("Operation Check prerequisites")
-    w.contains("All implementation prerequisites")
+    w.has("stale")
+    expect(w.field("Operation prompt")).to_have_count(0)
+    w.audit("fixed-decision")
+    expect(w.button("Operation Check proposal")).to_have_count(0)
+    w.click("Operation Wait for subtasks")
+    w.contains("An empty list passes immediately")
+    w.click("Operation Close the source and card")
+    w.contains("operator’s agreement still applies")
     w.click("Operation propose Planner")
-    assert "only permitted write" in w.field("Operation prompt").input_value()
+    w.has("links.proposal")
+    expect(w.root.locator('[data-choice="ready"] select')).to_have_value("proposal")
+    w.click("Preview prompt")
+    expect(w.root.locator(".gl-preview pre")).to_contain_text("Required fields · links.proposal")
+    w.click("Hide preview")
+    assert "Do not change plans or create tasks yet" in w.field("Operation prompt").input_value()
     w.field("Operation prompt").fill("Start a proposal.")
     w.click("Save changes")
     w.contains("Include {{choices}} exactly once")
@@ -97,9 +99,9 @@ def scenarios(w):
     expect(w.field("Operation prompt")).to_have_value("Start a proposal.\n\n{{choices}}")
     w.click("Undo")
     w.click("Undo")
-    assert "only permitted write" in w.field("Operation prompt").input_value()
+    assert "Do not change plans or create tasks yet" in w.field("Operation prompt").input_value()
     w.click("Discard")
-    assert "only permitted write" in w.field("Operation prompt").input_value()
+    assert "Do not change plans or create tasks yet" in w.field("Operation prompt").input_value()
     w.field("Operation prompt").fill("First change. {{choices}}")
     w.click("Preview prompt")
     w.field("Operation prompt").fill("Second change. {{choices}}")
@@ -107,7 +109,7 @@ def scenarios(w):
     expect(w.field("Operation prompt")).to_have_value("First change. {{choices}}")
     w.click("Discard")
     w.click("Discard changes")
-    assert "only permitted write" in w.field("Operation prompt").input_value()
+    assert "Do not change plans or create tasks yet" in w.field("Operation prompt").input_value()
     pipelines(w)
     w.click("develop")
     w.click("Open operation for review")
@@ -134,7 +136,7 @@ def scenarios(w):
         expect(w.root.get_by_role("dialog")).to_have_count(0)
         w.click("Done")
     w.click("Refresh")
-    expect(w.field("Destination for verified on check_report").locator("option:checked")).to_have_text(
+    expect(w.field("Destination for report on develop").locator("option:checked")).to_have_text(
         "Pipeline analysis"
     )
     w.click("Issue routing & limits")
@@ -161,11 +163,10 @@ def scenarios(w):
     expect(w.root.locator(".gl-preview pre")).to_contain_text(
         "Make the library reliable under sustained load."
     )
-    w.field("Preview for").select_option(label="Operation alone")
-    expect(w.root.locator(".gl-preview pre")).not_to_contain_text("Required fields · links.delivery")
-    expect(w.root.locator(".gl-preview pre")).to_contain_text(
-        "Make the library reliable under sustained load."
-    )
+    expect(w.field("Preview for")).to_have_count(0)
+    expect(w.root.locator('[data-choice="ready"] select')).to_have_value("delivery")
+    expect(w.button("Check proposal")).to_have_count(0)
+    expect(w.button("Check delivery links")).to_have_count(0)
     w.audit("shared-preview")
     w.click("Clone operation develop")
     expect(w.field("Choice name")).to_be_editable()
@@ -178,11 +179,12 @@ def scenarios(w):
     w.click("Add choice")
     w.field("Choice name").fill("needs_benchmark")
     w.field("Prompt for needs_benchmark").fill("Test throughput before review.")
-    w.field("Required fields").fill("links.delivery, reason")
+    w.field("GitHub publication").select_option("delivery")
+    w.field("Required fields").fill("reason")
     w.click("Undo")
     expect(w.field("Required fields")).to_have_value("")
     w.click("Redo")
-    expect(w.field("Required fields")).to_have_value("links.delivery, reason")
+    expect(w.field("Required fields")).to_have_value("reason")
     w.click("Preview prompt")
     expect(w.root.locator(".gl-preview pre")).to_contain_text(
         "needs_benchmark — Test throughput before review."
@@ -204,7 +206,7 @@ def scenarios(w):
     pipelines(w)
     w.click("ship")
     w.click("Insert step after develop · ready")
-    expect(w.field("Choose operation").locator("option[value='wait.delivery']")).to_have_count(0)
+    expect(w.field("Choose operation").locator("option[value='operation.check_delivery']")).to_have_count(0)
     w.page.keyboard.press("Escape")
     expect(w.button("Insert step after develop · ready")).to_be_focused()
     w.click("Insert step after develop · ready")
@@ -305,12 +307,10 @@ def scenarios(w):
     stages = cfg["pipelines"]["ship"]["states"]
     assert stages["develop"]["on"]["needs_benchmark"] == {"to": "measure"}
     assert stages["develop"]["step"] == "conditional"
-    assert stages["check_report"]["on"]["verified"] == {"pipeline": "analysis"}
+    assert stages["develop"]["on"]["report"] == {"pipeline": "analysis"}
     assert cfg["loop_limit"] == 4
-    assert cfg["steps"]["conditional"]["choices"]["needs_benchmark"]["require"] == [
-        "links.delivery",
-        "reason",
-    ]
+    branch = cfg["steps"]["conditional"]["choices"]["needs_benchmark"]
+    assert branch["publish"] == "delivery" and branch["require"] == ["reason"]
     assert cfg["steps"]["measure"]["worker"] == "Tester"
     assert stages["audit"]["on"]["decline"] == {"to": "measure"}
     assert stages["measure"]["on"]["ready"] == {"to": "audit"}
@@ -664,7 +664,9 @@ def exercise_discussion_and_goal(w, manager, forge):
     proposal = source + "#issuecomment-2"
     notes.append(
         item(
-            "example[bot]", proposal, f"Keep compatibility. {report}\nUmbrella: {goal}\n" + signature(planner)
+            "example[bot]",
+            proposal,
+            "Keep compatibility. I suggest amending the release plan. Approve?\n" + signature(planner),
         )
     )
     home.finish(links={"task": source, "report": report, "proposal": proposal})
@@ -686,8 +688,7 @@ def exercise_discussion_and_goal(w, manager, forge):
         item(
             "example[bot]",
             plan,
-            f"Galère plan / build\nPriority: 900\nStatus: verify\n"
-            f"Both adapters pass.\nTarget: demo/project@{HEAD}\n" + signature(assessor),
+            "Galère plan / build\nPriority: 900\nBoth adapters pass.\n" + signature(assessor),
         )
     )
     home.finish(links={"task": goal, "plan": plan})
@@ -701,7 +702,11 @@ def exercise_discussion_and_goal(w, manager, forge):
     (auditor,) = home.pending
     assert auditor["worker"] == "Auditor" and auditor["config"]["definition"] == "verify_goal"
     review = goal + "#issuecomment-2"
-    notes.append(item("example[bot]", review, f"Verified {plan} at {HEAD}\n" + signature(auditor)))
+    notes.append(
+        item(
+            "example[bot]", review, "Verified both adapters on the integrated branch.\n" + signature(auditor)
+        )
+    )
     home.finish("accept", links={"task": goal, "plan": plan, "report": review})
     w.click("Refresh")
     w.click("Open card Agree on compatibility")

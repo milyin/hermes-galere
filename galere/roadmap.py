@@ -10,7 +10,17 @@ import hashlib
 import re
 
 from . import cards, loops, steps
-from .github import GitHubResponseError, Unavailable, actor, canonical, digest, edited, labels, reference
+from .github import (
+    GitHubResponseError,
+    Unavailable,
+    canonical,
+    digest,
+    edited,
+    labels,
+    reference,
+    signed,
+    signed_by,
+)
 from .store import Error, encode
 
 
@@ -39,13 +49,10 @@ def _field(lines, name):
 
 def parse(cfg, source, issue, note):
     lines = [line.strip() for line in note["body"].splitlines()]
-    status = _field(lines, "status").casefold()
-    if status not in {"tracking", "verify"}:
-        raise Error("Use tracking or verify for plan status.")
     priority = _field(lines, "priority")
     if not re.fullmatch(r"[1-9][0-9]{0,3}", priority):
         raise Error("Give each plan a priority from 1 to 9999, highest first.")
-    children, open_items, targets = [], [], {}
+    children, open_items = [], []
     for line in lines:
         if re.match(r"(?:[-+*]|\d+[.)])\s+\[[ xX]?\]", line):
             match = re.match(r"(?:[-+*]|\d+[.)])\s+\[([ xX])\]\s+(\S+)", line)
@@ -57,15 +64,6 @@ def parse(cfg, source, issue, note):
             children.append(child)
             if match[1] == " ":
                 open_items.append(child)
-        if line.lower().startswith("target:"):
-            match = re.fullmatch(r"Target:\s*([^@\s]+)@([0-9a-f]{40})", line, re.I)
-            if not match or match[1] in targets:
-                raise Error("Use one Target line per repository with its full integrated revision.")
-            targets[match[1]] = match[2].lower()
-    if status == "verify" and open_items:
-        raise Error("Complete the plan checklist before requesting verification.")
-    if status == "verify" and set(targets) != {r["name"] for r in cfg["repositories"]}:
-        raise Error("List every repository's integrated revision before requesting verification.")
     # Reordering priorities is administrative. A real scope, evidence or target
     # change invalidates the independent review.
     content = [s for s in lines if not s.lower().startswith("priority:")]
@@ -79,9 +77,45 @@ def parse(cfg, source, issue, note):
         priority=int(priority),
         children=children,
         remaining=open_items,
-        targets=targets,
-        status=status,
-        candidate=fingerprint(revision, issue["title"], issue["body"]) if status == "verify" else None,
+        targets={},
+        status="tracking",
+        candidate=None,
+    )
+
+
+def marked(cfg, note):
+    return (note.get("body") or "").strip().split("\n", 1)[0].strip() == marker(cfg["label"])
+
+
+def published_list(manager, source, issue, note):
+    """Import a list when available. It is independent of the report's delivery."""
+    if not marked(manager.cfg, note):
+        return None
+    try:
+        plan = parse(manager.cfg, source, issue, note)
+    except Error:
+        # A malformed list is addressed on the target umbrella by reconciliation.
+        return None
+    outcomes(manager, plan)
+    return plan
+
+
+def _assessment_note(cfg, source, issue, note, prior):
+    if marked(cfg, note):
+        return parse(cfg, source, issue, note)
+    # A signed explanation can stand on its own. Preserve the last known
+    # administrative list until an explicit plan changes it.
+    return dict(
+        url=note["html_url"],
+        revision=fingerprint(note["html_url"], note["body"]),
+        standalone=True,
+        assessed_at=edited(note),
+        priority=prior.get("priority", 0),
+        children=prior.get("children", []),
+        remaining=prior.get("remaining", []),
+        targets={},
+        status="tracking",
+        candidate=None,
     )
 
 
@@ -108,36 +142,35 @@ def current(manager, row, issue):
         )
     notes = []
     for note in issue["comments_log"]:
-        lines = {s.strip() for s in (note.get("body") or "").splitlines()}
-        if (note.get("body") or "").strip().split("\n", 1)[0].strip() != marker(cfg["label"]):
+        if not marked(cfg, note) and not (prior.get("standalone") and prior.get("url") == note["html_url"]):
             continue
         if any(
-            a["signature"] in lines
-            and (a["identity"] or "").casefold() == actor(note)
-            and (a["publication"] is None or a["publication"] == note["html_url"])
+            (a["publication"] is None or a["publication"] == note["html_url"])
+            and signed(note, a["identity"], a["signature"])
             for a in authors
         ):
             notes.append(note)
     if not notes:
         return {}
     note = max(reversed(notes), key=edited)
-    latest = parse(cfg, row["source"], issue, note)
+    latest = _assessment_note(cfg, row["source"], issue, note, prior)
     # Keep a verified pre-upgrade decision valid if the exact signed publication
     # and objective are still current. Edits to priority alone remain harmless.
-    if (
-        latest.get("candidate")
-        and prior.get("candidate")
-        and (
-            prior.get("scope") == latest["revision"]
-            or (
-                "assessed_at" not in prior
-                and prior["revision"] == fingerprint(note["html_url"], note["body"], note.get("updated_at"))
-            )
+    if prior.get("candidate") and (
+        prior.get("scope") == latest["revision"]
+        or (
+            "assessed_at" not in prior
+            and prior["revision"] == fingerprint(note["html_url"], note["body"], note.get("updated_at"))
         )
     ):
         latest["scope"] = latest["revision"]
         latest["revision"] = prior["revision"]
-        latest["candidate"] = fingerprint(prior["revision"], issue["title"], issue["body"])
+    if prior.get("candidate") and latest["revision"] == prior.get("revision"):
+        latest.update(
+            targets=prior["targets"],
+            status="verify",
+            candidate=fingerprint(prior["revision"], issue["title"], issue["body"]),
+        )
     return latest
 
 
@@ -185,10 +218,17 @@ def obstacle(manager, plan, heads):
     return ""
 
 
-def assessment(manager, run, result):
+def before_assessment(manager, run):
+    """Pin the objective and revisions the Worker is asked to assess."""
+    issue = manager.gh.issue(run["context"]["source"])
+    heads = manager.gh.heads()
+    run["context"]["assessment"]["targets"] = heads
+    return {"objective": fingerprint(issue["title"], issue["body"]), "targets": heads}
+
+
+def assessment(manager, run, result, original=None):
     """Only an individual card's assessment can advance to independent review."""
-    op = steps.check_for(run["config"], result["status"])
-    if op not in {"targets", "check_tasks"}:
+    if steps.publication(run["config"], result["status"]) != "assessment":
         return None
     source = run["context"]["source"]
     cfg = manager.cfg
@@ -196,34 +236,28 @@ def assessment(manager, run, result):
     url = result["links"]["plan"]
     repo = reference(cfg, source, "issues")[0]["name"]
     note = next((c for c in issue["comments_log"] if c["html_url"] == url), None)
-    if (
-        not note
-        or actor(note) != run["config"]["identity"][repo].casefold()
-        or not (body := note.get("body", "").strip().splitlines())
-        or body[0].strip() != marker(cfg["label"])
-        or run["config"].get("signature") not in {line.strip() for line in body}
-    ):
+    if not signed_by(note, run["config"], repo):
         raise Error("Return the signed plan comment on the current objective using this turn’s attribution.")
-    plan = parse(cfg, source, issue, note)
-    if op == "targets":
-        if not plan["candidate"]:
-            raise Error(
-                "Publish an assessment with verify status and integrated revisions before requesting review."
-            )
-        heads = manager.gh.heads()
-        if reason := obstacle(manager, plan, heads):
-            if "lookup failed" in plan.get("external", {}).values():
-                raise Unavailable("Waiting for the subtask lookup.")
-            plan.update(
-                candidate=None,
-                target_result="stale" if plan["targets"] != heads else "incomplete",
-                target_reason=reason,
-            )
-    else:
-        if plan["status"] != "tracking" or not any(
-            s not in {"deleted", "closed", "lookup failed"} for s in outcomes(manager, plan).values()
-        ):
-            raise Error("For more_work publish a tracking plan with at least one outstanding task.")
+    plan = _assessment_note(cfg, source, issue, note, run["context"]["assessment"].get("plan", {}))
+    if run["config"].get("checks", {}).get(result["status"]) == "check_tasks" or run["context"].get(
+        "operations", {}
+    ).get(result["status"]) == ["subtasks"]:
+        outcomes(manager, plan)
+        return plan
+    heads = manager.gh.heads()
+    if original and (
+        original["objective"] != fingerprint(issue["title"], issue["body"]) or original["targets"] != heads
+    ):
+        raise Reassess("The goal or integrated revisions changed during assessment.")
+    plan.update(
+        targets=heads,
+        status="verify",
+        candidate=fingerprint(plan["revision"], issue["title"], issue["body"]),
+    )
+    if reason := obstacle(manager, plan, heads):
+        if "lookup failed" in plan.get("external", {}).values():
+            raise Unavailable("Waiting for the subtask lookup.")
+        plan.update(candidate=None, status="tracking", target_result="incomplete", target_reason=reason)
     return plan
 
 
@@ -245,17 +279,10 @@ def check(manager, row, issue, expected):
     return latest
 
 
-def report_matches(plan, report):
-    body = report.get("body") or ""
-    return bool(re.search(re.escape(plan["url"]) + r"(?![0-9])", body)) and all(
-        re.search(r"(?<![a-fA-F0-9])" + head + r"(?![a-fA-F0-9])", body) for head in plan["targets"].values()
-    )
-
-
 def verify_reply(manager, run, raw):
     """Keep stale or incomplete reviews out of the operator's approval queue."""
     result = cards.decode(raw, run)
-    if steps.check_for(run["config"], result["status"]) not in {"check_goal", "check_findings"}:
+    if steps.publication(run["config"], result["status"]) != "findings":
         return
     row = manager.card(run["card"])
     issue = manager.gh.issue(row["source"])
@@ -263,17 +290,8 @@ def verify_reply(manager, run, raw):
     repo = reference(manager.cfg, row["source"], "issues")[0]["name"]
     notes = {n["html_url"]: n for n in issue["comments_log"]}
     report = notes.get(result["links"]["report"])
-    cfg = run["config"]
-    if (
-        not report
-        or not report_matches(plan, report)
-        or (report.get("user") or {}).get("login", "").casefold() != cfg["identity"][repo].casefold()
-        or cfg.get("signature") not in {s.strip() for s in report["body"].splitlines()}
-        or edited(report) < plan["assessed_at"]
-    ):
-        raise Error(
-            "Publish a current signed objective review with the plan permalink and all target commits."
-        )
+    if not signed_by(report, run["config"], repo) or edited(report) < plan["assessed_at"]:
+        raise Error("Publish a current signed objective review on this umbrella.")
     return {"url": report["html_url"], "digest": digest(report), "candidate": plan["candidate"]}
 
 
@@ -283,7 +301,9 @@ def _sync(manager, row, issue, heads):
     try:
         plan = current(manager, row, issue)
     except Error as exc:
-        plan, reason = {}, str(exc)
+        # A malformed replacement cannot silently discharge the previous list.
+        plan = dict(old, candidate=None, status="tracking") if old else {}
+        reason = str(exc)
     if plan:
         outcomes(manager, plan)
         if old.get("revision") == plan["revision"] and old.get("assessed_at"):

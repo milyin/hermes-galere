@@ -1,6 +1,6 @@
 import React from 'react'
 import { Tag, title, useApp } from './common'
-import { inputOf, requirements, resolve, sequenceOf } from './pipeline-draft.mjs'
+import { inputOf, conditions, resolve, sequenceOf } from './pipeline-draft.mjs'
 export { inputOf }
 
 export function boundPipe(p, steps) {
@@ -14,17 +14,23 @@ export const definition = (row, cfg) =>
   row.snapshot
     ? boundPipe(row.snapshot.pipelines?.[row.snapshot.active], row.snapshot.steps)
     : boundPipe(cfg.pipelines[row.active_pipeline || row.pipeline], cfg.steps)
-const legacy = {
-  propose: 'check_proposal',
-  apply: 'verify_plans',
-  merge: 'verify_delivery',
-  verify_goal: 'check_goal',
-  assess: 'targets',
+const previousOutputs = {
+  propose: 'proposal',
+  check_proposal: 'proposal',
+  apply: 'plan',
+  verify_plans: 'plan',
+  merge: 'integration',
+  verify_delivery: 'integration',
+  verify_goal: 'findings',
+  check_goal: 'findings',
+  check_findings: 'findings',
+  assess: 'assessment',
+  targets: 'assessment',
+  check_tasks: 'assessment',
 }
-export const usesCheck = (node, ...ops) =>
-  node?.checks
-    ? Object.values(node.checks).some((op) => ops.includes(op))
-    : ops.includes(legacy[node?.assignment])
+export const publishes = (node, ...kinds) =>
+  Object.values(node?.choices || {}).some((choice) => kinds.includes(choice.publish)) ||
+  [node?.assignment, ...Object.values(node?.checks || {})].some((op) => kinds.includes(previousOutputs[op]))
 export const currentNode = (row, cfg) => {
   const p = definition(row, cfg)
   return p?.states?.[row.node || p.entry]
@@ -149,7 +155,7 @@ export function Diagram({ pipe, steps, workers, signals, active, past = [], name
             </div>
             <div className="gl-map-links">
               {Object.entries(s.on).map(([signal, r]) => {
-                const fields = requirements(s, signal, signals, catalog)
+                const hint = conditions(s, signal, signals, catalog)
                 const loop = r.to && sequence.indexOf(r.to) <= i
                 const used = done.some((x) => x.result === signal)
                 return (
@@ -162,7 +168,7 @@ export function Diagram({ pipe, steps, workers, signals, active, past = [], name
                       <span aria-hidden="true">{loop ? '↩' : '→'}</span>
                       <b>{where(r, id)}</b>
                     </div>
-                    {!!fields.length && <small>Needs {fields.join(', ')}</small>}
+                    {hint && <small>{hint}</small>}
                   </div>
                 )
               })}

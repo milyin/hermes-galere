@@ -33,10 +33,11 @@ def named():
         umbrella_pipeline="release",
     )
     s = standard["states"]
-    s["check_report"]["on"]["verified"]["pipeline"] = "research"
+    s["develop"]["on"]["report"]["pipeline"] = "research"
     cfg["steps"]["develop"]["choices"]["needs_benchmark"] = {
         "prompt": "Measure throughput first.",
-        "require": ["links.delivery", "reason"],
+        "publish": "delivery",
+        "require": ["reason"],
     }
     cfg["steps"]["benchmark"] = {
         "worker": "Tester",
@@ -52,8 +53,7 @@ def named():
         "step": "benchmark",
         "on": {"ready": flow.to("audit"), "decline": flow.to("develop"), "blocked": {"wait": "resolution"}},
     }
-    s["check_delivery"]["on"]["verified"]["to"] = "audit"
-    s["check_review"]["on"]["invalid"]["to"] = "audit"
+    s["develop"]["on"]["ready"]["to"] = "audit"
     s["audit"] = s.pop("review")
     s["audit"]["on"]["decline"] = {"to": "benchmark"}
     return cfg
@@ -95,11 +95,8 @@ def test_renamed_graph_dispatch_and_custom_tester_branch(tmp_path):
         "audit",
         "benchmark",
         "audit",
-        "check_review",
         "decision",
-        "check",
         "merge",
-        "verify",
         "close",
     ]
     assert all(s["pipeline"] == s["destination"] == "ship" for s in steps)
@@ -165,7 +162,7 @@ def test_reply_preview_does_not_run_a_worker_or_write_data(tmp_path):
         "links": {"task": "work:example", "report": "work:result"},
     }
     good = inspect(encode(answer))
-    assert good["destination"] == {"to": "check_report"}
+    assert good["destination"] == {"pipeline": "research"}
     assert inspect(encode({**answer, "request": "old"}))["field"] == "/request"
     assert inspect(encode({**answer, "status": "accept"}))["field"] == "/status"
     assert inspect(encode({**answer, "links": {"report": "x"}}))["field"] == "/links/task"
@@ -213,14 +210,14 @@ def test_bad_envelope_is_recoverable(raw):
         ),
         ("states.develop.on.typo", {"to": "audit"}, "choices defined"),
         ("states.develop.on.ready", {"to": "audit", "pipeline": "research"}, "exactly one"),
-        ("states.develop.on.ready", {"pipeline": "research"}, "verified investigation"),
-        ("states.check_delivery.on.verified", {"to": "merge"}, "without delivery evidence"),
-        ("states.check_delivery.on.verified", {"to": "close"}, "without verified evidence"),
+        ("states.develop.on.ready", {"pipeline": "research"}, "investigation report"),
+        ("states.develop.on.ready", {"to": "merge"}, "without delivery evidence"),
+        ("states.develop.on.ready", {"to": "close"}, "without verified evidence"),
         ("states.develop.on.ready", {"complete": True}, "verified closure"),
         ("states.develop.on.ready", {"to": "audit", "require": ["unknown"]}, "Set required fields"),
-        ("states.check.on.satisfied", {"to": "check"}, "Unreachable|automatic loop"),
-        ("states.check.on.satisfied", {"to": "verify"}, "Unreachable"),
-        ("states.check.on", {"satisfied": {"to": "merge"}}, "every declared"),
+        ("states.decision.on.approve", {"to": "decision"}, "Unreachable"),
+        ("states.decision.on.approve", {"to": "close"}, "Unreachable"),
+        ("states.decision.on", {"approve": {"to": "merge"}}, "every declared"),
         ("states.audit.on.decline", {"to": "decision"}, "declined review"),
         ("states.develop.assignment", ["develop"], "Edit instructions in Operations"),
     ],
@@ -243,12 +240,12 @@ def test_report_author_cannot_review_their_own_findings():
         Project.parse(cfg)
 
 
-@pytest.mark.parametrize(("signal", "field"), [("report", "links.report"), ("blocked", "reason")])
-def test_built_in_evidence_is_mandatory(signal, field):
+def test_publication_requires_its_link_and_wait_does_not_change_the_contract():
     cfg = named()
-    cfg["steps"]["develop"]["choices"][signal].pop("require")
+    cfg["steps"]["develop"]["choices"]["blocked"].pop("require")
     snap = flow.capture(Project.parse(cfg), "ship")
-    assert field in protocol.contract(snap)[signal]["require"]
+    assert protocol.contract(snap)["report"]["require"] == ["links.report"]
+    assert protocol.contract(snap)["blocked"]["require"] == []
 
 
 def test_graph_rejects_automatic_cycles_and_non_independent_review():
@@ -258,11 +255,13 @@ def test_graph_rejects_automatic_cycles_and_non_independent_review():
     with pytest.raises(Error, match="different Worker"):
         Project.parse(cfg)
     cfg["steps"]["verify_goal"]["worker"] = "Auditor"
-    states["check_findings"]["on"]["verified"]["to"] = "decision"
+    states["assess"]["on"]["more_work"]["to"] = "decision"
     with pytest.raises(Error, match="without reviewed"):
         Project.parse(cfg)
-    states["check_findings"]["on"]["verified"]["to"] = "assess"
-    states["targets"]["on"]["incomplete"]["to"] = "targets"
+    states["assess"]["on"]["more_work"]["to"] = "tasks"
+    states["tasks"]["on"]["done"] = flow.to("worklist")
+    states["worklist"] = flow.operation("subtasks", done="tasks")
+    cfg["pipelines"]["release"]["entry"] = "assess"
     with pytest.raises(Error, match="automatic loop|directly after"):
         Project.parse(cfg)
 
@@ -276,6 +275,7 @@ def test_invalid_then_corrected_same_session_logs_and_stats(tmp_path):
     assert again["request"] != first["request"] and again["session"] == first["session"]
     assert "/links/report" in lab.trace[-1]["prompt"] and "Do not post it again" in lab.trace[-1]["prompt"]
     lab.act("Builder", "needs_benchmark", links={"task": ISSUE, "delivery": PR})
+    lab.forge.publish(lab.active("Builder"))
     lab.act("Builder", "needs_benchmark", links={"task": ISSUE, "delivery": PR}, reason="Stress case")
     assert lab.board()[card]["node"] == "benchmark"
     faults = lab.service.read("stats", {"project": lab.project})["validation"]
@@ -574,7 +574,11 @@ def test_finished_v1_reply_collected_after_upgrade_only_once(tmp_path):
     legacy_config(lab, card)
     ctx = deepcopy(run["context"])
     ctx.pop("contract")
-    cfg = {key: value for key, value in run["config"].items() if key not in {"checks", "definition"}}
+    cfg = {
+        key: value
+        for key, value in run["config"].items()
+        if key not in {"checks", "publications", "definition"}
+    }
     with lab.store.transaction() as tx:
         tx.execute("UPDATE runs SET context=?,config=? WHERE id=?", encode(ctx), encode(cfg), run["id"])
     complete(lab.store, run["request"], encode({"request": run["request"], "status": "approved"}))
@@ -840,7 +844,7 @@ def test_save_related_diagrams_in_one_revision_with_multiple_renames_and_a_copy(
     names = {"develop": "build", "umbrella": "goal", "report": "investigate"}
     for old, new in names.items():
         pipes[new] = pipes.pop(old)
-    pipes["build"]["states"]["check_report"]["on"]["verified"] = {"pipeline": "investigate"}
+    pipes["build"]["states"]["develop"]["on"]["report"] = {"pipeline": "investigate"}
     pipes["extra"] = deepcopy(pipes["build"])
     cfg.update(default_pipeline="build", umbrella_pipeline="goal", routes={"optional": "extra"})
     for malformed in (
@@ -908,7 +912,7 @@ def test_programmable_verification_outcomes(tmp_path):
     from . import test_reports
     from .test_manager import land
 
-    cfg = Project.parse(project())
+    cfg = Project.parse(project(version=2))
     dev = cfg["pipelines"]["develop"]["states"]
     dev["verify"]["on"]["stale"] = flow.to("develop")
     cfg["pipelines"]["report"]["states"]["verify"]["on"]["incomplete"] = flow.to("propose")
@@ -975,7 +979,7 @@ def test_bad_unexpected_link_key_is_not_kept_in_the_validation_field():
 
 def test_approval_without_delivery_cannot_authorize_integration():
     cfg = named()
-    cfg["pipelines"]["ship"]["states"]["decision"]["on"]["approve_local"] = flow.to("check")
+    cfg["pipelines"]["ship"]["states"]["decision"]["on"]["approve_local"] = flow.to("merge")
     with pytest.raises(Error, match="without delivery evidence"):
         Project.parse(cfg)
 
@@ -1053,6 +1057,7 @@ def test_migration_preserves_signed_legacy_goal_review(tmp_path, stage):
         current = tx.run(run["id"])
         cfg, ctx = current["config"], current["context"]
         cfg.pop("checks", None)
+        cfg.pop("publications", None)
         cfg.pop("definition", None)
         cfg["role"] = "QA"
         ctx.pop("contract", None)

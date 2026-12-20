@@ -44,7 +44,8 @@ staff:
     prompt: ''
     provider: ''
 
-# Each operation defines its Worker, instructions and all allowed replies.
+# Each operation defines its Worker and replies. A publication supplies its own link requirement.
+# Use require for additional fields such as reason or links.measurements.
 operations:
   develop:
     worker: Developer
@@ -56,11 +57,11 @@ operations:
       ready:
         prompt: |-
           Test your work, publish the exact revision with reproducible checks and link the delivery from the task. Return links.delivery and every other current delivery link, including any PRs for documentation or measurements.
+        publish: delivery
       report:
         prompt: |-
           For an investigation without a delivery, publish a signed report comment on the original task. Explain evidence, limits, risks and possible next steps. Return its exact permalink in links.report. Check that the author and attribution match this turn. If evidence or attribution has changed, leave the original intact and post a signed update linking it. Summarize the new checks and what changed. Reuse an accurate publication with matching attribution on retry. Leave plan changes and follow-up work for the Architect and operator.
-        require:
-          - links.report
+        publish: report
       blocked:
         prompt: |-
           Cannot proceed. Explain what is missing.
@@ -76,6 +77,7 @@ operations:
       accept:
         prompt: |-
           Every finding is resolved on the exact reviewed revisions. Publish the evidence.
+        publish: review
       decline:
         prompt: |-
           Changes are needed. Publish actionable findings with links and explain what the developer should revise.
@@ -94,6 +96,7 @@ operations:
       ready:
         prompt: |-
           Verify all deliveries landed on the intended targets before reporting completion.
+        publish: integration
       decline:
         prompt: |-
           If integration fails or needs substantive changes, explain on the task what must change. Leave substantive changes to renewed development and review.
@@ -108,21 +111,16 @@ operations:
   propose:
     worker: Architect
     prompt: |-
-      You are the Architect reviewing one investigation for the operator. Read the original task, linked report, all comments and current plans. Check the report against primary evidence and current code. Explain limitations. Distinguish work already underway or incorporated from new actions that still require a decision. Check previous attempts before publishing.
+      Review the investigation and its evidence against the current project. Read the original task, report, discussion and relevant plans. Explain the problem, limitations and impact to the operator. Recommend what to change in the plans, why, and the consequences of doing nothing. Identify the affected umbrellas or explain why a new one is needed. If no further work is warranted, say where you will record that decision.
 
-      Your only permitted write is a new, concise, signed comment on the ORIGINAL issue. Explain the problem and impact in plain language, your assessment, the recommended change to strategy, priority or next steps, and the consequences of doing nothing. Mention important alternatives. Address all operator replies, including corrections or rejection. Revise the proposal even when you recommend no further action. Explain where the decision would be recorded. Ask for explicit approval or corrections in the issue comments. Explain that approval authorizes the listed plan updates and closure of this investigation. Never treat a previous approval, a held conversation or silence as consent.
-
-      Include the exact report permalink. List each affected umbrella using a separate plain line beginning with “Umbrella: ” followed only by its full issue URL. Reuse an existing open project umbrella when possible. For each necessary new umbrella write “Umbrella: new” and explain the intended scope in the prose. At least one plan must record the decision, even if the outcome is no change.
-
-      Do not change any plan, code, labels, priorities or tasks, create other issues, close work or store undecided findings as memory. Each new discussion requires a fresh proposal, even when the report and recommendation are unchanged. On retry reuse a reply already published for this review. Never reuse a proposal that predates this discussion or the latest operator feedback.
+      Publish a concise signed comment on the original issue. Address the latest feedback, link the report for the reader and ask for approval or corrections. Make clear that approval allows you to update the plans and close the investigation. Do not change plans or create tasks yet. Publish a fresh proposal for each discussion. On retry reuse one already published for this turn.
 
       {{choices}}
     choices:
       ready:
         prompt: |-
-          Return the complete link map and the new comment permalink as proposal. The conversation waits automatically.
-        require:
-          - links.proposal
+          Return the proposal comment permalink in links.proposal. Wait for the operator’s decision.
+        publish: proposal
       blocked:
         prompt: |-
           Only for an actual obstacle. Explain why a proposal cannot be published yet.
@@ -131,19 +129,18 @@ operations:
   apply:
     worker: Architect
     prompt: |-
-      You are the Architect applying a final decision from one investigation. Re-read the full original issue, report, latest proposal, operator approval and any later comments. Before writing, confirm that this operator unambiguously approved this exact plan. Never infer agreement from silence or approval of the report alone.
+      Read the original issue, report, latest proposal, approval and subsequent discussion. Confirm that the operator approved this exact course of action before writing.
 
-      Apply only the agreed changes. Reuse the indicated open umbrellas and create only the approved new ones. Label new umbrellas with both umbrella and this installation's intake label. Preserve other work, current ordering constraints and earlier evidence. Do not modify held tasks. For each affected plan explain the finding, the operator decision and the effect on priorities and next steps, including an explicit no-change decision. Cite BOTH the full report permalink and the full approval comment permalink in each plan. Retain the report as a reference. Leave each plan in tracking until its own card can assess the goal. Avoid duplicate comments or follow-ups.
+      Apply only the agreed changes. Reuse open umbrellas when possible. Label any approved new umbrella with both the umbrella and intake labels. Respect held work and existing dependencies. Record the decision, supporting references, priorities and next actions in each affected plan, even when the decision is to leave the work unchanged. Check every update against the agreement yourself.
 
-      Read back every updated plan. On retry check for existing approved updates first and reuse their links. Never close the investigation or the umbrellas manually. Do not change code.
+      On retry read back existing updates first and reuse their links. Leave issue closure to Galère. Do not change code.
 
       {{choices}}
     choices:
       ready:
         prompt: |-
-          Return the original links including task, report, proposal and approval, plus one link to the signed plan COMMENT for each affected umbrella named plan, plan-2, etc. Galère verifies these and closes only the investigation under your App identity.
-        require:
-          - links.plan
+          All agreed changes are in place. Return each signed plan comment as links.plan, links.plan-2 and so on. Keep the original links.
+        publish: plan
       stale:
         prompt: |-
           If consent is missing, conditional, withdrawn or unclear, stop before writing and explain why discussion must resume.
@@ -163,14 +160,12 @@ operations:
     choices:
       ready:
         prompt: |-
-          Only if the entire goal is met. Document evidence by criterion and a concrete case for completion in the plan. Use verify with the exact current integrated targets for an independent review.
-        require:
-          - links.plan
+          The entire goal is met. Explain how each criterion was verified on the integrated targets and provide the evidence for independent review.
+        publish: assessment
       more_work:
         prompt: |-
-          If the goal is unmet, reuse an existing issue or open bounded tasks with evidence and acceptance checks. Use both the installation and umbrella labels for a subordinate objective. Label ordinary new tasks with the intake label. Do not claim unselected external work without authorization. Specify dependencies and merge order on affected issues. A shared task can appear in several plans. Never create cycles. Publish a tracking plan with outstanding work.
-        require:
-          - links.plan
+          The goal is unmet. Reuse or create bounded tasks with evidence and acceptance checks. Publish the revised checklist of outstanding work. Use the intake label and add the umbrella label for a subordinate objective. Respect authorization, dependencies and merge order. Share work across plans where appropriate and avoid cycles.
+        publish: assessment
       blocked:
         prompt: |-
           If a necessary decision prevents planning any actionable work, ask on the issue and explain the obstacle.
@@ -183,20 +178,18 @@ operations:
 
       Inspect the exact integrated target commits in clean checkouts across all relevant repositories. Verify behavior with representative tests. A fetch alone may leave the checkout at an older revision. Unverified requirements count as gaps.
 
-      Publish a signed review on the umbrella with the full plan comment permalink, all full target commit IDs, commands, results per criterion and unresolved findings. Use a fresh review when the assessment or results change. Return links named task, plan and report. Never edit the plan, integrate, approve or close the umbrella on the operator's behalf.
+      Publish a signed review on the umbrella explaining what you tested on the supplied revisions, your results for each criterion and any unresolved findings. Use a fresh review when the assessment or results change. Return links named task, plan and report. Never edit the plan, integrate, approve or close the umbrella on the operator's behalf.
 
       {{choices}}
     choices:
       accept:
         prompt: |-
           Only if every requirement passes on the exact revisions. Include the independent findings.
-        require:
-          - links.report
+        publish: findings
       decline:
         prompt: |-
           Return a reason and a link to the findings for the Architect if any requirement is unmet or unverified.
-        require:
-          - links.report
+        publish: findings
       blocked:
         prompt: |-
           Only for an operational obstacle or a necessary operator decision. Explain the obstacle.
@@ -213,64 +206,35 @@ pipelines:
         operation: develop
         on:
           ready:
-            to: check_delivery
+            to: review
           report:
-            to: check_report
+            pipeline: report
           blocked:
             wait: resolution
-      check_delivery:
-        check: check_delivery
-        on:
-          verified:
-            to: review
-          invalid:
-            to: develop
-      check_report:
-        check: check_report
-        on:
-          verified:
-            pipeline: report
-          invalid:
-            to: develop
       review:
         operation: review
         on:
           accept:
-            to: check_review
+            to: decision
           decline:
             to: develop
           blocked:
             wait: resolution
-      check_review:
-        check: check_review
-        on:
-          verified:
-            to: decision
-          invalid:
-            to: review
       decision:
         wait: delivery
         on:
           approve:
-            to: check
+            to: merge
           revise:
             to: develop
           approve_local:
-            to: verify
-        stackable: true
-      check:
-        check: prerequisites
-        on:
-          satisfied:
-            to: merge
-          pending:
-            wait: event
+            to: close
         stackable: true
       merge:
         operation: merge
         on:
           ready:
-            to: verify
+            to: close
           decline:
             to: develop
           stale:
@@ -279,16 +243,6 @@ pipelines:
             wait: resolution
         stackable: true
         requires_closed: true
-      verify:
-        check: verify_delivery
-        on:
-          verified:
-            to: close
-          stale:
-            to: decision
-          pending:
-            wait: event
-        stackable: true
       close:
         check: close
         on:
@@ -306,18 +260,9 @@ pipelines:
         operation: propose
         on:
           ready:
-            to: check_proposal
+            to: decision
           blocked:
             wait: resolution
-      check_proposal:
-        check: check_proposal
-        on:
-          verified:
-            to: decision
-          invalid:
-            to: propose
-          stale:
-            to: propose
       decision:
         wait: proposal
         on:
@@ -331,20 +276,11 @@ pipelines:
         operation: apply
         on:
           ready:
-            to: verify
+            to: close
           stale:
             to: propose
           blocked:
             wait: resolution
-      verify:
-        check: verify_plans
-        on:
-          verified:
-            to: close
-          incomplete:
-            to: apply
-          stale:
-            to: propose
       close:
         check: close
         on:
@@ -369,72 +305,27 @@ pipelines:
         operation: assess
         on:
           ready:
-            to: targets
+            to: review
           more_work:
-            to: check_tasks
+            to: tasks
           blocked:
             wait: resolution
-      check_tasks:
-        check: check_tasks
-        on:
-          verified:
-            to: tasks
-          invalid:
-            to: assess
-      targets:
-        check: targets
-        on:
-          verified:
-            to: review
-          incomplete:
-            to: tasks
-          stale:
-            to: assess
-          invalid:
-            to: assess
       review:
         operation: verify_goal
         on:
           accept:
-            to: check_goal
+            to: decision
           decline:
-            to: check_findings
+            to: assess
           blocked:
             wait: resolution
-      check_goal:
-        check: check_goal
-        on:
-          verified:
-            to: decision
-          invalid:
-            to: review
-          stale:
-            to: assess
-      check_findings:
-        check: check_findings
-        on:
-          verified:
-            to: assess
-          invalid:
-            to: review
-          stale:
-            to: assess
       decision:
         wait: objective
         on:
           approve:
-            to: verify
+            to: close
           revise:
             to: assess
-          stale:
-            to: assess
-      verify:
-        check: verify_objective
-        on:
-          verified:
-            to: close
-          incomplete:
-            to: tasks
           stale:
             to: assess
       close:

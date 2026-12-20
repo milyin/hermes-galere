@@ -124,8 +124,8 @@ def reselect(tx, project, cfg):
                 or "step" not in state
                 or steps.has(
                     steps.placement(cfg["pipelines"], name, state, cfg["steps"]),
-                    "verify_delivery",
-                    "verify_plans",
+                    "integration",
+                    "plan",
                 )
             ):
                 raise Error(
@@ -621,9 +621,9 @@ def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None):
         return
     phase = flow.phase(snap)
     refs = dict(row["links"] if links is None else links)
-    if steps.has(state, "targets", "check_tasks"):
+    if steps.has(state, "assessment"):
         tx.execute("DELETE FROM options WHERE name=?", "review-" + row["id"])
-    if steps.has(state, "check_proposal"):
+    if steps.has(state, "proposal"):
         refs.pop("approval", None)
         refs.pop("question", None)
         tx.execute("DELETE FROM options WHERE name=?", "proposal-" + row["id"])
@@ -637,15 +637,7 @@ def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None):
             reason=reason,
         )
     if "wait" in state or steps.has(
-        state,
-        "check_delivery",
-        "check_report",
-        "check_review",
-        "check_proposal",
-        "targets",
-        "check_tasks",
-        "check_goal",
-        "check_findings",
+        state, "delivery", "report", "review", "proposal", "assessment", "findings"
     ):
         approval = None
     change(
@@ -721,10 +713,11 @@ def advance(tx, row, result, *, links=None, reason="", run=None):
             )
     else:
         node = flow.step(snap)
-        if "checks" in node:
-            keep = not steps.has(node, "verify_plans", "verify_delivery") or steps.check_for(
-                node, result
-            ) in {"verify_plans", "verify_delivery"}
+        if steps.structured(node):
+            keep = not steps.has(node, "plan", "integration") or steps.publication(node, result) in {
+                "plan",
+                "integration",
+            }
         else:
             keep = result not in {"revise", "decline", "stale", "invalid"}
         enter(tx, row, new, links=links, reason=reason, approval=row["acceptance"] if keep else None, run=run)
@@ -746,7 +739,7 @@ def settle(tx, project, *, updating_plans=False):
             and row["unfinished"]
             and (
                 op in {"targets", "verify_objective", "close"}
-                or steps.has(node, "targets", "check_tasks", "check_goal", "check_findings")
+                or steps.has(node, "assessment", "findings")
                 or "wait" in node
             )
         ):
@@ -768,15 +761,26 @@ def settle(tx, project, *, updating_plans=False):
 def reject_evidence(tx, row, reason, outcome="stale"):
     """An invalidated precondition has no Worker reply. Use the actual check's route."""
     snap = row["snapshot"]
-    options = {
-        op
-        for op in steps.checks(current(row)).values()
-        if op in steps.STALE | {"targets", "verify_plans", "verify_delivery"}
-    }
-    positions = [flow.destination(snap, k) for k, op in steps.checks(current(row)).items() if op in options]
+    positions = [
+        flow.destination(snap, k)
+        for k, kind in steps.publications(current(row)).items()
+        if kind in {"integration", "proposal", "plan", "assessment", "findings"}
+    ]
     if not positions:
         raise Error("Missing check for a changed precondition.")
     dest = positions[0]
+    if "publications" in current(row):
+        # A lost approval stops the action before it starts. Follow the
+        # configured stale route of its close or decision, never a fake reply.
+        if steps.has(current(row), "findings", "assessment"):
+            wait_again(tx, row, reason)
+            return
+        if steps.has(current(row), "proposal"):
+            enter(tx, row, snap, reason=reason)
+            return
+        if flow.step(dest).get("operation") != "close":
+            raise Error("An approved write must lead to closure.")
+        dest = flow.destination(dest, "stale")
     tx.event(
         "pipeline.preflight",
         row["project"],
@@ -787,20 +791,17 @@ def reject_evidence(tx, row, reason, outcome="stale"):
         reason=reason,
     )
     enter(tx, row, dest, reason=reason)
-    advance(tx, row, outcome, reason=reason)
+    if "publications" not in flow.step(snap):
+        advance(tx, row, outcome, reason=reason)
 
 
 def discuss(tx, row, *, feedback=None, reason=""):
     refs = dict(row["links"])
     if feedback:
         refs["feedback"] = feedback
-    if (
-        "checks" in current(row)
-        and not feedback
-        and steps.has(current(row), "check_proposal", "verify_plans")
-    ):
+    if steps.structured(current(row)) and not feedback and steps.has(current(row), "proposal", "plan"):
         reject_evidence(tx, row, reason)
-    elif steps.has(current(row), "check_proposal") and not feedback:
+    elif steps.has(current(row), "proposal") and not feedback:
         # The source publication changed while the proposal was being written.
         enter(tx, row, row["snapshot"], links=refs, reason=reason)
     else:
@@ -830,8 +831,8 @@ def reconsider(tx, row, reason):
     step = current(row)
     if step.get("wait") == "objective" or step.get("operation") in {"targets", "verify_objective", "close"}:
         advance(tx, row, "stale", reason=reason)
-    elif steps.has(step, "check_goal", "check_findings"):
-        if "checks" in step:
+    elif steps.has(step, "findings"):
+        if steps.structured(step):
             reject_evidence(tx, row, reason, "stale")
         else:
             advance(tx, row, "decline", reason=reason)
@@ -1049,7 +1050,7 @@ def command(tx, project, card, action, data=None, *, intake_labels=None):
                 not isinstance(state, str)
                 or state not in spec["states"]
                 or (explicit and "worker" not in spec["states"][state])
-                or steps.has(spec["states"][state], "verify_delivery", "verify_plans")
+                or steps.has(spec["states"][state], "integration", "plan")
             ):
                 raise Error("Choose a step in this card's pipeline")
             if row["snapshot"]:
@@ -1155,7 +1156,8 @@ def transition(tx, row, run, result, *, proof=None, assessment=None, check=None)
     status = result["status"]
     refs = result.get("links", row["links"])
     node = current(row)
-    operation = steps.check_for(node, status)
+    publication = steps.publication(node, status)
+    operation = node.get("checks", {}).get(status)
     if check and (
         check["outcome"] == "invalid" or (check["outcome"] == "stale" and not assessment and not proof)
     ):
@@ -1172,18 +1174,22 @@ def transition(tx, row, run, result, *, proof=None, assessment=None, check=None)
         tx.set_option("plan-" + row["id"], assessment)
         # A cycle introduced by a publication rolls back the assessment.
         board(tx, row["project"])
-    if operation == "check_proposal" and proof:
+        if "publications" in node and checked == "incomplete":
+            change(tx, row, links=refs)
+            wait_again(tx, row, problem)
+            return
+    if publication == "proposal" and proof:
         refs = {**row["links"], "proposal": refs["proposal"]}
         refs.pop("question", None)
         tx.set_option("proposal-" + row["id"], proof)
         tx.event("report.proposed", row["project"], card=row["id"], url=refs["proposal"])
-    if operation == "verify_plans" and proof:
+    if publication == "plan" and proof:
         refs = {**row["links"], **proof["plans"]}
         refs.pop("question", None)
     if node["on"][status].get("wait") == "resolution" and reporting(row):
         refs = {**row["links"], **({"question": refs["question"]} if refs.get("question") else {})}
     advance(tx, row, status, links=refs, reason=result.get("reason", ""), run=run["id"])
-    if check and operation in steps.PUBLICATIONS:
+    if "checks" in node and check and operation in steps.PUBLICATIONS:
         if current(row).get("operation") != operation:
             raise Error("The evidence check changed during the Worker turn.")
         advance(
@@ -1191,8 +1197,9 @@ def transition(tx, row, run, result, *, proof=None, assessment=None, check=None)
         )
     if assessment and current(row).get("operation") == "targets":
         advance(tx, row, checked, reason=problem, run=run["id"])
-    if proof and operation == "verify_plans" and current(row).get("operation") == "verify_plans":
-        advance(tx, row, proof.get("check", "verified"), reason=proof.get("reason", ""), run=run["id"])
+    if proof and publication == "plan":
+        if current(row).get("operation") == "verify_plans":
+            advance(tx, row, proof.get("check", "verified"), reason=proof.get("reason", ""), run=run["id"])
         if proof.get("closure") == "stale":
             advance(tx, row, "stale", reason=proof["reason"], run=run["id"])
             return

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   chosen,
+  conditions,
   compatibleRevision,
   draftFor,
   materialize,
@@ -35,7 +36,7 @@ const cfg = {
       prompt: 'Build the library. {{choices}}',
       choices: {
         done: { prompt: 'Publish the result', require: ['links.sample'] },
-        report: { prompt: 'Publish a report', require: ['links.report'] },
+        report: { prompt: 'Publish a report', publish: 'report' },
         blocked: { prompt: 'Explain why', require: ['reason'] },
       },
     },
@@ -252,7 +253,64 @@ test('a cloned step keeps matching outcomes only, even after an unsaved rename',
   assert.deepEqual(draft.steps.build, cfg.steps.build)
 })
 
-test('derived fields vary per placement while the shared choice stays the same', () => {
+test('a publication belongs to a choice and never follows its route', () => {
+  const d = draftFor(cfg)
+  const p = d.pipelines.build
+  const choice = d.steps.build.choices.done
+  const catalog = {
+    publications: {
+      delivery: { title: 'Pull requests', require: [], external: ['links.delivery'] },
+      review: { title: 'Delivery review', require: [], external: [] },
+    },
+    inputs_required: {},
+    external_inputs: {},
+  }
+  choice.publish = 'delivery'
+  for (const route of [{ to: 'finish' }, { to: 'begin' }, { pipeline: 'build' }]) {
+    p.states.begin.on.done = route
+    const node = resolve(p, p.states.begin, d.steps)
+    assert.deepEqual(requirements(node, 'done', null, catalog), ['links.sample', 'links.delivery on GitHub'])
+    assert.equal(
+      conditions(node, 'done', null, catalog),
+      'Signed pull requests · Needs links.sample, links.delivery on GitHub',
+    )
+    assert.equal(materialize(d, cfg).config.steps.build.choices.done.publish, 'delivery')
+  }
+  choice.publish = 'review'
+  delete choice.require
+  assert.equal(
+    conditions(resolve(p, p.states.begin, d.steps), 'done', null, catalog),
+    'Signed delivery review',
+  )
+  choice.publish = 'integration'
+  assert.equal(materialize(d, cfg).config.pipelines.build.states.begin.requires_closed, true)
+  delete choice.publish
+  assert.equal(materialize(d, cfg).config.pipelines.build.states.begin.requires_closed, undefined)
+})
+
+test('changing a publication points to any incompatible destination without deleting it', () => {
+  const d = draftFor(cfg)
+  const node = d.pipelines.build.states.begin
+  const choice = d.steps.build.choices.done
+  choice.publish = 'report'
+  assert.equal(validate(d).result, 'done')
+  assert.deepEqual(node.on.done, { to: 'finish' })
+  node.on.done = { pipeline: 'findings' }
+  assert.equal(validate(d), undefined)
+  choice.publish = 'delivery'
+  assert.equal(validate(d).result, 'done')
+  node.on.done = { wait: 'resolution' }
+  assert.equal(validate(d).result, 'done')
+  delete choice.publish
+  assert.equal(validate(d), undefined)
+  choice.publish = 'integration'
+  node.on.done = { to: 'finish' }
+  assert.equal(validate(d).result, 'done')
+  d.pipelines.build.states.finish = { name: 'close', operation: 'close', on: {} }
+  assert.equal(validate(d), undefined)
+})
+
+test('old workflows still show fields supplied by separate check positions', () => {
   const d = draftFor(cfg),
     p = d.pipelines.build
   const catalog = { inputs_required: {}, external_inputs: { check_delivery: ['links.delivery'] } }

@@ -74,17 +74,76 @@ def check_definition(name, definition, workers):
 
 
 def check_choice(choice, path):
-    if not isinstance(choice, dict) or set(choice) - {"prompt", "require"}:
+    if not isinstance(choice, dict) or set(choice) - {"prompt", "require", "publish"}:
         raise ValueError(f"{path} · Check the choice fields. Configure destinations in Pipelines.")
     prompt = choice.get("prompt")
     if not isinstance(prompt, str) or not 1 <= len(prompt) <= 4096 or not prompt.strip():
         raise ValueError(f"{path} · Write a choice prompt of up to 4,096 characters.")
     fields(choice.get("require", []), path)
+    if "publish" in choice and (not isinstance(choice["publish"], str) or choice["publish"] not in OUTPUTS):
+        raise ValueError(f"{path} · Choose a known publication or omit publish.")
 
 
-# Checks immediately after a Worker consume that reply and its scoped App
-# identity. They run in the supervisor, then advance as ordinary graph nodes.
-# The same target can be used after different Workers or differently named choices.
+# A publication adds one administrative contract to a choice. The names of
+# Workers, operations, results and destinations are all project configuration.
+def _output(title, description, kind, role, link=None, *, external=False):
+    return {
+        "title": title,
+        "description": description,
+        "input": kind,
+        "role": role,
+        "require": ["links." + link] if link and not external else [],
+        "external": ["links." + link] if link and external else [],
+    }
+
+
+OUTPUTS = {
+    "delivery": _output(
+        "Pull requests",
+        "Publish signed pull requests linked to this task.",
+        "task",
+        "Developer",
+        "delivery",
+        external=True,
+    ),
+    "review": _output("Delivery review", "Sign a review on the current revisions.", "task", "Reviewer"),
+    "integration": _output("Integration", "Land the approved changes on their targets.", "task", "Merger"),
+    "report": _output(
+        "Investigation report",
+        "Sign a comment on the original issue without a delivery.",
+        "task",
+        "Developer",
+        "report",
+    ),
+    "proposal": _output(
+        "Proposal",
+        "Sign a new comment on the original issue for the operator.",
+        "report",
+        "Architect",
+        "proposal",
+    ),
+    "plan": _output(
+        "Plan updates",
+        "Sign each updated plan after approval. Use plan, plan-2 and so on.",
+        "report",
+        "Architect",
+        "plan",
+    ),
+    "assessment": _output(
+        "Goal assessment", "Sign the assessment on this umbrella.", "objective", "Architect", "plan"
+    ),
+    "findings": _output(
+        "Independent findings",
+        "Sign an independent review on this umbrella.",
+        "objective",
+        "Reviewer",
+        "report",
+    ),
+}
+
+
+# Earlier project configurations and captured cards can still contain these
+# explicit operations. New workflows never create them.
 PUBLICATIONS = {
     "check_delivery": (
         "Check delivery links",
@@ -104,12 +163,12 @@ PUBLICATIONS = {
     "check_proposal": (
         "Check proposal",
         "Proposing Worker",
-        "Check the latest signed proposal, original report and named umbrellas. The proposal must postdate the discussion.",
+        "Check the latest signed proposal and original report. The proposal must postdate the discussion.",
     ),
     "check_tasks": (
         "Check remaining tasks",
         "Assessing Worker",
-        "Read the signed tracking plan in links.plan. Confirm that at least one required issue is outstanding.",
+        "Read the signed plan in links.plan and update the required task list.",
     ),
     "check_goal": (
         "Check whole goal review",
@@ -124,31 +183,22 @@ PUBLICATIONS = {
 }
 STALE = {"check_proposal", "check_goal", "check_findings"}
 REPLY_CHECKS = {*PUBLICATIONS, "targets", "verify_plans"}
-# Evidence consumed on the selected branch. A Worker can offer several
-# independent publications and the same choice need not always lead to a check.
-REQUIRED = {
-    "check_report": ["links.report"],
-    "check_proposal": ["links.proposal"],
-    "verify_plans": ["links.plan"],
-    "targets": ["links.plan"],
-    "check_tasks": ["links.plan"],
-    "check_goal": ["links.report"],
-    "check_findings": ["links.report"],
+PRIOR_OUTPUT = {
+    "check_delivery": "delivery",
+    "check_review": "review",
+    "check_report": "report",
+    "check_proposal": "proposal",
+    "targets": "assessment",
+    "check_tasks": "assessment",
+    "check_goal": "findings",
+    "check_findings": "findings",
+    "verify_delivery": "integration",
+    "verify_plans": "plan",
 }
-EXTERNAL = {"check_delivery": ["links.delivery"]}
-KINDS = {
-    "check_delivery": "task",
-    "check_review": "task",
-    "check_report": "task",
-    "check_proposal": "report",
-    "verify_plans": "report",
-    "check_goal": "objective",
-    "check_findings": "objective",
-    "check_tasks": "objective",
-    "targets": "objective",
-}
-# Only v1/v2 conversion and historical runs use these names. A v3 Worker
-# has no assignment. The next step determines what, if anything, is checked.
+REQUIRED = {k: OUTPUTS[o]["require"] for k, o in PRIOR_OUTPUT.items() if OUTPUTS[o]["require"]}
+EXTERNAL = {k: OUTPUTS[o]["external"] for k, o in PRIOR_OUTPUT.items() if OUTPUTS[o]["external"]}
+KINDS = {k: OUTPUTS[o]["input"] for k, o in PRIOR_OUTPUT.items()}
+# Only v1/v2 conversion and historical runs use these names.
 LEGACY = {
     "develop": {"ready": "check_delivery", "report": "check_report"},
     "review": {"accept": "check_review"},
@@ -160,35 +210,52 @@ LEGACY = {
 }
 
 
-def checks(node):
-    if "checks" in node:
-        return node["checks"]
-    return LEGACY.get(node.get("assignment"), {})
+def outputs(definition):
+    return {k: v["publish"] for k, v in definition["choices"].items() if "publish" in v}
 
 
-def has(node, *operations):
-    return not set(operations).isdisjoint(checks(node).values())
+def structured(node):
+    return "publications" in node or "checks" in node
 
 
-def check_for(node, result):
+def publications(node):
+    if "publications" in node:
+        return node["publications"]
+    if "choices" in node and "checks" not in node:
+        return outputs(node)
+    old = node.get("checks", LEGACY.get(node.get("assignment"), {}))
+    return {key: PRIOR_OUTPUT[value] for key, value in old.items()}
+
+
+def has(node, *kinds):
+    return not set(kinds).isdisjoint(publications(node).values())
+
+
+def publication(node, result):
     if result in node.get("report_results", []):
-        return "check_report"
-    return checks(node).get(result)
+        return "report"
+    return publications(node).get(result)
+
+
+def field_path(output):
+    spec = OUTPUTS[output]
+    fields = spec["require"] or spec["external"] or ["links.delivery"]
+    return "/" + fields[0].replace(".", "/")
 
 
 def required(step, key, *, external=False):
-    selected = check_for(step, key)
+    spec = OUTPUTS.get(publication(step, key), {})
     fields = list(step["choices"][key].get("require", []))
-    fields += REQUIRED.get(selected, [])
+    fields += spec.get("require", [])
     if external:
-        fields += EXTERNAL.get(selected, [])
-    if step.get("on", {}).get(key, {}).get("wait") == "resolution":
+        fields += spec.get("external", [])
+    if "checks" in step and step.get("on", {}).get(key, {}).get("wait") == "resolution":
         fields.append("reason")
     return sorted(set(fields))
 
 
 def linked_checks(pipes, name, state):
-    """Derive the evidence contract solely from visible outgoing edges."""
+    """Compatibility for cards that already had explicit publication checks."""
     found = {}
     if "step" not in state:
         return found
@@ -209,30 +276,18 @@ def linked_checks(pipes, name, state):
 def placement(pipes, name, state, registry):
     if "step" not in state:
         return state
-    return {**bind(state, registry), "checks": linked_checks(pipes, name, state)}
+    node = bind(state, registry)
+    if legacy := linked_checks(pipes, name, state):
+        return {**node, "checks": legacy}
+    return {**node, "publications": outputs(node)}
 
 
-def role_for(check):
-    if check in {"check_delivery", "check_report"}:
-        return "Developer"
-    if check in {"check_review", "check_goal", "check_findings"}:
-        return "Reviewer"
-    if check in {"check_proposal", "verify_plans", "targets", "check_tasks"}:
-        return "Architect"
-    if check == "verify_delivery":
-        return "Merger"
+def role_for(output):
+    return OUTPUTS.get(output, {}).get("role")
 
 
 def protections(node):
-    """Context required before dispatch for checks which consume this publication."""
-    return {
-        label
-        for label, operations in (
-            ("integration", ("verify_delivery",)),
-            ("proposal", ("check_proposal",)),
-            ("plan_updates", ("verify_plans",)),
-            ("goal_evidence", ("targets", "check_tasks")),
-            ("independent_review", ("check_goal", "check_findings")),
-        )
-        if has(node, *operations)
-    }
+    """Preserve the approval and context requirements when repairing a step."""
+    return {"integration", "proposal", "plan", "assessment", "findings"}.intersection(
+        publications(node).values()
+    )

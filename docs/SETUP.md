@@ -10,7 +10,7 @@ Use trusted projects only. Agents can run repository code with the gateway user�
 
 ## 1. Install Galère and open the WebApp
 
-Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.4.0 uses GitHub.com and Codex CLI. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
+Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.5.0 uses GitHub.com and Codex CLI. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
 
 Use [Hermes Agent](https://github.com/NousResearch/hermes-agent) 1.0.5 or later. Check that you can chat in the default profile. Review the source and permissions when Hermes asks. If Galère is already installed, use the second command to open it. For a newer release, follow [Verify an update](#verify-an-update).
 
@@ -22,7 +22,7 @@ hermes webapp
 <details>
 <summary>Install from a local checkout or Git bundle</summary>
 
-If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.4.0.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
+If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.5.0.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
 
 Hermes asks you to review a source installation. The public catalog uses separate, maintainer-reviewed pins. See [catalog preparation](CATALOG.md).
 
@@ -384,6 +384,8 @@ If the source was pinned with `--ref`, Hermes can retain that commit even after 
 If `hermes galere-check` itself is unknown, check the installed source and version with `hermes plugins list` and `hermes plugins doctor galere`. The check is available from Galère 0.1.1 in the default in-process plugin mode. A successful Plugin Doctor run checks code in a separate process. The live gateway can still have an earlier API loaded.
 
 ### Which workflow will my existing cards use?
+
+Updating the plugin leaves your project’s `workflow.yaml` in place. To adopt the shorter pipelines supplied with 0.5.0, open **Workflow → workflow.yaml**, choose **Merge**, review the changes and **Save changes**. If the file contains custom routes, [resolve any conflicts](CONFIGURATION.md#merge-a-template-update) before saving. In **Workflow → Pipelines**, the supplied `report` route now goes from `propose` straight to `decision`. Open the `propose` operation to see which comment link the Architect must return.
 
 Open a card and look for **Waiting to start** or **Captured pipeline**. Each waiting card takes the latest definition when it [gets its first slot](PIPELINES.md#change-a-running-pipeline). Older releases saved the selected pipeline name without the original issue labels. Those tasks keep their selected name. To follow future changes to the project default, choose **Edit → Pipeline → Project default**. Unstarted umbrellas follow the umbrella rule.
 

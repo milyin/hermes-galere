@@ -1,4 +1,4 @@
-const GALERE_BUILD = "781083881eaccd5a";
+const GALERE_BUILD = "fa0d795a20da0ab4";
 // main.jsx
 import React17, { useCallback as useCallback2, useEffect as useEffect13, useRef as useRef10, useState as useState16, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -1697,8 +1697,22 @@ var countSlots = (prompt) => prompt.match(/(?<!\\)\{\{choices\}\}/g)?.length || 
 function linkedOperation(p, route) {
   return route?.to && p.states[route.to]?.operation;
 }
-var integrates = (p, node) => !!node.step && Object.values(node.on).some((route) => linkedOperation(p, route) === "verify_delivery");
+var integrates = (p, node, steps) => !!node.step && (Object.values(steps?.[node.step]?.choices || {}).some((c) => c.publish === "integration") || Object.values(node.on).some((route) => linkedOperation(p, route) === "verify_delivery"));
 var needsWorker = (catalog, node) => catalog.publication_checks.includes(node?.operation);
+function connects(d, p, node, key, route) {
+  if (!routeName(route)) return false;
+  const output = d.steps[node.step]?.choices[key]?.publish;
+  if (output === "integration" || output === "plan") return linkedOperation(p, route) === "close";
+  if (output === "report") return !!route.pipeline && inputOf(d.pipelines[route.pipeline]) === "report";
+  if (route.pipeline) {
+    const target = inputOf(d.pipelines[route.pipeline]);
+    return target === inputOf(p) || node.operation === "check_report" && key === "verified" && target === "report";
+  }
+  return !output || !route.wait;
+}
+var legacyChecks = (catalog, draft) => Object.keys(catalog.operations).filter(
+  (op) => !catalog.builtins.includes(op) && references(draft, "operation", op).length
+);
 function resolve(p, node, steps) {
   if (!node?.step || !steps?.[node.step]) return node;
   return {
@@ -1713,16 +1727,30 @@ var requirements = (node, key, signals, catalog) => {
   if (!node.worker) return [];
   const route = node.on[key];
   const op = own(node.checks, key);
-  const fields = node.choices ? [...trimmed(node.choices[key]?.require || []), ...catalog.inputs_required[op] || []] : [
+  const publication = own(catalog.publications, node.choices?.[key]?.publish);
+  const fields = node.choices ? [
+    ...trimmed(node.choices[key]?.require || []),
+    ...publication?.require || catalog.inputs_required[op] || []
+  ] : [
     ...own(signals, key)?.require || [],
     ...route.require || [],
     ...own(catalog.required?.[node.assignment], key) || []
   ];
-  if (route.wait === "resolution") fields.push("reason");
-  const external = node.choices ? catalog.external_inputs[op] : own(catalog.external?.[node.assignment], key);
+  if (route.wait === "resolution" && (!node.choices || Object.values(node.checks || {}).some(
+    (op2) => catalog.publication_checks?.includes(op2) || op2 === "verify_delivery"
+  )))
+    fields.push("reason");
+  const external = node.choices ? publication?.external || catalog.external_inputs[op] : own(catalog.external?.[node.assignment], key);
   for (const k of external || []) if (!fields.includes(k)) fields.push(k + " on GitHub");
   return Array.from(new Set(fields));
 };
+function conditions(node, key, signals, catalog) {
+  const fields = requirements(node, key, signals, catalog);
+  const kind = node.choices?.[key]?.publish;
+  const label2 = own(catalog.publications, kind)?.title;
+  const publication = label2 && (kind === "integration" ? "Approved integration" : "Signed " + label2.toLowerCase());
+  return [publication, fields.length ? "Needs " + fields.join(", ") : ""].filter(Boolean).join(" \xB7 ");
+}
 function chosen(value) {
   if (value === "complete") return { complete: true };
   const dot = value.indexOf(".");
@@ -1836,7 +1864,7 @@ function materialize(d, cfg) {
     states: renamed(p.states, (n) => ({
       ...clean(n),
       ...n.step ? { step: display(d.steps[n.step]) } : {},
-      ...integrates(p, n) ? { requires_closed: true } : {},
+      ...integrates(p, n, d.steps) ? { requires_closed: true } : {},
       on: Object.fromEntries(
         entries(n.on).map(([k, r]) => [
           choiceLabel(d, n, k),
@@ -1907,7 +1935,7 @@ function firstError(d, cfg, validLabel2) {
       const error2 = nameError(p.states, step, "position");
       if (error2) return { pipe, step, editor: "step", message: error2 };
       const node = p.states[step];
-      const missing = entries(node.on).find(([, route]) => !routeName(route));
+      const missing = entries(node.on).find(([key, route]) => !connects(d, p, node, key, route));
       if (missing) {
         const result = missing[0];
         const label2 = choiceLabel(d, node, result);
@@ -1954,14 +1982,21 @@ function boundPipe(p, steps) {
   };
 }
 var definition = (row, cfg) => row.snapshot ? boundPipe(row.snapshot.pipelines?.[row.snapshot.active], row.snapshot.steps) : boundPipe(cfg.pipelines[row.active_pipeline || row.pipeline], cfg.steps);
-var legacy = {
-  propose: "check_proposal",
-  apply: "verify_plans",
-  merge: "verify_delivery",
-  verify_goal: "check_goal",
-  assess: "targets"
+var previousOutputs = {
+  propose: "proposal",
+  check_proposal: "proposal",
+  apply: "plan",
+  verify_plans: "plan",
+  merge: "integration",
+  verify_delivery: "integration",
+  verify_goal: "findings",
+  check_goal: "findings",
+  check_findings: "findings",
+  assess: "assessment",
+  targets: "assessment",
+  check_tasks: "assessment"
 };
-var usesCheck = (node, ...ops) => node?.checks ? Object.values(node.checks).some((op) => ops.includes(op)) : ops.includes(legacy[node?.assignment]);
+var publishes = (node, ...kinds2) => Object.values(node?.choices || {}).some((choice) => kinds2.includes(choice.publish)) || [node?.assignment, ...Object.values(node?.checks || {})].some((op) => kinds2.includes(previousOutputs[op]));
 var currentNode = (row, cfg) => {
   const p = definition(row, cfg);
   return p?.states?.[row.node || p.entry];
@@ -2005,7 +2040,7 @@ function Diagram({ pipe, steps, workers, signals, active, past = [], name }) {
       },
       /* @__PURE__ */ React5.createElement("div", { className: "gl-map-node" }, /* @__PURE__ */ React5.createElement("div", { className: "gl-map-id" }, /* @__PURE__ */ React5.createElement("span", null, heading), now && /* @__PURE__ */ React5.createElement(Tag, { tone: "good" }, "Current")), /* @__PURE__ */ React5.createElement("small", null, !i && "Start \xB7 ", s.worker ? s.step ? "Step \xB7 " + s.step : "Captured Worker instructions" : s.wait ? "Wait for a decision" : "Automatic check", s.stackable && " \xB7 Stacking allowed", s.requires_closed && " \xB7 Needs closed prerequisites"), (info || s.prompt || agent) && /* @__PURE__ */ React5.createElement("details", null, /* @__PURE__ */ React5.createElement("summary", null, info ? "Inputs and identity" : "Instructions"), info && /* @__PURE__ */ React5.createElement("p", null, info.inputs, " ", /* @__PURE__ */ React5.createElement("b", null, info.actor)), agent && /* @__PURE__ */ React5.createElement(React5.Fragment, null, /* @__PURE__ */ React5.createElement("p", null, /* @__PURE__ */ React5.createElement("b", null, agent.role), " \xB7 ", agent.harness, " \xB7 ", agent.model || "Harness default", " \xB7", " ", agent.effort), /* @__PURE__ */ React5.createElement("p", { className: "gl-map-copy" }, /* @__PURE__ */ React5.createElement("b", null, "Role prompt"), /* @__PURE__ */ React5.createElement("br", null), agent.prompt)), s.prompt && /* @__PURE__ */ React5.createElement("p", { className: "gl-map-copy" }, /* @__PURE__ */ React5.createElement("b", null, "Operation prompt"), /* @__PURE__ */ React5.createElement("br", null), s.prompt), s.choices && Object.entries(s.choices).map(([k, choice]) => /* @__PURE__ */ React5.createElement("p", { className: "gl-map-copy", key: k }, /* @__PURE__ */ React5.createElement("code", null, k), " \xB7 ", choice.prompt)))),
       /* @__PURE__ */ React5.createElement("div", { className: "gl-map-links" }, Object.entries(s.on).map(([signal, r]) => {
-        const fields = requirements(s, signal, signals, catalog);
+        const hint = conditions(s, signal, signals, catalog);
         const loop = r.to && sequence.indexOf(r.to) <= i;
         const used = done.some((x) => x.result === signal);
         return /* @__PURE__ */ React5.createElement(
@@ -2015,7 +2050,7 @@ function Diagram({ pipe, steps, workers, signals, active, past = [], name }) {
             className: "gl-transition" + (r.pipeline ? " transfer" : "") + (used ? " taken" : "")
           },
           /* @__PURE__ */ React5.createElement("div", null, /* @__PURE__ */ React5.createElement("code", null, signal), /* @__PURE__ */ React5.createElement("span", { "aria-hidden": "true" }, loop ? "\u21A9" : "\u2192"), /* @__PURE__ */ React5.createElement("b", null, where(r, id2))),
-          !!fields.length && /* @__PURE__ */ React5.createElement("small", null, "Needs ", fields.join(", "))
+          hint && /* @__PURE__ */ React5.createElement("small", null, hint)
         );
       }))
     );
@@ -2585,18 +2620,18 @@ function CardEditor({ row }) {
     )))), !!choices.length && !available.length && /* @__PURE__ */ React6.createElement("p", null, "No matching cards. Try another title or ID."))
   );
 }
-function assigned(row, cfg, check, signal) {
-  if (row.snapshot?.report_worker && ["check_proposal", "verify_plans"].includes(check))
+function assigned(row, cfg, publication, signal) {
+  if (row.snapshot?.report_worker && ["proposal", "plan"].includes(publication))
     return row.snapshot.report_worker;
   const pipe = definition(row, cfg);
   const current = currentNode(row, cfg);
-  if (usesCheck(current, check)) return current.worker;
+  if (publishes(current, publication)) return current.worker;
   const route = current?.on[signal];
   const transfer = boundPipe(row.snapshot?.pipelines?.[route?.pipeline], row.snapshot?.steps);
   const next = transfer ? transfer.states[transfer.entry] : pipe?.states[route?.to];
-  if (usesCheck(next, check)) return next.worker;
+  if (publishes(next, publication)) return next.worker;
   const names3 = new Set(
-    Object.values(pipe?.states || {}).filter((s) => usesCheck(s, check)).map((s) => s.worker)
+    Object.values(pipe?.states || {}).filter((s) => publishes(s, publication)).map((s) => s.worker)
   );
   return names3.size === 1 ? [...names3][0] : "the assigned Worker";
 }
@@ -2606,15 +2641,15 @@ function NextAction({ row, queued }) {
   const node = currentNode(row, project.config);
   const step = node?.worker || row.active_pipeline || row.pipeline;
   const report = isReport(row);
-  const proposer = assigned(row, project.config, "check_proposal", "revise");
-  const applying = assigned(row, project.config, "verify_plans", "approve");
-  const assessor = assigned(row, project.config, "targets", "done");
-  const reviewer = assigned(row, project.config, "check_goal");
-  const merger = assigned(row, project.config, "verify_delivery", "approve");
+  const proposer = assigned(row, project.config, "proposal", "revise");
+  const applying = assigned(row, project.config, "plan", "approve");
+  const assessor = assigned(row, project.config, "assessment", "done");
+  const reviewer = assigned(row, project.config, "findings");
+  const merger = assigned(row, project.config, "integration", "approve");
   let description2 = {
     report_review: step + " will review the report and propose what to change in the project plan. Wait for a comment on the issue.",
     report_decision: "Reply on the original issue as @" + project.config.operator + ". Approve the proposed plan, reject it or explain what to change. Send questions and corrections to " + proposer + " there. Final approval authorizes the plan updates and closes this investigation once they are recorded.",
-    report_apply: "You approved the proposal. " + step + " will record your decision in the listed umbrellas and close this investigation after checking the updates.",
+    report_apply: "You approved the proposal. " + step + " will update the affected plans and return links to the signed comments. Gal\xE8re checks those links and your approval before closing this investigation.",
     tracking: row.unfinished.length ? "This card uses no Worker slot while waiting. After the last subtask closes or is deleted, " + assessor + " checks the whole goal." : "The list is complete. Assessment starts automatically on the next scheduler pass and uses no Worker slot while waiting.",
     prerequisites: (row.acceptance ? "Approval is recorded. " : "") + "Work will continue when the last prerequisite closes.",
     targets: "The integrated revisions are being checked against the assessment.",
@@ -2628,9 +2663,9 @@ function NextAction({ row, queued }) {
     approval: isGoal(row) ? "Read the plan and the independent review by " + reviewer + ". If the entire goal is met, explicitly agree to close the umbrella in an issue comment." : row.source ? "On GitHub, approve the current pull request or confirm agreement in the linked discussion as @" + project.config.operator + ". The GitHub Manager checks for that decision." : "Review the linked result. Approve without delivery if there is nothing to merge. Otherwise authorize delivery by " + merger + ".",
     verifying: "Gal\xE8re saved the Worker\u2019s reply. It will check the evidence again automatically when GitHub is available. The Worker slot is free. See the run log for details.",
     running: report && ["report_review", "report_apply"].includes(row.phase) ? step + " is " + (row.phase === "report_apply" ? "updating the approved plans." : "reviewing the report and discussion.") + " Follow the session below." : "A turn is in progress. View the session to follow the work without interrupting it.",
-    verify: isGoal(row) ? "The GitHub Manager will recheck the goal, review, integrated revisions and your agreement before closure." : row.source ? "The GitHub Manager will check delivery and your approval before closing this card." : "Check the linked result and close this card when satisfied.",
+    verify: isGoal(row) ? "The GitHub Manager will confirm that the goal, review, integrated revisions and your agreement are still current." : row.source ? "The GitHub Manager will check delivery and your approval before closing this card." : "Check the linked result and close this card when satisfied.",
     delivery: "Approval recorded. " + step + " is next.",
-    work: usesCheck(node, "check_goal", "check_findings") ? step + " will independently verify the entire goal against the integrated project, including requirements shared by several subtasks." : usesCheck(node, "targets", "check_tasks") ? step + " will check the integrated goal, add missing work or submit evidence for independent review." : "Ready for " + step + ". Eligible work starts automatically as capacity becomes available."
+    work: publishes(node, "findings") ? step + " will independently verify the entire goal against the integrated project, including requirements shared by several subtasks." : publishes(node, "assessment") ? step + " will check the integrated goal, add missing work or submit evidence for independent review." : "Ready for " + step + ". Eligible work starts automatically as capacity becomes available."
   }[row.state];
   return /* @__PURE__ */ React6.createElement("div", { className: "gl-stack gl-advice" }, /* @__PURE__ */ React6.createElement("h4", null, "What happens next"), /* @__PURE__ */ React6.createElement("div", null, description2, " ", ["approval", "delivery", "verify"].includes(row.state) && /* @__PURE__ */ React6.createElement(Doc, { topic: "approval" }, "Approval and delivery rules"), ["stalled", "invalid", "parked", "blocked", "closed"].includes(row.state) && /* @__PURE__ */ React6.createElement(Doc, { topic: "restart" }, "When to retry, park or restart"), row.state === "waiting" && /* @__PURE__ */ React6.createElement(Doc, { topic: "priority" }, "How dependencies work"), row.state === "tracking" && /* @__PURE__ */ React6.createElement(Doc, { topic: "planning" }, "Planning and independent review"), report && /* @__PURE__ */ React6.createElement(Doc, { topic: "reports" }, "How report decisions work")), report && /* @__PURE__ */ React6.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React6.createElement(Link, { url: row.links.report }, "Read report"), row.links.proposal && /* @__PURE__ */ React6.createElement(Link, { url: row.links.proposal }, row.state === "report_decision" ? "Read proposal and reply" : "Read proposal"), row.links.approval && /* @__PURE__ */ React6.createElement(Link, { url: row.links.approval }, "Your approval"), row.closed && Object.entries(row.links).filter(([name]) => name.startsWith("plan")).map(([name, url]) => /* @__PURE__ */ React6.createElement(Link, { key: name, url }, "Read updated ", name.replace("-", " ")))), row.waiting.length > 0 && row.state !== "waiting" && !row.closed && /* @__PURE__ */ React6.createElement("p", null, "Some prerequisites are still unresolved. Check them below before delivery or closure."), row.eligible && (owner?.paused || !live) && /* @__PURE__ */ React6.createElement("p", null, owner?.paused ? "Start this project from Overview to run new work." : "Check the shared scheduler in Service \u2192 Installation."), row.reason && /* @__PURE__ */ React6.createElement("div", null, /* @__PURE__ */ React6.createElement("b", null, "Last result"), " \xB7 ", row.reason));
 }
@@ -2765,7 +2800,7 @@ function CardSheet({ card }) {
         }
       },
       /* @__PURE__ */ React6.createElement("option", { value: "" }, "Return to step\u2026"),
-      Object.entries(definition(row).states).filter(([, s]) => s.worker && !usesCheck(s, "verify_delivery", "verify_plans")).map(([id2, node]) => /* @__PURE__ */ React6.createElement("option", { key: id2, value: id2 }, id2, " \xB7 ", node.worker))
+      Object.entries(definition(row).states).filter(([, s]) => s.worker && !publishes(s, "integration", "plan")).map(([id2, node]) => /* @__PURE__ */ React6.createElement("option", { key: id2, value: id2 }, id2, " \xB7 ", node.worker))
     )),
     /* @__PURE__ */ React6.createElement(
       Panel,
@@ -4657,16 +4692,8 @@ function Index({ kind, id: id2 }) {
   const options = [
     ["Worker operations", "step", Object.keys(d.steps)],
     ["Operator decisions", "wait", Object.keys(catalog.waits)],
-    [
-      "Evidence checks",
-      "operation",
-      Object.keys(catalog.operations).filter((k) => catalog.publication_checks.includes(k))
-    ],
-    [
-      "Other operations",
-      "operation",
-      Object.keys(catalog.operations).filter((k) => !catalog.publication_checks.includes(k))
-    ]
+    ["Built-in operations", "operation", catalog.builtins],
+    ["Earlier workflow", "operation", legacyChecks(catalog, d)]
   ];
   const jump2 = (group, key) => show({ page: "steps", kind: group, id: key }, ".gl-definition");
   const match = (group, k) => [k, labelOf(d, catalog, group, k), group === "step" ? d.steps[k].worker : catalog.checks[k].actor].join(" ").toLowerCase().includes(query.trim().toLowerCase());
@@ -4735,12 +4762,18 @@ function Builtin({ id: id2, kind, refs }) {
   return /* @__PURE__ */ React13.createElement(React13.Fragment, null, /* @__PURE__ */ React13.createElement("div", { className: "gl-panel-title" }, /* @__PURE__ */ React13.createElement("h3", null, title2), /* @__PURE__ */ React13.createElement(Tag, null, "Built-in \xB7 read only")), /* @__PURE__ */ React13.createElement("div", { className: "gl-pad gl-stack" }, /* @__PURE__ */ React13.createElement(Uses, { refs, kind }), /* @__PURE__ */ React13.createElement("dl", { className: "gl-step-spec" }, /* @__PURE__ */ React13.createElement("dt", null, "Identity"), /* @__PURE__ */ React13.createElement("dd", null, actor), /* @__PURE__ */ React13.createElement("dt", null, "Inputs"), /* @__PURE__ */ React13.createElement("dd", null, inputs, " ", fields.length > 0 && /* @__PURE__ */ React13.createElement("code", null, fields.join(", "))), /* @__PURE__ */ React13.createElement("dt", null, "When to use"), /* @__PURE__ */ React13.createElement("dd", null, id2 === "verify_delivery" ? "Use after a Merger that waits for closed prerequisites. Work without an integration can go directly from approval to this check." : catalog.publication_checks.includes(id2) ? "Place immediately after the Worker who supplies the evidence." : kind === "wait" ? "Wait for a decision on the external task." : "Gal\xE8re runs this operation automatically.", catalog.kinds[id2] && " " + catalog.inputs[catalog.kinds[id2]] + "."), guard[id2] && /* @__PURE__ */ React13.createElement(React13.Fragment, null, /* @__PURE__ */ React13.createElement("dt", null, "Before writing"), /* @__PURE__ */ React13.createElement("dd", null, guard[id2]))), /* @__PURE__ */ React13.createElement("h4", null, "Outcomes"), /* @__PURE__ */ React13.createElement("p", null, "Set destinations in Pipelines.", " ", builtin(catalog, kind)[id2].includes("pending") ? "A pending check always waits for a change." : "", " ", id2 === "close" ? "Closing completes the card." : ""), /* @__PURE__ */ React13.createElement("dl", { className: "gl-step-spec" }, builtin(catalog, kind)[id2].map((k) => /* @__PURE__ */ React13.createElement(React13.Fragment, { key: k }, /* @__PURE__ */ React13.createElement("dt", null, /* @__PURE__ */ React13.createElement("code", null, k)), /* @__PURE__ */ React13.createElement("dd", null, help[k]))))));
 }
 function Preview({ id: id2, refs }) {
-  const { d, cfg } = useDesigner();
+  const { d, cfg, catalog } = useDesigner();
   const { read, project } = useApp();
   const [place, select] = useState12();
   const [preview, set] = useState12();
   const code = (r) => r.pipe + "/" + r.step;
-  const at2 = place === "" ? void 0 : refs.find((r) => code(r) === place) || refs[0];
+  const legacy = refs.some(({ pipe, step }) => {
+    const p = d.pipelines[pipe];
+    return Object.values(p.states[step].on).some(
+      (route) => catalog.publication_checks.includes(p.states[route.to]?.operation)
+    );
+  });
+  const at2 = place === "" || !legacy ? void 0 : refs.find((r) => code(r) === place) || refs[0];
   const selected = at2 ? code(at2) : "";
   const problem = stepError(d, cfg, id2);
   const payload = problem ? null : at2 ? {
@@ -4768,7 +4801,7 @@ function Preview({ id: id2, refs }) {
       clearTimeout(handle);
     };
   }, [fingerprint]);
-  return /* @__PURE__ */ React13.createElement("section", { className: "gl-preview gl-stack", "aria-label": "Prompt preview" }, !!refs.length && /* @__PURE__ */ React13.createElement(
+  return /* @__PURE__ */ React13.createElement("section", { className: "gl-preview gl-stack", "aria-label": "Prompt preview" }, legacy && /* @__PURE__ */ React13.createElement(
     Input,
     {
       label: "Preview for",
@@ -4776,7 +4809,7 @@ function Preview({ id: id2, refs }) {
       value: selected,
       onChange: select
     }
-  ), /* @__PURE__ */ React13.createElement("p", null, at2 ? "Includes fields required by this route on GitHub." : "Shows this operation without extra route requirements.", " ", "Gal\xE8re adds project instructions, card links and the reply format at run time."), problem ? /* @__PURE__ */ React13.createElement(Problem, null, problem.message) : preview?.fingerprint !== fingerprint ? /* @__PURE__ */ React13.createElement("p", { role: "status" }, "Rendering the prompt\u2026") : preview.error ? /* @__PURE__ */ React13.createElement(Problem, null, preview.error, at2 ? " Choose Operation alone to preview without validating the pipeline." : "") : /* @__PURE__ */ React13.createElement("pre", { tabIndex: 0 }, "Role prompt\n" + preview.goal + "\n\nOperation prompt\n" + preview.prompt));
+  ), /* @__PURE__ */ React13.createElement("p", null, at2 ? "Includes the checks saved with this earlier pipeline." : "All GitHub cards using this operation receive these instructions.", " ", "Gal\xE8re adds project instructions, card links and the reply format at run time."), problem ? /* @__PURE__ */ React13.createElement(Problem, null, problem.message) : preview?.fingerprint !== fingerprint ? /* @__PURE__ */ React13.createElement("p", { role: "status" }, "Rendering the prompt\u2026") : preview.error ? /* @__PURE__ */ React13.createElement(Problem, null, preview.error, at2 ? " Choose Operation alone to preview without validating the pipeline." : "") : /* @__PURE__ */ React13.createElement("pre", { tabIndex: 0 }, "Role prompt\n" + preview.goal + "\n\nOperation prompt\n" + preview.prompt));
 }
 function Choices({ id: id2, refs }) {
   const { d, cfg, action, catalog, problem, show } = useDesigner();
@@ -4808,15 +4841,22 @@ function Choices({ id: id2, refs }) {
       onChange: pick,
       options: [["", "Blank choice"], ...presets.map(([k]) => [k, k])]
     }
-  ), /* @__PURE__ */ React13.createElement(Button, { tone: "small gl-add-choice", icon: "plus", disabled: limit, onClick: add }, "Add choice")), /* @__PURE__ */ React13.createElement("p", null, "Name each choice and explain when to return it. For required fields, use ", /* @__PURE__ */ React13.createElement("code", null, "reason"), " or named links such as ", /* @__PURE__ */ React13.createElement("code", null, "links.report"), ". Separate them with commas.", " ", /* @__PURE__ */ React13.createElement(Doc, { topic: "results" }, "Choice guide")), !!refs.length && /* @__PURE__ */ React13.createElement("p", null, "Renaming keeps each destination. Removing a choice removes its routes from all uses above. New choices need a destination in each pipeline. Clone the operation to change just one use."), limit && /* @__PURE__ */ React13.createElement("small", null, "This operation has the maximum of 64 choices."), entries(choices).map(([k, choice]) => {
+  ), /* @__PURE__ */ React13.createElement(Button, { tone: "small gl-add-choice", icon: "plus", disabled: limit, onClick: add }, "Add choice")), /* @__PURE__ */ React13.createElement("p", null, "Explain when to return each choice. Select a publication if the Worker must publish on GitHub. Gal\xE8re checks authorship and adds the required links to the reply format. For extra required fields, enter a comma-separated list such as ", /* @__PURE__ */ React13.createElement("code", null, "reason, links.benchmark"), ".", " ", /* @__PURE__ */ React13.createElement(Doc, { topic: "results" }, "Choice guide")), !!refs.length && /* @__PURE__ */ React13.createElement("p", null, "Renaming keeps each destination. Removing a choice removes its routes from all uses above. New choices need a destination in each pipeline. Clone the operation to change just one use."), limit && /* @__PURE__ */ React13.createElement("small", null, "This operation has the maximum of 64 choices."), entries(choices).map(([k, choice]) => {
+    const output = catalog.publications[choice.publish];
+    const fields = output ? [...output.require, ...output.external.map((f) => f + " on GitHub")] : [];
     const context = refs.flatMap(({ label: label3, pipe, step }) => {
       const p = d.pipelines[pipe];
-      const fields = requirements(resolve(p, p.states[step], d.steps), k, null, catalog).filter(
+      if (choice.publish) return [];
+      const fields2 = requirements(resolve(p, p.states[step], d.steps), k, null, catalog).filter(
         (f) => !choice.require?.includes(f)
       );
-      return fields.length ? [label3 + " also needs " + fields.join(", ")] : [];
+      return fields2.length ? [label3 + " also needs " + fields2.join(", ")] : [];
     });
-    const missing = refs.filter(({ pipe, step }) => !routeName(d.pipelines[pipe].states[step].on[k]));
+    const missing = refs.filter(({ pipe, step }) => {
+      const p = d.pipelines[pipe];
+      const node = p.states[step];
+      return !connects(d, p, node, k, node.on[k]);
+    });
     const issue = problem?.id === id2 && problem.choice === k ? problem : null;
     const label2 = display(choice);
     return /* @__PURE__ */ React13.createElement("div", { key: k, "data-choice": k, className: "gl-choice gl-stack" }, /* @__PURE__ */ React13.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React13.createElement(
@@ -4831,10 +4871,27 @@ function Choices({ id: id2, refs }) {
     ), /* @__PURE__ */ React13.createElement(
       Input,
       {
+        label: "GitHub publication",
+        value: choice.publish || "",
+        options: [
+          ["", "None"],
+          ...entries(catalog.publications).filter(
+            ([key, spec]) => key === choice.publish || refs.every(({ pipe }) => inputOf(d.pipelines[pipe]) === spec.input)
+          ).map(([key, spec]) => [key, spec.title])
+        ],
+        onChange: (v) => action((x) => {
+          const target = x.steps[id2].choices[k];
+          if (v) target.publish = v;
+          else delete target.publish;
+        })
+      }
+    ), /* @__PURE__ */ React13.createElement(
+      Input,
+      {
         label: "Required fields",
         value: choice.require?.join(",") || "",
         error: issue?.field === "require" ? issue.message : null,
-        placeholder: "Optional",
+        placeholder: "Optional extras",
         onChange: (v) => assign(k, { require: v ? v.split(",") : [] })
       }
     ), /* @__PURE__ */ React13.createElement(
@@ -4852,7 +4909,7 @@ function Choices({ id: id2, refs }) {
         )
       },
       "Remove"
-    )), context.length > 0 && /* @__PURE__ */ React13.createElement("small", null, context.join(" \xB7 ")), !!missing.length && /* @__PURE__ */ React13.createElement("div", { className: "gl-uses", role: "status" }, /* @__PURE__ */ React13.createElement("b", null, "Choose a destination"), missing.map(({ pipe, step, label: where2 }) => /* @__PURE__ */ React13.createElement(
+    )), output && /* @__PURE__ */ React13.createElement("small", null, output.description, " ", !!fields.length && /* @__PURE__ */ React13.createElement(React13.Fragment, null, "Gal\xE8re requires ", /* @__PURE__ */ React13.createElement("code", null, fields.join(", ")), " for this choice.")), context.length > 0 && /* @__PURE__ */ React13.createElement("small", null, context.join(" \xB7 ")), !!missing.length && /* @__PURE__ */ React13.createElement("div", { className: "gl-uses", role: "status" }, /* @__PURE__ */ React13.createElement("b", null, "Choose a destination"), missing.map(({ pipe, step, label: where2 }) => /* @__PURE__ */ React13.createElement(
       Button,
       {
         key: pipe + "." + step,
@@ -5016,8 +5073,9 @@ function Choose({ id: id2, result, replace = false }) {
   const selected = id2 && p.states[id2];
   const mayCheck = replace ? p.entry !== id2 && incoming(p, id2).every((item) => p.states[item.step].step) : !!selected?.step;
   const beforeCheck = needsWorker(catalog, p.states[previous?.to]);
+  const visible = /* @__PURE__ */ new Set([...catalog.builtins, ...legacyChecks(catalog, d)]);
   const builtins = (kind2, list) => Object.keys(list).filter(
-    (op) => !beforeCheck && (!catalog.kinds[op] || catalog.kinds[op] === inputOf(p)) && (mayCheck || !catalog.publication_checks.includes(op) || op === old?.operation)
+    (op) => !beforeCheck && (kind2 === "wait" || visible.has(op)) && (!catalog.kinds[op] || catalog.kinds[op] === inputOf(p)) && (mayCheck || !catalog.publication_checks.includes(op) || op === old?.operation)
   ).map((op) => [kind2 + "." + op, catalog.checks[op].title]);
   const options = [
     ...old ? [] : [["", "Choose a step"]],
@@ -5118,7 +5176,7 @@ function StepFields({ id: id2 }) {
   );
   const invalid = nameError(p.states, id2, "position");
   const contract = catalog.checks[node.operation || node.wait];
-  const fixed = closed(node) || integrates(p, node);
+  const fixed = closed(node) || integrates(p, node, d.steps);
   return /* @__PURE__ */ React14.createElement("div", { className: "gl-inline gl-stack gl-step-fields" }, /* @__PURE__ */ React14.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React14.createElement(
     Input,
     {
@@ -5154,22 +5212,25 @@ function Route({ id: id2, k, sequence }) {
   const key = choiceLabel(d, node, k);
   const label2 = display(node);
   const selected = view.result === k && editing === "result";
-  const fields = requirements(bound, k, null, catalog);
+  const hint = conditions(bound, k, null, catalog);
   const value = routeName(route);
   const loop = route.to && sequence.indexOf(route.to) <= sequence.indexOf(id2);
   const fixed = node.operation && (k === "pending" || k === "closed");
   const invalid = problem?.pipe === pipe && problem.step === id2 && problem.result === k;
-  const transferrable = Object.entries(d.pipelines).filter(
-    ([, target]) => inputOf(target) === inputOf(p) || node.operation === "check_report" && k === "verified" && inputOf(p) === "task" && inputOf(target) === "report"
+  const publication = bound?.choices?.[k]?.publish;
+  const allowed = (r) => connects(d, p, node, k, r);
+  const destinations = sequence.filter(
+    (to) => allowed({ to }) && (node.step || to === route.to || !needsWorker(catalog, p.states[to]))
   );
-  const incompatible = route.pipeline && transferrable.every(([id3]) => id3 !== route.pipeline);
+  const transferrable = Object.entries(d.pipelines).filter(([pipeline]) => allowed({ pipeline }));
+  const incompatible = value && !allowed(route);
   const redirect = (option) => change((n) => {
     n.on[k] = chosen(option);
   });
   return /* @__PURE__ */ React14.createElement(React14.Fragment, null, /* @__PURE__ */ React14.createElement(
     "div",
     {
-      className: "gl-wire" + (selected ? " selected" : "") + (route.pipeline ? " transfer" : "") + (!value ? " missing" : ""),
+      className: "gl-wire" + (selected ? " selected" : "") + (route.pipeline ? " transfer" : "") + (!value || incompatible ? " missing" : ""),
       "data-route": k
     },
     /* @__PURE__ */ React14.createElement("div", { className: "gl-return" }, node.step ? /* @__PURE__ */ React14.createElement(
@@ -5193,18 +5254,18 @@ function Route({ id: id2, k, sequence }) {
       "select",
       {
         "aria-label": "Destination for " + key + " on " + label2,
-        value,
+        value: incompatible ? "" : value,
         disabled: pending,
         "aria-invalid": invalid || void 0,
-        title: route.to ? "Continue to " + stepTitle(resolve(p, p.states[route.to], d.steps), catalog) : route.wait ? "Wait for resolution, then retry " + label2 : "Choose a step or transfer this card",
+        title: incompatible ? "Choose a destination for this publication" : route.to ? "Continue to " + stepTitle(resolve(p, p.states[route.to], d.steps), catalog) : route.wait ? "Wait for resolution, then retry " + label2 : "Choose a step or transfer this card",
         onChange: (event) => redirect(event.target.value)
       },
       /* @__PURE__ */ React14.createElement("option", { value: "", disabled: true }, "Choose destination"),
-      /* @__PURE__ */ React14.createElement("optgroup", { label: "Steps" }, sequence.filter((step) => node.step || step === route.to || !needsWorker(catalog, p.states[step])).map((step) => /* @__PURE__ */ React14.createElement("option", { key: step, value: "to." + step }, display(p.states[step]), step === id2 ? " (repeat)" : ""))),
-      /* @__PURE__ */ React14.createElement("optgroup", { label: "Transfer this card" }, transferrable.map(([name, target]) => /* @__PURE__ */ React14.createElement("option", { key: name, value: "pipeline." + name }, "Pipeline ", display(target))), incompatible && /* @__PURE__ */ React14.createElement("option", { disabled: true, value }, "Pipeline ", display(d.pipelines[route.pipeline]), " \xB7 check inputs")),
-      node.step && /* @__PURE__ */ React14.createElement("option", { value: "wait.resolution" }, "Wait for resolution")
+      !!destinations.length && /* @__PURE__ */ React14.createElement("optgroup", { label: "Steps" }, destinations.map((step) => /* @__PURE__ */ React14.createElement("option", { key: step, value: "to." + step }, display(p.states[step]), step === id2 ? " (repeat)" : ""))),
+      !!transferrable.length && /* @__PURE__ */ React14.createElement("optgroup", { label: "Transfer this card" }, transferrable.map(([name, target]) => /* @__PURE__ */ React14.createElement("option", { key: name, value: "pipeline." + name }, "Pipeline ", display(target)))),
+      node.step && !publication && /* @__PURE__ */ React14.createElement("option", { value: "wait.resolution" }, "Wait for resolution")
     )),
-    /* @__PURE__ */ React14.createElement("div", { className: "gl-wire-action" }, !fixed && !route.wait && /* @__PURE__ */ React14.createElement(Insert, { id: id2, result: k }), route.pipeline && /* @__PURE__ */ React14.createElement(
+    /* @__PURE__ */ React14.createElement("div", { className: "gl-wire-action" }, !fixed && !route.wait && !["report", "plan", "integration"].includes(publication) && /* @__PURE__ */ React14.createElement(Insert, { id: id2, result: k }), route.pipeline && !incompatible && /* @__PURE__ */ React14.createElement(
       Button,
       {
         tone: "small ghost",
@@ -5216,8 +5277,8 @@ function Route({ id: id2, k, sequence }) {
       "Open"
     )),
     /* @__PURE__ */ React14.createElement("small", null, [
-      ...route.wait === "resolution" ? ["Retry " + label2] : [],
-      ...fields.length ? ["Needs " + fields.join(", ")] : []
+      ...route.wait === "resolution" && !incompatible ? ["Retry " + label2] : [],
+      ...hint ? [hint] : []
     ].join(" \xB7 "))
   ), invalid && /* @__PURE__ */ React14.createElement("div", { className: "gl-design-error", tabIndex: -1 }, /* @__PURE__ */ React14.createElement(Problem, null, problem.message)), selected && /* @__PURE__ */ React14.createElement("div", { className: "gl-inline gl-stack" }, /* @__PURE__ */ React14.createElement("p", { className: "gl-map-copy" }, bound.choices[k].prompt), /* @__PURE__ */ React14.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React14.createElement(
     Button,
@@ -5258,7 +5319,7 @@ function Step({ id: id2, sequence }) {
       " ",
       /* @__PURE__ */ React14.createElement("code", null, label2),
       /* @__PURE__ */ React14.createElement(Icon, { name: "right", size: 14 })
-    ), /* @__PURE__ */ React14.createElement("small", null, p.entry === id2 && /* @__PURE__ */ React14.createElement("strong", null, "Start \xB7 "), node.step ? "Operation \xB7 " + display(d.steps[node.step]) : node.wait ? "Wait for a decision" : "Automatic check", node.stackable && " \xB7 Stacking allowed", (node.requires_closed || closed(node) || integrates(p, node)) && " \xB7 Needs closed prerequisites"), /* @__PURE__ */ React14.createElement("div", { className: "gl-step-actions" }, /* @__PURE__ */ React14.createElement(
+    ), /* @__PURE__ */ React14.createElement("small", null, p.entry === id2 && /* @__PURE__ */ React14.createElement("strong", null, "Start \xB7 "), node.step ? "Operation \xB7 " + display(d.steps[node.step]) : node.wait ? "Wait for a decision" : "Automatic check", node.stackable && " \xB7 Stacking allowed", (node.requires_closed || closed(node) || integrates(p, node, d.steps)) && " \xB7 Needs closed prerequisites"), /* @__PURE__ */ React14.createElement("div", { className: "gl-step-actions" }, /* @__PURE__ */ React14.createElement(
       Button,
       {
         tone: "ghost small",

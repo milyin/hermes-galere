@@ -26,7 +26,7 @@ def external_reply(links, status="ready"):
     return encode({"request": "preview", "status": status, "links": {"task": "work:example", **links}})
 
 
-def test_seven_concrete_steps_fixed_checks_and_no_assigned_instructions():
+def test_three_short_routes_and_placement_independent_operations():
     cfg = defaults()
     assert cfg == Project.parse(cfg) == Project.parse(project(version=3))
     assert cfg["default_pipeline"] == "develop" and list(cfg["pipelines"]) == [
@@ -38,6 +38,13 @@ def test_seven_concrete_steps_fixed_checks_and_no_assigned_instructions():
     assert "signals" not in cfg
     catalog = flow.catalog()
     assert "assignments" not in catalog
+    assert set(catalog["builtins"]) == {"subtasks", "close"}
+    assert catalog["waits"].keys() == {"delivery", "proposal", "objective"}
+    assert {k: list(p["states"]) for k, p in cfg["pipelines"].items()} == {
+        "develop": ["develop", "review", "decision", "merge", "close"],
+        "report": ["propose", "decision", "apply", "close"],
+        "umbrella": ["tasks", "assess", "review", "decision", "close"],
+    }
     assert catalog["checks"].keys() == catalog["operations"].keys() | catalog["waits"].keys()
     for op, check in catalog["checks"].items():
         assert check["title"] and check["inputs"] and check["actor"]
@@ -51,6 +58,7 @@ def test_seven_concrete_steps_fixed_checks_and_no_assigned_instructions():
             assert spec["choices"].keys() == node["on"].keys()
             assert spec["worker"] in cfg["workers"] and spec["prompt"].count("{{choices}}") == 1
             reply = protocol.preview(cfg, dict(pipeline=name, state=key))
+            assert reply == protocol.preview(cfg, dict(definition=spec))
             assert reply["role_prompt"] == catalog["role_prompts"][cfg["workers"][spec["worker"]]["role"]]
             assert "{{choices}}" not in reply["role_prompt"]
             assert reply["prompt"] == steps.render(spec["prompt"], reply["contract"])
@@ -85,6 +93,32 @@ def test_unlinked_preview_separates_role_from_steps_and_has_no_destination(tmp_p
 
 
 @pytest.mark.parametrize(
+    "pipeline, state, result, route, problem",
+    [
+        ("report", "apply", "ready", {"wait": "resolution"}, "destination"),
+        ("develop", "develop", "report", {"to": "review"}, "report pipeline"),
+        ("develop", "merge", "ready", {"to": "review"}, "directly to closure"),
+        ("develop", "decision", "approve_local", {"to": "merge"}, "without delivery"),
+        ("umbrella", "assess", "more_work", {"to": "decision"}, "without reviewed"),
+    ],
+)
+def test_publications_cannot_lose_their_destination_or_bypass_approval(
+    pipeline, state, result, route, problem
+):
+    cfg = defaults()
+    cfg["pipelines"][pipeline]["states"][state]["on"][result] = route
+    with pytest.raises(Error, match=problem):
+        Project.parse(cfg)
+
+
+def test_only_the_approved_operation_can_hold_an_integration_grant():
+    cfg = defaults()
+    cfg["steps"]["merge"]["choices"]["decline"]["publish"] = "delivery"
+    with pytest.raises(Error, match="separate operations"):
+        Project.parse(cfg)
+
+
+@pytest.mark.parametrize(
     "change,message",
     [
         ({"worker": "Unknown"}, "unknown Worker"),
@@ -95,6 +129,7 @@ def test_unlinked_preview_separates_role_from_steps_and_has_no_destination(tmp_p
         ({"choices": {"too many words": {"prompt": "Optional"}}}, "choice name"),
         ({"choices": {"accept": {"prompt": "  "}}}, "choice prompt"),
         ({"choices": {"ready": {"prompt": "Act", "to": "somewhere"}}}, "destinations"),
+        ({"choices": {"next": {"prompt": "Act", "publish": "unknown"}}}, "known publication"),
         ({"choices": {"next": {"prompt": "Follow up.", "require": ["url"]}}}, "unique named links"),
         (
             {"choices": {"next": {"prompt": "Find.", "require": ["links.item", "links.item"]}}},
@@ -125,7 +160,7 @@ def test_choice_is_local_and_names_do_not_change_instructions_or_route(tmp_path)
     lab = Lab(tmp_path, **cfg)
     card = intake(lab)
     run = lab.active("Scout")
-    assert run["config"]["checks"] == {} and "assignment" not in run["config"]
+    assert run["config"]["publications"] == {} and "assignment" not in run["config"]
     assert not run["config"].get("report_stage")
     prompt = lab.trace[-1]["prompt"]
     assert "Shared notes." in prompt and "Use the existing test plan." in prompt
@@ -142,7 +177,7 @@ def test_choice_is_local_and_names_do_not_change_instructions_or_route(tmp_path)
     assert lab.board()[card]["active_pipeline"] == "develop"
 
 
-def test_reuse_one_step_different_routes_and_required_fields(tmp_path):
+def test_reuse_one_step_different_routes_same_required_fields(tmp_path):
     cfg = defaults()
     pipe = cfg["pipelines"]["develop"]
     cfg["steps"]["write"] = {
@@ -151,7 +186,7 @@ def test_reuse_one_step_different_routes_and_required_fields(tmp_path):
         "choices": {"ready": {"prompt": "Continue."}},
     }
     pipe["states"]["introduction"] = {"step": "write", "on": {"ready": {"to": "second"}}}
-    pipe["states"]["second"] = {"step": "write", "on": {"ready": {"to": "check_delivery"}}}
+    pipe["states"]["second"] = {"step": "write", "on": {"ready": {"to": "develop"}}}
     pipe["entry"] = "introduction"
     cfg["loop_limit"] = 1
     lab = Lab(tmp_path, **cfg)
@@ -160,8 +195,11 @@ def test_reuse_one_step_different_routes_and_required_fields(tmp_path):
     second = lab.active("Developer")
     assert first["session"] == second["session"]
     assert first["context"]["contract"]["ready"]["require"] == []
-    assert second["context"]["contract"]["ready"]["require"] == ["links.delivery"]
-    lab.forge.publish(second)
+    assert second["context"]["contract"] == first["context"]["contract"]
+    lab.act("Developer")
+    third = lab.active("Developer")
+    assert third["context"]["contract"]["ready"]["require"] == ["links.delivery"]
+    lab.forge.publish(third)
     lab.act("Developer", links={"task": ISSUE, "delivery": PR})
     assert lab.active("Reviewer")["card"] == card
     assert list(lab.board()[card]["snapshot"]["steps"]).count("write") == 1
@@ -326,18 +364,15 @@ def test_checks_and_proposal_wait_work_without_any_conventional_choice_names(tmp
     assert lab.board()[card]["closed"] and lab.forge.issues[ISSUE]["state"] == "closed"
     assert transitions(lab, card) == [
         ("develop", "research"),
-        ("check_report", "verified"),
         ("propose", "discuss"),
-        ("check_proposal", "verified"),
         ("decision", "approve"),
         ("apply", "recorded"),
-        ("verify", "verified"),
         ("close", "closed"),
     ]
 
 
 def test_invalid_report_can_be_routed_to_another_step_without_forwarding_invalid_links(tmp_path):
-    cfg = defaults()
+    cfg = Project.parse(v2())  # Earlier custom graphs retain their explicit invalid route.
     pipe = cfg["pipelines"]["develop"]["states"]
     cfg["workers"]["Investigator"] = {"role": "Custom"}
     cfg["steps"]["fix"] = {
@@ -364,7 +399,7 @@ def test_invalid_report_can_be_routed_to_another_step_without_forwarding_invalid
 
 
 def test_invalid_review_is_configurable_and_outage_keeps_the_same_reply(tmp_path, monkeypatch):
-    cfg = defaults()
+    cfg = Project.parse(v2())
     cfg["pipelines"]["develop"]["states"]["check_review"]["on"]["invalid"] = {"to": "develop"}
     lab = Lab(tmp_path, **cfg)
     card = intake(lab)
@@ -405,7 +440,14 @@ def test_custom_review_name_routes_to_configured_acceptance(tmp_path):
     lab.forge.merge(lab.active("Merger"))
     lab.act("Merger", "integrated")
     lab.tool("close", card=card)
-    assert lab.board()[card]["closed"] and ("check_review", "verified") in transitions(lab, card)
+    assert lab.board()[card]["closed"]
+    assert transitions(lab, card) == [
+        ("develop", "publish"),
+        ("review", "passed"),
+        ("decision", "approve"),
+        ("merge", "integrated"),
+        ("close", "closed"),
+    ]
 
 
 def looping(limit=3):
@@ -542,7 +584,9 @@ def v2():
 def test_fresh_projects_use_the_step_library_without_legacy_assignment_resolution(monkeypatch):
     upgraded = Project.parse(v2())
     monkeypatch.setattr(flow, "legacy", lambda *_: pytest.fail("Legacy assignment lookup in a new project"))
-    assert defaults() == upgraded == Project.parse(project(version=3))
+    assert defaults() == Project.parse(project(version=3))
+    assert "check_report" in upgraded["pipelines"]["develop"]["states"]
+    assert "check_report" not in defaults()["pipelines"]["develop"]["states"]
 
 
 def test_migration_of_step_collisions_preserves_custom_instructions_and_unused_presets():
@@ -648,7 +692,7 @@ def test_removed_approval_at_the_last_moment_follows_explicit_stale_route(tmp_pa
     cfg = defaults()
     nodes = cfg["pipelines"]["report"]["states"]
     nodes["revise"] = {"step": "propose", "on": deepcopy(nodes["propose"]["on"])}
-    nodes["verify"]["on"]["stale"] = {"to": "revise"}
+    nodes["close"]["on"]["stale"] = {"to": "revise"}
     lab = Lab(tmp_path, **cfg)
     card = start(lab)
     propose(lab)
@@ -660,7 +704,11 @@ def test_removed_approval_at_the_last_moment_follows_explicit_stale_route(tmp_pa
     assert lab.board()[card]["node"] == "revise"
     assert not lab.board()[card]["acceptance"] and lab.forge.issues[ISSUE]["state"] == "open"
     assert lab.active("Architect")["config"]["definition"] == "propose"
-    assert ("verify", "stale") in transitions(lab, card)
+    assert ("apply", "ready") not in transitions(lab, card)
+    assert any(
+        e["kind"] == "pipeline.preflight" and e["details"]["state"] == "revise"
+        for e in lab.service.read("activity", {})
+    )
 
 
 def test_edit_on_human_wait_does_not_copy_the_old_assessment(tmp_path):
@@ -846,4 +894,9 @@ def test_delivery_check_validates_every_link_before_review(tmp_path, secondary):
     lab.act("Developer", links={"task": ISSUE, "delivery": PR, "delivery-2": secondary})
     assert lab.active("Developer")["purpose"] == "resend"
     assert lab.board()[card]["links"] == {"task": ISSUE}
-    assert transitions(lab, card)[-1] == ("check_delivery", "invalid")
+    assert transitions(lab, card) == []
+    with lab.store.transaction(read=True) as tx:
+        assert (
+            tx.one("SELECT details FROM events WHERE kind='result.invalid'")["details"]["field"]
+            == "/links/delivery"
+        )

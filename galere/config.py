@@ -316,7 +316,7 @@ class Project(Document):
 
 def can_assign(worker, step):
     """Keep the integration capability exclusive to approved delivery."""
-    return bool(worker) and ((worker.get("role") == "Merger") == library.has(step, "verify_delivery"))
+    return bool(worker) and ((worker.get("role") == "Merger") == library.has(step, "integration"))
 
 
 class Settings(Document):

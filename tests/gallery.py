@@ -170,7 +170,7 @@ def pipeline_guide(w, folder):
         w.root.screenshot(path=folder / (name + ".png"))
 
     w.nav("Pipelines")
-    w.has("Check delivery links")
+    w.has("Delivery decision")
     capture("pipeline")
     w.click("Open operation for develop")
     w.contains("develop / develop")
@@ -194,7 +194,8 @@ def pipeline_guide(w, folder):
     w.field("Prompt for needs_benchmark").fill(
         "The change touches a hot path. Publish the proposed delivery and explain why it needs a benchmark before review."
     )
-    w.field("Required fields").fill("links.delivery, reason")
+    w.field("GitHub publication").select_option("delivery")
+    w.field("Required fields").fill("reason")
     w.click("Route needs_benchmark in develop / develop")
     w.field("Destination for needs_benchmark on develop").select_option(label="review")
     w.click("Insert step after develop · needs_benchmark")
@@ -216,7 +217,7 @@ def pipeline_guide(w, folder):
     w.contains("/reason")
     reply.fill(json.dumps({**sample, "status": "ready"}))
     w.click("Check reply")
-    w.contains("→ check_delivery")
+    w.contains("→ review")
     w.click("Save changes")
     w.button("Save changes").wait_for(state="hidden")
     assert (

@@ -104,13 +104,49 @@ def apply(lab, worker="Architect", **links):
     return lab.act(worker, links={**run["context"]["links"], "plan": PLAN, **links})
 
 
+@pytest.mark.parametrize("old_syntax", [False, True])
+def test_architect_owns_the_meaning_and_coverage_of_the_update(tmp_path, old_syntax):
+    from .test_steps import transitions
+
+    lab = Lab(tmp_path)
+    card = start(lab)
+    run = lab.active("Architect")
+    body = "Keep the current scope. May I record that decision and close the investigation?"
+    if old_syntax:
+        # A discussion can quote old instructions, other reports or rejected
+        # targets. None of the prose is a second protocol.
+        body = f"An earlier draft mentioned {REPORT}2\nUmbrella: {OTHER}\nUmbrella: new\n" + body
+    comment(lab, PROPOSAL, "example[bot]", body + "\n" + prompts.signature(run), 2)
+    lab.act("Architect", links={**run["context"]["links"], "proposal": PROPOSAL})
+    assert lab.board()[card]["phase"] == "report_decision"
+    approve(lab, card)
+    comment(
+        lab,
+        PLAN,
+        "example[bot]",
+        "Décision enregistrée. Le périmètre reste inchangé.\n" + prompts.signature(lab.active("Architect")),
+        4,
+        source=ROOT,
+    )
+    apply(lab)
+    assert lab.board()[card]["closed"] and lab.forge.issues[ISSUE]["state"] == "closed"
+    assert lab.forge.issues[ROOT]["state"] == "open"
+    assert transitions(lab, card) == [
+        ("develop", "report"),
+        ("propose", "ready"),
+        ("decision", "approve"),
+        ("apply", "ready"),
+        ("close", "closed"),
+    ]
+
+
 def test_revise_then_apply_and_close_as_architect(tmp_path):
     lab = Lab(tmp_path)
     card = start(lab)
     run = lab.active("Architect")
     assert run["config"]["report_stage"] == "review"
     assert lab.board()[card]["phase"] == "report_review"
-    assert "only permitted write" in lab.trace[-1]["prompt"]
+    assert "Do not change plans or create tasks yet" in lab.trace[-1]["prompt"]
     assert "On each planning pass" not in lab.trace[-1]["prompt"]
     assert run["card"] == card and not run["job"]
     propose(lab)
@@ -143,7 +179,8 @@ def test_revise_then_apply_and_close_as_architect(tmp_path):
     active = lab.active("Architect")
     assert active["session"] == run["session"] and active["config"]["report_stage"] == "apply"
     assert active["context"]["links"]["approval"] == decision
-    assert active["context"]["evidence"]["umbrellas"] == [ROOT]
+    assert "umbrellas" not in active["context"]["evidence"]
+    assert active["context"]["evidence"]["proposal"]["url"] == ISSUE + "#issuecomment-6"
     assert "Apply only the agreed changes" in lab.trace[-1]["prompt"]
     assert lab.forge.issues[ISSUE]["state"] == "open"
     assert not lab.service.read("overview", {})["notices"]
@@ -394,7 +431,7 @@ def test_changed_after_approval_reopens_discussion(tmp_path, change):
 
 @pytest.mark.parametrize(
     "problem",
-    ["missing", "label", "actor", "wrong-plan", "wrong-link", "premature", "role", "held", "format"],
+    ["missing", "label", "actor", "wrong-source", "premature", "role", "held", "outside"],
 )
 def test_unverified_or_incomplete_application_fails_closed(tmp_path, problem):
     lab = Lab(tmp_path)
@@ -408,14 +445,10 @@ def test_unverified_or_incomplete_application_fails_closed(tmp_path, problem):
         lab.forge.issues[ROOT]["labels"].pop()
     elif problem == "actor":
         plan["user"]["login"] = "outsider"
-    elif problem == "wrong-link":
-        plan["body"] = plan["body"].replace(REPORT, REPORT + "2")
-    elif problem == "format":
-        plan["body"] = plan["body"].replace("876", "high")
-    elif problem == "wrong-plan":
-        lab.forge.open(OTHER)
-        lab.forge.label(OTHER, "umbrella")
-        plan = record(lab, decision, source=OTHER)
+    elif problem == "wrong-source":
+        plan["html_url"] = ISSUE + "#issuecomment-81"
+    elif problem == "outside":
+        plan["html_url"] = "https://github.com/outside/org/issues/1#issuecomment-81"
     elif problem == "premature":
         plan["updated_at"] = "2026-03-01T10:01:00Z"
     elif problem == "role":
@@ -435,13 +468,14 @@ def test_multiple_umbrellas_including_a_new_one_and_lost_ack(tmp_path):
     propose(lab, targets=(ROOT, "new"))
     consent = approve(lab, card)
     record(lab, consent)
-    apply(lab)
-    assert lab.forge.issues[ISSUE]["state"] == "open"
     lab.forge.open(OTHER, author="example[bot]")
     lab.forge.issues[OTHER]["created_at"] = "2026-03-01T10:08:00Z"
     lab.forge.label(OTHER, "umbrella")
     plan = record(lab, consent, source=OTHER)
     links = {"plan-2": plan["html_url"]}
+    apply(lab, **{"plan-2": OTHER + "#issuecomment-999"})
+    assert lab.forge.issues[ISSUE]["state"] == "open"
+    assert lab.active("Architect")["purpose"] == "resend"
     lab.forge.lose_close = True
     apply(lab, **links)
     assert lab.forge.issues[ISSUE]["state"] == "closed" and not lab.board()[card]["closed"]
@@ -464,7 +498,8 @@ def test_architect_objects_to_ambiguous_decision(tmp_path):
 def test_wrong_proposal_link_cannot_ask_for_approval(tmp_path):
     lab = Lab(tmp_path)
     card = start(lab)
-    propose(lab, link=REPORT + "2")
+    run = lab.active("Architect")
+    lab.act("Architect", links={**run["context"]["links"], "proposal": PROPOSAL + "2"})
     assert lab.board()[card]["phase"] == "report_review" and not lab.service.read("overview", {})["notices"]
     propose(lab, n=3, author="someone")
     assert lab.board()[card]["phase"] == "report_review"

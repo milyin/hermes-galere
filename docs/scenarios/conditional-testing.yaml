@@ -12,7 +12,8 @@ project:
       choices:
         needs_benchmark:
           prompt: Measure a change on the hot path before review.
-          require: [links.delivery, reason]
+          publish: delivery
+          require: [reason]
     measure:
       worker: Tester
       prompt: |-

@@ -31,7 +31,7 @@ SQLite serializes changes with short transactions. A partial unique index allows
 
 ## Pipeline definitions
 
-The Git file `workflow.yaml` stores `operations` and `pipelines`. See the [YAML example](CONFIGURATION.md#step-and-placement). The version 3 runtime and API call the Worker definitions `steps`. [The file adapter](../galere/documents.py) translates selectors and moves App assignments to `project.yaml`. Each Worker operation has a named `worker`, a `prompt` containing one literal `{{choices}}` slot, and `choices`. Each choice supplies its own `prompt` and optional `require` fields. Only the operation prompt expands the slot. The renderer copies choice text verbatim. See [steps.py](../galere/steps.py).
+The Git file `workflow.yaml` stores `operations` and `pipelines`. See the [YAML example](CONFIGURATION.md#step-and-placement). The version 3 runtime and API call the Worker definitions `steps`. [The file adapter](../galere/documents.py) translates selectors and moves App assignments to `project.yaml`. Each Worker operation has a named `worker`, a `prompt` containing one literal `{{choices}}` slot, and `choices`. Each choice supplies its own `prompt`, an optional [`publish` value](#built-in-operations) and optional extra `require` fields. Only the operation prompt expands the slot. The renderer copies choice text verbatim. See [steps.py](../galere/steps.py).
 
 Each pipeline declares an `entry`, a map of `states` and an input of `task` (default), `report` or `objective`. A position has a unique name within the pipeline and exactly one selector.
 
@@ -39,7 +39,7 @@ Each pipeline declares an `entry`, a map of `states` and an input of `task` (def
 - `wait` selects a verified decision. Delivery uses `approve`, `approve_local` for a result without integration, or `revise`. Proposal and objective decisions use `approve`, `revise` and `stale`. The adapter verifies the subject, identity, revisions and currency of a decision.
 - `check` (`operation` in the runtime API) selects a supplied [check](#built-in-operations). Its complete result set must be present.
 
-Each `on` value has exactly one destination. Use `{"to":"review"}`, `{"pipeline":"report"}`, `{"wait":"resolution"}` to retry the same Worker after a block, `{"wait":"event"}` for a pending operation, or `{"complete":true}` after a successful close. Transfers retain the same card, generation, links, sessions and dependencies. The `verified` outcome of `check_report` can transfer a task to a report pipeline. All other transfers preserve the input type.
+Each `on` value has exactly one destination. Use `{"to":"review"}`, `{"pipeline":"report"}`, `{"wait":"resolution"}` to retry the same Worker after a block, `{"wait":"event"}` for a pending operation, or `{"complete":true}` after a successful close. Transfers retain the same card, generation, links, sessions and dependencies. A choice with a publication needs a destination. Use a separate choice without a publication to wait for resolution. A task choice declaring `publish: report` transfers the card to a report pipeline. All other transfers preserve the input type. Both `publish: integration` and `publish: plan` lead directly to `check: close`.
 
 The validator checks names, reference targets, reachability, input compatibility and cycles of immediate operations. It traces the evidence needed on every path to integration, plan application, independent goal review and closure. An assessment and its independent review require different Workers. The same App may serve both. A configured result never grants repository permissions by itself.
 
@@ -55,26 +55,36 @@ The visit counter persists across gateway restarts and transfers. It counts each
 
 ## Built-in operations
 
-| Operation | Inputs and identity | Results |
+The supplied pipelines use two checks and three operator decisions. Each has fixed outcomes. Assign destinations in **Workflow → Pipelines**.
+
+| Selector in `workflow.yaml` | What Galère checks | Results |
 | --- | --- | --- |
-| `check_delivery` | Publishing Worker supplies `links.delivery` on a GitHub task. Check the pull request links. | `verified`, `invalid` |
-| `check_review` | Reviewing Worker signs reviews of each exact revision. For custom research workflows, the signed review must cite the original report. | `verified`, `invalid` |
-| `check_report` | Reporting Worker supplies `links.report` on the original issue with its own signature and no pull requests. | `verified`, `invalid` |
-| `check_proposal` | Proposing Worker supplies `links.proposal`. Verify its attribution, the original report, umbrella references and discussion order. | `verified`, `invalid`, `stale` |
-| `check_tasks` | Assessing Worker supplies `links.plan` with outstanding work in a signed tracking plan. | `verified`, `invalid` |
-| `check_goal` | Reviewing Worker supplies `links.report` with signed whole-goal acceptance on the exact assessment and integrated revisions. | `verified`, `invalid`, `stale` |
-| `check_findings` | Reviewing Worker supplies `links.report` with independent findings on those same revisions. | `verified`, `invalid`, `stale` |
-| `subtasks` | Card engine checks the required links, local outcomes and last provider observations. An empty set passes. | `done`, `pending` |
-| `prerequisites` | Card engine checks all prerequisite closures. | `satisfied`, `pending` |
-| `targets` | Assessing Worker’s supervisor checks the publication in `links.plan`, integrated revisions and completion of required tasks. | `verified`, `incomplete`, `stale`, `invalid` |
-| `verify_delivery` | GitHub Manager checks approved heads, merged targets, attribution and consent. | `verified`, `pending`, `stale` |
-| `verify_plans` | Applying Worker’s supervisor checks each agreed plan, report reference and operator decision. | `verified`, `incomplete`, `stale` |
-| `verify_objective` | GitHub Manager checks the goal, plan, subtasks, target revisions, independent findings and operator agreement. | `verified`, `incomplete`, `stale` |
-| `close` | Applying Worker’s supervisor for reports, GitHub Manager for other GitHub work. Recheck evidence and peer participation. Release checkouts on completion. | `closed`, `pending`, `stale` |
+| `check: subtasks` | Required links, local outcomes and last provider observations. An empty set passes. | `done`, `pending` |
+| `check: close` | Current consent, prerequisites, publication identity, approved delivery or reviewed revisions when applicable, and other participating installations. | `closed`, `pending`, `stale` |
+| `wait: delivery` | Operator agreement on reviewed work. | `approve`, `approve_local`, `revise` |
+| `wait: proposal` | The operator’s reply after the current signed proposal. | `approve`, `revise`, `stale` |
+| `wait: objective` | Operator agreement on the independently reviewed goal. | `approve`, `revise`, `stale` |
 
-The publication checks, `targets` and `verify_plans` follow a Worker directly. Each uses the preceding Worker’s identity. The selected destination determines what to check, even when a project uses different step and choice names. A required field missing from the JSON reply triggers correction in the same session. A supplied link that fails verification follows the check’s configured outcome. Invalid evidence sent back to the same position uses the reply correction limit. Local tasks can pass the two delivery checks without a GitHub publication.
+### Worker publications
 
-Before integration or an approved plan update, the supervisor also confirms that the authorization remains valid. A check after the write cannot protect against withdrawn consent before it. A pending operation keeps its cursor without a Worker slot. A stale decision takes the configured route. A transient failure during verification preserves the reply for [recovery](#scheduler-and-recovery). Custom scripts are outside this version.
+**Workflow → Operations → GitHub publication** sets `publish` on a choice. Omit it for an ordinary reply. The value describes the output independently of the choice name and destination. The same definition supplies the required links in the prompt, JSON Schema and preview.
+
+| `publish` | Input | Worker responsibility | Automatically required on GitHub |
+| --- | --- | --- | --- |
+| `delivery` | Task | Publish signed PRs linked to the task. | `links.delivery`, plus any further deliveries |
+| `review` | Task | Sign a review of the current delivery revisions. | Retain the delivery links |
+| `integration` | Task | Integrate the approved changes after prerequisites close. Reserved for a Merger. | Retain the approved links |
+| `report` | Task | Sign an investigation comment on the issue without a delivery. | `links.report` |
+| `proposal` | Report | Sign a new proposal on the original issue. | `links.proposal` |
+| `plan` | Report | Apply the agreed changes and sign the updates. | `links.plan`, plus `links.plan-2` and so on for additional updates |
+| `assessment` | Objective | Assess the goal and sign the assessment on the umbrella. | `links.plan` |
+| `findings` | Objective | Independently assess the whole goal and sign the findings. | `links.report` |
+
+Galère validates the reply and publication before following the chosen route. Its GitHub adapter checks the App, Worker attribution, location and currency of linked publications. Workers judge the content and completeness. The operator decides whether to approve. Local cards can use delivery and review without a GitHub publication.
+
+Before integration or an approved plan update, the supervisor confirms consent again. A successful integration or application leads to `close`. A stale authorization follows the configured recovery route. Pending operations wait without a Worker slot. Invalid replies go to the same session for correction. A provider outage preserves the reply for [recovery](#scheduler-and-recovery).
+
+Earlier workflows can still contain explicit publication and verification positions. Captured cards keep those positions, handlers and destinations. Merge the [installed template](CONFIGURATION.md#merge-a-template-update) into an existing workflow to use the direct routes on future starts.
 
 ## Card operations
 
@@ -122,7 +132,7 @@ Return one JSON object. Here is a normal development result.
 - The [protocol module](../galere/protocol.py) generates the prompt contract and JSON Schema (draft 2020-12) from the same captured definition. Hermes’ Pydantic runtime compiles one strict reply form per result. Tests independently validate the exported schema against those forms. Validation rejects malformed JSON, duplicate keys, additional fields, missing evidence, incompatible types and incorrect request IDs. Use [Test reply](PIPELINES.md#test-a-reply) to preview this check. Publication and identity checks also run against the real workspace.
 - A project-wide plan can return an optional `updates` array with up to 100 objects of the form `{"source":"https://github.com/acme/widget/issues/4","plan":"https://github.com/acme/widget/issues/4#issuecomment-81"}`. Each source must be unique. For changed plans include the signed tracking publications. Galère verifies each one and updates waiting umbrella cards together before the next dispatch. This also applies to the verified plan changes from an approved report. A later Manager scan reconciles external edits and newly admitted cards. Scheduled replies omit `links`.
 - Omit `links` to preserve the map. A supplied map replaces it completely and must retain the original `task`. During review and integration, also keep every delivery link. The task author may replace them during rework. Use up to 64 entries with values of 1–2,048 characters. The GitHub convention uses `delivery`, `delivery-2` and so on for PRs, `report` for an issue comment and `question` for an operator request. The Manager attaches the operator's comment as `feedback` when routing a reply to a Worker. A question or feedback link to a previous PR does not count as a current delivery.
-- The supplied Worker steps offer `blocked`. Any choice routed to a wait for resolution requires a short `reason`. A report handoff requires `links.report`. Required fields from the choice and its destination accumulate. A report-only reply cannot contain a delivery. Proposal and application preserve the report. Application also preserves the proposal and approval. Goal review preserves the plan. Optional `memory` and `reason` strings accept at most 4,096 characters each. The complete response is limited to 64,000 characters. Include no credentials.
+- The supplied Worker steps offer `blocked`. Its default definition requires a short `reason`. A report handoff requires `links.report`. Publication fields and extra fields on the choice accumulate. A report-only reply cannot contain a delivery. Proposal and application preserve the report. Application also preserves the proposal and approval. Goal review preserves the plan. Optional `memory` and `reason` strings accept at most 4,096 characters each. The complete response is limited to 64,000 characters. Include no credentials.
 - Missing, malformed and misaddressed card replies trigger a resend request to the same Worker. The default allows two resends. Exhaustion stalls the card for the Technician. The Worker checks the session, workspace and publications first. It returns an existing result with the new request ID or finishes any missing work. If the first attempt failed before work began, it starts the assigned step. The Worker must verify any uncertain write before repeating it. Invalid scheduled replies get bounded corrections in the same session. Missed scheduled starts are skipped. The statistics record every invalid attempt, including a correction followed by success. Only expiring diagnostic logs contain the redacted reply and feedback.
 
 ## GitHub evidence
@@ -133,11 +143,11 @@ A Reviewer signs a review or comment identifying the full PR head SHA. Put the e
 
 ### Report discussions
 
-- **Transfer.** On a GitHub task, the supplied `develop` step returns `ready` with a delivery or `report` with the signed report permalink. The `check_report` operation transfers verified findings to `report`. A report link accompanying a PR can remain on the delivery path. Galère checks publication under the returning Worker’s identity. Only the upgrade adapter translates older replies that lacked explicit report signals.
-- **Review.** The Architect reads the task, report and discussion. It posts a short signed explanation on that issue and returns `ready` with the task, report and new `proposal` comment permalink. The comment cites the full report URL and includes one plain `Umbrella: https://github.com/acme/widget/issues/41` line per affected plan or `Umbrella: new` for each proposed new umbrella. The card enters `report_decision` with a notice linking to the proposal. This wait consumes no Worker slot and cannot satisfy a downstream dependency.
+- **Transfer.** On a GitHub task, the supplied `develop` step returns `ready` with a delivery or `report` with the signed report permalink. The `report` route transfers the same card directly to `report`. A report link accompanying a PR can remain on the delivery path. Galère checks publication under the returning Worker’s identity. Only the upgrade adapter translates older replies that lacked explicit report signals.
+- **Review.** The Architect reads the task, report and discussion. It posts a short signed explanation on that issue and returns `ready` with the task, report and new `proposal` comment permalink. It describes the effect on current and proposed umbrellas in ordinary language. Galère does not parse a list of promises from that text. The card enters `report_decision` with a notice linking to the proposal. This wait consumes no Worker slot and cannot satisfy a downstream dependency.
 - **Freshness.** Before the first review attempt the supervisor records the report version and the existing comment links on this issue. A proposal must be a new comment on that version of the report. A retry can recover a proposal posted during the interrupted review. A new discussion, card restart or recreation requires a fresh proposal and reply, even if every App and signature is unchanged.
 - **Discussion.** The Manager uses `feedback` with `evidence` for a revision and `confirm` with `comment` for final approval. Both require the latest operator reply on this issue, posted after the current proposal. The Manager interprets intent. The adapter verifies the author, discussion order, timestamps and content of the signed report and proposal. A revision returns to `report_review` on the same thread. An edited or missing publication invalidates a decision. A held card cannot advance.
-- **Application.** `report_apply` passes the approved scope and `approval` link to the same Architect. The supervisor rechecks consent before launch and before closure. A Worker that finds consent unclear returns `stale` to reopen discussion. A successful answer supplies all original links and a signed plan comment for each approved umbrella as `plan`, `plan-2` and so on. Each open umbrella must have a valid tracking plan citing the exact report and approval. Newly created umbrellas carry both labels. The supervisor verifies plans, prerequisite closure and applicable peer deliveries. It closes the original issue using the Architect’s App and reads back the result. The local card closes only with verified publication evidence. Earlier GitHub writes can survive an interrupted turn. Retries check for existing results.
+- **Application.** `report_apply` passes the report, proposal and `approval` link to the same Architect. The supervisor rechecks consent before launch and before closure. A Worker that finds consent unclear returns `stale` to reopen discussion. A successful answer supplies all original links and a signed plan comment for each approved umbrella as `plan`, `plan-2` and so on. The Architect judges whether every agreed change is complete. For each returned link, Galère checks a signed comment published or updated after approval on an eligible open umbrella. Newly admitted umbrellas carry both labels. A signed decision can be ordinary prose. A structured plan also updates the administrative task list. The supervisor checks prerequisites and applicable peer deliveries. It closes the original issue using the Architect’s App and reads back the result. The local card closes only with verified publication evidence. Earlier GitHub writes can survive an interrupted turn. Retries check for existing results.
 - **Planning.** Scheduled assessments receive pending report sources separately and leave those conclusions undecided. Project-wide passes and plan applications avoid concurrent edits to the same plans. Independent card assessments can run concurrently. Report reviews contribute no Worker memory. The Manager recognizes a verified update from a completed application on the specific plan comment. Closing the report leaves the umbrella eligible for normal assessment and independent review.
 
 See [operator examples](CARDS.md#decide-what-to-do-with-a-report) and the [discussion replay](scenarios/report-discussion.yaml).
@@ -146,27 +156,26 @@ See [operator examples](CARDS.md#decide-what-to-do-with-a-report) and the [discu
 
 The GitHub adapter reserves `umbrella`. Both this label and the installation intake label must exist. On intake the pair selects the configured `umbrella_pipeline` ahead of custom routes. One scheduled Architect invocation can assess all the active objectives and rank them together. Each umbrella card waits without a Worker slot. Membership can include nested umbrellas or a shared task from another configured repository. Cycles, including mixed membership and dependency cycles, are rejected. Its ordered members inherit the highest applicable plan priority and the earliest position at that priority. Membership adds no dependency edges. A held or closed plan contributes no priority.
 
-The Architect keeps a single signed plan comment on each issue. For an installation using `galere`, the following example illustrates the [publication instructions](../galere/prompts/plan_format.md).
+To synchronize task membership and priority, the Architect maintains a signed checklist on each umbrella. Other signed comments can record an assessment or a decision without replacing the checklist. For an installation using `galere`, the following example illustrates the [publication instructions](../galere/prompts/plan_format.md).
 
 ```text
 Galère plan / galere
 Priority: 900
-Status: tracking
 
 Keep migration time below the agreed limit. The benchmark exposed a regression.
 - [x] https://github.com/acme/widget/issues/41 Measure the current migration
 - [ ] https://github.com/acme/widget/issues/42 Reduce the number of copies
 
-Architect 0.4.0+01933b6a, codex, example-model, high
+Architect 0.5.0+01933b6a, codex, example-model, high
 ```
 
-The Manager matches the exact first line, App account and attribution of a completed Architect pass for this project. The Architect assigns distinct priorities from 1 through 9999, highest first. A new tie or an absent or malformed publication after a successful pass triggers reassessment. Checklist URLs identify required issues in configured repositories. Each must be unique. For a planned source, `scan` returns `plan_priority` and the one-based `position` before intake. Ordering these results protects the next dispatch while a large set of issues is still arriving.
+The Manager matches the exact first line, App account and attribution of a completed Architect pass for this project. The Architect assigns distinct priorities from 1 through 9999, highest first. A new tie or a missing plan after a successful pass triggers reassessment. If a replacement checklist is malformed, the previous task list remains in force until the Architect corrects it. Checklist URLs identify required issues in configured repositories. Each must be unique. For a planned source, `scan` returns `plan_priority` and the one-based `position` before intake. Ordering these results protects the next dispatch while a large set of issues is still arriving.
 
-The scheduler runs the card’s own assessment after the last open member closes or is deleted. Blocked, parked, unadmitted and unresolved links remain outstanding. For an open issue without a card, the GitHub adapter distinguishes a missing intake label (`not selected`), a pending scan or authorization (`awaiting intake`) and an unavailable source (`lookup failed`). A live card’s status takes precedence over label changes. A recorded deletion counts as finished and is visible in the outcome list. A failed lookup never proves completion. `more_work` requires a tracking plan with at least one outstanding task. `blocked` records a reason when progress needs a decision.
+The scheduler runs the card’s own assessment after the last open member closes or is deleted. Blocked, parked, unadmitted and unresolved links remain outstanding. For an open issue without a card, the GitHub adapter distinguishes a missing intake label (`not selected`), a pending scan or authorization (`awaiting intake`) and an unavailable source (`lookup failed`). A live card’s status takes precedence over label changes. A recorded deletion counts as finished and is visible in the outcome list. A failed lookup never proves completion. `more_work` returns to the subtask wait. If the list is empty, the normal assessment and loop rules apply. `blocked` records a reason when progress needs a decision.
 
-To request independent review, the assessing Worker uses `Status: verify`, checks every required item and includes one line such as `Target: acme/widget@0123456789abcdef0123456789abcdef01234567` per repository. It returns `ready` with the plan permalink. Only the card can request review. A scheduled publication cannot substitute for that assessment.
+To request independent review, the assessing Worker returns `ready` with the signed assessment permalink. Galère records the integrated revisions from GitHub and supplies them to the Reviewer. The task list controls scheduling. The Worker’s result controls routing. The prose can stay focused on the evidence. Only the card can request review. A scheduled publication cannot substitute for that assessment.
 
-The Reviewer checks the whole goal on the integrated targets, including cross-cutting requirements that child reviews could miss. It returns `task`, `plan` and `report` links and publishes signed findings identifying the plan permalink and full target commits. `decline` returns the card to the Architect. `accept` asks the operator for agreement on this goal. A new required task returns it to the wait. Changed goals or revisions require fresh assessment and review. A priority-only edit preserves the review. Before closure the adapter rechecks scope, tasks, revisions, report and subsequent operator agreement.
+The Reviewer checks the whole goal on the integrated targets, including cross-cutting requirements that child reviews could miss. It returns `task`, `plan` and `report` links and publishes signed findings on the umbrella. Galère ties the review to the saved assessment and revisions. `decline` returns the card to the Architect. `accept` asks the operator for agreement on this goal. A new required task returns it to the wait. Changed goals or revisions require fresh assessment and review. A priority-only edit preserves the review. Before closure the adapter rechecks scope, tasks, revisions, report and subsequent operator agreement.
 
 ## Scheduler and recovery
 

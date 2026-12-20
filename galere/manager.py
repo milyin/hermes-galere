@@ -7,7 +7,17 @@ import re
 from . import cards, reports, roadmap, steps
 from . import pipelines as flow
 from .config import UMBRELLA
-from .github import InvalidAgreement, actor, canonical, deliveries, digest, edited, labels, reference
+from .github import (
+    InvalidAgreement,
+    actor,
+    canonical,
+    deliveries,
+    digest,
+    edited,
+    labels,
+    reference,
+    signed_by,
+)
 from .store import Error
 
 URLS = re.compile(r"https://github\.com/[\w-]+/[\w.-]+/(?:issues|pull)/[1-9]\d*")
@@ -258,7 +268,7 @@ class Manager:
                          FROM runs WHERE card=? AND generation=? AND
                          state='finished' AND purpose!='dialogue' AND
                          coalesce(json_extract(metrics,'$.checked.outcome'),'verified')='verified'
-                         AND (json_type(config,'$.checks')='object' OR result NOT IN
+                         AND (json_type(config,'$.checks')='object' OR json_type(config,'$.publications')='object' OR result NOT IN
                          ('decline','changes_requested','blocked','stale','held','reassess','approval_invalidated'))
                          ORDER BY start DESC,rowid DESC""",
                 row["id"],
@@ -267,8 +277,8 @@ class Manager:
         authors = []
         for r in runs:
             cfg = r["config"]
-            if "checks" in cfg:
-                author = steps.role_for(steps.check_for(cfg, r["result"]))
+            if steps.structured(cfg):
+                author = steps.role_for(steps.publication(cfg, r["result"]))
                 if not author and r["published_delivery"]:
                     # Another choice may send a published delivery through a
                     # Tester before the review. Retain the actual producer.
@@ -285,11 +295,11 @@ class Manager:
 
     @staticmethod
     def _assigned(row, action):
-        check = {"develop": "check_delivery", "review": "check_review"}[action]
+        output = {"develop": "delivery", "review": "review"}[action]
         snap = row["snapshot"] or row.get("preview")
         if not snap:
             raise Error("The pipeline changed. Read the card again before verifying it.")
-        return any(steps.has(s, check) for s in flow.definition(snap)["states"].values())
+        return any(steps.has(s, output) for s in flow.definition(snap)["states"].values())
 
     def _signed(self, row, role, repo, items, *, head=None):
         return self._find_signed(self._authors(row, role), role, repo, items, head=head)
@@ -300,16 +310,24 @@ class Manager:
             body = item.get("body") or ""
             if item.get("state") in {"CHANGES_REQUESTED", "DISMISSED", "PENDING"}:
                 continue
-            lines = {line.strip() for line in body.splitlines()}
             for cfg in authors:
-                if (
-                    cfg.get("signature")
-                    and cfg["signature"] in lines
-                    and actor(item) == cfg["identity"].get(repo, "").casefold()
-                    and (not head or (head == item["commit_id"] if item.get("commit_id") else head in body))
+                if signed_by(item, cfg, repo) and (
+                    not head or (head == item["commit_id"] if item.get("commit_id") else head in body)
                 ):
                     return item
         raise InvalidAgreement(f"A signed {role} publication for this deliverable is missing")
+
+    def check_delivery(self, run, links):
+        """A PR link must identify a publication by this Worker for this card."""
+        for url in deliveries(self.cfg, links):
+            repo = reference(self.cfg, url, "pull")[0]["name"]
+            pull = self.gh.pull(url)
+            if not linked(pull["body"], run["context"]["source"]):
+                raise Error("Link the original task from each pull request.")
+            try:
+                self._find_signed([run["config"]], "Developer", repo, [pull, *pull["comments_log"]])
+            except InvalidAgreement as exc:
+                raise Error(str(exc)) from exc
 
     def check_review(self, run, links):
         """Check the current reviewer's own publication before asking for approval."""
@@ -384,8 +402,6 @@ class Manager:
                 expected = cards.plan(tx, row)
             plan = roadmap.check(self, row, issue, expected)
             self._signed(row, "Reviewer", repo, [report])
-            if not roadmap.report_matches(plan, report):
-                raise InvalidAgreement("The review must identify this plan and all verified revisions.")
             if (
                 edited(report) < plan["assessed_at"]
                 or not decision

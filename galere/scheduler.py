@@ -338,19 +338,20 @@ class Scheduler:
             context["contract"] = protocol.contract(snap, external=bool(card["source"]))
             if "step" in state:
                 agent["definition"] = state["step"]
-                agent["checks"] = state["checks"]
+                key = "publications" if "publications" in state else "checks"
+                agent[key] = state[key]
                 context["step_prompt"] = state["prompt"]
             else:
                 agent["assignment"] = state.get("assignment", "task")
                 context["assignment_prompt"] = state.get("prompt", "")
             context["operations"] = {status: operation_path(snap, status) for status in state["on"]}
             context["reason"] = card["reason"]
-            if library.has(state, "targets", "check_tasks"):
+            if library.has(state, "assessment"):
                 context["assessment"] = dict(plan=cards.plan(tx, card), subtasks=card.get("subtasks", {}))
-            if library.has(state, "check_goal", "check_findings"):
+            if library.has(state, "findings"):
                 context["verification"] = cards.plan(tx, card)
-            if library.has(state, "check_proposal", "verify_plans"):
-                agent["report_stage"] = "apply" if library.has(state, "verify_plans") else "review"
+            if library.has(state, "proposal", "plan"):
+                agent["report_stage"] = "apply" if library.has(state, "plan") else "review"
                 context["report_reason"] = card["reason"]
                 context["leave_unchanged"] = [
                     r["source"]
@@ -479,22 +480,19 @@ class Scheduler:
                     continue
                 access = (
                     "apply"
-                    if library.has(state, "verify_plans")
+                    if library.has(state, "plan")
                     else "propose"
-                    if library.has(state, "check_proposal")
+                    if library.has(state, "proposal")
                     else "assess"
-                    if library.has(state, "targets", "check_tasks")
+                    if library.has(state, "assessment")
                     else None
                 )
                 if not override and planning_busy(tx, project, access):
                     continue
                 invalid = (
                     not can_assign(workers.get(name), state)
-                    or (library.has(state, "verify_delivery", "verify_plans") and not card["acceptance"])
-                    or (
-                        library.has(state, "check_goal", "check_findings")
-                        and not cards.plan(tx, card).get("candidate")
-                    )
+                    or (library.has(state, "integration", "plan") and not card["acceptance"])
+                    or (library.has(state, "findings") and not cards.plan(tx, card).get("candidate"))
                 )
                 if not override and invalid:
                     reason = f"Unavailable Worker or incompatible pipeline at step {card['step'] + 1}"
@@ -736,7 +734,7 @@ class Scheduler:
                 loops.record(tx, row, run, outcome)
             elif row and row["phase"] == "delivery" and reply["metrics"].get("approval_invalidated"):
                 outcome = "approval_invalidated"
-                if "checks" in cards.current(row):
+                if library.structured(cards.current(row)):
                     cards.reject_evidence(tx, row, reason)
                 else:
                     cards.advance(tx, row, "stale", reason=reason)
@@ -757,7 +755,17 @@ class Scheduler:
                         )
                         if row:
                             checked = reply["metrics"].get("checked")
-                            op = library.check_for(cards.current(row), result["status"])
+                            publication = library.publication(cards.current(row), result["status"])
+                            op = run["config"].get("checks", {}).get(result["status"])
+                            if (
+                                "publications" in run["config"]
+                                and publication
+                                and publication != "integration"
+                            ):
+                                if (row["source"] or publication not in {"delivery", "review"}) and (
+                                    reply["metrics"].get("published") != publication
+                                ):
+                                    raise Error("Missing the publication receipt for this reply.")
                             if "checks" in run["config"] and op in library.REPLY_CHECKS:
                                 if (
                                     not checked
@@ -773,11 +781,15 @@ class Scheduler:
                                     raise Error("Missing the configured publication check.")
                             valid = not checked or checked["outcome"] == "verified"
                             if "contract" in run["context"] and valid:
-                                if op in {"check_proposal", "verify_plans"} and not proof:
+                                if publication in {"proposal", "plan"} and not proof:
                                     raise Error("Missing verified Architect publication")
-                                if op in {"targets", "check_tasks"} and not assessment:
+                                if publication == "assessment" and not assessment:
                                     raise Error("Missing verified assessment of the objective.")
-                                if op == "check_goal":
+                                if (
+                                    publication == "findings"
+                                    and op != "check_findings"
+                                    and (library.structured(run["config"]) or result["status"] == "accept")
+                                ):
                                     if not reply["metrics"].get("review"):
                                         raise Error("Missing verified independent review.")
                                     tx.set_option("review-" + card, reply["metrics"]["review"])
@@ -790,14 +802,7 @@ class Scheduler:
                             if rejected:
                                 # Keep the existing correction budget when the configured
                                 # outcome returns to this exact placement.
-                                field = {
-                                    "check_proposal": "/links/proposal",
-                                    "check_delivery": "/links/delivery",
-                                    "check_report": "/links/report",
-                                    "check_review": "/links/delivery",
-                                    "check_goal": "/links/report",
-                                    "check_findings": "/links/report",
-                                }.get(op, "/links/plan")
+                                field = library.field_path(publication)
                                 fault = {"category": "evidence", "field": field}
                                 if (
                                     row["snapshot"]["active"] == run["config"]["pipeline"]
@@ -840,13 +845,13 @@ class Scheduler:
                     if row:
                         if (
                             "checks" in run["config"]
-                            and library.has(run["config"], "check_delivery")
-                            and not op
+                            and library.has(run["config"], "delivery")
+                            and not publication
                             and result.get("links", {}).get("delivery")
                             and row["phase"] != "blocked"
                         ):
-                            # A different branch can publish a delivery and
-                            # hand it to another Worker before its review.
+                            # Older routes could send a delivery through an
+                            # intermediate Worker before its explicit check.
                             reply["metrics"]["published_delivery"] = True
                         loops.record(tx, row, run, outcome)
                     if publications and (

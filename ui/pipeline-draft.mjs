@@ -23,9 +23,31 @@ export const countSlots = (prompt) => prompt.match(/(?<!\\)\{\{choices\}\}/g)?.l
 export function linkedOperation(p, route) {
   return route?.to && p.states[route.to]?.operation
 }
-export const integrates = (p, node) =>
-  !!node.step && Object.values(node.on).some((route) => linkedOperation(p, route) === 'verify_delivery')
+export const integrates = (p, node, steps) =>
+  !!node.step &&
+  (Object.values(steps?.[node.step]?.choices || {}).some((c) => c.publish === 'integration') ||
+    Object.values(node.on).some((route) => linkedOperation(p, route) === 'verify_delivery'))
 export const needsWorker = (catalog, node) => catalog.publication_checks.includes(node?.operation)
+// One rule for the diagram, links from Operations and draft validation. Keep
+// incompatible destinations in the draft until the operator chooses a new one.
+export function connects(d, p, node, key, route) {
+  if (!routeName(route)) return false
+  const output = d.steps[node.step]?.choices[key]?.publish
+  if (output === 'integration' || output === 'plan') return linkedOperation(p, route) === 'close'
+  if (output === 'report') return !!route.pipeline && inputOf(d.pipelines[route.pipeline]) === 'report'
+  if (route.pipeline) {
+    const target = inputOf(d.pipelines[route.pipeline])
+    return (
+      target === inputOf(p) ||
+      (node.operation === 'check_report' && key === 'verified' && target === 'report')
+    )
+  }
+  return !output || !route.wait
+}
+export const legacyChecks = (catalog, draft) =>
+  Object.keys(catalog.operations).filter(
+    (op) => !catalog.builtins.includes(op) && references(draft, 'operation', op).length,
+  )
 export function resolve(p, node, steps) {
   if (!node?.step || !steps?.[node.step]) return node
   return {
@@ -42,18 +64,40 @@ export const requirements = (node, key, signals, catalog) => {
   if (!node.worker) return []
   const route = node.on[key]
   const op = own(node.checks, key)
+  const publication = own(catalog.publications, node.choices?.[key]?.publish)
   const fields = node.choices
-    ? [...trimmed(node.choices[key]?.require || []), ...(catalog.inputs_required[op] || [])]
+    ? [
+        ...trimmed(node.choices[key]?.require || []),
+        ...(publication?.require || catalog.inputs_required[op] || []),
+      ]
     : [
         ...(own(signals, key)?.require || []),
         ...(route.require || []),
         ...(own(catalog.required?.[node.assignment], key) || []),
       ]
-  if (route.wait === 'resolution') fields.push('reason')
-  const external = node.choices ? catalog.external_inputs[op] : own(catalog.external?.[node.assignment], key)
+  if (
+    route.wait === 'resolution' &&
+    (!node.choices ||
+      Object.values(node.checks || {}).some(
+        (op) => catalog.publication_checks?.includes(op) || op === 'verify_delivery',
+      ))
+  )
+    fields.push('reason')
+  const external = node.choices
+    ? publication?.external || catalog.external_inputs[op]
+    : own(catalog.external?.[node.assignment], key)
   for (const k of external || []) if (!fields.includes(k)) fields.push(k + ' on GitHub')
   return Array.from(new Set(fields))
 }
+export function conditions(node, key, signals, catalog) {
+  const fields = requirements(node, key, signals, catalog)
+  const kind = node.choices?.[key]?.publish
+  const label = own(catalog.publications, kind)?.title
+  const publication =
+    label && (kind === 'integration' ? 'Approved integration' : 'Signed ' + label.toLowerCase())
+  return [publication, fields.length ? 'Needs ' + fields.join(', ') : ''].filter(Boolean).join(' · ')
+}
+
 export function chosen(value) {
   if (value === 'complete') return { complete: true }
   const dot = value.indexOf('.')
@@ -214,7 +258,7 @@ export function materialize(d, cfg) {
     states: renamed(p.states, (n) => ({
       ...clean(n),
       ...(n.step ? { step: display(d.steps[n.step]) } : {}),
-      ...(integrates(p, n) ? { requires_closed: true } : {}),
+      ...(integrates(p, n, d.steps) ? { requires_closed: true } : {}),
       on: Object.fromEntries(
         entries(n.on).map(([k, r]) => [
           choiceLabel(d, n, k),
@@ -297,7 +341,7 @@ export function firstError(d, cfg, validLabel) {
       const error = nameError(p.states, step, 'position')
       if (error) return { pipe, step, editor: 'step', message: error }
       const node = p.states[step]
-      const missing = entries(node.on).find(([, route]) => !routeName(route))
+      const missing = entries(node.on).find(([key, route]) => !connects(d, p, node, key, route))
       if (missing) {
         const result = missing[0]
         const label = choiceLabel(d, node, result)

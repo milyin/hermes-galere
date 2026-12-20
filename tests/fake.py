@@ -55,13 +55,15 @@ def item(user, url, body="", **attrs):
     return {"user": {"login": user}, "html_url": url, "body": body, **attrs}
 
 
-def begin_report(store, run, gh):
+def begin_turn(store, run, gh):
     """Run supervisor preflight before opening a simulated Architect session."""
-    if not run["config"].get("report_stage") or run["purpose"] == "dialogue":
+    report = run["config"].get("report_stage")
+    assess = "assessment" in run["context"] and "publications" in run["config"]
+    if run["purpose"] == "dialogue" or not (report or assess):
         return True
     manager = Manager(store, run["project"], gh, run["context"]["project"])
     try:
-        run["original"] = reports.before_turn(manager, run)
+        run["original"] = (reports.before_turn if report else roadmap.before_assessment)(manager, run)
         return True
     except Error as exc:
         # A supervisor failure is collected on the next pulse. Throwing here
@@ -227,7 +229,7 @@ class Lab:
         run = runs.claim(self.store, r["id"], 42, self.now())
         assert run and r["request"] not in self.pending
         self.seen.add(run["id"])
-        if not begin_report(self.store, run, self.forge):
+        if not begin_turn(self.store, run, self.forge):
             return
         self.pending[run["request"]] = run
         if run["kind"] == "worker":

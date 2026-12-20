@@ -24,8 +24,7 @@ steps:
       number: 2
       request: $architect.request
       text: |
-        Assessment of {I#1}. Change the public API to fix the large case. Approve this direction?
-        Umbrella: {A}
+        The large input is slow. I propose changing the public API and updating the release plan. Do you agree?
   - {at: 65, send: worker.reply, with: {request: $architect.request, result: ready, links: {task: I, report: "I#1", proposal: "I#2"}}}
   - {at: 65, expect: cards, match: {phase: report_decision, eligible: false}, count: 1}
   - {at: 65, expect: slots, match: {used: 0}, count: 1}
@@ -43,8 +42,7 @@ steps:
       number: 4
       request: $revise.request
       text: |
-        Updated assessment of {I#1}. Optimize internally and keep the API. Approve this plan?
-        Umbrella: {A}
+        I can preserve compatibility by optimizing internally. May I record this in the release plan and close the investigation?
   - {at: 126, send: worker.reply, with: {request: $revise.request, result: ready, links: {task: I, report: "I#1", proposal: "I#4"}}}
   - {at: 127, expect: github.issues, match: {issue: I, closed: false}, count: 1}
   - {at: 128, send: github.comment, with: {issue: I, number: 5, actor: operator, text: "I approve that revised plan."}}
@@ -62,9 +60,8 @@ steps:
       text: |
         Galère plan / build
         Priority: 880
-        Status: tracking
 
-        The operator accepted internal optimization in {I#5} after the measurement in {I#1}.
+        Keep the public API. The operator approved an internal optimization for large inputs.
   - {at: 183, send: worker.reply, with: {request: $apply.request, result: ready, links: {task: I, report: "I#1", proposal: "I#4", approval: "I#5", plan: "A#6"}}}
   - {at: 184, expect: github.writes, match: {action: close}, count: 1}
   - {at: 184, expect: cards, match: {closed: true}, count: 1}

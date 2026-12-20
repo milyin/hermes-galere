@@ -35,7 +35,7 @@ import {
 import { operationName } from './diagnostics'
 import {
   boundPipe,
-  usesCheck,
+  publishes,
   currentNode,
   definition,
   Diagram,
@@ -1233,19 +1233,19 @@ export function CardEditor({ row }) {
   )
 }
 
-function assigned(row, cfg, check, signal) {
-  if (row.snapshot?.report_worker && ['check_proposal', 'verify_plans'].includes(check))
+function assigned(row, cfg, publication, signal) {
+  if (row.snapshot?.report_worker && ['proposal', 'plan'].includes(publication))
     return row.snapshot.report_worker
   const pipe = definition(row, cfg)
   const current = currentNode(row, cfg)
-  if (usesCheck(current, check)) return current.worker
+  if (publishes(current, publication)) return current.worker
   const route = current?.on[signal]
   const transfer = boundPipe(row.snapshot?.pipelines?.[route?.pipeline], row.snapshot?.steps)
   const next = transfer ? transfer.states[transfer.entry] : pipe?.states[route?.to]
-  if (usesCheck(next, check)) return next.worker
+  if (publishes(next, publication)) return next.worker
   const names = new Set(
     Object.values(pipe?.states || {})
-      .filter((s) => usesCheck(s, check))
+      .filter((s) => publishes(s, publication))
       .map((s) => s.worker),
   )
   return names.size === 1 ? [...names][0] : 'the assigned Worker'
@@ -1257,11 +1257,11 @@ function NextAction({ row, queued }) {
   const node = currentNode(row, project.config)
   const step = node?.worker || row.active_pipeline || row.pipeline
   const report = isReport(row)
-  const proposer = assigned(row, project.config, 'check_proposal', 'revise')
-  const applying = assigned(row, project.config, 'verify_plans', 'approve')
-  const assessor = assigned(row, project.config, 'targets', 'done')
-  const reviewer = assigned(row, project.config, 'check_goal')
-  const merger = assigned(row, project.config, 'verify_delivery', 'approve')
+  const proposer = assigned(row, project.config, 'proposal', 'revise')
+  const applying = assigned(row, project.config, 'plan', 'approve')
+  const assessor = assigned(row, project.config, 'assessment', 'done')
+  const reviewer = assigned(row, project.config, 'findings')
+  const merger = assigned(row, project.config, 'integration', 'approve')
   let description = {
     report_review:
       step +
@@ -1275,7 +1275,7 @@ function NextAction({ row, queued }) {
     report_apply:
       'You approved the proposal. ' +
       step +
-      ' will record your decision in the listed umbrellas and close this investigation after checking the updates.',
+      ' will update the affected plans and return links to the signed comments. Galère checks those links and your approval before closing this investigation.',
     tracking: row.unfinished.length
       ? 'This card uses no Worker slot while waiting. After the last subtask closes or is deleted, ' +
         assessor +
@@ -1345,15 +1345,15 @@ function NextAction({ row, queued }) {
           ' Follow the session below.'
         : 'A turn is in progress. View the session to follow the work without interrupting it.',
     verify: isGoal(row)
-      ? 'The GitHub Manager will recheck the goal, review, integrated revisions and your agreement before closure.'
+      ? 'The GitHub Manager will confirm that the goal, review, integrated revisions and your agreement are still current.'
       : row.source
         ? 'The GitHub Manager will check delivery and your approval before closing this card.'
         : 'Check the linked result and close this card when satisfied.',
     delivery: 'Approval recorded. ' + step + ' is next.',
-    work: usesCheck(node, 'check_goal', 'check_findings')
+    work: publishes(node, 'findings')
       ? step +
         ' will independently verify the entire goal against the integrated project, including requirements shared by several subtasks.'
-      : usesCheck(node, 'targets', 'check_tasks')
+      : publishes(node, 'assessment')
         ? step +
           ' will check the integrated goal, add missing work or submit evidence for independent review.'
         : 'Ready for ' + step + '. Eligible work starts automatically as capacity becomes available.',
@@ -1660,7 +1660,7 @@ export function CardSheet({ card }) {
           >
             <option value="">Return to step…</option>
             {Object.entries(definition(row).states)
-              .filter(([, s]) => s.worker && !usesCheck(s, 'verify_delivery', 'verify_plans'))
+              .filter(([, s]) => s.worker && !publishes(s, 'integration', 'plan'))
               .map(([id, node]) => (
                 <option key={id} value={id}>
                   {id} · {node.worker}

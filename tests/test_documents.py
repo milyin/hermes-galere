@@ -60,7 +60,7 @@ def test_same_workflow_independent_installations_and_exact_yaml(tmp_path):
         "project.yaml",
         "workflow.yaml",
     ]
-    assert "operation: develop" in files["workflow"] and "check: check_delivery" in files["workflow"]
+    assert "operation: develop" in files["workflow"] and "publish: delivery" in files["workflow"]
     assert "apps:" not in files["workflow"] and "worker_apps:" in files["project"]
     assert "operations:" not in files["project"]
     other = lab.service.projects.create(
@@ -341,3 +341,41 @@ def test_reject_older_yaml_directive(tmp_path):
     files["workflow"] = "%YAML 1.1\n---\n" + files["workflow"]
     with pytest.raises(Error, match="YAML 1.2|text keys"):
         save(lab, files)
+
+
+def test_simpler_template_only_reaches_cards_that_have_not_started(tmp_path, monkeypatch):
+    old = Project.parse(project(version=2))
+    # The 0.4 template already had role prompts and explicit publication checks.
+    stock = Project.parse({k: v for k, v in project().items() if k != "schedules"})
+    old["workers"] = stock["workers"]
+    template = documents.render({**old, "schedules": stock["schedules"]})["workflow"]
+    assert "check: check_proposal" in template
+    with monkeypatch.context() as m:
+        new_templates(m, {"workflow": template})
+        lab = Lab(tmp_path, **old)
+        pair = edit(lab)["files"]
+        pair["workflow"] = "# Our instructions\n" + pair["workflow"].replace("effort: high", "effort: low", 1)
+        save(lab, pair)
+        first = lab.create()
+        second = lab.create(links={"task": "work:waiting"})
+        lab.engine.tick()
+        pinned = lab.board()[first]["snapshot"]
+        assert pinned and not lab.board()[second]["snapshot"]
+        assert "checks" in lab.active("Developer")["config"]
+    before = config(lab)["config"]
+    merged = edit(lab, "merge", file="workflow", files=pair)
+    assert not merged["conflicts"] and merged["text"].startswith("# Our instructions\n")
+    saved = {**pair, "workflow": merged["text"]}
+    save(lab, saved, merged={"workflow": merged["template"]})
+    after = config(lab)["config"]
+    assert {k for k in before if before[k] != after[k]} == {"steps", "pipelines"}
+    assert after["workers"]["Developer"]["effort"] == "low"
+    assert edit(lab, "merge", file="workflow", files=saved)["text"] == saved["workflow"]
+    assert lab.board()[first]["snapshot"] == pinned
+    lab.act("Developer")
+    assert "checks" in lab.active("Reviewer")["config"]
+    lab.act("Reviewer", "accept")
+    new = lab.active("Developer")
+    assert new["card"] == second and "checks" not in new["config"]
+    assert new["config"]["publications"] == {"ready": "delivery", "report": "report"}
+    assert lab.board()[second]["snapshot"]["steps"]["develop"] == after["steps"]["develop"]

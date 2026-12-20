@@ -300,10 +300,6 @@ def _updates(manager, run, result):
         try:
             reports._attribution(run, reference(manager.cfg, source, "issues")[0]["name"], note)
             plan = roadmap.parse(manager.cfg, source, issue, note)
-            if plan["status"] != "tracking":
-                raise Error(
-                    "Only the objective’s own assessment can request verification. Publish a tracking plan."
-                )
         except Error as exc:
             raise protocol.InvalidReply(f"/updates/{i}/plan", str(exc), "evidence") from exc
         roadmap.outcomes(manager, plan)
@@ -312,64 +308,75 @@ def _updates(manager, run, result):
     return {"updates": checked, "published_lists": plans}
 
 
+def _publication(manager, run, result, raw, output, original, check):
+    """Authenticate the publication and capture administrative facts for the card."""
+    ctx = run["context"]
+    if output in {"delivery", "report"}:
+        if ctx.get("source"):
+            reports.check_developer(manager.gh, run, raw)
+            if output == "delivery":
+                refs = result["links"]
+                for name, link in refs.items():
+                    if re.fullmatch(r"delivery(?:-\d+)?", name):
+                        canonical(manager.cfg, link, "pull")
+                if "publications" in run["config"]:
+                    manager.check_delivery(run, refs)
+                else:
+                    deliveries(manager.cfg, refs)
+        elif output == "report":
+            raise Error("A report discussion needs an external task.")
+    elif output == "review":
+        if ctx.get("source"):
+            manager.check_review(run, result.get("links", ctx["links"]))
+    elif output in {"proposal", "plan"}:
+        return {"report_proof": reports.verify_reply(manager, run, raw, original=original, check=check)}
+    elif output == "assessment":
+        return {"assessment": roadmap.assessment(manager, run, result, original)}
+    elif output == "findings":
+        return {"review": roadmap.verify_reply(manager, run, raw)}
+    else:
+        raise Error("Unsupported publication.")
+    return {}
+
+
 def verify_worker(manager, run, raw, *, original=None, check=lambda: None):
-    """A valid result chooses a path. GitHub evidence still authorizes each operation."""
+    """A Worker owns its conclusions. A valid reply follows one configured edge."""
     result = protocol.decode(raw, run)
     ctx = run["context"]
     cfg = run["config"]
-    if "checks" in cfg:
-        operation = steps.check_for(cfg, result["status"])
-        if operation not in steps.REPLY_CHECKS:
+    if steps.structured(cfg):
+        output = steps.publication(cfg, result["status"])
+        if not output or output == "integration":
+            # The close operation checks landed revisions against the approval.
             return {}
-        info = {"operation": operation, "outcome": "verified"}
-        extra = {}
+        op = cfg.get("checks", {}).get(result["status"])
         try:
-            if operation in {"check_delivery", "check_report"}:
-                if ctx.get("source"):
-                    reports.check_developer(manager.gh, run, raw)
-                    if operation == "check_delivery":
-                        refs = result["links"]
-                        for name, link in refs.items():
-                            if re.fullmatch(r"delivery(?:-\d+)?", name):
-                                canonical(manager.cfg, link, "pull")
-                        deliveries(manager.cfg, refs)
-                elif operation == "check_report":
-                    raise Error("A report discussion needs an external task.")
-            elif operation == "check_review":
-                if ctx.get("source"):
-                    manager.check_review(run, result.get("links", ctx["links"]))
-            elif operation in {"check_proposal", "verify_plans"}:
-                proof = reports.verify_reply(manager, run, raw, original=original, check=check)
-                extra["report_proof"] = proof
-                if proof and proof.get("check"):
-                    info.update(outcome=proof["check"], reason=proof.get("reason", ""))
-            elif operation in {"targets", "check_tasks"}:
-                assessment = roadmap.assessment(manager, run, result)
-                extra["assessment"] = assessment
-                if assessment and assessment.get("target_result"):
-                    info.update(
-                        outcome=assessment["target_result"], reason=assessment.get("target_reason", "")
-                    )
-            elif operation in {"check_goal", "check_findings"}:
-                extra["review"] = roadmap.verify_reply(manager, run, raw)
-            else:
-                raise Error("Unsupported evidence check.")
-        except GitHubResponseError as exc:
-            if exc.status != 404 or operation == "verify_plans":
-                raise
-            info.update(outcome="invalid", reason=str(exc)[:1000])
+            extra = _publication(manager, run, result, raw, output, original, check)
         except (Unavailable, codex.Interrupted):
             raise
         except (InvalidAgreement, roadmap.Reassess) as exc:
-            if operation not in steps.STALE | {"targets", "verify_plans"}:
+            if op not in steps.STALE | {"targets", "verify_plans"}:
                 raise
-            info.update(outcome="stale", reason=str(exc)[:1000])
+            return {"checked": dict(operation=op, outcome="stale", reason=str(exc)[:1000])}
         except Error as exc:
-            if operation == "verify_plans":
-                # Missing publications already have an explicit incomplete outcome.
-                # A lost close acknowledgement must retry verification in place.
+            if isinstance(exc, GitHubResponseError) and exc.status != 404:
                 raise
-            info.update(outcome="invalid", reason=str(exc)[:1000])
+            if not op:
+                raise protocol.InvalidReply(steps.field_path(output), str(exc), "evidence") from exc
+            if op == "verify_plans":
+                raise
+            return {"checked": dict(operation=op, outcome="invalid", reason=str(exc)[:1000])}
+        if not op:
+            return {"published": output, **extra}
+
+        # An earlier saved route has its own visible check and outcomes.
+        info = {"operation": op, "outcome": "verified"}
+        proof = extra.get("report_proof") or {}
+        assessment = extra.get("assessment") or {}
+        if proof.get("check"):
+            info.update(outcome=proof["check"], reason=proof.get("reason", ""))
+        if assessment.get("target_result"):
+            info.update(outcome=assessment["target_result"], reason=assessment.get("target_reason", ""))
         return {"checked": info, **extra}
 
     # An already-started inline graph keeps its original evidence rules.
@@ -490,7 +497,15 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                 manager = Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg)
                 original = reports.before_turn(manager, run)
                 check()
-            if steps.has(run["config"], "verify_delivery") and run["purpose"] != "dialogue":
+            if "assessment" in run["context"] and "publications" in run["config"]:
+                log.write(
+                    "progress", "Recording the objective and integrated revisions for independent review"
+                )
+                cfg = run["context"]["project"]
+                manager = Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg)
+                original = roadmap.before_assessment(manager, run)
+                check()
+            if steps.has(run["config"], "integration") and run["purpose"] != "dialogue":
                 with store.transaction(read=True) as tx:
                     row = tx.card(run["card"], run["project"])
                 if row["source"]:
@@ -507,7 +522,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                 if run["context"].get("source") or "planning" in run["context"]
                 else None
             )
-            log.write("progress", "Validating the result and checking evidence for the configured route")
+            log.write("progress", "Validating the reply and its publications")
             while True:
                 try:
                     verified = verify_available(

@@ -7,8 +7,10 @@ import {
   entries,
   fresh,
   setChoice,
-  routeName,
+  connects,
   materialize,
+  legacyChecks,
+  inputOf,
   nameError,
   nameHelp,
   references,
@@ -79,16 +81,8 @@ function Index({ kind, id }) {
   const options = [
     ['Worker operations', 'step', Object.keys(d.steps)],
     ['Operator decisions', 'wait', Object.keys(catalog.waits)],
-    [
-      'Evidence checks',
-      'operation',
-      Object.keys(catalog.operations).filter((k) => catalog.publication_checks.includes(k)),
-    ],
-    [
-      'Other operations',
-      'operation',
-      Object.keys(catalog.operations).filter((k) => !catalog.publication_checks.includes(k)),
-    ],
+    ['Built-in operations', 'operation', catalog.builtins],
+    ['Earlier workflow', 'operation', legacyChecks(catalog, d)],
   ]
   const jump = (group, key) => show({ page: 'steps', kind: group, id: key }, '.gl-definition')
   const match = (group, k) =>
@@ -244,12 +238,18 @@ function Builtin({ id, kind, refs }) {
 }
 
 function Preview({ id, refs }) {
-  const { d, cfg } = useDesigner()
+  const { d, cfg, catalog } = useDesigner()
   const { read, project } = useApp()
   const [place, select] = useState()
   const [preview, set] = useState()
   const code = (r) => r.pipe + '/' + r.step
-  const at = place === '' ? undefined : refs.find((r) => code(r) === place) || refs[0]
+  const legacy = refs.some(({ pipe, step }) => {
+    const p = d.pipelines[pipe]
+    return Object.values(p.states[step].on).some((route) =>
+      catalog.publication_checks.includes(p.states[route.to]?.operation),
+    )
+  })
+  const at = place === '' || !legacy ? undefined : refs.find((r) => code(r) === place) || refs[0]
   const selected = at ? code(at) : ''
   const problem = stepError(d, cfg, id)
   const payload = problem
@@ -285,7 +285,7 @@ function Preview({ id, refs }) {
   }, [fingerprint])
   return (
     <section className="gl-preview gl-stack" aria-label="Prompt preview">
-      {!!refs.length && (
+      {legacy && (
         <Input
           label="Preview for"
           options={[...refs.map((r) => [code(r), r.label]), ['', 'Operation alone']]}
@@ -295,8 +295,8 @@ function Preview({ id, refs }) {
       )}
       <p>
         {at
-          ? 'Includes fields required by this route on GitHub.'
-          : 'Shows this operation without extra route requirements.'}{' '}
+          ? 'Includes the checks saved with this earlier pipeline.'
+          : 'All GitHub cards using this operation receive these instructions.'}{' '}
         Galère adds project instructions, card links and the reply format at run time.
       </p>
       {problem ? (
@@ -355,8 +355,9 @@ function Choices({ id, refs }) {
         </Button>
       </div>
       <p>
-        Name each choice and explain when to return it. For required fields, use <code>reason</code> or named
-        links such as <code>links.report</code>. Separate them with commas.{' '}
+        Explain when to return each choice. Select a publication if the Worker must publish on GitHub. Galère
+        checks authorship and adds the required links to the reply format. For extra required fields, enter a
+        comma-separated list such as <code>reason, links.benchmark</code>.{' '}
         <Doc topic="results">Choice guide</Doc>
       </p>
       {!!refs.length && (
@@ -367,14 +368,21 @@ function Choices({ id, refs }) {
       )}
       {limit && <small>This operation has the maximum of 64 choices.</small>}
       {entries(choices).map(([k, choice]) => {
+        const output = catalog.publications[choice.publish]
+        const fields = output ? [...output.require, ...output.external.map((f) => f + ' on GitHub')] : []
         const context = refs.flatMap(({ label, pipe, step }) => {
           const p = d.pipelines[pipe]
+          if (choice.publish) return []
           const fields = requirements(resolve(p, p.states[step], d.steps), k, null, catalog).filter(
             (f) => !choice.require?.includes(f),
           )
           return fields.length ? [label + ' also needs ' + fields.join(', ')] : []
         })
-        const missing = refs.filter(({ pipe, step }) => !routeName(d.pipelines[pipe].states[step].on[k]))
+        const missing = refs.filter(({ pipe, step }) => {
+          const p = d.pipelines[pipe]
+          const node = p.states[step]
+          return !connects(d, p, node, k, node.on[k])
+        })
         const issue = problem?.id === id && problem.choice === k ? problem : null
         const label = display(choice)
         return (
@@ -388,10 +396,31 @@ function Choices({ id, refs }) {
                 onChange={(name) => assign(k, { name })}
               />
               <Input
+                label="GitHub publication"
+                value={choice.publish || ''}
+                options={[
+                  ['', 'None'],
+                  ...entries(catalog.publications)
+                    .filter(
+                      ([key, spec]) =>
+                        key === choice.publish ||
+                        refs.every(({ pipe }) => inputOf(d.pipelines[pipe]) === spec.input),
+                    )
+                    .map(([key, spec]) => [key, spec.title]),
+                ]}
+                onChange={(v) =>
+                  action((x) => {
+                    const target = x.steps[id].choices[k]
+                    if (v) target.publish = v
+                    else delete target.publish
+                  })
+                }
+              />
+              <Input
                 label="Required fields"
                 value={choice.require?.join(',') || ''}
                 error={issue?.field === 'require' ? issue.message : null}
-                placeholder="Optional"
+                placeholder="Optional extras"
                 onChange={(v) => assign(k, { require: v ? v.split(',') : [] })}
               />
               <Button
@@ -411,6 +440,16 @@ function Choices({ id, refs }) {
                 Remove
               </Button>
             </div>
+            {output && (
+              <small>
+                {output.description}{' '}
+                {!!fields.length && (
+                  <>
+                    Galère requires <code>{fields.join(', ')}</code> for this choice.
+                  </>
+                )}
+              </small>
+            )}
             {context.length > 0 && <small>{context.join(' · ')}</small>}
             {!!missing.length && (
               <div className="gl-uses" role="status">

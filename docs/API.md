@@ -1,6 +1,6 @@
 # Galère interfaces
 
-Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.4.0.
+Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.5.0.
 
 | Goal | Start here |
 |---|---|
@@ -73,7 +73,7 @@ Times are Unix seconds. Cron expressions use five numeric fields in UTC. Convert
 
 | `/view` action | `data` and result |
 |---|---|
-| `overview` | Optional `project`. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, notices, resource sample and installation state. `catalog` describes the built-in checks, waits, required inputs and outcomes. `upgrades` lists projects paused during migration. Without a selection the first available project opens. The `prerequisites` flags cover executable discovery only. Use `check_prerequisites` to test configuration. `background` lists active installation operations. `awaiting_collection` on a run means a reply awaits reconciliation. |
+| `overview` | Optional `project`. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, notices, resource sample and installation state. `catalog.builtins` lists available checks. `catalog.waits` lists decisions. `catalog.publications` describes publication types, their required fields and the fields for external tasks. Earlier operation definitions remain readable for captured workflows. `upgrades` lists projects paused during migration. Without a selection the first available project opens. The `prerequisites` flags cover executable discovery only. Use `check_prerequisites` to test configuration. `background` lists active installation operations. `awaiting_collection` on a run means a reply awaits reconciliation. |
 | `template` | `config` and optional `workflow` text. Validate and expand project defaults in memory. Use the complete result as an editable draft. |
 | `preview` | For one Worker step, send `project` and `definition`. For a position, send `config`, `pipeline` and `state`. Both accept optional sample `links` and a serialized `reply` with request ID `preview`. Returns `prompt`, `contract`, `schema`, `links` and any reply validation result. Only a position can return a `destination`. No model or GitHub call. |
 | `documents` | `project`, `revision` and `op`, default `open`. [Read or preview the YAML pair](#preview-a-configuration-edit) without touching Git. |
@@ -140,7 +140,7 @@ To preview an unused step, pass `project` and a single `definition` with `worker
 {"request":"preview","status":"report","links":{"task":"work:example","report":"work:example#findings"}}
 ```
 
-The placement returns `destination: {"to":"check_report"}`. At runtime the check’s `verified` outcome transfers the card to `report`. A standalone step has no destination. An invalid reply returns a field error in the read result. An invalid graph fails the request. This checks only the [local contract](CONTRACTS.md#worker-protocol).
+The placement returns `destination: {"pipeline":"report"}`. At runtime Galère verifies the signed publication before transferring the same card. A standalone step has no destination. An invalid reply returns a field error in the read result. An invalid graph fails the request. This checks only the [local contract](CONTRACTS.md#worker-protocol).
 
 ## Operator actions
 

@@ -18,11 +18,13 @@ Open **Cards** to follow a particular task. **Activity → Runs** shows what act
 | `report` | A Worker finishes an investigation without a mergeable delivery and returns `report`. | Discuss the Architect’s proposal on the original issue. Approve the latest plan or explain what to change. |
 | `umbrella` | An open issue has your intake label and `umbrella`. | Read the independent review of the **whole goal**, then explicitly agree to closure or explain the gap on the umbrella issue. |
 
-**Development.** The Developer returns `ready` with the proposed delivery. The Reviewer can `decline` it for rework or `accept` it for your decision. After your approval, Galère checks prerequisites, assigns the Merger, verifies the result and closes the task. The Merger can return work that needs substantive changes. A PR containing measurements or documentation still follows this path.
+**Development** follows `develop → review → decision → merge → close`. The Developer returns `ready` with the proposed delivery. The Reviewer can `decline` it for rework or `accept` it for your decision. After your approval the Merger waits for prerequisites to close. Galère checks that the approved changes landed before closing the task. The Merger can return work that needs substantive changes. A PR containing measurements or documentation still follows this path.
 
-**Report.** When the Developer returns `report`, **Check investigation report** verifies the publication and transfers the **same card** to `report`. The Architect reads the findings and explains the impact, alternatives and proposed plan changes. Questions, corrections and rejection repeat the discussion with the same Architect session. Approval lets the Architect record the decision in the affected plans, including an agreed decision to keep the current plan. Galère checks those updates and closes only the investigation. See [decide what to do with a report](CARDS.md#decide-what-to-do-with-a-report).
+**Report** follows `propose → decision → apply → close`. A Developer can send the **same card** here by returning `report` with the signed comment link. The Architect reads the findings and explains the impact, alternatives and proposed plan changes. Questions, corrections and rejection repeat the discussion with the same Architect session. Approval lets the Architect record the decision in the affected plans, including an agreed decision to keep the current plan. The Architect decides when all agreed changes are in place. Galère verifies the signed comments the Architect links, rechecks your approval and closes only the investigation. See [decide what to do with a report](CARDS.md#decide-what-to-do-with-a-report).
 
-**Umbrella.** When every required subtask is closed or deleted, the Architect checks the original goal on the integrated project. An empty list triggers that check immediately. The Architect can add or reuse tasks and return `more_work`, or publish evidence and request independent review with `ready`. The Reviewer checks every acceptance criterion, including requirements that span several child umbrellas. A gap sends the card back to the Architect. Your final decision applies to the reviewed goal and revisions. See [umbrella issues](CARDS.md#umbrella-issues).
+**Umbrella** follows `tasks → assess → review → decision → close`. When every required subtask is closed or deleted, the Architect checks the original goal on the integrated project. An empty list triggers that check immediately. The Architect can add or reuse tasks and return `more_work`, or publish evidence and request independent review with `ready`. The Reviewer checks every acceptance criterion, including requirements that span several child umbrellas. A gap sends the card back to the Architect. Your final decision applies to the reviewed goal and revisions. See [umbrella issues](CARDS.md#umbrella-issues).
+
+**Upgrading an existing workflow?** Open **Workflow → workflow.yaml → Merge**, review the changes and choose **Save changes**. The update supplies these shorter routes to new projects. Your existing workflow stays in project Git until you merge. Started cards keep their captured routes, including any earlier checks.
 
 The separate [project-wide Architect job](SCHEDULES.md#scheduler-and-schedules) coordinates priorities, dependencies and integration checks. Turning that job off leaves individual umbrella cards running.
 
@@ -32,8 +34,8 @@ In **Workflow → Operations**, search for an operation name or a Worker. In the
 
 1. Choose **New operation**, **Clone** on a similar operation, or select an existing one. Give a new operation a name such as `measure`. A clone starts unused. Existing routes keep their original operation until you explicitly replace it.
 2. Select a **Worker** from [Team](#choose-a-model-and-instructions). In **Operation prompt**, describe the task, scope and output. Place `{{choices}}` exactly once where the possible replies should appear. Write `\{{choices}}` to show a literal example. Galère inserts the choice instructions as plain text.
-3. For each choice, explain **when to select it** and **what to publish**. You can add, rename or remove choices on any Worker operation. Enter required fields as a comma-separated list such as `reason, links.benchmark`. To keep the reason optional, omit `reason`. A route that waits for resolution always needs a reason.
-4. Choose **Preview prompt**. Select a pipeline position to see any fields its checks add for GitHub tasks. Choose **Operation alone** to review just the definition. At dispatch, Galère also supplies shared instructions, project notes, links, approval evidence where applicable and the JSON reply format.
+3. For each choice, explain **when to select it** and **what to publish**. Choose **GitHub publication** if the result needs one. For example, **Proposal** requires `links.proposal` automatically. Leave the selector at **None** for a result that needs no verified publication. In **Required fields**, enter any additional fields such as `reason, links.benchmark`. The supplied `blocked` choice requires a reason.
+4. Choose **Preview prompt**. Check that the Worker can tell which result to return and what links it must supply. Rewiring a destination leaves the reply format unchanged. At dispatch, Galère also supplies shared instructions, project notes, links, approval evidence where applicable and the JSON reply format.
 5. Follow each **Choose a destination** link to connect new choices. For a new operation, switch to **Pipelines** and place it in the diagram. Choose **Save changes** when the routes are complete.
 
 [![Developer operation with its prompt, choices and link to the affected pipeline](images/step.png)](images/step.png)
@@ -46,7 +48,7 @@ Use **Clone** when you want to change just one use. Replace the operation at tha
 
 In **Workflow → Pipelines**, select a pipeline name. Start at its **Entry step**. Each row shows the position, the outcomes, their current destinations and any required fields. A bent arrow goes to an earlier position or repeats this one. **Open** follows a transfer to another pipeline. A transfer keeps the same card, source, dependencies, priority, history and sessions.
 
-[![The develop pipeline routes ready to Check delivery links and report to Check investigation report](images/pipeline.png)](images/pipeline.png)
+[![The develop pipeline sends ready to review and report to the report pipeline](images/pipeline.png)](images/pipeline.png)
 
 | To do this | In the diagram |
 | --- | --- |
@@ -65,12 +67,14 @@ Use **Undo** and **Redo** across all Workflow tabs. Outside text fields, use Ctr
 | --- | --- |
 | Worker step | The Worker returns a choice. The diagram determines the next action. `blocked` normally waits for a decision, then retries the same position. A finished investigation can return `report`. |
 | Operator decision | The GitHub Manager checks for your decision on a specific delivery, proposal or objective. The card waits without occupying a Worker slot. |
-| Evidence check | Galère checks what the preceding Worker published, using that Worker’s identity. **Check proposal**, for instance, reads `links.proposal`, checks the signature and original report, then returns `verified`, `invalid` or `stale`. |
-| Other operation | Galère checks a condition such as the completion of every subtask or verifies a delivery before closing the card. |
+| Wait for subtasks | Galère checks whether every required task has closed or been deleted. An empty list passes immediately. |
+| Close the source and card | Galère confirms that approval is still current, checks the relevant links, revisions and dependencies and waits for participating installations. |
 
 Open **Inputs & outcomes** to inspect a built-in step. Its inputs, identity, behavior and outcomes are fixed. Configure its destinations in the diagram. A pending check waits for a change. Successful closure finishes the card.
 
-A missing required link fails reply validation and goes straight back to the same Worker. A link to an invalid publication follows the check’s configured route. A temporary outage during verification keeps the reply for another check. Galère rechecks the relevant consent before applying a plan or integrating a delivery.
+**Example** — An Architect posts a proposal on the original issue and returns `ready` with the new comment URL in `links.proposal`. Galère checks that the right App and Worker signed a new comment on that issue. It then follows the `ready` route to **Proposal decision**. The operator judges the recommendation and can ask the Architect to revise it in the issue discussion.
+
+A missing required field, wrong author or broken publication link goes back to the same Worker for correction. A temporary outage during verification keeps the reply for another check. Galère rechecks the relevant consent before applying a plan or integrating a delivery.
 
 Galère rejects missing destinations, unreachable positions, incompatible inputs, unknown references and cycles of immediate operations. It checks paths to protected actions and requires different Workers for independent reviews. Two Workers may share an App. See the [operation contracts](CONTRACTS.md#built-in-operations).
 
@@ -96,9 +100,9 @@ Suppose only changes to a hot path need a benchmark before review. Give the Deve
 
 1. In **Workflow → Team**, add a Worker named `Tester` with the **Custom** role. Give it your benchmark command and instructions for publishing results. Choose **Apply to draft**.
 2. In **Workflow → Operations**, choose **New operation**. Name it `measure`, choose `Tester` and enter “Measure the proposed revision. {{choices}}” in **Operation prompt**. Set **Prompt for ready** to “Publish results tied to the exact revision.” Keep `blocked` for a machine or data problem.
-3. Select `develop` in **Operations**. Check **Edits affect** and choose **Add choice**. Name it `needs_benchmark`. Set its prompt to “The change touches a hot path. Publish the proposed delivery and explain why it needs a benchmark before review.” Set **Required fields** to `links.delivery, reason`.
+3. Select `develop` in **Operations**. Check **Edits affect** and choose **Add choice**. Name it `needs_benchmark`. Set its prompt to “The change touches a hot path. Publish the proposed delivery and explain why it needs a benchmark before review.” Set **GitHub publication** to **Pull requests** and **Required fields** to `reason`. The publication adds `links.delivery` on GitHub tasks.
 4. Under **Choose a destination**, select **develop / develop**. This opens the new route in **Pipelines**. If the operation has other uses, connect those destinations too.
-5. Beside `needs_benchmark`, choose `review` as the destination, then **+ Step**. Choose `measure` with `ready` continuing to `review` and select **Insert step**. The `blocked` choice already waits for resolution. Check that the ordinary `ready` path still goes to `check_delivery`.
+5. Beside `needs_benchmark`, choose `review` as the destination, then **+ Step**. Choose `measure` with `ready` continuing to `review` and select **Insert step**. The `blocked` choice already waits for resolution. Check that the ordinary `ready` path still goes to `review`.
 6. [Test a reply](#test-a-reply) on `develop` and choose **Save changes**. The [offline scenario](scenarios/conditional-testing.yaml) demonstrates this route across a gateway restart.
 
 To remove the benchmark path, remove the `needs_benchmark` choice, remove the `measure` position and save. Delete unused operations in **Operations** if you no longer need them.
@@ -119,7 +123,7 @@ Choose **Test reply** beside a Worker in the diagram, then choose a **Sample cho
 }
 ```
 
-Expect `measure`. Remove `reason` and try again. The error should point to `/reason`. Restore it and change the status to `ready` to see `check_delivery`. Its `verified` destination is `review`. Keep the sample task link and request ID intact.
+Expect `measure`. Remove `reason` and try again. The error should point to `/reason`. Restore it and change the status to `ready` to see `review`. Keep the sample task link and request ID intact.
 
 [![A sample needs_benchmark reply in the pipeline editor routes the card to measure](images/test-reply.png)](images/test-reply.png)
 

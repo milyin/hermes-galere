@@ -77,15 +77,15 @@ class ReplySchema(GenerateJsonSchema):
 def _links(run, status, fields):
     cfg = run["config"]
     existing = run["context"]["links"]
-    report = steps.check_for(cfg, status) == "check_report" or ("checks" not in cfg and status == "report")
+    report = steps.publication(cfg, status) == "report" or (not steps.structured(cfg) and status == "report")
     keep = {"task"}
-    if steps.has(cfg, "check_proposal", "verify_plans"):
+    if steps.has(cfg, "proposal", "plan"):
         keep.add("report")
-        if steps.has(cfg, "verify_plans"):
+        if steps.has(cfg, "plan"):
             keep.update(("proposal", "approval"))
-    if steps.has(cfg, "check_goal", "check_findings"):
+    if steps.has(cfg, "findings"):
         keep.add("plan")
-    if not report and steps.has(cfg, "check_review", "verify_delivery"):
+    if not report and steps.has(cfg, "review", "integration"):
         keep.update(k for k in existing if re.fullmatch(r"delivery(?:-\d+)?", k))
     required = {k[6:]: c.typed_dict_field(URL) for k in fields if k.startswith("links.")}
     for k in sorted(keep & existing.keys()):
@@ -225,11 +225,11 @@ def decode(raw, run):
     if run["card"]:
         previous = run["context"]["links"]
         refs = result.get("links", previous)
-        if steps.check_for(run["config"], result["status"]) == "check_proposal" and (
+        if steps.publication(run["config"], result["status"]) == "proposal" and (
             not refs.get("proposal") or refs["proposal"] == previous.get("proposal")
         ):
             raise InvalidReply("/links/proposal", "Provide a new proposal comment for the operator.")
-        if steps.check_for(run["config"], result["status"]) in {"check_goal", "check_findings"} and refs.get(
+        if steps.publication(run["config"], result["status"]) == "findings" and refs.get(
             "report"
         ) == refs.get("plan"):
             raise InvalidReply("/links/report", "Include an independent review of the goal.")
@@ -243,7 +243,8 @@ def preview(cfg, data):
             steps.check_definition("preview", state, cfg["workers"])
         except ValueError as exc:
             raise Error(str(exc)) from None
-        return _example(cfg, {**state, "checks": {}}, step_contract(state), [], data)
+        node = {**state, "publications": steps.outputs(state)}
+        return _example(cfg, node, step_contract(node, external=True), [], data)
     name, key = data.get("pipeline"), data.get("state")
     if not isinstance(name, str) or name not in cfg["pipelines"] or not isinstance(key, str):
         raise Error("Choose a pipeline and a Worker step.")
@@ -259,14 +260,13 @@ def _example(cfg, state, choices, reports, data):
     existing = data.get("links", {"task": "work:example"})
     if "links" not in data:
         seeds = {
-            "check_proposal": ["report"],
-            "verify_plans": ["report", "proposal", "approval"],
-            "check_goal": ["plan"],
-            "check_findings": ["plan"],
-            "check_review": ["delivery"],
-            "verify_delivery": ["delivery"],
+            "proposal": ["report"],
+            "plan": ["report", "proposal", "approval"],
+            "findings": ["plan"],
+            "review": ["delivery"],
+            "integration": ["delivery"],
         }
-        for check in steps.checks(state).values():
+        for check in steps.publications(state).values():
             for field in seeds.get(check, []):
                 existing[field] = "work:" + field
     if (

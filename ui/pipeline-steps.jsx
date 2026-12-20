@@ -4,6 +4,7 @@ import { stepTitle, where } from './pipelines'
 import { useDesigner, TestReply } from './pipeline-fields'
 import {
   choiceLabel,
+  connects,
   chosen,
   display,
   entries,
@@ -15,9 +16,10 @@ import {
   integrates,
   nameError,
   needsWorker,
+  legacyChecks,
   placement,
   remove,
-  requirements,
+  conditions,
   resolve,
   routeName,
   sequenceOf,
@@ -86,11 +88,13 @@ function Choose({ id, result, replace = false }) {
     ? p.entry !== id && incoming(p, id).every((item) => p.states[item.step].step)
     : !!selected?.step
   const beforeCheck = needsWorker(catalog, p.states[previous?.to])
+  const visible = new Set([...catalog.builtins, ...legacyChecks(catalog, d)])
   const builtins = (kind, list) =>
     Object.keys(list)
       .filter(
         (op) =>
           !beforeCheck &&
+          (kind === 'wait' || visible.has(op)) &&
           (!catalog.kinds[op] || catalog.kinds[op] === inputOf(p)) &&
           (mayCheck || !catalog.publication_checks.includes(op) || op === old?.operation),
       )
@@ -269,7 +273,7 @@ function StepFields({ id }) {
   )
   const invalid = nameError(p.states, id, 'position')
   const contract = catalog.checks[node.operation || node.wait]
-  const fixed = closed(node) || integrates(p, node)
+  const fixed = closed(node) || integrates(p, node, d.steps)
   return (
     <div className="gl-inline gl-stack gl-step-fields">
       <div className="gl-form">
@@ -329,20 +333,18 @@ function Route({ id, k, sequence }) {
   const key = choiceLabel(d, node, k)
   const label = display(node)
   const selected = view.result === k && editing === 'result'
-  const fields = requirements(bound, k, null, catalog)
+  const hint = conditions(bound, k, null, catalog)
   const value = routeName(route)
   const loop = route.to && sequence.indexOf(route.to) <= sequence.indexOf(id)
   const fixed = node.operation && (k === 'pending' || k === 'closed')
   const invalid = problem?.pipe === pipe && problem.step === id && problem.result === k
-  const transferrable = Object.entries(d.pipelines).filter(
-    ([, target]) =>
-      inputOf(target) === inputOf(p) ||
-      (node.operation === 'check_report' &&
-        k === 'verified' &&
-        inputOf(p) === 'task' &&
-        inputOf(target) === 'report'),
+  const publication = bound?.choices?.[k]?.publish
+  const allowed = (r) => connects(d, p, node, k, r)
+  const destinations = sequence.filter(
+    (to) => allowed({ to }) && (node.step || to === route.to || !needsWorker(catalog, p.states[to])),
   )
-  const incompatible = route.pipeline && transferrable.every(([id]) => id !== route.pipeline)
+  const transferrable = Object.entries(d.pipelines).filter(([pipeline]) => allowed({ pipeline }))
+  const incompatible = value && !allowed(route)
   const redirect = (option) =>
     change((n) => {
       n.on[k] = chosen(option)
@@ -354,7 +356,7 @@ function Route({ id, k, sequence }) {
           'gl-wire' +
           (selected ? ' selected' : '') +
           (route.pipeline ? ' transfer' : '') +
-          (!value ? ' missing' : '')
+          (!value || incompatible ? ' missing' : '')
         }
         data-route={k}
       >
@@ -387,50 +389,51 @@ function Route({ id, k, sequence }) {
           ) : (
             <select
               aria-label={'Destination for ' + key + ' on ' + label}
-              value={value}
+              value={incompatible ? '' : value}
               disabled={pending}
               aria-invalid={invalid || undefined}
               title={
-                route.to
-                  ? 'Continue to ' + stepTitle(resolve(p, p.states[route.to], d.steps), catalog)
-                  : route.wait
-                    ? 'Wait for resolution, then retry ' + label
-                    : 'Choose a step or transfer this card'
+                incompatible
+                  ? 'Choose a destination for this publication'
+                  : route.to
+                    ? 'Continue to ' + stepTitle(resolve(p, p.states[route.to], d.steps), catalog)
+                    : route.wait
+                      ? 'Wait for resolution, then retry ' + label
+                      : 'Choose a step or transfer this card'
               }
               onChange={(event) => redirect(event.target.value)}
             >
               <option value="" disabled>
                 Choose destination
               </option>
-              <optgroup label="Steps">
-                {sequence
-                  .filter((step) => node.step || step === route.to || !needsWorker(catalog, p.states[step]))
-                  .map((step) => (
+              {!!destinations.length && (
+                <optgroup label="Steps">
+                  {destinations.map((step) => (
                     <option key={step} value={'to.' + step}>
                       {display(p.states[step])}
                       {step === id ? ' (repeat)' : ''}
                     </option>
                   ))}
-              </optgroup>
-              <optgroup label="Transfer this card">
-                {transferrable.map(([name, target]) => (
-                  <option key={name} value={'pipeline.' + name}>
-                    Pipeline {display(target)}
-                  </option>
-                ))}
-                {incompatible && (
-                  <option disabled value={value}>
-                    Pipeline {display(d.pipelines[route.pipeline])} · check inputs
-                  </option>
-                )}
-              </optgroup>
-              {node.step && <option value="wait.resolution">Wait for resolution</option>}
+                </optgroup>
+              )}
+              {!!transferrable.length && (
+                <optgroup label="Transfer this card">
+                  {transferrable.map(([name, target]) => (
+                    <option key={name} value={'pipeline.' + name}>
+                      Pipeline {display(target)}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {node.step && !publication && <option value="wait.resolution">Wait for resolution</option>}
             </select>
           )}
         </div>
         <div className="gl-wire-action">
-          {!fixed && !route.wait && <Insert id={id} result={k} />}
-          {route.pipeline && (
+          {!fixed && !route.wait && !['report', 'plan', 'integration'].includes(publication) && (
+            <Insert id={id} result={k} />
+          )}
+          {route.pipeline && !incompatible && (
             <Button
               tone="small ghost"
               icon="arrow"
@@ -444,8 +447,8 @@ function Route({ id, k, sequence }) {
         </div>
         <small>
           {[
-            ...(route.wait === 'resolution' ? ['Retry ' + label] : []),
-            ...(fields.length ? ['Needs ' + fields.join(', ')] : []),
+            ...(route.wait === 'resolution' && !incompatible ? ['Retry ' + label] : []),
+            ...(hint ? [hint] : []),
           ].join(' · ')}
         </small>
       </div>
@@ -514,7 +517,8 @@ function Step({ id, sequence }) {
               ? 'Wait for a decision'
               : 'Automatic check'}
           {node.stackable && ' · Stacking allowed'}
-          {(node.requires_closed || closed(node) || integrates(p, node)) && ' · Needs closed prerequisites'}
+          {(node.requires_closed || closed(node) || integrates(p, node, d.steps)) &&
+            ' · Needs closed prerequisites'}
         </small>
         <div className="gl-step-actions">
           <Button

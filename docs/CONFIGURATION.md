@@ -127,7 +127,7 @@ A backup uses the same fields. Its `branch` is the base to merge from. Its addit
 
 ### Step and placement
 
-A Worker operation describes the work. A pipeline step places that operation in a route. The operation prompt accepts up to 65,536 characters. Include `{{choices}}` once. Write `\{{choices}}` to show that text literally in an example. Each of the 1–64 choices has a prompt up to 4,096 characters. The optional `require` list can include `reason` and named links such as `links.report`.
+A Worker operation describes the work. A pipeline step places that operation in a route. The operation prompt accepts up to 65,536 characters. Include `{{choices}}` once. Write `\{{choices}}` to show that text literally in an example. Each of the 1–64 choices has a prompt up to 4,096 characters. Set `publish` to a [publication type](CONTRACTS.md#built-in-operations) to require an attributed GitHub publication. For example, `publish: proposal` supplies the `links.proposal` requirement. The optional `require` list adds `reason` or other named links such as `links.benchmark`.
 
 This excerpt defines a reusable operation and a position that uses it. The other positions in this example already exist in the supplied `develop` pipeline.
 
@@ -141,6 +141,7 @@ operations:
     choices:
       accept:
         prompt: Publish evidence for each criterion.
+        publish: review
       decline:
         prompt: List the unmet criteria.
         require: [reason]
@@ -150,11 +151,11 @@ pipelines:
       review:
         operation: inspect
         on:
-          accept: {to: check_review}
+          accept: {to: decision}
           decline: {to: develop}
 ```
 
-Use `check` for a [built-in check](CONTRACTS.md#built-in-operations) and `wait` for a built-in wait. Positions can specify `stackable` and `requires_closed`. A check can add input requirements for this placement, such as a delivery link for a GitHub task.
+Use `check` for a [built-in check](CONTRACTS.md#built-in-operations) and `wait` for a built-in wait. Positions can specify `stackable` and `requires_closed`. Required fields come from the operation’s choices. Moving the operation keeps its contract.
 
 You can [edit choices on a shared operation](PIPELINES.md#edit-a-worker-step). When adding or renaming a choice in YAML, update `on` at every use. The visual editor keeps renamed destinations and links to missing ones. Remove the last use of an operation before deleting its definition. You can do both in the same save. To rename a pipeline with explicitly assigned waiting cards, use the visual editor so Galère can update their next starting point.
 
