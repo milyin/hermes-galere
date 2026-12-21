@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Galère interfaces · Galère</title>
-  <meta name="description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.6.0.">
+  <meta name="description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.7.0.">
   <meta name="theme-color" content="#105d55">
   
   <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/api/">
   <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/api/">
   <meta property="og:title" content="Galère interfaces">
-  <meta property="og:description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.6.0.">
+  <meta property="og:description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.7.0.">
   <meta property="og:site_name" content="Galère">
   <meta property="og:type" content="article">
   <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
@@ -93,7 +93,7 @@
       <main id="content" tabindex="-1">
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Reference</div>
         <article class=""><h1 id="galère-interfaces">Galère interfaces</h1>
-<p>Use <a href="/hermes-galere/docs/setup/">the WebApp</a> for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.6.0.</p>
+<p>Use <a href="/hermes-galere/docs/setup/">the WebApp</a> for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.7.0.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -224,7 +224,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>detail</code></td>
-<td><code>card</code>. Card status, dependencies, events, sessions, runs, queued message IDs and <code>topics</code> linked to the card. <code>terminal</code> names the Worker in control or is null. A current Codex session can include <code>command</code> for the operator to copy. It contains no credentials.</td>
+<td><code>card</code>. Card status, dependencies, events, sessions, runs, queued message IDs and <code>topics</code> linked to the card. <code>terminal</code> names the Worker in control or is null. A current Codex or Copilot session can include <code>command</code> for the operator to copy. It contains no credentials.</td>
 </tr>
 <tr>
 <td><code>session</code></td>
@@ -319,7 +319,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <p>Use <code>POST /action</code>. Review the selected project and side effects before sending a write. Unlike a WebApp dialog, these operations have no second confirmation. Card commands, <code>say</code>, <code>resume</code> and <code>remove</code> can also trigger reconciliation and dispatch when scheduling is enabled.</p>
 <h3 id="connections-and-configuration">Connections and configuration<a class="permalink" href="#connections-and-configuration" aria-label="Link to Connections and configuration">#</a></h3>
 <p>Run <code>check_prerequisites</code> once on opening <a href="/hermes-galere/docs/setup/#prerequisites">Prerequisites</a> and again after setup changes. Keep this action out of the overview polling loop. It runs local probes and contacts GitHub when a key and App ID are available. It starts no model turn. A managed profile uses the default profile’s checks through the installation owner.</p>
-<p>The result contains <code>ready</code> for new projects, <code>can_restore</code> for backups, <code>checks</code> and <code>apps</code>. Each check reports <code>available</code>, <code>configured</code>, a <code>requirement</code> (<code>required</code>, <code>optional</code> or <code>at_least_one</code>) and an optional <code>error</code>. Git, GitHub CLI and Codex must pass. The <code>checks.approval</code> field remains available for older clients. It reports whether the Galère session runs without command prompts. The WebApp summarizes this under Codex CLI. For a standard project, one installation must grant Contents, Issues and Pull requests read and write access. Backups require Contents read and write access.</p>
+<p>The result contains <code>ready</code> for new projects, <code>can_restore</code> for backups, <code>checks</code>, <code>apps</code> and <code>starter_workers</code> (the names in the supplied workflow). Each check reports <code>available</code>, <code>configured</code>, a <code>requirement</code> (<code>required</code>, <code>optional</code> or <code>at_least_one</code>) and an optional <code>error</code>. Git and GitHub CLI must pass. At least one of <code>checks.codex</code> and <code>checks.copilot</code> must pass. They share <code>group: &quot;coding&quot;</code> and include <code>model</code> when configured. The optional <code>checks.approval</code> field reports Codex permissions for older clients. For a standard project, one installation must grant Contents, Issues and Pull requests read and write access. Backups require Contents read and write access.</p>
 <p>The <code>apps</code> list contains numeric IDs. An inspected entry can include a verified <code>slug</code>, a <code>backup</code> flag and an <code>error</code>. When restoring a backup, prefer <code>backup_error</code> if present. It describes only the permissions needed for backups. An ID alone means Galère stopped after finding a usable App or reaching the time limit. Pass <code>app_id</code> to check that entry first. For an <a href="/hermes-galere/docs/keys/#storage-and-rotation">older key without an ID</a>, Galère associates the verified App ID with a fingerprint of its public key after authentication. Check the chosen App’s own result even when a different App makes <code>ready</code> true.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
@@ -343,7 +343,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>check_tools</code></td>
-<td>No fields. Checks executables, Codex sign-in and <a href="/hermes-galere/docs/setup/#how-codex-runs">session access</a> without sending a model task. Success returns <code>model</code>, <code>access: &quot;dangerFullAccess&quot;</code> and <code>approval: &quot;never&quot;</code>.</td>
+<td>Optional <code>harness</code> (<code>codex</code> or <code>copilot</code>) checks only that coding tool. With <code>project</code> and no <code>harness</code>, check all tools selected by the current team and started cards. With neither field, return the first ready tool, preferring Codex. All forms check Git and <code>gh</code> and send no model turn.</td>
 </tr>
 <tr>
 <td><code>check_start</code></td>
@@ -452,6 +452,9 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 </tbody>
 </table></div>
+<h3 id="coding-tool-checks">Coding tool checks<a class="permalink" href="#coding-tool-checks" aria-label="Link to Coding tool checks">#</a></h3>
+<p>A single-tool <code>check_tools</code> result includes <code>model</code>, <code>approval: &quot;never&quot;</code> and <code>access</code> (<code>dangerFullAccess</code> for <a href="/hermes-galere/docs/setup/#how-codex-runs">Codex</a>, <code>allow-all</code> for <a href="/hermes-galere/docs/setup/#how-copilot-runs">Copilot</a>). Copilot adds <code>models</code>, a map from available model IDs to supported effort levels. An empty list means the model manages its own reasoning. For a mixed project the result is <code>{&quot;harnesses&quot;:{&quot;codex&quot;:{…},&quot;copilot&quot;:{…}}}</code>.</p>
+<p>At project creation the supplied <code>workflow</code> or <code>config.workers</code> controls the choice per Worker. With neither field, the starter team uses the first ready CLI. Starting a project rechecks every required CLI and Copilot model choice. A running project also checks newly selected tools and Copilot model settings before committing a workflow edit. A tool needed by a started card must remain available until that card finishes or restarts.</p>
 <h2 id="worker-sessions-in-a-terminal">Worker sessions in a terminal<a class="permalink" href="#worker-sessions-in-a-terminal" aria-label="Link to Worker sessions in a terminal">#</a></h2>
 <p>Use <code>hermes galere-session WORKER CARD [--take | --release]</code> as the default Hermes user. Match the Worker to the current card generation and use a full ID or a prefix unique across projects.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
@@ -468,7 +471,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>--take</code></td>
-<td>Place the same hold as <code>card.take</code>, wait for the active turn on this card, then run interactive <code>codex resume</code> with the saved thread, workspace and Worker access. Requires a terminal.</td>
+<td>Place the same hold as <code>card.take</code>, wait for the active turn on this card, then run <code>codex resume</code> or <code>copilot --resume</code> with the saved thread, workspace and Worker access. Requires a terminal.</td>
 </tr>
 <tr>
 <td><code>--release</code></td>
@@ -476,7 +479,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 </tbody>
 </table></div>
-<p>While a terminal controls the card, <code>say</code>, workspace removal, restart and project removal are unavailable. An interactive conversation uses no scheduled slot. It produces no workflow reply. Even an interrupted launch can leave a hold once <code>card.take</code> succeeds. <a href="/hermes-galere/docs/cards/#connect-with-codex-in-a-terminal">Connect and return a card</a>.</p>
+<p>While a terminal controls the card, <code>say</code>, workspace removal, restart and project removal are unavailable. An interactive conversation uses no scheduled slot. It produces no workflow reply. Even an interrupted launch can leave a hold once <code>card.take</code> succeeds. <a href="/hermes-galere/docs/cards/#connect-in-a-terminal">Connect and return a card</a>.</p>
 <h2 id="key-import-and-terminal">Key import and terminal<a class="permalink" href="#key-import-and-terminal" aria-label="Link to Key import and terminal">#</a></h2>
 <p>Use <strong>Import .pem</strong> or <code>hermes galere-import-key --help</code>. Only the interactive terminal accepts a path. For a pipe, give <code>--app-id</code> and send the PEM contents on standard input. <code>--replace</code> explicitly permits replacing that App’s key across all projects. A failed or cancelled import exits with a nonzero status. Declining a replacement leaves the current key unchanged. <code>hermes galere-pulse</code> is an internal scheduler entry point and can launch work.</p>
 <p>The WebApp sends <code>POST /github-key</code> with <code>app_id</code> (decimal ID), <code>pem</code> (one unencrypted RSA PEM up to 64 KiB), <code>replace</code> (boolean) and the optional <code>build</code> as JSON. Use localhost or HTTPS and the default profile. Start with <code>replace: false</code>. <code>ok: true, saved: false</code> requires operator confirmation before replacement. Only <code>saved: true</code> confirms the store read back the imported value. <code>ok: false</code> returns an error. Never persist the request, filename or path. <a href="/hermes-galere/docs/connect/#review-the-connection">Verify access</a> separately.</p>
@@ -552,12 +555,12 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
           <a href="/hermes-galere/docs/configuration/"><span>Previous</span>Configuration</a><a href="/hermes-galere/docs/contracts/"><span>Next</span>Runtime contracts</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#first-read">First read</a><a class="h3" href="#requests-and-errors">Requests and errors</a><a class="h3" href="#installation-checks">Installation checks</a><a class="h2" href="#read-actions">Read actions</a><a class="h3" href="#read-run-history">Read run history</a><a class="h3" href="#preview-a-configuration-edit">Preview a configuration edit</a><a class="h3" href="#inspect-a-route">Inspect a route</a><a class="h2" href="#operator-actions">Operator actions</a><a class="h3" href="#connections-and-configuration">Connections and configuration</a><a class="h3" href="#cards-and-conversations">Cards and conversations</a><a class="h2" href="#worker-sessions-in-a-terminal">Worker sessions in a terminal</a><a class="h2" href="#key-import-and-terminal">Key import and terminal</a><a class="h2" href="#forum">Forum</a><a class="h2" href="#staff-tool">Staff tool</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#first-read">First read</a><a class="h3" href="#requests-and-errors">Requests and errors</a><a class="h3" href="#installation-checks">Installation checks</a><a class="h2" href="#read-actions">Read actions</a><a class="h3" href="#read-run-history">Read run history</a><a class="h3" href="#preview-a-configuration-edit">Preview a configuration edit</a><a class="h3" href="#inspect-a-route">Inspect a route</a><a class="h2" href="#operator-actions">Operator actions</a><a class="h3" href="#connections-and-configuration">Connections and configuration</a><a class="h3" href="#cards-and-conversations">Cards and conversations</a><a class="h3" href="#coding-tool-checks">Coding tool checks</a><a class="h2" href="#worker-sessions-in-a-terminal">Worker sessions in a terminal</a><a class="h2" href="#key-import-and-terminal">Key import and terminal</a><a class="h2" href="#forum">Forum</a><a class="h2" href="#staff-tool">Staff tool</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.6.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.7.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

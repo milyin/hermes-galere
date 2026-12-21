@@ -337,7 +337,7 @@ repositories:
 </tr>
 <tr>
 <td>Worker</td>
-<td><code>harness</code> is <code>codex</code>. <code>role</code> is <code>Developer</code>, <code>Reviewer</code>, <code>Merger</code>, <code>Architect</code> or <code>Custom</code>. The <code>prompt</code> describes the role’s goals. An empty prompt uses its default goal. Assign Apps in <code>project.yaml</code>.</td>
+<td><code>harness</code> is <code>codex</code> (default) or <code>copilot</code>. Copilot also accepts <code>effort: max</code> when the model offers it. <code>role</code> is <code>Developer</code>, <code>Reviewer</code>, <code>Merger</code>, <code>Architect</code> or <code>Custom</code>. The <code>prompt</code> describes the role’s goals. An empty prompt uses its default goal. Assign Apps in <code>project.yaml</code>.</td>
 </tr>
 <tr>
 <td>Pipeline</td>
@@ -349,6 +349,20 @@ repositories:
 </tr>
 </tbody>
 </table></div>
+<p>To mix tools, edit the existing <code>workers</code> entries in <code>workflow.yaml</code>. This fragment shows just the two Workers involved. Keep the remaining Workers, role prompts and other workflow fields.</p>
+<pre><code class="language-yaml">workers:
+  Developer:
+    role: Developer
+    harness: codex
+    model: &quot;&quot;
+    effort: high
+  Reviewer:
+    role: Reviewer
+    harness: copilot
+    model: &quot;&quot;
+    effort: high
+</code></pre>
+<p>An empty model uses the <a href="/hermes-galere/docs/pipelines/#choose-a-model-and-instructions">CLI default</a>. In <strong>Workflow → Team</strong>, load the Copilot models to check available effort levels. The wizard can start a new team entirely on Copilot when that is the only CLI ready. Existing files that omit <code>harness</code> continue to use Codex.</p>
 <h3 id="step-and-placement">Step and placement<a class="permalink" href="#step-and-placement" aria-label="Link to Step and placement">#</a></h3>
 <p>A Worker operation describes the work. A pipeline step places that operation in a route. The operation prompt accepts up to 65,536 characters. Include <code>{{choices}}</code> once. Write <code>\{{choices}}</code> to show that text literally in an example. Each of the 1–64 choices has a prompt up to 4,096 characters. Set <code>publish</code> to a <a href="/hermes-galere/docs/contracts/#built-in-operations">publication type</a> to require an attributed GitHub publication. For example, <code>publish: proposal</code> supplies the <code>links.proposal</code> requirement. The optional <code>require</code> list adds <code>reason</code> or other named links such as <code>links.benchmark</code>.</p>
 <p>This excerpt defines a reusable operation and a position that uses it. The other positions in this example already exist in the supplied <code>develop</code> pipeline.</p>
@@ -461,7 +475,7 @@ pipelines:
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/"><img width="34" height="34" src="/hermes-galere/assets/galere.svg" alt="">Galère</a>
-      <span>v0.6.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.7.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
