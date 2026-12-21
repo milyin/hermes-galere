@@ -63,7 +63,7 @@ class Service:
                 with self.store.transaction() as tx:
                     tx.clear("model-" + profile["name"])
 
-    def verify_project(self, project, cfg):
+    def captured(self, project):
         if project:
             with self.store.transaction(read=True) as tx:
                 snapshots = [
@@ -75,11 +75,29 @@ class Service:
                         project,
                     )
                 ]
-            if snapshots:
-                return self.apps.verify(cfg, captured=snapshots)
+            return snapshots
+        return []
+
+    def verify_project(self, project, cfg):
+        if snapshots := self.captured(project):
+            return self.apps.verify(cfg, captured=snapshots)
         return self.apps.verify(cfg)
 
     def verify_changes(self, project, old, cfg, actor):
+        # A running project can dispatch immediately after this commit, without
+        # another start check. Only probe newly selected tools/model settings.
+        def selection(worker):
+            if worker["harness"] == "copilot":
+                return "copilot", worker["model"], worker["effort"]
+            return (worker["harness"],)
+
+        known = {selection(worker) for worker in old["workers"].values()}
+        changed = {k: w for k, w in cfg["workers"].items() if selection(w) not in known}
+        if changed:
+            with self.store.transaction(read=True) as tx:
+                active = not tx.project(project)["paused"]
+            if active:
+                prerequisites.require_tools(self.store, {"workers": changed})
         if access_scope(old) == access_scope(cfg):
             return
         if actor == "ProjectManager":
@@ -203,7 +221,11 @@ class Service:
         if action == "create":
             cfg, files = documents.initial(data["config"], data.get("workflow"))
             document_text(cfg)
-            prerequisites.require_tools(self.store)
+            starter = data.get("workflow") is None and "workers" not in data["config"]
+            available = prerequisites.require_tools(self.store, None if starter else cfg)
+            if starter:
+                for worker in cfg["workers"].values():
+                    worker["harness"] = next(iter(available))
             # A fresh, repository-scoped grant is stronger than an earlier App readiness result.
             require_access(cfg, self.apps.verify(cfg))
             diagnostics.step("Save a paused project in local Git")
@@ -230,7 +252,16 @@ class Service:
         if action == "check_prerequisites":
             return prerequisites.inspect(self.store, self.apps, data.get("app_id"))
         if action == "check_tools":
-            return prerequisites.require_tools(self.store)
+            cfg = None
+            if p and "harness" not in data:
+                with self.store.transaction(read=True) as tx:
+                    cfg = tx.project(p)["config"]
+            access = prerequisites.require_tools(
+                self.store, cfg, captured=self.captured(p) if cfg else (), selected=data.get("harness")
+            )
+            if cfg and len(access) > 1:
+                return {"harnesses": access}
+            return next(iter(access.values()))
         if action == "check_start":
             # Profile creation can take minutes. Recheck what the operator agreed
             # to before enabling a scheduler shared with other active projects.
@@ -288,7 +319,7 @@ class Service:
             revision = data.get("revision", saved["revision"])
             if revision != saved["revision"]:
                 raise Error("Project settings changed. Review them before starting.")
-            prerequisites.require_tools(self.store)
+            prerequisites.require_tools(self.store, saved["config"], captured=self.captured(p))
             require_access(saved["config"], self.verify_project(p, saved["config"]))
             if host.paused(self.store):
                 raise Error("Hermes is paused. Resume it before starting new work.")
@@ -329,7 +360,7 @@ class Service:
                 if terminal.attached(tx, row):
                     raise Error(terminal.BUSY)
                 team = (row["snapshot"] or {}).get("workers", tx.project(p)["config"]["workers"])
-                if session["worker"] not in team:
+                if team.get(session["worker"], {}).get("harness") != session["harness"]:
                     raise Error("This session’s Worker is unavailable in the card’s current workflow.")
                 text = data["text"].strip()
                 if not 1 <= len(text) <= 32000:

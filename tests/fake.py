@@ -249,7 +249,9 @@ class Lab:
             session=run["session"],
             purpose=run["purpose"],
             links=list(run["context"]["links"].values()),
+            harness=run["config"]["harness"],
             model=run["config"]["model"],
+            effort=run["config"]["effort"],
             choices=sorted(run["context"].get("contract", {})),
             prompt=text,
         )

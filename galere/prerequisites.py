@@ -6,12 +6,12 @@ import subprocess
 import tempfile
 import time
 
-from . import codex, diagnostics, host, keys
-from .config import InvalidFields
+from . import codex, copilot, diagnostics, harness, host, keys
+from .config import InvalidFields, default_workers
 from .github import git_auth
 from .store import Error
 
-_REQUIRED = {"git": "Git", "gh": "GitHub CLI", "codex": "Codex CLI"}
+_REQUIRED = {"git": "Git", "gh": "GitHub CLI"}
 
 
 def _command(folder, env, *args, data=b""):
@@ -59,28 +59,39 @@ def _gh(store):
             raise Error("GitHub CLI could not use an App token. Update gh and check again.")
 
 
-def tools(store):
+def tools(store, required=None):
+    """Probe only the selected CLIs on a project start. Setup offers all alternatives."""
     present = host.prerequisites()
-    checks = {}
-    access = {}
-    for name, probe in (("git", _git), ("gh", _gh), ("codex", codex.check_access)):
-        diagnostics.step("Check " + _REQUIRED[name])
-        row = checks[name] = dict(requirement="required", available=present[name], configured=False)
-        if not present[name]:
-            row["error"] = f"Install {_REQUIRED[name]} on the gateway and check its PATH."
+    checks, access = {}, {}
+    probes = {"git": _git, "gh": _gh, "codex": codex.check_access, "copilot": copilot.check_access}
+    for name, probe in probes.items():
+        coding = name in harness.NAMES
+        if coding and required is not None and name not in required:
+            continue
+        label = harness.NAMES[name] + " CLI" if coding else _REQUIRED[name]
+        diagnostics.step("Check " + label)
+        row = checks[name] = dict(
+            requirement="at_least_one" if coding and required is None else "required",
+            available=present.get(name, False),
+            configured=False,
+        )
+        if coding:
+            row["group"] = "coding"
+        if not row["available"]:
+            row["error"] = f"Install {label} on the gateway and check its PATH."
             continue
         try:
             result = probe(store)
-            if name == "codex":
-                access = result
+            if coding:
+                access[name] = result
+                row["model"] = result["model"]
             row["configured"] = True
         except Error as exc:
             row["error"] = str(exc)
         except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError):
-            row["error"] = f"Could not check {_REQUIRED[name]}. Check its settings and local storage."
-    # Older API clients read this diagnostic. It describes the Galère session,
-    # not a separate prerequisite or the operator's personal approval settings.
-    approval = access.get("approval")
+            row["error"] = f"Could not check {label}. Check its settings and local storage."
+    # Legacy clients use this diagnostic for the Codex session.
+    approval = access.get("codex", {}).get("approval")
     checks["approval"] = dict(
         requirement="optional",
         available=approval is not None,
@@ -89,11 +100,45 @@ def tools(store):
     return checks, access
 
 
-def require_tools(store):
-    checks, access = tools(store)
+def require_tools(store, cfg=None, *, captured=(), selected=None):
+    """An installation needs either CLI. A project needs each CLI its Workers will use."""
+    workers = []
+    if selected is not None:
+        if not isinstance(selected, str) or selected not in harness.NAMES:
+            raise InvalidFields({"harness": "Choose codex or copilot."})
+        required = {selected}
+    elif cfg:
+        workers = [
+            (name, worker, bool(index))
+            for index, source in enumerate((cfg, *captured))
+            for name, worker in source.get("workers", {}).items()
+        ]
+        required = {worker["harness"] for _, worker, _ in workers}
+    else:
+        required = None
+    checks, access = tools(store, required)
     for name, label in _REQUIRED.items():
         if not checks[name]["configured"]:
             raise InvalidFields({"prerequisites": f"{label} needs attention. " + checks[name]["error"]})
+    if not required and not access:
+        errors = " ".join(checks[name]["error"] for name in harness.NAMES)
+        raise InvalidFields({"prerequisites": "Set up Codex or Copilot. " + errors})
+    for name, label in harness.NAMES.items():
+        if required and name in required and name not in access:
+            users = sorted({who for who, worker, _ in workers if worker["harness"] == name})
+            reason = " for " + ", ".join(users) if users else ""
+            if any(saved and worker["harness"] == name for _, worker, saved in workers):
+                reason += " (including started cards)"
+            raise InvalidFields(
+                {"prerequisites": f"{label} CLI needs attention{reason}. " + checks[name]["error"]}
+            )
+    for name, worker, saved in workers:
+        if worker["harness"] == "copilot":
+            try:
+                copilot.selection(worker, access["copilot"])
+            except Error as exc:
+                note = " Started cards keep their settings until restarted." if saved else ""
+                raise InvalidFields({"prerequisites": f"{name} · {exc}{note}"}) from None
     return access
 
 
@@ -103,7 +148,7 @@ def inspect(store, apps, preferred=None):
         raise InvalidFields({"app_id": "Enter the numeric GitHub App ID."})
     # Leave room for Hermes startup and cleanup inside the owner request (110 s).
     deadline = time.monotonic() + 75
-    checks, _ = tools(store)
+    checks, access = tools(store)
     diagnostics.step("Check saved GitHub Apps and installation grants")
     row = checks["github"] = dict(requirement="at_least_one", available=False, configured=False)
     identities = []
@@ -143,10 +188,11 @@ def inspect(store, apps, preferred=None):
                 row["error"] = "A key is saved without an App ID. Choose Use existing App and enter its ID."
     except Error as exc:
         row["error"] = str(exc)
-    tools_ready = all(item["configured"] for item in checks.values() if item["requirement"] == "required")
+    tools_ready = bool(access) and all(checks[name]["configured"] for name in _REQUIRED)
     return {
         "ready": tools_ready and row["configured"],
         "can_restore": tools_ready and any(item.get("backup") for item in identities),
         "checks": checks,
+        "starter_workers": list(default_workers()),
         "apps": identities,
     }

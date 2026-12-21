@@ -110,7 +110,7 @@ def observe_gateway(page):
 
 def check_response(result):
     checks = result["checks"]
-    assert set(checks) == {"git", "gh", "codex", "github", "approval"}
+    assert set(checks) == {"git", "gh", "codex", "copilot", "github", "approval"}
     assert all(checks[k]["configured"] for k in ("git", "gh", "codex"))
     assert checks["approval"]["configured"], "Codex requested interactive command approvals"
     assert not checks["github"]["available"] and not result["ready"] and not result["can_restore"]
@@ -195,7 +195,7 @@ def verify_setup(native, app, page, build, label, shots, mounted, http, rpc):
         table = app.get_by_role("table", name="Prerequisites")
         expect(table).to_have_attribute("aria-busy", "false")
         expect(table.get_by_role("rowheader")).to_have_text(
-            ["Git", "GitHub CLI (gh)", "Codex CLI", "GitHub App"]
+            ["Git", "GitHub CLI (gh)", "Codex CLI", "Copilot CLI", "GitHub App"]
         )
         expect(table).not_to_contain_text("—")
         expect(table.get_by_role("link", name="full access", exact=True)).to_be_visible()
@@ -214,7 +214,7 @@ def verify_setup(native, app, page, build, label, shots, mounted, http, rpc):
     capture(app, shots, label)
     path = "gateway RPC" if direct else "HTTP"
     print(
-        f"PASS {label} · PID {live_process(native)[0]} · {build} · {path} · four rows, Codex ready",
+        f"PASS {label} · PID {live_process(native)[0]} · {build} · {path} · five rows, Codex ready",
         flush=True,
     )
     return direct

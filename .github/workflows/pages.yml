@@ -42,22 +42,23 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/tools"
           "$RUNNER_TEMP/tools/bin/pip" install -r plugin/requirements-dev.txt uv==0.13.5 playwright==1.66.1 PyYAML==6.0.5 pytest==9.2.0 httpx==0.29.0
-          npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-save pnpm@12.15.0 @openai/codex@0.178.0
+          npm install --prefix "$RUNNER_TEMP/tools" --ignore-scripts --no-save pnpm@12.15.0 @openai/codex@0.178.0 @github/copilot@1.0.128
           echo "$RUNNER_TEMP/tools/bin" >> "$GITHUB_PATH"
           echo "$RUNNER_TEMP/tools/node_modules/.bin" >> "$GITHUB_PATH"
-      - name: Check installer diagnostics, repair records, prerequisites and Codex sessions
+      - name: Check installer diagnostics, repair records, prerequisites and mixed Codex and Copilot sessions
         working-directory: plugin
         run: |
           codex --version
+          copilot --version
           python -m pytest -q tests/test_activation.py tests/test_operations.py tests/test_forum.py \
-            tests/test_prerequisites.py tests/test_codex.py tests/test_terminal.py tests/test_documents.py \
+            tests/test_prerequisites.py tests/test_codex.py tests/test_copilot.py tests/test_terminal.py tests/test_documents.py \
             tests/test_history.py tests/test_projects.py tests/test_guidance.py tests/test_host.py
       - name: Replay report decisions, planning and delivery through the GitHub simulator
         working-directory: plugin
         run: |
           gh --version
           python -m pytest -q tests/test_scenarios.py tests/test_cards.py tests/test_reports.py tests/test_planning.py tests/test_pipelines.py \
-            tests/test_dispatch.py tests/test_steps.py tests/test_manager.py tests/test_delivery.py
+            tests/test_dispatch.py tests/test_steps.py tests/test_manager.py tests/test_delivery.py tests/test_recovery.py
       - name: Edit workflows, resolve YAML conflicts and check card routing in the WebApp simulator
         working-directory: plugin
         run: |

@@ -49,6 +49,7 @@ class BrowserHome:
         self.secret = ""
         self.tools = TOOLS.copy()
         self.login = True
+        self.copilot_login = True
         self.suspended = False
         self.offline = False
         self.errors = []
@@ -78,6 +79,7 @@ class BrowserHome:
             (api, "_wake", lambda app: None),
             ("galere.service", "Service", lambda store: self.service),
             ("galere.codex", "check_access", self.access),
+            ("galere.copilot", "check_access", self.copilot_access),
         ]:
             target = (
                 patch(module + "." + name, fn) if isinstance(module, str) else patch.object(module, name, fn)
@@ -91,6 +93,16 @@ class BrowserHome:
         if not self.login:
             raise Error("Run codex login as the system user that runs Hermes, then check again.")
         return {"model": "fixture-model", "access": "dangerFullAccess", "approval": "never"}
+
+    def copilot_access(self, store):
+        if not self.copilot_login:
+            raise Error("Run copilot login as the system user that runs Hermes, then check again.")
+        return dict(
+            model="fixture-copilot",
+            models={"fixture-copilot": ["low", "medium", "high", "max"], "simple-model": []},
+            access="allow-all",
+            approval="never",
+        )
 
     def start(self, r):
         claimed = runs.claim(self.store, r["id"], 42, self.now)
@@ -485,8 +497,11 @@ def prerequisites(w):
     expect(table.get_by_role("columnheader")).to_have_text(
         ["Item", "Requirement", "Availability", "Configuration"]
     )
-    expect(table.get_by_role("rowheader")).to_have_text(["Git", "GitHub CLI (gh)", "Codex CLI", "GitHub App"])
-    expect(table.get_by_text("Required", exact=True)).to_have_count(3)
+    expect(table.get_by_role("rowheader")).to_have_text(
+        ["Git", "GitHub CLI (gh)", "Codex CLI", "Copilot CLI", "GitHub App"]
+    )
+    expect(table.get_by_text("Required", exact=True)).to_have_count(2)
+    expect(table.get_by_text("Codex or Copilot", exact=True)).to_have_count(1)
     expect(table.get_by_text("Installed", exact=True)).to_have_count(3)
     w.has("At least one")
     w.has("No key")

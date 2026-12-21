@@ -54,6 +54,31 @@ def test_native_heartbeat_updates_replaces_and_removes(tmp_path, monkeypatch):
     assert path.read_text() == "# Unrelated script\n"
 
 
+@pytest.mark.parametrize("old_script", [host._EARLY_CRON, host._PREVIOUS_CRON])
+def test_upgrade_only_known_cron_script(tmp_path, old_script):
+    s = Store(tmp_path / "plugin-data/galere")
+    path = tmp_path / "scripts/galere-pulse.py"
+    assert not host.refresh_script(s) and not path.exists()
+    path.parent.mkdir()
+    target = tmp_path / "target"
+    target.write_text(old_script)
+    path.symlink_to(target)
+    assert not host.refresh_script(s) and path.is_symlink()
+    assert target.read_text() == old_script and "COPILOT_HOME" not in target.read_text()
+    path.unlink()
+    path.write_text(old_script + "# customized")
+    assert not host.refresh_script(s) and "customized" in path.read_text()
+    path.write_text(old_script)
+    with host.lock(s.root / "host.lock"):
+        assert not host.refresh_script(s)
+    assert host.refresh_script(s)
+    assert path.read_text() == host.CRON and "COPILOT_HOME" in path.read_text()
+    assert not host.refresh_script(s)
+    path.write_text(old_script)
+    host.scheduler(s, False)
+    assert not path.exists()
+
+
 def test_incompatible_plugin_mode_refuses_activation(tmp_path, monkeypatch):
     s = Store(tmp_path / "plugin-data/galere")
     monkeypatch.setattr(host, "hermes", lambda *_a, **_k: SimpleNamespace(returncode=1, stdout=""))
@@ -65,6 +90,8 @@ def test_incompatible_plugin_mode_refuses_activation(tmp_path, monkeypatch):
 def test_child_environment(tmp_path, monkeypatch):
     for k in (
         "GITHUB_TOKEN",
+        "COPILOT_GITHUB_TOKEN",
+        "COPILOT_PROVIDER_API_KEY",
         "GH_TOKEN",
         "GIT_CONFIG",
         "HERMES_YOLO",
@@ -76,6 +103,9 @@ def test_child_environment(tmp_path, monkeypatch):
         "BASH_ENV",
     ):
         monkeypatch.setenv(k, "never-forward")
+    monkeypatch.setenv("COPILOT_HOME", str(tmp_path / "copilot-home"))
+    assert host.environment(tmp_path)["COPILOT_HOME"] == str(tmp_path / "copilot-home")
+    assert host.environment(tmp_path, worker=True)["COPILOT_HOME"] == str(tmp_path / "copilot-home")
     assert "never-forward" not in host.environment(tmp_path, worker=True).values()
     assert "never-forward" not in host.environment(tmp_path).values()
     assert host.environment(tmp_path)["HERMES_HOME"] == str(tmp_path)

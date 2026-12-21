@@ -391,7 +391,7 @@ def test_documented_configuration_matches_the_project_template():
     docs = Path(__file__).resolve().parents[1] / "docs"
     reference = (docs / "CONFIGURATION.md").read_text()
     setup = (docs / "SETUP.md").read_text()
-    example, operation = re.findall(r"```yaml\n(.*?)\n```", reference, re.S)
+    example, workers, operation = re.findall(r"```yaml\n(.*?)\n```", reference, re.S)
     two_apps = re.search(r"```yaml\n(.*?)\n```", setup, re.S)[1]
     workflow = documents.installed("workflow")
     parsed = documents.parse({"project": example, "workflow": workflow})
@@ -408,9 +408,13 @@ def test_documented_configuration_matches_the_project_template():
     public = yaml.load(example) | yaml.load(two_apps)
     fragment = yaml.load(operation)
     template = yaml.load(workflow)
+    for name, changes in yaml.load(workers)["workers"].items():
+        template["workers"][name].update(changes)
     template["operations"].update(fragment["operations"])
     template["pipelines"]["develop"]["states"].update(fragment["pipelines"]["develop"]["states"])
     combined = Project.parse(documents.runtime(public, template))
+    assert combined["workers"]["Developer"]["harness"] == "codex"
+    assert combined["workers"]["Reviewer"]["harness"] == "copilot"
     assert combined["repositories"][0]["identities"]["Reviewer"] == "review"
     assert combined["pipelines"]["develop"]["states"]["review"]["step"] == "inspect"
     for section, fields in (

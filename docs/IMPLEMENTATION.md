@@ -15,7 +15,7 @@ Use the design to resolve differences with the predecessor. Make routine impleme
 
 ### 1. Prove the integration points early
 
-Use disposable Hermes homes and project repositories. Verify package discovery, WebApp loading without Electron, one installation's shared state through two different Staff profiles, and a schedule that can be changed and removed. Confirm that a normal plugin can start and recover an authorized Codex invocation under the host's approval and credential rules.
+Use disposable Hermes homes and project repositories. Verify package discovery, WebApp loading without Electron, one installation's shared state through two different Staff profiles, and a schedule that can be changed and removed. Confirm that a normal plugin can start and recover an authorized Codex or Copilot invocation under the host's approval and credential rules.
 
 Start with one installation owner for project records, one card API and one scheduler. Exercise reads and writes after switching the focused Hermes profile. A second empty board or a second dispatch is a failure. Make session viewing and operator input work through authenticated plugin routes with a polling fallback when sockets are unavailable.
 
@@ -45,7 +45,7 @@ Build the deterministic runner alongside the real engine. Run [issue to delivery
 - Run the five initial scenario documents, which expand to eight cases, twice in fresh stores. Compare traces. Add regression cases for the failure paths above. Verify that a deliberately wrong outcome is detected. Do not weaken the fixtures to get a pass.
 - Exercise native installation, upgrade with existing data, removal, recovery and browser-only operation against a disposable Hermes instance. Include Linux and macOS checks. Record unavailable environments and untested behavior precisely.
 - Run `hermes plugins validate <plugin-directory> --install-deps` against the deliverable. Check the [catalog requirements](https://github.com/NousResearch/hermes-agent/blob/main/apps/docs/content/en/developer-guide/plugins/catalog-submission.md#before-you-submit) and document the minimum verified Hermes version, capabilities, credentials, background processes and external effects.
-- Update the English, French and Russian introductions. Provide reproducible setup and troubleshooting instructions for Hermes, Codex, an existing GitHub repository, App permissions, operator identity, target branch, intake label and a first delivery. Include commands for running the tests.
+- Update the English, French and Russian introductions. Provide reproducible setup and troubleshooting instructions for Hermes, Codex, GitHub Copilot, an existing GitHub repository, App permissions, operator identity, target branch, intake label and a first delivery. Include commands for running the tests.
 - Report the build and test commands, versions, results, surviving limitations and material decisions. Distinguish deterministic simulations, real local processes and external services. Catalog submission and maintainer acceptance are separate from implementing a submission-ready package.
 
 Keep test traffic in disposable fixtures. Use existing live installations, paid providers, real repository writes or external publication only if the implementation request authorizes that activity.

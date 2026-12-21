@@ -1,5 +1,6 @@
 """Copy a real card command and exercise the CLI hold while its WebApp is open."""
 
+import json
 import shlex
 import sys
 from argparse import ArgumentParser
@@ -9,13 +10,68 @@ from playwright.sync_api import expect
 
 from galere import terminal
 
+from .test_github import key
 from .usability import run_browser_tasks
 
 
 def scenarios(w):
     home = w.home
     app = home.service
-    project = home.create()
+    home.secret = json.dumps({"1": key()[1]})
+    home.tools.update(copilot=True, codex=False)
+    w.click("Check again")
+    expect(w.button("Connect a project")).to_be_enabled()
+    w.click("Connect a project")
+    w.field("Repository").fill("demo/project")
+    w.field("Operator account").fill("operator")
+    w.click("Verify access")
+    w.contains("Copilot will run each")
+    w.audit("copilot-only")
+    w.click("Back")
+    w.click("Cancel")
+    w.click("Discard changes")
+    home.tools["codex"] = True
+    w.click("Check again")
+    expect(w.button("Connect a project")).to_be_enabled()
+    w.click("Connect a project")
+    w.field("Repository").fill("demo/project")
+    w.field("Operator account").fill("operator")
+    w.click("Verify access")
+    expect(w.field("Developer CLI")).to_have_value("codex")
+    w.field("Reviewer CLI").select_option("copilot")
+    w.audit("mixed-team")
+    w.click("Create project")
+    w.contains("Codex and Copilot can run commands")
+    w.click("Keep paused")
+    project = home.overview()["project"]["id"]
+    w.nav("Team")
+    w.contains("Reviewer · Copilot")
+    w.click("Edit Reviewer")
+    expect(w.field("Harness")).to_have_value("copilot")
+    home.copilot_login = False
+    w.click("Load Copilot models")
+    w.contains("copilot login")
+    home.copilot_login = True
+    w.click("Load Copilot models")
+    w.contains("2 models available")
+    w.field("Model").select_option("simple-model")
+    expect(w.field("Reasoning")).to_have_value("none")
+    w.field("Model").select_option("fixture-copilot")
+    w.field("Reasoning").select_option("max")
+    w.field("Harness").select_option("codex")
+    expect(w.field("Model")).to_have_value("")
+    expect(w.field("Reasoning")).to_have_value("high")
+    w.field("Harness").select_option("copilot")
+    expect(w.field("Model")).to_have_value("fixture-copilot")
+    expect(w.field("Reasoning")).to_have_value("max")
+    w.audit("copilot-models")
+    w.click("Apply to draft")
+    w.tab("workflow.yaml")
+    raw = w.root.get_by_role("textbox", name="workflow.yaml", exact=True).input_value()
+    assert "harness: copilot" in raw and "harness: codex" in raw
+    w.click("Save changes")
+    expect(w.button("Save changes")).to_have_count(0)
+    assert home.overview()["project"]["config"]["workers"]["Reviewer"]["effort"] == "max"
     app.projects.pause(project, False)
     home.scheduler(None, True, 1)
     card = app.operator(
@@ -38,8 +94,8 @@ def scenarios(w):
     region = w.root.get_by_role("region", name="Sessions and runs", exact=True)
     expect(region).to_be_focused()
     expect(w.button("Copy command for Developer")).to_be_in_viewport()
-    for name in ("Developer", "Reviewer"):
-        expect(w.field("Codex command for " + name)).to_have_text(
+    for name, tool in (("Developer", "Codex"), ("Reviewer", "Copilot")):
+        expect(w.field(tool + " command for " + name)).to_have_text(
             f"hermes galere-session {name} {card} --take"
         )
     w.page.evaluate("""() => Object.defineProperty(navigator, "clipboard", {configurable:true,
@@ -58,7 +114,7 @@ def scenarios(w):
     )
     w.click("Copy command for Reviewer")
     w.contains("Command selected.")
-    field = w.field("Codex command for Reviewer")
+    field = w.field("Copilot command for Reviewer")
     expect(field).to_be_focused()
     assert w.page.evaluate("window.getSelection().toString()") == (
         f"hermes galere-session Reviewer {card} --take"
@@ -68,7 +124,7 @@ def scenarios(w):
     region.get_by_role("button", name="View session · Developer").click()
     session = w.root.get_by_role("dialog").filter(has=w.page.locator(".gl-transcript"))
     expect(session.get_by_label("Codex command for Developer")).to_have_text(copied)
-    expect(session.get_by_label("Codex command for Reviewer")).to_have_count(0)
+    expect(session.get_by_label("Copilot command for Reviewer")).to_have_count(0)
     w.audit("session-command")
     w.close()
     assert not details()["card"]["hold"] and not details()["queued"]

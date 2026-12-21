@@ -10,7 +10,7 @@ Use trusted projects only. Agents can run repository code with the gateway user�
 
 ## 1. Install Galère and open the WebApp
 
-Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.6.0 uses GitHub.com and Codex CLI. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
+Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.7.0 uses GitHub.com and runs each Worker in Codex CLI or GitHub Copilot CLI. You can use either CLI alone or mix both in one project. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
 
 Use [Hermes Agent](https://github.com/NousResearch/hermes-agent) 1.0.5 or later. Check that you can chat in the default profile. Review the source and permissions when Hermes asks. If Galère is already installed, use the second command to open it. For a newer release, follow [Verify an update](#verify-an-update).
 
@@ -22,7 +22,7 @@ hermes webapp
 <details>
 <summary>Install from a local checkout or Git bundle</summary>
 
-If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.6.0.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
+If you received a Git bundle, first run `git clone /path/to/hermes-galere-0.7.0.bundle hermes-galere` and `cd hermes-galere`. From the checkout root, run `hermes plugins install "file://$PWD" --enable`. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.
 
 Hermes asks you to review a source installation. The public catalog uses separate, maintainer-reviewed pins. See [catalog preparation](CATALOG.md).
 
@@ -41,13 +41,14 @@ For a headless gateway, `hermes webapp --no-open` prints a one-use sign-in link.
 
 Open **Galère** in the sidebar. On your first visit, the [Prerequisites table](images/prerequisites.png) checks the computer running Hermes. For later visits use **Service → Installation → Prerequisites**. The browser can be on a different device.
 
-**Availability** shows what Galère found. **Configuration** shows what works and what to fix. Complete every **Required** row and set up **at least one** GitHub App. After a change outside Galère, choose **Check again**.
+**Availability** shows what Galère found. **Configuration** shows what works and what to fix. Complete both **Required** rows, sign in to at least one coding CLI and set up at least one GitHub App. When one CLI is ready, the other is optional. After a change outside Galère, choose **Check again**.
 
 | Item | What Galère checks | What to do if it needs attention |
 |---|---|---|
 | Git | Creates a temporary repository in Galère’s data directory, saves an empty commit and removes the test directory. | [Install Git](https://git-scm.com/downloads) and check disk space and write access. Galère supplies its own commit identity. |
 | GitHub CLI (`gh`) | Checks whether the Git credential helper accepts a local test token. | [Install or update GitHub CLI](https://cli.github.com/). Galère supplies [App credentials](https://cli.github.com/manual/gh_help_environment) at runtime. You can skip personal `gh auth login`. |
 | Codex CLI | Opens a temporary session to check the account, model and [access Galère requests](#how-codex-runs). No model turn is sent. | [Install Codex](https://developers.openai.com/codex/cli/). If sign-in is required, run `codex login` as the user running Hermes. |
+| GitHub Copilot CLI | Checks the [Copilot sign-in and model list](#how-copilot-runs) without sending a prompt. | [Install GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) and run `copilot login` as the user running Hermes. |
 | GitHub App | Checks a saved key with GitHub and looks for an active [installation](https://docs.github.com/en/rest/apps/apps#list-installations-for-the-authenticated-app) with the required permissions. | Choose **Set up GitHub App**. [Register a bot](#register-the-bot) or [use an existing App](#use-an-existing-app), install it and [import the private key](#3-import-the-private-key). |
 
 **Connect a project** becomes available when the tools and one App are ready. If several keys are saved, the check stops after the first suitable App. Choose **Add or check App** to test a specific ID. Each repository still needs [its own access check](#review-the-connection). An App with only Contents read and write access can unlock [Restore backup](#7-back-up-or-restore-configuration).
@@ -59,11 +60,23 @@ If a command works in your terminal but the table reports a problem, run these c
 ```sh
 git --version
 gh --version
+```
+
+For Codex, check the installed version and login status. Run `codex login` if needed.
+
+```sh
 codex --version
 codex login status
 ```
 
-Run `codex login` if needed. Codex uses its own sign-in and configuration, even if you can already chat in Hermes. A system service can have a different `PATH`, `HOME` or `CODEX_HOME` from your terminal. Restart the gateway after changing its environment. Then choose **Check again** in [Prerequisites](#prerequisites).
+For Copilot, check the installed version. On first use, run `copilot login` and follow the instructions in the terminal. Use an account with access to GitHub Copilot.
+
+```sh
+copilot --version
+copilot login
+```
+
+Each program has its own sign-in. A system service can have a different `PATH`, `HOME`, `CODEX_HOME` or `COPILOT_HOME` from your terminal. Restart the gateway after changing its environment. Then choose **Check again** in [Prerequisites](#prerequisites).
 
 Keep the default `plugins.isolation` value of `in_process` for this plugin. The optional `host` mode in Hermes 1.0.5 omits plugin CLI commands and cannot run Galère's scheduler. Galère detects this and leaves automation off.
 
@@ -78,6 +91,14 @@ Codex runs commands without asking you to approve each one. It can reach the sam
 If you changed your Codex settings solely for an older Galère installation, you can restore your previous preferences after updating. Operating system permissions and managed Codex policies still apply. If Codex cannot grant the requested access, Galère reports the problem.
 
 **Check again** verifies the session without running your code. It cannot test your subscription, every model or the project’s build commands. Try a [small first issue](FIRST-ISSUE.md) before assigning more work.
+
+### How Copilot runs
+
+Galère starts the standalone **GitHub Copilot CLI** with [`--allow-all`](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-programmatic-reference). Copilot can run commands, access the network and change files anywhere the Hermes account can. This includes files outside the checkout. For these processes Galère trusts the Worker directory, including local configuration and hooks. Only connect repositories you trust. Your personal CLI settings stay unchanged. Host permissions and organization policies still apply.
+
+The [Copilot login](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli) pays for model calls. The [GitHub App](TEAM.md#github-app) identifies the Worker on GitHub. Galère keeps these separate. Git and `gh` use the Worker’s short-lived App credentials. Galère turns off Copilot’s bundled GitHub MCP servers in these sessions so they cannot publish as your personal account. Your GitHub approval is still required for delivery.
+
+To try Copilot for review, leave the Developer on Codex. Open **Workflow → Team → Edit Reviewer**, set **Harness** to **Copilot** and choose **Load Copilot models**. Select a model and reasoning level, then **Apply to draft → Save changes**. The check lists available models without starting a conversation or spending model credits. [See how the default model is chosen](PIPELINES.md#choose-a-model-and-instructions).
 
 ### Choose a repository
 
@@ -224,8 +245,10 @@ Choose **Enter App details manually** under the GitHub App selector. Paste the p
 
 </details>
 
+Under **Coding tools**, select a CLI for each Worker if both are ready. For example, choose **Copilot** for Reviewer and leave Developer on **Codex**. With only one CLI ready, all new Workers use it. If you supply a `workflow.yaml`, its settings take precedence.
+
 1. Choose **Create project → Keep paused** to customize it first. Galère rechecks the tools and the selected repository access before saving. If a check fails, keep the dialog open, fix the problem and retry with your existing answers.
-2. In **Workflow → Team**, review the Workers' models and reasoning settings. A blank model uses the Codex or Hermes profile default. Add build and test commands, repository conventions and project boundaries under **Project → General → Project instructions**. Role-specific prompt overrides belong in **Workflow → Team → Edit**. Put the task itself in the issue.
+2. In **Workflow → Team**, review the Workers' models and reasoning settings. A blank model uses the [default for that CLI or profile](PIPELINES.md#choose-a-model-and-instructions). Add build and test commands, repository conventions and project boundaries under **Project → General → Project instructions**. Role-specific prompt overrides belong in **Workflow → Team → Edit**. Put the task itself in the issue.
 3. Check **Workflow → Schedules**. The GitHub Manager's `intake` pass runs every ten minutes in UTC. The Architect runs daily at 08:00 UTC and [reacts to new evidence](SCHEDULES.md#scheduler-and-schedules). It can create issues and label them for work. Review the project direction and costs before enabling automation. The Technician schedule starts disabled. The Reviewer independently checks the whole goal on each umbrella card. The Project Manager is interactive. One Worker slot is allocated to the project by default.
 
 ### Give Staff access to models
@@ -239,7 +262,7 @@ If your provider needs per-profile setup, prepare Staff while the project stays 
 
 ### Start automation
 
-Use **Overview → Start automation**. Check eligible issues, who can approve, model costs and the projects affected. **Enable scheduler and start** turns on the shared one-minute Hermes cron job and starts this project. With an existing scheduler the button says **Start project**. Both paths check Codex, verify GitHub again and prepare the managed profiles. A profile name collision stops setup and leaves the unrelated profile alone.
+Use **Overview → Start automation**. Check eligible issues, who can approve, model costs and the projects affected. **Enable scheduler and start** turns on the shared one-minute Hermes cron job and starts this project. With an existing scheduler the button says **Start project**. Both paths check every CLI needed by the team and its started cards, verify GitHub again and prepare the managed profiles. A profile name collision stops setup and leaves the unrelated profile alone.
 
 The startup checklist shows which step is running. You can open **View diagnostic log** during the check and return to it without interrupting setup. Galère checks local tools and repository access before preparing the four profiles. It then verifies the project revision, enables the shared scheduler if requested and checks access again before starting.
 
@@ -270,11 +293,11 @@ An issue from an outside contributor needs an explicit comment from the configur
 
 ### Taking control
 
-To [resume the Worker’s own Codex conversation](CARDS.md#connect-with-codex-in-a-terminal), open the card, choose **Sessions and runs ↓** and copy the command beside the Worker. Run it in a terminal as the gateway user. Exit Codex and choose **Return to workflow** when you want automation to resume.
+To [resume the Worker’s own conversation in Codex or Copilot](CARDS.md#connect-in-a-terminal), open the card, choose **Sessions and runs ↓** and copy the command beside the Worker. Run it in a terminal as the gateway user. Exit the CLI and choose **Return to workflow** when you want automation to resume.
 
-To chat in the WebApp, open a card and choose **View log** for a Worker. Reading the log leaves the card in automation. Choose **Take control** to hold it, type your question and select **Queue message**. A message waits for the current turn to finish and a free project slot. Codex reuses the same thread when available. The Worker cannot advance a held card. Wait for the reply or discard a queued message, then choose **Return to workflow**. Closing the session alone leaves the card on hold.
+To chat in the WebApp, open a card and choose **View log** for a Worker. Reading the log leaves the card in automation. Choose **Take control** to hold it, type your question and select **Queue message**. A message waits for the current turn to finish and a free project slot. The selected CLI reuses the same session when available. The Worker cannot advance a held card. Wait for the reply or discard a queued message, then choose **Return to workflow**. Closing the session alone leaves the card on hold.
 
-**Park** stops the work and removes its checkouts, including uncommitted changes. **Unpark** creates clean checkouts on demand and uses retained Codex history when available. **Restart card** discards every session association and checkout for the card, and returns it to the queue. The next start captures the latest workflow at step one. Existing issues, PRs and comments stay in GitHub. Restarting cannot undo a publication.
+**Park** stops the work and removes its checkouts, including uncommitted changes. **Unpark** creates clean checkouts on demand and uses retained CLI history when available. **Restart card** discards every session association and checkout for the card, and returns it to the queue. The next start captures the latest workflow at step one. Existing issues, PRs and comments stay in GitHub. Restarting cannot undo a publication.
 
 ## 6. Configure a larger project
 
@@ -387,6 +410,8 @@ If `hermes galere-check` itself is unknown, check the installed source and versi
 
 ### Which workflow will my existing cards use?
 
+Version 0.7.0 adds Copilot as a per-Worker choice. Existing Workers still use their saved CLI. You can continue with Codex alone. An existing Galère scheduler updates its managed launcher to forward `COPILOT_HOME` on its next check. A customized launcher stays untouched.
+
 Version 0.6.0 moves saved questions and repair requests to [Forum](FORUM.md#after-an-update). Open **Runs** and **Stats** directly in the main navigation. Keep an offline backup before upgrading. Earlier builds reject the new SQLite schema.
 
 Updating the plugin leaves your project’s `workflow.yaml` in place. To adopt the shorter pipelines supplied with 0.5.0, open **Workflow → workflow.yaml**, choose **Merge**, review the changes and **Save changes**. If the file contains custom routes, [resolve any conflicts](CONFIGURATION.md#merge-a-template-update) before saving. In **Workflow → Pipelines**, the supplied `report` route now goes from `propose` straight to `decision`. Open the `propose` operation to see which comment link the Architect must return.
@@ -447,6 +472,8 @@ To switch back, disable scheduling, remove the local component in Hermes and rei
 | Cannot read the file in the terminal | Check that the gateway user can read the download. If the file is on the browser device, use **Import .pem** there. |
 | Invalid private key | Choose the original `.pem` downloaded under the App's **Credentials → Key pairs**. Use one unencrypted RSA key per file. A manually entered base64 value must encode the whole file exactly once. |
 | App verification fails | Match the App ID, slug and installation ID. Check that the key belongs to that App. Check repository selection, the target branch, human login and gateway clock. Review any pending organization approval. |
+| Copilot unavailable | Check that the **gateway user** can run `copilot --version`. Run `copilot login` as that user, then **Check again**. If the CLI cannot report its settings, update the standalone CLI. See [Copilot setup](#how-copilot-runs). |
+| Copilot model or reasoning level unavailable | Use **Workflow → Team → Edit → Load Copilot models**. Choose an available model and level. If a started card still uses an old setting, [review the effects of restarting](CARDS.md#retry-park-restart-or-delete) before replacing its saved workflow. |
 | Codex unavailable | Check the service’s `PATH` and `HOME`, then run `codex login status` as the user running Hermes. Codex needs working model access even if Hermes chat already works. |
 | Codex could not open a session or grant full access | Check that Codex starts under the Hermes account. If an organization manages that account, ask its administrator whether it allows [unattended sessions with full access](#how-codex-runs). |
 | Codex needs interactive attention | Open the session log. If a tool needs you to sign in or answer a question, resolve it and retry the step. Galère never invents an answer. |

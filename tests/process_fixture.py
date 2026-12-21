@@ -1,4 +1,4 @@
-"""Test-only replacement for the external launcher. Real supervisor and Codex."""
+"""Test-only replacement for the external launcher. Real supervisor and Worker CLIs."""
 
 import sys
 from pathlib import Path

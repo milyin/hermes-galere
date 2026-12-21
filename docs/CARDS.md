@@ -145,7 +145,7 @@ For a **manual card without a GitHub issue**, choose **Authorize delivery** for 
 
 ## Sessions and workspaces
 
-A **session** is a Worker’s Codex conversation. A **turn** is one request and response. The **workspace** contains that Worker’s local checkouts for this card. A Developer and a Reviewer have separate sessions and workspaces. Repeated turns normally reuse each Worker’s own session. Closing the WebApp leaves active runs alone.
+A **session** is one Worker’s conversation in Codex or Copilot. A **turn** is one request and response. The **workspace** contains that Worker’s local checkouts for this card. A Developer and a Reviewer have separate sessions and workspaces. Repeated turns normally reuse each Worker’s own session. Closing the WebApp leaves active runs alone.
 
 A scheduled run starts a fresh session. Previous sessions and scheduled runs can be read from available logs. [Retention limits](SCHEDULES.md#history-and-retention) apply.
 
@@ -153,25 +153,29 @@ A scheduled run starts a fresh session. Previous sessions and scheduled runs can
 
 Use **Cards → open a card → Sessions and runs ↓**. Choose the Worker that did the work you want to discuss. Reading a log or copying a command leaves the card running. A private conversation can change files and GitHub, but it never counts as delivery approval. Keep lasting decisions on the issue.
 
-### Connect with Codex in a terminal
+<span id="connect-with-codex-in-a-terminal"></span>
+
+### Connect in a terminal
+
+Galère shows the CLI beside each Worker. Use the same command format for both programs. If the Developer used Codex and the Reviewer used Copilot, `hermes galere-session Reviewer abc1234 --take` opens Copilot.
 
 1. Choose **Copy command** next to the Worker. You can also find the command above that Worker’s log. If your browser blocks clipboard access, the command is selected so you can press Ctrl+C or ⌘C.
-2. On the [computer running Hermes](TEAM.md#gateway), open a terminal as the gateway user with the default Hermes profile and the same Codex home. Paste the command. Here `abc1234` is an example of a unique card ID prefix. The button copies the full ID.
+2. On the [computer running Hermes](TEAM.md#gateway), open a terminal as the gateway user with the default Hermes profile and the same CLI home as the gateway. Paste the command. Here `abc1234` is an example of a unique card ID prefix. The button copies the full ID.
 
    ```sh
    hermes galere-session Developer abc1234 --take
    ```
 
-3. Galère holds the entire card immediately. If a turn is running, it finishes first. Then Codex opens the Developer’s existing conversation in its workspace. Ask your question directly. This uses the Worker’s GitHub App access and full permissions on the host. Model calls may cost money.
-4. Exit Codex when you finish. **The card stays on hold**, even if you disconnect or cancel while waiting. Run the same command to reconnect. To let automation continue, choose **Return to workflow** on the card or run this command.
+3. Galère holds the entire card immediately. If a turn is running, it finishes first. Then the selected CLI opens the Developer’s existing conversation in its workspace. Ask your question directly. This uses the Worker’s GitHub App access and full permissions on the host. Model calls may cost money.
+4. Exit the CLI when you finish. **The card stays on hold**, even if you disconnect or cancel while waiting. Run the same command to reconnect. To let automation continue, choose **Return to workflow** on the card or run this command.
 
    ```sh
    hermes galere-session Developer abc1234 --release
    ```
 
-For the latest Galère run log only, use `hermes galere-session Developer abc1234`. It follows an active run until it finishes. Ctrl+C stops viewing. Direct conversations stay in Codex history. Galère records the connection and disconnection in card history without copying your discussion into a run.
+For the latest Galère run log only, use `hermes galere-session Developer abc1234`. It follows an active run until it finishes. Ctrl+C stops viewing. Direct conversations stay in the CLI’s own history. Galère records the connection and disconnection in card history without copying your discussion into a run.
 
-**If you can’t connect**, check that you have a current Codex session for that Worker. Unpark a parked card first. A restart clears the old session link. If the ID matches several cards, copy the full command again. If WebApp messages are queued, let them finish or discard them. Only one terminal can control a card at a time. Exit it before using WebApp chat, returning the card or removing its workspace. If Codex cannot find the saved conversation, check `codex login status` and `CODEX_HOME` as the gateway user. You can still return a held card after an unsuccessful connection.
+**If you can’t connect**, check that you have a current saved session for that Worker. Unpark a parked card first. A restart clears the old session link. If the ID matches several cards, copy the full command again. If WebApp messages are queued, let them finish or discard them. Only one terminal can control a card at a time. Exit it before using WebApp chat, returning the card or removing its workspace. If Codex cannot find the saved conversation, check `codex login status` and `CODEX_HOME` as the gateway user. For Copilot, check the account used with `copilot login` and the `COPILOT_HOME` directory. You can still return a held card after an unsuccessful connection.
 
 ### Send a message from the WebApp
 
@@ -188,7 +192,7 @@ For the latest Galère run log only, use `hermes galere-session Developer abc123
 | --- | --- | --- |
 | Repeat an interrupted step | **Retry step** | Clears the failure count and tries the saved step and Worker settings again. Fix the cause first. |
 | Ask for another pass | **Return to step** | Goes to the selected step in the captured pipeline and clears approval. |
-| Free disk space and keep the issue reserved | **Park** | Stops work, drops queued messages and removes checkouts. **Unpark** rebuilds clean checkouts on demand and can reuse retained Codex history. |
+| Free disk space and keep the issue reserved | **Park** | Stops work, drops queued messages and removes checkouts. **Unpark** rebuilds clean checkouts on demand and can reuse retained CLI history. |
 | Start the card from step one | **Restart card** | Returns to the queue. Captures the [latest workflow](PIPELINES.md#change-a-running-pipeline) when work starts. Clears approval, holds, messages, session associations and checkouts. Keeps the source, prerequisites and history. |
 | Release the issue entirely | **Delete** | Removes the card from use, clears dependency links and releases its issue. An open eligible issue may immediately get a new card. Historical statistics retain a deletion marker. |
 

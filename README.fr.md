@@ -8,11 +8,11 @@ Vous fixez les objectifs du projet. Galère planifie le travail, répartit les t
 
 [Site du projet](https://milyin.github.io/hermes-galere/) · [Documentation](https://milyin.github.io/hermes-galere/docs/) · [Guide d’installation](docs/SETUP.md) · [Première tâche](docs/FIRST-ISSUE.md) · [Vérifications et limites](docs/VERIFICATION.md) (en anglais)
 
-Les profils Hermes appelés [Staff](docs/TEAM.md#staff) organisent le travail. Les agents Codex appelés [Workers](docs/TEAM.md#workers) modifient le code et vérifient les changements. Vous donnez votre accord avec votre compte GitHub personnel.
+Les profils Hermes appelés [Staff](docs/TEAM.md#staff) organisent le travail. Les [Workers](docs/TEAM.md#workers) utilisent Codex ou GitHub Copilot pour modifier le code et vérifier les changements. Vous donnez votre accord avec votre compte GitHub personnel.
 
 ## Installation
 
-La version 0.6.0 utilise le gestionnaire de plugins et l’interface web d’Hermes. Prévoyez Hermes 1.0.5 ou une version ultérieure, Git, GitHub CLI (`gh`) et Codex CLI. Les essais ont été effectués sous Linux avec WSL2. La vérification sous macOS reste à faire. La publication au catalogue de Nous Research dépend d’une revue distincte.
+La version 0.7.0 utilise le gestionnaire de plugins et l’interface web d’Hermes. Prévoyez Hermes 1.0.5 ou une version ultérieure, Git, GitHub CLI (`gh`) et au moins un des deux outils, Codex CLI ou GitHub Copilot CLI. Les essais ont été effectués sous Linux avec WSL2. La vérification sous macOS reste à faire. La publication au catalogue de Nous Research dépend d’une revue distincte.
 
 Avec le profil par défaut d’Hermes, installez Galère directement depuis GitHub et ouvrez l’interface web.
 
@@ -25,7 +25,7 @@ Si Hermes propose de modifier les réglages, appuyez sur Entrée pour passer cet
 
 **Galère est déjà installée ?** Dans le profil par défaut, lancez `hermes plugins update galere`, rechargez la page de Galère puis lancez `hermes galere-check`. Si le tableau reste vide ou si Hermes signale une commande inconnue, consultez le [guide de vérification des mises à jour](docs/SETUP.md#verify-an-update).
 
-1. Consultez le tableau [Prerequisites](docs/SETUP.md#prerequisites). Corrigez les problèmes signalés pour Git, GitHub CLI ou Codex sur la machine qui exécute Hermes. Relancez la vérification avec **Check again**.
+1. Consultez le tableau [Prerequisites](docs/SETUP.md#prerequisites). Vérifiez Git et `gh`, puis connectez-vous à [Codex](docs/SETUP.md#how-codex-runs), à [Copilot](docs/SETUP.md#how-copilot-runs) ou aux deux avec le compte qui exécute Hermes. Relancez la vérification avec **Check again**.
 2. Choisissez **Set up GitHub App**. L’application publie au nom du robot et vous approuvez avec votre compte personnel. Utilisez le [formulaire GitHub prérempli](docs/SETUP.md#register-the-bot) ou une application existante. Saisissez son numéro **App ID** et installez-la sur le dépôt.
 3. Cliquez sur **Import .pem** pour enregistrer la clé privée dans Hermes, puis sur **Check App**. Vous pouvez aussi [importer la clé depuis un terminal](docs/SETUP.md#import-from-a-terminal-instead). Si une application est déjà prête, passez à l’étape suivante.
 4. Préparez deux étiquettes dans chaque dépôt GitHub, une pour la sélection des tickets, par exemple `galere`, et l’étiquette obligatoire `umbrella`. Choisissez **Connect a project**. Indiquez l’URL du dépôt, votre identifiant GitHub, la branche cible et l’étiquette des tickets à traiter. Sélectionnez l’application, puis **Verify access → Create project → Keep paused**.
@@ -58,15 +58,17 @@ Si une exécution se bloque, **le technicien** tente de la relancer et peut fair
 
 ## Ce que vous autorisez
 
-Galère reprend le processus de [Hermes Kanban Workflow](https://github.com/milyin/hermes-kanban-workflow) avec son propre gestionnaire de fiches. Les profils Hermes administrent le travail. Les agents chargés du projet reçoivent des liens et utilisent directement Codex, Git et `gh`. Les spécifications et les discussions techniques restent dans les sources liées.
+Galère reprend le processus de [Hermes Kanban Workflow](https://github.com/milyin/hermes-kanban-workflow) avec son propre gestionnaire de fiches. Les profils Hermes administrent le travail. Les agents chargés du projet reçoivent des liens et utilisent directement Git et `gh`. Les spécifications et les discussions techniques restent dans les sources liées.
 
-Pour [reprendre la conversation avec l’agent dans Codex](docs/CARDS.md#connect-with-codex-in-a-terminal), ouvrez la fiche dans **Cards**. Dans **Sessions and runs ↓**, cliquez sur **Copy command** à côté de l’agent. Exécutez la commande sur la machine qui héberge Hermes. Quand vous quittez Codex, la fiche reste en pause jusqu’à ce que vous cliquiez sur **Return to workflow**.
+Vous pouvez confier le développement à Codex et la revue à Copilot sur un même projet. Dans **Workflow → Team**, modifiez le **Reviewer**, choisissez **Copilot** dans **Harness**, puis **Load Copilot models**. Sélectionnez le modèle et le niveau de raisonnement. Cliquez sur **Apply to draft**, puis **Save changes**. Les fiches déjà en cours conservent leurs réglages.
+
+Pour [reprendre la conversation avec l’agent dans son terminal](docs/CARDS.md#connect-in-a-terminal), ouvrez la fiche dans **Cards**. Dans **Sessions and runs ↓**, cliquez sur **Copy command** à côté de l’agent. Exécutez la commande sur la machine qui héberge Hermes. Quand vous quittez le programme, la fiche reste en pause jusqu’à ce que vous cliquiez sur **Return to workflow**.
 
 **Stats** affiche les interventions par fiche et par tâche planifiée, ainsi que l’utilisation des ressources.
 
 - Le démarrage crée des profils Hermes, installe une tâche cron dans Hermes et lance des processus pour chaque intervention. Le travail continue après la fermeture du navigateur. Les appels aux modèles peuvent être facturés.
-- Galère lance Codex avec [tous les droits du compte qui exécute Hermes sur les fichiers et le réseau](docs/SETUP.md#how-codex-runs). Les commandes s’exécutent sans demande de confirmation. Vos réglages personnels de Codex restent inchangés. Limitez l’accès aux dépôts de confiance. Les agents peuvent publier des tickets, des commentaires, des revues, des commits et des pull requests, puis intégrer et clore les travaux approuvés.
-- Hermes conserve la clé importée dans les secrets du profil par défaut. Galère n’enregistre jamais le chemin du fichier. Galère utilise des jetons temporaires limités aux dépôts concernés. Hermes et Codex contactent les fournisseurs de modèles configurés.
+- Galère lance [Codex](docs/SETUP.md#how-codex-runs) et [Copilot](docs/SETUP.md#how-copilot-runs) avec tous les droits du compte qui exécute Hermes sur les fichiers et le réseau. Les commandes s’exécutent sans demande de confirmation. Galère préserve vos réglages personnels. Limitez l’accès aux dépôts de confiance. Les agents peuvent publier des tickets, des commentaires, des revues, des commits et des pull requests, puis intégrer et clore les travaux approuvés.
+- Hermes conserve la clé importée dans les secrets du profil par défaut. Galère n’enregistre jamais le chemin du fichier. Galère utilise des jetons temporaires limités aux dépôts concernés. Hermes et les outils choisis contactent les fournisseurs de modèles configurés.
 - Galère lit la configuration des profils via Hermes, vérifie les ressources et les processus et garde localement l’historique, les espaces de travail et les journaux. Les correctifs proposés restent dans des copies locales distinctes. La configuration du projet et la mémoire des agents de développement sont versionnées dans Git. La synchronisation facultative envoie ces données au dépôt choisi et intègre les modifications de sa branche de référence. Utilisez un dépôt privé de confiance. Galère ne transmet aucune télémétrie.
 
 [Conception](DESIGN.md) · [Tests](docs/TESTING.md) · [Référence de configuration](docs/CONFIGURATION.md) (en anglais)

@@ -1,6 +1,14 @@
-# Galère 0.6.0 verification
+# Galère 0.7.0 verification
 
 Use [Verify an update](SETUP.md#verify-an-update) to check your own installation. The following results come from isolated test homes on Linux under WSL2. See [Testing](TESTING.md) for reproduction and [Catalog preparation](CATALOG.md) for publication.
+
+## Codex and GitHub Copilot on 21 December 2026
+
+The [delivery tests](../tests/test_delivery.py) ran the same GitHub scenario three ways with real Git, `gh`, Codex CLI 0.178.0 and GitHub Copilot CLI 1.0.128. A team using only Codex, a Codex Developer with a Copilot Reviewer, and a team using only Copilot all reached the same approval, merge and closure. Model responses, repositories and GitHub identities were local fixtures.
+
+The [installed Hermes test](TESTING.md#installed-hermes-and-browser) with `--copilot --systemd --live-upgrade` changed the Developer from Codex to Copilot during an active turn. The first card kept its original choices through a gateway restart. The next card picked up the change. The operator resumed the same Copilot conversation first in the WebApp and then through `hermes galere-session`. A shell command confirmed the original checkout and the test GitHub App identity. Disconnecting left the card held until explicit release.
+
+[Process tests](../tests/test_copilot.py) also checked command execution outside the checkout, a loopback connection, sign-in failure, scoped credentials, a scheduled correction and memory across fresh sessions. Chromium and Firefox exercised a [Copilot-only setup and a mixed team](../tests/session_browser.py). The tests use a private model endpoint and a simulated account catalog. A separate signed-in Copilot smoke test verified an unattended command and a resumed turn in a disposable workspace. No user issue or pull request was needed.
 
 ## Direct Worker sessions on 21 December 2026
 
@@ -150,7 +158,7 @@ These tests use generated credentials. Branch rules, model access and organizati
 
 ## Codex access on 19 December 2026
 
-Galère 0.1.2 automatically requests the [Hermes account’s file and network access](SETUP.md#how-codex-runs). [Prerequisites](images/prerequisites.png) now shows four rows. The earlier screenshots below include a fifth row for the personal Codex approval policy.
+Galère 0.1.2 automatically requests the [Hermes account’s file and network access](SETUP.md#how-codex-runs). The Prerequisites table in that release showed four rows. The earlier screenshots below include a fifth row for the personal Codex approval policy.
 
 The [process test](../tests/test_codex.py) ran Codex CLI 0.178.0 with a read-only personal default and interactive approvals. The probe sent no model turn. A new Worker session and a resumed turn both ran a command without prompting. Each command reached the loopback server and wrote the expected user ID outside the checkout in a temporary home. The Codex settings file remained byte-for-byte unchanged.
 

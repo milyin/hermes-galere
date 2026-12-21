@@ -67,6 +67,7 @@ def isolated(root, hermes, systemd=False):
         TMPDIR=str(temp),
         HERMES_HOME=str(agent),
         CODEX_HOME=str(home / ".codex"),
+        COPILOT_HOME=str(home / ".copilot"),
         PYTHONNOUSERSITE="1",
         PYTHONDONTWRITEBYTECODE="1",
         AWS_EC2_METADATA_DISABLED="true",
@@ -240,7 +241,7 @@ def fixture_clone(root, source, live_upgrade):
     return local, first
 
 
-def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgrade=False):
+def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgrade=False, copilot=False):
     agent, home = isolated(root, hermes, systemd)
     if dist:
         os.environ["HERMES_WEBAPP_DIST"] = str(dist)
@@ -254,6 +255,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
     assert (package / "plugin.yaml").is_file()
     sys.path.insert(0, str(package))
     from galere import documents, host, logs, prompts, runtime, workspace
+    from galere.config import default_workers
     from galere.projects import History
     from galere.scheduler import slots
     from galere.service import Service
@@ -273,9 +275,13 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
     app.operator("settings", dict(settings=dict(cpu_percent=0)))
     # Seed the first project before the local GitHub and model servers start.
     # The browser connects a second one through the public creation endpoint.
+    workers = {key: worker.model_dump() for key, worker in default_workers().items()}
+    if copilot:
+        workers["Reviewer"]["harness"] = "copilot"
     project_id = app.projects.create(
         project(
             name="Port test",
+            workers=workers,
             schedules={
                 "intake": dict(agent="GitHubManager", cron="*/10 * * * *", enabled=False),
                 "plan": dict(agent="Architect", cron="0 9 * * *", enabled=False, prompt="Plan test"),
@@ -402,6 +408,15 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             script.api = api
             (root / "fixture.json").write_text(json.dumps(dict(api=api.base, env=api.env, git=api.git.url)))
             codex_home(home / ".codex", port)
+            if copilot:
+                from .copilot_provider import install
+
+                install(root / "bin", port)
+                assert (
+                    app.operator("check_tools", {"project": project_id})["harnesses"]["copilot"]["model"]
+                    == "gpt-5.4"
+                )
+                print("PASS checked both CLIs without a model turn")
             for name in profiles.values():
                 path = agent / "profiles" / name / "config.yaml"
                 cfg = yaml.safe_load(path.read_text())
@@ -537,6 +552,8 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             current = state("SELECT revision,config FROM projects WHERE id=?", project_id)
             for name in ("Developer", "Reviewer"):
                 current["config"]["workers"][name]["prompt"] = replacement
+            if copilot:
+                current["config"]["workers"]["Developer"]["harness"] = "copilot"
             revision = app.operator("configure", dict(project=project_id, **current))
             assert revision != dev["config"]["version"]
             assert (
@@ -568,6 +585,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             assert current["finish"] == offline["finish"] and current["result"] == "ready"
             print("Offline result collected once")
             review = state("SELECT * FROM runs WHERE worker='Reviewer'")
+            assert review["config"]["harness"] == ("copilot" if copilot else "codex")
             assert review["config"]["version"] == dev["config"]["version"]
             assert review["config"]["graph_revision"] == dev["config"]["graph_revision"]
             successful(review)
@@ -629,7 +647,11 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             assert api.issued == 9 and api.app_secret() not in traffic
             assert pem.name not in traffic and api.app_pem().decode().splitlines()[1] not in traffic
             assert not (workspace.directory(store, dev)).exists()
-            print("PASS one delivery via installed profiles, Codex, gh and a local HTTPS origin")
+            print(
+                "PASS one delivery via installed profiles, Codex,"
+                + (" Copilot," if copilot else "")
+                + " gh and a local HTTPS origin"
+            )
             for name in ("plan", "plan", "quality"):
                 key = app.operator("run", dict(project=project_id, job=name))
                 run = state("SELECT * FROM runs WHERE id=?", key)
@@ -654,6 +676,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
                 pulse()
                 initial = state("SELECT * FROM runs WHERE card=?", test_card)
                 assert initial["config"]["version"] == revision
+                assert initial["config"]["harness"] == ("copilot" if copilot else "codex")
                 successful(initial)
                 print("PASS a waiting card picked up the edit while an active card kept its workflow")
                 pulse()
@@ -765,8 +788,15 @@ def main():
     parser.add_argument(
         "--systemd", action="store_true", help="Use a disposable systemd user service with KillMode=mixed"
     )
+    parser.add_argument(
+        "--copilot",
+        action="store_true",
+        help="Run the Reviewer and the later Developer session in real Copilot CLI with a loopback model",
+    )
     parser.add_argument("--keep", action="store_true", help="Keep the private disposable home for diagnosis")
     args = parser.parse_args()
+    if args.copilot and not shutil.which("copilot"):
+        parser.error("Add copilot to PATH")
     if not args.hermes:
         parser.error("Add hermes to PATH or use --hermes")
     target = browser_target(parser, args)
@@ -784,6 +814,7 @@ def main():
             args.webapp_dist,
             args.systemd,
             args.live_upgrade,
+            args.copilot,
         )
     finally:
         if not args.keep:

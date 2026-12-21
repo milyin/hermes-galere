@@ -6,7 +6,7 @@ This is the design record for the first release. See [Setup](docs/SETUP.md) to u
 
 ## What survives a restart
 
-The first release targets **Linux and macOS**, with Codex as the Worker harness. The Hermes gateway schedules work. Closing the WebApp has no effect on runs. Galère needs no permanent service of its own.
+Galère targets **Linux and macOS**. Each Worker uses Codex CLI or GitHub Copilot CLI. A single project can use both. The Hermes gateway schedules work. Closing the WebApp has no effect on runs. Galère needs no permanent service of its own.
 
 **A gateway restart must preserve an active Worker.** The current invocation can finish while the gateway is down. When the gateway returns, Galère reconciles outstanding runs before assigning new work. This applies to Workers running on cards and Workers running on a schedule.
 
@@ -31,7 +31,7 @@ The operator manages Galère through the Hermes WebApp. Staff are Hermes profile
 | Technician | Recover stalled runs, terminate them if necessary and repair invalid card pipelines. Escalate only to the Repair Service. |
 | Repair Service | Use the strongest configured model to diagnose installation problems, prepare and test a local fix, retain the knowledge to reuse it and ask the operator for intervention when required. |
 
-Workers run through scripted calls to a harness. They receive instructions and named links, work directly in the project's workspace and return a result with links. They use familiar tools such as Git and `gh`. Galère starts and resumes Codex sessions with the full file and network access of the Hermes operating system account. Commands run without sandboxing or interactive approval. These settings apply only to Galère sessions. The operator’s approval for delivery is a separate workflow decision. Requirements, technical discussions, findings and deliverables stay in the external sources. The card engine treats issues, pull requests and repositories as links whose meaning belongs to the project.
+Workers run through scripted calls to a harness. They receive instructions and named links, work directly in the project's workspace and return a result with links. They use familiar tools such as Git and `gh`. Galère starts and resumes Worker sessions with the full file and network access of the Hermes operating system account. Commands run without sandboxing or interactive approval. These settings apply only to Galère sessions. The operator’s approval for delivery is a separate workflow decision. Requirements, technical discussions, findings and deliverables stay in the external sources. The card engine treats issues, pull requests and repositories as links whose meaning belongs to the project.
 
 The **Architect** reads the project and the operator's priorities and proposes work through issues. The **Developer** implements a change or produces a report. The **Reviewer** independently checks the PR revision and supporting evidence. The **Architect** reviews reports without a PR. The **Merger** integrates approved changes. The Architect checks integrations and opens or reuses issues for regressions and partial merges. The Reviewer independently challenges the Architect’s completion claims at every level. Workers may open issues as needed. Projects can define additional named Workers.
 
@@ -68,9 +68,9 @@ Each card and Worker pair has a dedicated workspace and a persistent session dur
 | WebApp action | Effect |
 |---|---|
 | View | Observe the session without changing ownership or routing. |
-| Copy command | Copy the [Codex command](docs/CARDS.md#connect-with-codex-in-a-terminal) for that Worker and card. Running it with `--take` holds the card, waits for the current turn to finish and resumes the Worker’s saved conversation in a terminal. |
+| Copy command | Copy the [terminal command](docs/CARDS.md#connect-in-a-terminal) for that Worker and card. Running it with `--take` holds the card, waits for the current turn to finish and resumes the Worker’s saved conversation in a terminal. |
 | Take control | Hold the same card for WebApp messages. Only one conversation can use the card at a time. |
-| Return to workflow | Release the hold after exiting Codex and finishing or discarding queued messages. The terminal equivalent is `--release`. |
+| Return to workflow | Release the hold after exiting the CLI and finishing or discarding queued messages. The terminal equivalent is `--release`. |
 | Park | Retain the card to prevent duplicate intake. Release resources and clean up its directories. |
 | Unpark | Recreate clean directories and resume retained harness history when available. |
 | Delete | Remove the card. A still-eligible source can produce a new card with fresh context. |
@@ -139,4 +139,4 @@ The [scenario library](docs/TESTING.md#starter-scenarios) includes examples adap
 
 ## Later work
 
-Claude, Copilot, Hermes as a Worker harness, Forgejo, a Tester role, machine-exclusive performance runs, automated Project Manager experiments, richer memory retrieval and self-analysis, direct dispatch by bot mention, a dedicated CLI, messaging notifications and native backup of local data are outside the first release.
+Claude, Hermes as a Worker harness, Forgejo, a Tester role, machine-exclusive performance runs, automated Project Manager experiments, richer memory retrieval and self-analysis, direct dispatch by bot mention, a dedicated CLI, messaging notifications and native backup of local data are outside the first release.

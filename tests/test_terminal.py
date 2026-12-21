@@ -5,6 +5,7 @@ import os
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
@@ -234,8 +235,13 @@ def test_only_real_current_sessions_are_connectable(lab, monkeypatch):
     assert not lab.board()[key]["hold"]
 
 
-def test_local_checkout_preserved_worker_identity_and_environment(tmp_path, monkeypatch):
-    lab = Lab(tmp_path / "store")
+@pytest.mark.parametrize("harness", ["codex", "copilot"])
+def test_local_checkout_preserved_worker_identity_and_environment(tmp_path, monkeypatch, harness):
+    from .test_copilot import mixed
+
+    workers = mixed()
+    workers["Developer"].update(harness=harness, model="sample", effort="high")
+    lab = Lab(tmp_path / "store", workers=workers)
     key, run = saved(lab)
     original = repo(tmp_path / "remote")
     grants = {"demo/project": "fixture-grant"}
@@ -261,9 +267,26 @@ def test_local_checkout_preserved_worker_identity_and_environment(tmp_path, monk
     process.wait = Mock(return_value=0)
     popen = subprocess.Popen
 
+    temp = []
+
     def start(args, **kw):
-        if args[0] != "codex":
+        if args[0] != harness:
             return popen(args, **kw)
+        if harness == "copilot":
+            assert "--resume=" + THREAD in args and "--allow-all" in args
+            assert "--sandbox" not in args and "--no-ask-user" not in args
+            assert "--disable-builtin-mcps" in args and "--sync-session=off" in args
+            assert args[args.index("--model") + 1] == "sample"
+            assert args[args.index("--reasoning-effort") + 1] == "high"
+            assert kw["cwd"] == folder and kw["pass_fds"] == (102, 103)
+            assert (
+                "GH_TOKEN" not in kw["env"]
+                and "operator-value" not in str(kw)
+                and "private-key" not in str(kw)
+            )
+            temp.append(Path(kw["env"]["GH_CONFIG_DIR"]))
+            assert "fixture-grant" in (temp[-1] / "hosts.yml").read_text()
+            return process
         assert args[1:3] == ["resume", "--no-daemon"]
         assert args[-1] == THREAD and args[args.index("-C") + 1] == str(folder)
         assert args[args.index("--sandbox") + 1] == "danger-full-access"
@@ -278,6 +301,7 @@ def test_local_checkout_preserved_worker_identity_and_environment(tmp_path, monk
     with patch.object(subprocess, "Popen", side_effect=start):
         assert terminal._interactive(lab.store, launch, thread, (102, 103)) == 0
     assert marker.read_text() == "untouched" and process.wait.call_count == 1
+    assert all(not path.exists() for path in temp)
 
 
 def test_cancel_wait_for_reviewer_leaves_card_under_control(lab, monkeypatch, capsys):
@@ -333,3 +357,35 @@ def test_disconnected_wrapper_cannot_release_an_active_terminal(lab, monkeypatch
     assert not detail(lab, key)["terminal"] and lab.board()[key]["hold"] == "controlled"
     command("Developer", key, "--release")
     assert not lab.board()[key]["hold"]
+
+
+def test_repaired_card_cannot_send_a_message_to_an_old_cli(lab, monkeypatch):
+    monkeypatch.setattr("galere.prerequisites.require_tools", lambda *_: None)
+    key, old = saved(lab)
+    with lab.store.transaction() as tx:
+        current = tx.project(lab.project)
+        tx.execute("UPDATE cards SET phase='stalled' WHERE id=?", key)
+    current["config"]["workers"]["Developer"]["harness"] = "copilot"
+    lab.operator("configure", revision=current["revision"], config=current["config"])
+    assert detail(lab, key)["sessions"][0]["harness"] == "codex"
+    lab.operator("card.repair", card=key, pipeline="develop")
+    assert not detail(lab, key)["sessions"]
+    lab.engine.tick()
+    new = lab.active("Developer")
+    assert new["session"] != old["session"] and new["config"]["harness"] == "copilot"
+    thread = "eca9359d-cecd-4f41-a19d-ef014286ca17"
+    with lab.store.transaction() as tx:
+        tx.execute("UPDATE sessions SET thread=? WHERE id=?", thread, new["session"])
+    lab.reply(new["request"])
+    lab.engine.reconcile()
+    sessions = detail(lab, key)["sessions"]
+    assert len(sessions) == 1 and sessions[0]["harness"] == "copilot"
+    opened = Mock(return_value=0)
+    monkeypatch.setattr(terminal, "_interactive", opened)
+    command(*shlex.split(sessions[0]["command"])[2:])
+    assert opened.call_args.args[2] == thread
+    with pytest.raises(Error, match="unavailable"):
+        lab.operator("say", card=key, session=old["session"], text="Wrong CLI")
+    lab.operator("say", card=key, session=new["session"], text="Right CLI")
+    lab.engine.tick()
+    assert lab.active("Developer")["session"] == new["session"]

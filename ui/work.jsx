@@ -13,6 +13,7 @@ import {
   Input,
   IntakeOff,
   hasIntake,
+  harnessNames,
   Link,
   LogLink,
   RunLink,
@@ -88,8 +89,8 @@ const activityNames = {
   'card.question': 'Question for the operator',
   'session.input': 'Message queued',
   'session.discard': 'Queued message discarded',
-  'session.terminal': 'Opening the Codex terminal',
-  'session.detached': 'Codex terminal disconnected',
+  'session.terminal': 'Opening the Worker terminal',
+  'session.detached': 'Worker terminal disconnected',
   'admission.refused': 'Launch refused',
   'schedule.skipped': 'Scheduled run skipped',
   'sync.completed': 'Backup synchronized',
@@ -260,7 +261,7 @@ export function Events({ search: [filter, set], windowSize: [limit, more] }) {
     </>
   )
 }
-function CodexCommand({ session }) {
+function WorkerCommand({ session }) {
   const field = useRef()
   const [notice, setNotice] = useState('')
   const name = label(session.worker)
@@ -279,12 +280,12 @@ function CodexCommand({ session }) {
       <div className="gl-row">
         <b className="gl-worker">
           <i style={{ background: paint(session.worker) }} />
-          {name}
+          {name} · {harnessNames[session.harness]}
         </b>
         <code
           ref={field}
           tabIndex={0}
-          aria-label={'Codex command for ' + name}
+          aria-label={harnessNames[session.harness] + ' command for ' + name}
           onFocus={(e) => window.getSelection()?.selectAllChildren(e.currentTarget)}
         >
           {session.command}
@@ -298,7 +299,7 @@ function CodexCommand({ session }) {
   )
 }
 
-function CodexTerminal({ detail, selected }) {
+function WorkerTerminal({ detail, selected }) {
   if (detail.terminal)
     return (
       <div className="gl-terminal" role="status">
@@ -306,7 +307,7 @@ function CodexTerminal({ detail, selected }) {
         <p>
           {detail.card.run
             ? 'Waiting for the current turn to finish.'
-            : 'Continue the conversation in Codex.'}{' '}
+            : 'Continue the conversation in the terminal.'}{' '}
           Exit the terminal session before using WebApp chat or returning this card to the workflow.
         </p>
       </div>
@@ -315,21 +316,21 @@ function CodexTerminal({ detail, selected }) {
   if (!sessions.length) return null
   return (
     <div className="gl-terminal">
-      <h4>Connect with Codex</h4>
+      <h4>Connect in a terminal</h4>
       {detail.queued.length ? (
         <p>Wait for queued messages or discard them before opening a terminal session.</p>
       ) : (
         <>
           <p>
             Run the command in a terminal on the <Doc topic="gateway">computer running Hermes</Doc>. It holds
-            this card, waits for its current turn to finish and opens the same conversation and workspace.
-            Codex can change files and use the Worker’s GitHub App.
+            this card, waits for its current turn to finish and opens the same conversation and workspace. The
+            CLI can change files and use the Worker’s GitHub App.
           </p>
           {sessions.map((s) => (
-            <CodexCommand key={s.id} session={s} />
+            <WorkerCommand key={s.id} session={s} />
           ))}
           <p>
-            After exiting Codex, choose <b>Return to workflow</b> to resume automation.{' '}
+            After exiting the CLI, choose <b>Return to workflow</b> to resume automation.{' '}
             <Doc topic="conversation">Session guide</Doc>
           </p>
         </>
@@ -1367,7 +1368,7 @@ function NextAction({ row, queued, terminal }) {
     parked:
       'The card keeps its issue and available harness history. Unpark to rebuild clean workspaces when work resumes.',
     controlled: terminal
-      ? label(terminal) + ' has a Codex terminal open. Exit Codex before choosing Return to workflow.'
+      ? label(terminal) + ' has a terminal open. Exit the CLI before choosing Return to workflow.'
       : row.run || queued
         ? 'Wait for this turn and any queued messages to finish. Open a session to check the conversation.'
         : report
@@ -1798,11 +1799,11 @@ export function CardSheet({ card }) {
               : data.terminal
                 ? 'You can still read previous run logs here.'
                 : live
-                  ? 'The card is on hold. Open a session to chat here or use Codex in a terminal.'
+                  ? 'The card is on hold. Open a session to chat here or open the Worker’s CLI in a terminal.'
                   : 'View a run without pausing. Take control to freeze this card after the current turn.'
           }
         >
-          <CodexTerminal detail={data} />
+          <WorkerTerminal detail={data} />
           {data.runs.length ? <Runs runs={data.runs} /> : <Empty>No Worker has started.</Empty>}
         </Panel>
       </div>
@@ -1885,7 +1886,7 @@ export function Session({ run, card, info }) {
   return (
     <Sheet name={label(meta?.worker || 'Session') + ' · ' + id(active)} close={dismiss} wide>
       {row && <h3>{row.title}</h3>}
-      {session && <CodexTerminal detail={detail} selected={session} />}
+      {session && <WorkerTerminal detail={detail} selected={session} />}
       {meta && (
         <>
           <div className="gl-row">
@@ -1914,8 +1915,13 @@ export function Session({ run, card, info }) {
                 ['Position', cfg.step],
                 ['Operation', cfg.definition || cfg.assignment || cfg.template_file],
                 ['Captured revision', cfg.graph_revision],
-                ['Harness', cfg.harness],
-                ['Model', (cfg.model || 'Profile default') + ' · ' + cfg.effort],
+                ['Harness', harnessNames[cfg.harness] || cfg.harness],
+                [
+                  'Model',
+                  (cfg.model || (cfg.harness === 'hermes' ? 'Profile default' : 'CLI default')) +
+                    ' · ' +
+                    cfg.effort,
+                ],
                 ['Revision', cfg.version],
                 ['Identity', Object.values(cfg.identity || {}).join(', ') || 'Hermes profile'],
                 ['Session', session?.thread || meta.session],

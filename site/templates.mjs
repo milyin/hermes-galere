@@ -139,7 +139,7 @@ export function homepage(options) {
     [
       '02',
       'A Developer opens a pull request',
-      'A Codex agent reads the issue, edits its own checkout, runs tests and publishes the change under your GitHub App.',
+      'A Codex or GitHub Copilot agent reads the issue, edits its own checkout, runs tests and publishes the change under your GitHub App.',
       'team/#workers',
       'What Workers can do',
     ],
@@ -198,7 +198,7 @@ export function homepage(options) {
   return layout(options, {
     title: 'Galère · A development team for Hermes Agent',
     description:
-      'Turn labeled GitHub issues into tested, reviewed pull requests with Codex in Hermes Agent. You decide when to merge.',
+      'Turn labeled GitHub issues into tested, reviewed pull requests with Codex or GitHub Copilot in Hermes Agent. You decide when to merge.',
     body: `
       <main id="content" tabindex="-1">
         <section class="wrap hero" aria-labelledby="headline">

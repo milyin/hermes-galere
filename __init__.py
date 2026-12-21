@@ -61,7 +61,7 @@ def register(ctx):
     )
     ctx.register_cli_command(
         name="galere-session",
-        help="Watch a Worker log or take control of its Codex session in this terminal",
+        help="Watch a Worker log or resume its Codex or Copilot session in this terminal",
         setup_fn=session_parser,
         handler_fn=session_command,
     )

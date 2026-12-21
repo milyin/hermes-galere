@@ -167,9 +167,16 @@ class Staff(Agent):
 
 
 class Worker(Agent):
-    harness: Literal["codex"] = "codex"
+    harness: Literal["codex", "copilot"] = "codex"
+    effort: Effort | Literal["max"] = "high"
     role: Literal["Developer", "Reviewer", "Merger", "Architect", "Custom"] = "Custom"
     app: Name | None = None
+
+    @model_validator(mode="after")
+    def valid_effort(self):
+        if self.effort == "max" and self.harness != "copilot":
+            raise ValueError("Choose max only for a Copilot model that supports it.")
+        return self
 
     @field_validator("model")
     @classmethod

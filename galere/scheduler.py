@@ -453,7 +453,7 @@ class Scheduler:
             candidates = [(r, None, None) for r in rows.values() if r["eligible"]]
             candidates.sort(key=lambda i: (-i[0]["effective"], i[0]["position"], i[0]["created"], i[0]["id"]))
             for msg in tx.all(
-                """SELECT m.*,s.worker FROM messages m JOIN sessions s ON m.session=s.id
+                """SELECT m.*,s.worker,s.harness FROM messages m JOIN sessions s ON m.session=s.id
                                  WHERE s.project=? ORDER BY m.at DESC,m.rowid DESC""",
                 project,
             ):
@@ -467,7 +467,7 @@ class Scheduler:
                 state = flow.step(snap) if snap else {}
                 name = override or state.get("worker")
                 workers = (snap or {}).get("workers", cfg["workers"])
-                if message and name not in workers:
+                if message and workers.get(name, {}).get("harness") != message["harness"]:
                     tx.execute("DELETE FROM messages WHERE id=?", message["id"])
                     tx.event("session.unavailable", project, card=card["id"], worker=name)
                     continue

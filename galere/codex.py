@@ -10,16 +10,10 @@ import tempfile
 import time
 from collections import deque
 
-import psutil
-
 from . import host, prompts, runs
-from .projects import History
+from .harness import Interrupted, saved_thread, shutdown
+from .harness import prompt as worker_prompt
 from .store import Error, encode
-
-
-class Interrupted(Error):
-    pass
-
 
 PROBE_ERROR = "Codex could not report its settings. Update Codex CLI and check its configuration."
 # App-server spells the same permission differently on threads and turns.
@@ -29,36 +23,6 @@ ACCESS_ERROR = (
     "Codex did not grant full access without approval prompts. "
     "Check whether a managed policy limits this account."
 )
-
-
-def shutdown(process):
-    """Stop only this invocation's process tree, giving the app server time to exit."""
-    try:
-        children = psutil.Process(process.pid).children(recursive=True)
-    except psutil.NoSuchProcess:
-        children = []
-    if process.stdin:
-        process.stdin.close()
-    try:
-        process.wait(timeout=2)
-    except subprocess.TimeoutExpired:
-        process.terminate()
-        try:
-            process.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait(timeout=5)
-    for child in children:
-        try:
-            child.terminate()
-        except psutil.NoSuchProcess:
-            pass
-    _, left = psutil.wait_procs(children, timeout=1)
-    for child in left:
-        try:
-            child.kill()
-        except psutil.NoSuchProcess:
-            pass
 
 
 class Client:
@@ -245,10 +209,7 @@ def check_access(store):
 
 def execute(store, run, workspace, log, check, timeout):
     cwd, env, directories = workspace
-    with store.transaction(read=True) as tx:
-        record = tx.one("SELECT thread FROM sessions WHERE id=?", run["session"])
-    if not record:
-        raise Interrupted("This session is no longer active")
+    prior = saved_thread(store, run)
     process = subprocess.Popen(
         ["codex", "app-server", "--listen", "stdio://"],
         cwd=cwd,
@@ -259,17 +220,11 @@ def execute(store, run, workspace, log, check, timeout):
     )
     client = Client(process, check, log)
     try:
-        bound = client.thread(cwd, run["config"]["model"], record["thread"])
+        bound = client.thread(cwd, run["config"]["model"], prior)
         _worker_access(bound)
         thread = bound["thread"]["id"]
         runs.identify(store, run, bound["model"], thread=thread)
-        memory = History(store, run["project"]).memory(run["worker"])
-        prompt = prompts.worker(run, memory, directories)
-        if run["purpose"] == "dialogue":
-            log.write("operator", run["context"]["input"])
-        else:
-            log.write("system", f"{run['purpose']} · {prompts.signature(run)}")
-            log.prompt(prompt)
+        prompt = worker_prompt(store, run, directories, log)
         check()
         result = client.rpc(
             "turn/start",
@@ -294,3 +249,24 @@ def execute(store, run, workspace, log, check, timeout):
     finally:
         client.selector.close()
         shutdown(process)
+
+
+def resume_arguments(cwd, config, thread):
+    # Use the terminal's own process. A shared daemon may have unrelated credentials.
+    args = [
+        "codex",
+        "resume",
+        "--no-daemon",
+        "-C",
+        str(cwd),
+        "--sandbox",
+        THREAD_ACCESS["sandbox"],
+        "--ask-for-approval",
+        THREAD_ACCESS["approvalPolicy"],
+    ]
+    if model := config.get("model"):
+        args += ["--model", model]
+    if effort := config.get("effort"):
+        args += ["-c", "model_reasoning_effort=" + json.dumps(effort)]
+    args.append(thread)
+    return args

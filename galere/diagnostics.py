@@ -123,11 +123,11 @@ class Operation:
         if action == "verify" and isinstance(value, list):
             self.checks(value)
         if action == "check_prerequisites" and isinstance(value, dict) and value.get("ready") is False:
-            self.item["issues"] = [
-                name
-                for name in ("git", "gh", "codex", "github")
-                if not value.get("checks", {}).get(name, {}).get("configured")
-            ]
+            checks = value.get("checks", {})
+            names = ["git", "gh", "github"]
+            if not any(checks.get(name, {}).get("configured") for name in ("codex", "copilot")):
+                names.extend(("codex", "copilot"))
+            self.item["issues"] = [name for name in names if not checks.get(name, {}).get("configured")]
         if (action == "sync" and value) or self.item.get("issues"):
             self.item["state"] = "attention"
         if action in ("run", "request_merge"):

@@ -11,6 +11,8 @@ import {
   Input,
   IntakeOff,
   hasIntake,
+  harnessNames,
+  LogLink,
   RunLink,
   Panel,
   Problem,
@@ -178,7 +180,7 @@ function References({ draft }) {
     </div>
   ) : null
 }
-function EditActions({ model, commit, allowDelete = true }) {
+function EditActions({ model, commit, allowDelete = true, invalid = false }) {
   const { ask } = useApp()
   const { draft: d, dismiss } = model
   const warning = {
@@ -199,7 +201,7 @@ function EditActions({ model, commit, allowDelete = true }) {
       )}
       <span className="gl-spacer" />
       <Button onClick={dismiss}>Cancel</Button>
-      <Button tone="primary" onClick={() => commit(false)}>
+      <Button tone="primary" disabled={invalid} onClick={() => commit(false)}>
         {d.installation ? 'Save changes' : 'Apply to draft'}
       </Button>
     </>
@@ -211,6 +213,37 @@ function AgentForm({ model }) {
   const { d, bind, commit, keyField, update, showFields, pinned } = useEditMap(model)
   const isStaff = d.key === 'staff'
   const [editingGoal, editGoal] = useState(false)
+  const [preferences, remember] = useState({})
+  const [catalog, report] = useState()
+  const { harness, model: chosen, effort } = d.value
+  const copilot = harness === 'copilot'
+  const access = copilot && catalog?.models ? catalog : null
+  const available = access?.models[chosen || access.model]
+  const unsupported = access && !available
+  const levels = available
+    ? available.length
+      ? available
+      : ['none']
+    : ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', ...(copilot ? ['max'] : [])]
+  const invalidEffort = !levels.includes(effort)
+  const switchCli = (next) => {
+    remember({ ...preferences, [harness]: { model: chosen, effort } })
+    update({ harness: next, ...(preferences[next] || { model: '', effort: 'high' }) })
+  }
+  const checkCatalog = () => {
+    report({ loading: true })
+    act('check_tools', { harness: 'copilot' }, report, (e) => {
+      report({ error: e.message })
+      return true
+    })
+  }
+  const chooseModel = (value) => {
+    const supported = access?.models[value || access.model]
+    const patch = { model: value }
+    if (supported && !supported.includes(effort))
+      patch.effort = supported.includes('high') ? 'high' : supported[0] || 'none'
+    update(patch)
+  }
   const roleDefault = state.catalog.role_prompts[d.value.role]
   const renaming = d.name.trim() !== d.original
   const save = d.installation
@@ -229,7 +262,14 @@ function AgentForm({ model }) {
     <Sheet
       name={d.existing ? label(d.name) : 'Add Worker'}
       close={model.dismiss}
-      footer={<EditActions model={model} commit={save} allowDelete={!isStaff} />}
+      footer={
+        <EditActions
+          model={model}
+          commit={save}
+          allowDelete={!isStaff}
+          invalid={unsupported || invalidEffort}
+        />
+      }
     >
       <div className={d.installation ? 'gl-callout' : 'gl-stack'}>
         {d.installation ? 'Shared across every project. ' : ''}
@@ -243,8 +283,8 @@ function AgentForm({ model }) {
             <strong>
               {pinned.length} open {pinned.length === 1 ? 'card uses' : 'cards use'} {d.original}.
             </strong>{' '}
-            These cards keep their original role, model and prompts. Waiting cards use the new settings at
-            first dispatch.
+            These cards keep their original role, CLI, model and prompts. Waiting cards use the new settings
+            at first dispatch.
             {renaming && ' After a rename the original Worker uses the repository’s default GitHub App.'}
           </div>
         )}
@@ -277,12 +317,38 @@ function AgentForm({ model }) {
             label="Harness"
             note={
               <>
-                The <Doc topic="workers">program that runs this Worker</Doc> on the gateway.
+                Choose the <Doc topic="workers">CLI for this Worker</Doc>. Each CLI uses its own model
+                settings.
               </>
             }
-            options={['codex']}
+            options={Object.entries(harnessNames)}
             {...bind('harness')}
+            onChange={switchCli}
           />
+        )}
+        {copilot && (
+          <div className="gl-stack gl-span">
+            <div className="gl-row">
+              <Button tone="small" onClick={checkCatalog} disabled={catalog?.loading}>
+                {catalog?.loading
+                  ? 'Checking Copilot…'
+                  : access
+                    ? 'Check models again'
+                    : 'Load Copilot models'}
+              </Button>
+              <Doc topic="copilot">Copilot setup</Doc>
+              {catalog && <LogLink action="check_tools" />}
+            </div>
+            {catalog?.error ? (
+              <Problem>{catalog.error}</Problem>
+            ) : (
+              <small role="status">
+                {access
+                  ? Object.keys(access.models).length + ' models available. Default · ' + access.model
+                  : 'Check sign-in and list the models available on the gateway. This sends no prompt.'}
+              </small>
+            )}
+          </div>
         )}
         <Input
           label="Model"
@@ -291,14 +357,34 @@ function AgentForm({ model }) {
               Use a <Doc topic="model">model ID</Doc> or leave blank for the default.
             </>
           }
-          placeholder={isStaff ? 'Profile default' : 'Codex default'}
+          placeholder={isStaff ? 'Profile default' : harnessNames[harness] + ' default'}
           {...bind('model')}
+          options={
+            access
+              ? [
+                  ['', 'Default · ' + access.model],
+                  ...(unsupported && chosen ? [chosen] : []),
+                  ...Object.keys(access.models),
+                ]
+              : undefined
+          }
+          onChange={chooseModel}
+          error={
+            unsupported
+              ? 'This model is unavailable on the gateway. Choose another model.'
+              : bind('model').error
+          }
         />
         <Input
           label="Reasoning"
-          note="Choose an effort level supported by this model. More effort can cost more."
-          options={['none', 'minimal', 'low', 'medium', 'high', 'xhigh']}
+          note={
+            available?.length === 0
+              ? 'This model manages its own reasoning. Galère sends no effort setting.'
+              : 'Choose an effort level supported by this model. More effort can cost more.'
+          }
+          options={invalidEffort ? [[effort, effort + ' (unsupported)'], ...levels] : levels}
           {...bind('effort')}
+          error={invalidEffort ? 'Choose a supported reasoning level.' : bind('effort').error}
         />
       </div>
       {isStaff ? (
@@ -413,8 +499,13 @@ export function Team({ workflow, installation = false }) {
   const model = useConfig(workflow)
   const { cfg, edit, draft } = model
   const [memory, view] = useState()
+  const tools = new Set(Object.values(cfg?.workers || {}).map((worker) => worker.harness))
   const fresh = {
-    harness: 'codex',
+    harness:
+      (tools.size === 1 && tools.has('copilot')) ||
+      (state.prerequisites?.copilot && !state.prerequisites?.codex)
+        ? 'copilot'
+        : 'codex',
     role: 'Custom',
     model: '',
     effort: 'high',
@@ -436,8 +527,10 @@ export function Team({ workflow, installation = false }) {
             </div>
             <p>{description[staff ? name : value.role]}</p>
             <p>
-              {staff ? profile?.name || 'Profile not created' : value.role + ' · codex'} ·{' '}
-              {value.model || 'Default model'} · {value.effort}
+              {staff
+                ? profile?.name || 'Profile not created'
+                : value.role + ' · ' + harnessNames[value.harness]}{' '}
+              · {value.model || 'Default model'} · {value.effort}
             </p>
             {!staff && (
               <small>{assigned.join(' · ') || 'Unassigned · add to an operation or schedule'}</small>
@@ -522,8 +615,8 @@ export function Team({ workflow, installation = false }) {
         name="Team"
         note={
           <>
-            <Doc topic="workers">Workers</Doc> use Codex to do project work. <Doc topic="staff">Staff</Doc>{' '}
-            are Hermes profiles that manage the workflow.
+            <Doc topic="workers">Workers</Doc> can use Codex or Copilot, independently of one another.{' '}
+            <Doc topic="staff">Staff</Doc> are Hermes profiles that manage the workflow.
           </>
         }
       >

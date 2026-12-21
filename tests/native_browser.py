@@ -188,7 +188,7 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
                 nav("Cards")
                 button("Open card Session check")
                 button("Sessions and runs ↓")
-                command = app.get_by_label("Codex command for Developer", exact=True)
+                command = app.get_by_label(re.compile("^(Codex|Copilot) command for Developer$"))
                 expect(command).to_have_text(
                     re.compile(r"^hermes galere-session Developer [a-f0-9]{20} --take$")
                 )

@@ -36,7 +36,7 @@ def entry(ref="HEAD"):
         "platforms": ["linux", "macos"],
         "known_issues": [
             "The background scheduler requires the default in_process plugin mode in Hermes 1.0.5.",
-            "Requires Git, gh, an installed GitHub App and a configured Codex CLI on the gateway host.",
+            "Requires Git, gh, an installed GitHub App and Codex CLI or GitHub Copilot CLI on the gateway host.",
         ],
         "capabilities": capabilities,
     }

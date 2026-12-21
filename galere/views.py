@@ -124,6 +124,7 @@ def detail(tx, card):
         card,
         row["generation"],
     )
+    sessions = [s for s in sessions if terminal.current_session(row, s)]
     connected = terminal.attached(tx, row)
     if not connected and row["phase"] != "closed" and row["hold"] != "parked":
         for session in sessions:

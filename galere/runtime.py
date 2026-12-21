@@ -20,7 +20,9 @@ from . import (
     VERSION,
     channel,
     codex,
+    copilot,
     diagnostics,
+    harness,
     host,
     logs,
     profiles,
@@ -39,6 +41,15 @@ from .manager import InvalidAgreement, Manager
 from .projects import Projects
 from .scheduler import Scheduler, complete, incident
 from .store import Error
+
+
+def worker_turn(store, run, checkout, log, check, duration):
+    name = run["config"]["harness"]
+    adapter = {"codex": codex, "copilot": copilot}.get(name)
+    if not adapter:
+        raise Error("Unsupported Worker CLI. Check Workflow → Team.")
+    log.write("progress", f"Opening the {harness.NAMES[name]} session")
+    return adapter.execute(store, run, checkout, log, check, duration)
 
 
 def owner_key(pid):
@@ -265,7 +276,7 @@ def _staff(store, run, log, check):
         final, err = _staff_output(child, prompt.encode(), store, run, log, check)
     finally:
         if child.poll() is None:
-            codex.shutdown(child)
+            harness.shutdown(child)
     if child.returncode or not final or final["exit_code"]:
         log.write("error", (final or {}).get("error") or err.decode(errors="replace")[-2000:])
         raise Error("Hermes Staff turn failed. Check this profile's model and credentials.")
@@ -352,7 +363,7 @@ def verify_worker(manager, run, raw, *, original=None, check=lambda: None):
         op = cfg.get("checks", {}).get(result["status"])
         try:
             extra = _publication(manager, run, result, raw, output, original, check)
-        except (Unavailable, codex.Interrupted):
+        except (Unavailable, harness.Interrupted):
             raise
         except (InvalidAgreement, roadmap.Reassess) as exc:
             if op not in steps.STALE | {"targets", "verify_plans"}:
@@ -404,7 +415,7 @@ def verify_available(verify, check, log):
     while True:
         try:
             check()
-        except codex.Interrupted as stopped:
+        except harness.Interrupted as stopped:
             raise Unavailable("Verification interrupted after the Worker replied.") from stopped
         try:
             return verify()
@@ -417,7 +428,7 @@ def verify_available(verify, check, log):
             for _ in range(delay):
                 try:
                     check()
-                except codex.Interrupted as stopped:
+                except harness.Interrupted as stopped:
                     raise Unavailable("Verification interrupted during an outage.") from stopped
                 time.sleep(1)
             delay = min(delay * 2, 30)
@@ -456,10 +467,10 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             nonlocal last_beat
             stamp = time.monotonic()
             if stopped or stamp > deadline:
-                raise codex.Interrupted("Turn interrupted or timed out")
+                raise harness.Interrupted("Turn interrupted or timed out")
             if stamp >= last_beat + 2:
                 if not runs.heartbeat(store, run_id):
-                    raise codex.Interrupted("Cancelled by operator or Technician")
+                    raise harness.Interrupted("Cancelled by operator or Technician")
                 last_beat = stamp
 
         check()
@@ -512,8 +523,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                     cfg = run["context"]["project"]
                     Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg).preflight(row)
                     check()
-            log.write("progress", "Opening the Codex session")
-            raw, metrics = codex.execute(store, run, checkout, log, check, duration)
+            raw, metrics = worker_turn(store, run, checkout, log, check, duration)
         raw = logs.redact(raw, grants.values())
         if run["kind"] == "worker" and run["purpose"] != "dialogue":
             cfg = run["context"]["project"]
@@ -530,7 +540,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                     )
                     metrics.update(verified)
                     break
-                except (roadmap.Reassess, InvalidAgreement, codex.Interrupted, Unavailable):
+                except (roadmap.Reassess, InvalidAgreement, harness.Interrupted, Unavailable):
                     raise
                 except Error as exc:
                     fault = {
@@ -550,7 +560,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                     run["purpose"] = "resend"
                     if checkout is None:
                         checkout = prepare(store, run, grants)
-                    raw, usage = codex.execute(store, run, checkout, log, check, duration)
+                    raw, usage = worker_turn(store, run, checkout, log, check, duration)
                     raw = logs.redact(raw, grants.values())
                     for key, value in usage.items():
                         metrics[key] = (
@@ -609,6 +619,8 @@ def pulse(store):
                 diagnostics.step("Collect replies and clean released workspaces")
                 scheduler.reconcile()
                 workspace.clean(store)
+                if host.refresh_script(store):
+                    diagnostics.step("Updated the scheduler to forward COPILOT_HOME")
                 profiles.refresh_idle(store)
                 diagnostics.step("Check machine limits, schedules and health")
                 scheduler.sample()

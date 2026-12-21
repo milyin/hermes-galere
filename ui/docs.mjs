@@ -6,6 +6,7 @@ export const topics = {
   setup: 'setup/',
   tools: 'setup/#prerequisites',
   codex: 'setup/#how-codex-runs',
+  copilot: 'setup/#how-copilot-runs',
   gateway: 'team/#gateway',
   operator: 'team/#operator',
   app: 'team/#github-app',

@@ -3,14 +3,14 @@ id: workflow-at-dispatch
 fixture: card
 origin:
   kind: constructed
-  note: Change the review model and replies while one card is running and another is waiting for its slot.
+  note: Switch only the Reviewer from Codex to Copilot and edit replies while one card is running and another is waiting for its slot.
 project:
   workers:
-    Reviewer: {model: original}
+    Reviewer: {harness: codex, model: original}
 
 steps:
   - {at: 0, send: operator.create}
-  - {at: 0, expect: worker.request, match: {worker: Developer}, count: 1, as: first}
+  - {at: 0, expect: worker.request, match: {worker: Developer, harness: codex}, count: 1, as: first}
   - {at: 1, send: operator.create}
   - {at: 1, expect: cards, match: {captured: false, eligible: true}, count: 1}
   - {at: 1, expect: pipeline.captured, count: 1}
@@ -20,7 +20,7 @@ steps:
     send: operator.workflow
     with:
       workers:
-        Reviewer: {model: revised}
+        Reviewer: {harness: copilot, model: revised, effort: max}
       operations:
         review:
           choices:
@@ -40,17 +40,17 @@ steps:
   - {at: 5, send: worker.reply, with: {request: $first.request, result: ready}}
   - at: 5
     expect: worker.request
-    match: {worker: Reviewer, model: original, choices: [accept, blocked, decline]}
+    match: {worker: Reviewer, harness: codex, model: original, effort: high, choices: [accept, blocked, decline]}
     count: 1
     as: first_review
   - {at: 6, send: worker.reply, with: {request: $first_review.request, result: accept}}
   - {at: 6, expect: cards, match: {phase: approval}, count: 1}
   - {at: 6, expect: pipeline.captured, match: {at: 6, pipeline: develop}, count: 1}
-  - {at: 6, expect: worker.request, match: {at: 6, worker: Developer}, count: 1, as: second}
+  - {at: 6, expect: worker.request, match: {at: 6, worker: Developer, harness: codex}, count: 1, as: second}
   - {at: 7, send: worker.reply, with: {request: $second.request, result: ready}}
   - at: 7
     expect: worker.request
-    match: {worker: Reviewer, model: revised, choices: [accept, blocked, decline, missing_evidence]}
+    match: {worker: Reviewer, harness: copilot, model: revised, effort: max, choices: [accept, blocked, decline, missing_evidence]}
     count: 1
     as: second_review
   - at: 8

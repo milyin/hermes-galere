@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -22,11 +23,13 @@ import os
 
 home = Path(__file__).resolve().parent.parent
 env = {k: os.environ[k] for k in ("PATH","HOME","TMPDIR","LANG","LC_ALL","USER","LOGNAME",
-       "XDG_RUNTIME_DIR","DBUS_SESSION_BUS_ADDRESS","CODEX_HOME","HERMES_DISABLE_LAZY_INSTALLS") if k in os.environ}
+       "XDG_RUNTIME_DIR","DBUS_SESSION_BUS_ADDRESS","CODEX_HOME","COPILOT_HOME","HERMES_DISABLE_LAZY_INSTALLS") if k in os.environ}
 env["HERMES_HOME"] = str(home)
 subprocess.run(["hermes", "-p", "default", "galere-pulse"], env=env,
                stdin=subprocess.DEVNULL, check=True, timeout=100)
 """
+_PREVIOUS_CRON = CRON.replace('"COPILOT_HOME",', "")
+_EARLY_CRON = _PREVIOUS_CRON.replace(',"HERMES_DISABLE_LAZY_INSTALLS"', "")
 
 
 def installation():
@@ -76,6 +79,7 @@ def environment(home, *, worker=False):
         "XDG_RUNTIME_DIR",
         "DBUS_SESSION_BUS_ADDRESS",
         "CODEX_HOME",
+        "COPILOT_HOME",
         "TZ",
         "SSL_CERT_FILE",
         "SSL_CERT_DIR",
@@ -141,6 +145,32 @@ def lock(path, *, wait=True):
             fcntl.flock(stream, fcntl.LOCK_UN)
 
 
+def _upgrade_script(path):
+    # Do not replace a customized script or follow links. Atomic replacement
+    # lets an already running Hermes cron process finish on the old version.
+    if (
+        path.is_symlink()
+        or not path.is_file()
+        or path.read_bytes() not in (_PREVIOUS_CRON.encode(), _EARLY_CRON.encode())
+    ):
+        return False
+    with tempfile.TemporaryDirectory(dir=path.parent) as temp:
+        temporary = Path(temp) / path.name
+        temporary.write_bytes(CRON.encode())
+        temporary.replace(path)
+    return True
+
+
+def refresh_script(store):
+    """Update an existing scheduler on the first pulse after upgrading Galère."""
+    try:
+        with lock(store.root / "host.lock", wait=False):
+            return _upgrade_script(home(store) / "scripts" / (PULSE + ".py"))
+    except OSError:
+        # A concurrent edit or read-only host must not stop unrelated jobs.
+        return False
+
+
 def scheduler(store, enabled, minutes=1):
     if type(enabled) is not bool:
         raise Error("Choose whether the Hermes scheduler should be enabled")
@@ -150,7 +180,10 @@ def scheduler(store, enabled, minutes=1):
     with lock(store.root / "host.lock"):
         with store.transaction(read=True) as tx:
             state = tx.option("cron", {})
-        if script.exists() and (script.is_symlink() or script.read_text() != CRON):
+        _upgrade_script(script)
+        if script.is_symlink() or (
+            script.exists() and (not script.is_file() or script.read_bytes() != CRON.encode())
+        ):
             raise Error(f"Move the unrelated or modified script {script} before continuing")
         if enabled:
             probe = hermes(store, PULSE, "--help", allow_failure=True)
@@ -339,4 +372,4 @@ def unregister(store, project):
 
 def prerequisites():
     """Cheap presence hints for overview polling. Run configuration probes separately."""
-    return {name: bool(shutil.which(name)) for name in ("git", "gh", "codex")}
+    return {name: bool(shutil.which(name)) for name in ("git", "gh", "codex", "copilot")}

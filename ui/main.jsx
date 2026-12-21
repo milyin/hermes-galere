@@ -326,7 +326,7 @@ function App({ ctx, selection }) {
       const reply = await write(action, { project: state.project?.id || '', ...data }, trace)
       then?.(reply)
       const messages = {
-        check_tools: 'Codex ready · ' + reply?.model,
+        check_tools: reply?.model ? 'CLI ready · ' + reply.model : 'Project tools are ready',
         run: reply ? 'Run started · follow it in Runs' : 'Run skipped · see Runs for the reason',
         sync: reply || 'Configuration synchronized',
         configure: 'Saved to project Git',

@@ -11,12 +11,14 @@ from pathlib import Path
 import pytest
 
 from galere import workspace
+from galere.config import Project
 from galere.projects import Projects
 from galere.runtime import engine
 from galere.scheduler import slots
 from galere.service import Service
 from galere.store import Store
 
+from .copilot_provider import install
 from .fake import project
 from .local_model import codex_home, endpoint
 from .test_codex import repo
@@ -31,14 +33,18 @@ def until(probe, *, seconds=25):
     raise AssertionError("Process readiness timeout")
 
 
-@pytest.mark.skipif(not shutil.which("codex"), reason="requires Codex CLI")
+@pytest.mark.parametrize("harness", ["codex", "copilot"])
 @pytest.mark.parametrize("interrupt", [None, "park", "restart"])
-def test_independent_invocation(tmp_path, monkeypatch, interrupt):
+def test_independent_invocation(tmp_path, monkeypatch, interrupt, harness):
+    if not shutil.which(harness):
+        pytest.skip(f"Requires {harness}")
     s = Store(tmp_path / "store")
     # These process tests need a real dispatch even on a busy CI runner.
     # The admission tests exercise CPU refusal with a deterministic probe.
     Service(s).operator("settings", {"settings": {"cpu_percent": 0}})
-    p = Projects(s).create(project(), paused=False)
+    cfg = Project.parse(project())
+    cfg["workers"]["Developer"]["harness"] = harness
+    p = Projects(s).create(cfg, paused=False)
     card = Service(s).operator("card.create", dict(title="Recover", project=p, links={"task": "work:X"}))
     repo(tmp_path / "repo")
     folder = tmp_path / "bin"
@@ -77,6 +83,8 @@ def test_independent_invocation(tmp_path, monkeypatch, interrupt):
 
     with endpoint(respond) as (port, calls):
         codex_home(tmp_path / "codex", port)
+        if harness == "copilot":
+            install(folder, port)
         subprocess.run([str(launcher), "dispatch"], env=env, cwd=tmp_path, check=True, timeout=15)
         try:
             assert first.wait(25), saved()

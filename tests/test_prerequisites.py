@@ -11,13 +11,14 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from galere import api, codex, github, host, keys, owner, prerequisites
+from galere import api, codex, copilot, github, host, keys, owner, prerequisites
 from galere.config import InvalidFields
 from galere.github import Apps
 from galere.service import Service
 from galere.store import Error, Store
 
 from .fake import project, webapp_request
+from .test_copilot import ACCESS, mixed
 from .test_github import key, unpack
 
 
@@ -554,3 +555,113 @@ def test_resume_cannot_start_a_different_revision(gateway, monkeypatch):
     with pytest.raises(Error, match="changed"):
         service.operator("resume", request)
     assert service.read("overview", {})["project"]["paused"]
+
+
+@pytest.fixture
+def both(gateway, monkeypatch):
+    gateway.installs[1] = [install()]
+    gateway.secret = json.dumps({"1": key()[1]})
+    gateway.tools["copilot"] = True
+    monkeypatch.setattr(copilot, "check_access", lambda _: ACCESS)
+    return gateway
+
+
+def test_setup_either_cli_and_explicit_team_choices(both, monkeypatch):
+    do = both.service.operator
+    report = both.inspect()
+    assert report["ready"] and report["can_restore"]
+    assert {key for key, row in report["checks"].items() if row.get("group") == "coding"} == {
+        "codex",
+        "copilot",
+    }
+    assert set(report["starter_workers"]) == set(mixed())
+    assert do("check_tools", {"harness": "copilot"}) == ACCESS
+    with pytest.raises(Error, match="codex or copilot"):
+        do("check_tools", {"harness": "custom"})
+    first = do("create", {"config": project()})
+    with both.service.store.transaction(read=True) as tx:
+        assert all(w["harness"] == "codex" for w in tx.project(first)["config"]["workers"].values())
+
+    def unavailable(store):
+        raise Error("Sign in first.")
+
+    monkeypatch.setattr(codex, "check_access", unavailable)
+    assert both.inspect()["ready"]
+    pid = do("create", {"config": project(name="Copilot only")})
+    both.tools["codex"] = False
+    assert both.inspect()["ready"]
+    assert do("check_tools", {"project": pid}) == ACCESS
+    with both.service.store.transaction(read=True) as tx:
+        assert all(w["harness"] == "copilot" for w in tx.project(pid)["config"]["workers"].values())
+    assert do("resume", {"project": pid})
+    with pytest.raises(InvalidFields, match="Codex CLI"):
+        do("resume", {"project": first})
+    with pytest.raises(InvalidFields, match="Codex CLI"):
+        do("create", {"config": project(name="No fallback", workers=mixed())})
+    monkeypatch.setattr(copilot, "check_access", unavailable)
+    assert not both.inspect()["ready"] and not both.inspect()["can_restore"]
+    with pytest.raises(InvalidFields, match="Set up Codex or Copilot"):
+        do("create", {"config": project()})
+
+
+def test_mixed_project_start_requires_both_and_captured_harness(both, monkeypatch):
+    do = both.service.operator
+    pid = do("create", {"config": project(workers=mixed())})
+    assert set(do("check_tools", {"project": pid})["harnesses"]) == {"codex", "copilot"}
+    both.tools["copilot"] = False
+    assert both.inspect()["ready"]
+    for action in ("resume", "check_tools"):
+        with pytest.raises(InvalidFields, match="Copilot CLI needs attention for Reviewer"):
+            do(action, {"project": pid})
+    who = mixed()["Reviewer"]
+    captured = [{"workers": {"Reviewer": who}}]
+    monkeypatch.setattr(both.service, "captured", lambda _: captured)
+    cfg = mixed()
+    cfg["Reviewer"].update(harness="codex", model="")
+    other = do("create", {"config": project(name="Now Codex", workers=cfg)})
+    with pytest.raises(InvalidFields, match="including started cards"):
+        do("check_tools", {"project": other})
+    captured.clear()
+    monkeypatch.setattr(copilot, "check_access", lambda _: pytest.fail("unselected CLI probed"))
+    both.tools["copilot"] = True
+    assert do("check_tools", {"project": other})["model"] == "fixture"
+
+
+def test_reject_unavailable_copilot_model_or_effort_at_creation(both):
+    workers = mixed()
+    workers["Reviewer"]["model"] = "unknown"
+    with pytest.raises(InvalidFields, match="Reviewer .* unavailable"):
+        both.service.operator("create", {"config": project(workers=workers)})
+    workers["Reviewer"].update(model="gpt-5.4", effort="max")
+    with pytest.raises(InvalidFields, match="supported level"):
+        both.service.operator("create", {"config": project(workers=workers)})
+    assert not both.service.read("overview", {})["projects"]
+
+
+def test_active_project_does_not_dispatch_an_unavailable_new_tool(both, monkeypatch):
+    service = both.service
+    pid = service.operator("create", {"config": project()})
+    saved = service.read("overview", {})["project"]
+    service.projects.pause(pid, False)
+    update = dict(project=pid, config=project(workers=mixed()), revision=saved["revision"])
+    both.tools["copilot"] = False
+    monkeypatch.setattr(codex, "check_access", lambda _: pytest.fail("unchanged tool probed"))
+    with pytest.raises(InvalidFields, match="Copilot CLI needs attention for Reviewer"):
+        service.operator("configure", update)
+    assert service.read("overview", {})["project"]["revision"] == saved["revision"]
+    both.tools["copilot"] = True
+    service.operator("configure", update)
+    saved = service.read("overview", {})["project"]
+    assert saved["config"]["workers"]["Reviewer"]["harness"] == "copilot"
+    update["revision"] = saved["revision"]
+    update["config"]["workers"]["Reviewer"]["model"] = "missing"
+    with pytest.raises(InvalidFields, match="Copilot model missing"):
+        service.operator("configure", update)
+    # A paused project can prepare the workflow before installation. It will
+    # still undergo the full check at start.
+    service.projects.pause(pid, True)
+    service.operator("configure", update)
+    with pytest.raises(InvalidFields, match="Copilot model missing"):
+        with monkeypatch.context() as context:
+            context.setattr(codex, "check_access", lambda _: dict(model="fixture", approval="never"))
+            service.operator("resume", {"project": pid})

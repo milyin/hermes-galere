@@ -19,9 +19,11 @@ export function usePrerequisites(call) {
         if (n !== request.current) return
         if (
           !Array.isArray(report?.apps) ||
+          !Array.isArray(report.starter_workers) ||
+          !report.starter_workers.length ||
           typeof report.ready !== 'boolean' ||
           typeof report.can_restore !== 'boolean' ||
-          ['git', 'gh', 'codex', 'github'].some((key) => {
+          ['git', 'gh', 'codex', 'copilot', 'github'].some((key) => {
             const row = report.checks?.[key]
             return typeof row?.available !== 'boolean' || typeof row.configured !== 'boolean'
           })
@@ -52,15 +54,28 @@ const tools = {
     <>
       Runs with the Hermes account’s <Doc topic="codex">full access</Doc>.
     </>,
+    <Doc topic="codex">Sign-in help</Doc>,
+  ],
+  copilot: [
+    'Copilot CLI',
+    'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli',
+    <>
+      Uses the Hermes account’s <Doc topic="copilot">Copilot sign-in</Doc> and full access.
+    </>,
+    <Doc topic="copilot">Sign-in help</Doc>,
   ],
 }
 
 function Row({ name, item, requirement, available, missing, children, ready, action }) {
-  const level = item?.requirement || requirement
+  const level = requirement === 'optional' ? requirement : item?.requirement || requirement
   return (
     <tr>
       <th scope="row">{name}</th>
-      <td data-label="Requirement">{levels[level]}</td>
+      <td data-label="Requirement">
+        {level === 'coding' || (item?.group === 'coding' && level !== 'optional')
+          ? 'Codex or Copilot'
+          : levels[level]}
+      </td>
       <td data-label="Availability">
         {item ? (
           <Tag tone={item.available ? 'good' : level === 'optional' ? 'dim' : 'amber'}>
@@ -127,8 +142,8 @@ export function Prerequisites({ inWizard = false, restore = false }) {
       name="Prerequisites"
       sub={
         <>
-          Checks run on the <Doc topic="gateway">computer running Hermes</Doc>.{' '}
-          <Doc topic="tools">What’s checked</Doc>
+          Checks run on the <Doc topic="gateway">computer running Hermes</Doc>. Set up at least one coding
+          CLI. You can use both in a project. <Doc topic="tools">What’s checked</Doc>
         </>
       }
       action={
@@ -149,26 +164,24 @@ export function Prerequisites({ inWizard = false, restore = false }) {
             </tr>
           </thead>
           <tbody>
-            {Object.entries(tools).map(([key, [title, url, detail]]) => {
+            {Object.entries(tools).map(([key, [title, url, detail, help]]) => {
               const item = checks?.[key]
+              const coding = key === 'codex' || key === 'copilot'
+              const optional =
+                coding && !item?.configured && (checks?.codex.configured || checks?.copilot.configured)
               return (
                 <Row
                   key={key}
                   name={title}
                   item={item}
-                  requirement="required"
+                  requirement={coding ? (optional ? 'optional' : 'coding') : 'required'}
                   available="Installed"
                   missing="Missing"
                   ready={detail}
                 >
                   {item?.available ? (
                     <>
-                      {item.error}{' '}
-                      {key === 'codex' ? (
-                        <Doc topic="codex">Codex access</Doc>
-                      ) : (
-                        <Doc topic="tools">Troubleshoot</Doc>
-                      )}
+                      {item.error} {help || <Doc topic="tools">Troubleshoot</Doc>}
                     </>
                   ) : (
                     <>

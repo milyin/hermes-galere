@@ -1,6 +1,6 @@
 # Galère documentation
 
-Galère is a plugin for [Hermes Agent](https://github.com/NousResearch/hermes-agent). You choose GitHub issues. Galère runs development and review with Codex, then waits for your agreement before merging. You follow the work in the Hermes WebApp.
+Galère is a plugin for [Hermes Agent](https://github.com/NousResearch/hermes-agent). You choose GitHub issues. Galère runs development and review with Codex or GitHub Copilot, then waits for your agreement before merging. You follow the work in the Hermes WebApp.
 
 ## Start here
 
@@ -34,6 +34,6 @@ Galère is a plugin for [Hermes Agent](https://github.com/NousResearch/hermes-ag
 - [WebApp, CLI and Staff API](API.md) — Look up requests, results and side effects.
 - [Runtime contracts](CONTRACTS.md) — Check card transitions, the Worker protocol, evidence and persistence.
 - [Testing and scenarios](TESTING.md) — Reproduce a problem without touching a real repository.
-- [Verification and limits](VERIFICATION.md) — Check what was exercised for version 0.6.0 and what still needs a real deployment.
+- [Verification and limits](VERIFICATION.md) — Check what was exercised for version 0.7.0 and what still needs a real deployment.
 
 Report problems in [GitHub Issues](https://github.com/milyin/hermes-galere/issues). Include the Galère and Hermes versions, what you tried and what you expected. Remove secrets, private URLs and sensitive log entries first.

@@ -9,6 +9,7 @@ import {
   Input,
   IntakeOff,
   hasIntake,
+  harnessNames,
   IssueList,
   Link,
   Pairs,
@@ -617,6 +618,7 @@ export function Wizard({ restore = false, checked = false }) {
   const formId = useId()
   const [values, set] = useState(initial)
   const [workflow, changeWorkflow] = useState({ enabled: false, text: '' })
+  const [choices, choose] = useState({})
   const [step, advance] = useState(0)
   const [manual, enter] = useState(false)
   const [errors, mark] = useState({})
@@ -633,6 +635,8 @@ export function Wizard({ restore = false, checked = false }) {
         .catch(() => {})
         .finally(() => wait(false))
   }, [checked, check])
+  const available = Object.keys(harnessNames).filter((key) => report?.checks[key]?.configured)
+  const starters = (report?.starter_workers || []).map((name) => [name, choices[name] || available[0]])
   const ready = !opening && (restore ? report?.can_restore : report?.ready)
   const heading = useStepHeading(ready ? step : -1, failure)
   const name = repoName(values.repo)
@@ -773,7 +777,12 @@ export function Wizard({ restore = false, checked = false }) {
     return true
   }
   const canCreate = restore || projectReady(checks, config(app))
-  const readyToSave = canCreate && (!workflow.enabled || !!workflow.preview)
+  const readyToSave =
+    canCreate &&
+    (restore ||
+      (workflow.enabled
+        ? !!workflow.preview
+        : starters.length > 0 && starters.every(([, key]) => available.includes(key))))
   const verifyProject = async (details) => {
     setPhase('Checking access…')
     remember('verify')
@@ -810,7 +819,13 @@ export function Wizard({ restore = false, checked = false }) {
         remember(restore ? 'restore' : 'create')
         setPhase(restore ? 'Restoring…' : 'Creating project…')
         const project = await write(restore ? 'restore' : 'create', {
-          config: config(app),
+          config:
+            restore || workflow.enabled
+              ? config(app)
+              : {
+                  ...config(app),
+                  workers: Object.fromEntries(starters.map(([role, harness]) => [role, { role, harness }])),
+                },
           workflow: workflow.enabled ? workflow.text : undefined,
         })
         select(project)
@@ -1010,8 +1025,8 @@ export function Wizard({ restore = false, checked = false }) {
                     ) : (
                       <>
                         Galère <Doc topic="verify">checks access</Doc> without changing GitHub. Use a trusted
-                        repository. After you <Doc topic="start">start automation</Doc>, Codex can run its
-                        code on this computer and use model credits.
+                        repository. After you <Doc topic="start">start automation</Doc>, coding agents can run
+                        its code on this computer and use model credits.
                       </>
                     )}
                   </div>
@@ -1072,11 +1087,43 @@ export function Wizard({ restore = false, checked = false }) {
                   ) : canCreate ? (
                     <>
                       {!workflow.enabled && (
-                        <p>
-                          Galère checks for labeled issues every 10 minutes by default. It creates a{' '}
-                          <Doc topic="cards">card</Doc> for each task and waits for{' '}
-                          <Doc topic="approval">your approval on GitHub</Doc> before merging.
-                        </p>
+                        <>
+                          <p>
+                            Galère checks for labeled issues every 10 minutes by default. It creates a{' '}
+                            <Doc topic="cards">card</Doc> for each task and waits for{' '}
+                            <Doc topic="approval">your approval on GitHub</Doc> before merging.
+                          </p>
+                          <h4>Coding tools</h4>
+                          {available.length === 1 && starters.every(([, key]) => available.includes(key)) ? (
+                            <p>
+                              {harnessNames[available[0]]} will run each <Doc topic="workers">Worker</Doc>.
+                              You can change them individually in Workflow → Team.
+                            </p>
+                          ) : (
+                            <>
+                              <p>
+                                Choose a CLI for each <Doc topic="workers">Worker</Doc>. You can set models
+                                and reasoning levels in Workflow → Team before starting.
+                              </p>
+                              <div className="gl-form">
+                                {starters.map(([name, value]) => (
+                                  <Input
+                                    key={name}
+                                    label={name + ' CLI'}
+                                    value={value}
+                                    options={Object.entries(harnessNames)}
+                                    error={
+                                      !available.includes(value)
+                                        ? 'Set up this CLI or choose a ready one.'
+                                        : undefined
+                                    }
+                                    onChange={(v) => choose({ ...choices, [name]: v })}
+                                  />
+                                ))}
+                              </div>
+                            </>
+                          )}
+                        </>
                       )}
                       <InitialWorkflow config={config(app)} value={workflow} change={changeWorkflow} />
                     </>
@@ -1187,6 +1234,9 @@ export function Activation({ project, created = false, restore = false }) {
   const [attempt, update] = useState()
   const current = state.project?.id === project ? state.project : null
   const config = current?.config
+  const harnesses = [...new Set(Object.values(config?.workers || {}).map((w) => w.harness))]
+  const cliNames = harnesses.map((key) => harnessNames[key]).join(' and ')
+  const accessLabel = 'full file and network access'
   const scheduler = !!state.cron.enabled
   const affected = state.projects.filter((p) => p.id !== project && !p.paused)
   const enabled = Object.values(config?.schedules || {})
@@ -1360,9 +1410,15 @@ export function Activation({ project, created = false, restore = false }) {
                   Staff and Worker runs can incur charges, including after you close this page.
                 </p>
                 <p>
-                  Codex can run commands without asking, with the Hermes account’s{' '}
-                  <Doc topic="codex">full file and network access</Doc>. Start only with repositories you
-                  trust.
+                  {cliNames} can run commands without asking, with the Hermes account’s{' '}
+                  {harnesses.length > 1 ? (
+                    <Doc topic="tools">{accessLabel}</Doc>
+                  ) : harnesses[0] === 'copilot' ? (
+                    <Doc topic="copilot">{accessLabel}</Doc>
+                  ) : (
+                    <Doc topic="codex">{accessLabel}</Doc>
+                  )}
+                  . Start only with repositories you trust.
                 </p>
                 {scheduler ? (
                   <p>
@@ -1378,9 +1434,9 @@ export function Activation({ project, created = false, restore = false }) {
                   </p>
                 )}
                 <p>
-                  Galère checks Codex and GitHub, then prepares the <Doc topic="staff">Staff profiles</Doc>{' '}
-                  that manage this workflow. If your provider needs a key per profile,{' '}
-                  <Doc topic="profiles">check model access in Team</Doc>.
+                  Galère checks the selected tools and GitHub, then prepares the{' '}
+                  <Doc topic="staff">Staff profiles</Doc> that manage this workflow. If your provider needs a
+                  key per profile, <Doc topic="profiles">check model access in Team</Doc>.
                 </p>
               </div>
               <p>Keep this project paused to edit its team and schedules. Start it later from Overview.</p>

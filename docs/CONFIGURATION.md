@@ -121,9 +121,27 @@ A backup uses the same fields. Its `branch` is the base to merge from. Its addit
 | --- | --- |
 | All agents | Leave `model` empty for the harness or profile default. `effort` accepts `none`, `minimal`, `low`, `medium`, `high` or `xhigh` and defaults to `high`. Check actual model support. Role and schedule prompts allow 32,000 characters each. |
 | Staff | `provider` defaults to the Hermes profile’s provider. `prompt` adds to the role instructions. Staff names are reserved. |
-| Worker | `harness` is `codex`. `role` is `Developer`, `Reviewer`, `Merger`, `Architect` or `Custom`. The `prompt` describes the role’s goals. An empty prompt uses its default goal. Assign Apps in `project.yaml`. |
+| Worker | `harness` is `codex` (default) or `copilot`. Copilot also accepts `effort: max` when the model offers it. `role` is `Developer`, `Reviewer`, `Merger`, `Architect` or `Custom`. The `prompt` describes the role’s goals. An empty prompt uses its default goal. Assign Apps in `project.yaml`. |
 | Pipeline | `input` is `task` by default, `objective` for an umbrella, or `report` for a handoff. `entry` names the first step. `states` holds 1–64 named positions with outcomes in `on`. |
 | Project job | Required `agent` identifies a Worker other than a Merger, or `GitHubManager`. Required `cron` uses [five numeric UTC fields](SCHEDULES.md#set-a-schedule). `prompt` defaults to empty. `enabled` defaults to `true`. `assignment` selects `routine` or `plan`. If omitted on an Architect job it defaults to `plan`. For `plan`, `on_idle` and `on_evidence` enable additional triggers. Both default to true. |
+
+To mix tools, edit the existing `workers` entries in `workflow.yaml`. This fragment shows just the two Workers involved. Keep the remaining Workers, role prompts and other workflow fields.
+
+```yaml
+workers:
+  Developer:
+    role: Developer
+    harness: codex
+    model: ""
+    effort: high
+  Reviewer:
+    role: Reviewer
+    harness: copilot
+    model: ""
+    effort: high
+```
+
+An empty model uses the [CLI default](PIPELINES.md#choose-a-model-and-instructions). In **Workflow → Team**, load the Copilot models to check available effort levels. The wizard can start a new team entirely on Copilot when that is the only CLI ready. Existing files that omit `harness` continue to use Codex.
 
 ### Step and placement
 

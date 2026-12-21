@@ -1,4 +1,4 @@
-"""Drive the installed Hermes command and Codex TUI against the local Responses fixture."""
+"""Drive the installed Hermes command and Worker TUI against the local Responses fixture."""
 
 import json
 import os
@@ -9,7 +9,7 @@ import pexpect
 
 
 def interactive_reply(request):
-    """Check access from inside the resumed Codex shell, without printing a credential."""
+    """Check access from inside the resumed Worker shell, without printing a credential."""
     if "Check the direct session" not in str(request["input"]):
         return "Developer session"  # Codex may also ask for a title.
     if any(item.get("call_id") == "ct_terminal" for item in request["input"]):
@@ -18,13 +18,24 @@ def interactive_reply(request):
         'test -d demo--project/.git && test "$GH_TOKEN" = fixture-grant && '
         'test -z "$GALERE_GITHUB_KEYS" && printf WORKERACCESS'
     )
+    copilot = any(tool.get("name") == "bash" for tool in request.get("tools", []))
+    if copilot:
+        probe = (
+            'test -d demo--project/.git && test -z "$GH_TOKEN$GALERE_GITHUB_KEYS" && '
+            "printf 'protocol=https\\nhost=github.com\\n\\n' | gh auth git-credential get | "
+            "grep -qx 'password=fixture-grant' && printf WORKERACCESS"
+        )
     return dict(
         type="function_call",
         id="fc_terminal",
-        name="exec_command",
+        name="bash" if copilot else "exec_command",
         status="completed",
         call_id="ct_terminal",
-        arguments=json.dumps(dict(cmd=probe, login=False)),
+        arguments=json.dumps(
+            dict(command=probe, description="Check the Worker environment")
+            if copilot
+            else dict(cmd=probe, login=False)
+        ),
     )
 
 
@@ -45,7 +56,7 @@ def wait_for(child, text):
             return
         elif index == len(replies) + 1:
             break
-    raise AssertionError(f"Codex did not display {text!r}. Last screen {child.before[-400:]!r}")
+    raise AssertionError(f"The CLI did not display {text!r}. Last screen {child.before[-400:]!r}")
 
 
 def check_session(native, app, card, thread, calls):
@@ -69,7 +80,7 @@ def check_session(native, app, card, thread, calls):
         timeout=30,
     ) as child:
         wait_for(child, b"card held until")
-        # Codex can render spaces using cursor positioning. Check full messages below.
+        # The CLI can render spaces using cursor positioning. Check full messages below.
         wait_for(child, b"reproduced")
         held = details()
         assert held["terminal"] == "Developer" and held["card"]["hold"] == "controlled"
@@ -103,4 +114,8 @@ def check_session(native, app, card, thread, calls):
     assert after["sessions"][0]["thread"] == thread and after["runs"] == before["runs"]
     assert "Returned card" in native.command(*name, "--release")
     assert not details()["card"]["hold"] and details()["card"]["phase"] == before["card"]["phase"]
-    print("PASS installed galere-session reused the Developer conversation in Codex and held until release")
+    print(
+        "PASS installed galere-session reused the Developer conversation in",
+        saved["harness"],
+        "and held until release",
+    )

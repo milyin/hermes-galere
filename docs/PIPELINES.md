@@ -83,12 +83,18 @@ Galère rejects missing destinations, unreachable positions, incompatible inputs
 Open **Workflow → Team** and choose **Edit** beside a project agent. Choose **Apply to draft** and **Save changes**. Staff and scheduled work use the new settings on their next run. Card work uses the settings saved when the card starts. For the shared Technician and Repair Service, use **Service → Installation → Installation Staff**.
 
 - **Role** selects scheduled duties and the default goal. **Role prompt** describes what the Worker should achieve across assignments. Use **Use default role prompt** to restore the supplied goal. The Merger role is reserved for approved integration.
-- **Harness** runs a Worker. Use Codex CLI. For a Staff profile, set its **Hermes provider** to override the profile default.
+- **Harness** selects the CLI for this Worker. Choose [Codex](SETUP.md#how-codex-runs) or [GitHub Copilot](SETUP.md#how-copilot-runs) independently for each Worker. For a Staff profile, set its **Hermes provider** to override the profile default.
 - **Model** accepts a model ID available to that account. Leave it empty for the default. Choose a supported **Reasoning** effort. Higher effort may increase cost and run time.
 - For a Staff member, **Prompt override** adds to the profile’s base instructions. For a Worker, **Operations → Operation prompt** defines what to do on that step. Keep task requirements in the issue. Galère generates the [result format](CONTRACTS.md#worker-protocol).
 - A Worker can use its own [GitHub App](SETUP.md#several-repositories-or-apps). A repository’s assignment for that agent takes precedence.
 
-If Codex cannot use a model, open the run log to check which model was selected. If the ID is wrong, correct it in **Team** or clear it for the default. Started cards keep the previous model selection. [Restart the card](CARDS.md#retry-park-restart-or-delete) to use the corrected workflow, or ask the Technician to repair a stalled card. **Retry step** uses the saved model again and is appropriate when you restored access to that model.
+**Use Copilot for review.** Sign in on the [gateway](TEAM.md#gateway) with `copilot login`. In **Workflow → Team**, edit **Reviewer**. Choose **Copilot** under **Harness**, then **Load Copilot models**. Choose a model and a supported reasoning level. Use **Apply to draft → Save changes**. Leave **Developer** on Codex. The next card to start can run both tools in sequence without changing the pipeline. A running project checks new tool and Copilot model settings before saving. On a paused project, you can configure a tool first and sign in before starting.
+
+[![Reviewer set to Copilot with a list of models from the gateway account.](images/copilot-models.png)](images/copilot-models.png)
+
+Switching tools clears the model field so a model ID from one account won’t carry over to another. For an empty Copilot model, Galère uses the CLI’s saved selection if available. Otherwise it chooses the first available model, preferring a specific model over a router. Set an explicit model if you want to keep it fixed. If a model manages its own reasoning, the run signature shows `none` and Galère omits the effort option.
+
+If a Worker cannot use a model, open the run log to check which model was selected. If the ID is wrong, correct it in **Team** or clear it for the default. Started cards keep the previous model selection. [Restart the card](CARDS.md#retry-park-restart-or-delete) to use the corrected workflow, or ask the Technician to repair a stalled card. **Retry step** uses the saved model again and is appropriate when you restored access to that model.
 
 Use **Project → General → Project instructions** for shared guidance, such as a test command or coding convention. Use **Scheduled prompt** for one recurring job. Keep credentials and private keys out of all prompts.
 
@@ -167,4 +173,4 @@ Open **Workflow → Team → Memory** for a Worker. Review its notes, correct ou
 
 Each named Worker in each project has a separate `memory/<Worker>.md` file. A Worker can add notes with its result. Only the last 12,000 characters enter work prompts. The file can hold up to 256 KB. Notes enter the project’s Git history and [optional backup](SETUP.md#7-back-up-or-restore-configuration). Editing the current file does not erase older commits.
 
-[Staff](TEAM.md#staff) use Hermes profile memory. A Worker’s notes are separate from its [per-card Codex session](CARDS.md#sessions-and-workspaces).
+[Staff](TEAM.md#staff) use Hermes profile memory. A Worker’s notes are separate from its [per-card conversation](CARDS.md#sessions-and-workspaces).

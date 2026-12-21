@@ -1,4 +1,4 @@
-"""Execute the full delivery using real Codex, Git, gh and a loopback GitHub origin."""
+"""Execute the full delivery using real coding CLIs, Git, gh and a loopback GitHub origin."""
 
 import json
 import os
@@ -15,6 +15,7 @@ from galere import github, logs, prompts, runtime, workspace
 from galere.config import default_workers
 from galere.github import GitHub
 
+from .copilot_provider import install
 from .fake import ISSUE, PR, Lab, item
 from .local_git import local_git
 from .local_github import local_github
@@ -120,6 +121,7 @@ class Script:
             run = tx.one("SELECT * FROM runs WHERE kind='worker' AND handled=0")
         request = run["request"]
         role = run["worker"]
+        copilot = run["config"]["harness"] == "copilot"
         if request not in self.commands:
             signature = prompts.signature(run)
             assert signature in str(body["input"]) and request in str(body["input"])
@@ -132,18 +134,31 @@ class Script:
                 if self.discussion
                 else gh_command(role, signature, self.api.head, objective="verification" in run["context"])
             )
+            if copilot:
+                # The simulator uses a loopback Enterprise host. Give it the
+                # same default App credential that gh reads for github.com.
+                command = command.replace(
+                    'GH_ENTERPRISE_TOKEN="$GH_TOKEN"',
+                    '''GH_ENTERPRISE_TOKEN="$(printf 'protocol=https\\nhost=github.com\\n\\n' | gh auth git-credential get | sed -n 's/^password=//p')"''',
+                )
+                command += " && echo GALERE_SUCCESS"
             self.commands[request] = command
             return dict(
                 id="fc_" + request,
                 type="function_call",
-                name="exec_command",
+                name="bash" if copilot else "exec_command",
                 status="completed",
                 call_id="ct_" + request,
-                arguments=json.dumps(dict(cmd=command, login=False)),
+                arguments=json.dumps(
+                    dict(command=command, description="Test delivery")
+                    if copilot
+                    else dict(cmd=command, login=False)
+                ),
             )
         output = [x["output"] for x in body["input"] if x.get("type") == "function_call_output"][-1]
         self.results.append(output)
-        if "code 0" not in output or (role == "Merger" and "true" not in output):
+        success = "GALERE_SUCCESS" if copilot else "code 0"
+        if success not in output or (role == "Merger" and "true" not in output):
             return json.dumps(dict(status="blocked", request=request, reason="gh command failed"))
         if "planning" in run["context"]:
             return json.dumps(
@@ -183,13 +198,15 @@ class Script:
         )
 
 
-pytestmark = pytest.mark.skipif(
-    not shutil.which("gh") or not shutil.which("codex"), reason="requires gh and Codex"
-)
+pytestmark = pytest.mark.skipif(not shutil.which("gh"), reason="requires gh")
 
 
 @contextmanager
 def worker_origin(tmp_path, monkeypatch, **config):
+    tools = {w.get("harness", "codex") for w in config.get("workers", {}).values()} or {"codex"}
+    for tool in tools:
+        if not shutil.which(tool):
+            pytest.skip(f"requires {tool}")
     lab = Lab(tmp_path / "store", **config)
     monkeypatch.setenv("HOME", str(tmp_path))
     home = tmp_path / "codex"
@@ -200,7 +217,12 @@ def worker_origin(tmp_path, monkeypatch, **config):
         script.api = api
         original = api.git.url
         monkeypatch.setattr(github, "API", api.base)
-        codex_home(home, port)
+        if "codex" in tools:
+            codex_home(home, port)
+        if "copilot" in tools:
+            install(tmp_path / "bin", port)
+            monkeypatch.setenv("PATH", str(tmp_path / "bin") + os.pathsep + os.environ["PATH"])
+            monkeypatch.setenv("COPILOT_HOME", str(tmp_path / "copilot"))
         with httpx.Client(
             verify=ssl.create_default_context(cafile=api.env["SSL_CERT_FILE"]), trust_env=False
         ) as http:
@@ -228,8 +250,14 @@ def worker_origin(tmp_path, monkeypatch, **config):
             yield lab, api, script, calls, Apps(), checkout
 
 
-def test_real_gh_worker_delivery(tmp_path, monkeypatch):
-    with worker_origin(tmp_path, monkeypatch) as (lab, api, script, calls, apps, checkout):
+@pytest.mark.parametrize(
+    "copilots", [(), ("Reviewer",), tuple(default_workers())], ids=["codex", "mixed", "copilot"]
+)
+def test_real_gh_worker_delivery(tmp_path, monkeypatch, copilots):
+    workers = {key: worker.model_dump() for key, worker in default_workers().items()}
+    for key in copilots:
+        workers[key]["harness"] = "copilot"
+    with worker_origin(tmp_path, monkeypatch, workers=workers) as (lab, api, script, calls, apps, checkout):
         assert lab.tool("scan")["issues"][0]["url"] == ISSUE
         card = lab.tool("intake", issue=ISSUE)
         for role in ("Developer", "Reviewer", "Merger"):
@@ -239,6 +267,7 @@ def test_real_gh_worker_delivery(tmp_path, monkeypatch):
             assert lab.engine.collect(r["request"])
             with lab.store.transaction(read=True) as tx:
                 run = tx.run(r["id"])
+                assert run["config"]["harness"] == ("copilot" if role in copilots else "codex")
                 expect = "accept" if role == "Reviewer" else "ready"
                 assert run["result"] == expect, (
                     logs.transcript(lab.store, run),
@@ -334,9 +363,10 @@ def test_real_gh_architect_and_independent_check(tmp_path, monkeypatch):
         assert [x[0] for x in api.requests if x[0] != "GET"] == ["POST", "POST", "PATCH"]
 
 
-def test_real_gh_report_revision_and_architect_close(tmp_path, monkeypatch):
+@pytest.mark.parametrize("architect", ["codex", "copilot"])
+def test_real_gh_report_revision_and_architect_close(tmp_path, monkeypatch, architect):
     workers = {k: v.model_dump() for k, v in default_workers().items()}
-    workers["Architect"]["app"] = "planner"
+    workers["Architect"].update(app="planner", harness=architect)
     apps = dict(
         default=dict(id=1, installation=1, slug="example"),
         planner=dict(id=2, installation=2, slug="architect"),

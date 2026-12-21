@@ -4,22 +4,21 @@ from __future__ import annotations
 
 import argparse
 import fcntl
-import json
 import os
 import re
 import shlex
 import shutil
 import subprocess
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from time import sleep
 from uuid import UUID
 
-from . import host, logs
+from . import harness, host, logs
 from .steps import NAME
 from .store import Error
 
-BUSY = "A Codex terminal controls this card. Exit that terminal first."
+BUSY = "A Worker terminal controls this card. Exit that terminal first."
 IDENT = re.compile(r"[A-Za-z0-9]{1,64}")
 
 
@@ -48,7 +47,7 @@ def _lock(path, message, *, shared=False):
 def project_lease(store, project, *, removing=False):
     return _lock(
         _file(store.root, "project", project),
-        "Close the project's Codex terminals before removing it."
+        "Close the project's Worker terminals before removing it."
         if removing
         else "Project removal is in progress.",
         shared=not removing,
@@ -64,10 +63,16 @@ def attached(tx, row):
             try:
                 fcntl.flock(stream, fcntl.LOCK_SH | fcntl.LOCK_NB)
             except BlockingIOError:
-                return stream.read(48) or "Codex"
+                return stream.read(48) or "Worker"
     except FileNotFoundError:
         pass
     return None
+
+
+def current_session(card, session):
+    """A Technician can repair a stalled card with a new CLI for the same Worker."""
+    worker = (card["snapshot"] or {}).get("workers", {}).get(session["worker"])
+    return not worker or worker["harness"] == session["harness"]
 
 
 def _lookup(tx, worker, prefix):
@@ -86,6 +91,7 @@ def _lookup(tx, worker, prefix):
         row["project"],
         worker,
     )
+    found = [s for s in found if current_session(row, s)]
     matches = [s for s in found if s["worker"] == worker] or found
     if len(matches) != 1 or not NAME.fullmatch(matches[0]["worker"]):
         raise Error("Choose a Worker from this card’s current sessions in Cards → Sessions and runs.")
@@ -122,12 +128,13 @@ def _thread(session):
     try:
         return str(UUID(session["thread"] or ""))
     except (ValueError, AttributeError, TypeError):
-        raise Error("No saved Codex thread. Check the Worker log before connecting.") from None
+        label = harness.NAMES.get(session["harness"], "Worker")
+        raise Error(f"No saved {label} thread. Check the Worker log before connecting.") from None
 
 
 def resume_command(session):
-    """Offer a shell command only for an existing Codex thread, never a new conversation."""
-    if session["harness"] != "codex" or not NAME.fullmatch(session["worker"]):
+    """Offer a shell command only for an existing Worker session, never a new conversation."""
+    if session["harness"] not in harness.NAMES or not NAME.fullmatch(session["worker"]):
         return None
     try:
         _thread(session)
@@ -160,7 +167,7 @@ def _claim(store, session):
 def _launch_data(store, session):
     from .config import selected_app
 
-    # A running turn owns its private Codex transport until the scheduler collects it.
+    # A running turn owns its private CLI transport until the scheduler collects it.
     # Re-read the thread after collection in case the harness replaced an expired thread.
     while True:
         with store.transaction(read=True) as tx:
@@ -184,59 +191,54 @@ def _launch_data(store, session):
 
 
 def _interactive(store, run, thread, descriptors):
-    from . import codex, workspace
+    from . import codex, copilot, workspace
     from .github import Apps
 
     if host.paused(store):
-        raise Error("Hermes is paused. Resume it before starting Codex.")
+        raise Error("Hermes is paused. Resume it before starting a Worker.")
     directory = workspace.directory(store, run)
     if directory.resolve() != directory.absolute():
         raise Error("The Worker directory cannot be a symbolic link.")
     grants = Apps().grants(run["context"]["project"], run["worker"])
-    cwd, env, _ = workspace.prepare(store, run, grants, refresh=False)
+    cwd, env, directories = workspace.prepare(store, run, grants, refresh=False)
     env.update(
         {k: os.environ[k] for k in ("TERM", "COLORTERM", "TERM_PROGRAM", "LANGUAGE") if k in os.environ}
     )
-    # Use the terminal's own process. A shared daemon may have unrelated credentials.
-    args = [
-        "codex",
-        "resume",
-        "--no-daemon",
-        "-C",
-        str(cwd),
-        "--sandbox",
-        codex.THREAD_ACCESS["sandbox"],
-        "--ask-for-approval",
-        codex.THREAD_ACCESS["approvalPolicy"],
-    ]
-    if model := run["config"].get("model"):
-        args += ["--model", model]
-    if effort := run["config"].get("effort"):
-        args += ["-c", "model_reasoning_effort=" + json.dumps(effort)]
-    args.append(thread)
+    config = run["config"]
+    name = config["harness"]
+    if name not in harness.NAMES:
+        raise Error("This Worker does not support direct terminal access.")
+    if name == "copilot":
+        args = copilot.arguments(config, thread, interactive=True)
+        credentials = copilot.credentials(env, directories)
+    else:
+        args = codex.resume_arguments(cwd, config, thread)
+        credentials = nullcontext(env)
     print(
-        "Opening the existing Codex thread with Worker access. Commands can change files and GitHub.",
+        f"Opening the existing {harness.NAMES[name]} thread with Worker access. Commands can change files and GitHub.",
         flush=True,
     )
-    with subprocess.Popen(args, cwd=cwd, env=env, pass_fds=descriptors) as client:
+    with credentials as auth, subprocess.Popen(args, cwd=cwd, env=auth, pass_fds=descriptors) as client:
         while True:
             try:
                 return client.wait()
             except KeyboardInterrupt:
-                # The foreground terminal also sent Ctrl+C to Codex. Let it handle the key.
+                # The foreground terminal also sent Ctrl+C to the CLI. Let it handle the key.
                 continue
 
 
 def _take(store, session):
     project, key, worker = session["project"], session["card"], session["worker"]
-    if session["harness"] != "codex":
-        raise Error("Direct terminal access is currently available for Codex sessions only.")
+    name = session["harness"]
+    if name not in harness.NAMES:
+        raise Error("This Worker does not support direct terminal access.")
+    label = harness.NAMES[name]
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         raise Error("Run --take in an interactive terminal on the computer running Hermes.")
-    if not shutil.which("codex"):
-        raise Error("Install Codex CLI on the Hermes host and sign in with codex login.")
+    if not shutil.which(name):
+        raise Error(f"Install {label} CLI on the Hermes host and sign in with {name} login.")
     if host.paused(store):
-        raise Error("Hermes is paused. Resume it before starting Codex.")
+        raise Error("Hermes is paused. Resume it before starting a Worker.")
     with project_lease(store, project) as guard, _lock(_file(store.root, "card", key), BUSY) as lease:
         lease.truncate(0)
         lease.write(worker)
@@ -263,7 +265,7 @@ def _take(store, session):
                 tx.event("session.detached", project, card=key, worker=worker, exit_code=result)
         if result:
             print(
-                "Codex exited without a clean disconnect. Check codex login status and that CODEX_HOME matches the gateway user.",
+                f"{label} exited without a clean disconnect. Check your {label} sign-in and that {name.upper()}_HOME matches the gateway user.",
                 file=sys.stderr,
             )
             raise SystemExit(result if result > 0 else 128 - result)
@@ -272,20 +274,22 @@ def _take(store, session):
 def session_parser(parser):
     parser.formatter_class = argparse.RawDescriptionHelpFormatter
     parser.description = (
-        "Read the latest Galère run or open the Worker's own Codex conversation.\n"
+        "Read the latest Galère run or open the Worker's own Codex or Copilot conversation.\n"
         "Use the default Hermes profile on the computer running Galère."
     )
     parser.add_argument("worker", metavar="WORKER", help="Worker name shown on the card, such as Developer")
     parser.add_argument("card", metavar="CARD", help="Full card ID or a unique prefix")
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--take", action="store_true", help="Hold the card and resume Codex in this terminal")
     group.add_argument(
-        "--release", action="store_true", help="Return the held card to the workflow after exiting Codex"
+        "--take", action="store_true", help="Hold the card and resume the Worker's CLI in this terminal"
+    )
+    group.add_argument(
+        "--release", action="store_true", help="Return the held card to the workflow after exiting the CLI"
     )
     parser.epilog = (
         "Watch the latest run without pausing\n  hermes galere-session Developer abc1234\n\n"
         "Talk directly to the Worker\n  hermes galere-session Developer abc1234 --take\n"
-        "The current turn can finish. You keep control after Codex exits.\n"
+        "The current turn can finish. You keep control after the CLI exits.\n"
         "The Worker has full access to the machine and its GitHub App permissions.\n\n"
         "Return the card to automation\n  hermes galere-session Developer abc1234 --release\n"
         "Or choose Return to workflow on the card in the WebApp."
@@ -318,5 +322,5 @@ def session_command(args):
         raise SystemExit(0) from None
     except OSError:
         raise SystemExit(
-            "Cannot open this Worker session. Check Codex CLI and access to the workspace."
+            "Cannot open this Worker session. Check the Worker’s CLI and access to the workspace."
         ) from None

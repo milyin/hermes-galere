@@ -23,6 +23,7 @@ def pipelines(w):
 
 def scenarios(w):
     home = w.home
+    home.tools["copilot"] = True
     forge = Forge(lambda *args, **kw: None)
     home.service.github = forge
     project = home.create(name="Test routes")
@@ -46,6 +47,7 @@ def scenarios(w):
         expect(w.button("Edit " + name)).to_be_enabled()
     w.click("Add Worker")
     w.field("Name").fill("Tester")
+    w.field("Harness").select_option("copilot")
     w.field("Role prompt").fill("Run benchmarks and publish evidence.")
     w.click("Apply to draft")
     expect(w.root.get_by_role("dialog")).to_have_count(0)
@@ -354,6 +356,7 @@ def scenarios(w):
     home.finish("needs_benchmark", links=dict(task=ISSUE, delivery=PR), reason="New hot path")
     home.engine.dispatch()
     assert home.pending[0]["worker"] == "Tester"
+    assert home.pending[0]["config"]["harness"] == "copilot"
     home.finish()
     home.engine.dispatch()
     assert home.pending[0]["worker"] == "Auditor"
@@ -402,7 +405,7 @@ def scenarios(w):
     expect(w.field("Role")).to_be_enabled()
     w.field("Name").fill("Benchmarker")
     w.contains("1 open card uses Tester")
-    w.contains("keep their original role, model and prompts")
+    w.contains("keep their original role, CLI, model and prompts")
     w.audit("rename-pinned-worker")
     w.click("Apply to draft")
     w.click("Save changes")
@@ -412,6 +415,7 @@ def scenarios(w):
     updated = home.overview()["project"]["config"]
     assert "Benchmarker" in updated["workers"] and "Tester" not in updated["workers"]
     assert updated["steps"]["measure"]["worker"] == "Benchmarker"
+    assert updated["workers"]["Benchmarker"]["harness"] == "copilot"
     w.nav("Pipelines")
     w.click("Rename pipeline ship")
     w.field("Pipeline name").fill("build")

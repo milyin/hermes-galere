@@ -1,6 +1,6 @@
 # Galère interfaces
 
-Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.6.0.
+Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.7.0.
 
 | Goal | Start here |
 |---|---|
@@ -79,7 +79,7 @@ Times are Unix seconds. Cron expressions use five numeric fields in UTC. Convert
 | `documents` | `project`, `revision` and `op`, default `open`. [Read or preview the YAML pair](#preview-a-configuration-edit) without touching Git. |
 | `merge_proposal` | `project`, `run` and original conflicted `text`. Returns `status` of `running` or `ready`. The latter includes `reason` and proposed `text`. A stale revision or draft is rejected. |
 | `schedule_preview` | `cron`. Next three timestamps. No job is scheduled. |
-| `detail` | `card`. Card status, dependencies, events, sessions, runs, queued message IDs and `topics` linked to the card. `terminal` names the Worker in control or is null. A current Codex session can include `command` for the operator to copy. It contains no credentials. |
+| `detail` | `card`. Card status, dependencies, events, sessions, runs, queued message IDs and `topics` linked to the card. `terminal` names the Worker in control or is null. A current Codex or Copilot session can include `command` for the operator to copy. It contains no credentials. |
 | `session` | `run` and optional byte `offset`, initially 0. Append `items`, then pass the returned `offset` on the next read. Drain remaining items after `done`. An expired log may be empty. Reading never takes control. |
 | `runs` | Required `project`. Returns `rows` for the project and shared jobs, with one entry per execution or skipped occurrence. Optional `scope` is `project` or `installation`. See [run filters](#read-run-history). |
 | `activity` | Optional `project`, `card`, `limit` (default 120, maximum 500) and `before` (exclusive event sequence). Newest first. A background event can carry `log_id` and `log_action` while the matching entry remains in `diagnostics`. Use `run` for agent session logs. |
@@ -151,7 +151,7 @@ Use `POST /action`. Review the selected project and side effects before sending 
 
 Run `check_prerequisites` once on opening [Prerequisites](SETUP.md#prerequisites) and again after setup changes. Keep this action out of the overview polling loop. It runs local probes and contacts GitHub when a key and App ID are available. It starts no model turn. A managed profile uses the default profile’s checks through the installation owner.
 
-The result contains `ready` for new projects, `can_restore` for backups, `checks` and `apps`. Each check reports `available`, `configured`, a `requirement` (`required`, `optional` or `at_least_one`) and an optional `error`. Git, GitHub CLI and Codex must pass. The `checks.approval` field remains available for older clients. It reports whether the Galère session runs without command prompts. The WebApp summarizes this under Codex CLI. For a standard project, one installation must grant Contents, Issues and Pull requests read and write access. Backups require Contents read and write access.
+The result contains `ready` for new projects, `can_restore` for backups, `checks`, `apps` and `starter_workers` (the names in the supplied workflow). Each check reports `available`, `configured`, a `requirement` (`required`, `optional` or `at_least_one`) and an optional `error`. Git and GitHub CLI must pass. At least one of `checks.codex` and `checks.copilot` must pass. They share `group: "coding"` and include `model` when configured. The optional `checks.approval` field reports Codex permissions for older clients. For a standard project, one installation must grant Contents, Issues and Pull requests read and write access. Backups require Contents read and write access.
 
 The `apps` list contains numeric IDs. An inspected entry can include a verified `slug`, a `backup` flag and an `error`. When restoring a backup, prefer `backup_error` if present. It describes only the permissions needed for backups. An ID alone means Galère stopped after finding a usable App or reaching the time limit. Pass `app_id` to check that entry first. For an [older key without an ID](SETUP.md#storage-and-rotation), Galère associates the verified App ID with a fingerprint of its public key after authentication. Check the chosen App’s own result even when a different App makes `ready` true.
 
@@ -160,7 +160,7 @@ The `apps` list contains numeric IDs. An inspected entry can include a verified 
 | `check_prerequisites` | Optional numeric `app_id` to check first. Returns the readiness report above. No private keys, installation lists or tokens are returned. |
 | `discover_app` | `app_id` (number) and `repository` (`owner/name`). Uses the saved key to read the App and that repository’s installation. Returns only `id`, `slug` and `installation`. |
 | `verify` | Either a `config` draft or stored `project`. Returns one report per repository and assigned App with `repository`, `identity`, `ready` and `checks`. Each of `app`, `permissions`, `branch`, `operator` and the GitHub Manager’s `label` and `umbrella` has a `status` (`ready`, `missing`, `unknown` or `blocked`) and an optional `message`. The label is always checked, including with a legacy `check_label: false`. Backup access is separate. |
-| `check_tools` | No fields. Checks executables, Codex sign-in and [session access](SETUP.md#how-codex-runs) without sending a model task. Success returns `model`, `access: "dangerFullAccess"` and `approval: "never"`. |
+| `check_tools` | Optional `harness` (`codex` or `copilot`) checks only that coding tool. With `project` and no `harness`, check all tools selected by the current team and started cards. With neither field, return the first ready tool, preferring Codex. All forms check Git and `gh` and send no model turn. |
 | `check_start` | `project`, reviewed `revision`, current scheduler `enabled` flag and `affected` list of active project IDs. Checks for changes while profiles were being prepared, before enabling a shared scheduler. Returns `true` if the reviewed state still applies. |
 | `create` | `config` and optional `workflow` text. Supply the entire contents of a trusted `workflow.yaml` to use it from the first commit. Rechecks tools, scoped role grants, branches, operator and every repository’s intake and umbrella labels before writing a project. Creates local configuration Git and a paused project. Returns its ID. |
 | `restore` | `config` with `apps` and `backup`. Supply a backup repository `name`, `backup` branch and `app` alias (default `default`). Checks tools and backup access, fetches settings and Worker notes, returns a new paused project ID. The saved document supplies the base branch. |
@@ -194,6 +194,12 @@ Supply `project` and, except when creating, `card`. Use IDs from `overview` and 
 | `card.accept`, `card.close` | Local cards only. After review, choose `delivery: true` for a Merger or `false` for a report. Close after verification. GitHub-linked cards require approval and closure through the external process. |
 | `card.restart`, `card.delete` | Discard local sessions and checkouts. Restart returns the card to the queue. First dispatch takes the latest workflow from the beginning. Delete releases the issue for fresh intake. Neither undoes a published change. |
 
+### Coding tool checks
+
+A single-tool `check_tools` result includes `model`, `approval: "never"` and `access` (`dangerFullAccess` for [Codex](SETUP.md#how-codex-runs), `allow-all` for [Copilot](SETUP.md#how-copilot-runs)). Copilot adds `models`, a map from available model IDs to supported effort levels. An empty list means the model manages its own reasoning. For a mixed project the result is `{"harnesses":{"codex":{…},"copilot":{…}}}`.
+
+At project creation the supplied `workflow` or `config.workers` controls the choice per Worker. With neither field, the starter team uses the first ready CLI. Starting a project rechecks every required CLI and Copilot model choice. A running project also checks newly selected tools and Copilot model settings before committing a workflow edit. A tool needed by a started card must remain available until that card finishes or restarts.
+
 ## Worker sessions in a terminal
 
 Use `hermes galere-session WORKER CARD [--take | --release]` as the default Hermes user. Match the Worker to the current card generation and use a full ID or a prefix unique across projects.
@@ -201,10 +207,10 @@ Use `hermes galere-session WORKER CARD [--take | --release]` as the default Herm
 | Mode | Effect |
 |---|---|
 | No option | Read or follow the Worker’s latest retained Galère run. |
-| `--take` | Place the same hold as `card.take`, wait for the active turn on this card, then run interactive `codex resume` with the saved thread, workspace and Worker access. Requires a terminal. |
+| `--take` | Place the same hold as `card.take`, wait for the active turn on this card, then run `codex resume` or `copilot --resume` with the saved thread, workspace and Worker access. Requires a terminal. |
 | `--release` | Perform `card.release`. A connected terminal, active turn or queued message prevents release. |
 
-While a terminal controls the card, `say`, workspace removal, restart and project removal are unavailable. An interactive conversation uses no scheduled slot. It produces no workflow reply. Even an interrupted launch can leave a hold once `card.take` succeeds. [Connect and return a card](CARDS.md#connect-with-codex-in-a-terminal).
+While a terminal controls the card, `say`, workspace removal, restart and project removal are unavailable. An interactive conversation uses no scheduled slot. It produces no workflow reply. Even an interrupted launch can leave a hold once `card.take` succeeds. [Connect and return a card](CARDS.md#connect-in-a-terminal).
 
 ## Key import and terminal
 
