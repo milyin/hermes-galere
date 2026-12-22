@@ -95,7 +95,7 @@
         <article class=""><h1 id="set-up-galère">Set up Galère</h1>
 <p>Start with a repository you trust and one small GitHub issue. You’ll decide which issues the bot may take, review a proposed change and approve it from your own account. Connecting a repository leaves the project paused.</p>
 <p>Use trusted projects only. Agents can run repository code with the gateway user’s permissions, publish changes and incur model charges. Review <a href="/hermes-galere/pr-preview/pr-20/docs/team/#what-runs-with-your-permissions">what you authorize</a> before starting.</p>
-<p><strong>At the installer prompt?</strong> Press Enter at <strong>Edit these now?</strong> to skip. If you already opened <strong>GitHub keys</strong>, leave it unchanged and choose <strong>Done</strong>. <a href="/hermes-galere/pr-preview/pr-20/docs/keys/#3-import-the-private-key">Import a downloaded key</a> from the WebApp or terminal later.</p>
+<p>Install Galère first. Then <a href="/hermes-galere/pr-preview/pr-20/docs/keys/#3-import-the-private-key">import your GitHub App key</a> in the WebApp under <strong>Prerequisites → Set up GitHub App</strong> or use <code>hermes galere-import-key</code>.</p>
 <p><a href="/hermes-galere/pr-preview/pr-20/docs/setup/#prerequisites">Check prerequisites</a> · <a href="/hermes-galere/pr-preview/pr-20/docs/github-app/#register-the-bot">Register an App</a> · <a href="/hermes-galere/pr-preview/pr-20/docs/github-app/#use-an-existing-app">Use an existing App</a> · <a href="/hermes-galere/pr-preview/pr-20/docs/keys/#storage-and-rotation">Rotate a key</a> · <a href="/hermes-galere/pr-preview/pr-20/docs/connect/#start-automation">Start</a> · <a href="/hermes-galere/pr-preview/pr-20/docs/backup/#7-back-up-or-restore-configuration">Restore</a> · <a href="/hermes-galere/pr-preview/pr-20/docs/troubleshooting/#9-troubleshooting">Troubleshooting</a></p>
 <h2 id="1-install-galère-and-open-the-webapp">1. Install Galère and open the WebApp<a class="permalink" href="#1-install-galère-and-open-the-webapp" aria-label="Link to 1. Install Galère and open the WebApp">#</a></h2>
 <p>Run the following in the default Hermes profile on the <a href="/hermes-galere/pr-preview/pr-20/docs/team/#gateway">gateway machine</a>, the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.7.0 uses GitHub.com and runs each Worker in Codex CLI or GitHub Copilot CLI. You can use either CLI alone or mix both in one project. It targets Linux and macOS. See <a href="/hermes-galere/pr-preview/pr-20/docs/verification/">verified environments and limits</a>.</p>
@@ -106,7 +106,7 @@ hermes webapp
 <details>
 <summary>Install from a local checkout or Git bundle</summary>
 <p>If you received a Git bundle, first run <code>git clone /path/to/hermes-galere-0.7.0.bundle hermes-galere</code> and <code>cd hermes-galere</code>. From the checkout root, run <code>hermes plugins install &quot;file://$PWD&quot; --enable</code>. Hermes clones the committed revision. Keep that checkout for updates. The browser bundle is included.</p>
-<p>Hermes asks you to review a source installation. The public catalog uses separate, maintainer-reviewed pins. See <a href="https://github.com/milyin/hermes-galere/blob/bc789b693aa304027bbdd8dd445731930d7cca73/docs/CATALOG.md">catalog preparation</a>.</p>
+<p>Hermes asks you to review a source installation. The public catalog uses separate, maintainer-reviewed pins. See <a href="https://github.com/milyin/hermes-galere/blob/338818d8c3157e3b3cab05b73691afd7b0248f5d/docs/CATALOG.md">catalog preparation</a>.</p>
 </details>
 <p>Open <strong>Galère</strong> in the sidebar. If the entry is missing, go to <strong>Hermes Market → Galère</strong>, check that <strong>Agent</strong> is enabled and turn on <strong>Desktop</strong>. This switch also enables the browser interface. You can use it without Electron.</p>
 <details>
@@ -137,7 +137,7 @@ hermes webapp
 </tr>
 <tr>
 <td>Codex CLI</td>
-<td>Opens a temporary session to check the account, model and <a href="/hermes-galere/pr-preview/pr-20/docs/setup/#how-codex-runs">access Galère requests</a>. No model turn is sent.</td>
+<td>Opens a temporary session to check the account, model list and <a href="/hermes-galere/pr-preview/pr-20/docs/setup/#how-codex-runs">access Galère requests</a>. No model turn is sent.</td>
 <td><a href="https://developers.openai.com/codex/cli/">Install Codex</a>. If sign-in is required, run <code>codex login</code> as the user running Hermes.</td>
 </tr>
 <tr>
@@ -181,7 +181,7 @@ copilot login
 <h3 id="choose-a-repository">Choose a repository<a class="permalink" href="#choose-a-repository" aria-label="Link to Choose a repository">#</a></h3>
 <p>Decide which trusted repositories the bot may use. You’ll select them during GitHub App installation. If the table already shows a suitable bot, <a href="/hermes-galere/pr-preview/pr-20/docs/connect/#enter-repository-details">enter the repository details</a>. Otherwise choose <strong>Set up GitHub App</strong> in the table.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/bc789b693aa304027bbdd8dd445731930d7cca73/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/338818d8c3157e3b3cab05b73691afd7b0248f5d/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-20/docs/team/"><span>Previous</span>People and accounts</a><a href="/hermes-galere/pr-preview/pr-20/docs/github-app/"><span>Next</span>Create a GitHub App</a>
         </nav>
