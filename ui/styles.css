@@ -1078,6 +1078,11 @@
   padding: 10px 0 7px;
   border-bottom: 1px solid var(--edge);
 }
+.gl-slot-tracks {
+  display: grid;
+  grid-auto-rows: minmax(36px, 1fr);
+  align-self: stretch;
+}
 .gl-track {
   height: 100%;
   position: relative;

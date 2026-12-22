@@ -50,6 +50,7 @@ The [usability plan](USABILITY.md) records the first-run problems, review criter
 
 ```sh
 python -m tests.usability --chrome /absolute/path/to/chrome
+python -m tests.stats_browser --chrome /absolute/path/to/chrome
 python -m tests.planning_browser --chrome /absolute/path/to/chrome
 python -m tests.pipeline_browser --chrome /absolute/path/to/chrome
 python -m tests.document_browser --chrome /absolute/path/to/chrome
@@ -64,6 +65,7 @@ Run the same tasks in Firefox to catch differences in font metrics, form control
 ```sh
 python -m playwright install firefox
 python -m tests.usability --firefox
+python -m tests.stats_browser --firefox
 python -m tests.pipeline_browser --firefox
 python -m tests.document_browser --firefox
 python -m tests.planning_browser --firefox
@@ -74,6 +76,7 @@ python -m tests.layout --firefox
 
 - [Browser tasks](../tests/usability.py) drive the committed desktop bundle with Playwright, React, the [test host](../ui/test-host.mjs) and the real FastAPI router. SQLite and project Git run in a temporary directory. HTTP requests to GitHub use a strict local transport. Backups use the [loopback Git origin](../tests/local_git.py). The model, credentials, clock, profile provisioning and scheduler switch are fixtures. The browser aborts outside requests. A delayed response checks that the page waits for a slow gateway and accepts its reply before polling again. Add `--screenshots test-results/walk` to keep a PNG of each checkpoint.
 - Run `npm test --prefix ui` for the bundle check and [draft tests](../ui/pipeline-draft.test.mjs). These cover references during a rename, entry and branch insertion, the required fields in a preview, concurrent changes and round trips through the project format.
+- The [Stats walk](../tests/stats_browser.py) compares Worker slot blocks with card and scheduled runs, checks overlapping runs and slot reuse, and tests row filters, keyboard inspection and time windows. It includes a Staff run, a refused start, a skip and an idle project.
 - The [configuration walk](../tests/document_browser.py) moves the same draft between forms and both YAML tabs. It checks exact bytes after save, links to invalid lines, cross-tab undo and redo, template comparisons, conflict markers and the Repair Service proposal. The [file tests](../tests/test_documents.py) cover old JSON projects, backups and linked choices. The [history tests](../tests/test_history.py) check filters, skips and pagination behind **Runs**.
 - The [pipeline editor walk](../tests/pipeline_browser.py) renames all three workflows in one Git revision, edits shared choices across multiple placements, checks missing routes, clones an operation, inserts and removes steps, redirects incoming routes, undoes and redoes changes, and checks both unrelated and conflicting changes in another session. It previews replies, rejects self-review, follows a custom Tester branch in the scheduler and checks the captured history. The narrow-screen checks include the dark theme and keyboard navigation. The [step tests](../tests/test_steps.py) check captured prompts, explicit evidence routes, migration, Git rollback and repeated visits.
 - The [session walk](../tests/session_browser.py) checks a Copilot-only setup, assigns different CLIs to Developer and Reviewer, checks the model picker, copies the command for one of two Workers, tests a blocked clipboard on a phone and runs the copied command with a simulated terminal. It checks the WebApp during the hold and after disconnect. [Terminal tests](../tests/test_terminal.py) cover partial IDs, turn handoff, reconnection, workspace preservation, credential scope and conflicting actions.

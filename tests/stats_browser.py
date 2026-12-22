@@ -1,0 +1,99 @@
+"""Check the Stats timeline against real card, schedule and Staff runs."""
+
+from playwright.sync_api import expect
+
+from .fake import Forge
+from .usability import run_browser_tasks
+
+
+def scenarios(w):
+    home = w.home
+    home.service.github = Forge(lambda *args, **kw: None)
+    project = home.create(name="Portside", slots=2)
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    home.provision(None, "GitHubManager", project)
+    home.service.operator(
+        "card.create", dict(project=project, title="Collect notes", links={"task": "work:notes"})
+    )
+    home.metrics["disk_mib"] = 45
+    assert not home.engine.now(project, "plan")
+    home.metrics["disk_mib"] = 65536
+    home.engine.dispatch()
+    home.now += 120
+    plan = home.engine.now(project, "plan")
+    assert plan and home.engine.now(project, "intake")
+    home.now += 60
+    assert not home.engine.now(project, "plan")
+    home.finish()
+    home.engine.dispatch()  # Reviewer reuses the Developer's slot at the same instant.
+    home.now += 180
+    assert [r["worker"] for r in home.pending] == ["Architect", "GitHubManager", "Reviewer"]
+    w.click("Refresh")
+    w.has("Portside")
+    w.nav("Stats")
+    w.field("Interval").select_option("900")
+    w.has("Peak 2 · Limit 2")
+    slots = w.root.locator(".gl-slot-tracks")
+    tracks = slots.locator(".gl-track")
+    expect(tracks).to_have_count(2)
+    expect(slots.locator(".gl-block")).to_have_count(3)
+    expect(tracks.first.locator(".run")).to_have_count(2)
+    expect(tracks.last.locator(".run.live")).to_have_count(1)
+    for source in ("Collect notes · Developer", "Collect notes · Reviewer", "plan · Architect"):
+        block = w.root.locator(f'.gl-block[title^="{source}"]')
+        expect(block).to_have_count(1)
+        role = source.split(" · ")[1]
+        original = w.root.locator(f'.gl-lane-name + .gl-track .run[title^="{role} ·"]')
+        assert block.get_attribute("style") == original.get_attribute("style")
+    expect(w.root.locator(".gl-block.refusal")).to_have_count(1)
+    w.audit("timeline")
+    w.field("Tasks").uncheck()
+    expect(w.button("Collect notes")).to_have_count(0)
+    w.has("plan")
+    w.field("Scheduled runs").uncheck()
+    expect(w.root.locator(".gl-lane-name")).to_have_count(0)
+    expect(slots.locator(".run")).to_have_count(3)
+    tracks.last.get_by_role("button").press("Enter")
+    expect(w.dialog("Architect")).to_contain_text(plan)
+    w.click("View session")
+    w.has("Working on the test task")
+    w.close()
+    w.close()
+    tracks.first.get_by_role("button").press("Enter")
+    w.dialog("Events · Worker slots · 1").wait_for()
+    w.contains("2 events")
+    w.close()
+    w.audit("slots-only")
+    home.now += 750
+    w.click("Refresh")
+    expect(slots.locator(".run")).to_have_count(2)
+    expect(slots.locator(".run").first).to_have_css("left", "0px")
+    w.click("Earlier")
+    expect(slots.locator(".run")).to_have_count(3)
+    expect(w.field("Scheduled runs")).not_to_be_checked()
+    w.click("Now")
+    expect(slots.locator(".run")).to_have_count(2)
+    w.field("Stats").uncheck()
+    w.contains("Choose another row type")
+    w.field("Tasks").check()
+    w.button("Collect notes").wait_for()
+    expect(slots).to_have_count(0)
+    expect(w.root.get_by_role("slider")).to_have_count(0)
+    w.field("Scheduled runs").check()
+    w.has("plan")
+    expect(slots).to_have_count(0)
+    w.field("Stats").check()
+    w.has("Machine health · shared")
+    home.create(name="Idle")
+    w.click("Refresh")
+    w.field("Scope").select_option("all")
+    w.has("Peak 0 · Limit 1")
+    expect(slots).to_have_count(2)
+    expect(slots.locator(".run")).to_have_count(2)
+    w.page.set_viewport_size(dict(width=320, height=700))
+    w.audit("all-projects-phone")
+
+
+if __name__ == "__main__":
+    run_browser_tasks(scenarios, __doc__)
