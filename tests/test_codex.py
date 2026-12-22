@@ -5,11 +5,11 @@ import shutil
 import subprocess
 import sys
 from collections import deque
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
-from galere import codex, runs, workspace
+from galere import codex, harness, runs, workspace
 from galere.logs import Log, transcript
 from galere.scheduler import complete
 
@@ -83,9 +83,9 @@ def test_real_codex_thread(tmp_path, monkeypatch):
         config = home / "config.toml"
         personal = 'approval_policy = "on-request"\nsandbox_mode = "read-only"\n' + config.read_text()
         config.write_text(personal)
-        assert codex.check_access(lab.store) == dict(
-            model="local-transport-only", access="dangerFullAccess", approval="never"
-        )
+        access = codex.check_access(lab.store)
+        assert access.pop("models")
+        assert access == dict(model="local-transport-only", access="dangerFullAccess", approval="never")
         assert not calls and config.read_text() == personal
         for i in range(2):
             r = lab.engine.reserve_next(lab.project)
@@ -183,3 +183,69 @@ def test_unavailable_model_has_a_safe_actionable_failure():
         codex.Client.answer(client, "thread", "turn", 0)
     assert "Sensitive" not in str(exc.value)
     client.log.write.assert_called_once_with("error", failure)
+
+
+def test_visible_codex_models_use_invocation_names_and_supported_levels_across_pages():
+    client = Mock()
+    first = dict(
+        id="picker-id",
+        model="worker-model",
+        supportedReasoningEfforts=[{"reasoningEffort": "high"}, {"reasoningEffort": "future"}],
+    )
+    second = dict(model="automatic", supportedReasoningEfforts=[])
+    client.rpc.side_effect = [
+        dict(data=[first, dict(first, model="private", hidden=True)], nextCursor="next"),
+        dict(data=[second], nextCursor=None),
+    ]
+    models = codex._models(client, {"model": "worker-model"})
+    assert client.rpc.call_args_list == [call("model/list", {}), call("model/list", {"cursor": "next"})]
+    assert models == {"worker-model": ["high"], "automatic": []}
+    config = dict(harness="codex", model="automatic", effort="high")
+    assert harness.selection(config, dict(models=models)) == ("automatic", None)
+    args = codex.resume_arguments(".", dict(config, effort_control=False), "saved")
+    assert "-c" not in args
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        [],
+        {},
+        [{"model": "private", "supportedReasoningEfforts": ["high"]}],
+        [{"model": "private", "supportedReasoningEfforts": [{"reasoningEffort": 1}]}],
+        [{"model": "private", "supportedReasoningEfforts": []}],
+    ],
+)
+def test_bad_codex_catalog_or_unknown_default_fails_safely(data):
+    client = Mock()
+    client.rpc.return_value = dict(data=data)
+    with pytest.raises(codex.Error) as error:
+        codex._models(client, {"model": "missing", "modelProvider": "openai"})
+    assert "private" not in str(error.value)
+
+
+def test_codex_repeated_cursor_stops_the_probe():
+    client = Mock()
+    client.rpc.return_value = dict(data=[], nextCursor="again")
+    with pytest.raises(codex.Error, match="Update Codex CLI"):
+        codex._models(client, {"model": "missing"})
+    assert client.rpc.call_count == 2
+
+
+@pytest.mark.skipif(not shutil.which("codex"), reason="requires Codex CLI")
+def test_codex_rechecks_explicit_worker_model_before_sending_a_prompt(tmp_path, monkeypatch):
+    lab = Lab(tmp_path / "store")
+    original = repo(tmp_path / "repo")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    home = tmp_path / "test-codex"
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    lab.create()
+    reservation = lab.engine.reserve_next(lab.project)
+    run = runs.claim(lab.store, reservation["id"], os.getpid(), 0)
+    run["config"]["model"] = "retired-worker-model"
+    checkout = workspace.prepare(lab.store, run, {"demo/project": "fixture"}, remote=lambda _: original)
+    with endpoint(lambda _: "unexpected") as (port, calls):
+        codex_home(home, port)
+        with pytest.raises(codex.Error, match="Codex model retired-worker-model is unavailable"):
+            codex.execute(lab.store, run, checkout, Log(lab.store, run), lambda: None, 25)
+        assert not calls

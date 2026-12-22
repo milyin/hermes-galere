@@ -4,7 +4,7 @@ Start with a repository you trust and one small GitHub issue. You’ll decide wh
 
 Use trusted projects only. Agents can run repository code with the gateway user’s permissions, publish changes and incur model charges. Review [what you authorize](TEAM.md#what-runs-with-your-permissions) before starting.
 
-**At the installer prompt?** Press Enter at **Edit these now?** to skip. If you already opened **GitHub keys**, leave it unchanged and choose **Done**. [Import a downloaded key](#3-import-the-private-key) from the WebApp or terminal later.
+Install Galère first. Then [import your GitHub App key](#3-import-the-private-key) in the WebApp under **Prerequisites → Set up GitHub App** or use `hermes galere-import-key`.
 
 [Check prerequisites](#prerequisites) · [Register an App](#register-the-bot) · [Use an existing App](#use-an-existing-app) · [Rotate a key](#storage-and-rotation) · [Start](#start-automation) · [Restore](#7-back-up-or-restore-configuration) · [Troubleshooting](#9-troubleshooting)
 
@@ -47,7 +47,7 @@ Open **Galère** in the sidebar. On your first visit, the [Prerequisites table](
 |---|---|---|
 | Git | Creates a temporary repository in Galère’s data directory, saves an empty commit and removes the test directory. | [Install Git](https://git-scm.com/downloads) and check disk space and write access. Galère supplies its own commit identity. |
 | GitHub CLI (`gh`) | Checks whether the Git credential helper accepts a local test token. | [Install or update GitHub CLI](https://cli.github.com/). Galère supplies [App credentials](https://cli.github.com/manual/gh_help_environment) at runtime. You can skip personal `gh auth login`. |
-| Codex CLI | Opens a temporary session to check the account, model and [access Galère requests](#how-codex-runs). No model turn is sent. | [Install Codex](https://developers.openai.com/codex/cli/). If sign-in is required, run `codex login` as the user running Hermes. |
+| Codex CLI | Opens a temporary session to check the account, model list and [access Galère requests](#how-codex-runs). No model turn is sent. | [Install Codex](https://developers.openai.com/codex/cli/). If sign-in is required, run `codex login` as the user running Hermes. |
 | GitHub Copilot CLI | Checks the [Copilot sign-in and model list](#how-copilot-runs) without sending a prompt. | [Install GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) and run `copilot login` as the user running Hermes. |
 | GitHub App | Checks a saved key with GitHub and looks for an active [installation](https://docs.github.com/en/rest/apps/apps#list-installations-for-the-authenticated-app) with the required permissions. | Choose **Set up GitHub App**. [Register a bot](#register-the-bot) or [use an existing App](#use-an-existing-app), install it and [import the private key](#3-import-the-private-key). |
 
@@ -193,7 +193,7 @@ Every project using the same App ID shares the key. To rotate it, generate and i
 
 Existing single-line base64 keys and JSON maps of App IDs to base64 keys still work. If an older key has no App ID, choose **Use existing App**, enter its original ID and run **Check App** before importing a different key. Once GitHub confirms the match, Galère remembers the ID with a fingerprint of the public key. This lets you add another App without losing the first key.
 
-The optional **GitHub keys** field in `hermes plugins config galere` accepts encoded values directly. Never enter a file path in that field. If you previously entered one, import the file using one of the methods above and confirm replacement.
+If you entered a file path in the **GitHub keys** setting in an earlier version, import the file using one of the methods above and confirm replacement.
 
 ## 4. Connect an existing repository
 
@@ -258,7 +258,7 @@ If your provider needs per-profile setup, prepare Staff while the project stays 
 - In **Workflow → Team**, select **Create profile** for the GitHub Manager and Project Manager. In **Service → Installation**, create the shared Technician and Repair Service profiles.
 - The profile names appear beside the roles and in `hermes profile list`. Galère requests new profiles without copying the owner's credentials. Hermes may resolve an existing shared sign-in. If the provider requires an API key in each profile, use Hermes' own model setup for that profile, for example `hermes -p galere-technician setup`. Never put model keys in the project document.
 - Use **Chat** beside each role to confirm the profile can answer in Hermes. For the Project Manager try “Show me the current pipeline and suggest a review checklist. Leave the configuration unchanged.” The GitHub Manager's repository commands are available during a scheduled or manually started Manager pass.
-- Select a strong tool-capable model for the Repair Service and ensure its reasoning setting is supported. It can use Hermes file and terminal tools under Hermes' normal approval policy.
+- Select a strong tool-capable model for the Repair Service and ensure its reasoning setting is supported. Local code investigation uses an offline candidate. Install Linux bubblewrap (`bwrap`) and allow unprivileged user namespaces for that feature. Local state repair works without bubblewrap.
 
 ### Start automation
 
@@ -438,6 +438,10 @@ Disable the scheduler first. Removing the plugin code through `hermes plugins re
 
 The Technician can stop unresponsive project invocations. When it cannot restore progress, it describes the problem in [Forum](FORUM.md) and mentions `@RepairService`. Open the topic to follow the investigation or answer a request addressed to you. Review **Service → Repairs** for the diagnosis, candidate path, test command, failing and passing observations and rollback plan. The Repair Service works in its own local Git checkout. Test observations are reported by the model. Review the diff and reproduce its test before adopting it.
 
+For an incorrect local record, Repair Service can instead request a **local state change**. Review the object key, old and new values and reason in the dedicated Forum topic. Check the underlying evidence yourself. In particular, verify approvals, merged targets and issue closure before overriding a card’s phase. Reply exactly `@RepairService apply` in that topic to authorize that change. To decline, close the topic. A newer reply supersedes authorization until application. Review the result in the topic and the `repair.applied` event. To undo a field change, request a fresh repair with the previous value. Closing a card also schedules workspace cleanup, so preserve any unpublished work first.
+
+Candidate commands can use the system tools and libraries in the offline environment. They cannot use the gateway home, Git credentials or network. If the required system tools or isolation are unavailable, reproduce the proposed fix in a disposable environment. Managed Staff have no fallback to a host shell. GitHub writes require a configured GitHub App bot. For an unsupported publication, review the draft in Forum and route it through an authorized bot workflow.
+
 After an update, the Repair Service checks earlier fixes against the installed build. It keeps records for future use and clears review requests for fixes the update covers. A proposed replacement must be based on the installed build. If the plugin changes while a record is being saved, follow [Verify an update](#verify-an-update) to refresh the running profiles before retrying.
 
 For a proposed local replacement, pause the projects and disable the scheduler after outstanding work finishes. Record the original plugin source and exact revision and make an offline copy of the owner's plugin data before switching versions. In particular, keep the data snapshot with its matching plugin if a schema migration is involved. Review the candidate before running anything in it.
@@ -473,7 +477,7 @@ To switch back, disable scheduling, remove the local component in Hermes and rei
 | Invalid private key | Choose the original `.pem` downloaded under the App's **Credentials → Key pairs**. Use one unencrypted RSA key per file. A manually entered base64 value must encode the whole file exactly once. |
 | App verification fails | Match the App ID, slug and installation ID. Check that the key belongs to that App. Check repository selection, the target branch, human login and gateway clock. Review any pending organization approval. |
 | Copilot unavailable | Check that the **gateway user** can run `copilot --version`. Run `copilot login` as that user, then **Check again**. If the CLI cannot report its settings, update the standalone CLI. See [Copilot setup](#how-copilot-runs). |
-| Copilot model or reasoning level unavailable | Use **Workflow → Team → Edit → Load Copilot models**. Choose an available model and level. If a started card still uses an old setting, [review the effects of restarting](CARDS.md#retry-park-restart-or-delete) before replacing its saved workflow. |
+| Model or reasoning level unavailable | In **Workflow → Team**, edit the Worker and choose **Load Codex models** or **Load Copilot models**. Choose an available model and level. If a started card still uses an old setting, [review the effects of restarting](CARDS.md#retry-park-restart-or-delete) before replacing its saved workflow. |
 | Codex unavailable | Check the service’s `PATH` and `HOME`, then run `codex login status` as the user running Hermes. Codex needs working model access even if Hermes chat already works. |
 | Codex could not open a session or grant full access | Check that Codex starts under the Hermes account. If an organization manages that account, ask its administrator whether it allows [unattended sessions with full access](#how-codex-runs). |
 | Codex needs interactive attention | Open the session log. If a tool needs you to sign in or answer a question, resolve it and retry the step. Galère never invents an answer. |

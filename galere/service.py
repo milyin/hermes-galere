@@ -87,9 +87,7 @@ class Service:
         # A running project can dispatch immediately after this commit, without
         # another start check. Only probe newly selected tools/model settings.
         def selection(worker):
-            if worker["harness"] == "copilot":
-                return "copilot", worker["model"], worker["effort"]
-            return (worker["harness"],)
+            return worker["harness"], worker["model"], worker["effort"]
 
         known = {selection(worker) for worker in old["workers"].values()}
         changed = {k: w for k, w in cfg["workers"].items() if selection(w) not in known}

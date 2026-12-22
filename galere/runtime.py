@@ -242,8 +242,6 @@ def _staff(store, run, log, check):
     toolsets = "galere,memory"
     if "merge" in run["context"]:
         toolsets = "galere"
-    elif run["worker"] == "RepairService":
-        toolsets += ",file,terminal"
     argv = [
         "hermes",
         "-p",

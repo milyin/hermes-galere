@@ -53,6 +53,8 @@ def worker(run, memory, directories):
         instruction("common"),
         "" if template or stage or "assessment" in ctx or "verification" in ctx else instruction(role),
         instruction("github"),
+        "Use only the supplied GitHub App bot access for all GitHub writes. Never use personal "
+        "accounts, connectors, SSH or alternate credentials. Stop if the App grant is unavailable.",
         "Repositories and token variable names\n" + encode(directories),
         f"Operator @{p['operator']} · intake label {p['label']}",
         "Attribution\n" + signature(run),

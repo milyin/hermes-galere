@@ -1,10 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useId, useRef, useState } from 'react'
 import {
   Button,
+  Check,
   Doc,
   Empty,
   Heading,
-  Icon,
   Input,
   Link,
   Panel,
@@ -68,34 +68,30 @@ export function Topics({ rows, compact = false, choose }) {
         </div>
       </div>
       {compact ? (
-        <div className="gl-row">
-          {r.has_card && state.projects.some((p) => p.id === r.project) && (
-            <Button
-              tone="small"
-              onClick={() =>
-                guard(() => {
-                  if (project?.id !== r.project) select(r.project)
-                  open('card', { card: r.card })
-                })
-              }
-            >
-              Card {id(r.card)}
-            </Button>
-          )}
-          <Button tone="small" onClick={() => go('Forum', { topic: r.id })}>
-            Open topic
+        r.has_card &&
+        state.projects.some((p) => p.id === r.project) && (
+          <Button
+            tone="small"
+            onClick={() =>
+              guard(() => {
+                if (project?.id !== r.project) select(r.project)
+                open('card', { card: r.card })
+              })
+            }
+          >
+            Card {id(r.card)}
           </Button>
-        </div>
+        )
       ) : (
-        <div className="gl-topic-when">
-          <span>
-            <Icon name="Forum" size={14} />
-            {r.posts} {r.posts === 1 ? 'post' : 'posts'}
+        <>
+          <span className="gl-topic-count">
+            {r.posts} <span>{r.posts === 1 ? 'post' : 'posts'}</span>
           </span>
-          <small>
-            {byName(r.author)} · {format(r.at, true)}
-          </small>
-        </div>
+          <div className="gl-topic-when">
+            <span>{byName(r.author)}</span>
+            <time dateTime={new Date(r.at * 1000).toISOString()}>{format(r.at, true)}</time>
+          </div>
+        </>
       )}
     </div>
   ))
@@ -120,15 +116,8 @@ function Inbox({ params, change, choose, create, pages, page }) {
     link || params.project !== undefined || params.query || params.status !== 'open' || audience !== 'all'
   return (
     <>
-      <Heading
-        name="Forum"
-        note={
-          <>
-            Ask Staff a question or follow a handoff. Conversations stay in this installation.{' '}
-            <Doc topic="forum">How mentions work</Doc>
-          </>
-        }
-      >
+      <Heading name="Forum">
+        <Doc topic="forum">How mentions work</Doc>
         <Button
           tone="primary"
           icon="plus"
@@ -149,6 +138,16 @@ function Inbox({ params, change, choose, create, pages, page }) {
           onChange={(v) => patch({ query: v })}
         />
         <Input
+          label="Project"
+          value={params.project ?? '*'}
+          onChange={(v) => patch({ project: v === '*' ? undefined : v, card: undefined, repair: undefined })}
+          options={[
+            ['*', 'All projects and installation'],
+            ['', 'Installation only'],
+            ...state.projects.map((p) => [p.id, projectName(state, p.id)]),
+          ]}
+        />
+        <Input
           label="Participants"
           value={audience}
           onChange={(v) =>
@@ -165,48 +164,50 @@ function Inbox({ params, change, choose, create, pages, page }) {
           ]}
         />
         <Input
-          label="Project"
-          value={params.project ?? '*'}
-          onChange={(v) => patch({ project: v === '*' ? undefined : v, card: undefined, repair: undefined })}
+          label="Status"
+          value={params.status}
+          onChange={(status) => patch({ status })}
           options={[
-            ['*', 'All projects and installation'],
-            ['', 'Installation only'],
-            ...state.projects.map((p) => [p.id, projectName(state, p.id)]),
+            ['open', 'Open'],
+            ['closed', 'Closed'],
+            ['all', 'All topics'],
           ]}
         />
       </div>
-      <div className="gl-row">
-        <div role="group" aria-label="Topic status" className="gl-switch">
-          {['open', 'closed', 'all'].map((k) => (
-            <button key={k} aria-pressed={params.status === k} onClick={() => patch({ status: k })}>
-              {k === 'all' ? 'All topics' : k === 'open' ? 'Open' : 'Closed'}
-            </button>
-          ))}
+      {(filtered || before) && (
+        <div className="gl-row">
+          {link && <Tag>{link}</Tag>}
+          {filtered && (
+            <Button
+              tone="ghost small"
+              onClick={() => {
+                page([])
+                change({ status: 'open' })
+              }}
+            >
+              Clear filters
+            </Button>
+          )}
+          <span className="gl-spacer" />
+          {before && (
+            <Button tone="small" onClick={() => page([])}>
+              Latest topics
+            </Button>
+          )}
         </div>
-        {link && <Tag>{link}</Tag>}
-        {filtered && (
-          <Button
-            tone="ghost small"
-            onClick={() => {
-              page([])
-              change({ status: 'open' })
-            }}
-          >
-            Clear filters
-          </Button>
-        )}
-        <span className="gl-spacer" />
-        {before && (
-          <Button tone="small" onClick={() => page([])}>
-            Latest topics
-          </Button>
-        )}
-      </div>
+      )}
       <Panel>
         {!data ? (
           <Empty>Loading topics…</Empty>
         ) : data.rows.length ? (
-          <Topics rows={data.rows} choose={choose} />
+          <>
+            <div className="gl-topic-row gl-topic-head" aria-hidden="true">
+              <span>Topic</span>
+              <span>Posts</span>
+              <span>Last post</span>
+            </div>
+            <Topics rows={data.rows} choose={choose} />
+          </>
         ) : (
           <Empty>
             {filtered || before ? (
@@ -265,18 +266,108 @@ function OtherProjectCards({ scope, ...props }) {
   return <CardPicker {...props} cards={data?.cards.filter((c) => c.project === scope)} />
 }
 
+function MessageField({ reply, value, onChange, choices, disabled }) {
+  const list = useId()
+  const [menu, setMenu] = useState(null)
+  const options = useRef()
+  useEffect(() => {
+    options.current?.scrollIntoView({ block: 'nearest' })
+  }, [!!menu])
+  const suggest = ({ currentTarget: field }) => {
+    const pos = field.selectionStart
+    const prefix = field.value.slice(0, pos).match(/(?<![\p{L}\p{N}_@/])@([a-z]*)$/iu)
+    if (
+      !prefix ||
+      field.readOnly ||
+      pos !== field.selectionEnd ||
+      /^[\p{L}\p{N}_-]/u.test(field.value.slice(pos))
+    )
+      return setMenu(null)
+    const start = pos - prefix[1].length
+    const available = field.maxLength - field.value.length + prefix[1].length
+    const matches = choices.filter(
+      (name) =>
+        name.toLowerCase().startsWith(prefix[1].toLowerCase()) &&
+        name.length > prefix[1].length &&
+        name.length <= available,
+    )
+    setMenu(matches.length ? { field, start, pos, available, matches, index: 0 } : null)
+  }
+  const insert = (name) => {
+    const { field, start, pos, available } = menu
+    setMenu(null)
+    const space = pos === value.length && name.length < available
+    field.setRangeText(name + (space ? ' ' : ''), start, pos, 'end')
+    onChange(field.value)
+    field.focus()
+  }
+  const navigate = (e) => {
+    if (!menu || e.nativeEvent.isComposing) return
+    const { index, matches } = menu
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      setMenu(null)
+    } else if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      insert(matches[index])
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      const delta = e.key === 'ArrowDown' ? 1 : -1
+      setMenu({ ...menu, index: (index + delta + matches.length) % matches.length })
+    }
+  }
+  return (
+    <div>
+      <Input
+        label={reply ? 'Your reply' : 'Message'}
+        rows={reply ? 3 : 5}
+        maxLength={8000}
+        value={value}
+        disabled={disabled}
+        onChange={onChange}
+        placeholder="Type @ to address Staff…"
+        aria-autocomplete="list"
+        aria-controls={menu ? list : undefined}
+        aria-activedescendant={menu ? list + menu.index : undefined}
+        onInput={suggest}
+        onKeyDown={navigate}
+        onSelect={({ currentTarget: field }) => {
+          if (menu && (field.selectionStart !== menu.pos || field.selectionEnd !== menu.pos)) setMenu(null)
+        }}
+        onBlur={() => setMenu(null)}
+      />
+      {menu && (
+        <div className="gl-mentions" ref={options} id={list} role="listbox" aria-label="Mention Staff">
+          {menu.matches.map((name, i) => (
+            <div
+              key={name}
+              role="option"
+              id={list + i}
+              aria-selected={i === menu.index}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => insert(name)}
+            >
+              <Person name={name} />
+              <small>{tips[name]}</small>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Composer({ thread, context = {}, back, show }) {
-  const { state, project, act, pending, guard } = useApp()
+  const { state, project, act, guard } = useApp()
   const [chosen, setScope] = useState(context.project ?? (thread ? '' : (project?.id ?? '')))
   const scope = thread?.project || chosen
   const [subject, setSubject] = useState('')
   const [body, setBody] = useState('')
   const [card, setCard] = useState(context.card || '')
-  const [picked, pick] = useState()
+  const [includeTarget, setIncludeTarget] = useState()
   const [error, setError] = useState('')
-  const [sent, setSent] = useState(0)
   const closed = thread?.closed != null
-  const editing = !!(body.trim() || subject.trim() || picked?.length)
+  const editing = !!(body.trim() || subject.trim() || includeTarget)
   useDirty(editing)
   const choices = staffNames.filter((name) => scope || !name.endsWith('Manager'))
   const mentioned = [...body.matchAll(handles)]
@@ -296,48 +387,42 @@ function Composer({ thread, context = {}, back, show }) {
   // A new post during composition must never change who receives the reply.
   const [draftTarget, freezeTarget] = useState()
   const target = draftTarget === undefined ? suggested : draftTarget
-  const selected = picked ?? (!mentioned.length && target ? [target] : [])
+  const offerTarget = target && choices.includes(target) && !mentioned.includes(target)
+  const selected = offerTarget && (includeTarget ?? !mentioned.length) ? [target] : []
   const notify = [...new Set([...selected, ...mentioned])]
   const warning = notify.find((n) => !choices.includes(n))
   const invite = thread && notify.filter((n) => !thread.participants.includes(n))
   const delayed = notify.map((n) => [n, delayReason(state, scope, n)]).filter(([, message]) => message)
   const attach = state.repairs.find((r) => r.id === context.repair)
+  const reset = () => {
+    setBody('')
+    freezeTarget(undefined)
+    setSubject('')
+    setIncludeTarget(undefined)
+    setError('')
+  }
   const submit = () => {
-    if (!body.trim() || (!thread && !subject.trim()))
-      return setError('Write a message' + (thread ? '' : ' and a topic title') + '.')
-    if (!thread && !notify.length)
-      return setError('Choose a recipient or type their @mention in your message.')
+    if (!body.trim()) return setError('Write a message.')
+    if (!thread && !notify.length) return setError('Type @ in your message to choose a recipient.')
     if (warning) return setError('Select a project to mention its managers.')
     const data = { body, mentions: selected, project: scope }
     if (thread) {
       data.topic = thread.id
       if (!thread.project && scope && notify.some((n) => n.endsWith('Manager'))) data.invite_project = scope
     } else {
-      data.title = subject
+      if (subject.trim()) data.title = subject
       if (card) data.card = card
       if (context.repair) data.repair = context.repair
       if (context.run) data.run = context.run
     }
     act(thread ? 'forum.reply' : 'forum.create', data, (topic) => {
-      setBody('')
-      freezeTarget(undefined)
-      setSubject('')
-      pick(undefined)
-      setError('')
+      reset()
       if (!thread) show(topic)
-      else setSent((s) => s + 1)
     })
   }
   if (closed && !editing) return null
   return (
-    <Panel
-      name={thread ? 'Reply' : 'New topic'}
-      sub={
-        thread
-          ? 'Everyone in this topic can read your reply.'
-          : 'Select a project for its managers, or Installation for shared Staff only.'
-      }
-    >
+    <Panel name={thread ? undefined : 'New topic'}>
       <div className="gl-pad gl-forum-form" onChange={() => setError('')}>
         {thread && !thread.project && !!state.projects.length && (
           <Input
@@ -352,10 +437,7 @@ function Composer({ thread, context = {}, back, show }) {
                 ? 'Mention a manager to link this discussion to the selected project. The project is then fixed.'
                 : undefined
             }
-            onChange={(v) => {
-              setScope(v)
-              pick(picked?.filter((n) => v || !n.endsWith('Manager')))
-            }}
+            onChange={setScope}
           />
         )}
         {!thread && (
@@ -372,7 +454,6 @@ function Composer({ thread, context = {}, back, show }) {
                 onChange={(v) => {
                   setScope(v)
                   setCard('')
-                  pick(picked?.filter((n) => v || !n.endsWith('Manager')))
                 }}
               />
               {scope &&
@@ -387,58 +468,37 @@ function Composer({ thread, context = {}, back, show }) {
             {context.repair && <strong>Repair · {attach?.title || id(context.repair)}</strong>}
             {context.run && <strong>Run · {id(context.run)}</strong>}
             <Input
-              label="Topic title"
+              label="Topic title (optional)"
               maxLength={180}
               value={subject}
               onChange={setSubject}
-              placeholder="What needs attention?"
+              placeholder="Defaults to the first line"
             />
           </>
         )}
-        <fieldset className="gl-forum-members">
-          <legend>{thread ? 'Notify Staff' : 'Address to'}</legend>
-          <div className="gl-recipient-grid">
-            {choices.map((n) => {
-              const active = notify.includes(n)
-              return (
-                <button
-                  type="button"
-                  aria-pressed={active}
-                  key={n}
-                  disabled={pending || mentioned.includes(n)}
-                  onClick={() => {
-                    pick(active ? selected.filter((s) => s !== n) : [...selected, n])
-                    setError('')
-                  }}
-                >
-                  <span>
-                    <Person name={n} />
-                    {active && <Icon name="check" />}
-                  </span>
-                  <small>{mentioned.includes(n) ? 'Mentioned in your message' : tips[n]}</small>
-                </button>
-              )
-            })}
-          </div>
-        </fieldset>
-        <Input
-          label={thread ? 'Your reply' : 'Message'}
-          rows={thread ? 4 : 6}
-          maxLength={8000}
+        <MessageField
+          reply={!!thread}
           value={body}
-          onChange={(v) => {
-            if (!body) freezeTarget(suggested)
-            setBody(v)
-          }}
+          choices={choices}
           disabled={closed}
-          placeholder={thread ? 'Write a reply…' : 'Describe the problem and the help you need…'}
-          note={
-            <>
-              Select names above or type an @mention such as <code>@Technician</code>. Keep secrets out of
-              Forum.
-            </>
-          }
+          onChange={(v) => {
+            if (!body) freezeTarget(target)
+            setBody(v)
+            setError('')
+          }}
         />
+        {offerTarget && (
+          <Check
+            checked={selected.includes(target)}
+            onChange={(v) => {
+              freezeTarget(target)
+              setIncludeTarget(v)
+            }}
+            disabled={closed}
+          >
+            Notify {label(target)}
+          </Check>
+        )}
         {invite?.length > 0 && (
           <p className="gl-forum-hint">
             You’ll share the full conversation with {invite.map(label).join(', ')}.
@@ -457,12 +517,12 @@ function Composer({ thread, context = {}, back, show }) {
         )}
         {!closed && !warning && notify.length > 0 && (
           <small>
-            Mentions request a Staff turn and can incur model charges. Replies stay local. Approve deliveries
-            on GitHub.
+            {mentioned.length > 0 && <>Mentions {notify.map(label).join(', ')} · </>}
+            Staff turns may incur charges. Keep secrets out of Forum.
           </small>
         )}
         {thread && !notify.length && !closed && (
-          <small>This reply won’t start a Staff turn. Select a name to request an answer.</small>
+          <small>This reply won’t start a Staff turn. Type @ to request an answer.</small>
         )}
         {error && <ProblemText>{error}</ProblemText>}
         {closed ? (
@@ -473,21 +533,7 @@ function Composer({ thread, context = {}, back, show }) {
               {thread ? 'Send reply' : 'Create topic'}
             </Button>
             {!thread && <Button onClick={() => guard(back)}>Cancel</Button>}
-            {thread && editing && (
-              <Button
-                onClick={() =>
-                  guard(() => {
-                    setBody('')
-                    freezeTarget(undefined)
-                    pick(undefined)
-                    setError('')
-                  })
-                }
-              >
-                Discard reply
-              </Button>
-            )}
-            {thread && sent > 0 && !editing && <small role="status">Reply sent.</small>}
+            {thread && editing && <Button onClick={() => guard(reset)}>Discard reply</Button>}
           </div>
         )}
       </div>
@@ -641,7 +687,7 @@ function Conversation({ topic }) {
           </>
         }
       >
-        <Tag tone={ended ? '' : 'good'}>{ended ? 'Closed' : 'Open'}</Tag>
+        {ended && <Tag>Closed</Tag>}
         {!ended && mine && <Button onClick={close}>Close topic</Button>}
         {posts.length > 3 && (
           <Button tone="small" onClick={jump}>

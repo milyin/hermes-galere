@@ -1,6 +1,5 @@
 """Exercise a real WebApp discussion with deterministic, profile-bound Staff calls."""
 
-import re
 from pathlib import Path
 
 from playwright.sync_api import expect
@@ -15,14 +14,27 @@ def scenarios(w):
     w.contains("No open topics")
     assert w.link("How mentions work").path.endswith("/docs/forum/")
     w.click("New topic")
-    w.field("Topic title").fill("Why did this turn stop?")
-    w.field("Message").fill("@Technician Please check the latest run.")
+    w.field("Topic title (optional)").fill("Why did this turn stop?")
+    message = w.field("Message")
+    options = w.root.get_by_role("listbox", name="Mention Staff")
+    message.fill("mail@Tech")
+    expect(options).to_have_count(0)
+    message.fill("@")
+    expect(options.get_by_role("option")).to_have_count(2)
+    message.press("ArrowDown")
+    expect(options.locator('[aria-selected="true"]')).to_contain_text("Repair Service")
+    message.press("Escape")
+    expect(options).to_have_count(0)
+    message.press_sequentially("te")
+    message.press("Enter")
+    expect(message).to_have_value("@Technician ")
+    message.press_sequentially("Please check the latest run.")
     w.contains("Create this profile in Service")
     w.audit("unavailable")
     w.nav("Settings")
     w.dialog("Discard changes").wait_for()
     w.click("Cancel")
-    expect(w.field("Topic title")).to_have_value("Why did this turn stop?")
+    expect(w.field("Topic title (optional)")).to_have_value("Why did this turn stop?")
     w.click("Create topic")
     w.contains("Create this profile in Service")
     w.has("Close topic")
@@ -32,7 +44,7 @@ def scenarios(w):
     w.click("Close topic")
     w.contains("This conversation is read-only.")
     w.click("← Forum topics")
-    w.click("Closed")
+    w.field("Status").select_option("closed")
     w.has("Why did this turn stop?")
     w.audit("archive")
 
@@ -73,12 +85,13 @@ def scenarios(w):
     w.audit("overview")
     w.click("Card " + card[:7])
     w.dialog("Card " + card[:7]).wait_for()
-    w.click("Open topic")
+    w.click(title)
     w.has("Close topic")
     assert w.link("Open source").fragment == "issuecomment-42"
-    expect(w.root.get_by_role("button", name=re.compile("^GitHub Manager.*Issues"))).to_have_attribute(
-        "aria-pressed", "true"
-    )
+    expect(w.field("Notify GitHub Manager")).to_be_checked()
+    w.field("Notify GitHub Manager").uncheck()
+    w.contains("This reply won’t start a Staff turn")
+    w.field("Notify GitHub Manager").check()
     w.field("Your reply").fill("Please check the release branch, too.")
     home.now += 3
     call("GitHubManager", "reply", topic=key, body="I found the release tracking issue.")
@@ -136,8 +149,13 @@ def scenarios(w):
     w.field("Your reply").fill("@ProjectManager Please check my schedule.")
     w.contains("Select a project to mention its managers")
     expect(w.button("Send reply")).to_be_disabled()
-    w.field("Your reply").fill("Please include the logs.")
-    w.root.get_by_role("button", name=re.compile("^Repair Service.*Galère")).click()
+    reply = w.field("Your reply")
+    reply.fill(" Please include the logs.")
+    reply.press("Home")
+    reply.press_sequentially("@re")
+    options.get_by_text("Repair Service").click()
+    expect(reply).to_have_value("@RepairService Please include the logs.")
+    expect(reply).to_be_focused()
     w.click("Send reply")
     w.root.locator(".gl-forum-post").filter(has_text="Please include the logs").wait_for()
     assert "Operator" in call("Technician", "read", topic=case)["participants"]
@@ -161,21 +179,30 @@ def scenarios(w):
     w.contains("The schedule is correct.")
     w.nav("Team")
     w.click("New Forum topic for GitHub Manager")
-    w.field("Topic title").wait_for()
-    expect(w.root.get_by_role("button", name=re.compile("^GitHub Manager.*Issues"))).to_have_attribute(
-        "aria-pressed", "true"
-    )
+    w.field("Topic title (optional)").wait_for()
+    expect(w.field("Notify GitHub Manager")).to_be_checked()
     expect(w.field("Project")).to_have_value(project)
     w.nav("Forum")
     w.click("← Forum topics")
     w.click("New topic")
-    w.field("Topic title").fill("Reschedule the weekly scan")
     w.field("Link a card (optional)").select_option(card)
-    w.root.get_by_role("button", name=re.compile("^Project Manager.*configuration")).click()
-    w.field("Message").fill("How often does this check run?")
+    message.fill("How often does this check run?")
+    w.click("Create topic")
+    w.contains("Type @ in your message")
+    message.fill("@")
+    expect(options.get_by_role("option")).to_have_count(4)
+    w.audit("mention-list")
+    message.press_sequentially("pr")
+    options.get_by_text("Project Manager").click()
+    message.press_sequentially("How often does this check run?")
     w.audit("new-topic")
     w.page.set_viewport_size(dict(width=320, height=720))
     w.page.emulate_media(color_scheme="dark", reduced_motion="reduce")
+    message.press_sequentially(" @")
+    w.audit("mention-list-phone")
+    message.press("Escape")
+    message.press("Backspace")
+    message.press("Backspace")
     w.audit("new-topic-phone")
     w.click("Create topic")
     w.has("Close topic")
@@ -184,13 +211,18 @@ def scenarios(w):
     pm = home.pending[0]
     assert pm["worker"] == "ProjectManager" and pm["project"] == project
     topic = pm["context"]["forum"]["topic"]
-    assert call("ProjectManager", "read", topic=topic)["card"] == card
+    created = call("ProjectManager", "read", topic=topic)
+    assert created["card"] == card
+    assert created["title"] == "How often does this check run?"
     call("ProjectManager", "close", topic=topic, body="The scan is scheduled every 10 minutes.")
     home.finish()
     w.click("Refresh")
     w.contains("This conversation is read-only.")
     w.click("← Forum topics")
+    w.field("Status").select_option("all")
+    w.has("How often does this check run?")
     w.audit("inbox-phone")
+    w.click("Clear filters")
 
     # Project context in the Forum can differ from the current card board.
     home.now += 1
@@ -235,10 +267,8 @@ def scenarios(w):
     w.has("Reinstall the original revision.")
     w.audit("review-repair")
     w.click("Ask Repair Service")
-    w.field("Topic title").wait_for()
-    expect(w.root.get_by_role("button", name=re.compile("^Repair Service.*Galère"))).to_have_attribute(
-        "aria-pressed", "true"
-    )
+    w.field("Topic title (optional)").wait_for()
+    expect(w.field("Notify Repair Service")).to_be_checked()
     w.click("Cancel")
     w.click(review)
     w.click("View repair record")

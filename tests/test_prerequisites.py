@@ -41,7 +41,12 @@ def gateway(tmp_path, monkeypatch):
     monkeypatch.setattr(
         codex,
         "check_access",
-        lambda store: dict(model="fixture", access="dangerFullAccess", approval="never"),
+        lambda store: dict(
+            model="fixture",
+            models={"fixture": ["medium", "high"], "fast": ["low"]},
+            access="dangerFullAccess",
+            approval="never",
+        ),
     )
 
     def github(request):
@@ -663,5 +668,54 @@ def test_active_project_does_not_dispatch_an_unavailable_new_tool(both, monkeypa
     service.operator("configure", update)
     with pytest.raises(InvalidFields, match="Copilot model missing"):
         with monkeypatch.context() as context:
-            context.setattr(codex, "check_access", lambda _: dict(model="fixture", approval="never"))
+            context.setattr(
+                codex,
+                "check_access",
+                lambda _: dict(model="fixture", models={"fixture": ["high"]}, approval="never"),
+            )
             service.operator("resume", {"project": pid})
+
+
+def test_codex_catalog_checks_explicit_models_efforts_and_started_cards(both, monkeypatch):
+    service = both.service
+    do = service.operator
+    catalog = do("check_tools", {"harness": "codex"})
+    assert catalog["model"] == "fixture" and catalog["models"]["fast"] == ["low"]
+    workers = mixed()
+    dev = workers["Developer"]
+    dev["model"] = "missing"
+    with pytest.raises(InvalidFields, match="Developer .* Codex model missing is unavailable"):
+        do("create", {"config": project(workers=workers)})
+    dev["model"] = "fast"
+    with pytest.raises(InvalidFields, match="Codex model fast supports .*low"):
+        do("create", {"config": project(workers=workers)})
+    dev["effort"] = "low"
+    pid = do("create", {"config": project(workers=workers)})
+    assert do("check_tools", {"project": pid})["harnesses"]["codex"] == catalog
+    saved = {"workers": {"Developer": dict(dev, model="retired")}}
+    monkeypatch.setattr(service, "captured", lambda _: [saved])
+    with pytest.raises(InvalidFields, match="Codex model retired .*Started cards"):
+        do("resume", {"project": pid})
+
+
+def test_codex_model_edits_checked_when_active_or_at_start(both):
+    service = both.service
+    do = service.operator
+    pid = do("create", {"config": project()})
+    saved = service.read("overview", {})["project"]
+    service.projects.pause(pid, False)
+    update = dict(project=pid, config=saved["config"], revision=saved["revision"])
+    dev = update["config"]["workers"]["Developer"]
+    dev["model"] = "missing"
+    with pytest.raises(InvalidFields, match="Codex model missing"):
+        do("configure", update)
+    dev.update(model="fast", effort="low")
+    update["revision"] = do("configure", update)
+    dev["effort"] = "high"
+    with pytest.raises(InvalidFields, match="Codex model fast supports"):
+        do("configure", update)
+    assert service.read("overview", {})["project"]["revision"] == update["revision"]
+    service.projects.pause(pid, True)
+    do("configure", update)
+    with pytest.raises(InvalidFields, match="Codex model fast supports"):
+        do("resume", {"project": pid})
