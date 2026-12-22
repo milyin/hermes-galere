@@ -49,7 +49,7 @@ Shared by all projects. Investigates stalled work and broken pipelines. It can s
 
 ### Repair Service
 
-Shared by all projects. Investigates faults in Galère and can prepare a patch in a separate local checkout. It can mention `@Operator` in Forum and link the repair record. You decide whether to install it. You can also ask this profile to [suggest a template conflict resolution](CONFIGURATION.md#merge-a-template-update). That request produces text for review without installing a patch or saving configuration. [Inspect a repair and plan a rollback](SETUP.md#review-a-local-repair).
+Shared by all projects. Investigates faults in Galère, can apply an exact local state change after your authorization in Forum and can prepare a patch in a separate offline checkout. It can mention `@Operator` in Forum and link the repair record. You decide whether to install it. You can also ask this profile to [suggest a template conflict resolution](CONFIGURATION.md#merge-a-template-update). That request produces text for review without installing a patch or saving configuration. [Inspect a repair and plan a rollback](SETUP.md#review-a-local-repair).
 
 ## Workers
 

@@ -258,7 +258,7 @@ If your provider needs per-profile setup, prepare Staff while the project stays 
 - In **Workflow → Team**, select **Create profile** for the GitHub Manager and Project Manager. In **Service → Installation**, create the shared Technician and Repair Service profiles.
 - The profile names appear beside the roles and in `hermes profile list`. Galère requests new profiles without copying the owner's credentials. Hermes may resolve an existing shared sign-in. If the provider requires an API key in each profile, use Hermes' own model setup for that profile, for example `hermes -p galere-technician setup`. Never put model keys in the project document.
 - Use **Chat** beside each role to confirm the profile can answer in Hermes. For the Project Manager try “Show me the current pipeline and suggest a review checklist. Leave the configuration unchanged.” The GitHub Manager's repository commands are available during a scheduled or manually started Manager pass.
-- Select a strong tool-capable model for the Repair Service and ensure its reasoning setting is supported. It can use Hermes file and terminal tools under Hermes' normal approval policy.
+- Select a strong tool-capable model for the Repair Service and ensure its reasoning setting is supported. Local code investigation uses an offline candidate. Install Linux bubblewrap (`bwrap`) and allow unprivileged user namespaces for that feature. Local state repair works without bubblewrap.
 
 ### Start automation
 
@@ -437,6 +437,10 @@ Disable the scheduler first. Removing the plugin code through `hermes plugins re
 ### Review a local repair
 
 The Technician can stop unresponsive project invocations. When it cannot restore progress, it describes the problem in [Forum](FORUM.md) and mentions `@RepairService`. Open the topic to follow the investigation or answer a request addressed to you. Review **Service → Repairs** for the diagnosis, candidate path, test command, failing and passing observations and rollback plan. The Repair Service works in its own local Git checkout. Test observations are reported by the model. Review the diff and reproduce its test before adopting it.
+
+For an incorrect local record, Repair Service can instead request a **local state change**. Review the object key, old and new values and reason in the dedicated Forum topic. Check the underlying evidence yourself. In particular, verify approvals, merged targets and issue closure before overriding a card’s phase. Reply exactly `@RepairService apply` in that topic to authorize that change. To decline, close the topic. A newer reply supersedes authorization until application. Review the result in the topic and the `repair.applied` event. To undo a field change, request a fresh repair with the previous value. Closing a card also schedules workspace cleanup, so preserve any unpublished work first.
+
+Candidate commands can use the system tools and libraries in the offline environment. They cannot use the gateway home, Git credentials or network. If the required system tools or isolation are unavailable, reproduce the proposed fix in a disposable environment. Managed Staff have no fallback to a host shell. GitHub writes require a configured GitHub App bot. For an unsupported publication, review the draft in Forum and route it through an authorized bot workflow.
 
 After an update, the Repair Service checks earlier fixes against the installed build. It keeps records for future use and clears review requests for fixes the update covers. A proposed replacement must be based on the installed build. If the plugin changes while a record is being saved, follow [Verify an update](#verify-an-update) to refresh the running profiles before retrying.
 

@@ -41,12 +41,13 @@ def _webapp(params, **kwargs):
 def register(ctx):
     from .galere.activation import check_command, check_parser
     from .galere.keys import import_command, import_parser
-    from .galere.staff import context, register_tool
+    from .galere.staff import context, register_tool, restrict_tools
     from .galere.terminal import session_command, session_parser
 
     ctx.register_rpc("webapp", _webapp)
     register_tool(ctx)
     ctx.register_hook("pre_llm_call", context)
+    ctx.register_hook("pre_tool_call", restrict_tools)
     ctx.register_cli_command(
         name="galere-check",
         help="Verify the running Galère installation after an update",

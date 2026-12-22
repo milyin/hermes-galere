@@ -1,7 +1,8 @@
-"""Local Repair Service notebook. Never replace or execute code from a candidate."""
+"""Local Repair Service notebook. Keep candidate execution isolated from the host."""
 
 from __future__ import annotations
 
+import hashlib
 import shutil
 import subprocess
 from contextlib import ExitStack, contextmanager
@@ -161,17 +162,44 @@ def repair(store, action, data):
             raise Error("Unknown repair")
         key, details = record["id"], record["details"]
         publication = None
-        if action == "propose":
+        if action in ("propose", "candidate"):
             if record["status"] != "investigating":
                 raise Error("Prepare a new candidate for an adaptation")
             if details.get("build") != activation.LOADED_BUILD or record["version"] != VERSION:
                 raise Error("Galère changed since this investigation. Prepare a new candidate on this build.")
+            path = store.root / "repairs" / key / "candidate"
+            if (
+                path.resolve() != path.absolute()
+                or not (path / ".git").is_dir()
+                or (path / ".git").is_symlink()
+            ):
+                raise Error("Repair directory changed")
+            if action == "candidate":
+                from . import candidate
+
+                command = _field(data, "command", 32000)
+                with _record(store) as tx:
+                    digest = hashlib.sha256(command.encode()).hexdigest()
+                    tx.event(
+                        "repair.command",
+                        record["project"],
+                        repair=key,
+                        command=digest,
+                        build=activation.LOADED_BUILD,
+                    )
+                result = candidate.run(path, command)
+                with _record(store) as tx:
+                    tx.event(
+                        "repair.command_finished",
+                        record["project"],
+                        repair=key,
+                        command=digest,
+                        exit=result["exit"],
+                    )
+                return result
             details.update({k: _field(data, k) for k in ("diagnosis", "test", "before", "after", "rollback")})
             if details["before"] == details["after"]:
                 raise Error("Record distinct failing and passing observations")
-            path = store.root / "repairs" / key / "candidate"
-            if path.is_symlink() or not (path / ".git").is_dir() or (path / ".git").is_symlink():
-                raise Error("Repair directory changed")
             _git(path, "add", "-A")
             patch = _git(path, "diff", "--cached", "--no-ext-diff", "--no-textconv", details["baseline"])
             if not patch or len(patch) > 2000000 or "Binary files " in patch or "mode 120000" in patch:
