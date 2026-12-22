@@ -8,6 +8,7 @@ provides_tools:
   - galere_staff
 provides_hooks:
   - pre_llm_call
+  - pre_tool_call
 config_schema:
   github_keys:
     type: secret

@@ -258,4 +258,16 @@ A [Developer report without a PR](CONTRACTS.md#report-discussions) uses card pha
 
 Umbrella cards expose an ordered `plan.children` list of source links and `plan.remaining` from the last signed checklist. `subtasks` maps each required link to its latest outcome. `unfinished` identifies unresolved links. The `plan` object is empty until a matching plan is read. Members expose `parents` (card IDs), `position` and `effective`. A `scan` reconciles plans. `card.route` on an umbrella card requests reassessment and invalidates the current closure decision. [Planning and evidence](CARDS.md#umbrella-issues) explain the contract.
 
+### Local state repair
+
+Only the managed Repair Service can call the following `galere_staff` actions. They are unavailable during a YAML merge proposal.
+
+1. Call `state.inspect` without data for the supported objects, key fields and writable fields. Supply a `kind` and exact `key` object to get current values and a revision. For example, use `{"kind":"cards","key":{"id":"<card ID>"}}`.
+2. Call `state.propose` with that kind, key and revision, a `changes` object containing only the new field values, and a `reason` with evidence, impact and rollback. This records a `repair.requested` event and returns the ID of an operator review topic. Identical pending requests reuse it.
+3. After the [operator authorizes the proposal](SETUP.md#review-a-local-repair), call `state.apply` with only `topic`. The latest post must be the operator’s exact authorization in that open topic. The service rechecks the object and build, updates local state, records the authorization post and change in `repair.applied` and closes the topic in one transaction. Repeating an applied request returns `{"changed":false}`.
+
+The operator can override ordinary workflow transitions. A card revision includes its generation and expanded saved workflow. Held and running cards cannot be edited. Setting the phase to `closed` uses normal local closure bookkeeping. No GitHub reads, writes or automatic delivery verification occur here. Credentials, profile grants, audit events and arbitrary SQL are outside the tool.
+
+For code investigations, `candidate` takes the `id` from `prepare` and a shell `command` for the offline checkout. The command has 90 seconds and returns `exit` and up to 32,000 bytes of combined output. Only changes to the candidate persist. Use `propose` for the tested patch.
+
 For exact schemas and transition checks see [configuration](../galere/config.py), [operator services](../galere/service.py), [card commands](../galere/cards.py) and [Staff roles](../galere/staff.py).
