@@ -92,7 +92,12 @@ class BrowserHome:
     def access(self, store):
         if not self.login:
             raise Error("Run codex login as the system user that runs Hermes, then check again.")
-        return {"model": "fixture-model", "access": "dangerFullAccess", "approval": "never"}
+        return dict(
+            model="fixture-model",
+            models={"fixture-model": ["medium", "high"], "fast-codex": ["low"]},
+            access="dangerFullAccess",
+            approval="never",
+        )
 
     def copilot_access(self, store):
         if not self.copilot_login:

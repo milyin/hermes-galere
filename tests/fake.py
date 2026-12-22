@@ -3,6 +3,7 @@
 import copy
 import itertools
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 
@@ -289,7 +290,12 @@ class Lab:
         return r
 
     def operator(self, action, **data):
-        return self.service.operator(action, dict(project=self.project, **data))
+        request = dict(project=self.project, **data)
+        if action == "configure":
+            # Simulated Workers use invented models. Never probe the host CLIs.
+            with patch("galere.prerequisites.require_tools", return_value={}):
+                return self.service.operator(action, request)
+        return self.service.operator(action, request)
 
     def create(self, **data):
         return self.operator("card.create", **{"title": "Task", "links": {"task": "work:X"}, **data})

@@ -133,12 +133,11 @@ def require_tools(store, cfg=None, *, captured=(), selected=None):
                 {"prerequisites": f"{label} CLI needs attention{reason}. " + checks[name]["error"]}
             )
     for name, worker, saved in workers:
-        if worker["harness"] == "copilot":
-            try:
-                copilot.selection(worker, access["copilot"])
-            except Error as exc:
-                note = " Started cards keep their settings until restarted." if saved else ""
-                raise InvalidFields({"prerequisites": f"{name} · {exc}{note}"}) from None
+        try:
+            harness.selection(worker, access[worker["harness"]])
+        except Error as exc:
+            note = " Started cards keep their settings until restarted." if saved else ""
+            raise InvalidFields({"prerequisites": f"{name} · {exc}{note}"}) from None
     return access
 
 

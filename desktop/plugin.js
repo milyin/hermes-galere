@@ -1,4 +1,4 @@
-const GALERE_BUILD = "602cf5bac2b8bebf";
+const GALERE_BUILD = "69120d7762b1deb6";
 // main.jsx
 import React18, { useCallback as useCallback2, useEffect as useEffect15, useRef as useRef11, useState as useState17, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -4729,12 +4729,18 @@ function AgentForm({ model }) {
   const isStaff = d.key === "staff";
   const [editingGoal, editGoal] = useState11(false);
   const [preferences, remember] = useState11({});
-  const [catalog, report] = useState11();
+  const [catalogs, setCatalogs] = useState11({});
   const { harness, model: chosen2, effort } = d.value;
   const copilot = harness === "copilot";
-  const access = copilot && catalog?.models ? catalog : null;
-  const available = access?.models[chosen2 || access.model];
-  const unsupported = access && !available;
+  const cli = harnessNames[harness];
+  const catalog = catalogs[harness];
+  const access = catalog?.models ? catalog : null;
+  const efforts = (value) => {
+    const name = value || access?.model;
+    return access && Object.hasOwn(access.models, name) ? access.models[name] : void 0;
+  };
+  const available = efforts(chosen2);
+  const unsupported = access && !!chosen2 && !available;
   const levels2 = available ? available.length ? available : ["none"] : ["none", "minimal", "low", "medium", "high", "xhigh", ...copilot ? ["max"] : []];
   const invalidEffort = !levels2.includes(effort);
   const switchCli = (next) => {
@@ -4742,14 +4748,15 @@ function AgentForm({ model }) {
     update({ harness: next, ...preferences[next] || { model: "", effort: "high" } });
   };
   const checkCatalog = () => {
+    const report = (result) => setCatalogs((old) => ({ ...old, [harness]: result }));
     report({ loading: true });
-    act("check_tools", { harness: "copilot" }, report, (e) => {
+    act("check_tools", { harness }, report, (e) => {
       report({ error: e.message });
       return true;
     });
   };
   const chooseModel = (value) => {
-    const supported = access?.models[value || access.model];
+    const supported = efforts(value);
     const patch = { model: value };
     if (supported && !supported.includes(effort))
       patch.effort = supported.includes("high") ? "high" : supported[0] || "none";
@@ -4815,7 +4822,7 @@ function AgentForm({ model }) {
         ...bind("harness"),
         onChange: switchCli
       }
-    ), copilot && /* @__PURE__ */ React12.createElement("div", { className: "gl-stack gl-span" }, /* @__PURE__ */ React12.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React12.createElement(Button, { tone: "small", onClick: checkCatalog, disabled: catalog?.loading }, catalog?.loading ? "Checking Copilot\u2026" : access ? "Check models again" : "Load Copilot models"), /* @__PURE__ */ React12.createElement(Doc, { topic: "copilot" }, "Copilot setup"), catalog && /* @__PURE__ */ React12.createElement(LogLink, { action: "check_tools" })), catalog?.error ? /* @__PURE__ */ React12.createElement(Problem, null, catalog.error) : /* @__PURE__ */ React12.createElement("small", { role: "status" }, access ? Object.keys(access.models).length + " models available. Default \xB7 " + access.model : "Check sign-in and list the models available on the gateway. This sends no prompt.")), /* @__PURE__ */ React12.createElement(
+    ), !isStaff && /* @__PURE__ */ React12.createElement("div", { className: "gl-stack gl-span" }, /* @__PURE__ */ React12.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React12.createElement(Button, { tone: "small", onClick: checkCatalog, disabled: catalog?.loading }, catalog?.loading ? "Checking " + cli + "\u2026" : access ? "Check models again" : "Load " + cli + " models"), /* @__PURE__ */ React12.createElement(Doc, { topic: harness }, cli, " setup"), catalog && /* @__PURE__ */ React12.createElement(LogLink, { action: "check_tools" })), catalog?.error ? /* @__PURE__ */ React12.createElement(Problem, null, catalog.error) : /* @__PURE__ */ React12.createElement("small", { role: "status" }, access ? Object.keys(access.models).length + " models available. Default \xB7 " + access.model : "Check sign-in and list the models available on the gateway. This sends no prompt.")), /* @__PURE__ */ React12.createElement(
       Input,
       {
         label: "Model",
