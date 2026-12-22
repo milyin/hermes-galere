@@ -177,9 +177,10 @@ gh api repos/acme/widget/labels -X POST -f name=umbrella -f color=6554C0 -f desc
 <summary>Enter App details manually</summary>
 <p>Choose <strong>Enter App details manually</strong> under the GitHub App selector. Paste the public App URL (<code>https://github.com/apps/galere-acme</code>) or its slug (<code>galere-acme</code>). For <strong>Installation ID</strong>, paste the installation’s <strong>Configure</strong> URL or its final number, for example <code>987654</code> in <code>https://github.com/settings/installations/987654</code>. <strong>App ID</strong> identifies the bot. <strong>Installation ID</strong> identifies its grant on one account. Manual entry still requires <strong>Verify access</strong>. If the installation lacks the required permissions, update them on GitHub and have the owner approve the change.</p>
 </details>
+<p>Under <strong>Coding tools</strong>, select a CLI for each Worker if both are ready. For example, choose <strong>Copilot</strong> for Reviewer and leave Developer on <strong>Codex</strong>. With only one CLI ready, all new Workers use it. If you supply a <code>workflow.yaml</code>, its settings take precedence.</p>
 <ol>
 <li>Choose <strong>Create project → Keep paused</strong> to customize it first. Galère rechecks the tools and the selected repository access before saving. If a check fails, keep the dialog open, fix the problem and retry with your existing answers.</li>
-<li>In <strong>Workflow → Team</strong>, review the Workers' models and reasoning settings. A blank model uses the Codex or Hermes profile default. Add build and test commands, repository conventions and project boundaries under <strong>Project → General → Project instructions</strong>. Role-specific prompt overrides belong in <strong>Workflow → Team → Edit</strong>. Put the task itself in the issue.</li>
+<li>In <strong>Workflow → Team</strong>, review the Workers' models and reasoning settings. A blank model uses the <a href="/hermes-galere/pr-preview/pr-9/docs/pipelines/#choose-a-model-and-instructions">default for that CLI or profile</a>. Add build and test commands, repository conventions and project boundaries under <strong>Project → General → Project instructions</strong>. Role-specific prompt overrides belong in <strong>Workflow → Team → Edit</strong>. Put the task itself in the issue.</li>
 <li>Check <strong>Workflow → Schedules</strong>. The GitHub Manager's <code>intake</code> pass runs every ten minutes in UTC. The Architect runs daily at 08:00 UTC and <a href="/hermes-galere/pr-preview/pr-9/docs/schedules/#scheduler-and-schedules">reacts to new evidence</a>. It can create issues and label them for work. Review the project direction and costs before enabling automation. The Technician schedule starts disabled. The Reviewer independently checks the whole goal on each umbrella card. The Project Manager is interactive. One Worker slot is allocated to the project by default.</li>
 </ol>
 <h2 id="give-staff-access-to-models">Give Staff access to models<a class="permalink" href="#give-staff-access-to-models" aria-label="Link to Give Staff access to models">#</a></h2>
@@ -191,7 +192,7 @@ gh api repos/acme/widget/labels -X POST -f name=umbrella -f color=6554C0 -f desc
 <li>Select a strong tool-capable model for the Repair Service and ensure its reasoning setting is supported. It can use Hermes file and terminal tools under Hermes' normal approval policy.</li>
 </ul>
 <h2 id="start-automation">Start automation<a class="permalink" href="#start-automation" aria-label="Link to Start automation">#</a></h2>
-<p>Use <strong>Overview → Start automation</strong>. Check eligible issues, who can approve, model costs and the projects affected. <strong>Enable scheduler and start</strong> turns on the shared one-minute Hermes cron job and starts this project. With an existing scheduler the button says <strong>Start project</strong>. Both paths check Codex, verify GitHub again and prepare the managed profiles. A profile name collision stops setup and leaves the unrelated profile alone.</p>
+<p>Use <strong>Overview → Start automation</strong>. Check eligible issues, who can approve, model costs and the projects affected. <strong>Enable scheduler and start</strong> turns on the shared one-minute Hermes cron job and starts this project. With an existing scheduler the button says <strong>Start project</strong>. Both paths check every CLI needed by the team and its started cards, verify GitHub again and prepare the managed profiles. A profile name collision stops setup and leaves the unrelated profile alone.</p>
 <p>The startup checklist shows which step is running. You can open <strong>View diagnostic log</strong> during the check and return to it without interrupting setup. Galère checks local tools and repository access before preparing the four profiles. It then verifies the project revision, enables the shared scheduler if requested and checks access again before starting.</p>
 <p><a href="/hermes-galere/pr-preview/pr-9/docs/images/starting.png"><img src="/hermes-galere/pr-preview/pr-9/docs/images/starting.png" alt="Startup in progress. Galère is preparing the Technician and the remaining steps are waiting." width="1280" height="860" loading="lazy"></a></p>
 <ul>
@@ -200,7 +201,7 @@ gh api repos/acme/widget/labels -X POST -f name=umbrella -f color=6554C0 -f desc
 </ul>
 <p><strong>Scheduler active</strong> means the gateway checked in recently. Open <strong>Service → Installation</strong> for the last check and affected projects. <strong>Enable scheduler</strong> alone preserves all project pauses. Unpaused projects can dispatch work when scheduling resumes. Closing your browser leaves automation running.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/93e560ed4a881c0cdc4ed2ec93c3f7b59a51d628/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/8d416dced04b3fe14d85673283a6cf319c42fb86/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-9/docs/keys/"><span>Previous</span>Import a private key</a><a href="/hermes-galere/pr-preview/pr-9/docs/first-issue/"><span>Next</span>Your first issue</a>
         </nav>
@@ -210,7 +211,7 @@ gh api repos/acme/widget/labels -X POST -f name=umbrella -f color=6554C0 -f desc
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/pr-preview/pr-9/"><img width="34" height="34" src="/hermes-galere/pr-preview/pr-9/assets/galere.svg" alt="">Galère</a>
-      <span>v0.6.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.7.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/pr-preview/pr-9/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>

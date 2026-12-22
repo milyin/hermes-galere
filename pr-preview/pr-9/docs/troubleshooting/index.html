@@ -142,6 +142,14 @@
 <td>Match the App ID, slug and installation ID. Check that the key belongs to that App. Check repository selection, the target branch, human login and gateway clock. Review any pending organization approval.</td>
 </tr>
 <tr>
+<td>Copilot unavailable</td>
+<td>Check that the <strong>gateway user</strong> can run <code>copilot --version</code>. Run <code>copilot login</code> as that user, then <strong>Check again</strong>. If the CLI cannot report its settings, update the standalone CLI. See <a href="/hermes-galere/pr-preview/pr-9/docs/setup/#how-copilot-runs">Copilot setup</a>.</td>
+</tr>
+<tr>
+<td>Copilot model or reasoning level unavailable</td>
+<td>Use <strong>Workflow → Team → Edit → Load Copilot models</strong>. Choose an available model and level. If a started card still uses an old setting, <a href="/hermes-galere/pr-preview/pr-9/docs/cards/#retry-park-restart-or-delete">review the effects of restarting</a> before replacing its saved workflow.</td>
+</tr>
+<tr>
 <td>Codex unavailable</td>
 <td>Check the service’s <code>PATH</code> and <code>HOME</code>, then run <code>codex login status</code> as the user running Hermes. Codex needs working model access even if Hermes chat already works.</td>
 </tr>
@@ -217,7 +225,7 @@
 </table></div>
 <p>Use the <a href="/hermes-galere/pr-preview/pr-9/docs/api/">WebApp API and Staff reference</a> for request formats, <a href="/hermes-galere/pr-preview/pr-9/docs/contracts/">the contracts</a> to interpret recorded states and <a href="/hermes-galere/pr-preview/pr-9/docs/testing/">the test guide</a> to reproduce an incident without real credentials. Redact private links, transcripts, local paths and customer material before sharing a report.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/93e560ed4a881c0cdc4ed2ec93c3f7b59a51d628/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/8d416dced04b3fe14d85673283a6cf319c42fb86/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-9/docs/maintenance/"><span>Previous</span>Updates and repairs</a><a href="/hermes-galere/pr-preview/pr-9/docs/configuration/"><span>Next</span>Configuration</a>
         </nav>
@@ -227,7 +235,7 @@
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/pr-preview/pr-9/"><img width="34" height="34" src="/hermes-galere/pr-preview/pr-9/assets/galere.svg" alt="">Galère</a>
-      <span>v0.6.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.7.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/pr-preview/pr-9/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
