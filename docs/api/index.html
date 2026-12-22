@@ -518,7 +518,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <tbody>
 <tr>
 <td><code>forum.create</code></td>
-<td><code>title</code> (1–180 characters), <code>body</code> (1–8,000 characters) and at least one recipient. Optional <code>project</code>, <code>card</code>, <code>run</code>, <code>repair</code> and HTTP(S) <code>url</code>. Context must match the project. Returns the topic ID. An identical open request from the same author returns the existing ID.</td>
+<td><code>body</code> (1–8,000 characters) and at least one recipient. An optional <code>title</code> can contain up to 180 characters. For a missing or blank title, Galère uses up to 100 characters from the opening line after leading mentions. Optional <code>project</code>, <code>card</code>, <code>run</code>, <code>repair</code> and HTTP(S) <code>url</code>. Context must match the project. Returns the topic ID. An identical open request from the same author returns the existing ID.</td>
 </tr>
 <tr>
 <td><code>forum.reply</code></td>
