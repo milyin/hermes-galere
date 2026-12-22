@@ -443,10 +443,22 @@ def _seen(tx, row, actor, through):
     return True
 
 
+def _title(value, body):
+    if not isinstance(value, str) or value.strip():
+        return _text(value, "a topic title", 180)
+    # Derive a stable subject before the duplicate check, without a model call
+    # inside the write transaction. Skip addressing at the start of the post.
+    text = body
+    while match := HANDLE.match(text):
+        text = text[match.end() :].lstrip(",:;!.").lstrip()
+    line = " ".join((text or body).splitlines()[0].split())
+    return public(line if len(line) <= 100 else line[:99].rstrip() + "…")
+
+
 def _create(tx, data, actor, scope):
     project = scope or data.get("project", "")
-    title = _text(data.get("title"), "a topic title", 180)
     body = _text(data.get("body"), "a message", 8000)
+    title = _title(data.get("title", ""), body)
     if project:
         tx.project(project)
     card, run, repair = (data.get(key) or None for key in ("card", "run", "repair"))
