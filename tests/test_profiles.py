@@ -9,7 +9,10 @@ from unittest.mock import Mock, call
 import pytest
 
 from galere import VERSION, activation, diagnostics, host, profiles, runtime
+from galere.service import Service
 from galere.store import Error, Store
+
+from .fake import project as project_config
 
 BUILD = activation.LOADED_BUILD
 OLD = "f" * 16
@@ -23,7 +26,7 @@ def managed(tmp_path, monkeypatch):
     monkeypatch.setattr(profiles, "_reload", reload)
     roles = {}
     for role, project in (("RepairService", ""), ("GitHubManager", "a" * 20)):
-        name = host.profile_name(role, project)
+        name = "galere-gm-aaaaaaaaaaaa" if project else "galere-repair"
         directory = tmp_path / "profiles" / name
         (directory / "plugins").mkdir(parents=True)
         (directory / "plugins/galere").symlink_to(host.PACKAGE, target_is_directory=True)
@@ -32,6 +35,91 @@ def managed(tmp_path, monkeypatch):
             tx.set_option("profile-build-" + name, OLD)
             roles[role] = tx.one("SELECT * FROM profiles WHERE name=?", name)
     return store, reload, roles["RepairService"], roles["GitHubManager"]
+
+
+@pytest.fixture
+def setup_profiles(tmp_path, monkeypatch):
+    def hermes(store, *args, **kwargs):
+        if args[:2] == ("profile", "create"):
+            (tmp_path / "profiles" / args[2]).mkdir(parents=True)
+
+    monkeypatch.setattr(host, "hermes", Mock(side_effect=hermes))
+    monkeypatch.setattr(host, "configure_profile", Mock())
+    return Service(Store(tmp_path / "plugin-data/galere"))
+
+
+def test_manager_names_survive_rename_refresh_and_removal(setup_profiles, monkeypatch):
+    app = setup_profiles
+    pid = app.projects.create(project_config(name="Galère / Tools"))
+    gm = app.operator("profile", dict(project=pid, role="GitHubManager"))
+    assert gm == "galere-gm-galere-tools"
+    with app.store.transaction() as tx:
+        saved = tx.project(pid)
+        tx.set_option("profile-build-" + gm, OLD)
+    saved["config"]["name"] = "Renamed"
+    app.projects.save(pid, saved["config"], saved["revision"])
+    assert host.provision(app.store, "GitHubManager", pid) == gm
+    pm = host.provision(app.store, "ProjectManager", pid)
+    assert pm == "galere-pm-galere-tools"
+    reload = Mock(return_value=True)
+    monkeypatch.setattr(profiles, "_reload", reload)
+    profiles.refresh_idle(app.store)
+    assert reload.call_count == 1 and reload.call_args.args[1].name == gm
+    host.unregister(app.store, pid)
+    for name in (gm, pm):
+        host.hermes.assert_any_call(app.store, "profile", "delete", name, "-y")
+    with app.store.transaction(read=True) as tx:
+        assert not tx.all("SELECT * FROM profiles")
+
+
+def test_matching_project_names_keep_separate_manager_pairs(setup_profiles):
+    app = setup_profiles
+    first = app.projects.create(project_config(name="My Tools"))
+    second = app.projects.create(project_config(name="My.Tools"))
+    assert host.provision(app.store, "ProjectManager", first) == "galere-pm-my-tools"
+    assert host.provision(app.store, "GitHubManager", second) == "galere-gm-my-tools-2"
+    assert host.provision(app.store, "ProjectManager", second) == "galere-pm-my-tools-2"
+    assert host.provision(app.store, "GitHubManager", first) == "galere-gm-my-tools"
+
+
+@pytest.mark.parametrize("label, suffix", [("工具", "widgets"), ("X" * 100, "x" * 54)])
+def test_manager_name_fits_hermes(setup_profiles, label, suffix):
+    app = setup_profiles
+    pid = app.projects.create(project_config(name=label, repositories=[dict(name="demo/Widgets")]))
+    assert host.provision(app.store, "ProjectManager", pid) == "galere-pm-" + suffix
+
+
+def test_manager_does_not_adopt_unrelated_profile(setup_profiles, tmp_path):
+    app = setup_profiles
+    pid = app.projects.create(project_config(name="Widgets"))
+    (tmp_path / "profiles/galere-pm-widgets").mkdir(parents=True)
+    with pytest.raises(Error, match="different profile"):
+        host.provision(app.store, "ProjectManager", pid)
+    host.hermes.assert_not_called()
+
+
+def test_changed_manager_registration_blocks_reuse_and_removal(setup_profiles):
+    app = setup_profiles
+    pid = app.projects.create(project_config(name="Widgets"))
+    host.provision(app.store, "ProjectManager", pid)
+    with app.store.transaction() as tx:
+        tx.execute("UPDATE profiles SET name='galere-pm-other' WHERE project=?", pid)
+    host.hermes.reset_mock()
+    with pytest.raises(Error, match="ownership changed"):
+        host.provision(app.store, "ProjectManager", pid)
+    with pytest.raises(Error, match="ownership changed"):
+        host.unregister(app.store, pid)
+    host.hermes.assert_not_called()
+
+
+def test_legacy_manager_is_reused_and_removed(managed, monkeypatch):
+    store, _, _, gm = managed
+    monkeypatch.setattr(host, "hermes", Mock())
+    monkeypatch.setattr(host, "configure_profile", Mock())
+    assert host.provision(store, gm["role"], gm["project"]) == gm["name"]
+    host.hermes.assert_not_called()
+    host.unregister(store, gm["project"])
+    host.hermes.assert_called_once_with(store, "profile", "delete", gm["name"], "-y")
 
 
 def busy(store, row):
