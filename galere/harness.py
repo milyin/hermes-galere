@@ -15,6 +15,27 @@ class Interrupted(Error):
     pass
 
 
+def selection(config, access):
+    label = NAMES[config["harness"]]
+    model = config["model"] or access["model"]
+    if model not in access["models"]:
+        # A custom Codex provider can supply a default outside model/list.
+        if config["harness"] == "codex" and not config["model"]:
+            return model, config["effort"]
+        raise Error(
+            f"{label} model {model} is unavailable. Check this Worker’s model in Workflow → Team "
+            "or clear the field for the gateway default."
+        )
+    efforts = access["models"][model]
+    if efforts and config["effort"] not in efforts:
+        raise Error(
+            f"{label} model {model} supports these reasoning levels – {', '.join(efforts)}. "
+            "Choose a supported level in Workflow → Team."
+        )
+    # Distinguish an explicit "none" level from a model with no effort control.
+    return model, config["effort"] if efforts else None
+
+
 def saved_thread(store, run):
     with store.transaction(read=True) as tx:
         record = tx.one("SELECT thread, harness FROM sessions WHERE id=?", run["session"])
