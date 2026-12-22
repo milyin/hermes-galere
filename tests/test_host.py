@@ -1,12 +1,19 @@
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from galere import channel, host, runtime
 from galere.manager import Manager
 from galere.store import Error, Store
 
 from .fake import ISSUE, Lab
+
+
+def test_install_skips_plugin_settings():
+    # Hermes offers the settings editor for any nonempty schema, even optional fields.
+    manifest = yaml.safe_load((host.PACKAGE / "plugin.yaml").read_text())
+    assert not manifest.get("config_schema")
 
 
 def test_native_heartbeat_updates_replaces_and_removes(tmp_path, monkeypatch):

@@ -4,7 +4,7 @@ Start with a repository you trust and one small GitHub issue. You’ll decide wh
 
 Use trusted projects only. Agents can run repository code with the gateway user’s permissions, publish changes and incur model charges. Review [what you authorize](TEAM.md#what-runs-with-your-permissions) before starting.
 
-**At the installer prompt?** Press Enter at **Edit these now?** to skip. If you already opened **GitHub keys**, leave it unchanged and choose **Done**. [Import a downloaded key](#3-import-the-private-key) from the WebApp or terminal later.
+Install Galère first. Then [import your GitHub App key](#3-import-the-private-key) in the WebApp under **Prerequisites → Set up GitHub App** or use `hermes galere-import-key`.
 
 [Check prerequisites](#prerequisites) · [Register an App](#register-the-bot) · [Use an existing App](#use-an-existing-app) · [Rotate a key](#storage-and-rotation) · [Start](#start-automation) · [Restore](#7-back-up-or-restore-configuration) · [Troubleshooting](#9-troubleshooting)
 
@@ -47,7 +47,7 @@ Open **Galère** in the sidebar. On your first visit, the [Prerequisites table](
 |---|---|---|
 | Git | Creates a temporary repository in Galère’s data directory, saves an empty commit and removes the test directory. | [Install Git](https://git-scm.com/downloads) and check disk space and write access. Galère supplies its own commit identity. |
 | GitHub CLI (`gh`) | Checks whether the Git credential helper accepts a local test token. | [Install or update GitHub CLI](https://cli.github.com/). Galère supplies [App credentials](https://cli.github.com/manual/gh_help_environment) at runtime. You can skip personal `gh auth login`. |
-| Codex CLI | Opens a temporary session to check the account, model and [access Galère requests](#how-codex-runs). No model turn is sent. | [Install Codex](https://developers.openai.com/codex/cli/). If sign-in is required, run `codex login` as the user running Hermes. |
+| Codex CLI | Opens a temporary session to check the account, model list and [access Galère requests](#how-codex-runs). No model turn is sent. | [Install Codex](https://developers.openai.com/codex/cli/). If sign-in is required, run `codex login` as the user running Hermes. |
 | GitHub Copilot CLI | Checks the [Copilot sign-in and model list](#how-copilot-runs) without sending a prompt. | [Install GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) and run `copilot login` as the user running Hermes. |
 | GitHub App | Checks a saved key with GitHub and looks for an active [installation](https://docs.github.com/en/rest/apps/apps#list-installations-for-the-authenticated-app) with the required permissions. | Choose **Set up GitHub App**. [Register a bot](#register-the-bot) or [use an existing App](#use-an-existing-app), install it and [import the private key](#3-import-the-private-key). |
 
@@ -193,7 +193,7 @@ Every project using the same App ID shares the key. To rotate it, generate and i
 
 Existing single-line base64 keys and JSON maps of App IDs to base64 keys still work. If an older key has no App ID, choose **Use existing App**, enter its original ID and run **Check App** before importing a different key. Once GitHub confirms the match, Galère remembers the ID with a fingerprint of the public key. This lets you add another App without losing the first key.
 
-The optional **GitHub keys** field in `hermes plugins config galere` accepts encoded values directly. Never enter a file path in that field. If you previously entered one, import the file using one of the methods above and confirm replacement.
+If you entered a file path in the **GitHub keys** setting in an earlier version, import the file using one of the methods above and confirm replacement.
 
 ## 4. Connect an existing repository
 
@@ -473,7 +473,7 @@ To switch back, disable scheduling, remove the local component in Hermes and rei
 | Invalid private key | Choose the original `.pem` downloaded under the App's **Credentials → Key pairs**. Use one unencrypted RSA key per file. A manually entered base64 value must encode the whole file exactly once. |
 | App verification fails | Match the App ID, slug and installation ID. Check that the key belongs to that App. Check repository selection, the target branch, human login and gateway clock. Review any pending organization approval. |
 | Copilot unavailable | Check that the **gateway user** can run `copilot --version`. Run `copilot login` as that user, then **Check again**. If the CLI cannot report its settings, update the standalone CLI. See [Copilot setup](#how-copilot-runs). |
-| Copilot model or reasoning level unavailable | Use **Workflow → Team → Edit → Load Copilot models**. Choose an available model and level. If a started card still uses an old setting, [review the effects of restarting](CARDS.md#retry-park-restart-or-delete) before replacing its saved workflow. |
+| Model or reasoning level unavailable | In **Workflow → Team**, edit the Worker and choose **Load Codex models** or **Load Copilot models**. Choose an available model and level. If a started card still uses an old setting, [review the effects of restarting](CARDS.md#retry-park-restart-or-delete) before replacing its saved workflow. |
 | Codex unavailable | Check the service’s `PATH` and `HOME`, then run `codex login status` as the user running Hermes. Codex needs working model access even if Hermes chat already works. |
 | Codex could not open a session or grant full access | Check that Codex starts under the Hermes account. If an organization manages that account, ask its administrator whether it allows [unattended sessions with full access](#how-codex-runs). |
 | Codex needs interactive attention | Open the session log. If a tool needs you to sign in or answer a question, resolve it and retry the step. Galère never invents an answer. |

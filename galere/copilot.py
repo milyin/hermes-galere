@@ -137,24 +137,6 @@ def check_access(store, check=lambda: None):
             return _catalog(process, check)
 
 
-def selection(config, access):
-    model = config["model"] or access["model"]
-    if model not in access["models"]:
-        raise Error(
-            f"Copilot model {model} is unavailable. Check this Worker’s model in Workflow → Team "
-            "or clear the field for the gateway default."
-        )
-    efforts = access["models"][model]
-    if efforts and config["effort"] not in efforts:
-        raise Error(
-            f"Copilot model {model} supports these reasoning levels – {', '.join(efforts)}. "
-            "Choose a supported level in Workflow → Team."
-        )
-    # Models with no effort control cannot take --reasoning-effort. Report
-    # that fact in the attribution rather than claiming the configured level.
-    return model, config["effort"] if efforts else "none"
-
-
 @contextmanager
 def credentials(env, directories):
     """Keep App auth available to real Git and gh without overriding Copilot login."""
@@ -367,8 +349,8 @@ def execute(store, run, workspace, log, check, timeout):
         raise Error("Invalid Copilot session ID. Check the saved Worker session before retrying.") from None
     config = run["config"]
     access = check_access(store, check)
-    model, config["effort"] = selection(config, access)
-    config["effort_control"] = bool(access["models"][model])
+    model, effort = harness.selection(config, access)
+    config.update(effort=effort or "none", effort_control=effort is not None)
     runs.identify(store, run, model)
     repos = [
         {**repo, "token_variable": "default (use gh and git directly)"}
