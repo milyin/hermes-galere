@@ -196,9 +196,9 @@ Supply `project` and, except when creating, `card`. Use IDs from `overview` and 
 
 ### Coding tool checks
 
-A single-tool `check_tools` result includes `model`, `approval: "never"` and `access` (`dangerFullAccess` for [Codex](SETUP.md#how-codex-runs), `allow-all` for [Copilot](SETUP.md#how-copilot-runs)). Copilot adds `models`, a map from available model IDs to supported effort levels. An empty list means the model manages its own reasoning. For a mixed project the result is `{"harnesses":{"codex":{…},"copilot":{…}}}`.
+A single-tool `check_tools` result includes `model`, `approval: "never"` and `access` (`dangerFullAccess` for [Codex](SETUP.md#how-codex-runs), `allow-all` for [Copilot](SETUP.md#how-copilot-runs)). Both CLIs return `models`, a map from available model IDs to effort levels supported by Galère. A custom Codex provider can supply a default outside this map. In that case leave the Worker’s model blank to use the provider default. An empty list means the model manages its own reasoning. For a mixed project the result is `{"harnesses":{"codex":{…},"copilot":{…}}}`.
 
-At project creation the supplied `workflow` or `config.workers` controls the choice per Worker. With neither field, the starter team uses the first ready CLI. Starting a project rechecks every required CLI and Copilot model choice. A running project also checks newly selected tools and Copilot model settings before committing a workflow edit. A tool needed by a started card must remain available until that card finishes or restarts.
+At project creation the supplied `workflow` or `config.workers` controls the choice per Worker. With neither field, the starter team uses the first ready CLI. Starting a project rechecks every required CLI, model and reasoning level. A running project also checks newly selected tools, models and reasoning levels before committing a workflow edit. A tool needed by a started card must remain available until that card finishes or restarts.
 
 ## Worker sessions in a terminal
 

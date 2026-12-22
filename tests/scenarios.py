@@ -4,7 +4,6 @@ import hashlib
 import json
 import re
 from pathlib import Path
-from unittest.mock import patch
 
 import jsonschema
 import yaml
@@ -386,10 +385,7 @@ class Scenario:
             pair = documents.separate(current["config"])
             updated = overlay(pair["workflow"], args)
             config = documents.runtime(pair["project"], updated)
-            # Both simulated CLIs are available. Never probe the test runner's
-            # home, account or PATH when the operator switches a Worker.
-            with patch("galere.prerequisites.require_tools", return_value={}):
-                lab.operator("configure", revision=current["revision"], config=config)
+            lab.operator("configure", revision=current["revision"], config=config)
         elif op == "operator.track":
             require(self.online, "Cannot reach operator API")
             lab.operator("card.track", card=args["card"])
