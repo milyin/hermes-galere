@@ -1,4 +1,4 @@
-const GALERE_BUILD = "b6e3ab554700910d";
+const GALERE_BUILD = "eb3727389d864cc2";
 // main.jsx
 import React18, { useCallback as useCallback2, useEffect as useEffect15, useRef as useRef11, useState as useState17, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -3921,6 +3921,9 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
       }
     }
     const slots = filters.stats && proj.id ? slotTracks(events) : null;
+    if (!proj.id && filters.jobs && !jobs.size) {
+      return /* @__PURE__ */ React9.createElement(React9.Fragment, { key: proj.id }, /* @__PURE__ */ React9.createElement("div", { className: "gl-group" }, proj.name), /* @__PURE__ */ React9.createElement("p", null, "No installation Staff activity in this interval."));
+    }
     if (!tasks.length && !jobs.size && !slots) return null;
     return /* @__PURE__ */ React9.createElement(React9.Fragment, { key: proj.id }, /* @__PURE__ */ React9.createElement("div", { className: "gl-group" }, proj.name), tasks.map((row) => lane(events.filter((r) => r.card === row.id), row.title, row)), [...jobs].map((name) => lane(events.filter((r) => r.job === name), name)), slots && /* @__PURE__ */ React9.createElement("div", { className: "gl-axis-row" }, /* @__PURE__ */ React9.createElement("div", null, /* @__PURE__ */ React9.createElement("b", null, "Worker slots"), /* @__PURE__ */ React9.createElement("p", null, "Peak ", slots.length, " \xB7 Limit ", proj.slots)), /* @__PURE__ */ React9.createElement("div", { className: "gl-slot-tracks" }, slots.map((runs, i) => track("Worker slots \xB7 " + (i + 1), runs, { slot: true })), !slots.length && /* @__PURE__ */ React9.createElement("div", { className: "gl-track" }))));
   });

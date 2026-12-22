@@ -385,6 +385,14 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
       }
     }
     const slots = filters.stats && proj.id ? slotTracks(events) : null
+    if (!proj.id && filters.jobs && !jobs.size) {
+      return (
+        <React.Fragment key={proj.id}>
+          <div className="gl-group">{proj.name}</div>
+          <p>No installation Staff activity in this interval.</p>
+        </React.Fragment>
+      )
+    }
     if (!tasks.length && !jobs.size && !slots) return null
     return (
       <React.Fragment key={proj.id}>
