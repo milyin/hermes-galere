@@ -247,9 +247,9 @@ def test_native_turn_requires_a_matching_result_and_ignores_nested_answers(tmp_p
 def test_reasoning_none_can_be_an_explicit_setting_or_no_control():
     for model, levels in [("none-allowed", ["none", "high"]), ("no-control", [])]:
         access = dict(model=model, models={model: levels})
-        cfg = {"model": "", "effort": "none"}
-        cfg["model"], cfg["effort"] = copilot.selection(cfg, access)
-        cfg["effort_control"] = bool(levels)
+        cfg = {"harness": "copilot", "model": "", "effort": "none"}
+        cfg["model"], effort = harness.selection(cfg, access)
+        cfg.update(effort=effort or "none", effort_control=effort is not None)
         assert cfg["model"] == model and cfg["effort"] == "none"
         for interactive in (False, True):
             args = copilot.arguments(cfg, str(uuid4()), interactive=interactive)

@@ -88,7 +88,11 @@ Open **Workflow → Team** and choose **Edit** beside a project agent. Choose **
 - For a Staff member, **Prompt override** adds to the profile’s base instructions. For a Worker, **Operations → Operation prompt** defines what to do on that step. Keep task requirements in the issue. Galère generates the [result format](CONTRACTS.md#worker-protocol).
 - A Worker can use its own [GitHub App](SETUP.md#several-repositories-or-apps). A repository’s assignment for that agent takes precedence.
 
-**Use Copilot for review.** Sign in on the [gateway](TEAM.md#gateway) with `copilot login`. In **Workflow → Team**, edit **Reviewer**. Choose **Copilot** under **Harness**, then **Load Copilot models**. Choose a model and a supported reasoning level. Use **Apply to draft → Save changes**. Leave **Developer** on Codex. The next card to start can run both tools in sequence without changing the pipeline. A running project checks new tool and Copilot model settings before saving. On a paused project, you can configure a tool first and sign in before starting.
+**Check a Codex model.** Edit the Worker and choose **Load Codex models**. Galère asks the gateway’s Codex CLI for its visible models without sending a prompt. Select a model and a supported reasoning level, then choose **Apply to draft → Save changes**. If a custom provider’s default is missing from the list, leave **Model** blank to use it. Galère can’t check the reasoning levels of an unlisted default.
+
+**Use Copilot for review.** Sign in on the [gateway](TEAM.md#gateway) with `copilot login`. In **Workflow → Team**, edit **Reviewer**. Choose **Copilot** under **Harness**, then **Load Copilot models**. Choose a model and a supported reasoning level. Use **Apply to draft → Save changes**. Leave **Developer** on Codex. The next card to start can run both tools in sequence without changing the pipeline.
+
+A running project checks new CLI, model and reasoning settings for either tool before saving. On a paused project, you can configure a tool first and sign in before starting.
 
 [![Reviewer set to Copilot with a list of models from the gateway account.](images/copilot-models.png)](images/copilot-models.png)
 

@@ -141,7 +141,7 @@ workers:
     effort: high
 ```
 
-An empty model uses the [CLI default](PIPELINES.md#choose-a-model-and-instructions). In **Workflow → Team**, load the Copilot models to check available effort levels. The wizard can start a new team entirely on Copilot when that is the only CLI ready. Existing files that omit `harness` continue to use Codex.
+An empty model uses the [CLI default](PIPELINES.md#choose-a-model-and-instructions). In **Workflow → Team**, choose **Load Codex models** or **Load Copilot models** to check model names and available effort levels. The wizard can start a new team entirely on Copilot when that is the only CLI ready. Existing files that omit `harness` continue to use Codex.
 
 ### Step and placement
 

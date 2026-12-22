@@ -130,7 +130,7 @@ COMMON = {
     "forum.members": "Names to @mention and available projects. Supply a project for its managers.",
     "forum.list": "Your topics. Optional status (open, closed, all), unread, project, card, query, limit or before.",
     "forum.read": "topic ID. Read the latest messages. Optional limit or before for earlier messages.",
-    "forum.create": "title, body with @mentions or mentions array of names. Optional project, card, run, repair, url. Returns the topic ID.",
+    "forum.create": "body with @mentions or mentions array of names. Optional title (defaults to message text), project, card, run, repair, url. Returns the topic ID.",
     "forum.reply": "topic ID, body, optional mentions. An @mention invites and alerts that person. On an installation topic, provide invite_project to invite a manager.",
     "forum.close": "topic ID, optional final body and through (latest message number). Ends discussion only.",
     "configuration": "Read the current project settings and revision. Installation Staff supply project.",
