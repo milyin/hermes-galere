@@ -44,8 +44,7 @@ def signing_key(app_id, secret):
         return _rsa(base64.b64decode(value, validate=True))
     except (ValueError, KeyError, TypeError, AttributeError, UnsupportedAlgorithm):
         raise Error(
-            f"Import a .pem for GitHub App {app_id} in Galère or run hermes galere-import-key. "
-            "The advanced GitHub keys setting accepts a base64 RSA private key per App."
+            f"Import a .pem for GitHub App {app_id} in Galère or run hermes galere-import-key."
         ) from None
 
 

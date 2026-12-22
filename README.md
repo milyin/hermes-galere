@@ -17,7 +17,7 @@ hermes plugins install milyin/hermes-galere --enable
 hermes webapp
 ```
 
-If Hermes offers to edit settings, press Enter to skip. Leave **GitHub keys** unchanged. Open **Galère** in the WebApp. If the sidebar entry is missing, turn on **Hermes Market → Galère → Desktop**. This switch also controls the browser version.
+Open **Galère** in the WebApp. If the sidebar entry is missing, turn on **Hermes Market → Galère → Desktop**. This switch also controls the browser version.
 
 **Already installed?** Run `hermes plugins update galere` in the default profile, reload Galère and run `hermes galere-check`. See [how to verify an update](docs/SETUP.md#verify-an-update) if the checks stay blank or Hermes reports an unknown command.
 
