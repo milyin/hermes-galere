@@ -270,4 +270,14 @@ The operator can override ordinary workflow transitions. A card revision include
 
 For code investigations, `candidate` takes the `id` from `prepare` and a shell `command` for the offline checkout. The command has 90 seconds and returns `exit` and up to 32,000 bytes of combined output. Only changes to the candidate persist. Use `propose` for the tested patch.
 
+### Hermes repair pull requests
+
+These actions belong to Repair Service and are disabled during template merges. The [operator review](SETUP.md#publish-a-hermes-repair) is independent of local patch review and card approvals.
+
+1. Call `prepare` with `title`, `source` set to `hermes-agent` and the `project` configured for `NousResearch/hermes-agent`. The result includes the repository, branch and fetched baseline. Omitting `source` still copies the installed Galère plugin. Test with `candidate`, then use `propose` with `id`, `diagnosis`, `test`, `before`, `after` and `rollback`.
+2. Call `upstream.review` with `id` and separate public strings for `title` (160 characters), `problem`, `fix` and `tests` (2,000 characters each). The result is a Forum topic ID. An identical open request reuses the topic. Close it before changing the text.
+3. After authorization call `upstream.publish` with only `topic`. The owner profile checks the App grant and creates a single commit from the reviewed changes. The service verifies the remote tree, parent, commit message, PR author, branches and text. It returns `url` and `head` and saves them as `pull_request` and `upstream_head` on the repair. Repeating a completed request returns the saved result.
+
+The audit trail records the proposal in `repair.upstream_requested`, each attempted GitHub write and authorization post in `repair.upstream_write`, and the verified result in `repair.published`. A partial attempt can leave a public branch. Retry the same topic to check for that branch and any existing PR, including closed ones. The service refuses conflicting evidence and never force-pushes, reopens or merges.
+
 For exact schemas and transition checks see [configuration](../galere/config.py), [operator services](../galere/service.py), [card commands](../galere/cards.py) and [Staff roles](../galere/staff.py).

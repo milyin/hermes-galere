@@ -47,7 +47,7 @@ def label(store, data, github=None):
 
 
 def request(store, action, data):
-    if action not in OPERATOR | {"label"}:
+    if action not in OPERATOR | {"label", "upstream.publish"}:
         raise Error("Unsupported owner action")
     public(encode(data))
     key = store.ident()
@@ -81,6 +81,10 @@ def apply(store, key):
     try:
         if action in OPERATOR:
             value = Service(store).operator(action, data)
+        elif action == "upstream.publish":
+            from . import upstream
+
+            value = upstream.publish(store, data["topic"], Apps())
         elif action == "label":
             value = label(store, data)
         else:
