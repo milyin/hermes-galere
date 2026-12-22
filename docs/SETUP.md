@@ -4,7 +4,7 @@ Start with a repository you trust and one small GitHub issue. You’ll decide wh
 
 Use trusted projects only. Agents can run repository code with the gateway user’s permissions, publish changes and incur model charges. Review [what you authorize](TEAM.md#what-runs-with-your-permissions) before starting.
 
-**At the installer prompt?** Press Enter at **Edit these now?** to skip. If you already opened **GitHub keys**, leave it unchanged and choose **Done**. [Import a downloaded key](#3-import-the-private-key) from the WebApp or terminal later.
+Install Galère first. Then [import your GitHub App key](#3-import-the-private-key) in the WebApp under **Prerequisites → Set up GitHub App** or use `hermes galere-import-key`.
 
 [Check prerequisites](#prerequisites) · [Register an App](#register-the-bot) · [Use an existing App](#use-an-existing-app) · [Rotate a key](#storage-and-rotation) · [Start](#start-automation) · [Restore](#7-back-up-or-restore-configuration) · [Troubleshooting](#9-troubleshooting)
 
@@ -193,7 +193,7 @@ Every project using the same App ID shares the key. To rotate it, generate and i
 
 Existing single-line base64 keys and JSON maps of App IDs to base64 keys still work. If an older key has no App ID, choose **Use existing App**, enter its original ID and run **Check App** before importing a different key. Once GitHub confirms the match, Galère remembers the ID with a fingerprint of the public key. This lets you add another App without losing the first key.
 
-The optional **GitHub keys** field in `hermes plugins config galere` accepts encoded values directly. Never enter a file path in that field. If you previously entered one, import the file using one of the methods above and confirm replacement.
+If you entered a file path in the **GitHub keys** setting in an earlier version, import the file using one of the methods above and confirm replacement.
 
 ## 4. Connect an existing repository
 

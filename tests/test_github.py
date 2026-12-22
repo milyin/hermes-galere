@@ -113,7 +113,7 @@ def test_wrong_git_app_rejected_before_use():
     _, private = key()
     assert unpack(jwt(1, private, 1234567))[1]
     for secret in ("", '{"3":true}', "bad-key", "not-base-64", '{"1":null}'):
-        with pytest.raises(Error, match="base64 RSA"):
+        with pytest.raises(Error, match=r"Import a \.pem for GitHub App 1"):
             jwt(1, secret, 1234567)
 
     def github(req):

@@ -389,12 +389,10 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             pem.chmod(0o600)
             imported = native.command("galere-import-key", "--app-id", "1", message=pem.read_text())
             pem.unlink()
-            settings = native.command("plugins", "config", "galere")
-            assert "Imported" in imported and "GitHub keys" in settings and ": set" in settings
-            assert api.app_secret() not in imported + settings
+            assert "Imported" in imported and api.app_secret() not in imported
             credentials = host.credential_store()
             assert json.loads(credentials.get(host.KEYS)) == {"1": api.app_secret()}
-            print("PASS Hermes imported and masked the key. Original download deleted.")
+            print("PASS Hermes saved the key and read it back after deleting the download.")
             refused = subprocess.run(
                 [hermes, "-p", profiles["Technician"], "galere-import-key", "--app-id", "1", "--replace"],
                 input=api.app_pem(),

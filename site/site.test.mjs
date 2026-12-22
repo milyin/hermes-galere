@@ -90,7 +90,7 @@ for (const variant of [{}, { pr: '42', revision: 'a'.repeat(40) }, { base: '/' }
   )
 }
 
-test('The project, installer and CLI point to the published guides', () => {
+test('The project and CLI link to the guides and the plugin directs setup to the WebApp', () => {
   const homepage = origin + production
   for (const file of ['README.md', 'README.fr.md', 'README.ru.md']) {
     const body = read(join(root, file))
@@ -98,7 +98,7 @@ test('The project, installer and CLI point to the published guides', () => {
   }
   const manifest = read(join(root, 'plugin.yaml'))
   assert(manifest.includes('homepage: ' + homepage + '\n'))
-  assert(manifest.includes(documentation + 'github-app/'))
+  assert(manifest.includes('Hermes WebApp') && manifest.includes('Prerequisites'))
   assert(read(join(root, 'galere/keys.py')).includes(documentation + 'keys/'))
 })
 

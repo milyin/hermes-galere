@@ -21,7 +21,7 @@ hermes plugins install milyin/hermes-galere --enable
 hermes webapp
 ```
 
-Если Hermes предложит изменить настройки, нажмите Enter, чтобы пропустить этот шаг. Оставьте **GitHub keys** без изменений. В веб-интерфейсе откройте **Galère**. Если Galère не появилась в боковом меню, включите **Hermes Market → Galère → Desktop**. Этот переключатель действует и в браузере.
+В веб-интерфейсе откройте **Galère**. Если Galère не появилась в боковом меню, включите **Hermes Market → Galère → Desktop**. Этот переключатель действует и в браузере.
 
 **Galère уже установлена?** В профиле по умолчанию выполните `hermes plugins update galere`, перезагрузите страницу Galère и выполните `hermes galere-check`. Если таблица осталась пустой или Hermes сообщает о неизвестной команде, см. [проверку обновления](docs/SETUP.md#verify-an-update).
 
