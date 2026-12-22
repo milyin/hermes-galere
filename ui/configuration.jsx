@@ -343,7 +343,11 @@ function AgentForm({ model }) {
                     ? 'Check models again'
                     : 'Load ' + cli + ' models'}
               </Button>
-              <Doc topic={harness}>{cli} setup</Doc>
+              {copilot ? (
+                <Doc topic="copilot">Copilot setup</Doc>
+              ) : (
+                <Doc topic="codex">Codex setup</Doc>
+              )}
               {catalog && <LogLink action="check_tools" />}
             </div>
             {catalog?.error ? (

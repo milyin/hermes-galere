@@ -1,4 +1,4 @@
-const GALERE_BUILD = "69120d7762b1deb6";
+const GALERE_BUILD = "5b34282deca11275";
 // main.jsx
 import React18, { useCallback as useCallback2, useEffect as useEffect15, useRef as useRef11, useState as useState17, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -4822,7 +4822,7 @@ function AgentForm({ model }) {
         ...bind("harness"),
         onChange: switchCli
       }
-    ), !isStaff && /* @__PURE__ */ React12.createElement("div", { className: "gl-stack gl-span" }, /* @__PURE__ */ React12.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React12.createElement(Button, { tone: "small", onClick: checkCatalog, disabled: catalog?.loading }, catalog?.loading ? "Checking " + cli + "\u2026" : access ? "Check models again" : "Load " + cli + " models"), /* @__PURE__ */ React12.createElement(Doc, { topic: harness }, cli, " setup"), catalog && /* @__PURE__ */ React12.createElement(LogLink, { action: "check_tools" })), catalog?.error ? /* @__PURE__ */ React12.createElement(Problem, null, catalog.error) : /* @__PURE__ */ React12.createElement("small", { role: "status" }, access ? Object.keys(access.models).length + " models available. Default \xB7 " + access.model : "Check sign-in and list the models available on the gateway. This sends no prompt.")), /* @__PURE__ */ React12.createElement(
+    ), !isStaff && /* @__PURE__ */ React12.createElement("div", { className: "gl-stack gl-span" }, /* @__PURE__ */ React12.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React12.createElement(Button, { tone: "small", onClick: checkCatalog, disabled: catalog?.loading }, catalog?.loading ? "Checking " + cli + "\u2026" : access ? "Check models again" : "Load " + cli + " models"), copilot ? /* @__PURE__ */ React12.createElement(Doc, { topic: "copilot" }, "Copilot setup") : /* @__PURE__ */ React12.createElement(Doc, { topic: "codex" }, "Codex setup"), catalog && /* @__PURE__ */ React12.createElement(LogLink, { action: "check_tools" })), catalog?.error ? /* @__PURE__ */ React12.createElement(Problem, null, catalog.error) : /* @__PURE__ */ React12.createElement("small", { role: "status" }, access ? Object.keys(access.models).length + " models available. Default \xB7 " + access.model : "Check sign-in and list the models available on the gateway. This sends no prompt.")), /* @__PURE__ */ React12.createElement(
       Input,
       {
         label: "Model",
