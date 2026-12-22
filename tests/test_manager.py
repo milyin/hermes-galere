@@ -341,9 +341,18 @@ def test_coordinated_repositories_and_mechanical_change(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "problem", [None, "missing_mapping", "dismissed", "replacement_review", "other_revision", "wrong_target"]
+    ("problem", "expected_error"),
+    [
+        (None, None),
+        ("missing_mapping", "signed Merger publication"),
+        ("dismissed", "Approval was withdrawn"),
+        ("replacement_review", "configured operator"),
+        ("wrong_author", "configured operator"),
+        ("other_revision", "unrelated revision"),
+        ("wrong_target", "must land on its configured target"),
+    ],
 )
-def test_verify_landing_when_recorded_approval_moves_to_adjusted_head(tmp_path, problem):
+def test_verify_landing_when_recorded_approval_moves_to_adjusted_head(tmp_path, problem, expected_error):
     lab = Lab(tmp_path)
     card = deliver(lab)
     run = agreement(lab, card)
@@ -364,27 +373,23 @@ def test_verify_landing_when_recorded_approval_moves_to_adjusted_head(tmp_path, 
                 f"Mechanically integrated {HEAD} as {adjusted}\n" + prompts.signature(run),
             )
         )
+    if problem in {"dismissed", "replacement_review", "wrong_author", "other_revision"}:
+        # A later valid approval passes the current-head check. The original
+        # review must still independently satisfy the recorded agreement.
+        lab.forge.approve(head=adjusted)
     if problem == "dismissed":
         review["state"] = "DISMISSED"
-    if problem == "replacement_review":
-        pull["reviews"].clear()
-        pull["reviews"].append(
-            item("operator", PR + "#pullrequestreview-2", state="APPROVED", commit_id=adjusted)
-        )
-    if problem == "other_revision":
+    elif problem == "replacement_review":
+        pull["reviews"].remove(review)
+    elif problem == "wrong_author":
+        review["user"]["login"] = "someone-else"
+    elif problem == "other_revision":
         review["commit_id"] = "c" * 40
-    if problem == "wrong_target":
+    elif problem == "wrong_target":
         pull["base"]["ref"] = "not-main"
     lab.act("Merger")
-    if problem:
-        messages = {
-            "missing_mapping": "signed Merger publication",
-            "dismissed": "operator's approval",
-            "replacement_review": "configured operator",
-            "other_revision": "operator's approval",
-            "wrong_target": "must land on its configured target",
-        }
-        with pytest.raises(Error, match=messages[problem]):
+    if expected_error:
+        with pytest.raises(Error, match=expected_error):
             lab.tool("close", card=card)
         assert lab.forge.issues[ISSUE]["state"] == "open" and not lab.board()[card]["closed"]
     else:
