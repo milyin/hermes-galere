@@ -38,7 +38,7 @@ The gateway can check just before a job becomes due. Galère allows the next che
 
 ## Machine limits
 
-**Service → Installation** applies to all projects. The default limits prevent new Staff and Worker starts when available memory is below 1,024 MiB, free disk space is below 2,048 MiB or CPU use reaches 95%. Active turns can finish. Check machine use before increasing the slot count.
+**Service → Installation** applies to all projects. The default limits prevent new Staff and Worker starts when available memory is below 1,024 MiB, free disk space is below 2,048 MiB or CPU use reaches 95%. Card starts also require the same free space on their [workspace disk](CONFIGURATION.md#card-workspace-folder). A full or unavailable workspace disk leaves cards on other disks and scheduled jobs eligible. Active turns can finish. Check machine use before increasing the slot count.
 
 A missing or invalid Worker reply triggers up to two resends by default. The Worker checks its session, workspace and publications first. It returns an existing result or finishes any missing work. If the attempts fail, the card stalls. Check the log, correct the cause and choose **Retry step** to preserve its session. The default turn timeout is 50 minutes. Increasing it can outlast the one-hour GitHub installation token.
 
@@ -66,6 +66,7 @@ In **Stats**, choose the project or **All projects**, an interval and an earlier
   - Overlapping runs appear on separate tracks. **Peak** shows the most Workers running at once in this interval. **Limit** is the project’s current setting. A track can show different Workers as slots become free.
   - Run blocks show the reported token count where space permits. Inspect the block or open **Events** for the full count. **Unavailable** means the run has no report yet. A reported zero is shown as zero.
   - **Estimated tokens** stacks a color for each agent. Point to a time or focus the chart and use the arrow keys to see each agent’s share. Galère spreads the total evenly across each run because individual calls have no timestamps in the timeline. Only the part inside the selected window contributes. The chart omits runs without reports and counts each run once even when it appears in two lanes.
+  - **Free disk** shows available space in MiB. If card workspaces use another device, the chart labels distinguish **Hermes free disk** from **Workspace free disk**. Projects sharing a device share one chart in **All projects**. A settings change can leave cards on more than one device.
   - **Codex quota remaining** shows the percentage left in each reported account window. The gateway checks once per scheduler pulse when any project uses Codex. The quota is shared across projects and can include use outside Galère. A gap means there was no reading. Providers without account limits may never supply one.
 - **Events** gives a list for the same interval. Use it when blocks overlap or when you prefer text.
 - **Replies** lists each rejected Worker reply, the error category and field, the pipeline step, the Worker and model settings, and the final outcome. Use **View log** to inspect the redacted reply and the correction. A corrected attempt stays visible. Provider outages are recorded separately in **Runs → Event journal**.

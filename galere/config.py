@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Annotated, Literal
 
 from croniter import croniter
@@ -251,6 +252,7 @@ class Project(Document):
     operator: Account
     label: Label = "galere"
     slots: int = Field(default=1, ge=1, le=128)
+    workspace_root: str = Field(default="", max_length=4096)
     loop_limit: int = Field(default=3, ge=1, le=100)
     repositories: list[Repository] = Field(min_length=1, max_length=50)
     apps: dict[Name, App] = Field(min_length=1, max_length=100)
@@ -270,6 +272,22 @@ class Project(Document):
     instructions: Prompt = ""
     external_issues: Literal["authorize", "allow"] = "authorize"
     backup: Backup | None = None
+
+    @field_validator("workspace_root")
+    @classmethod
+    def validate_workspace_root(cls, value):
+        if not value:
+            return ""
+        path = Path(value)
+        if (
+            not path.is_absolute()
+            or not path.name
+            or ".." in path.parts
+            or value.startswith("//")
+            or any(ord(char) < 32 for char in value)
+        ):
+            raise ValueError("Enter an absolute workspace folder without .. or leave it empty.")
+        return str(path)
 
     @field_validator("base_prompts")
     @classmethod

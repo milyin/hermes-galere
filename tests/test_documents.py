@@ -491,3 +491,20 @@ def test_review_changes_to_a_custom_pipeline_without_replacing_other_routes():
         states = cfg["pipelines"]["develop"]["states"]
         assert not states["decision"]["stackable"]
         assert bool(states["develop"].get("stackable")) == (index == 2)
+
+
+def test_saved_project_before_workspace_setting(tmp_path, monkeypatch):
+    old = documents.installed("project").replace("workspace_root: ''\n", "")
+    with monkeypatch.context() as m:
+        new_templates(m, {"project": old})
+        files = documents.render(Project.parse(project()))
+        files["project"] = files["project"].replace("workspace_root: ''\n", "")
+        lab = Lab(tmp_path)
+        key = lab.service.projects.create(documents.parse(files), files=files)
+    history = History(lab.store, key)
+    cfg = history.document()
+    assert cfg["workspace_root"] == ""
+    assert history.normalized_revision(cfg) == history.git("rev-parse", "HEAD")
+    assert documents.render(cfg, files) == files
+    cfg["workspace_root"] = str(tmp_path)
+    assert documents.parse(documents.render(cfg, files)) == cfg

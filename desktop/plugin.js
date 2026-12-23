@@ -1,4 +1,4 @@
-const GALERE_BUILD = "edd5c5c795824ede";
+const GALERE_BUILD = "74927ffb512bbb4e";
 // main.jsx
 import React18, { useCallback as useCallback2, useEffect as useEffect15, useRef as useRef11, useState as useState17, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -158,6 +158,8 @@ function skipReason(reason) {
     slots: "All Worker slots were in use. Wait for a slot or review the project limit.",
     memory: "Available memory was below the installation minimum.",
     disk: "Free disk space was below the installation minimum.",
+    workspace_disk: "Free space on the card workspace disk was below the installation minimum.",
+    workspace_unavailable: "Check the card workspace folder, mount and write permissions on the gateway.",
     cpu: "CPU usage reached the installation limit."
   };
   return Object.hasOwn(reasons, reason) ? reasons[reason] : reason;
@@ -3768,7 +3770,8 @@ var titles = {
   disk_floor_mib: "Free disk floor (MiB)",
   ceiling: "CPU ceiling (%)",
   cpu_percent: "CPU usage (%)",
-  disk_mib: "Free disk (MiB)",
+  disk_mib: "Hermes free disk (MiB)",
+  workspace_mib: "Workspace free disk (MiB)",
   available_mib: "Available memory (MiB)"
 };
 var hours = [
@@ -3991,7 +3994,18 @@ function QuotaCharts({ stats }) {
     );
   }));
 }
-function HealthCharts({ stats }) {
+function HealthCharts({ stats, projects }) {
+  const disks = /* @__PURE__ */ new Map();
+  for (const sample of stats.samples) {
+    for (const [device, disk] of Object.entries(sample.workspace_disks || {})) {
+      const owners = projects.filter((p) => disk.projects.includes(p.id));
+      if (!owners.length) continue;
+      if (!disks.has(device)) disks.set(device, { names: /* @__PURE__ */ new Set(), points: [] });
+      const series = disks.get(device);
+      owners.forEach((p) => series.names.add(p.name));
+      series.points.push([sample.at, disk.free_mib]);
+    }
+  }
   return /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-group" }, "Machine health \xB7 shared"), !stats.samples.length && /* @__PURE__ */ React9.createElement("p", null, "No measurements in this interval. Look at Service \u2192 Installation for the scheduler and retention limits."), readings.map(([key, name, unit, color]) => {
     const points = stats.samples.map((r) => [r.at, r[key]]).filter((r) => r[1] != null);
     return /* @__PURE__ */ React9.createElement(
@@ -4000,13 +4014,24 @@ function HealthCharts({ stats }) {
         key,
         stats,
         points,
-        caption: name,
+        caption: disks.size && key === "disk_mib" ? "Hermes free disk" : name,
         unit,
         color,
         max: key === "cpu_percent" ? 100 : Math.max(1, ...points.map((x) => x[1]))
       }
     );
-  }));
+  }), [...disks].map(([device, { names: names3, points }]) => /* @__PURE__ */ React9.createElement(
+    Chart,
+    {
+      key: device,
+      stats,
+      points,
+      caption: "Workspace free disk \xB7 " + [...names3].join(", ") + (disks.size > 1 ? " \xB7 " + device : ""),
+      unit: "MiB",
+      color: "var(--gl-teal)",
+      max: Math.max(1, ...points.map((x) => x[1]))
+    }
+  )));
 }
 function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup }) {
   const { open, project, select: chooseProject } = useApp();
@@ -4112,7 +4137,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
       sub: "Select a block for details, a lane for nearby events or Events to search all runs."
     },
     /* @__PURE__ */ React9.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-row", role: "group", "aria-label": "Show timeline rows" }, Object.entries({ tasks: "Tasks", jobs: "Scheduled runs", stats: "Stats" }).map(([key, name]) => /* @__PURE__ */ React9.createElement(Check, { key, checked: filters[key], onChange: (on) => setFilters({ ...filters, [key]: on }) }, name))), /* @__PURE__ */ React9.createElement(Help, { title: "How do I read this timeline?" }, /* @__PURE__ */ React9.createElement("p", null, "Choose Tasks for cards or Scheduled runs for jobs and Staff lanes. Stripes mark waiting time, diamonds mark refused starts and orange lines mark skipped schedules. A job can show both."), /* @__PURE__ */ React9.createElement("p", null, "Stats shows Worker slots, token use, quota and shared machine health. Overlapping Workers appear on separate tracks. Hiding a card or job keeps its runs in Stats. Staff use no slots."), /* @__PURE__ */ React9.createElement("p", null, "Token areas estimate consumption by spreading each reported total evenly over its run. Colors stack when agents overlap. Runs without reports are omitted. Codex percentages show the quota left in each account window."), /* @__PURE__ */ React9.createElement("p", null, "Machine charts show the latest value in the interval. Point, tap or focus a chart and use the arrow keys to inspect readings. Home and End go to the first and last values."))),
-    !filters.stats && !groups.some(Boolean) ? /* @__PURE__ */ React9.createElement(Empty, null, "Choose another row type to see activity in this interval.") : /* @__PURE__ */ React9.createElement(React9.Fragment, null, !stats.timeline.length && /* @__PURE__ */ React9.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React9.createElement("p", null, "No runs or skips here yet. Try a longer interval or check the project\u2019s schedules.")), /* @__PURE__ */ React9.createElement("div", { className: "gl-legend" }, [...agents].map((name) => /* @__PURE__ */ React9.createElement("span", { key: name }, /* @__PURE__ */ React9.createElement("i", { style: { background: color(name) } }), label(name))), filters.tasks && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-stripe" }), "Waiting"), (filters.tasks || filters.jobs) && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-ref" }), "Refused"), filters.jobs && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-skip" }), "Skipped")), /* @__PURE__ */ React9.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Timeline and resource charts" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-timeline" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-axis-row gl-axis" }, /* @__PURE__ */ React9.createElement("div", null, "Local time"), /* @__PURE__ */ React9.createElement("div", null, axis.map((n) => /* @__PURE__ */ React9.createElement("time", { key: n, style: { left: pct(100 * n), transform: "translateX(-" + 100 * n + "%)" } }, tick(stats.start + span * n))))), groups, filters.stats && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(TokenChart, { stats, color }), /* @__PURE__ */ React9.createElement(QuotaCharts, { stats }), /* @__PURE__ */ React9.createElement(HealthCharts, { stats })))))
+    !filters.stats && !groups.some(Boolean) ? /* @__PURE__ */ React9.createElement(Empty, null, "Choose another row type to see activity in this interval.") : /* @__PURE__ */ React9.createElement(React9.Fragment, null, !stats.timeline.length && /* @__PURE__ */ React9.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React9.createElement("p", null, "No runs or skips here yet. Try a longer interval or check the project\u2019s schedules.")), /* @__PURE__ */ React9.createElement("div", { className: "gl-legend" }, [...agents].map((name) => /* @__PURE__ */ React9.createElement("span", { key: name }, /* @__PURE__ */ React9.createElement("i", { style: { background: color(name) } }), label(name))), filters.tasks && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-stripe" }), "Waiting"), (filters.tasks || filters.jobs) && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-ref" }), "Refused"), filters.jobs && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-skip" }), "Skipped")), /* @__PURE__ */ React9.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Timeline and resource charts" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-timeline" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-axis-row gl-axis" }, /* @__PURE__ */ React9.createElement("div", null, "Local time"), /* @__PURE__ */ React9.createElement("div", null, axis.map((n) => /* @__PURE__ */ React9.createElement("time", { key: n, style: { left: pct(100 * n), transform: "translateX(-" + 100 * n + "%)" } }, tick(stats.start + span * n))))), groups, filters.stats && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(TokenChart, { stats, color }), /* @__PURE__ */ React9.createElement(QuotaCharts, { stats }), /* @__PURE__ */ React9.createElement(HealthCharts, { stats, projects })))))
   );
 }
 function Timeline({ stats, projects, list, filters, setFilters }) {
@@ -6850,6 +6875,13 @@ function Project({ cfg, patch, errors, peers, updatePeers }) {
   )), cfg.external_issues === "allow" && /* @__PURE__ */ React17.createElement("div", { className: "gl-callout" }, "Anyone who can get an issue labeled can submit tasks. Workers can run code on the gateway. Use this only with trusted contributors."), /* @__PURE__ */ React17.createElement(
     Input,
     {
+      label: "Card workspace folder",
+      ...bind("workspace_root"),
+      note: "Enter an existing absolute folder on the gateway without symbolic links. Leave blank for Hermes storage. Applies when cards first start or restart. Saved in project Git."
+    }
+  ), /* @__PURE__ */ React17.createElement(
+    Input,
+    {
       label: "Project instructions",
       rows: 4,
       maxLength: 32e3,
@@ -7292,7 +7324,7 @@ function Scheduler() {
 }
 var limits = {
   memory_mib: ["Available memory minimum (MiB)", 0, null, "Free memory required before starting work."],
-  disk_mib: ["Free disk minimum (MiB)", 0, null, "Space available where Gal\xE8re stores data."],
+  disk_mib: ["Free disk minimum (MiB)", 0, null, "Applies to Hermes storage and the workspace disk for each card."],
   cpu_percent: ["CPU limit (%)", 0, 100, "Wait when measured use reaches this percentage."],
   retries: [
     "Resend attempts",

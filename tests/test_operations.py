@@ -955,3 +955,70 @@ def test_upstream_rechecks_authorization_between_writes(hermes_repair, monkeypat
     lab.operator("forum.reply", topic=topic, body="@RepairService publish")
     assert tool("upstream.publish", topic=topic)["head"] == "a" * 40
     assert remote["writes"] == ["/git/trees", "/git/commits", "/git/refs", "/pulls"]
+
+
+def test_workspace_devices_and_card_admission(tmp_path, monkeypatch):
+    from galere import scheduler
+
+    volume = tmp_path / "volume"
+    volume.mkdir()
+    lab = Lab(
+        tmp_path / "data",
+        workspace_root=str(volume),
+        schedules={"job": {"agent": "Reviewer", "cron": "* * * * *"}},
+    )
+    other = lab.service.projects.create(project(name="Other", workspace_root=str(volume)))
+    assert "workspace_disks" not in lab.engine.sample()
+    device = lab.store.root.stat().st_dev + 1
+    monkeypatch.setattr(scheduler, "workspace_device", lambda root: (volume, device))
+    monkeypatch.setattr(scheduler, "disk_free", lambda path: 100)
+    lab.t += 1
+    value = lab.engine.sample()
+    assert value["disk_mib"] == lab.metrics["disk_mib"]
+    assert value["workspace_disks"] == {str(device): dict(free_mib=100, projects=[lab.project, other])}
+    assert str(volume) not in str(value)
+    lab.create()
+    lab.engine.tick()
+    assert not lab.pending
+    assert lab.operator("run", job="job")
+    job = lab.active("Reviewer")
+    assert workspace.directory(lab.store, job) == lab.store.root / "work/jobs" / job["id"]
+    stats = lab.service.read("stats", dict(project=lab.project))
+    assert stats["samples"][-1]["workspace_disks"] == value["workspace_disks"]
+    refused = next(r for r in stats["timeline"] if r["kind"] == "refusal")
+    assert refused["reason"] == "workspace_disk"
+    assert refused["workspace_mib"] == 100
+    monkeypatch.setattr(scheduler, "disk_free", lambda path: 8192)
+    lab.act("Reviewer")
+    assert lab.active("Developer")
+
+
+def test_workspace_on_another_filesystem(tmp_path):
+    import shutil
+    import tempfile
+
+    from .test_cards import change
+
+    volume = Path("/dev/shm")
+    if not os.access(volume, os.W_OK | os.X_OK) or volume.stat().st_dev == tmp_path.stat().st_dev:
+        pytest.skip("Needs a second writable filesystem")
+    with tempfile.TemporaryDirectory(dir=volume) as root:
+        lab = Lab(tmp_path, workspace_root=root)
+        with lab.store.transaction() as tx:
+            tx.set_option("settings", Settings(disk_mib=0).model_dump())
+        card = lab.create()
+        lab.engine.tick()
+        folder = workspace.directory(lab.store, lab.active("Developer"))
+        folder.mkdir(parents=True)
+        device = str(folder.stat().st_dev)
+        change(lab, lambda cfg: cfg.update(workspace_root=""))
+        sample = lab.engine.sample()
+        assert sample["disk_mib"] == lab.metrics["disk_mib"]
+        disk = sample["workspace_disks"][device]
+        assert disk["projects"] == [lab.project]
+        assert 0 <= disk["free_mib"] <= shutil.disk_usage(volume).total / 1048576
+        lab.operator("card.delete", card=card)
+        lab.engine.reconcile()
+        workspace.clean(lab.store)
+        assert not folder.parent.exists()
+        assert "workspace_disks" not in lab.engine.sample()

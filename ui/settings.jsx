@@ -361,6 +361,11 @@ function Project({ cfg, patch, errors, peers, updatePeers }) {
             </div>
           )}
           <Input
+            label="Card workspace folder"
+            {...bind('workspace_root')}
+            note="Enter an existing absolute folder on the gateway without symbolic links. Leave blank for Hermes storage. Applies when cards first start or restart. Saved in project Git."
+          />
+          <Input
             label="Project instructions"
             rows={4}
             maxLength={32000}
@@ -1048,7 +1053,7 @@ function Scheduler() {
 
 const limits = {
   memory_mib: ['Available memory minimum (MiB)', 0, null, 'Free memory required before starting work.'],
-  disk_mib: ['Free disk minimum (MiB)', 0, null, 'Space available where Galère stores data.'],
+  disk_mib: ['Free disk minimum (MiB)', 0, null, 'Applies to Hermes storage and the workspace disk for each card.'],
   cpu_percent: ['CPU limit (%)', 0, 100, 'Wait when measured use reaches this percentage.'],
   retries: [
     'Resend attempts',

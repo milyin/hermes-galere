@@ -241,7 +241,7 @@ def test_local_checkout_preserved_worker_identity_and_environment(tmp_path, monk
 
     workers = mixed()
     workers["Developer"].update(harness=harness, model="sample", effort="high")
-    lab = Lab(tmp_path / "store", workers=workers)
+    lab = Lab(tmp_path / "store", workers=workers, workspace_root=str(tmp_path))
     key, run = saved(lab)
     original = repo(tmp_path / "remote")
     grants = {"demo/project": "fixture-grant"}
@@ -251,6 +251,7 @@ def test_local_checkout_preserved_worker_identity_and_environment(tmp_path, monk
         return prepare(store, run, grants, remote=lambda _: original, **kw)
 
     folder, env, _ = local(lab.store, run, grants)
+    assert folder == tmp_path / "cards" / key / "Developer"
     marker = folder / "demo--project" / "local-only"
     marker.write_text("untouched")
     monkeypatch.setattr(workspace, "prepare", local)
