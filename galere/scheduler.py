@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 import psutil
 from croniter import croniter
 
-from . import cards, forum, logs, loops, merge_help, migration, protocol, runs
+from . import cards, forum, logs, loops, merge_help, migration, prompts, protocol, runs
 from . import pipelines as flow
 from . import steps as library
 from .config import STAFF, can_assign, selected_app, settings
@@ -307,6 +307,13 @@ class Scheduler:
                 for k in ("name", "repositories", "apps", "operator", "label", "peers", "instructions")
             }
             context["project"]["workers"] = {name: {"app": cfg["workers"].get(name, {}).get("app")}}
+            if staff:
+                context["base_prompts"] = prompts.instructions(cfg, (name, "forum"))
+            elif "workers" not in snap:
+                role = "Architect" if job and cfg["schedules"][job]["assignment"] == "plan" else agent["role"]
+                context["base_prompts"] = prompts.instructions(
+                    cfg, ("common", "github", role, "planning", "plan_format")
+                )
             if "workers" in snap:
                 context["project"]["instructions"] = snap["instructions"]
                 context["base_prompts"] = snap["base_prompts"]
@@ -788,16 +795,17 @@ class Scheduler:
                             if "contract" in run["context"] and valid:
                                 if publication in {"proposal", "plan"} and not proof:
                                     raise Error("Missing verified Architect publication")
-                                if publication == "assessment" and not assessment:
+                                if library.duty(publication) == "assessment" and not assessment:
                                     raise Error("Missing verified assessment of the objective.")
                                 if (
-                                    publication == "findings"
+                                    library.duty(publication) == "findings"
                                     and op != "check_findings"
                                     and (library.structured(run["config"]) or result["status"] == "accept")
                                 ):
                                     if not reply["metrics"].get("review"):
                                         raise Error("Missing verified independent review.")
-                                    tx.set_option("review-" + card, reply["metrics"]["review"])
+                                    if publication == "findings":
+                                        tx.set_option("review-" + card, reply["metrics"]["review"])
                             cards.transition(
                                 tx, row, run, result, proof=proof, assessment=assessment, check=checked
                             )

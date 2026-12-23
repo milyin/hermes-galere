@@ -174,7 +174,7 @@ def current(manager, row, issue):
     return latest
 
 
-def outcomes(manager, plan):
+def outcomes(manager, plan, *, verify=False):
     """Record actual outcomes, including a deletion before an external issue was closed."""
     with manager.store.transaction(read=True) as tx:
         temporary = {"id": "_", "plan": plan, "source": None}
@@ -194,6 +194,10 @@ def outcomes(manager, plan):
             try:
                 record = manager.gh.issue_record(url)
             except (GitHubResponseError, Unavailable):
+                if verify:
+                    # A submitted worklist needs evidence. Preserve the provider
+                    # error so verification can retry an outage on the same reply.
+                    raise
                 external[url] = states[url] = "lookup failed"
             else:
                 if record["state"] == "closed":
@@ -228,7 +232,8 @@ def before_assessment(manager, run):
 
 def assessment(manager, run, result, original=None):
     """Only an individual card's assessment can advance to independent review."""
-    if steps.publication(run["config"], result["status"]) != "assessment":
+    output = steps.publication(run["config"], result["status"])
+    if steps.duty(output) != "assessment":
         return None
     source = run["context"]["source"]
     cfg = manager.cfg
@@ -250,6 +255,10 @@ def assessment(manager, run, result, original=None):
         original["objective"] != fingerprint(issue["title"], issue["body"]) or original["targets"] != heads
     ):
         raise Reassess("The goal or integrated revisions changed during assessment.")
+    if output == "worklist":
+        if plan.get("standalone") or not cards.unfinished(outcomes(manager, plan, verify=True)):
+            raise Error("Return a signed checklist with at least one outstanding task.")
+        return plan
     plan.update(
         targets=heads,
         status="verify",
@@ -283,7 +292,7 @@ def check(manager, row, issue, expected):
 def verify_reply(manager, run, raw):
     """Keep stale or incomplete reviews out of the operator's approval queue."""
     result = cards.decode(raw, run)
-    if steps.publication(run["config"], result["status"]) != "findings":
+    if steps.duty(steps.publication(run["config"], result["status"])) != "findings":
         return
     row = manager.card(run["card"])
     issue = manager.gh.issue(row["source"])

@@ -351,6 +351,7 @@ def test_simpler_template_only_reaches_cards_that_have_not_started(tmp_path, mon
     # The 0.4 template already had role prompts and explicit publication checks.
     stock = Project.parse({k: v for k, v in project().items() if k != "schedules"})
     old["workers"] = stock["workers"]
+    old["base_prompts"] = stock["base_prompts"]
     template = documents.render({**old, "schedules": stock["schedules"]})["workflow"]
     assert "check: check_proposal" in template
     with monkeypatch.context() as m:
@@ -382,3 +383,111 @@ def test_simpler_template_only_reaches_cards_that_have_not_started(tmp_path, mon
     assert new["card"] == second and "checks" not in new["config"]
     assert new["config"]["publications"] == {"ready": "delivery", "report": "report"}
     assert lab.board()[second]["snapshot"]["steps"]["develop"] == after["steps"]["develop"]
+
+
+def test_shared_prompt_and_pipeline_update_is_explicit_and_preserves_local_settings(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    assert edit(lab, "updates") is None
+    original = edit(lab)["files"]
+    custom = original["workflow"].replace("effort: high", "effort: low", 1)
+    save(lab, {**original, "workflow": custom})
+    installed = (
+        documents.installed("workflow")
+        .replace("You are a project Worker.", "Follow the revised checklist.")
+        .replace("stackable: true", "stackable: false", 1)
+    )
+    new_templates(monkeypatch, {"workflow": installed})
+    assert edit(lab, "updates") == {"changed": ["base_prompts.common", "pipelines.develop"], "edited": []}
+    first = lab.create()
+    second = lab.create(links={"task": "work:second"})
+    lab.engine.tick()
+    assert "You are a project Worker." in lab.trace[-1]["prompt"]
+    preview = edit(lab, "merge", file="workflow")
+    assert preview["conflicts"] == 0
+    assert preview["text"] == custom.replace(
+        "You are a project Worker.", "Follow the revised checklist."
+    ).replace("stackable: true", "stackable: false", 1)
+    assert edit(lab)["files"]["workflow"] == custom
+    save(lab, {**original, "workflow": preview["text"]}, merged={"workflow": preview["template"]})
+    assert edit(lab, "updates") is None
+    assert "You are a project Worker." in lab.board()[first]["snapshot"]["base_prompts"]["common"]
+    lab.act("Developer")
+    assert "You are a project Worker." in lab.trace[-1]["prompt"]
+    lab.act("Reviewer", "accept")
+    assert lab.active("Developer")["card"] == second
+    assert "Follow the revised checklist." in lab.trace[-1]["prompt"]
+
+
+def test_edited_prompt_gets_review_even_for_disjoint_lines(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    repair_profile(lab)
+    files = edit(lab)["files"]
+    ours = files["workflow"].replace("You are a project Worker.", "Check our project checklist.")
+    rev = save(lab, {**files, "workflow": ours})
+    updated = documents.installed("workflow").replace(
+        "Project instructions refine", "Our instructions refine"
+    )
+    new_templates(monkeypatch, {"workflow": updated})
+    assert edit(lab, "updates")["edited"] == ["base_prompts.common"]
+    result = edit(lab, "merge", file="workflow")
+    assert result.pop("conflicts") == 1
+    conflict = documents.CONFLICT.search(result["text"])
+    assert "Check our project checklist." in conflict[1] and "Our instructions refine" in conflict[2]
+    assert "github:" not in conflict[2]
+    run = lab.operator("request_merge", file="workflow", revision=rev, ours=ours, **result)
+    lab.act("RepairService", raw=json.dumps({"resolutions": [conflict[2]], "reason": "Keep both changes."}))
+    proposal = lab.service.read("merge_proposal", dict(run=run, project=lab.project, text=result["text"]))
+    assert proposal["text"] == ours.replace("Project instructions refine", "Our instructions refine")
+    assert edit(lab)["files"]["workflow"] == ours
+
+
+def test_workflow_without_project_prompts_stays_readable(tmp_path, monkeypatch):
+    old = documents.installed("workflow").split("\nbase_prompts:")[0]
+    with monkeypatch.context() as m:
+        new_templates(m, {"workflow": old})
+        files = documents.render(Project.parse(project()))
+        files["workflow"] = old
+        cfg = documents.parse(files)
+        lab = Lab(tmp_path)
+        project_id = lab.service.projects.create(cfg, files=files)
+    h = History(lab.store, project_id)
+    assert h.document() == cfg and cfg["base_prompts"]["common"]
+    assert h.normalized_revision(cfg) == h.git("rev-parse", "HEAD")
+    result = lab.service.read("documents", dict(project=project_id, op="merge", file="workflow"))
+    assert not result["conflicts"] and result["text"] == documents.installed("workflow")
+    assert h.files()["workflow"] == old
+    # A first visual edit before accepting the template must materialize the full mapping.
+    cfg["base_prompts"]["common"] = "Read local policy."
+    assert documents.parse(documents.render(cfg, files)) == cfg
+    custom = old.split("schedules:")[0] + "schedules: {}\n"
+    upgraded = documents.merge("workflow", custom, old, documents.installed("workflow"))
+    assert not documents.MARKER.search(upgraded)
+    active = documents.parse({**files, "workflow": upgraded})
+    assert (
+        not active["schedules"] and active["base_prompts"] == documents.defaults("workflow")["base_prompts"]
+    )
+    for invalid in ("", " " * 12, "a" * 32001):
+        with pytest.raises(Error):
+            Project.parse({**cfg, "base_prompts": {**cfg["base_prompts"], "common": invalid}})
+    with pytest.raises(Error):
+        Project.parse({**cfg, "base_prompts": {**cfg["base_prompts"], "RepairService": "New rules"}})
+
+
+def test_review_changes_to_a_custom_pipeline_without_replacing_other_routes():
+    base = documents.installed("workflow")
+    ours = base.replace("stackable: true", "stackable: false", 1)
+    incoming = base.replace(
+        "        operation: develop\n", "        operation: develop\n        stackable: true\n", 1
+    )
+    assert documents.workflow_updates(ours, base, incoming) == {("pipelines", "develop"): True}
+    draft = documents.merge("workflow", ours, base, incoming)
+    [(local, combined)] = documents.CONFLICT.findall(draft)
+    assert "stackable: false" in local and "stackable: false" in combined
+    assert "  report:\n    input:" not in combined
+    pair = documents.render(Project.parse(project()))
+    for index in (1, 2):
+        text = documents.CONFLICT.sub(lambda match: match[index], draft)
+        cfg = documents.parse({**pair, "workflow": text})
+        states = cfg["pipelines"]["develop"]["states"]
+        assert not states["decision"]["stackable"]
+        assert bool(states["develop"].get("stackable")) == (index == 2)

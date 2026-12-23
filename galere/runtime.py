@@ -339,9 +339,9 @@ def _publication(manager, run, result, raw, output, original, check):
             manager.check_review(run, result.get("links", ctx["links"]))
     elif output in {"proposal", "plan"}:
         return {"report_proof": reports.verify_reply(manager, run, raw, original=original, check=check)}
-    elif output == "assessment":
+    elif steps.duty(output) == "assessment":
         return {"assessment": roadmap.assessment(manager, run, result, original)}
-    elif output == "findings":
+    elif steps.duty(output) == "findings":
         return {"review": roadmap.verify_reply(manager, run, raw)}
     else:
         raise Error("Unsupported publication.")

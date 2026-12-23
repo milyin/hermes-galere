@@ -43,6 +43,36 @@ function identities(cfg) {
       .map(([k, v]) => [k, v.app]),
   ])
 }
+function UpdateNotice({ editor, open }) {
+  const [updates, set] = useState()
+  useEffect(() => {
+    let current = true
+    set()
+    editor.command('updates').then(
+      (result) => current && set(result),
+      () => current && set({ error: true }),
+    )
+    return () => {
+      current = false
+    }
+  }, [editor.revision])
+  if (!updates || editor.yaml?.merged || editor.stale) return null
+  if (updates.error) return <Problem>Could not check for workflow updates. Open workflow.yaml to compare.</Problem>
+  const describe = (keys) => keys.map((key) => key.replaceAll('_', ' ').replaceAll('.', ' → ')).join(', ')
+  return (
+    <div className="gl-advice gl-stack">
+      <strong>Galère has a new workflow template</strong>
+      {!!updates.changed.length && <span>Changed in Galère · {describe(updates.changed)}</span>}
+      {!!updates.edited.length && <span>Also edited in this project · {describe(updates.edited)}</span>}
+      <span>
+        Merge applies updates to your draft. Review local edits or ask Repair Service about conflicts.
+        Only Save changes activates the update.
+      </span>
+      {!editor.raw && <div><Button onClick={open}>Review workflow update</Button></div>}
+    </div>
+  )
+}
+
 export function Workflow() {
   const {
     project,
@@ -161,6 +191,8 @@ export function Workflow() {
     dirty,
     revision,
     cfg: tab === 'Team' || tab === 'Schedules' ? materialize(d, cfg).config : cfg,
+    setPrompt: (key, text) =>
+      editor.update({ d, cfg: { ...cfg, base_prompts: { ...cfg.base_prompts, [key]: text } } }),
     apply: (next) => {
       const { workers, staff, schedules, repositories, backup } = next
       const draft = copy(d)
@@ -239,6 +271,7 @@ export function Workflow() {
   return (
     <Designer.Provider value={model}>
       <div className="gl-designer" {...editor.bind} onKeyDown={shortcut}>
+        <UpdateNotice editor={editor} open={() => switchTab('workflow.yaml')} />
         <Tabs label="Workflow" items={tabs} selected={tab} choose={switchTab}>
           {editor.raw ? (
             <YamlEditor editor={editor} />

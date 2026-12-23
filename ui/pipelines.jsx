@@ -1,6 +1,6 @@
 import React from 'react'
 import { Tag, title, useApp } from './common'
-import { inputOf, conditions, resolve, sequenceOf } from './pipeline-draft.mjs'
+import { inputOf, conditions, publicationDuty, resolve, sequenceOf } from './pipeline-draft.mjs'
 export { inputOf }
 
 export function boundPipe(p, steps) {
@@ -29,7 +29,7 @@ const previousOutputs = {
   check_tasks: 'assessment',
 }
 export const publishes = (node, ...kinds) =>
-  Object.values(node?.choices || {}).some((choice) => kinds.includes(choice.publish)) ||
+  Object.values(node?.choices || {}).some(({ publish }) => kinds.includes(publicationDuty(publish))) ||
   [node?.assignment, ...Object.values(node?.checks || {})].some((op) => kinds.includes(previousOutputs[op]))
 export const currentNode = (row, cfg) => {
   const p = definition(row, cfg)

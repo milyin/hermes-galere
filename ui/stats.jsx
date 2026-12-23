@@ -484,6 +484,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
           ) : (
             <b>{name}</b>
           )}
+          {card && <p title={card.id}>{id(card.id)}</p>}
           <p>{card ? age(card.working) + ' work · ' + age(card.waiting) + ' wait' : 'Schedule'}</p>
         </div>
         {track(name, events, { card })}

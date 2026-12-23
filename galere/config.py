@@ -17,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+from . import documents
 from . import pipelines as flow
 from . import steps as library
 from .store import Error
@@ -234,6 +235,16 @@ def default_jobs():
     }
 
 
+def legacy_prompts():
+    """Pre-project prompt files remain the fallback for older YAML and saved runs."""
+    from .prompts import base
+
+    return {key: base(key) for key in BASE_KEYS}
+
+
+BASE_KEYS = tuple(documents.defaults("workflow")["base_prompts"])
+
+
 class Project(Document):
     version: Literal[3] = 3
     name: str = Field(min_length=1, max_length=100)
@@ -255,9 +266,20 @@ class Project(Document):
     routes: dict[Label, Name] = Field(default_factory=dict)
     schedules: dict[Name, Job] = Field(default_factory=default_jobs)
     peers: dict[Label, str] = Field(default_factory=dict)
+    base_prompts: dict[Name, Prompt] = Field(default_factory=legacy_prompts)
     instructions: Prompt = ""
     external_issues: Literal["authorize", "allow"] = "authorize"
     backup: Backup | None = None
+
+    @field_validator("base_prompts")
+    @classmethod
+    def validate_prompts(cls, prompts):
+        if prompts.keys() != set(BASE_KEYS):
+            raise ValueError("Supply the project base prompts for " + ", ".join(BASE_KEYS))
+        for name, text in prompts.items():
+            if not text.strip():
+                raise ValueError(f"Write a base prompt for {name}.")
+        return prompts
 
     @model_validator(mode="before")
     @classmethod

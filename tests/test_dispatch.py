@@ -442,3 +442,22 @@ def test_new_dependency_after_initial_gate_still_requires_closure(tmp_path):
     lab.operator("card.close", card=first)
     lab.engine.tick()
     assert lab.active("Developer")["card"] == other
+
+
+def test_scheduled_prompts_use_the_project_at_reservation(tmp_path):
+    lab = Lab(tmp_path, schedules={"plan": {"agent": "Architect", "cron": "0 9 * * *"}})
+    change(
+        lab,
+        lambda cfg: cfg["base_prompts"].update(
+            common="Local worker",
+            Architect="Local architect",
+            planning="Local planning",
+            plan_format="Local format",
+            github="Local publication",
+        ),
+    )
+    lab.operator("run", job="plan")
+    text = lab.trace[-1]["prompt"]
+    for part in ("worker", "architect", "planning", "format", "publication"):
+        assert "Local " + part in text
+    assert "Use only the supplied GitHub App" in text

@@ -860,6 +860,7 @@ def _evidence_paths(pipes, edges, registry, workers):
                         "proposal": "proposed",
                         "assessment": "targets",
                         "findings": "reviewed",
+                        "gaps": "",
                         "plan": "verified",
                         "integration": "verified",
                     }.get(publication, next_proof)
@@ -914,7 +915,7 @@ def prepare(cfg, snap, project, version):
         **snap,
         "workers": team,
         "instructions": cfg["instructions"],
-        "base_prompts": prompts.card_bases(snap),
+        "base_prompts": prompts.card_bases({**snap, "workers": team}, cfg),
         "prompt_version": prompts.VERSION,
     }
     # The cursor and Git revision are individual to each card. Identical

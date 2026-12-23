@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from . import VERSION, cards, diagnostics, forum, host, pipelines, terminal
-from .config import settings
+from .config import legacy_prompts, settings
 from .scheduler import slots
 from .store import Error
 
@@ -72,6 +72,8 @@ def summary(tx, project="", staff=None, *, compact=False):
         for p in choices
     ]
     current = next((p for p in choices if p["id"] == selected), None)
+    if current and "base_prompts" not in current["config"]:
+        current["config"]["base_prompts"] = legacy_prompts()
     rows = list(cards.board(tx, selected).values()) if current else []
     shared = {}
     if compact:
