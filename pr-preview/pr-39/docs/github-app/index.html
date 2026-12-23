@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Create and install a GitHub App · Galère</title>
+  <meta name="description" content="The App gives Galère its own GitHub identity. For example, acme-galere[bot] can read labeled issues, push branches, open pull requests and post reviews. You approve delivery from your human account. Galère checks who wrote each approval so the bot's own reviews cannot authorize a merge. One App can serve the entire team. You can assign different Apps to individual roles later.">
+  <meta name="theme-color" content="#105d55">
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/github-app/">
+  <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/github-app/">
+  <meta property="og:title" content="Create and install a GitHub App">
+  <meta property="og:description" content="The App gives Galère its own GitHub identity. For example, acme-galere[bot] can read labeled issues, push branches, open pull requests and post reviews. You approve delivery from your human account. Galère checks who wrote each approval so the bot's own reviews cannot authorize a merge. One App can serve the entire team. You can assign different Apps to individual roles later.">
+  <meta property="og:site_name" content="Galère">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
+  <meta property="og:image:alt" content="Galère project overview in Hermes with simulated work">
+  <link rel="icon" type="image/svg+xml" href="/hermes-galere/pr-preview/pr-39/assets/galere.svg">
+  <link rel="preload" href="/hermes-galere/pr-preview/pr-39/assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/hermes-galere/pr-preview/pr-39/assets/site.css">
+  <script defer src="/hermes-galere/pr-preview/pr-39/assets/site.js"></script>
+</head>
+<body class="guide" data-base="/hermes-galere/pr-preview/pr-39/">
+  <a class="skip" href="#content">Skip to content</a>
+  <div class="preview">Preview of <a href="https://github.com/milyin/hermes-galere/pull/39">PR #39</a><span aria-hidden="true"> · </span><a href="/hermes-galere/">Go to the published site</a></div>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="/hermes-galere/pr-preview/pr-39/"><img width="34" height="34" src="/hermes-galere/pr-preview/pr-39/assets/galere.svg" alt="">Galère</a>
+      <nav aria-label="Main">
+        <a class="tour" href="/hermes-galere/pr-preview/pr-39/#how-it-works">How it works</a>
+        <a href="/hermes-galere/pr-preview/pr-39/docs/" aria-current="true">Docs</a>
+        <a href="https://github.com/milyin/hermes-galere">GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+      </nav>
+      <button class="open-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" hidden>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg><span>Search documentation</span><kbd>⌘ K</kbd>
+      </button>
+    </div>
+  </header>
+  
+    <div class="docs-layout">
+      <div class="sidebar">
+        <button type="button" class="topics" aria-controls="topics" aria-expanded="false" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg> Browse docs <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <nav id="topics" aria-label="Documentation">
+    <p>Get started</p>
+    <a href="/hermes-galere/pr-preview/pr-39/docs/" >Documentation</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/team/" >People and accounts</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/setup/" >Install Galère</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/github-app/" aria-current="page">Create a GitHub App</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/keys/" >Import a private key</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/connect/" >Connect a project</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/first-issue/" >Your first issue</a>
+    <p>Run a project</p>
+    <a href="/hermes-galere/pr-preview/pr-39/docs/webapp/" >WebApp tour</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/cards/" >Cards and approvals</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/forum/" >Forum and Staff messages</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/delivery/" >Follow a delivery</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/pipelines/" >Team and pipelines</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/schedules/" >Schedules and Stats</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/projects/" >Multiple repositories</a>
+    <p>Maintain Galère</p>
+    <a href="/hermes-galere/pr-preview/pr-39/docs/backup/" >Backup and restore</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/maintenance/" >Updates and repairs</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/troubleshooting/" >Troubleshooting</a>
+    <p>Reference</p>
+    <a href="/hermes-galere/pr-preview/pr-39/docs/configuration/" >Configuration</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/api/" >WebApp, CLI and Staff API</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/contracts/" >Runtime contracts</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/verification/" >Verification and limits</a>
+    <p>Contribute</p>
+    <a href="/hermes-galere/pr-preview/pr-39/docs/testing/" >Testing Galère</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/scenarios/" >Write a scenario</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-39/docs/site/" >Work on this site</a></nav>
+      </div>
+      <main id="content" tabindex="-1">
+        <div class="crumb"><a href="/hermes-galere/pr-preview/pr-39/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Get started</div>
+        <article class=""><h1 id="2-create-and-install-a-github-app">Create and install a GitHub App</h1>
+<h2 id="why-galère-needs-an-app">Why Galère needs an App<a class="permalink" href="#why-galère-needs-an-app" aria-label="Link to Why Galère needs an App">#</a></h2>
+<p>The App gives Galère its own GitHub identity. For example, <code>acme-galere[bot]</code> can read labeled issues, push branches, open pull requests and post reviews. You approve delivery from your human account. Galère checks who wrote each approval so the bot's own reviews cannot authorize a merge. One App can serve the entire team. You can <a href="/hermes-galere/pr-preview/pr-39/docs/projects/#several-repositories-or-apps">assign different Apps to individual roles</a> later.</p>
+<p>You choose which repositories the App can access and what it can do there. Galère uses the private key on the Hermes gateway to sign a request for a <a href="https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app">short-lived installation token</a>. Git and <code>gh</code> receive a token scoped to the requested repositories. The token expires after one hour. The default 50-minute turn limit leaves a margin.</p>
+<h2 id="register-the-bot">Register the bot<a class="permalink" href="#register-the-bot" aria-label="Link to Register the bot">#</a></h2>
+<ol>
+<li>In <strong>Galère → Prerequisites</strong>, choose <strong>Set up GitHub App → Register a new App</strong>. If a bot is already connected, choose <strong>Add or check App</strong>. Set <strong>App owner</strong> to your personal account or the organization that owns the repository. Enter the GitHub username or organization name to prepare the form. A private App can only be installed on its owner’s repositories. Ask an organization owner for help if necessary.</li>
+<li>Select <strong>Open prefilled GitHub form</strong>. Galère uses <a href="https://docs.github.com/en/apps/sharing-github-apps/registering-a-github-app-using-url-parameters">GitHub’s registration parameters</a>. Your browser opens GitHub with suggested settings. Review the values below even if GitHub already filled them in.</li>
+<li>Choose <strong>Create GitHub App</strong>. Return to Galère, enter the numeric <strong>App ID</strong> from <strong>General</strong>, then choose <strong>Continue to access</strong>. The client ID, client secret, personal tokens and SSH keys are unnecessary.</li>
+</ol>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>On the GitHub form</th>
+<th>What to enter or select</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>GitHub App name</td>
+<td>A unique name such as <code>galere-acme</code>. If taken, add a suffix and stay within 34 characters.</td>
+<td>Appears on bot publications.</td>
+</tr>
+<tr>
+<td>Description and homepage URL</td>
+<td>Keep the suggested description and public owner URL, e.g. <code>https://github.com/acme</code>.</td>
+<td>Identifies the App without publishing private details.</td>
+</tr>
+<tr>
+<td>Callback URL, setup URL, user authorization, device flow</td>
+<td>Leave optional URLs empty and options off.</td>
+<td>The bot uses an installation token.</td>
+</tr>
+<tr>
+<td>Webhook</td>
+<td>Clear <strong>Active</strong>. Leave URL, secret and subscriptions empty.</td>
+<td>GitHub Manager checks periodically. No public webhook endpoint is required.</td>
+</tr>
+<tr>
+<td>Repository permissions</td>
+<td><strong>Contents</strong>, <strong>Issues</strong>, <strong>Pull requests</strong> set to <strong>Read and write</strong> for the standard team. Keep other optional permissions off.</td>
+<td>See the permission breakdown below.</td>
+</tr>
+<tr>
+<td>Where can this GitHub App be installed?</td>
+<td><strong>Only on this account</strong></td>
+<td>Restricts the App to this owner.</td>
+</tr>
+</tbody>
+</table></div>
+<p>If the form fails to open, go to <a href="https://github.com/settings/apps">personal GitHub Apps</a> or the organization’s <strong>Settings → Developer settings → GitHub Apps</strong>. Choose <strong>New GitHub App</strong> and use the same table. See the <a href="/hermes-galere/pr-preview/pr-39/docs/images/setup.png">registration screenshot</a> and <a href="https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app">GitHub’s registration guide</a>.</p>
+<h2 id="use-an-existing-app">Use an existing App<a class="permalink" href="#use-an-existing-app" aria-label="Link to Use an existing App">#</a></h2>
+<p>In <a href="/hermes-galere/pr-preview/pr-39/docs/setup/#prerequisites">Prerequisites</a>, choose <strong>Set up GitHub App</strong> or <strong>Add or check App</strong>, then <strong>Use existing App</strong>. Open <strong>GitHub Apps → Edit</strong> beside your App. Check its permissions and copy the number next to <strong>App ID</strong> on <strong>General</strong>. Enter the ID in Galère or pick a saved key. Choose <strong>Continue to access</strong>. If the key is already in Hermes, choose <strong>Check App</strong>. Check that the installation includes the new repository.</p>
+<details>
+<summary>Understand permissions and branch protection</summary>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Repository permission</th>
+<th>Normal single-App setting</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Metadata</td>
+<td>Read</td>
+<td>Repository metadata</td>
+</tr>
+<tr>
+<td>Contents</td>
+<td>Read and write</td>
+<td>Clone, fetch, publish branches, merge approved work, optional configuration backup</td>
+</tr>
+<tr>
+<td>Issues</td>
+<td>Read and write</td>
+<td>Read tasks and comments, apply labels, create issues and confirm closure</td>
+</tr>
+<tr>
+<td>Pull requests</td>
+<td>Read and write</td>
+<td>Open and update PRs, publish reviews and integrate changes</td>
+</tr>
+<tr>
+<td>Checks and Actions</td>
+<td>Read if your project needs it</td>
+<td>Inspect CI status and logs</td>
+</tr>
+<tr>
+<td>Discussions</td>
+<td>As required by your project</td>
+<td>Read or publish in project discussion boards</td>
+</tr>
+<tr>
+<td>Workflows</td>
+<td>Write only if required</td>
+<td>Changes to workflow files</td>
+</tr>
+</tbody>
+</table></div>
+<p>Keep branch protections in place. A shared bot can post an independent assessment as a signed PR comment. A comment does not satisfy a GitHub rule requiring a formal review from a different account. Arrange the required reviews and status checks. Galère never grants a branch-protection bypass.</p>
+<p>A separate App used only for configuration backup needs <strong>Contents</strong> read and write on the configuration repository. In the App setup dialog, expand <strong>Restoring a configuration backup?</strong> and select <strong>Request only Contents access for backups</strong>. The prefilled form will request only this permission.</p>
+</details>
+<h2 id="grant-access-to-your-repositories">Grant access to your repositories<a class="permalink" href="#grant-access-to-your-repositories" aria-label="Link to Grant access to your repositories">#</a></h2>
+<ol>
+<li>On the App's settings page, choose <strong>Install App</strong>, then <strong>Install</strong> next to the repository owner.</li>
+<li>Choose <strong>Only select repositories</strong>. Add the project repositories and, if you plan to back up configuration with this App, the private backup repository. Confirm <strong>Install</strong>. An organization owner may need to approve the request.</li>
+<li>For an existing installation, choose <strong>Configure</strong> to check repository selection. You can return to Galère without copying any more IDs. See <a href="https://docs.github.com/en/apps/using-github-apps/installing-your-own-github-app">installing your own GitHub App</a>.</li>
+</ol>
+<h2 id="download-the-private-key">Download the private key<a class="permalink" href="#download-the-private-key" aria-label="Link to Download the private key">#</a></h2>
+<ol>
+<li>Return to the App owner's <strong>Developer settings → <a href="https://github.com/settings/apps">GitHub Apps</a></strong> and select <strong>Edit</strong> beside the App. The key belongs to the App registration. The repository's settings and the installation's <strong>Configure</strong> page manage access.</li>
+<li>Open <strong>Credentials → Key pairs → New key</strong>. If your page shows <strong>Private keys</strong>, click <strong>Generate a private key</strong> there. GitHub downloads a file with a name like <code>acme-galere.2026-12-17.private-key.pem</code>. Keep it safe. GitHub keeps only the public key. If you lose the download, <a href="https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/managing-private-keys-for-github-apps">generate a replacement</a> and revoke the lost key.</li>
+<li>Keep the download private. Anyone who can read it can act as the App. You can import the file straight from <strong>Downloads</strong>, even when the browser and the gateway run on different machines. Keep keys out of Git, chats, prompts and project settings.</li>
+</ol>
+</article>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/3125102c1a609423688163811d5f28dd6065c9bd/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <nav class="neighbors" aria-label="Adjacent pages">
+          <a href="/hermes-galere/pr-preview/pr-39/docs/setup/"><span>Previous</span>Install Galère</a><a href="/hermes-galere/pr-preview/pr-39/docs/keys/"><span>Next</span>Import a private key</a>
+        </nav>
+      </main>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#why-galère-needs-an-app">Why Galère needs an App</a><a class="h2" href="#register-the-bot">Register the bot</a><a class="h2" href="#use-an-existing-app">Use an existing App</a><a class="h2" href="#grant-access-to-your-repositories">Grant access to your repositories</a><a class="h2" href="#download-the-private-key">Download the private key</a></nav></aside>
+    </div>
+  <footer>
+    <div class="wrap">
+      <a class="brand" href="/hermes-galere/pr-preview/pr-39/"><img width="34" height="34" src="/hermes-galere/pr-preview/pr-39/assets/galere.svg" alt="">Galère</a>
+      <span>v0.7.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <nav aria-label="More resources">
+        <a href="/hermes-galere/pr-preview/pr-39/docs/troubleshooting/">Troubleshooting</a>
+        <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.fr.md" lang="fr">Français</a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.ru.md" lang="ru">Русский</a>
+      </nav>
+    </div>
+  </footer>
+  <dialog aria-label="Search documentation" id="search">
+    <div class="search-bar">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg>
+      <input type="search" aria-label="Search documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false">
+      <button type="button" aria-label="Close search"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
+    </div>
+    <p role="status"></p>
+    <ul></ul>
+    <div class="hints"><span>↑ ↓ Navigate</span><span>Enter Open</span><span>Esc Close</span></div>
+  </dialog>
+</body>
+</html>
