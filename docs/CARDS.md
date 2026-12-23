@@ -62,6 +62,8 @@ Manual changes to GitHub cards can be reconciled on the next Manager check. Keep
 
 ## Priority and dependencies
 
+In **Cards**, select the number in the **Priority** column, or open a card and choose **Edit priority**. Enter the new base priority and choose **Save priority**. This changes only the card’s priority. The list shows the effective priority used for scheduling, so a higher inherited priority or a plan can keep the card in the same position. Editing the base priority leaves the Architect’s plan unchanged.
+
 The **priority** is an integer from −9999 to 9999. Zero is normal. Higher values run first within a project. The Architect gives each active umbrella a distinct priority from 1 to 9999. Its required tasks follow that priority and their checklist order. When several active plans share a task, the highest priority wins. A prerequisite inherits the highest priority of its open, unheld dependents, even through several dependencies. This is its **effective priority**. Remaining ties use creation order, then card ID. Projects have separate [Worker slots](SCHEDULES.md#worker-slots).
 
 Being part of a plan does not make an issue a blocking prerequisite. Declare a dependency only when one task really requires another.
