@@ -107,7 +107,6 @@ def test_manager_records_issue_prerequisites_before_dispatch_and_reconciles_pr_c
     issue = "https://github.com/demo/consumer/issues/12"
     lab.forge.open(url=issue)
     lab.forge.issues[issue]["body"] = f"Blocked by {ISSUE}. Wait for merge."
-    assert issue in {i["url"] for i in lab.tool("scan")["issues"]}
     card = lab.tool("intake", issue=issue, dependencies=[ISSUE], require_closed=[PR])
     lab.engine.tick()
     assert not lab.pending and lab.board()[card]["waiting"] == [baseline]
@@ -124,7 +123,7 @@ def test_manager_records_issue_prerequisites_before_dispatch_and_reconciles_pr_c
     lab.forge.pulls[OTHER]["comments_log"].append(
         item("operator", OTHER + "#issuecomment-1", f"Wait for merge of {PR} before testing.")
     )
-    assert next(c for c in lab.tool("scan")["cards"] if c["id"] == card)["links"]["delivery"] == OTHER
+    assert next(c for c in lab.tool("cards") if c["id"] == card)["links"]["delivery"] == OTHER
     ref = PR.replace("demo", "DEMO") + "#issuecomment-1"
     lab.tool("dependencies", card=card, dependencies=[ref, ISSUE], require_closed=[ref])
     assert lab.board()[card]["dependencies"] == lab.board()[card]["waiting"] == [baseline]
@@ -165,10 +164,7 @@ def test_measurement_needs_the_integrated_baseline_even_after_retry(tmp_path):
         item("example[bot]", measurement + "#issuecomment-1", f"Blocked by {ISSUE}. Measure after merge.")
     )
     lab.act("Developer", "blocked", reason="Need the integrated baseline")
-    assert (
-        next(c for c in lab.tool("scan")["cards"] if c["id"] == key)["reason"]
-        == "Need the integrated baseline"
-    )
+    assert next(c for c in lab.tool("cards") if c["id"] == key)["reason"] == "Need the integrated baseline"
     lab.tool("dependencies", card=key, dependencies=[baseline], require_closed=[baseline])
     lab.tool("retry", card=key)
     lab.boot()
@@ -177,7 +173,7 @@ def test_measurement_needs_the_integrated_baseline_even_after_retry(tmp_path):
         lab.tool("dependencies", card=key, dependencies=[baseline])
         lab.engine.tick()
         assert not lab.pending
-        row = next(c for c in lab.tool("scan")["cards"] if c["id"] == key)
+        row = next(c for c in lab.tool("cards") if c["id"] == key)
         assert row["require_closed"] == row["waiting"] == [baseline] and row["state"] == "waiting"
     land(lab, baseline)
     assert not lab.pending and lab.board()[key]["waiting"] == [baseline]

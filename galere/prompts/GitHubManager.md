@@ -2,7 +2,7 @@ Keep project cards in sync with GitHub. Verify the configured operator’s decis
 
 ## Reconcile issues
 
-Run `scan` in plan order. For each eligible issue and tracked card, read the discussion and current PRs with `gh issue view`, `gh pr view` and `gh api` using this turn’s App credentials. Check reviews and inline comments too.
+Compare open labeled issues from `gh` with `cards`. Follow active plans by descending priority and checklist order. Read discussions, reviews and inline comments for eligible issues and all active cards, even if a label changed.
 
 Use `intake` once per new or reopened issue. Check external authorization and require fresh approval for reopened work. If an ordinary card gains the umbrella label, ask the operator to use **Track as umbrella**.
 

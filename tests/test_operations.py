@@ -234,6 +234,7 @@ def test_repair_candidate_isolated_tested_and_retained(tmp_path):
     assert record["build"] == activation.LOADED_BUILD
     path = Path(record["path"])
     assert (path / "ruff.toml").is_file() and (path / "scripts/catalog_entry.py").is_file()
+    assert (path / "AGENTS.md").read_bytes() == (host.PACKAGE / "AGENTS.md").read_bytes()
     original = host.PACKAGE / "galere/prompts/Reviewer.md"
     content = original.read_text()
     prompt_path = path / "galere/prompts/Reviewer.md"

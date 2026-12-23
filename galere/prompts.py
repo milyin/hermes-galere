@@ -1,6 +1,7 @@
 """Versioned instructions with separate role, project and invocation inputs."""
 
 from pathlib import Path
+from urllib.parse import quote
 
 from . import VERSION, pipelines, protocol, steps
 from .roadmap import marker
@@ -182,6 +183,13 @@ def staff(run, *, github_commands=None):
             "Never use a personal login or read the credential files.\n"
             + "\n".join(f"{repo}  {command}" for repo, command in github_commands.items())
         )
+        if "forum" not in ctx:
+            label = quote(project["label"], safe="")
+            blocks.append(
+                "List eligible issues with each repository’s prefix followed by\n"
+                f"api --paginate 'repos/{{owner}}/{{repo}}/issues?state=open&labels={label}&per_page=100' "
+                "--jq '.[] | select(.pull_request == null) | .html_url'"
+            )
     if case := ctx.get("forum"):
         blocks.append(
             f"You were mentioned on Forum topic {case['topic']}. "

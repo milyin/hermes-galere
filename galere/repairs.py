@@ -22,6 +22,7 @@ INCLUDE = (
     "docs",
     "scripts",
     "ruff.toml",
+    "AGENTS.md",
     "README.md",
     "README.ru.md",
     "README.fr.md",

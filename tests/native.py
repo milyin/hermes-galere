@@ -369,7 +369,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
         native.command("-p", "default", host.PULSE)
 
     def manager(action, data):
-        tools.extend([dict(action="help"), dict(action="scan"), dict(action=action, data=data)])
+        tools.extend([dict(action="help"), dict(action="cards"), dict(action=action, data=data)])
         key = app.operator("run", dict(project=project_id, job="intake"))
         assert key, state("SELECT outcome,reason FROM occurrences WHERE job='intake' ORDER BY due DESC")
         successful(state("SELECT * FROM runs WHERE id=?", key))

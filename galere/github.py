@@ -603,12 +603,6 @@ class GitHub:
                 return result
         raise Error("GitHub result exceeds 10,000 entries. Narrow the intake label.")
 
-    def scan(self):
-        for r in self.cfg["repositories"]:
-            for i in self.pages(r["name"], "issues?state=open&labels=" + quote(self.cfg["label"], safe="")):
-                if not i.get("pull_request"):
-                    yield i
-
     def heads(self):
         """Read the exact integrated target in each repository."""
         return {

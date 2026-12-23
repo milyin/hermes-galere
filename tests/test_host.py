@@ -157,17 +157,17 @@ def test_owner_manager_channel_scoped_and_closed(tmp_path):
     def call(action, **data):
         return channel.call(lab.store, lab.project, action, data)
 
-    with channel.serve(lab.store, run, manager) as stats:
-        assert len(call("scan")["issues"]) == 1
-        assert stats["reads"] == 1
+    with channel.serve(lab.store, run, manager):
+        with pytest.raises(Error, match="Unknown"):
+            call("scan")
         assert call("intake", issue=ISSUE)
         with pytest.raises(Error, match="Unknown"):
             call("propose")
         lab.operator("pause")
         with pytest.raises(Error, match="no longer active"):
-            call("scan")
+            call("intake", issue=ISSUE)
     with pytest.raises(Error, match="schedule"):
-        call("scan")
+        call("intake", issue=ISSUE)
 
 
 def test_registered_project_staff_scope(tmp_path):
@@ -248,13 +248,16 @@ def test_staff_terminal_toolset(tmp_path, monkeypatch, role):
         assert set(args[args.index("--toolsets") + 1].split(",")) == {"galere", "terminal"}
 
 
-def test_scheduled_manager_receives_only_turn_scoped_gh_commands(tmp_path, monkeypatch):
+@pytest.mark.parametrize("forum", [False, True])
+def test_manager_receives_turn_scoped_gh_commands_without_mandatory_rpc(tmp_path, monkeypatch, forum):
     from pathlib import Path
     from shlex import split
 
     lab = Lab(tmp_path, schedules={"intake": dict(agent="GitHubManager", cron="* * * * *")})
     lab.forge.open()
     folders = []
+    reconciled = []
+    monkeypatch.setattr(Manager, "reconcile", lambda manager: reconciled.append(manager.project))
 
     def chat(store, run, log, check, *, github_commands):
         command = github_commands["demo/project"]
@@ -264,7 +267,8 @@ def test_scheduled_manager_receives_only_turn_scoped_gh_commands(tmp_path, monke
             next(arg.split("=", 1)[1] for arg in split(command) if arg.startswith("GH_CONFIG_DIR="))
         )
         assert (folder / "hosts.yml").is_file()
-        assert channel.call(store, lab.project, "scan", {})["issues"][0]["url"] == ISSUE
+        assert reconciled == ([] if forum else [lab.project])
+        assert ("api --paginate" in prompt) == (not forum)
         folders.append(folder)
         return "Done", {}
 
@@ -272,6 +276,11 @@ def test_scheduled_manager_receives_only_turn_scoped_gh_commands(tmp_path, monke
     monkeypatch.setattr(runtime, "GitHub", lambda *_: lab.forge)
     monkeypatch.setattr(runtime, "_staff", chat)
     monkeypatch.setattr(lab, "start", lambda run: runtime.supervise(lab.store, run["id"], apps=apps))
-    lab.t = 60
+    if forum:
+        lab.operator("forum.create", title="Question", body="@GitHubManager Check this issue.")
+    else:
+        lab.t = 60
     lab.engine.tick()
     assert len(folders) == 1 and not folders[0].exists()
+    with lab.store.transaction(read=True) as tx:
+        assert tx.one("SELECT error FROM completions")["error"] == ""

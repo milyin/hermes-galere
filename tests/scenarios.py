@@ -285,7 +285,7 @@ class Scenario:
         first = self.call("help")["first_read"]
         data = self.call(first["action"], **first.get("data", {}))
         if "title" in args:
-            require(first["action"] == "scan" and not args.get("close"), "Open a topic during a scan")
+            require(first["action"] == "cards" and not args.get("close"), "Open a topic during a scan")
             self.call("forum.create", **{k: args[k] for k in ("body", "title", "card") if k in args})
         else:
             require(first["action"] == "forum.read", "Reply during a Forum turn")
@@ -296,19 +296,20 @@ class Scenario:
 
     def staff_script(self, script):
         self.speaker = self.lab.profile
-        scan = self.call("scan")
-        assert any(i["url"] == ISSUE for i in scan["issues"])
+        cards = self.call("cards")
+        issues = self.lab.forge.issues
+        assert ISSUE in issues
         if script == "reconcile":
             # Also exercise a Manager responding out of order. Dispatch must
             # use the published plan even when a lower-ranked card exists first.
-            for entry in reversed(scan["issues"]):
-                self.call("intake", issue=entry["url"])
+            for url in issues:
+                self.call("intake", issue=url)
             return
         if script == "intake":
-            assert next(i for i in scan["issues"] if i["url"] == ISSUE)["author"] == "operator"
+            assert issues[ISSUE]["user"]["login"] == "operator"
             self.call("intake", issue=ISSUE)
             return
-        card = next(c for c in scan["cards"] if c["url"] == ISSUE)
+        card = next(c for c in cards if c["source"] == ISSUE)
         if script in {"stack", "wait_for_merge"}:
             dependent = self.call("intake", issue=SYMBOLS["A"])
             args = dict(card=dependent, dependencies=[card["id"]])
@@ -318,7 +319,7 @@ class Scenario:
                 details = self.lab.forge.issue(SYMBOLS["A"])
                 assert f"Blocked by {ISSUE}. Wait for merge" in details["comments_log"][-1]["body"]
                 self.call("dependencies", **args, require_closed=[card["id"]])
-                if any(c["id"] == dependent and c["phase"] == "blocked" for c in scan["cards"]):
+                if any(c["id"] == dependent and c["phase"] == "blocked" for c in cards):
                     self.call("retry", card=dependent)
             return
         if script in {"revise", "approve_plan"}:

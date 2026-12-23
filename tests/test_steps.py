@@ -780,7 +780,7 @@ def test_external_change_to_integrated_heads_refreshes_assessment_budget(tmp_pat
     with lab.store.transaction(read=True) as tx:
         assert loops.read(tx, tx.card(parent))["counts"]["umbrella/assess"] == 1
     lab.forge.targets["demo/project"] = "2" * 40
-    lab.tool("scan")
+    lab.reconcile_sources()
     with lab.store.transaction(read=True) as tx:
         assert loops.read(tx, tx.card(parent))["counts"] == {}
     lab.engine.tick(timers=False)

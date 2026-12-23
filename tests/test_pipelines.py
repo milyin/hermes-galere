@@ -325,7 +325,7 @@ def test_priorities_do_not_discard_independent_approval(tmp_path):
     previous = lab.board()[card]["acceptance"]
     note["body"] = note["body"].replace("Priority: 900", "Priority: 888")
     note["updated_at"] = "2026-01-03T08:00:00Z"
-    lab.tool("scan")
+    lab.reconcile_sources()
     assert lab.board()[card]["effective"] == 888
     assert lab.board()[card]["acceptance"] == previous
     lab.tool("close", card=card)
@@ -337,7 +337,7 @@ def test_reopened_or_new_member_invalidates_goal_review(tmp_path):
     approve(lab, card)
     lab.forge.open(SECOND)
     note["body"] = note["body"].replace("Status: verify", "Status: tracking\n- [ ] " + SECOND)
-    lab.tool("scan")
+    lab.reconcile_sources()
     row = lab.board()[card]
     assert (
         row["node"] == "tasks"
@@ -346,13 +346,13 @@ def test_reopened_or_new_member_invalidates_goal_review(tmp_path):
     )
     assert not lab.service.read("overview", {})["notices"]
     del lab.forge.issues[SECOND]
-    lab.tool("scan")
+    lab.reconcile_sources()
     assert lab.board()[card]["subtasks"][SECOND] == "lookup failed"
     lab.engine.tick(timers=False)
     assert not lab.pending
     lab.forge.open(SECOND)
     lab.forge.issues[SECOND]["state"] = "closed"
-    lab.tool("scan")
+    lab.reconcile_sources()
     lab.engine.tick(timers=False)
     assert lab.active("Architect")["card"] == card
     assert lab.active("Architect")["context"]["assessment"]["subtasks"][SECOND] == "closed"
@@ -363,17 +363,17 @@ def test_missing_intake_label_is_visible_only_before_admission(tmp_path):
     approve(lab, card)
     lab.forge.open(SECOND, label="backlog")
     note["body"] = note["body"].replace("Status: verify", "Status: tracking\n- [ ] " + SECOND)
-    lab.tool("scan")
+    lab.reconcile_sources()
     assert lab.board()[card]["subtasks"][SECOND] == "not selected"
     assert lab.board()[card]["unfinished"] == [SECOND]
     lab.engine.tick(timers=False)
     assert not lab.pending
     lab.forge.label(SECOND, "Build")
-    lab.tool("scan")
+    lab.reconcile_sources()
     assert lab.board()[card]["subtasks"][SECOND] == "awaiting intake"
     member = lab.tool("intake", issue=SECOND)
     lab.forge.issues[SECOND]["labels"] = []
-    lab.tool("scan")
+    lab.reconcile_sources()
     assert lab.board()[card]["subtasks"][SECOND] == "work"
     lab.engine.tick(timers=False)
     assert lab.active("Developer")["card"] == member
@@ -1313,7 +1313,7 @@ def test_scheduled_corrections_preserve_thread_and_budget(tmp_path, monkeypatch,
     assert {r["outcome"] for r in stats} == ({"ready"} if final == "good" else {"failed"})
     if final == "good":
         assert run["metrics"]["updates"] == {ISSUE: PLAN}
-        lab.tool("scan")
+        lab.reconcile_sources()
         assert lab.board()[parent]["unfinished"] == [CHILD]
 
 
@@ -1327,7 +1327,7 @@ def test_planning_publications_are_visible_before_automatic_assessment(tmp_path)
     lab.engine.now(lab.project, "plan")
     writer = lab.active("Architect")
     child = objective(lab, SECOND)
-    lab.tool("scan")
+    lab.reconcile_sources()
     plans = []
     for source, tasks in [(ISSUE, [SECOND, CHILD]), (SECOND, [CHILD])]:
         note = assessment(
@@ -1342,7 +1342,7 @@ def test_planning_publications_are_visible_before_automatic_assessment(tmp_path)
     assert table[child]["unfinished"] == [CHILD]
     assert table[child]["effective"] == 920
     assert {table[c]["node"] for c in [parent, child]} == {"tasks"}
-    lab.tool("scan")
+    lab.reconcile_sources()
     assert lab.board()[parent]["unfinished"] == [SECOND, CHILD]
 
     # Reparent in the nontrivial order. Neither list on its own can safely

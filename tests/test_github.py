@@ -172,16 +172,14 @@ def test_manager_rest_paging_review_threads_peer_discovery_and_lost_write():
             writes.append(path)
             raise httpx.ReadTimeout("Lost response with sensitive details")
         assert req.method == "GET"
-        if path == "issues":
-            assert req.url.params["labels"] == "Needs work" and req.url.params["per_page"] == "100"
-            if req.url.params["page"] == "1":
-                return httpx.Response(200, json=[{"pull_request": {"url": "x"}}] * 100)
-            return httpx.Response(200, json=[dict(html_url=ISSUE)])
         if path == "issues/1":
             return httpx.Response(200, json=issue)
         if path == "pulls/2":
             return httpx.Response(200, json={"number": 2})
         if path == "issues/1/timeline":
+            assert req.url.params["per_page"] == "100"
+            if req.url.params["page"] == "1":
+                return httpx.Response(200, json=[{"event": "labeled"}] * 100)
 
             def ref(url):
                 return {"event": "cross-referenced", "source": {"issue": {"pull_request": {"html_url": url}}}}
@@ -203,8 +201,7 @@ def test_manager_rest_paging_review_threads_peer_discovery_and_lost_write():
     config = Project.parse(project(label="Needs work"))
     client = httpx.Client(transport=httpx.MockTransport(api))
     gh = GitHub(config, {"demo/project": "fixture"}, client)
-    assert list(gh.scan()) == [dict(html_url=ISSUE)] and seen == ["issues", "issues"]
-    assert gh.references(ISSUE) == [PR]
+    assert gh.references(ISSUE) == [PR] and seen == ["issues/1/timeline"] * 2
     assert len(gh.pull(PR)["comments_log"]) == 2
     assert gh.issue(ISSUE)["state"] == "open"
     gh.close(ISSUE)

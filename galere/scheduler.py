@@ -730,6 +730,15 @@ class Scheduler:
                 ):
                     continue
                 idle = not any(r["eligible"] or r["run"] for r in rows)
+                # Reconciliation can uncover work before the Manager admits its issues.
+                # Give that turn a chance to fill the queue before reacting to new evidence.
+                if idle and tx.one(
+                    """SELECT 1 FROM runs WHERE project=? AND worker='GitHubManager'
+                       AND handled=0 AND start<=? AND json_type(context,'$.forum') IS NULL""",
+                    key,
+                    latest["at"],
+                ):
+                    continue
                 # Coalesce a burst of results. An active project gives productive work
                 # precedence, while a newly idle one can get a planning pass sooner.
                 if cursor and tx.at - cursor["at"] < (300 if idle else 1800):

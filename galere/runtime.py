@@ -492,13 +492,11 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
         if run["worker"] == "GitHubManager":
             gh = GitHub(run["context"]["project"], grants, apps.client)
             manager = Manager(store, run["project"], gh, run["context"]["project"])
-            with channel.serve(store, run, manager) as calls:
+            if "forum" not in run["context"]:
+                manager.reconcile()
+                check()
+            with channel.serve(store, run, manager):
                 raw, metrics = _staff(store, run, log, check, github_commands=manager_commands(*auth))
-            if not calls["reads"] and "forum" not in run["context"]:
-                raise Error(
-                    "GitHub Manager did not read any sources. "
-                    + (calls["last_error"] or "Check the profile's model and tool support.")
-                )
         elif run["kind"] == "staff":
             raw, metrics = _staff(store, run, log, check)
         elif pending:

@@ -102,66 +102,14 @@ class Manager:
         with self.store.transaction(read=True) as tx:
             return tx.card(card, self.project)
 
-    def scan(self):
-        issues = [
-            {
-                "url": i["html_url"],
-                "author": actor(i),
-                "labels": sorted(labels(i)),
-                "title": i["title"],
-                "updated": i.get("updated_at"),
-            }
-            for i in self.gh.scan()
-        ]
+    def reconcile(self):
+        """Refresh tracked evidence before the scheduled Manager turn."""
         with self.store.transaction(read=True) as tx:
+            if tx.project(self.project)["paused"]:
+                raise Error("This project is paused")
             table = cards.board(tx, self.project)
         reports.reconcile(self, table)
-        if any(cards.tracking(row) for row in table.values()):
-            roadmap.reconcile(self, table)
-        with self.store.transaction(read=True) as tx:
-            table = cards.board(tx, self.project)
-            order = cards.planned_order(table.values())
-            # Point the Manager back to its own conversation on a later pass.
-            # Do not expose other participants' threads or copy local messages to GitHub.
-            topics = {}
-            for item in tx.all(
-                """SELECT t.id,t.card FROM forum_topics t JOIN forum_members m ON m.topic=t.id
-                   WHERE m.member='GitHubManager' AND t.project=? AND t.closed IS NULL
-                     AND t.card IS NOT NULL ORDER BY t.latest DESC""",
-                self.project,
-            ):
-                topics.setdefault(item["card"], []).append(item["id"])
-            for item in issues:
-                if entries := order.get(canonical(self.cfg, item["url"], "issues")):
-                    rank, position, _ = entries[0]
-                    item.update(plan_priority=-rank, position=position)
-            issues.sort(key=lambda i: (-i.get("plan_priority", 0), i.get("position", 0)))
-            live = [
-                dict(
-                    id=i,
-                    url=r["source"],
-                    state=r["state"],
-                    links=r["links"],
-                    phase=r["phase"],
-                    reason=r["reason"],
-                    agreement=r["acceptance"],
-                    pipeline=r["active_pipeline"],
-                    step=r["node"],
-                    event=cards.current(r).get("wait"),
-                    operation=cards.current(r).get("operation"),
-                    dependencies=r["dependencies"],
-                    require_closed=r["require_closed"],
-                    waiting=r["waiting"],
-                    priority=r["effective"],
-                    tracking=cards.tracking(r),
-                    discussion=cards.reporting(r),
-                    topics=topics.get(i, []),
-                    parents=r["parents"],
-                )
-                for i, r in table.items()
-                if r["source"] and not r["closed"]
-            ]
-        return dict(issues=issues, cards=live)
+        roadmap.reconcile(self, table)
 
     def intake(self, data):
         url = canonical(self.cfg, data["issue"], "issues")
@@ -185,14 +133,14 @@ class Manager:
         ):
             evidence(issue["comments_log"], data.get("authorization"), self.operator)
         with self.store.transaction("GitHubManager") as tx:
-            # A Manager scan can straddle a settings edit. Pick the route under
+            # A Manager turn can straddle a settings edit. Pick the route under
             # the same lock as creation, while respecting the original grants.
             cfg = tx.project(self.project)["config"]
             if any(
                 self.cfg[k] != cfg[k]
                 for k in ("operator", "label", "external_issues", "apps", "repositories")
             ):
-                raise Error("Intake settings changed during this scan. Retry with a fresh Manager run.")
+                raise Error("Intake settings changed during this turn. Retry with a fresh Manager run.")
             prerequisites = dependency_fields(tx, self.project, data)
             pipeline = cards.route(cfg, tags, "objective" if UMBRELLA in tags else "task")
             if prev:

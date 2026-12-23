@@ -2,7 +2,7 @@
 
 import sqlite3
 
-from . import host
+from . import channel, host
 from .store import Error, encode
 
 SCHEMA = {
@@ -138,7 +138,6 @@ COMMON = {
 }
 COMMANDS = {
     "GitHubManager": {
-        "scan": "List eligible sources and tracked cards. Scan first when reconciling GitHub.",
         "intake": "issue URL, optional priority integer, authorization (operator comment permalink for external issues), dependencies and require_closed as below for new or reopened cards.",
         "dependencies": "card, dependencies (all prerequisite card IDs, issue URLs or current PR URLs) and optional require_closed (subset that must close before work, e.g. for an integrated baseline). Use [] to clear either list.",
         "retry": "card. Release a Worker block once resolved or gated. For work requiring a merge, set require_closed before retrying. Never repeat an unchanged blocked attempt.",
@@ -206,7 +205,7 @@ def execute(service, staff, action, data):
         raise Error("This profile is assigned to another project")
     if action == "help":
         # A mention is a targeted request, even for roles that normally start
-        # with a repository scan or a review of installation health.
+        # with a card list or a review of installation health.
         with service.store.transaction(read=True) as tx:
             request = tx.one(
                 """SELECT m.topic FROM runs r JOIN forum_members m
@@ -223,7 +222,9 @@ def execute(service, staff, action, data):
                 {"action": "forum.read", "data": request}
                 if request
                 else {
-                    "action": {"GitHubManager": "scan", "ProjectManager": "configuration"}.get(role, "health")
+                    "action": {"GitHubManager": "cards", "ProjectManager": "configuration"}.get(
+                        role, "health"
+                    )
                 }
             ),
         }
@@ -263,7 +264,7 @@ def execute(service, staff, action, data):
             return tx.all("SELECT * FROM repairs ORDER BY created DESC LIMIT 50")
         if role == "GitHubManager" and tx.project(project)["paused"]:
             raise Error("This project is paused")
-    if role == "GitHubManager" and action in {"scan", "intake", "confirm", "close", "feedback"}:
+    if role == "GitHubManager" and action in channel.ALLOWED:
         return service.manager(project, action, data)
     if action == "configure":
         return service.configure(project, data, role)
