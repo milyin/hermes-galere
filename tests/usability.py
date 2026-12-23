@@ -280,6 +280,7 @@ class Walk:
             "GitHub access": "Project",
             "Backup": "Project",
             "project.yaml": "Project",
+            "Updates": "Settings",
             "Installation": "Service",
             "Repairs": "Service",
         }.get(name)
@@ -829,14 +830,14 @@ def settings(w):
     w.click("Reload")
     w.click("Discard changes")
     expect(w.field("Project name")).to_have_value("Portside")
-    w.nav("Service")
+    w.nav("Updates")
     w.root.get_by_text("Verify a Galère update", exact=True).click()
     w.has(api.LOADED_BUILD)
     w.has("hermes galere-check")
     w.has("hermes galere-check --refresh-staff")
     w.has("hermes galere-check --refresh-http")
     assert w.link("How to verify an update").fragment == "verify-an-update"
-    w.audit("installation")
+    w.audit("updates")
     with diagnostics.operation(w.home.store, "refresh_staff", {"role": "RepairService"}):
         diagnostics.step("Request a plugin reload for this profile from Hermes")
     w.click("View profile reloads")
@@ -851,6 +852,8 @@ def settings(w):
     w.contains("Verify both builds on the same running gateway")
     w.audit("http-reload-log")
     w.click("Close log")
+    w.nav("Service")
+    w.audit("installation")
     w.field("CPU limit (%)").fill("101")
     w.click("Save installation settings")
     expect(w.field("CPU limit (%)")).to_be_focused()

@@ -388,6 +388,8 @@ def test_simpler_template_only_reaches_cards_that_have_not_started(tmp_path, mon
 def test_shared_prompt_and_pipeline_update_is_explicit_and_preserves_local_settings(tmp_path, monkeypatch):
     lab = Lab(tmp_path)
     assert edit(lab, "updates") is None
+    local = ["schedules.intake.prompt", "schedules.plan.prompt"]  # Lab disables schedules.
+    assert edit(lab, "status") == {"pending": [], "different": local}
     original = edit(lab)["files"]
     custom = original["workflow"].replace("effort: high", "effort: low", 1)
     save(lab, {**original, "workflow": custom})
@@ -398,6 +400,10 @@ def test_shared_prompt_and_pipeline_update_is_explicit_and_preserves_local_setti
     )
     new_templates(monkeypatch, {"workflow": installed})
     assert edit(lab, "updates") == {"changed": ["base_prompts.common", "pipelines.develop"], "edited": []}
+    assert edit(lab, "status") == {
+        "pending": ["workflow"],
+        "different": ["base_prompts.common", "pipelines.develop", *local],
+    }
     first = lab.create()
     second = lab.create(links={"task": "work:second"})
     lab.engine.tick()
@@ -410,6 +416,7 @@ def test_shared_prompt_and_pipeline_update_is_explicit_and_preserves_local_setti
     assert edit(lab)["files"]["workflow"] == custom
     save(lab, {**original, "workflow": preview["text"]}, merged={"workflow": preview["template"]})
     assert edit(lab, "updates") is None
+    assert edit(lab, "status") == {"pending": [], "different": local}
     assert "You are a project Worker." in lab.board()[first]["snapshot"]["base_prompts"]["common"]
     lab.act("Developer")
     assert "You are a project Worker." in lab.trace[-1]["prompt"]
@@ -424,6 +431,7 @@ def test_edited_prompt_gets_review_even_for_disjoint_lines(tmp_path, monkeypatch
     files = edit(lab)["files"]
     ours = files["workflow"].replace("You are a project Worker.", "Check our project checklist.")
     rev = save(lab, {**files, "workflow": ours})
+    assert "base_prompts.common" in edit(lab, "status")["different"]
     updated = documents.installed("workflow").replace(
         "Project instructions refine", "Our instructions refine"
     )

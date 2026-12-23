@@ -82,7 +82,7 @@ Choose **Logs** in the header to see recent operations across the installation. 
 |---|---|
 | Startup stopped | Open the log in **Start automation**. Find the first failed step in the checklist. Check its time, build and result. Follow the fix beside the failed item. |
 | No new tasks | Choose **Service → Installation → View scheduler log**. Then check **Runs** for the intake job, including reasons for skipped runs. |
-| A profile still runs the earlier version | Open **Service → Installation → View profile reloads**. Wait for any active turn to finish and [verify the update](SETUP.md#verify-an-update). |
+| A profile still runs the earlier version | Open **Settings → Updates → Verify a Galère update → View profile reloads**. Wait for any active turn to finish and [verify the update](SETUP.md#verify-an-update). |
 | An agent is busy or failed | Choose **View log** on the run in Overview or on the card. In **Runs**, choose **View run**. **History** in Schedules filters the list for that job. |
 | Reply received | The supervisor has saved the result. Wait for the next scheduler check to apply it and release the slot. |
 | Backup failed | Choose **Project → Backup → View sync log**. Review the failed Git step and the sync status before retrying. |

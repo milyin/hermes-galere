@@ -1,6 +1,6 @@
-const GALERE_BUILD = "db80876a98d69165";
+const GALERE_BUILD = "f4314668207d7acf";
 // main.jsx
-import React18, { useCallback as useCallback2, useEffect as useEffect15, useRef as useRef11, useState as useState17, useSyncExternalStore as useSyncExternalStore2 } from "react";
+import React19, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState18, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
 
 // common.jsx
@@ -794,6 +794,8 @@ import React3, { useEffect as useEffect3, useState as useState3 } from "react";
 var traceId = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(16).padStart(2, "0")).join("");
 var names2 = {
   "card.track": "Checking and tracking an umbrella issue",
+  check_update: "Checking for Gal\xE8re updates",
+  update_plugin: "Updating Gal\xE8re",
   check_prerequisites: "Checking prerequisites",
   check_tools: "Checking local tools",
   check_start: "Checking project settings",
@@ -6378,7 +6380,7 @@ function Workflow() {
   const [view, choose] = useState15(() => {
     const last = pipelineSelection.current.get(project.id);
     if (destination?.pipeline) return { pipe: destination.pipeline };
-    if (Object.hasOwn(pages, destination)) return { page: pages[destination] };
+    if (destination !== "workflow.yaml" && Object.hasOwn(pages, destination)) return { page: pages[destination] };
     return last || { page: "team" };
   });
   const savedStep = useRef9({ kind: view.kind, id: view.id });
@@ -6525,6 +6527,9 @@ function Workflow() {
     if (!editor.raw && (key === "Team" || key === "Schedules") && !prepare()) return;
     editor.changeView(next, key === "workflow.yaml");
   };
+  useEffect13(() => {
+    if (destination === "workflow.yaml") switchTab(destination);
+  }, []);
   const shortcut = (event) => {
     if (pending || saving || event.defaultPrevented || event.isComposing) return;
     const key = event.key.toLowerCase();
@@ -6742,8 +6747,71 @@ function Routing({ d, cfg, action, problem }) {
 }
 
 // settings.jsx
-import React17, { useEffect as useEffect14, useRef as useRef10, useState as useState16, useSyncExternalStore } from "react";
+import React18, { useEffect as useEffect15, useRef as useRef10, useState as useState17, useSyncExternalStore } from "react";
 import { ToggleRow } from "@hermes/plugin-sdk";
+
+// updates.jsx
+import React17, { useEffect as useEffect14, useState as useState16 } from "react";
+function Updates() {
+  const { state, perform, write, ask } = useApp();
+  const [offer, show] = useState16();
+  const check = () => perform(async () => {
+    show();
+    show(await write("check_update"));
+  });
+  const install = () => {
+    const { current, latest } = offer;
+    ask(
+      "Update Gal\xE8re",
+      "Hermes will update Gal\xE8re from the recorded source for this installation. Save edits in other tabs first. Reload after installation to review project templates. Saved project files stay in place.",
+      () => perform(async () => {
+        show();
+        const result = await write("update_plugin", { current, latest });
+        show({ status: "installed", current: result.revision });
+      }),
+      "primary"
+    );
+  };
+  return /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement(Panel, { name: "Gal\xE8re updates", sub: "Applies to this Hermes installation and all managed profiles." }, /* @__PURE__ */ React17.createElement("div", { className: "gl-pad gl-stack" }, /* @__PURE__ */ React17.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React17.createElement("strong", null, "Gal\xE8re ", state.version), /* @__PURE__ */ React17.createElement("span", null, "Build ", /* @__PURE__ */ React17.createElement("code", null, state.build)), /* @__PURE__ */ React17.createElement("span", { className: "gl-spacer" }), !state.staff && /* @__PURE__ */ React17.createElement(Button, { onClick: check }, "Check for updates")), state.staff && /* @__PURE__ */ React17.createElement("p", null, "Open Gal\xE8re in the default Hermes profile to check for and install updates."), offer && /* @__PURE__ */ React17.createElement("div", { className: "gl-row", role: "status" }, offer.status === "pinned" ? /* @__PURE__ */ React17.createElement("span", null, "Revision pinned. Review the pin in Hermes before changing versions.") : /* @__PURE__ */ React17.createElement("span", null, "Installed revision ", /* @__PURE__ */ React17.createElement("code", null, offer.current.slice(0, 12))), offer.status === "current" && /* @__PURE__ */ React17.createElement(Tag, { tone: "good" }, "Up to date"), offer.status === "installed" && /* @__PURE__ */ React17.createElement("strong", null, "Update installed. Reload the tab to verify."), offer.status === "available" && /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement("span", null, "Available revision ", /* @__PURE__ */ React17.createElement("code", null, offer.latest.slice(0, 12))), /* @__PURE__ */ React17.createElement(Button, { tone: "primary", onClick: install }, "Update Gal\xE8re"))), /* @__PURE__ */ React17.createElement(Help, { title: "Verify a Gal\xE8re update" }, /* @__PURE__ */ React17.createElement("p", null, "This tab loaded Gal\xE8re ", state.version, ", build ", /* @__PURE__ */ React17.createElement("code", null, state.build), ". Compare it with the build reported by ", /* @__PURE__ */ React17.createElement("code", null, "hermes galere-check"), " on the gateway machine.", " ", /* @__PURE__ */ React17.createElement(Doc, { topic: "update" }, "How to verify an update")), /* @__PURE__ */ React17.createElement("p", null, "The scheduler reloads Gal\xE8re in idle Staff profiles after an update. Let active turns finish. If scheduling is off, run ", /* @__PURE__ */ React17.createElement("code", null, "hermes galere-check --refresh-staff"), ".", " ", /* @__PURE__ */ React17.createElement(LogLink, { action: "refresh_staff" }, "View profile reloads")), /* @__PURE__ */ React17.createElement("p", null, "If the check reports an older HTTP API, the WebApp can still use the gateway. For scripts that call the API directly, run ", /* @__PURE__ */ React17.createElement("code", null, "hermes galere-check --refresh-http"), ".", " ", /* @__PURE__ */ React17.createElement(LogLink, { action: "refresh_http" }, "View API reloads"))))), /* @__PURE__ */ React17.createElement(
+    Panel,
+    {
+      name: "Project templates",
+      sub: "Compare each project with the templates installed on this machine. Merge changes into a draft and review them before choosing Save changes."
+    },
+    !state.projects.length && !state.upgrades.length && /* @__PURE__ */ React17.createElement(Empty, null, "No projects connected."),
+    state.projects.map((project) => /* @__PURE__ */ React17.createElement(ProjectTemplates, { key: project.id, project })),
+    state.upgrades.map((row) => /* @__PURE__ */ React17.createElement("div", { key: row.id, className: "gl-pad gl-rule" }, /* @__PURE__ */ React17.createElement("strong", null, row.name), " \xB7 Comparison unavailable \xB7 ", row.problem))
+  ));
+}
+function ProjectTemplates({ project }) {
+  const { read, go, state, revision } = useApp();
+  const [status, set] = useState16();
+  const name = projectName(state, project.id);
+  useEffect14(() => {
+    let live = true;
+    set();
+    read("documents", { op: "status", project: project.id, revision: project.revision }).then(
+      (value) => live && set(value),
+      () => live && set({ error: true })
+    );
+    return () => {
+      live = false;
+    };
+  }, [project.id, project.revision, revision]);
+  return /* @__PURE__ */ React17.createElement("div", { className: "gl-pad gl-stack gl-rule" }, /* @__PURE__ */ React17.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React17.createElement("strong", { className: "gl-grow" }, name), !status && /* @__PURE__ */ React17.createElement("span", null, "Comparing\u2026"), status?.error && /* @__PURE__ */ React17.createElement(Problem, null, "Comparison failed. Check project Git and refresh."), ["workflow", "project"].map((file) => /* @__PURE__ */ React17.createElement(
+    Button,
+    {
+      key: file,
+      tone: "small",
+      "aria-label": "Open " + file + ".yaml for " + name,
+      onClick: () => go(file === "workflow" ? "Workflow" : "Project", file + ".yaml", project.id)
+    },
+    file,
+    ".yaml"
+  ))), status?.pending && /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement("div", { className: "gl-row" }, status.pending.length ? status.pending.map((file) => /* @__PURE__ */ React17.createElement(Tag, { key: file, tone: "amber" }, "Review ", file, ".yaml")) : /* @__PURE__ */ React17.createElement(Tag, { tone: "good" }, "Template bases current"), !status.different.length && /* @__PURE__ */ React17.createElement("span", null, "Prompts and definitions match")), !!status.different.length && /* @__PURE__ */ React17.createElement(Help, { title: "Prompts and definitions that differ \xB7 " + status.different.length }, status.different.map((key) => /* @__PURE__ */ React17.createElement("span", { key }, key.replaceAll("_", " ").replaceAll(".", " \u2192 "))))));
+}
+
+// settings.jsx
 var tabs2 = ["General", "GitHub access", "Backup", "project.yaml"];
 var scopes = {
   General: "Repository, operator and issue selection for this project.",
@@ -6757,14 +6825,15 @@ var numeric = (value) => validId(String(value)) ? Number(value) : value;
 var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 function Settings() {
   const { selection } = useApp();
-  return /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement(Heading, { name: "Settings", note: scopes["Developer settings"] }), /* @__PURE__ */ React17.createElement(DeveloperSettings, { selection }));
+  const [section, show] = useState17("Developer settings");
+  return /* @__PURE__ */ React18.createElement(Tabs, { label: "Settings", items: ["Developer settings", "Updates"], selected: section, choose: show }, section === "Updates" ? /* @__PURE__ */ React18.createElement(Updates, null) : /* @__PURE__ */ React18.createElement(React18.Fragment, null, /* @__PURE__ */ React18.createElement(Heading, { name: "Settings", note: scopes[section] }), /* @__PURE__ */ React18.createElement(DeveloperSettings, { selection })));
 }
 function Service() {
   const { state, destination, guard: guard2 } = useApp();
-  const [section, show] = useState16(
+  const [section, show] = useState17(
     destination === "Repairs" || destination?.repair ? "Repairs" : "Installation"
   );
-  return /* @__PURE__ */ React17.createElement(
+  return /* @__PURE__ */ React18.createElement(
     Tabs,
     {
       items: ["Installation", "Repairs"],
@@ -6772,9 +6841,9 @@ function Service() {
       label: "Service",
       choose: (tab) => guard2(() => show(tab))
     },
-    /* @__PURE__ */ React17.createElement(Heading, { name: section, note: scopes[section] + " Gal\xE8re " + state.version }),
-    section === "Installation" && /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement(Prerequisites, null), /* @__PURE__ */ React17.createElement(Help, { title: "Verify a Gal\xE8re update" }, /* @__PURE__ */ React17.createElement("p", null, "This tab loaded Gal\xE8re ", state.version, ", build ", /* @__PURE__ */ React17.createElement("code", null, state.build), ". Compare it with the build reported by ", /* @__PURE__ */ React17.createElement("code", null, "hermes galere-check"), " on the gateway machine.", " ", /* @__PURE__ */ React17.createElement(Doc, { topic: "update" }, "How to verify an update")), /* @__PURE__ */ React17.createElement("p", null, "The scheduler reloads Gal\xE8re in idle Staff profiles after an update. Let active turns finish. If scheduling is off, run ", /* @__PURE__ */ React17.createElement("code", null, "hermes galere-check --refresh-staff"), ".", " ", /* @__PURE__ */ React17.createElement(LogLink, { action: "refresh_staff" }, "View profile reloads")), /* @__PURE__ */ React17.createElement("p", null, "If the check reports an older HTTP API, the WebApp can still use the gateway. For scripts that call the API directly, run ", /* @__PURE__ */ React17.createElement("code", null, "hermes galere-check --refresh-http"), ".", " ", /* @__PURE__ */ React17.createElement(LogLink, { action: "refresh_http" }, "View API reloads"))), /* @__PURE__ */ React17.createElement(Scheduler, null), /* @__PURE__ */ React17.createElement(Team, { installation: true }), /* @__PURE__ */ React17.createElement(Limits, null)),
-    section === "Repairs" && /* @__PURE__ */ React17.createElement(Repairs, null)
+    /* @__PURE__ */ React18.createElement(Heading, { name: section, note: scopes[section] + " Gal\xE8re " + state.version }),
+    section === "Installation" && /* @__PURE__ */ React18.createElement(React18.Fragment, null, /* @__PURE__ */ React18.createElement(Prerequisites, null), /* @__PURE__ */ React18.createElement(Scheduler, null), /* @__PURE__ */ React18.createElement(Team, { installation: true }), /* @__PURE__ */ React18.createElement(Limits, null)),
+    section === "Repairs" && /* @__PURE__ */ React18.createElement(Repairs, null)
   );
 }
 function DeveloperSettings({ selection, native = false }) {
@@ -6782,7 +6851,7 @@ function DeveloperSettings({ selection, native = false }) {
   const label2 = "Allow text selection";
   const hint = "Drag across text, including button labels and messages. Press Ctrl+C or \u2318C to copy.";
   if (native)
-    return /* @__PURE__ */ React17.createElement("section", { "data-selectable-text": enabled || void 0 }, /* @__PURE__ */ React17.createElement("h3", null, "Developer settings"), /* @__PURE__ */ React17.createElement(
+    return /* @__PURE__ */ React18.createElement("section", { "data-selectable-text": enabled || void 0 }, /* @__PURE__ */ React18.createElement("h3", null, "Developer settings"), /* @__PURE__ */ React18.createElement(
       ToggleRow,
       {
         label: label2,
@@ -6791,7 +6860,7 @@ function DeveloperSettings({ selection, native = false }) {
         onChange: selection.set
       }
     ));
-  return /* @__PURE__ */ React17.createElement(Panel, { name: "Developer settings" }, /* @__PURE__ */ React17.createElement("div", { className: "gl-pad gl-stack" }, /* @__PURE__ */ React17.createElement(Check, { checked: enabled, onChange: selection.set }, label2), /* @__PURE__ */ React17.createElement("p", null, hint, " ", /* @__PURE__ */ React17.createElement(Doc, { topic: "developer" }, "Text selection settings")), /* @__PURE__ */ React17.createElement("p", null, "With a form open, press Ctrl+K or \u2318K and search for \u201Ctext selection\u201D to switch without losing your draft.")));
+  return /* @__PURE__ */ React18.createElement(Panel, { name: "Developer settings" }, /* @__PURE__ */ React18.createElement("div", { className: "gl-pad gl-stack" }, /* @__PURE__ */ React18.createElement(Check, { checked: enabled, onChange: selection.set }, label2), /* @__PURE__ */ React18.createElement("p", null, hint, " ", /* @__PURE__ */ React18.createElement(Doc, { topic: "developer" }, "Text selection settings")), /* @__PURE__ */ React18.createElement("p", null, "With a form open, press Ctrl+K or \u2318K and search for \u201Ctext selection\u201D to switch without losing your draft.")));
 }
 function normalize2(cfg) {
   const next = copy(cfg);
@@ -6812,12 +6881,14 @@ function normalize2(cfg) {
 }
 function ProjectPage() {
   const { project, act, ask, perform, write, select, pending, focusInvalid, open, destination } = useApp();
-  const [section, show] = useState16(tabs2.includes(destination) ? destination : "General");
-  const [verified, check] = useState16();
-  const [errors, mark] = useState16({});
-  const [issue, explain] = useState16("");
-  const [working, status] = useState16("");
-  useEffect14(() => check(), [project.id, project.revision]);
+  const [section, show] = useState17(
+    tabs2.includes(destination) && destination !== "project.yaml" ? destination : "General"
+  );
+  const [verified, check] = useState17();
+  const [errors, mark] = useState17({});
+  const [issue, explain] = useState17("");
+  const [working, status] = useState17("");
+  useEffect15(() => check(), [project.id, project.revision]);
   const clear = () => {
     check();
     mark({});
@@ -6858,6 +6929,9 @@ function ProjectPage() {
     failure: error,
     afterSave: clear
   });
+  useEffect15(() => {
+    if (destination === "project.yaml") editor.changeView(destination, true);
+  }, []);
   const { cfg, peers } = editor.form;
   const patch = (changes) => editor.update({ ...editor.form, cfg: { ...cfg, ...changes } });
   const verify = () => {
@@ -6884,7 +6958,7 @@ function ProjectPage() {
     peers,
     updatePeers: (next) => editor.update({ ...editor.form, peers: next })
   };
-  return /* @__PURE__ */ React17.createElement("div", { className: "gl-designer", ...editor.bind }, /* @__PURE__ */ React17.createElement(
+  return /* @__PURE__ */ React18.createElement("div", { className: "gl-designer", ...editor.bind }, /* @__PURE__ */ React18.createElement(
     Tabs,
     {
       label: "Project",
@@ -6892,7 +6966,7 @@ function ProjectPage() {
       selected: section,
       choose: (next) => editor.changeView(next, next === "project.yaml")
     },
-    editor.raw ? /* @__PURE__ */ React17.createElement(YamlEditor, { editor }) : /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement(Heading, { name: section, note: scopes[section] }, section === "General" && /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement(Button, { icon: "plus", onClick: () => open("wizard") }, "Connect a project"), /* @__PURE__ */ React17.createElement(Button, { onClick: () => open("wizard", { restore: true }) }, "Restore backup"))), issue && /* @__PURE__ */ React17.createElement("div", { tabIndex: -1, className: "gl-form-error" }, /* @__PURE__ */ React17.createElement(Problem, null, issue)), section === "General" && /* @__PURE__ */ React17.createElement(Project, { ...model }), section === "GitHub access" && /* @__PURE__ */ React17.createElement(GitHub, { ...model }), section === "Backup" && /* @__PURE__ */ React17.createElement(Backup, { ...model }), verified && !projectReady(verified, normalize2(cfg)) && /* @__PURE__ */ React17.createElement(Problem, null, "Fix project prerequisites in GitHub access and verify again before saving."), section === "General" && /* @__PURE__ */ React17.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React17.createElement("small", null, "Project Git \xB7 ", id(editor.revision), " \xB7 Worker memory is saved separately."), /* @__PURE__ */ React17.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React17.createElement(
+    editor.raw ? /* @__PURE__ */ React18.createElement(YamlEditor, { editor }) : /* @__PURE__ */ React18.createElement(React18.Fragment, null, /* @__PURE__ */ React18.createElement(Heading, { name: section, note: scopes[section] }, section === "General" && /* @__PURE__ */ React18.createElement(React18.Fragment, null, /* @__PURE__ */ React18.createElement(Button, { icon: "plus", onClick: () => open("wizard") }, "Connect a project"), /* @__PURE__ */ React18.createElement(Button, { onClick: () => open("wizard", { restore: true }) }, "Restore backup"))), issue && /* @__PURE__ */ React18.createElement("div", { tabIndex: -1, className: "gl-form-error" }, /* @__PURE__ */ React18.createElement(Problem, null, issue)), section === "General" && /* @__PURE__ */ React18.createElement(Project, { ...model }), section === "GitHub access" && /* @__PURE__ */ React18.createElement(GitHub, { ...model }), section === "Backup" && /* @__PURE__ */ React18.createElement(Backup, { ...model }), verified && !projectReady(verified, normalize2(cfg)) && /* @__PURE__ */ React18.createElement(Problem, null, "Fix project prerequisites in GitHub access and verify again before saving."), section === "General" && /* @__PURE__ */ React18.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React18.createElement("small", null, "Project Git \xB7 ", id(editor.revision), " \xB7 Worker memory is saved separately."), /* @__PURE__ */ React18.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React18.createElement(
       Button,
       {
         tone: "dangerText",
@@ -6905,36 +6979,36 @@ function ProjectPage() {
       },
       "Remove project"
     )))
-  ), /* @__PURE__ */ React17.createElement(SaveBar, { editor, disabled: !!(verified && !projectReady(verified, normalize2(cfg))) }));
+  ), /* @__PURE__ */ React18.createElement(SaveBar, { editor, disabled: !!(verified && !projectReady(verified, normalize2(cfg))) }));
 }
 function Project({ cfg, patch, errors, peers, updatePeers }) {
   const bind = (k) => ({ value: cfg[k], onChange: (v) => patch({ [k]: v }), error: errors[k] });
   const aliases = Object.keys(cfg.apps);
-  return /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement(Panel, { name: "Project and intake" }, /* @__PURE__ */ React17.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React17.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React17.createElement(Input, { label: "Project name", note: "Shown in the project selector.", ...bind("name") }), /* @__PURE__ */ React17.createElement(
+  return /* @__PURE__ */ React18.createElement(React18.Fragment, null, /* @__PURE__ */ React18.createElement(Panel, { name: "Project and intake" }, /* @__PURE__ */ React18.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React18.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React18.createElement(Input, { label: "Project name", note: "Shown in the project selector.", ...bind("name") }), /* @__PURE__ */ React18.createElement(
     Input,
     {
       label: "Operator account",
-      note: /* @__PURE__ */ React17.createElement(React17.Fragment, null, "The ", /* @__PURE__ */ React17.createElement(Doc, { topic: "operator" }, "GitHub account"), " that can approve work."),
+      note: /* @__PURE__ */ React18.createElement(React18.Fragment, null, "The ", /* @__PURE__ */ React18.createElement(Doc, { topic: "operator" }, "GitHub account"), " that can approve work."),
       ...bind("operator")
     }
-  ), /* @__PURE__ */ React17.createElement(
+  ), /* @__PURE__ */ React18.createElement(
     Input,
     {
       label: "Intake label",
-      note: /* @__PURE__ */ React17.createElement(React17.Fragment, null, "Must exist in every project repository. Selects", " ", /* @__PURE__ */ React17.createElement(Doc, { topic: "intake" }, "eligible open issues"), ". Also create the separate", " ", /* @__PURE__ */ React17.createElement(Doc, { topic: "planning" }, "umbrella label"), " for project plans."),
+      note: /* @__PURE__ */ React18.createElement(React18.Fragment, null, "Must exist in every project repository. Selects", " ", /* @__PURE__ */ React18.createElement(Doc, { topic: "intake" }, "eligible open issues"), ". Also create the separate", " ", /* @__PURE__ */ React18.createElement(Doc, { topic: "planning" }, "umbrella label"), " for project plans."),
       ...bind("label")
     }
-  )), /* @__PURE__ */ React17.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React17.createElement(
+  )), /* @__PURE__ */ React18.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React18.createElement(
     Input,
     {
       label: "Worker slots",
-      note: /* @__PURE__ */ React17.createElement(React17.Fragment, null, "Each ", /* @__PURE__ */ React17.createElement(Doc, { topic: "slots" }, "slot"), " lets one Worker run at a time in this project. Choose 1\u2013128. Staff run separately."),
+      note: /* @__PURE__ */ React18.createElement(React18.Fragment, null, "Each ", /* @__PURE__ */ React18.createElement(Doc, { topic: "slots" }, "slot"), " lets one Worker run at a time in this project. Choose 1\u2013128. Staff run separately."),
       ...bind("slots"),
       type: "number",
       min: 1,
       max: 128
     }
-  ), /* @__PURE__ */ React17.createElement(
+  ), /* @__PURE__ */ React18.createElement(
     Input,
     {
       label: "Outside contributions",
@@ -6945,27 +7019,27 @@ function Project({ cfg, patch, errors, peers, updatePeers }) {
         ["allow", "Accept all labeled issues"]
       ]
     }
-  )), cfg.external_issues === "allow" && /* @__PURE__ */ React17.createElement("div", { className: "gl-callout" }, "Anyone who can get an issue labeled can submit tasks. Workers can run code on the gateway. Use this only with trusted contributors."), /* @__PURE__ */ React17.createElement(
+  )), cfg.external_issues === "allow" && /* @__PURE__ */ React18.createElement("div", { className: "gl-callout" }, "Anyone who can get an issue labeled can submit tasks. Workers can run code on the gateway. Use this only with trusted contributors."), /* @__PURE__ */ React18.createElement(
     Input,
     {
       label: "Card workspace folder",
       ...bind("workspace_root"),
       note: "Enter an existing absolute folder on the gateway without symbolic links. Leave blank for Hermes storage. Applies when cards first start or restart. Saved in project Git."
     }
-  ), /* @__PURE__ */ React17.createElement(
+  ), /* @__PURE__ */ React18.createElement(
     Input,
     {
       label: "Project instructions",
       rows: 4,
       maxLength: 32e3,
       ...bind("instructions"),
-      note: /* @__PURE__ */ React17.createElement(React17.Fragment, null, "Add shared guidance to ", /* @__PURE__ */ React17.createElement(Doc, { topic: "model" }, "Worker prompts"), ", such as a test command. Keep task details in the linked source and credentials out of Git.")
+      note: /* @__PURE__ */ React18.createElement(React18.Fragment, null, "Add shared guidance to ", /* @__PURE__ */ React18.createElement(Doc, { topic: "model" }, "Worker prompts"), ", such as a test command. Keep task details in the linked source and credentials out of Git.")
     }
-  ))), /* @__PURE__ */ React17.createElement(
+  ))), /* @__PURE__ */ React18.createElement(
     Panel,
     {
       name: "Repositories",
-      sub: /* @__PURE__ */ React17.createElement(React17.Fragment, null, "The ", /* @__PURE__ */ React17.createElement(Doc, { topic: "manager" }, "GitHub Manager"), " checks all repositories here. Choose a target branch and a ", /* @__PURE__ */ React17.createElement(Doc, { topic: "repositories" }, "default bot"), " for each.")
+      sub: /* @__PURE__ */ React18.createElement(React18.Fragment, null, "The ", /* @__PURE__ */ React18.createElement(Doc, { topic: "manager" }, "GitHub Manager"), " checks all repositories here. Choose a target branch and a ", /* @__PURE__ */ React18.createElement(Doc, { topic: "repositories" }, "default bot"), " for each.")
     },
     cfg.repositories.map((repo, i) => {
       const change = (key, value) => patch({ repositories: cfg.repositories.map((r, j) => i === j ? { ...repo, [key]: value } : r) });
@@ -6976,7 +7050,7 @@ function Project({ cfg, patch, errors, peers, updatePeers }) {
       });
       const assignment = repo.identities || {};
       const suffix = cfg.repositories.length === 1 ? "" : " " + (i + 1);
-      return /* @__PURE__ */ React17.createElement("div", { key: i, className: "gl-pad gl-rule" }, /* @__PURE__ */ React17.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React17.createElement(
+      return /* @__PURE__ */ React18.createElement("div", { key: i, className: "gl-pad gl-rule" }, /* @__PURE__ */ React18.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React18.createElement(
         Input,
         {
           label: "Repository" + suffix,
@@ -6984,14 +7058,14 @@ function Project({ cfg, patch, errors, peers, updatePeers }) {
           note: "GitHub URL or owner/repository",
           ...field("name")
         }
-      ), /* @__PURE__ */ React17.createElement(
+      ), /* @__PURE__ */ React18.createElement(
         Input,
         {
           label: "Target branch" + suffix,
           note: "Existing branch for delivery",
           ...field("branch")
         }
-      ), /* @__PURE__ */ React17.createElement(
+      ), /* @__PURE__ */ React18.createElement(
         Input,
         {
           label: "Default App" + suffix,
@@ -6999,7 +7073,7 @@ function Project({ cfg, patch, errors, peers, updatePeers }) {
           options: aliases,
           ...field("app")
         }
-      )), /* @__PURE__ */ React17.createElement("div", { className: "gl-row" }, validRepo(repoName(repo.name)) && /* @__PURE__ */ React17.createElement(Link, { url: "https://github.com/" + repoName(repo.name) + "/labels" }, "Check project labels"), /* @__PURE__ */ React17.createElement("span", { className: "gl-spacer" }), cfg.repositories.length > 1 && /* @__PURE__ */ React17.createElement(
+      )), /* @__PURE__ */ React18.createElement("div", { className: "gl-row" }, validRepo(repoName(repo.name)) && /* @__PURE__ */ React18.createElement(Link, { url: "https://github.com/" + repoName(repo.name) + "/labels" }, "Check project labels"), /* @__PURE__ */ React18.createElement("span", { className: "gl-spacer" }), cfg.repositories.length > 1 && /* @__PURE__ */ React18.createElement(
         Button,
         {
           tone: "dangerText small",
@@ -7007,7 +7081,7 @@ function Project({ cfg, patch, errors, peers, updatePeers }) {
           onClick: () => patch({ repositories: cfg.repositories.filter((_, k) => k !== i) })
         },
         "Remove repository"
-      )), (aliases.length > 1 || !!Object.keys(assignment).length) && /* @__PURE__ */ React17.createElement(Help, { title: "Assign Apps by agent \xB7 " + Object.keys(assignment).length + " overrides" }, /* @__PURE__ */ React17.createElement("p", null, "These choices take precedence over the Worker\u2019s App and the repository default. Each selected App needs access to this repository."), /* @__PURE__ */ React17.createElement("div", { className: "gl-form" }, [...Object.keys(cfg.staff), ...Object.keys(cfg.workers)].map((agent) => /* @__PURE__ */ React17.createElement(
+      )), (aliases.length > 1 || !!Object.keys(assignment).length) && /* @__PURE__ */ React18.createElement(Help, { title: "Assign Apps by agent \xB7 " + Object.keys(assignment).length + " overrides" }, /* @__PURE__ */ React18.createElement("p", null, "These choices take precedence over the Worker\u2019s App and the repository default. Each selected App needs access to this repository."), /* @__PURE__ */ React18.createElement("div", { className: "gl-form" }, [...Object.keys(cfg.staff), ...Object.keys(cfg.workers)].map((agent) => /* @__PURE__ */ React18.createElement(
         Input,
         {
           key: agent,
@@ -7023,7 +7097,7 @@ function Project({ cfg, patch, errors, peers, updatePeers }) {
         }
       )))));
     }),
-    /* @__PURE__ */ React17.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React17.createElement(
+    /* @__PURE__ */ React18.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React18.createElement(
       Button,
       {
         icon: "plus",
@@ -7036,14 +7110,14 @@ function Project({ cfg, patch, errors, peers, updatePeers }) {
         })
       },
       "Add repository"
-    ), /* @__PURE__ */ React17.createElement("small", null, "Verify access in GitHub access before starting new work."))
-  ), /* @__PURE__ */ React17.createElement(
+    ), /* @__PURE__ */ React18.createElement("small", null, "Verify access in GitHub access before starting new work."))
+  ), /* @__PURE__ */ React18.createElement(
     Panel,
     {
       name: "Worker identities",
       sub: "Choose a default GitHub App for a Worker across repositories. An assignment on a specific repository takes precedence."
     },
-    /* @__PURE__ */ React17.createElement("div", { className: "gl-pad gl-form" }, Object.entries(cfg.workers).map(([name, value]) => /* @__PURE__ */ React17.createElement(
+    /* @__PURE__ */ React18.createElement("div", { className: "gl-pad gl-form" }, Object.entries(cfg.workers).map(([name, value]) => /* @__PURE__ */ React18.createElement(
       Input,
       {
         key: name,
@@ -7053,34 +7127,34 @@ function Project({ cfg, patch, errors, peers, updatePeers }) {
         onChange: (v) => patch({ workers: { ...cfg.workers, [name]: { ...value, app: v || null } } })
       }
     )))
-  ), /* @__PURE__ */ React17.createElement(Help, { title: "Sharing a repository with another installation?" }, /* @__PURE__ */ React17.createElement("p", null, "Give each installation a distinct intake label. Add ", /* @__PURE__ */ React17.createElement(Doc, { topic: "peers" }, "peer labels"), " here to check each target branch before closing a shared issue."), peers.map(([tag, branch], index) => /* @__PURE__ */ React17.createElement("div", { className: "gl-row", key: index }, /* @__PURE__ */ React17.createElement(
+  ), /* @__PURE__ */ React18.createElement(Help, { title: "Sharing a repository with another installation?" }, /* @__PURE__ */ React18.createElement("p", null, "Give each installation a distinct intake label. Add ", /* @__PURE__ */ React18.createElement(Doc, { topic: "peers" }, "peer labels"), " here to check each target branch before closing a shared issue."), peers.map(([tag, branch], index) => /* @__PURE__ */ React18.createElement("div", { className: "gl-row", key: index }, /* @__PURE__ */ React18.createElement(
     Input,
     {
       label: "Peer label " + (index + 1),
       value: tag,
       onChange: (v) => updatePeers(peers.map((row, i) => i === index ? [v, branch] : row))
     }
-  ), /* @__PURE__ */ React17.createElement(
+  ), /* @__PURE__ */ React18.createElement(
     Input,
     {
       label: "Target branch for peer " + (index + 1),
       value: branch,
       onChange: (v) => updatePeers(peers.map((row, i) => i === index ? [tag, v] : row))
     }
-  ), /* @__PURE__ */ React17.createElement(Button, { tone: "small", onClick: () => updatePeers(peers.filter((_, i) => index !== i)) }, "Remove peer"))), /* @__PURE__ */ React17.createElement(Button, { tone: "small", onClick: () => updatePeers([...peers, ["", ""]]) }, "Add peer")));
+  ), /* @__PURE__ */ React18.createElement(Button, { tone: "small", onClick: () => updatePeers(peers.filter((_, i) => index !== i)) }, "Remove peer"))), /* @__PURE__ */ React18.createElement(Button, { tone: "small", onClick: () => updatePeers([...peers, ["", ""]]) }, "Add peer")));
 }
 function AddApp({ cfg, patch, close }) {
   const { focusInvalid } = useApp();
-  const [alias, set] = useState16("");
+  const [alias, set] = useState17("");
   const repos = [...cfg.repositories, cfg.backup].filter(Boolean).map((r) => repoName(r.name)).filter(validRepo);
-  const [target, pick] = useState16("");
+  const [target, pick] = useState17("");
   const repo = target || repos[0];
   const owner = repo?.split("/")[0];
-  const [org, selectOrg] = useState16();
-  const [existing, choose] = useState16(true);
+  const [org, selectOrg] = useState17();
+  const [existing, choose] = useState17(true);
   const backupOnly = cfg.backup && repo === repoName(cfg.backup.name) && !cfg.repositories.some((r) => repoName(r.name) === repo);
-  const [id2, enter] = useState16("");
-  const [error, warn] = useState16({});
+  const [id2, enter] = useState17("");
+  const [error, warn] = useState17({});
   const dismiss = useDismiss(!!alias || !!id2, close);
   const add = () => {
     const name = alias.trim();
@@ -7098,16 +7172,16 @@ function AddApp({ cfg, patch, close }) {
     patch({ apps: { ...cfg.apps, [name]: { id: Number(id2), slug: "", installation: "" } } });
     close(name, repo);
   };
-  return /* @__PURE__ */ React17.createElement(
+  return /* @__PURE__ */ React18.createElement(
     Sheet,
     {
       name: "Add GitHub App",
       wide: true,
       close: dismiss,
-      footer: /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement(Button, { onClick: dismiss }, "Cancel"), /* @__PURE__ */ React17.createElement(Button, { tone: "primary", onClick: add }, "Add to draft"))
+      footer: /* @__PURE__ */ React18.createElement(React18.Fragment, null, /* @__PURE__ */ React18.createElement(Button, { onClick: dismiss }, "Cancel"), /* @__PURE__ */ React18.createElement(Button, { tone: "primary", onClick: add }, "Add to draft"))
     },
-    /* @__PURE__ */ React17.createElement("p", null, "Use another bot for a repository, a Worker or the backup. A new alias can also point to a different installation of the same App."),
-    /* @__PURE__ */ React17.createElement(
+    /* @__PURE__ */ React18.createElement("p", null, "Use another bot for a repository, a Worker or the backup. A new alias can also point to a different installation of the same App."),
+    /* @__PURE__ */ React18.createElement(
       Input,
       {
         label: "App alias",
@@ -7117,7 +7191,7 @@ function AddApp({ cfg, patch, close }) {
         onChange: set
       }
     ),
-    !!repo && /* @__PURE__ */ React17.createElement(React17.Fragment, null, repos.length > 1 && /* @__PURE__ */ React17.createElement(
+    !!repo && /* @__PURE__ */ React18.createElement(React18.Fragment, null, repos.length > 1 && /* @__PURE__ */ React18.createElement(
       Input,
       {
         label: "Repository for lookup",
@@ -7129,7 +7203,7 @@ function AddApp({ cfg, patch, close }) {
           selectOrg(void 0);
         }
       }
-    ), /* @__PURE__ */ React17.createElement(
+    ), /* @__PURE__ */ React18.createElement(
       Registration,
       {
         owner,
@@ -7140,7 +7214,7 @@ function AddApp({ cfg, patch, close }) {
         restore: backupOnly
       }
     )),
-    /* @__PURE__ */ React17.createElement(
+    /* @__PURE__ */ React18.createElement(
       Input,
       {
         label: "App ID",
@@ -7151,7 +7225,7 @@ function AddApp({ cfg, patch, close }) {
         onChange: enter
       }
     ),
-    /* @__PURE__ */ React17.createElement("p", null, "Next, import a key if needed and find the installation. Assign the alias in General or Backup before verifying.")
+    /* @__PURE__ */ React18.createElement("p", null, "Next, import a key if needed and find the installation. Assign the alias in General or Backup before verifying.")
   );
 }
 function AppIdentity({ model, name, added, initialRepo }) {
@@ -7170,19 +7244,19 @@ function AppIdentity({ model, name, added, initialRepo }) {
   const backup = cfg.backup?.app === name;
   const agents = Object.entries(cfg.workers).filter(([, w]) => w.app === name).map(([k]) => k);
   const used = !!uses2.length || agents.length > 0 || backup;
-  const [repo, choose] = useState16(
+  const [repo, choose] = useState17(
     initialRepo || uses2[0]?.name || (backup ? cfg.backup.name : choices[0]) || ""
   );
-  const [result, display2] = useState16("");
-  const [issue, warn] = useState16("");
-  const [busy, lookup] = useState16(false);
+  const [result, display2] = useState17("");
+  const [issue, warn] = useState17("");
+  const [busy, lookup] = useState17(false);
   const target = repoName(repo);
   const change = (values) => {
     warn("");
     display2("");
     patch({ apps: { ...cfg.apps, [name]: { ...app, ...values } } });
   };
-  useEffect14(() => {
+  useEffect15(() => {
     if (added) {
       ref2.current?.scrollIntoView({ block: "center" });
       ref2.current?.querySelector("input:not([type=file])")?.focus({ preventScroll: true });
@@ -7208,7 +7282,7 @@ function AppIdentity({ model, name, added, initialRepo }) {
       }
     });
   };
-  const input = (key, caption, note) => /* @__PURE__ */ React17.createElement(
+  const input = (key, caption, note) => /* @__PURE__ */ React18.createElement(
     Input,
     {
       label: name + " \xB7 " + caption,
@@ -7219,7 +7293,7 @@ function AppIdentity({ model, name, added, initialRepo }) {
       inputMode: key === "id" ? "numeric" : "text"
     }
   );
-  return /* @__PURE__ */ React17.createElement("section", { className: "gl-pad gl-rule", ref: ref2 }, /* @__PURE__ */ React17.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React17.createElement("h3", null, name), used ? /* @__PURE__ */ React17.createElement(Tag, { tone: "good" }, "Assigned") : /* @__PURE__ */ React17.createElement(Tag, null, "Unassigned"), !used && Object.keys(cfg.apps).length > 1 && /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React17.createElement(
+  return /* @__PURE__ */ React18.createElement("section", { className: "gl-pad gl-rule", ref: ref2 }, /* @__PURE__ */ React18.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React18.createElement("h3", null, name), used ? /* @__PURE__ */ React18.createElement(Tag, { tone: "good" }, "Assigned") : /* @__PURE__ */ React18.createElement(Tag, null, "Unassigned"), !used && Object.keys(cfg.apps).length > 1 && /* @__PURE__ */ React18.createElement(React18.Fragment, null, /* @__PURE__ */ React18.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React18.createElement(
     Button,
     {
       tone: "dangerText small",
@@ -7230,7 +7304,7 @@ function AppIdentity({ model, name, added, initialRepo }) {
       }
     },
     "Remove alias"
-  ))), /* @__PURE__ */ React17.createElement("p", null, used ? "Used by " + [...uses2.map((r) => r.name), ...agents, ...backup ? ["configuration backup"] : []].join(", ") + ". To remove this alias, change its assignments first." : "Choose this alias in General or Backup. Removing an alias leaves the key in Hermes."), /* @__PURE__ */ React17.createElement("div", { className: "gl-form" }, input("id", "App ID", "Number next to App ID in the App\u2019s General settings."), /* @__PURE__ */ React17.createElement(ImportKey, { appId: app.id, onSaved: () => check() })), /* @__PURE__ */ React17.createElement("div", { className: "gl-row gl-filters" }, /* @__PURE__ */ React17.createElement(
+  ))), /* @__PURE__ */ React18.createElement("p", null, used ? "Used by " + [...uses2.map((r) => r.name), ...agents, ...backup ? ["configuration backup"] : []].join(", ") + ". To remove this alias, change its assignments first." : "Choose this alias in General or Backup. Removing an alias leaves the key in Hermes."), /* @__PURE__ */ React18.createElement("div", { className: "gl-form" }, input("id", "App ID", "Number next to App ID in the App\u2019s General settings."), /* @__PURE__ */ React18.createElement(ImportKey, { appId: app.id, onSaved: () => check() })), /* @__PURE__ */ React18.createElement("div", { className: "gl-row gl-filters" }, /* @__PURE__ */ React18.createElement(
     Input,
     {
       label: name + " \xB7 Lookup repository",
@@ -7242,7 +7316,7 @@ function AppIdentity({ model, name, added, initialRepo }) {
       },
       note: "Use owner/repository to find the two values below. This lookup value is temporary."
     }
-  ), /* @__PURE__ */ React17.createElement(Button, { onClick: discover }, busy ? "Looking up\u2026" : "Find installation")), /* @__PURE__ */ React17.createElement(Problem, null, issue), result && /* @__PURE__ */ React17.createElement("div", { role: "status" }, result), (issue || result) && /* @__PURE__ */ React17.createElement("div", null, /* @__PURE__ */ React17.createElement(LogLink, { action: "discover_app" }, "View lookup log")), /* @__PURE__ */ React17.createElement("div", { className: "gl-form" }, input("slug", "App slug", "Public App URL or name after github.com/apps/."), input(
+  ), /* @__PURE__ */ React18.createElement(Button, { onClick: discover }, busy ? "Looking up\u2026" : "Find installation")), /* @__PURE__ */ React18.createElement(Problem, null, issue), result && /* @__PURE__ */ React18.createElement("div", { role: "status" }, result), (issue || result) && /* @__PURE__ */ React18.createElement("div", null, /* @__PURE__ */ React18.createElement(LogLink, { action: "discover_app" }, "View lookup log")), /* @__PURE__ */ React18.createElement("div", { className: "gl-form" }, input("slug", "App slug", "Public App URL or name after github.com/apps/."), input(
     "installation",
     "Installation ID",
     "Use Install App \u2192 Configure. Paste the URL or its final number."
@@ -7250,17 +7324,17 @@ function AppIdentity({ model, name, added, initialRepo }) {
 }
 function GitHub(model) {
   const { cfg, patch, verify, verified, working } = model;
-  const [adding, add] = useState16(false);
-  const [latest, scroll] = useState16({});
-  return /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement(
+  const [adding, add] = useState17(false);
+  const [latest, scroll] = useState17({});
+  return /* @__PURE__ */ React18.createElement(React18.Fragment, null, /* @__PURE__ */ React18.createElement(
     Panel,
     {
       name: "GitHub Apps",
-      sub: /* @__PURE__ */ React17.createElement(React17.Fragment, null, "One ", /* @__PURE__ */ React17.createElement(Doc, { topic: "app" }, "GitHub App"), " can serve the entire project. Import a key once per App. Imports take effect immediately across projects, even if you discard the draft."),
-      action: /* @__PURE__ */ React17.createElement(Button, { icon: "plus", onClick: () => add(true), disabled: Object.keys(cfg.apps).length >= 100 }, "Add App")
+      sub: /* @__PURE__ */ React18.createElement(React18.Fragment, null, "One ", /* @__PURE__ */ React18.createElement(Doc, { topic: "app" }, "GitHub App"), " can serve the entire project. Import a key once per App. Imports take effect immediately across projects, even if you discard the draft."),
+      action: /* @__PURE__ */ React18.createElement(Button, { icon: "plus", onClick: () => add(true), disabled: Object.keys(cfg.apps).length >= 100 }, "Add App")
     },
-    /* @__PURE__ */ React17.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React17.createElement(Help, { title: "How do I install an App or rotate a key?" }, /* @__PURE__ */ React17.createElement("p", null, "Register the App under the repository owner. From GitHub Apps choose Edit \u2192 Install App and select only the repositories you need. For organizations, use the organization\u2019s Developer settings."), /* @__PURE__ */ React17.createElement(AccessGuide, null), /* @__PURE__ */ React17.createElement(KeyGuide, null), /* @__PURE__ */ React17.createElement("p", null, "To ", /* @__PURE__ */ React17.createElement(Doc, { topic: "rotation" }, "rotate the key"), ", import the new file under the same ID. Verify all affected projects before deleting the old key on GitHub.")), /* @__PURE__ */ React17.createElement(KeyNote, null)),
-    Object.keys(cfg.apps).map((name) => /* @__PURE__ */ React17.createElement(
+    /* @__PURE__ */ React18.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React18.createElement(Help, { title: "How do I install an App or rotate a key?" }, /* @__PURE__ */ React18.createElement("p", null, "Register the App under the repository owner. From GitHub Apps choose Edit \u2192 Install App and select only the repositories you need. For organizations, use the organization\u2019s Developer settings."), /* @__PURE__ */ React18.createElement(AccessGuide, null), /* @__PURE__ */ React18.createElement(KeyGuide, null), /* @__PURE__ */ React18.createElement("p", null, "To ", /* @__PURE__ */ React18.createElement(Doc, { topic: "rotation" }, "rotate the key"), ", import the new file under the same ID. Verify all affected projects before deleting the old key on GitHub.")), /* @__PURE__ */ React18.createElement(KeyNote, null)),
+    Object.keys(cfg.apps).map((name) => /* @__PURE__ */ React18.createElement(
       AppIdentity,
       {
         key: name,
@@ -7270,14 +7344,14 @@ function GitHub(model) {
         initialRepo: name === latest.name ? latest.repo : void 0
       }
     ))
-  ), /* @__PURE__ */ React17.createElement(
+  ), /* @__PURE__ */ React18.createElement(
     Panel,
     {
       name: "Test repository access",
       sub: "Checks Apps, branches, operator, intake and umbrella labels using this draft. Every required item must pass. Backup access is separate. No changes are published."
     },
-    /* @__PURE__ */ React17.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React17.createElement("div", null, /* @__PURE__ */ React17.createElement(Button, { icon: "check", onClick: verify }, working === "Verifying\u2026" ? working : "Verify access")), (verified || working === "Verifying\u2026") && /* @__PURE__ */ React17.createElement(ProjectChecks, { groups: verified, cfg: normalize2(cfg), busy: working === "Verifying\u2026" }))
-  ), adding && /* @__PURE__ */ React17.createElement(
+    /* @__PURE__ */ React18.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React18.createElement("div", null, /* @__PURE__ */ React18.createElement(Button, { icon: "check", onClick: verify }, working === "Verifying\u2026" ? working : "Verify access")), (verified || working === "Verifying\u2026") && /* @__PURE__ */ React18.createElement(ProjectChecks, { groups: verified, cfg: normalize2(cfg), busy: working === "Verifying\u2026" }))
+  ), adding && /* @__PURE__ */ React18.createElement(
     AddApp,
     {
       cfg,
@@ -7292,19 +7366,19 @@ function GitHub(model) {
 function Backup({ cfg, patch, errors, dirty }) {
   const { project, act, ask, state } = useApp();
   const b = cfg.backup;
-  const [last, remember] = useState16();
+  const [last, remember] = useState17();
   const change = (key) => ({
     value: b[key],
     onChange: (v) => patch({ backup: { ...b, [key]: v } }),
     error: errors["backup." + key] || (key === "backup" ? errors.backup : void 0)
   });
-  return /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement(
+  return /* @__PURE__ */ React18.createElement(React18.Fragment, null, /* @__PURE__ */ React18.createElement(
     Panel,
     {
       name: "Configuration backup",
-      sub: /* @__PURE__ */ React17.createElement(React17.Fragment, null, "Gal\xE8re already keeps local Git history. A ", /* @__PURE__ */ React17.createElement(Doc, { topic: "backup" }, "remote backup"), " of the project settings and Worker notes is optional.")
+      sub: /* @__PURE__ */ React18.createElement(React18.Fragment, null, "Gal\xE8re already keeps local Git history. A ", /* @__PURE__ */ React18.createElement(Doc, { topic: "backup" }, "remote backup"), " of the project settings and Worker notes is optional.")
     },
-    /* @__PURE__ */ React17.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React17.createElement(
+    /* @__PURE__ */ React18.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React18.createElement(
       Check,
       {
         checked: !!b,
@@ -7322,7 +7396,7 @@ function Backup({ cfg, patch, errors, dirty }) {
         }
       },
       "Sync this project with GitHub"
-    ), /* @__PURE__ */ React17.createElement("p", null, "Includes the team, prompts, pipelines, schedules and Worker memory. Cards, session logs, Staff memory, repair notes and private keys stay on this machine."), b ? /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React17.createElement("h4", null, "Use a dedicated private repository"), /* @__PURE__ */ React17.createElement("p", null, "Initialize it with a README and restrict who can update the base branch. Merged changes can replace your operator, prompts and schedules. Saving enables sync even while the project is paused.")), /* @__PURE__ */ React17.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React17.createElement(
+    ), /* @__PURE__ */ React18.createElement("p", null, "Includes the team, prompts, pipelines, schedules and Worker memory. Cards, session logs, Staff memory, repair notes and private keys stay on this machine."), b ? /* @__PURE__ */ React18.createElement(React18.Fragment, null, /* @__PURE__ */ React18.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React18.createElement("h4", null, "Use a dedicated private repository"), /* @__PURE__ */ React18.createElement("p", null, "Initialize it with a README and restrict who can update the base branch. Merged changes can replace your operator, prompts and schedules. Saving enables sync even while the project is paused.")), /* @__PURE__ */ React18.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React18.createElement(
       Input,
       {
         label: "Configuration repository",
@@ -7330,7 +7404,7 @@ function Backup({ cfg, patch, errors, dirty }) {
         note: "Use a GitHub URL or owner/repository.",
         ...change("name")
       }
-    ), /* @__PURE__ */ React17.createElement(
+    ), /* @__PURE__ */ React18.createElement(
       Input,
       {
         label: "Backup App",
@@ -7338,22 +7412,22 @@ function Backup({ cfg, patch, errors, dirty }) {
         options: Object.keys(cfg.apps),
         ...change("app")
       }
-    )), /* @__PURE__ */ React17.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React17.createElement(
+    )), /* @__PURE__ */ React18.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React18.createElement(
       Input,
       {
         label: "Back up to",
         note: "Use a fresh branch. Gal\xE8re pushes here. Avoid editing this branch.",
         ...change("backup")
       }
-    ), /* @__PURE__ */ React17.createElement(
+    ), /* @__PURE__ */ React18.createElement(
       Input,
       {
         label: "Merge from",
         note: "Existing base branch for incoming changes. Often main.",
         ...change("branch")
       }
-    )), /* @__PURE__ */ React17.createElement(Help, { title: "How does synchronization work?" }, /* @__PURE__ */ React17.createElement("p", null, "Gal\xE8re pushes local commits to the backup branch, merges the base into local settings and pushes the merged revision to the backup. It never force-pushes. Change App and backup connections locally."), /* @__PURE__ */ React17.createElement("p", null, "Conflicts leave local settings active. Reconcile changes in the base branch, then sync again. If someone edited the backup branch, preserve its history and choose a fresh branch."))) : project.config.backup ? /* @__PURE__ */ React17.createElement("p", null, "Save to stop syncing. Your existing GitHub backup stays in place.") : /* @__PURE__ */ React17.createElement("p", null, "Enable this option to choose a repository and separate branches for backups and incoming changes."))
-  ), b && /* @__PURE__ */ React17.createElement(Panel, { name: "Sync status" }, /* @__PURE__ */ React17.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React17.createElement("div", { className: "gl-grow gl-stack" }, /* @__PURE__ */ React17.createElement("p", null, project.last_sync ? "Last attempt \xB7 " + format(project.last_sync, true) : "No sync recorded yet."), project.sync_message && /* @__PURE__ */ React17.createElement(Problem, null, project.sync_message), /* @__PURE__ */ React17.createElement("div", null, /* @__PURE__ */ React17.createElement(LogLink, { action: "sync" }, "View sync log")), /* @__PURE__ */ React17.createElement("p", null, state.cron.enabled ? "The scheduler checks for backups due about every ten minutes." : "Automatic sync needs the shared scheduler. You can still sync manually."), dirty && /* @__PURE__ */ React17.createElement("p", null, "Save the project or discard pending changes before syncing.")), /* @__PURE__ */ React17.createElement(
+    )), /* @__PURE__ */ React18.createElement(Help, { title: "How does synchronization work?" }, /* @__PURE__ */ React18.createElement("p", null, "Gal\xE8re pushes local commits to the backup branch, merges the base into local settings and pushes the merged revision to the backup. It never force-pushes. Change App and backup connections locally."), /* @__PURE__ */ React18.createElement("p", null, "Conflicts leave local settings active. Reconcile changes in the base branch, then sync again. If someone edited the backup branch, preserve its history and choose a fresh branch."))) : project.config.backup ? /* @__PURE__ */ React18.createElement("p", null, "Save to stop syncing. Your existing GitHub backup stays in place.") : /* @__PURE__ */ React18.createElement("p", null, "Enable this option to choose a repository and separate branches for backups and incoming changes."))
+  ), b && /* @__PURE__ */ React18.createElement(Panel, { name: "Sync status" }, /* @__PURE__ */ React18.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React18.createElement("div", { className: "gl-grow gl-stack" }, /* @__PURE__ */ React18.createElement("p", null, project.last_sync ? "Last attempt \xB7 " + format(project.last_sync, true) : "No sync recorded yet."), project.sync_message && /* @__PURE__ */ React18.createElement(Problem, null, project.sync_message), /* @__PURE__ */ React18.createElement("div", null, /* @__PURE__ */ React18.createElement(LogLink, { action: "sync" }, "View sync log")), /* @__PURE__ */ React18.createElement("p", null, state.cron.enabled ? "The scheduler checks for backups due about every ten minutes." : "Automatic sync needs the shared scheduler. You can still sync manually."), dirty && /* @__PURE__ */ React18.createElement("p", null, "Save the project or discard pending changes before syncing.")), /* @__PURE__ */ React18.createElement(
     Button,
     {
       icon: "refresh",
@@ -7375,13 +7449,13 @@ function Scheduler() {
   const backups = state.projects.filter((p) => p.backup).map((p) => p.name);
   const effect = unpaused.length ? "Unpaused projects \xB7 " + unpaused.join(", ") + "." : "No project is currently unpaused.";
   const job = enabled ? "Disable scheduler" : "Enable scheduler";
-  return /* @__PURE__ */ React17.createElement(
+  return /* @__PURE__ */ React18.createElement(
     Panel,
     {
       name: "Hermes scheduler",
-      sub: /* @__PURE__ */ React17.createElement(React17.Fragment, null, "The ", /* @__PURE__ */ React17.createElement(Doc, { topic: "scheduler" }, "scheduler"), " checks for work, collects results and syncs backups even after you close the WebApp. ", /* @__PURE__ */ React17.createElement(Doc, { topic: "maintenance" }, "Pause or update Gal\xE8re"))
+      sub: /* @__PURE__ */ React18.createElement(React18.Fragment, null, "The ", /* @__PURE__ */ React18.createElement(Doc, { topic: "scheduler" }, "scheduler"), " checks for work, collects results and syncs backups even after you close the WebApp. ", /* @__PURE__ */ React18.createElement(Doc, { topic: "maintenance" }, "Pause or update Gal\xE8re"))
     },
-    /* @__PURE__ */ React17.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React17.createElement("div", { className: "gl-grow gl-stack" }, /* @__PURE__ */ React17.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React17.createElement(Tag, { tone: live ? "good" : "amber" }, status), enabled && /* @__PURE__ */ React17.createElement("span", null, minutes > 1 ? "Every " + minutes + " minutes" : "Every minute"), /* @__PURE__ */ React17.createElement("small", null, state.pulse ? "Last check \xB7 " + format(state.pulse, true) : "No checks recorded yet"), /* @__PURE__ */ React17.createElement(LogLink, { action: "pulse" }, "View scheduler log")), /* @__PURE__ */ React17.createElement("p", null, effect, " ", backups.length > 0 && "Automatic backups \xB7 " + backups.join(", ") + "."), state.hermes_paused ? /* @__PURE__ */ React17.createElement("p", null, "Hermes has stopped new work. Resume Hermes separately before expecting any runs.") : enabled && !live ? /* @__PURE__ */ React17.createElement("p", null, "Allow two checks after enabling. If none arrive, run ", /* @__PURE__ */ React17.createElement("code", null, "hermes gateway status"), " and", " ", /* @__PURE__ */ React17.createElement("code", null, "hermes cron list"), " in the default profile.") : !enabled ? /* @__PURE__ */ React17.createElement("p", null, "Enabling adds one shared cron job. Paused projects stay paused. Start projects from Overview.") : null), /* @__PURE__ */ React17.createElement(
+    /* @__PURE__ */ React18.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React18.createElement("div", { className: "gl-grow gl-stack" }, /* @__PURE__ */ React18.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React18.createElement(Tag, { tone: live ? "good" : "amber" }, status), enabled && /* @__PURE__ */ React18.createElement("span", null, minutes > 1 ? "Every " + minutes + " minutes" : "Every minute"), /* @__PURE__ */ React18.createElement("small", null, state.pulse ? "Last check \xB7 " + format(state.pulse, true) : "No checks recorded yet"), /* @__PURE__ */ React18.createElement(LogLink, { action: "pulse" }, "View scheduler log")), /* @__PURE__ */ React18.createElement("p", null, effect, " ", backups.length > 0 && "Automatic backups \xB7 " + backups.join(", ") + "."), state.hermes_paused ? /* @__PURE__ */ React18.createElement("p", null, "Hermes has stopped new work. Resume Hermes separately before expecting any runs.") : enabled && !live ? /* @__PURE__ */ React18.createElement("p", null, "Allow two checks after enabling. If none arrive, run ", /* @__PURE__ */ React18.createElement("code", null, "hermes gateway status"), " and", " ", /* @__PURE__ */ React18.createElement("code", null, "hermes cron list"), " in the default profile.") : !enabled ? /* @__PURE__ */ React18.createElement("p", null, "Enabling adds one shared cron job. Paused projects stay paused. Start projects from Overview.") : null), /* @__PURE__ */ React18.createElement(
       Button,
       {
         onClick: () => ask(
@@ -7433,8 +7507,8 @@ var limits = {
 };
 function Limits() {
   const { state, act, ask, focusInvalid } = useApp();
-  const [draft, set] = useState16();
-  const [errors, mark] = useState16({});
+  const [draft, set] = useState17();
+  const [errors, mark] = useState17({});
   const base = draft?.base || state.settings;
   const value = draft?.value || base;
   const stale = !same2(base, state.settings);
@@ -7470,9 +7544,9 @@ function Limits() {
       );
     else commit();
   };
-  const fields = (...names3) => /* @__PURE__ */ React17.createElement("div", { className: "gl-form" }, names3.map((k) => {
+  const fields = (...names3) => /* @__PURE__ */ React18.createElement("div", { className: "gl-form" }, names3.map((k) => {
     const [label2, min, max, note] = limits[k];
-    return /* @__PURE__ */ React17.createElement(
+    return /* @__PURE__ */ React18.createElement(
       Input,
       {
         key: k,
@@ -7487,13 +7561,13 @@ function Limits() {
       }
     );
   }));
-  return /* @__PURE__ */ React17.createElement(
+  return /* @__PURE__ */ React18.createElement(
     Panel,
     {
       name: "Machine limits and recovery",
-      sub: /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement(Doc, { topic: "limits" }, "Machine limits"), " and ", /* @__PURE__ */ React17.createElement(Doc, { topic: "retention" }, "log retention"), " apply to all projects. Active work can finish when the machine is busy.")
+      sub: /* @__PURE__ */ React18.createElement(React18.Fragment, null, /* @__PURE__ */ React18.createElement(Doc, { topic: "limits" }, "Machine limits"), " and ", /* @__PURE__ */ React18.createElement(Doc, { topic: "retention" }, "log retention"), " apply to all projects. Active work can finish when the machine is busy.")
     },
-    /* @__PURE__ */ React17.createElement("div", { className: "gl-pad" }, stale && /* @__PURE__ */ React17.createElement(Problem, null, "Installation settings changed. Reload them before saving a new value."), /* @__PURE__ */ React17.createElement("div", null, /* @__PURE__ */ React17.createElement("h4", null, "Before starting work"), /* @__PURE__ */ React17.createElement("p", null, "Set a resource threshold to zero to disable that check. See Stats for machine readings.")), fields("memory_mib", "disk_mib", "cpu_percent"), /* @__PURE__ */ React17.createElement("h4", null, "Recovery"), fields("retries", "run_minutes", "miss_limit", "miss_minutes"), value.run_minutes > 55 && /* @__PURE__ */ React17.createElement("p", null, "Long runs may lose repository access when the GitHub App token expires after one hour."), /* @__PURE__ */ React17.createElement(Check, { checked: tech.enabled, onChange: (enabled) => changeTech({ enabled }) }, "Run periodic Technician checks in addition to incident recovery"), tech.enabled && /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement(Cron, { value: tech.cron, onChange: (cron) => changeTech({ cron }) }), /* @__PURE__ */ React17.createElement(
+    /* @__PURE__ */ React18.createElement("div", { className: "gl-pad" }, stale && /* @__PURE__ */ React18.createElement(Problem, null, "Installation settings changed. Reload them before saving a new value."), /* @__PURE__ */ React18.createElement("div", null, /* @__PURE__ */ React18.createElement("h4", null, "Before starting work"), /* @__PURE__ */ React18.createElement("p", null, "Set a resource threshold to zero to disable that check. See Stats for machine readings.")), fields("memory_mib", "disk_mib", "cpu_percent"), /* @__PURE__ */ React18.createElement("h4", null, "Recovery"), fields("retries", "run_minutes", "miss_limit", "miss_minutes"), value.run_minutes > 55 && /* @__PURE__ */ React18.createElement("p", null, "Long runs may lose repository access when the GitHub App token expires after one hour."), /* @__PURE__ */ React18.createElement(Check, { checked: tech.enabled, onChange: (enabled) => changeTech({ enabled }) }, "Run periodic Technician checks in addition to incident recovery"), tech.enabled && /* @__PURE__ */ React18.createElement(React18.Fragment, null, /* @__PURE__ */ React18.createElement(Cron, { value: tech.cron, onChange: (cron) => changeTech({ cron }) }), /* @__PURE__ */ React18.createElement(
       Input,
       {
         label: "Technician scheduled prompt",
@@ -7503,7 +7577,7 @@ function Limits() {
         value: tech.prompt,
         onChange: (prompt) => changeTech({ prompt })
       }
-    )), /* @__PURE__ */ React17.createElement("h4", null, "Session output and resource samples"), fields("detail_days", "detail_mib"), /* @__PURE__ */ React17.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React17.createElement(Button, { tone: "primary", disabled: !dirty || stale, onClick: save }, "Save installation settings"), (dirty || stale) && /* @__PURE__ */ React17.createElement(Button, { onClick: reset }, stale ? "Reload installation settings" : "Discard edits")))
+    )), /* @__PURE__ */ React18.createElement("h4", null, "Session output and resource samples"), fields("detail_days", "detail_mib"), /* @__PURE__ */ React18.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React18.createElement(Button, { tone: "primary", disabled: !dirty || stale, onClick: save }, "Save installation settings"), (dirty || stale) && /* @__PURE__ */ React18.createElement(Button, { onClick: reset }, stale ? "Reload installation settings" : "Discard edits")))
   );
 }
 function Repairs() {
@@ -7511,22 +7585,22 @@ function Repairs() {
   const records = [...state.repairs].sort(
     (a, b) => Number(b.id === destination?.repair) - Number(a.id === destination?.repair)
   );
-  return /* @__PURE__ */ React17.createElement(
+  return /* @__PURE__ */ React18.createElement(
     Panel,
     {
       name: "Repair notebook",
       sub: "Proposals are local. Only the operator can choose to replace the installed plugin."
     },
-    /* @__PURE__ */ React17.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React17.createElement("p", null, "The ", /* @__PURE__ */ React17.createElement(Doc, { topic: "technician" }, "Technician"), " can stop stalled work and call the Repair Service. Review the diagnosis and patch, repeat the reported test and check the rollback instructions before installing any change."), /* @__PURE__ */ React17.createElement("div", null, /* @__PURE__ */ React17.createElement(Doc, { topic: "repair", standalone: true }, "Review, install or roll back a repair"))),
-    !state.repairs.length && /* @__PURE__ */ React17.createElement(Empty, null, "No local repairs recorded."),
-    records.map((x) => /* @__PURE__ */ React17.createElement("div", { key: x.id, className: "gl-pad gl-rule" }, /* @__PURE__ */ React17.createElement(
+    /* @__PURE__ */ React18.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React18.createElement("p", null, "The ", /* @__PURE__ */ React18.createElement(Doc, { topic: "technician" }, "Technician"), " can stop stalled work and call the Repair Service. Review the diagnosis and patch, repeat the reported test and check the rollback instructions before installing any change."), /* @__PURE__ */ React18.createElement("div", null, /* @__PURE__ */ React18.createElement(Doc, { topic: "repair", standalone: true }, "Review, install or roll back a repair"))),
+    !state.repairs.length && /* @__PURE__ */ React18.createElement(Empty, null, "No local repairs recorded."),
+    records.map((x) => /* @__PURE__ */ React18.createElement("div", { key: x.id, className: "gl-pad gl-rule" }, /* @__PURE__ */ React18.createElement(
       Help,
       {
         expanded: x.id === destination?.repair,
         title: x.title + " \xB7 " + title(x.status) + " \xB7 " + format(x.created, true)
       },
-      /* @__PURE__ */ React17.createElement("p", null, state.projects.find((p) => p.id === x.project)?.name || "Installation", " \xB7 Gal\xE8re ", x.version),
-      /* @__PURE__ */ React17.createElement(
+      /* @__PURE__ */ React18.createElement("p", null, state.projects.find((p) => p.id === x.project)?.name || "Installation", " \xB7 Gal\xE8re ", x.version),
+      /* @__PURE__ */ React18.createElement(
         Pairs,
         {
           items: Object.entries(x.details).map(([k, v]) => [
@@ -7535,7 +7609,7 @@ function Repairs() {
           ])
         }
       ),
-      /* @__PURE__ */ React17.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React17.createElement(Button, { tone: "small", onClick: () => go("Forum", { repair: x.id }) }, "Related topics"), /* @__PURE__ */ React17.createElement(
+      /* @__PURE__ */ React18.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React18.createElement(Button, { tone: "small", onClick: () => go("Forum", { repair: x.id }) }, "Related topics"), /* @__PURE__ */ React18.createElement(
         Button,
         {
           tone: "small",
@@ -7543,7 +7617,7 @@ function Repairs() {
         },
         "Ask Repair Service"
       )),
-      x.history?.map((row, i) => /* @__PURE__ */ React17.createElement("p", { key: i }, format(row.at, true), " \xB7 ", row.version, " \xB7 ", row.status, " ", row.assessment))
+      x.history?.map((row, i) => /* @__PURE__ */ React18.createElement("p", { key: i }, format(row.at, true), " \xB7 ", row.version, " \xB7 ", row.status, " ", row.assessment))
     )))
   );
 }
@@ -7592,24 +7666,24 @@ function textSelectionPreference(storage) {
 function App({ ctx, selection }) {
   const selectable = useSyncExternalStore2(selection.subscribe, selection.get);
   const pointer = useRef11();
-  const [state, setState] = useState17();
-  const [project, setProject] = useState17("");
-  const [page, setPage] = useState17("Overview");
-  const [{ destination, visit }, jump2] = useState17({ destination: "", visit: 0 });
-  const [stack, setStack] = useState17([]);
-  const [pending, busy] = useState17(false);
-  const [revision, reload] = useState17(0);
-  const [notice, announce] = useState17();
-  const [operation, showOperation] = useState17();
-  const [log, showLogs] = useState17("");
-  const [unreachable, warn] = useState17("");
-  const [recovery, setRecovery] = useState17("");
+  const [state, setState] = useState18();
+  const [project, setProject] = useState18("");
+  const [page, setPage] = useState18("Overview");
+  const [{ destination, visit }, jump2] = useState18({ destination: "", visit: 0 });
+  const [stack, setStack] = useState18([]);
+  const [pending, busy] = useState18(false);
+  const [revision, reload] = useState18(0);
+  const [notice, announce] = useState18();
+  const [operation, showOperation] = useState18();
+  const [log, showLogs] = useState18("");
+  const [unreachable, warn] = useState18("");
+  const [recovery, setRecovery] = useState18("");
   const blocked = useRef11(false);
   const update = useCallback2((reason) => {
     blocked.current = !!reason;
     setRecovery(reason);
   }, []);
-  const [confirmation, confirm] = useState17();
+  const [confirmation, confirm] = useState18();
   const drafts = useRef11(/* @__PURE__ */ new Set());
   const pipelineSelection = useRef11(/* @__PURE__ */ new Map());
   const runFilters = useRef11(/* @__PURE__ */ new Map());
@@ -7733,7 +7807,7 @@ function App({ ctx, selection }) {
       clearTimeout(slow);
     }
   };
-  useEffect15(() => {
+  useEffect16(() => {
     let active = true;
     let timer;
     let polling = false;
@@ -7757,7 +7831,7 @@ function App({ ctx, selection }) {
       clearTimeout(timer);
     };
   }, [project, revision]);
-  useEffect15(() => {
+  useEffect16(() => {
     if (!notice || notice.error) return;
     const t = setTimeout(() => announce(), 5e3);
     return () => clearTimeout(t);
@@ -7769,10 +7843,11 @@ function App({ ctx, selection }) {
       ask("Discard changes", "You\u2019ll lose your unsaved changes. Cancel to continue editing.", work);
     else work();
   };
-  const go = (next, target = "") => {
+  const go = (next, target = "", projectId) => {
     if (page === next && !target) return;
     guard2(() => {
       announce();
+      if (projectId) setProject(projectId);
       setPage(next);
       jump2({ destination: target, visit: visit + 1 });
       setStack([]);
@@ -7852,7 +7927,7 @@ function App({ ctx, selection }) {
   }, onError);
   const Page = pages2[page];
   const current = state?.project;
-  useEffect15(() => {
+  useEffect16(() => {
     frame.current?.scrollTo(0, 0);
   }, [page, current?.id]);
   const live = !!(state?.cron.enabled && !state.hermes_paused && state.pulse && state.now - state.pulse < Math.max(150, (state.cron.minutes || 1) * 125));
@@ -7894,7 +7969,7 @@ function App({ ctx, selection }) {
     retryRead,
     announce
   };
-  return /* @__PURE__ */ React18.createElement(Context.Provider, { value: api }, /* @__PURE__ */ React18.createElement(
+  return /* @__PURE__ */ React19.createElement(Context.Provider, { value: api }, /* @__PURE__ */ React19.createElement(
     "div",
     {
       ref: root,
@@ -7915,11 +7990,11 @@ function App({ ctx, selection }) {
         if (!e.target.closest(".gl-message") && e.target.closest("button, a, summary")) clearSuccess();
       }
     },
-    /* @__PURE__ */ React18.createElement("style", null, styles_default),
-    /* @__PURE__ */ React18.createElement(Message, null),
-    state?.upgrades?.map((row) => /* @__PURE__ */ React18.createElement(Problem, { key: row.id }, /* @__PURE__ */ React18.createElement("strong", null, row.name), " \xB7 ", row.problem, " After fixing the project, reopen Gal\xE8re and check the settings before starting automation.", " ", /* @__PURE__ */ React18.createElement(Doc, { topic: "troubleshooting", standalone: true }, "Recover a paused upgrade"))),
-    unreachable && /* @__PURE__ */ React18.createElement(Problem, null, /* @__PURE__ */ React18.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React18.createElement("span", null, state ? "Showing the last available data. " : "", unreachable), /* @__PURE__ */ React18.createElement(Button, { onClick: () => reload((v) => v + 1) }, "Try again"), /* @__PURE__ */ React18.createElement(Doc, { topic: "troubleshooting", standalone: true }, "Troubleshooting"), project && /* @__PURE__ */ React18.createElement(Button, { onClick: () => guard2(() => select("")) }, "Open first project"))),
-    state ? /* @__PURE__ */ React18.createElement("div", { className: "gl-frame", ref: frame, onFocus: revealFocus }, /* @__PURE__ */ React18.createElement("div", { className: "gl-head" }, /* @__PURE__ */ React18.createElement(Brand, null), current && /* @__PURE__ */ React18.createElement(React18.Fragment, null, /* @__PURE__ */ React18.createElement("span", { className: "gl-divider" }), /* @__PURE__ */ React18.createElement(
+    /* @__PURE__ */ React19.createElement("style", null, styles_default),
+    /* @__PURE__ */ React19.createElement(Message, null),
+    state?.upgrades?.map((row) => /* @__PURE__ */ React19.createElement(Problem, { key: row.id }, /* @__PURE__ */ React19.createElement("strong", null, row.name), " \xB7 ", row.problem, " After fixing the project, reopen Gal\xE8re and check the settings before starting automation.", " ", /* @__PURE__ */ React19.createElement(Doc, { topic: "troubleshooting", standalone: true }, "Recover a paused upgrade"))),
+    unreachable && /* @__PURE__ */ React19.createElement(Problem, null, /* @__PURE__ */ React19.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React19.createElement("span", null, state ? "Showing the last available data. " : "", unreachable), /* @__PURE__ */ React19.createElement(Button, { onClick: () => reload((v) => v + 1) }, "Try again"), /* @__PURE__ */ React19.createElement(Doc, { topic: "troubleshooting", standalone: true }, "Troubleshooting"), project && /* @__PURE__ */ React19.createElement(Button, { onClick: () => guard2(() => select("")) }, "Open first project"))),
+    state ? /* @__PURE__ */ React19.createElement("div", { className: "gl-frame", ref: frame, onFocus: revealFocus }, /* @__PURE__ */ React19.createElement("div", { className: "gl-head" }, /* @__PURE__ */ React19.createElement(Brand, null), current && /* @__PURE__ */ React19.createElement(React19.Fragment, null, /* @__PURE__ */ React19.createElement("span", { className: "gl-divider" }), /* @__PURE__ */ React19.createElement(
       "select",
       {
         "aria-label": "Project",
@@ -7931,8 +8006,8 @@ function App({ ctx, selection }) {
           guard2(() => select(id2));
         }
       },
-      state.projects.map((x) => /* @__PURE__ */ React18.createElement("option", { key: x.id, value: x.id }, projectName(state, x.id)))
-    ), /* @__PURE__ */ React18.createElement(
+      state.projects.map((x) => /* @__PURE__ */ React19.createElement("option", { key: x.id, value: x.id }, projectName(state, x.id)))
+    ), /* @__PURE__ */ React19.createElement(
       Button,
       {
         tone: "ghost",
@@ -7941,7 +8016,7 @@ function App({ ctx, selection }) {
         icon: "plus",
         onClick: () => open("wizard")
       }
-    )), /* @__PURE__ */ React18.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React18.createElement("div", { className: "gl-head-tools" }, /* @__PURE__ */ React18.createElement("button", { type: "button", className: "gl-text-btn", onClick: () => showLogs({ filter: "all" }) }, "Logs"), /* @__PURE__ */ React18.createElement(Doc, { topic: "home", standalone: true }, "Docs"), /* @__PURE__ */ React18.createElement(
+    )), /* @__PURE__ */ React19.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React19.createElement("div", { className: "gl-head-tools" }, /* @__PURE__ */ React19.createElement("button", { type: "button", className: "gl-text-btn", onClick: () => showLogs({ filter: "all" }) }, "Logs"), /* @__PURE__ */ React19.createElement(Doc, { topic: "home", standalone: true }, "Docs"), /* @__PURE__ */ React19.createElement(
       "button",
       {
         className: "gl-signal",
@@ -7949,9 +8024,9 @@ function App({ ctx, selection }) {
         title: "View scheduling for this installation",
         onClick: () => go("Service", "Installation")
       },
-      /* @__PURE__ */ React18.createElement("i", { className: live ? "on" : "" }),
-      /* @__PURE__ */ React18.createElement("span", null, status)
-    ), /* @__PURE__ */ React18.createElement(
+      /* @__PURE__ */ React19.createElement("i", { className: live ? "on" : "" }),
+      /* @__PURE__ */ React19.createElement("span", null, status)
+    ), /* @__PURE__ */ React19.createElement(
       Button,
       {
         tone: "ghost",
@@ -7960,7 +8035,7 @@ function App({ ctx, selection }) {
         title: "Refresh current data",
         onClick: retryRead
       }
-    )), /* @__PURE__ */ React18.createElement("nav", { className: "gl-global", "aria-label": "Gal\xE8re installation" }, ["Service", "Settings"].map((name) => /* @__PURE__ */ React18.createElement(
+    )), /* @__PURE__ */ React19.createElement("nav", { className: "gl-global", "aria-label": "Gal\xE8re installation" }, ["Service", "Settings"].map((name) => /* @__PURE__ */ React19.createElement(
       "button",
       {
         type: "button",
@@ -7969,9 +8044,9 @@ function App({ ctx, selection }) {
         onClick: () => go(name),
         "aria-current": page === name ? "page" : void 0
       },
-      /* @__PURE__ */ React18.createElement(Icon, { name }),
+      /* @__PURE__ */ React19.createElement(Icon, { name }),
       name
-    )))), /* @__PURE__ */ React18.createElement("nav", { className: "gl-nav", "aria-label": "Gal\xE8re" }, kinds.filter((k) => current || k === "Overview" || k === "Forum").map((k) => /* @__PURE__ */ React18.createElement(
+    )))), /* @__PURE__ */ React19.createElement("nav", { className: "gl-nav", "aria-label": "Gal\xE8re" }, kinds.filter((k) => current || k === "Overview" || k === "Forum").map((k) => /* @__PURE__ */ React19.createElement(
       "button",
       {
         key: k,
@@ -7979,21 +8054,21 @@ function App({ ctx, selection }) {
         disabled: pending,
         onClick: () => go(k)
       },
-      /* @__PURE__ */ React18.createElement(Icon, { name: k }),
-      /* @__PURE__ */ React18.createElement("span", null, k),
-      k === "Forum" && state.forum.unread > 0 && /* @__PURE__ */ React18.createElement("span", { className: "gl-nav-count" }, state.forum.unread, /* @__PURE__ */ React18.createElement("i", { className: "gl-sr" }, state.forum.unread === 1 ? " unread topic" : " unread topics")),
-      k === "Overview" && state.notices.length > 0 && /* @__PURE__ */ React18.createElement("span", { className: "gl-nav-count" }, state.notices.length, /* @__PURE__ */ React18.createElement("i", { className: "gl-sr" }, state.notices.length === 1 ? " pending decision" : " pending decisions"))
-    ))), /* @__PURE__ */ React18.createElement("main", { className: "gl-body", key: visit + "-" + page + current?.id }, project && current?.id !== project ? /* @__PURE__ */ React18.createElement("p", { role: "status" }, "Opening project\u2026") : !current && kinds.includes(page) && page !== "Forum" ? /* @__PURE__ */ React18.createElement(Welcome, null) : /* @__PURE__ */ React18.createElement(Page, null))) : !unreachable && !recovery && /* @__PURE__ */ React18.createElement("div", { role: "status", className: "gl-empty" }, "Connecting to Hermes\u2026"),
+      /* @__PURE__ */ React19.createElement(Icon, { name: k }),
+      /* @__PURE__ */ React19.createElement("span", null, k),
+      k === "Forum" && state.forum.unread > 0 && /* @__PURE__ */ React19.createElement("span", { className: "gl-nav-count" }, state.forum.unread, /* @__PURE__ */ React19.createElement("i", { className: "gl-sr" }, state.forum.unread === 1 ? " unread topic" : " unread topics")),
+      k === "Overview" && state.notices.length > 0 && /* @__PURE__ */ React19.createElement("span", { className: "gl-nav-count" }, state.notices.length, /* @__PURE__ */ React19.createElement("i", { className: "gl-sr" }, state.notices.length === 1 ? " pending decision" : " pending decisions"))
+    ))), /* @__PURE__ */ React19.createElement("main", { className: "gl-body", key: visit + "-" + page + current?.id }, project && current?.id !== project ? /* @__PURE__ */ React19.createElement("p", { role: "status" }, "Opening project\u2026") : !current && kinds.includes(page) && page !== "Forum" ? /* @__PURE__ */ React19.createElement(Welcome, null) : /* @__PURE__ */ React19.createElement(Page, null))) : !unreachable && !recovery && /* @__PURE__ */ React19.createElement("div", { role: "status", className: "gl-empty" }, "Connecting to Hermes\u2026"),
     stack.map(({ kind, ...props }, index) => {
       const Component = sheets[kind];
-      return /* @__PURE__ */ React18.createElement(Component, { key: kind + index, ...props });
+      return /* @__PURE__ */ React19.createElement(Component, { key: kind + index, ...props });
     }),
-    confirmation && /* @__PURE__ */ React18.createElement(
+    confirmation && /* @__PURE__ */ React19.createElement(
       Sheet,
       {
         name: confirmation.name,
         close: () => confirm(),
-        footer: /* @__PURE__ */ React18.createElement(React18.Fragment, null, /* @__PURE__ */ React18.createElement(Button, { onClick: () => confirm() }, "Cancel"), /* @__PURE__ */ React18.createElement(
+        footer: /* @__PURE__ */ React19.createElement(React19.Fragment, null, /* @__PURE__ */ React19.createElement(Button, { onClick: () => confirm() }, "Cancel"), /* @__PURE__ */ React19.createElement(
           Button,
           {
             tone: confirmation.tone,
@@ -8005,9 +8080,9 @@ function App({ ctx, selection }) {
           confirmation.name
         ))
       },
-      /* @__PURE__ */ React18.createElement("div", null, confirmation.note)
+      /* @__PURE__ */ React19.createElement("div", null, confirmation.note)
     ),
-    log && /* @__PURE__ */ React18.createElement(Diagnostics, { ...log })
+    log && /* @__PURE__ */ React19.createElement(Diagnostics, { ...log })
   ));
 }
 var main_default = {
@@ -8018,7 +8093,7 @@ var main_default = {
     ctx.registerSettingsPage?.({
       id: "preferences",
       title: "Gal\xE8re",
-      render: () => /* @__PURE__ */ React18.createElement(DeveloperSettings, { selection, native: true })
+      render: () => /* @__PURE__ */ React19.createElement(DeveloperSettings, { selection, native: true })
     });
     const path = "/galere/";
     ctx.registerMany([
@@ -8026,7 +8101,7 @@ var main_default = {
         id: "page",
         area: ROUTES_AREA,
         data: { path },
-        render: () => /* @__PURE__ */ React18.createElement(App, { ctx, selection })
+        render: () => /* @__PURE__ */ React19.createElement(App, { ctx, selection })
       },
       { id: "nav", area: SIDEBAR_NAV_AREA, data: { path, label: "Gal\xE8re", codicon: "project" } },
       {

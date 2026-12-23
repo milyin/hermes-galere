@@ -15,6 +15,7 @@ from . import (
     prerequisites,
     staff,
     terminal,
+    updates,
     views,
 )
 from .config import STAFF, InvalidFields, Project, Settings, Worker, schedule_preview, settings
@@ -211,6 +212,10 @@ class Service:
 
     def operator(self, action, data):
         p = data.get("project", "")
+        if action == "check_update":
+            return updates.check(self.store)
+        if action == "update_plugin":
+            return updates.install(self.store, data)
         if action in forum.WRITES:
             with self.store.transaction("operator") as tx:
                 return forum.write(tx, action, data)

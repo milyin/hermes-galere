@@ -274,10 +274,11 @@ function App({ ctx, selection }) {
       ask('Discard changes', 'You’ll lose your unsaved changes. Cancel to continue editing.', work)
     else work()
   }
-  const go = (next, target = '') => {
+  const go = (next, target = '', projectId) => {
     if (page === next && !target) return
     guard(() => {
       announce()
+      if (projectId) setProject(projectId)
       setPage(next)
       jump({ destination: target, visit: visit + 1 })
       setStack([])

@@ -101,7 +101,7 @@ Skip a scheduled occurrence if its previous run is active or the new run cannot 
 
 **Workflow** combines Team, Operations, Pipelines and Schedules in `workflow.yaml`. **Project** keeps repositories, identity mappings, limits, labels, project guidance and backup in `project.yaml`. Each set of forms shares a draft with its exact YAML tab. Each file has an independent installed template and a last accepted base in project Git. A local three-way merge can be reviewed or discarded. Conflict markers prevent saving. Repair Service can suggest replacements for conflict blocks. Only an explicit save activates them.
 
-Apply project instructions over the base prompts. Keep GitHub conventions in the project layer. Each invocation records its prompt version, harness, model, effort and identity. **Runs** lists actual turns and skipped occurrences, with detailed events in the journal. **Stats** summarizes time windows. **Service** controls installation and repairs. **Settings** holds browser preferences shared across projects.
+Apply project instructions over the base prompts. Keep GitHub conventions in the project layer. Each invocation records its prompt version, harness, model, effort and identity. **Runs** lists actual turns and skipped occurrences, with detailed events in the journal. **Stats** summarizes time windows. **Service** controls installation and repairs. **Settings** holds shared browser preferences, plugin updates and links to review each project’s templates.
 
 | Location | Contents |
 |---|---|

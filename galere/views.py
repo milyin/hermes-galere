@@ -64,6 +64,7 @@ def summary(tx, project="", staff=None, *, compact=False):
         dict(
             id=p["id"],
             name=p["config"]["name"],
+            revision=p["revision"],
             slots=p["config"]["slots"],
             backup=bool(p["config"].get("backup")),
             used=p["used"],

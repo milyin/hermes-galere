@@ -30,6 +30,7 @@ import {
 import { Cron, Team, validName } from './configuration'
 import { useDocument, SaveBar } from './document-draft'
 import { YamlEditor } from './yaml-editor'
+import { Updates } from './updates'
 import { Prerequisites, ProjectChecks, projectReady } from './prerequisites'
 import {
   AccessGuide,
@@ -58,11 +59,18 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 export function Settings() {
   const { selection } = useApp()
+  const [section, show] = useState('Developer settings')
   return (
-    <>
-      <Heading name="Settings" note={scopes['Developer settings']} />
-      <DeveloperSettings selection={selection} />
-    </>
+    <Tabs label="Settings" items={['Developer settings', 'Updates']} selected={section} choose={show}>
+      {section === 'Updates' ? (
+        <Updates />
+      ) : (
+        <>
+          <Heading name="Settings" note={scopes[section]} />
+          <DeveloperSettings selection={selection} />
+        </>
+      )}
+    </Tabs>
   )
 }
 
@@ -82,23 +90,6 @@ export function Service() {
       {section === 'Installation' && (
         <>
           <Prerequisites />
-          <Help title="Verify a Galère update">
-            <p>
-              This tab loaded Galère {state.version}, build <code>{state.build}</code>. Compare it with the
-              build reported by <code>hermes galere-check</code> on the gateway machine.{' '}
-              <Doc topic="update">How to verify an update</Doc>
-            </p>
-            <p>
-              The scheduler reloads Galère in idle Staff profiles after an update. Let active turns finish. If
-              scheduling is off, run <code>hermes galere-check --refresh-staff</code>.{' '}
-              <LogLink action="refresh_staff">View profile reloads</LogLink>
-            </p>
-            <p>
-              If the check reports an older HTTP API, the WebApp can still use the gateway. For scripts that
-              call the API directly, run <code>hermes galere-check --refresh-http</code>.{' '}
-              <LogLink action="refresh_http">View API reloads</LogLink>
-            </p>
-          </Help>
           <Scheduler />
           <Team installation />
           <Limits />
@@ -163,7 +154,9 @@ function normalize(cfg) {
 
 export function ProjectPage() {
   const { project, act, ask, perform, write, select, pending, focusInvalid, open, destination } = useApp()
-  const [section, show] = useState(tabs.includes(destination) ? destination : 'General')
+  const [section, show] = useState(
+    tabs.includes(destination) && destination !== 'project.yaml' ? destination : 'General',
+  )
   const [verified, check] = useState()
   const [errors, mark] = useState({})
   const [issue, explain] = useState('')
@@ -212,6 +205,9 @@ export function ProjectPage() {
     failure: error,
     afterSave: clear,
   })
+  useEffect(() => {
+    if (destination === 'project.yaml') editor.changeView(destination, true)
+  }, [])
   const { cfg, peers } = editor.form
   const patch = (changes) => editor.update({ ...editor.form, cfg: { ...cfg, ...changes } })
   const verify = () => {

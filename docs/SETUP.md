@@ -371,7 +371,9 @@ This restores project settings and Worker memory. Local cards, histories, holds,
 
 Starting in 0.1.2, the next Codex turn in an existing project also gets the [Hermes account’s full access](#how-codex-runs). A turn already in progress keeps its original permissions. You can pause a project before updating if you want to review its eligible work first.
 
-1. Save any edits in the WebApp. In the default profile on the gateway machine, run `hermes plugins update galere`. This follows the original source. For a local installation, keep the original checkout available and commit changes there first. If you already installed the intended revision with `hermes plugins install milyin/hermes-galere --enable --force`, go to step 2.
+In the default Hermes profile, open **Settings → Updates**. **Check for updates** asks Hermes to check installed plugins and displays Galère’s recorded and available revisions. These can differ even when the version number stays the same. A pinned installation stays pinned. If the check is unavailable, inspect the source with `hermes plugins doctor galere` and use the terminal option below.
+
+1. Save edits in every tab. Choose **Update Galère** and confirm, or run `hermes plugins update galere` on the gateway machine in the default profile. Both use the installation’s recorded source. If Hermes requires interactive review, use the terminal. If the connection drops, verify the installed revision before trying again. For a local installation, keep the original checkout available and commit changes there first. If you already installed the intended revision with `hermes plugins install milyin/hermes-galere --enable --force`, go to step 2.
 2. Reload the Galère tab. If you have no projects, wait for **Prerequisites**. Otherwise open **Service → Installation**. Choose **Check again**. Each row should show a result. **No key** is expected until you import a GitHub App key.
 3. Check what Hermes is actually running.
 
@@ -379,9 +381,9 @@ Starting in 0.1.2, the next Codex turn in an existing project also gets the [Her
 hermes galere-check
 ```
 
-Compare the build printed by the command with **Service → Installation → Verify a Galère update** in this tab. The command checks files and running code without changing project data or restarting Hermes.
+Compare the build printed by the command with **Settings → Updates → Verify a Galère update** in this tab. The command checks files and running code without changing project data or restarting Hermes.
 
-Hermes can reload the default profile while other profiles still have an earlier copy of Galère in memory. The scheduler checks for build changes after collecting replies and refreshes idle managed profiles before dispatching new work. It leaves a running Galère turn alone until the scheduler collects its result. Follow **Service → Installation → View profile reloads** to see which profiles were refreshed.
+Hermes can reload the default profile while other profiles still have an earlier copy of Galère in memory. The scheduler checks for build changes after collecting replies and refreshes idle managed profiles before dispatching new work. It leaves a running Galère turn alone until the scheduler collects its result. Follow **Settings → Updates → Verify a Galère update → View profile reloads** to see which profiles were refreshed.
 
 If scheduling is off, or a profile still reports an older build after its turn finishes, run the following in the default Hermes profile.
 
@@ -415,7 +417,7 @@ Version 0.7.0 adds Copilot as a per-Worker choice. Existing Workers still use th
 
 Version 0.6.0 moves saved questions and repair requests to [Forum](FORUM.md#after-an-update). Open **Runs** and **Stats** directly in the main navigation. Keep an offline backup before upgrading. Earlier builds reject the new SQLite schema.
 
-Updating the plugin leaves your project’s `workflow.yaml` in place. To adopt the shorter pipelines supplied with 0.5.0, open **Workflow → workflow.yaml**, choose **Merge**, review the changes and **Save changes**. If the file contains custom routes, [resolve any conflicts](CONFIGURATION.md#merge-a-template-update) before saving. In **Workflow → Pipelines**, the supplied `report` route now goes from `propose` straight to `decision`. Open the `propose` operation to see which comment link the Architect must return.
+Updating the plugin leaves saved project prompts and workflows in place. Return to **Settings → Updates → Project templates** to [review changes for each project](CONFIGURATION.md#merge-a-template-update). Only **Save changes** in a project editor activates that draft. Started cards keep their captured workflows. To adopt the shorter pipelines supplied with 0.5.0, open **Workflow → workflow.yaml**, choose **Merge**, review the changes and **Save changes**. If the file contains custom routes, [resolve any conflicts](CONFIGURATION.md#merge-a-template-update) before saving. In **Workflow → Pipelines**, the supplied `report` route now goes from `propose` straight to `decision`. Open the `propose` operation to see which comment link the Architect must return.
 
 Open a card and look for **Waiting to start** or **Captured pipeline**. Each waiting card takes the latest definition when it [gets its first slot](PIPELINES.md#change-a-running-pipeline). Older releases saved the selected pipeline name without the original issue labels. Those tasks keep their selected name. To follow future changes to the project default, choose **Edit → Pipeline → Project default**. Unstarted umbrellas follow the umbrella rule.
 
@@ -429,7 +431,7 @@ The WebApp can continue through the gateway while the HTTP API catches up. For a
 hermes galere-check --refresh-http
 ```
 
-This asks Hermes to reload Galère only if the running gateway already matches the installed build and the HTTP API is behind. Hermes rescans plugins during activation. Galère checks both connections again before reporting success. Follow progress under **Service → Installation → Verify a Galère update → View API reloads**. If your Hermes version cannot reload the API, arrange a gateway restart when other work can be interrupted and repeat the check.
+This asks Hermes to reload Galère only if the running gateway already matches the installed build and the HTTP API is behind. Hermes rescans plugins during activation. Galère checks both connections again before reporting success. Follow progress under **Settings → Updates → Verify a Galère update → View API reloads**. If your Hermes version cannot reload the API, arrange a gateway restart when other work can be interrupted and repeat the check.
 
 ### Remove the plugin
 

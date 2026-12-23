@@ -117,6 +117,7 @@ Use `documents` with the selected project and its latest configuration revision.
 
 | `op` | Input and result |
 | --- | --- |
+| `status` | Returns `pending`, the file names (`project`, `workflow`) with changed template bases, and `different`, the saved prompt and definition paths that differ from the installed workflow. Use each project’s `revision` from `overview.projects`. |
 | `updates` | Returns `null` if the accepted workflow template is current. Otherwise `changed` lists updated prompt and definition paths and `edited` lists those with differing local edits. |
 | `open` | Returns the exact saved `files`, `revision` and the `base` and `installed` template IDs for each file under `templates`. |
 | `validate` | Send `files`. Returns the expanded `config` for the two documents and checks linked choices. |
@@ -158,6 +159,8 @@ The `apps` list contains numeric IDs. An inspected entry can include a verified 
 
 | Action | Required input and effect |
 |---|---|
+| `check_update` | Default profile and current top-level `build` required. Runs `hermes plugins check-updates --json` on demand. Returns Galère’s `status` of `pinned`, `current` or `available`, with full Git revisions `current` and `latest` for the latter two. |
+| `update_plugin` | Default profile and current top-level `build` required. Send only `current` and `latest` from the confirmed offer in `data`. Rechecks the offer, runs `hermes plugins update galere` and verifies the installed Git revision. Returns `revision` and `build`. [Verify the running version](SETUP.md#verify-an-update) before retrying an interrupted request. |
 | `check_prerequisites` | Optional numeric `app_id` to check first. Returns the readiness report above. No private keys, installation lists or tokens are returned. |
 | `discover_app` | `app_id` (number) and `repository` (`owner/name`). Uses the saved key to read the App and that repository’s installation. Returns only `id`, `slug` and `installation`. |
 | `verify` | Either a `config` draft or stored `project`. Returns one report per repository and assigned App with `repository`, `identity`, `ready` and `checks`. Each of `app`, `permissions`, `branch`, `operator` and the GitHub Manager’s `label` and `umbrella` has a `status` (`ready`, `missing`, `unknown` or `blocked`) and an optional `message`. The label is always checked, including with a legacy `check_label: false`. Backup access is separate. |
