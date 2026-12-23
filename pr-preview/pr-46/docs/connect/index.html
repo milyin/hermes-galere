@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connect an existing repository · Galère</title>
+  <meta name="description" content="Complete Prerequisites first. Connecting creates a paused project. You can inspect the configuration before any agents start.">
+  <meta name="theme-color" content="#105d55">
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/connect/">
+  <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/connect/">
+  <meta property="og:title" content="Connect an existing repository">
+  <meta property="og:description" content="Complete Prerequisites first. Connecting creates a paused project. You can inspect the configuration before any agents start.">
+  <meta property="og:site_name" content="Galère">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
+  <meta property="og:image:alt" content="Galère project overview in Hermes with simulated work">
+  <link rel="icon" type="image/svg+xml" href="/hermes-galere/pr-preview/pr-46/assets/galere.svg">
+  <link rel="preload" href="/hermes-galere/pr-preview/pr-46/assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/hermes-galere/pr-preview/pr-46/assets/site.css">
+  <script defer src="/hermes-galere/pr-preview/pr-46/assets/site.js"></script>
+</head>
+<body class="guide" data-base="/hermes-galere/pr-preview/pr-46/">
+  <a class="skip" href="#content">Skip to content</a>
+  <div class="preview">Preview of <a href="https://github.com/milyin/hermes-galere/pull/46">PR #46</a><span aria-hidden="true"> · </span><a href="/hermes-galere/">Go to the published site</a></div>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="/hermes-galere/pr-preview/pr-46/"><img width="34" height="34" src="/hermes-galere/pr-preview/pr-46/assets/galere.svg" alt="">Galère</a>
+      <nav aria-label="Main">
+        <a class="tour" href="/hermes-galere/pr-preview/pr-46/#how-it-works">How it works</a>
+        <a href="/hermes-galere/pr-preview/pr-46/docs/" aria-current="true">Docs</a>
+        <a href="https://github.com/milyin/hermes-galere">GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+      </nav>
+      <button class="open-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" hidden>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg><span>Search documentation</span><kbd>⌘ K</kbd>
+      </button>
+    </div>
+  </header>
+  
+    <div class="docs-layout">
+      <div class="sidebar">
+        <button type="button" class="topics" aria-controls="topics" aria-expanded="false" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg> Browse docs <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <nav id="topics" aria-label="Documentation">
+    <p>Get started</p>
+    <a href="/hermes-galere/pr-preview/pr-46/docs/" >Documentation</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/team/" >People and accounts</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/setup/" >Install Galère</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/github-app/" >Create a GitHub App</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/keys/" >Import a private key</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/connect/" aria-current="page">Connect a project</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/first-issue/" >Your first issue</a>
+    <p>Run a project</p>
+    <a href="/hermes-galere/pr-preview/pr-46/docs/webapp/" >WebApp tour</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/cards/" >Cards and approvals</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/forum/" >Forum and Staff messages</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/delivery/" >Follow a delivery</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/pipelines/" >Team and pipelines</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/schedules/" >Schedules and Stats</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/projects/" >Multiple repositories</a>
+    <p>Maintain Galère</p>
+    <a href="/hermes-galere/pr-preview/pr-46/docs/backup/" >Backup and restore</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/maintenance/" >Updates and repairs</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/troubleshooting/" >Troubleshooting</a>
+    <p>Reference</p>
+    <a href="/hermes-galere/pr-preview/pr-46/docs/configuration/" >Configuration</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/api/" >WebApp, CLI and Staff API</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/contracts/" >Runtime contracts</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/verification/" >Verification and limits</a>
+    <p>Contribute</p>
+    <a href="/hermes-galere/pr-preview/pr-46/docs/testing/" >Testing Galère</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/scenarios/" >Write a scenario</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-46/docs/site/" >Work on this site</a></nav>
+      </div>
+      <main id="content" tabindex="-1">
+        <div class="crumb"><a href="/hermes-galere/pr-preview/pr-46/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Get started</div>
+        <article class=""><h1 id="4-connect-an-existing-repository">Connect an existing repository</h1>
+<p>Complete <a href="/hermes-galere/pr-preview/pr-46/docs/setup/#prerequisites">Prerequisites</a> first. Connecting creates a paused project. You can inspect the configuration before any agents start.</p>
+<h2 id="enter-repository-details">Enter repository details<a class="permalink" href="#enter-repository-details" aria-label="Link to Enter repository details">#</a></h2>
+<p>Open <strong>Galère → Connect a project</strong>. For additional projects use <strong>Add project</strong> in the header or <strong>Service → Installation → Connect a project</strong>. To recover a previous configuration, choose <a href="/hermes-galere/pr-preview/pr-46/docs/backup/#7-back-up-or-restore-configuration">Restore backup</a> instead.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Example</th>
+<th>How Galère uses it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Repository</td>
+<td><code>https://github.com/acme/widget</code></td>
+<td>Paste a repository URL or enter <code>acme/widget</code>. You can add more repositories later.</td>
+</tr>
+<tr>
+<td>Operator account</td>
+<td><code>alex</code></td>
+<td>Your personal GitHub login. Galère checks instructions and approvals against this account.</td>
+</tr>
+<tr>
+<td>Target branch</td>
+<td><code>main</code></td>
+<td>Existing branch for approved changes. Look in the repository’s branch selector.</td>
+</tr>
+<tr>
+<td>Intake label</td>
+<td><code>galere</code></td>
+<td>The default <a href="/hermes-galere/pr-preview/pr-46/docs/cards/#intake-label">label for new cards</a>. Use a distinct label per installation.</td>
+</tr>
+<tr>
+<td>Project name</td>
+<td><code>Widget</code></td>
+<td>Optional display name. The default is the repository name.</td>
+</tr>
+<tr>
+<td>GitHub App</td>
+<td><code>galere-acme[bot]</code></td>
+<td>Select the App installed on this repository. If the key is missing, choose <strong>Set up another App</strong>.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Two labels must exist in each repository before you can connect it or start automation. Choose a separate intake label for this installation. Also create <code>umbrella</code> for <a href="/hermes-galere/pr-preview/pr-46/docs/cards/#umbrella-issues">ongoing project goals</a>. For an ordinary task use the intake label alone. For a goal use both. Choose <strong>Find or create a label</strong> beside <strong>Intake label</strong>. If the label is missing, choose <strong>New label</strong> on GitHub, enter the same name, pick a color and save. Leave the label off issues until you are ready to assign them. Review issues already carrying it before starting. You can also create the label with your own GitHub CLI account.</p>
+<pre><code class="language-sh">gh api repos/acme/widget/labels -X POST -f name=galere -f color=467A71 -f description=&quot;Ready for Galère on main&quot;
+gh api repos/acme/widget/labels -X POST -f name=umbrella -f color=6554C0 -f description=&quot;Project goal and ordered work maintained by the Architect&quot;
+</code></pre>
+<p>Choose <strong>Verify access</strong>. <strong>Back</strong> preserves answers in the current dialog. Closing the dialog discards the project draft after confirmation. Imported keys remain in Hermes.</p>
+<h2 id="review-the-connection">Review the connection<a class="permalink" href="#review-the-connection" aria-label="Link to Review the connection">#</a></h2>
+<p><strong>Verify access</strong> looks up the <a href="https://docs.github.com/en/rest/apps/apps?apiVersion=2022-11-28#get-a-repository-installation-for-the-authenticated-app">App and its installation on the repository</a>, requests a scoped token and checks the branch, operator, intake and umbrella labels and <a href="https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app">reported permissions</a>. It leaves the repository unchanged. Check the returned bot name, branch and account. Each row in <strong>Project prerequisites</strong> is required. Branch rules, model access and CI still need a small real test.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Status</th>
+<th>Next step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ready</td>
+<td>Continue when every App and repository shows ready.</td>
+</tr>
+<tr>
+<td>Missing</td>
+<td>Follow the link on that row. Create the label, select another branch or grant the required permissions. Use <strong>Back</strong> to edit your answers.</td>
+</tr>
+<tr>
+<td>Unverified</td>
+<td>Check the key, installation, network and reported error. A failed request leaves the check unresolved.</td>
+</tr>
+<tr>
+<td>Not checked</td>
+<td>Fix the App connection first so Galère can read the repository.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Choose <strong>Check again</strong> after a fix. To test changes later, open <strong>Project → GitHub access → Verify access</strong>. This checks the draft. Saving changes to repository access, the target branch, operator or label runs fresh checks before activating them. If a check fails, keep your draft open and use <strong>View diagnostic log</strong> to <a href="/hermes-galere/pr-preview/pr-46/docs/schedules/#diagnostic-log">trace the attempt</a>.</p>
+<p>For a first project, keep the supplied workflow. If you already have a trusted team and pipeline definition, select <strong>Use an existing workflow.yaml</strong> on the review page. Choose a file or paste the text and select <strong>Validate workflow</strong>. <a href="/hermes-galere/pr-preview/pr-46/docs/configuration/#reuse-a-workflow">Reusing a workflow</a> leaves the repository, operator and credentials on this installation.</p>
+<p><a href="/hermes-galere/pr-preview/pr-46/docs/images/project-prerequisites.png"><img src="/hermes-galere/pr-preview/pr-46/docs/images/project-prerequisites.png" alt="A missing intake label disables Create project. The failed row links to the repository’s labels." width="1280" height="860" loading="lazy"></a></p>
+<details>
+<summary>Enter App details manually</summary>
+<p>Choose <strong>Enter App details manually</strong> under the GitHub App selector. Paste the public App URL (<code>https://github.com/apps/galere-acme</code>) or its slug (<code>galere-acme</code>). For <strong>Installation ID</strong>, paste the installation’s <strong>Configure</strong> URL or its final number, for example <code>987654</code> in <code>https://github.com/settings/installations/987654</code>. <strong>App ID</strong> identifies the bot. <strong>Installation ID</strong> identifies its grant on one account. Manual entry still requires <strong>Verify access</strong>. If the installation lacks the required permissions, update them on GitHub and have the owner approve the change.</p>
+</details>
+<p>Under <strong>Coding tools</strong>, select a CLI for each Worker if both are ready. For example, choose <strong>Copilot</strong> for Reviewer and leave Developer on <strong>Codex</strong>. With only one CLI ready, all new Workers use it. If you supply a <code>workflow.yaml</code>, its settings take precedence.</p>
+<ol>
+<li>Choose <strong>Create project → Keep paused</strong> to customize it first. Galère rechecks the tools and the selected repository access before saving. If a check fails, keep the dialog open, fix the problem and retry with your existing answers.</li>
+<li>In <strong>Workflow → Team</strong>, review the Workers' models and reasoning settings. A blank model uses the <a href="/hermes-galere/pr-preview/pr-46/docs/pipelines/#choose-a-model-and-instructions">default for that CLI or profile</a>. Add build and test commands, repository conventions and project boundaries under <strong>Project → General → Project instructions</strong>. Role-specific prompt overrides belong in <strong>Workflow → Team → Edit</strong>. Put the task itself in the issue.</li>
+<li>Check <strong>Workflow → Schedules</strong>. The GitHub Manager's <code>intake</code> pass runs every ten minutes in UTC. The Architect runs daily at 08:00 UTC and <a href="/hermes-galere/pr-preview/pr-46/docs/schedules/#scheduler-and-schedules">reacts to new evidence</a>. It can create issues and label them for work. Review the project direction and costs before enabling automation. The Technician schedule starts disabled. The Reviewer independently checks the whole goal on each umbrella card. The Project Manager is interactive. One Worker slot is allocated to the project by default.</li>
+</ol>
+<h2 id="give-staff-access-to-models">Give Staff access to models<a class="permalink" href="#give-staff-access-to-models" aria-label="Link to Give Staff access to models">#</a></h2>
+<p>If your provider needs per-profile setup, prepare Staff while the project stays paused. Otherwise you can let Galère create the profiles at startup.</p>
+<ul>
+<li>In <strong>Workflow → Team</strong>, select <strong>Create profile</strong> for the GitHub Manager and Project Manager. In <strong>Service → Installation</strong>, create the shared Technician and Repair Service profiles.</li>
+<li>The profile names appear beside the roles and in <code>hermes profile list</code>. For <strong>My Tools</strong>, Galère creates <code>galere-gm-my-tools</code> and <code>galere-pm-my-tools</code>. If another project uses the same names, the next pair gets <code>-2</code>. When the project name has no usable letters or digits for Hermes, Galère tries the first repository name. Existing profiles keep their names after an upgrade or project rename.</li>
+<li>Galère requests new profiles without copying the owner's credentials. Hermes may resolve an existing shared sign-in. If the provider requires an API key in each profile, use Hermes' own model setup for that profile, for example <code>hermes -p galere-technician setup</code>. Never put model keys in the project document.</li>
+<li>Use <strong>Chat</strong> beside each role to confirm the profile can answer in Hermes. For the Project Manager try “Show me the current pipeline and suggest a review checklist. Leave the configuration unchanged.” The GitHub Manager's repository commands are available during a scheduled or manually started Manager pass.</li>
+<li>Select a strong tool-capable model for the Repair Service and ensure its reasoning setting is supported. Local code investigation uses an offline candidate. Install Linux bubblewrap (<code>bwrap</code>) and allow unprivileged user namespaces for that feature. Local state repair works without bubblewrap.</li>
+</ul>
+<h2 id="start-automation">Start automation<a class="permalink" href="#start-automation" aria-label="Link to Start automation">#</a></h2>
+<p>Use <strong>Overview → Start automation</strong>. Check eligible issues, who can approve, model costs and the projects affected. <strong>Enable scheduler and start</strong> turns on the shared one-minute Hermes cron job and starts this project. With an existing scheduler the button says <strong>Start project</strong>. Both paths check every CLI needed by the team and its started cards, verify GitHub again and prepare the managed profiles. A profile name collision stops setup and leaves the unrelated profile alone.</p>
+<p>The startup checklist shows which step is running. You can open <strong>View diagnostic log</strong> during the check and return to it without interrupting setup. Galère checks local tools and repository access before preparing the four profiles. It then verifies the project revision, enables the shared scheduler if requested and checks access again before starting.</p>
+<p><a href="/hermes-galere/pr-preview/pr-46/docs/images/starting.png"><img src="/hermes-galere/pr-preview/pr-46/docs/images/starting.png" alt="Startup in progress. Galère is preparing the Technician and the remaining steps are waiting." width="1280" height="860" loading="lazy"></a></p>
+<ul>
+<li><strong>Startup stopped</strong> shows the failed step. Follow its link, fix the cause and choose <strong>Retry startup</strong>. A missing or unverified label blocks startup. Prepared profiles remain available. If the scheduler was enabled, it stays on for other projects. Check the project status before retrying after a connection loss.</li>
+<li><strong>Automation started</strong> confirms activation. Choose <strong>View runs</strong> to follow the first run, or <strong>Done</strong> to return to Overview. <strong>Logs</strong> keeps recent checks available after you close the dialog.</li>
+</ul>
+<p><strong>Scheduler active</strong> means the gateway checked in recently. Open <strong>Service → Installation</strong> for the last check and affected projects. <strong>Enable scheduler</strong> alone preserves all project pauses. Unpaused projects can dispatch work when scheduling resumes. Closing your browser leaves automation running.</p>
+</article>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/08024dbb7103403587fd43b2922be087ed06478c/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <nav class="neighbors" aria-label="Adjacent pages">
+          <a href="/hermes-galere/pr-preview/pr-46/docs/keys/"><span>Previous</span>Import a private key</a><a href="/hermes-galere/pr-preview/pr-46/docs/first-issue/"><span>Next</span>Your first issue</a>
+        </nav>
+      </main>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#enter-repository-details">Enter repository details</a><a class="h2" href="#review-the-connection">Review the connection</a><a class="h2" href="#give-staff-access-to-models">Give Staff access to models</a><a class="h2" href="#start-automation">Start automation</a></nav></aside>
+    </div>
+  <footer>
+    <div class="wrap">
+      <a class="brand" href="/hermes-galere/pr-preview/pr-46/"><img width="34" height="34" src="/hermes-galere/pr-preview/pr-46/assets/galere.svg" alt="">Galère</a>
+      <span>v0.7.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <nav aria-label="More resources">
+        <a href="/hermes-galere/pr-preview/pr-46/docs/troubleshooting/">Troubleshooting</a>
+        <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.fr.md" lang="fr">Français</a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.ru.md" lang="ru">Русский</a>
+      </nav>
+    </div>
+  </footer>
+  <dialog aria-label="Search documentation" id="search">
+    <div class="search-bar">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg>
+      <input type="search" aria-label="Search documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false">
+      <button type="button" aria-label="Close search"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
+    </div>
+    <p role="status"></p>
+    <ul></ul>
+    <div class="hints"><span>↑ ↓ Navigate</span><span>Enter Open</span><span>Esc Close</span></div>
+  </dialog>
+</body>
+</html>
