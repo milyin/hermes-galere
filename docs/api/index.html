@@ -224,7 +224,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>detail</code></td>
-<td><code>card</code>. Card status, dependencies, events, sessions, runs, queued message IDs and <code>topics</code> linked to the card. <code>terminal</code> names the Worker in control or is null. A current Codex or Copilot session can include <code>command</code> for the operator to copy. It contains no credentials.</td>
+<td><code>card</code>. Card status, dependencies, events, sessions, runs, queued message IDs and <code>topics</code> linked to the card. <code>cleanup_pending</code> stays true until workspace removal is confirmed. <code>terminal</code> names the Worker in control or is null. A current Codex or Copilot session can include <code>command</code> for the operator to copy. It contains no credentials.</td>
 </tr>
 <tr>
 <td><code>session</code></td>
@@ -241,6 +241,10 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <tr>
 <td><code>diagnostics</code></td>
 <td>No fields. Recent operation logs across the installation. Each entry has an ID, action, state, build, start time, update time and steps. Completed operations include a finish time. A manual job can include its run ID. See <a href="/hermes-galere/docs/schedules/#diagnostic-log">Diagnostic log</a>.</td>
+</tr>
+<tr>
+<td><code>workspace_usage</code></td>
+<td>Optional <code>project</code> and <code>card</code> filters. Returns a map from non-deleted card IDs to allocated bytes across all Workers in each card’s saved folder. Uses <code>du -sk</code> (KiB precision) and caches measurements for up to a minute. A missing folder returns zero even if a previous size was cached. An inaccessible root or failed measurement returns null.</td>
 </tr>
 <tr>
 <td><code>stats</code></td>
