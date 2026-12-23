@@ -15,6 +15,7 @@ from .github import (
     digest,
     edited,
     labels,
+    pull_links,
     reference,
     signed_by,
 )
@@ -46,6 +47,39 @@ def evidence(items, url, operator):
 
 def linked(body, url):
     return url.casefold() in {s.casefold() for s in URLS.findall(body or "")}
+
+
+def dependency_fields(tx, project, data):
+    """Resolve Staff-selected references against this project's current cards under the write lock."""
+    fields = {}
+    for key in ("dependencies", "require_closed"):
+        if key in data:
+            values = data[key]
+            if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+                raise Error(f"{key} must be an array of card IDs or GitHub URLs")
+            fields[key] = values
+    urls = {v for values in fields.values() for v in values if v.startswith("https://")}
+    if not urls:
+        return fields
+
+    cfg = tx.project(project)["config"]
+    owners = {}
+    for row in tx.all(
+        "SELECT id,source,links FROM cards WHERE project=? AND deleted IS NULL AND source IS NOT NULL",
+        project,
+    ):
+        for link in (row["source"], *pull_links(row["links"])):
+            owners.setdefault(link.split("#")[0].rstrip("/").casefold(), set()).add(row["id"])
+
+    resolved = {}
+    for url in urls:
+        repo, kind, number = reference(cfg, url)
+        key = f"https://github.com/{repo['name']}/{kind}/{number}".casefold()
+        matches = owners.get(key, set())
+        if len(matches) != 1:
+            raise Error(f"Expected one tracked card for {url}. Check cards and intake first.")
+        resolved[url] = next(iter(matches))
+    return {key: [resolved.get(v, v) for v in values] for key, values in fields.items()}
 
 
 class Manager:
@@ -184,6 +218,7 @@ class Manager:
                 for k in ("operator", "label", "external_issues", "apps", "repositories")
             ):
                 raise Error("Intake settings changed during this scan. Retry with a fresh Manager run.")
+            prerequisites = dependency_fields(tx, self.project, data)
             pipeline = cards.route(cfg, tags, "objective" if UMBRELLA in tags else "task")
             if prev:
                 # The issue was reopened and selected for intake again. Keep one
@@ -201,6 +236,7 @@ class Manager:
                         "title": issue["title"][:250],
                         "pipeline": pipeline,
                         "priority": data.get("priority", row["priority"]),
+                        **prerequisites,
                     },
                 )
                 return cards.command(tx, self.project, card, "restart", intake_labels=tags)
@@ -213,6 +249,7 @@ class Manager:
                     "links": {"task": url},
                     "pipeline": pipeline,
                     "priority": data.get("priority", 0),
+                    **prerequisites,
                 },
                 source=url,
                 labels=tags,

@@ -45,7 +45,7 @@ One per project. Helps you adjust the team, prompts, schedules and pipelines thr
 
 ### Technician
 
-Shared by all projects. Investigates stalled work and broken pipelines. It can stop an unresponsive run, repair an invalid pipeline and mention `@RepairService` in Forum with a description of a problem it cannot resolve. You can also enable periodic checks in **Service → Installation**.
+Shared by all projects. Investigates stalled work and broken pipelines. The Technician can add prerequisites reported by a blocked Worker so the same step resumes when they are satisfied. It can stop an unresponsive run, repair an invalid pipeline and mention `@RepairService` in Forum with a description of a problem it cannot resolve. You can also enable periodic checks in **Service → Installation**.
 
 ### Repair Service
 
