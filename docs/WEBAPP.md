@@ -50,7 +50,7 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 - In **Runs**, filter by **Status**, **Agent** or **Scheduled job**. Choose **View run** to inspect the result, session and log. Skips explain why no run began. Open **View log** beside a skip for the scheduling decision if it is still available.
 - Switch to **Event journal** to see card transitions, human decisions and service actions. **Filter activity** searches the loaded events. Try the card name or agent. Choose **Show earlier events** when available. Choose **Log** beside an event to inspect the operation that produced it.
 - **Workflow → Schedules** shows the next run time for each job. **History** opens Runs for that job. **Run now** can use model credits and publish to GitHub.
-- **Stats** shows the [timeline, events and usage](SCHEDULES.md#activity-and-stats). Select **All projects** to compare busy periods. Machine readings apply to the whole gateway.
+- **Stats** shows the [timeline, events and usage](SCHEDULES.md#activity-and-stats). Select **All projects** to compare busy periods. Machine readings cover the gateway and the selected projects’ workspace disks.
 - **Stats → Replies** lists invalid replies by Worker, model, step, field and attempt, including ones corrected on retry. Open the log for details. Use [Test reply](PIPELINES.md#test-a-reply) on a sample to reproduce a validation problem without running an agent.
 
 ## Where do I change a setting?
