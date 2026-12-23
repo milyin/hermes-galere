@@ -22,6 +22,9 @@ def scenarios(w):
     assert not home.engine.now(project, "plan")
     home.metrics["disk_mib"] = 65536
     home.engine.dispatch()
+    folder = home.store.root / "work/cards" / card / "Developer"
+    folder.mkdir(parents=True)
+    (folder / "test").write_bytes(b"x" * 1024 * 1024)
     home.now += 120
     plan = home.engine.now(project, "plan")
     assert plan and home.engine.now(project, "intake")
@@ -42,6 +45,7 @@ def scenarios(w):
     expect(lane.locator("button + p")).to_have_text(card[:7])
     expect(lane.locator("button + p")).to_have_attribute("title", card)
     expect(lane.locator("button + p + p")).to_contain_text("work ·")
+    expect(lane).to_contain_text("Disk now · 1 MiB")
     slots = w.root.locator(".gl-slot-tracks")
     tracks = slots.locator(".gl-track")
     expect(tracks).to_have_count(2)
@@ -56,6 +60,9 @@ def scenarios(w):
         assert block.get_attribute("style") == original.get_attribute("style")
     expect(w.root.locator(".gl-block.refusal")).to_have_count(1)
     expect(slots.locator(".run").first).to_contain_text("312 tokens")
+    expect(slots.locator(".run").first).to_have_attribute(
+        "title", re.compile("312 tokens · Card disk now 1 MiB")
+    )
     w.contains("≈ 312 tokens in view")
     primary = w.root.get_by_role("slider", name="Codex primary · 5h readings")
     expect(primary).to_have_attribute("aria-valuetext", re.compile("^85 %"))
@@ -75,6 +82,7 @@ def scenarios(w):
     tracks.last.get_by_role("button").press("Enter")
     expect(w.dialog("Architect")).to_contain_text(plan)
     expect(w.dialog("Architect")).to_contain_text("Unavailable")
+    expect(w.dialog("Architect")).not_to_contain_text("Card disk")
     w.click("View session")
     w.has("Working on the test task")
     w.close()
@@ -85,6 +93,12 @@ def scenarios(w):
     w.contains("312 tokens")
     w.dialog("Events · Worker slots · 1").get_by_role("button", name=re.compile("Developer")).click()
     expect(w.dialog("Developer")).to_contain_text("312")
+    expect(w.dialog("Developer")).to_contain_text("Card disk now")
+    expect(w.dialog("Developer")).to_contain_text("1 MiB")
+    w.click("View session")
+    w.has("Card disk now")
+    w.has("1 MiB")
+    w.close()
     w.close()
     w.close()
     w.audit("slots-only")

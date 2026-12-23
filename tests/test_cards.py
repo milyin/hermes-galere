@@ -1,8 +1,12 @@
+import os
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 
-from galere import workspace
+from galere import runtime, workspace
 from galere.config import Project, Settings
 from galere.scheduler import Scheduler, complete, slots
 from galere.store import Error
@@ -343,6 +347,136 @@ def test_global_pressure_does_not_consume_slots(tmp_path, key, reading):
         assert tx.one("SELECT * FROM events WHERE kind='admission.refused'")["details"][key] == reading
 
 
+def waiting_workspace(lab):
+    card = lab.create()
+    lab.engine.tick()
+    folder = workspace.directory(lab.store, lab.active("Developer"))
+    folder.mkdir(parents=True)
+    (folder / "artifact").write_text("temporary")
+    lab.act("Developer")
+    lab.act("Reviewer", "accept")
+    return card, folder
+
+
+def test_disk_pressure_parks_oldest_wait_one_at_a_time_and_preserves_approval(tmp_path):
+    lab = Lab(tmp_path)
+    first, first_dir = waiting_workspace(lab)
+    lab.t += 60
+    second, second_dir = waiting_workspace(lab)
+    before = lab.board()[first]
+    with lab.store.transaction() as tx:
+        tx.set_option("settings", Settings(disk_mib=100).model_dump())
+        sessions = tx.all("SELECT * FROM sessions WHERE card=? ORDER BY id", first)
+    lab.metrics["disk_mib"] = 99
+    lab.t = 7 * 86400 - 1
+    lab.engine.tick()
+    assert first_dir.exists()
+    lab.t += 61
+    lab.metrics.update(disk_mib=100, available_mib=1)
+    lab.engine.tick()
+    assert first_dir.exists() and second_dir.exists()
+    lab.metrics["disk_mib"] = 99
+    lab.engine.tick()
+    assert not first_dir.parent.exists() and second_dir.exists()
+    assert lab.board()[first]["hold"] == "parked" and not lab.board()[second]["hold"]
+    lab.boot()
+    lab.metrics["disk_mib"] = 100
+    lab.engine.tick()
+    assert second_dir.exists()
+    with lab.store.transaction(read=True) as tx:
+        assert tx.all("SELECT * FROM sessions WHERE card=? ORDER BY id", first) == sessions
+        assert (
+            tx.one("SELECT actor FROM events WHERE kind='card.park' AND card=?", first)["actor"]
+            == "scheduler"
+        )
+        assert tx.one("SELECT 1 FROM events WHERE kind='workspace.cleaned' AND card=?", first)
+    notices = lab.service.read("overview", {})["notices"]
+    assert any(n["card"] == first and "Low disk space" in n["title"] for n in notices)
+    lab.operator("card.unpark", card=first)
+    after = lab.board()[first]
+    for key in ("phase", "snapshot", "links", "generation", "hold"):
+        assert after[key] == before[key]
+    assert [n["kind"] for n in lab.service.read("overview", {})["notices"] if n["card"] == first] == [
+        "approval"
+    ]
+    lab.metrics["disk_mib"] = 99
+    lab.engine.tick()
+    assert not second_dir.exists() and not lab.board()[first]["hold"]
+
+
+def test_disk_pressure_skips_controlled_active_paused_recent_and_linked_workspaces(tmp_path):
+    lab = Lab(tmp_path)
+    held, held_dir = waiting_workspace(lab)
+    lab.operator("card.take", card=held)
+    linked, linked_dir = waiting_workspace(lab)
+    linked_dir.parent.rename(tmp_path / "elsewhere")
+    linked_dir.parent.symlink_to(tmp_path / "elsewhere")
+    recent, recent_dir = waiting_workspace(lab)
+    active = lab.create()
+    lab.engine.tick()
+    run = lab.active("Developer")
+    active_dir = workspace.directory(lab.store, run)
+    active_dir.mkdir(parents=True)
+    lab.t += 8 * 86400
+    lab.operator("card.edit", card=recent, title="Still reviewing")
+    lab.metrics["disk_mib"] = 1
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == active
+    assert lab.board()[held]["hold"] == "controlled"
+    assert not lab.board()[linked]["hold"] and not lab.board()[recent]["hold"]
+    assert all(path.exists() for path in (held_dir, linked_dir, recent_dir, active_dir))
+    lab.act("Developer", "blocked")
+    lab.t += 7 * 86400
+    lab.operator("pause")
+    lab.engine.tick()
+    assert active_dir.exists() and recent_dir.exists()
+    assert not lab.board()[active]["hold"] and not lab.board()[recent]["hold"]
+
+
+def test_pulse_rechecks_free_space_after_cleanup_before_starting_work(tmp_path, monkeypatch):
+    lab = Lab(tmp_path / "plugin-data/galere")
+    first, folder = waiting_workspace(lab)
+    lab.t += 7 * 86400
+    queued = lab.create()
+    with lab.store.transaction() as tx:
+        tx.set_option("cron", {"enabled": True})
+    monkeypatch.setattr(runtime, "engine", lambda store: lab.engine)
+    monkeypatch.setattr(runtime, "_quotas", lambda store: {})
+    monkeypatch.setattr(runtime.profiles, "refresh_idle", lambda store: None)
+    lab.engine.probe = lambda: dict(lab.metrics, disk_mib=1 if folder.exists() else 3000)
+    runtime.pulse(lab.store)
+    assert lab.board()[first]["hold"] == "parked"
+    assert lab.active("Developer")["card"] == queued
+
+
+def test_disk_parking_retries_failed_cleanup_after_restart(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    card, folder = waiting_workspace(lab)
+    lab.metrics["disk_mib"] = 0
+    lab.t += 7 * 86400
+    with lab.store.transaction() as tx:
+        tx.set_option("settings", Settings(disk_mib=0).model_dump())
+    lab.engine.tick()
+    assert not lab.board()[card]["hold"]
+    with lab.store.transaction() as tx:
+        tx.set_option("settings", Settings().model_dump())
+
+    def unavailable(path):
+        raise OSError("Temporary failure")
+
+    with monkeypatch.context() as m:
+        m.setattr(workspace, "_remove", unavailable)
+        lab.engine.tick()
+    assert folder.exists() and lab.board()[card]["hold"] == "parked"
+    lab.boot()
+    workspace.clean(lab.store)
+    lab.engine.tick()
+    assert not folder.exists()
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.one("SELECT 1 FROM cleanup")
+        assert len(tx.all("SELECT 1 FROM events WHERE kind='card.park'")) == 1
+
+
 def test_mixed_misses_and_pause(tmp_path):
     lab = Lab(tmp_path, schedules={k: dict(cron="* * * * *", agent=k) for k in ("Reviewer", "Architect")})
     with lab.store.transaction() as tx:
@@ -419,6 +553,69 @@ def test_operator_can_withdraw_waiting_input_while_paused(tmp_path):
     lab.service.projects.pause(lab.project, False)
     lab.engine.tick()
     assert lab.active("Developer")["purpose"] == "resend"
+
+
+def test_worker_pytest_files_follow_the_card_through_park_and_close(tmp_path, monkeypatch):
+    from .test_codex import repo
+
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "unrelated").touch()
+    for name in ("TMPDIR", "TMP", "TEMP"):
+        monkeypatch.setenv(name, str(shared))
+    lab = Lab(tmp_path / "store", slots=2)
+    original = repo(tmp_path / "remote")
+
+    def fixture(run):
+        folder, env, repos = workspace.prepare(
+            lab.store, run, {"demo/project": "fixture"}, remote=lambda _: original
+        )
+        checkout = folder / repos[0]["directory"]
+        (checkout / "test_tmp.py").write_text(
+            "from pathlib import Path\n"
+            "def test_fixture(tmp_path):\n"
+            "    Path('location').write_text(str(tmp_path))\n"
+        )
+        subprocess.run([sys.executable, "-m", "pytest", "-q"], cwd=checkout, env=env, check=True)
+        path = Path((checkout / "location").read_text())
+        assert path.is_dir() and path.is_relative_to(folder / ".tmp")
+        assert all(env[name] == str(folder / ".tmp") for name in ("TMPDIR", "TMP", "TEMP"))
+        return path
+
+    first = lab.create()
+    lab.engine.tick()
+    developer = fixture(lab.active("Developer"))
+    lab.act("Developer")
+    reviewer = fixture(lab.active("Reviewer"))
+    second = lab.create()
+    lab.engine.tick()
+    active = fixture(lab.active("Developer"))
+
+    lab.operator("card.park", card=first)
+    lab.engine.reconcile()
+    workspace.clean(lab.store)
+    assert not developer.exists() and not reviewer.exists()
+    assert active.is_dir()
+    lab.act("Developer")
+    lab.act("Reviewer", "accept")
+    lab.operator("card.accept", card=second)
+    lab.operator("card.close", card=second)
+    workspace.clean(lab.store)
+    assert not active.exists()
+    assert os.environ["TMPDIR"] == str(shared)
+    assert list(shared.iterdir()) == [shared / "unrelated"]
+
+
+def test_worker_temp_cannot_redirect_to_another_folder(tmp_path):
+    lab = Lab(tmp_path / "store")
+    lab.create()
+    lab.engine.tick()
+    run = lab.active("Developer")
+    folder = workspace.directory(lab.store, run)
+    folder.mkdir(parents=True)
+    (folder / ".tmp").symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(Error, match="symbolic link"):
+        workspace.prepare(lab.store, run, {"demo/project": "fixture"}, remote=lambda _: "unused")
 
 
 def test_closed_card_releases_read_only_fixtures_without_changing_active_work(tmp_path):
@@ -562,7 +759,9 @@ def test_workspace_unavailable_or_redirected(tmp_path):
     folder.mkdir(parents=True)
     moved = tmp_path / "other"
     root.rename(moved)
+    assert workspace.usage(lab.store)[card] is None
     root.symlink_to(moved, target_is_directory=True)
+    assert workspace.usage(lab.store)[card] is None
     with pytest.raises(Error, match="symbolic link"):
         workspace.directory(lab.store, run)
     lab.operator("card.delete", card=card)

@@ -273,6 +273,7 @@ def test_local_checkout_preserved_worker_identity_and_environment(tmp_path, monk
     def start(args, **kw):
         if args[0] != harness:
             return popen(args, **kw)
+        assert all(kw["env"][key] == str(folder / ".tmp") for key in ("TMPDIR", "TMP", "TEMP"))
         if harness == "copilot":
             assert "--resume=" + THREAD in args and "--allow-all" in args
             assert "--sandbox" not in args and "--no-ask-user" not in args

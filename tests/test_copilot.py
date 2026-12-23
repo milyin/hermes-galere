@@ -49,8 +49,9 @@ def test_real_mixed_pipeline_and_held_conversation(tmp_path, monkeypatch):
     marker = tmp_path / "outside-checkout"
     verify = tmp_path / "check.py"
     verify.write_text("""
-import os, socket, subprocess, sys
+import os, socket, subprocess, sys, tempfile
 from pathlib import Path
+assert Path(tempfile.gettempdir()) == Path.cwd() / '.tmp'
 socket.create_connection(('127.0.0.1', int(sys.argv[1])), timeout=3).close()
 assert all(k not in os.environ for k in ['GH_TOKEN', 'GITHUB_TOKEN', 'COPILOT_GITHUB_TOKEN'])
 for cmd in (['gh','auth','git-credential','get'],['git','credential','fill']):
