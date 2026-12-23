@@ -111,7 +111,7 @@ operations:
   propose:
     worker: Architect
     prompt: |-
-      Review the investigation and its evidence against the current project. Read the original task, report, discussion and relevant plans. Explain the problem, limitations and impact to the operator. Recommend what to change in the plans, why, and the consequences of doing nothing. Identify the affected umbrellas or explain why a new one is needed. If no further work is warranted, say where you will record that decision.
+      Review the investigation and its evidence against the current project. Read the original task, report, discussion and relevant plans. Explain the problem, limitations and impact to the operator. Compare alternatives and recommend what to change in the plans. Explain why and what happens if nothing changes. Identify the affected umbrellas or explain why a new one is needed. If no further work is warranted, say where you will record that decision.
 
       Publish a concise signed comment on the original issue. Address the latest feedback, link the report for the reader and ask for approval or corrections. Make clear that approval allows you to update the plans and close the investigation. Do not change plans or create tasks yet. Publish a fresh proposal for each discussion. On retry reuse one already published for this turn.
 
@@ -131,7 +131,7 @@ operations:
     prompt: |-
       Read the original issue, report, latest proposal, approval and subsequent discussion. Confirm that the operator approved this exact course of action before writing.
 
-      Apply only the agreed changes. Reuse open umbrellas when possible. Label any approved new umbrella with both the umbrella and intake labels. Respect held work and existing dependencies. Record the decision, supporting references, priorities and next actions in each affected plan, even when the decision is to leave the work unchanged. Check every update against the agreement yourself.
+      Apply only the agreed changes. Reuse open umbrellas when possible. Label any approved new umbrella with both the umbrella and intake labels. Respect held work and existing dependencies. Link the report and exact operator approval in each affected plan. Record the decision, priorities and next actions, even when the decision is to leave the work unchanged. Check every update against the agreement yourself.
 
       On retry read back existing updates first and reuse their links. Leave issue closure to Galère. Do not change code.
 
@@ -164,8 +164,8 @@ operations:
         publish: assessment
       more_work:
         prompt: |-
-          The goal is unmet. Reuse or create bounded tasks with evidence and acceptance checks. Publish the revised checklist of outstanding work. Use the intake label and add the umbrella label for a subordinate objective. Respect authorization, dependencies and merge order. Share work across plans where appropriate and avoid cycles.
-        publish: assessment
+          The goal is unmet. Reuse or create bounded tasks with evidence and acceptance checks. Publish the revised checklist with at least one outstanding task. Use the intake label and add the umbrella label for a subordinate objective. Respect authorization, dependencies and merge order. Share work across plans where appropriate and avoid cycles.
+        publish: worklist
       blocked:
         prompt: |-
           If a necessary decision prevents planning any actionable work, ask on the issue and explain the obstacle.
@@ -189,7 +189,9 @@ operations:
       decline:
         prompt: |-
           Return a reason and a link to the findings for the Architect if any requirement is unmet or unverified.
-        publish: findings
+        publish: gaps
+        require:
+          - reason
       blocked:
         prompt: |-
           Only for an operational obstacle or a necessary operator decision. Explain the obstacle.

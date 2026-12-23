@@ -225,13 +225,12 @@ def decode(raw, run):
     if run["card"]:
         previous = run["context"]["links"]
         refs = result.get("links", previous)
-        if steps.publication(run["config"], result["status"]) == "proposal" and (
+        output = steps.publication(run["config"], result["status"])
+        if output == "proposal" and (
             not refs.get("proposal") or refs["proposal"] == previous.get("proposal")
         ):
             raise InvalidReply("/links/proposal", "Provide a new proposal comment for the operator.")
-        if steps.publication(run["config"], result["status"]) == "findings" and refs.get(
-            "report"
-        ) == refs.get("plan"):
+        if steps.duty(output) == "findings" and refs.get("report") == refs.get("plan"):
             raise InvalidReply("/links/report", "Include an independent review of the goal.")
     return result
 
@@ -267,7 +266,7 @@ def _example(cfg, state, choices, reports, data):
             "integration": ["delivery"],
         }
         for check in steps.publications(state).values():
-            for field in seeds.get(check, []):
+            for field in seeds.get(steps.duty(check), []):
                 existing[field] = "work:" + field
     if (
         not isinstance(existing, dict)

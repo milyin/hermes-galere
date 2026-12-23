@@ -70,7 +70,7 @@ For example, issue 42 adds a feature that needs the API from issue 37. Make sure
 
 > Blocked by https://github.com/acme/widget/issues/37
 
-The Manager can also interpret ordinary language. Check **Prerequisites** on card 42. A card cannot depend on itself, a card in another project or a chain leading back to itself.
+The GitHub Manager checks the issue before intake and follows later changes in issue and PR discussions. It can also interpret ordinary language and match a current PR URL to its card. A reference alone does not establish a dependency. Check **Prerequisites** on card 42. A card cannot depend on itself, a card in another project or a chain leading back to itself.
 
 Work on 42 can start when 37 reaches approval. This lets the team build a stack of related changes while you review them. A held prerequisite stops progression. The Merger must wait for 37 to close, even if you approved 42 first. Adding a dependency leaves a running Worker alone. Galère checks it at the next transition.
 
@@ -81,6 +81,8 @@ Some tasks need an integrated result. For example, a benchmark might need the ve
 The Manager marks that prerequisite **Wait for closure**. In **Cards → Edit → Prerequisites**, select a card to see or change this option. Keep the GitHub discussion up to date so the next check preserves your choice. Other prerequisites can still allow stacked work.
 
 The card shows **waiting for closure** and uses no Worker slot. Work resumes automatically after the prerequisite closes and the other dependencies are ready. If a Worker already reported this blocker, the Manager records the dependency and retries the step once to put it in this wait. Resolve any separate questions first.
+
+A Developer who discovers a prerequisite includes its URL and any merge requirement in the blocked result as well as the issue comment. During a health check the Technician can use this reason to add the missing prerequisites and put the card into the same wait. If a link is ambiguous or has no card, the Technician can ask the GitHub Manager to check the source and intake eligibility.
 
 ## Understand a card’s status
 

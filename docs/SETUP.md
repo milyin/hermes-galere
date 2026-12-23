@@ -463,6 +463,16 @@ hermes plugins install "file://$candidate" --enable --yes-deps
 
 To switch back, disable scheduling, remove the local component in Hermes and reinstall from the recorded original source or select the reviewed catalog version in Hermes Market. Restore the matching offline data snapshot with Hermes stopped if the old version cannot read the newer database. Re-enable scheduling when ready. The Repair Service can assess retained fixes against newer upstream releases. Installing a version never applies all retained patches automatically.
 
+### Publish a Hermes repair
+
+For a bug in Hermes Agent itself, ask Repair Service in Forum to reproduce it against the configured branch of `NousResearch/hermes-agent`. This requires an active Galère project with that repository. The repository’s configured GitHub App needs **Contents** and **Pull requests** write access directly on the upstream repository. Access to a personal fork alone is insufficient. Without permission, keep the proposal local. Galère plugin patches stay local.
+
+Repair Service fetches a separate public checkout, works offline and records its test observations. In **Service → Repairs**, check the baseline, reproduce the test and inspect the complete `repair.patch`, including new files and regression cases. Only ordinary UTF-8 text files outside GitHub workflows are supported. The new contents of changed files together must fit within 2 MB. Never install this checkout as a Galère plugin.
+
+Review the bot, target, patch digest, PR title, problem explanation, fix and tests in the separate **Publish a Hermes repair upstream?** topic. Remove private details from the patch and text before approving. Automated checks cannot identify all private information. Reply exactly `@RepairService publish` there to authorize the public branch and PR. Close the topic to decline. Local review and `@RepairService apply` do not authorize GitHub writes.
+
+The latest reply must still authorize each write. Withdrawing approval stops subsequent writes and leaves any published content in place. If interrupted, ask Repair Service to retry the same topic and renew the exact authorization if needed. If the base moved before publication, request a fresh candidate and test it again. The verified PR URL and head appear in the topic and repair record. Publication leaves installation and integration decisions with you.
+
 ## 9. Troubleshooting
 
 | Symptom | What to check |

@@ -101,6 +101,55 @@ def test_external_intake_and_operator_feedback(tmp_path):
     assert lab.board()[key]["step"] == 1
 
 
+def test_manager_records_issue_prerequisites_before_dispatch_and_reconciles_pr_comments(tmp_path):
+    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/consumer")])
+    baseline = deliver(lab)
+    issue = "https://github.com/demo/consumer/issues/12"
+    lab.forge.open(url=issue)
+    lab.forge.issues[issue]["body"] = f"Blocked by {ISSUE}. Wait for merge."
+    assert ISSUE in lab.tool("inspect", issue=issue)["issue"]["text"]
+    card = lab.tool("intake", issue=issue, dependencies=[ISSUE], require_closed=[PR])
+    lab.engine.tick()
+    assert not lab.pending and lab.board()[card]["waiting"] == [baseline]
+    assert lab.tool("intake", issue=issue, dependencies=[]) == card
+    assert lab.board()[card]["require_closed"] == [baseline]
+
+    lab.forge.issues[issue]["body"] = f"Stack on {PR} instead."
+    lab.tool("dependencies", card=card, dependencies=[PR], require_closed=[])
+    lab.engine.tick()
+    run = lab.active("Developer")
+    assert run["card"] == card
+    lab.forge.publish(run, url=OTHER, issue=issue)
+    lab.act("Developer", links={"task": issue, "delivery": OTHER})
+    lab.forge.pulls[OTHER]["comments_log"].append(
+        item("operator", OTHER + "#issuecomment-1", f"Wait for merge of {PR} before testing.")
+    )
+    assert PR in lab.tool("inspect", card=card)["pulls"][0]["comments"][0]["text"]
+    ref = PR.replace("demo", "DEMO") + "#issuecomment-1"
+    lab.tool("dependencies", card=card, dependencies=[ref, ISSUE], require_closed=[ref])
+    assert lab.board()[card]["dependencies"] == lab.board()[card]["waiting"] == [baseline]
+    assert lab.active("Reviewer")["card"] == card
+
+
+def test_manager_does_not_guess_prerequisites_or_partially_admit_an_issue(tmp_path):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    for missing in (ISSUE + "2", PR, PR.replace("demo", "elsewhere")):
+        with pytest.raises(Error):
+            lab.tool("intake", issue=ISSUE, dependencies=[missing])
+        assert not lab.board()
+    first = lab.tool("intake", issue=ISSUE)
+    second = lab.create(links={"task": ISSUE + "2"})
+    lab.operator("card.edit", card=first, links={"task": ISSUE, "feedback": PR})
+    with pytest.raises(Error, match="one tracked card"):
+        lab.tool("dependencies", card=second, dependencies=[PR])
+    for key in (first, second):
+        lab.operator("card.edit", card=key, links={**lab.board()[key]["links"], "delivery": PR})
+    with pytest.raises(Error, match="one tracked card"):
+        lab.tool("dependencies", card=second, dependencies=[PR])
+    assert not lab.board()[second]["dependencies"]
+
+
 def test_measurement_needs_the_integrated_baseline_even_after_retry(tmp_path):
     """Replay a real stack that was runnable for code but too early for a benchmark."""
     lab = Lab(tmp_path)
@@ -338,6 +387,74 @@ def test_coordinated_repositories_and_mechanical_change(tmp_path):
         "example[bot]",
     ]
     assert lab.board()[card]["closed"] and not lab.service.read("overview", {})["notices"]
+
+
+@pytest.mark.parametrize(
+    ("problem", "expected_error"),
+    [
+        (None, None),
+        ("missing_mapping", "signed Merger publication"),
+        ("dismissed", "Approval was withdrawn"),
+        ("replacement_review", "configured operator"),
+        ("wrong_author", "configured operator"),
+        ("other_revision", "unrelated revision"),
+        ("wrong_target", "must land on its configured target"),
+    ],
+)
+def test_verify_landing_when_recorded_approval_moves_to_adjusted_head(tmp_path, problem, expected_error):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    run = agreement(lab, card)
+    before = lab.board()[card]
+    pull = lab.forge.pulls[PR]
+    review = pull["reviews"][0]
+    assert before["acceptance"]["pulls"][PR]["approval"] == review["html_url"]
+    assert before["acceptance"]["pulls"][PR]["head"] == HEAD
+    lab.forge.merge(run)
+    adjusted = "b" * 40
+    pull["head"]["sha"] = adjusted
+    review["commit_id"] = adjusted
+    if problem != "missing_mapping":
+        pull["comments_log"].append(
+            item(
+                run["config"]["identity"]["demo/project"],
+                PR + "#issuecomment-44",
+                f"Mechanically integrated {HEAD} as {adjusted}\n" + prompts.signature(run),
+            )
+        )
+    if problem in {"dismissed", "replacement_review", "wrong_author", "other_revision"}:
+        # A later valid approval passes the current-head check. The original
+        # review must still independently satisfy the recorded agreement.
+        lab.forge.approve(head=adjusted)
+    if problem == "dismissed":
+        review["state"] = "DISMISSED"
+    elif problem == "replacement_review":
+        pull["reviews"].remove(review)
+    elif problem == "wrong_author":
+        review["user"]["login"] = "someone-else"
+    elif problem == "other_revision":
+        review["commit_id"] = "c" * 40
+    elif problem == "wrong_target":
+        pull["base"]["ref"] = "not-main"
+    lab.act("Merger")
+    if expected_error:
+        with pytest.raises(Error, match=expected_error):
+            lab.tool("close", card=card)
+        assert lab.forge.issues[ISSUE]["state"] == "open" and not lab.board()[card]["closed"]
+    else:
+        # The source may already have been closed manually. Verification should
+        # complete the original saved route without running Merger again.
+        lab.forge.issues[ISSUE]["state"] = "closed"
+        assert lab.tool("close", card=card) == card
+        after = lab.board()[card]
+        assert after["closed"] and after["generation"] == before["generation"]
+        assert after["snapshot"]["revision"] == before["snapshot"]["revision"]
+        assert not lab.pending
+    assert [r["action"] for r in lab.trace if r["operation"] == "github.writes"] == [
+        "publish",
+        "report",
+        "merge",
+    ]
 
 
 @pytest.mark.parametrize("by_comment", [False, True])
