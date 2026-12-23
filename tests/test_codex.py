@@ -67,7 +67,8 @@ def test_real_codex_thread(tmp_path, monkeypatch):
             # Only touch our temporary home and loopback server. A worker
             # restricted to the checkout or denied networking cannot do both.
             code = (
-                "import os,socket,pathlib; "
+                "import os,socket,pathlib,tempfile; "
+                "assert pathlib.Path(tempfile.gettempdir()) == pathlib.Path.cwd() / '.tmp'; "
                 f"socket.create_connection(('127.0.0.1',{port}),timeout=3).close(); "
                 f"pathlib.Path({str(marker)!r}).write_text(str(os.getuid()))"
             )

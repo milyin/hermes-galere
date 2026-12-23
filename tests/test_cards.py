@@ -1,4 +1,8 @@
+import os
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 
@@ -549,6 +553,69 @@ def test_operator_can_withdraw_waiting_input_while_paused(tmp_path):
     lab.service.projects.pause(lab.project, False)
     lab.engine.tick()
     assert lab.active("Developer")["purpose"] == "resend"
+
+
+def test_worker_pytest_files_follow_the_card_through_park_and_close(tmp_path, monkeypatch):
+    from .test_codex import repo
+
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (shared / "unrelated").touch()
+    for name in ("TMPDIR", "TMP", "TEMP"):
+        monkeypatch.setenv(name, str(shared))
+    lab = Lab(tmp_path / "store", slots=2)
+    original = repo(tmp_path / "remote")
+
+    def fixture(run):
+        folder, env, repos = workspace.prepare(
+            lab.store, run, {"demo/project": "fixture"}, remote=lambda _: original
+        )
+        checkout = folder / repos[0]["directory"]
+        (checkout / "test_tmp.py").write_text(
+            "from pathlib import Path\n"
+            "def test_fixture(tmp_path):\n"
+            "    Path('location').write_text(str(tmp_path))\n"
+        )
+        subprocess.run([sys.executable, "-m", "pytest", "-q"], cwd=checkout, env=env, check=True)
+        path = Path((checkout / "location").read_text())
+        assert path.is_dir() and path.is_relative_to(folder / ".tmp")
+        assert all(env[name] == str(folder / ".tmp") for name in ("TMPDIR", "TMP", "TEMP"))
+        return path
+
+    first = lab.create()
+    lab.engine.tick()
+    developer = fixture(lab.active("Developer"))
+    lab.act("Developer")
+    reviewer = fixture(lab.active("Reviewer"))
+    second = lab.create()
+    lab.engine.tick()
+    active = fixture(lab.active("Developer"))
+
+    lab.operator("card.park", card=first)
+    lab.engine.reconcile()
+    workspace.clean(lab.store)
+    assert not developer.exists() and not reviewer.exists()
+    assert active.is_dir()
+    lab.act("Developer")
+    lab.act("Reviewer", "accept")
+    lab.operator("card.accept", card=second)
+    lab.operator("card.close", card=second)
+    workspace.clean(lab.store)
+    assert not active.exists()
+    assert os.environ["TMPDIR"] == str(shared)
+    assert list(shared.iterdir()) == [shared / "unrelated"]
+
+
+def test_worker_temp_cannot_redirect_to_another_folder(tmp_path):
+    lab = Lab(tmp_path / "store")
+    lab.create()
+    lab.engine.tick()
+    run = lab.active("Developer")
+    folder = workspace.directory(lab.store, run)
+    folder.mkdir(parents=True)
+    (folder / ".tmp").symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(Error, match="symbolic link"):
+        workspace.prepare(lab.store, run, {"demo/project": "fixture"}, remote=lambda _: "unused")
 
 
 def test_closed_card_releases_read_only_fixtures_without_changing_active_work(tmp_path):

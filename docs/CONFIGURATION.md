@@ -98,6 +98,8 @@ To keep large checkouts off the Hermes disk, create a private folder on another 
 
 Galère creates `cards/<card>/<Worker>` under the folder. Each card keeps the location it used at first start, including after a settings change, parking and unparking, or a terminal resume. New and restarted cards use the latest setting. Galère does not move existing files. **Restart removes unpublished work and starts new sessions.** Scheduled jobs, logs, project Git and the database stay in Hermes storage.
 
+Each card Worker gets a private `.tmp` folder alongside its checkouts. Galère sets `TMPDIR`, `TMP` and `TEMP` to that folder, including on terminal resume. Park and Close remove it with the card workspace once work stops. Tools that choose their own storage and files left in shared temporary folders by earlier runs are outside this cleanup.
+
 Keep the volume mounted while cards use it. If the folder becomes inaccessible, check the refused starts in **Stats → Events** and restore access. Cleanup retries on later scheduler checks.
 
 ## Repositories and identities
