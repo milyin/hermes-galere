@@ -208,7 +208,7 @@ These settings apply across projects and stay on this installation. Edit them in
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `memory_mib` | 1024 | Minimum available memory in MiB, 0 or greater. |
-| `disk_mib` | 2048 | Minimum free disk space in MiB, 0 or greater. |
+| `disk_mib` | 2048 | Minimum free disk space in MiB. Below this limit Galère can [park old cards and remove their checkouts](CARDS.md#automatic-parking-when-disk-space-is-low). Zero disables both the disk check and automatic parking. |
 | `cpu_percent` | 95 | Wait at or above this percentage, 1–100. Zero disables the CPU check. |
 | `retries` | 2 | Resends for a missing or invalid reply, 0–10. |
 | `run_minutes` | 50 | Turn timeout, 1–1440 minutes. |

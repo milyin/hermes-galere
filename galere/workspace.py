@@ -107,6 +107,19 @@ def prepare(store, run, grants, *, remote=repository, refresh=True):
     return folder, env, directories
 
 
+def reclaimable_device(tx, card):
+    """Match the actual card directory to a disk reading, even after a project edit."""
+    value = card_root(tx, card)
+    try:
+        work = custom_root(value) if value else tx.root / "work"
+        path = work / "cards" / card
+        if work.is_symlink() or path.parent.is_symlink() or path.is_symlink() or not any(path.iterdir()):
+            return None
+        return str(path.stat().st_dev)
+    except (Error, OSError):
+        return None
+
+
 def _remove(path):
     try:
         shutil.rmtree(path)

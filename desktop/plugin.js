@@ -1,4 +1,4 @@
-const GALERE_BUILD = "db80876a98d69165";
+const GALERE_BUILD = "f988852a6032f592";
 // main.jsx
 import React18, { useCallback as useCallback2, useEffect as useEffect15, useRef as useRef11, useState as useState17, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -7397,7 +7397,12 @@ function Scheduler() {
 }
 var limits = {
   memory_mib: ["Available memory minimum (MiB)", 0, null, "Free memory required before starting work."],
-  disk_mib: ["Free disk minimum (MiB)", 0, null, "Applies to Hermes storage and the workspace disk for each card."],
+  disk_mib: [
+    "Free disk minimum (MiB)",
+    0,
+    null,
+    "Applies to Hermes and card workspace disks. Below this limit, each check can park one waiting card idle for at least 7 days on the affected disk and remove its checkouts, including unpublished changes."
+  ],
   cpu_percent: ["CPU limit (%)", 0, 100, "Wait when measured use reaches this percentage."],
   retries: [
     "Resend attempts",
