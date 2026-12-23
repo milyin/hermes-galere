@@ -1,4 +1,4 @@
-const GALERE_BUILD = "c0a599143eddddfc";
+const GALERE_BUILD = "7be0566abf4e5747";
 // main.jsx
 import React18, { useCallback as useCallback2, useEffect as useEffect15, useRef as useRef11, useState as useState17, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -3970,7 +3970,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
         }
       },
       name
-    ) : /* @__PURE__ */ React9.createElement("b", null, name), /* @__PURE__ */ React9.createElement("p", null, card ? age(card.working) + " work \xB7 " + age(card.waiting) + " wait" : "Schedule")), track(name, events, { card }));
+    ) : /* @__PURE__ */ React9.createElement("b", null, name), card && /* @__PURE__ */ React9.createElement("p", { title: card.id }, id(card.id)), /* @__PURE__ */ React9.createElement("p", null, card ? age(card.working) + " work \xB7 " + age(card.waiting) + " wait" : "Schedule")), track(name, events, { card }));
   }
   const groups = projects.map((proj) => {
     const tasks = filters.tasks ? stats.lanes.filter((r) => r.project === proj.id) : [];

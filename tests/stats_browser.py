@@ -13,7 +13,7 @@ def scenarios(w):
     home.service.projects.pause(project, False)
     home.scheduler(None, True, 1)
     home.provision(None, "GitHubManager", project)
-    home.service.operator(
+    card = home.service.operator(
         "card.create", dict(project=project, title="Collect notes", links={"task": "work:notes"})
     )
     home.metrics["disk_mib"] = 45
@@ -34,6 +34,10 @@ def scenarios(w):
     w.nav("Stats")
     w.field("Interval").select_option("900")
     w.has("Peak 2 · Limit 2")
+    lane = w.root.locator(".gl-lane-name").filter(has_text="Collect notes")
+    expect(lane.locator("button + p")).to_have_text(card[:7])
+    expect(lane.locator("button + p")).to_have_attribute("title", card)
+    expect(lane.locator("button + p + p")).to_contain_text("work ·")
     slots = w.root.locator(".gl-slot-tracks")
     tracks = slots.locator(".gl-track")
     expect(tracks).to_have_count(2)
