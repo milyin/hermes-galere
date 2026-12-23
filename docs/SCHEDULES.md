@@ -61,7 +61,9 @@ Open **Runs**. **Runs and skips** lists the newest starts first, one row per act
 
 In **Stats**, choose the project or **All projects**, an interval and an earlier time window. Use **Now** to return to the current interval.
 
-- **Timeline** places time across the screen. Each card or job has a lane. Forum turns have a separate lane per Staff role. Inspect a block to see which agent ran. Compare gaps with skipped starts, available slots and machine readings.
+- **Timeline** places time across the screen. Use **Tasks** for card lanes, **Scheduled runs** for jobs and Staff lanes (including Forum turns by role), and **Stats** for Worker slots and machine health. You can show or hide each group independently.
+  - To see what used a project’s slots, leave **Stats** on and hide the other two groups. Each block represents a Worker run from a card or job. Select it to inspect the run. Staff, skipped jobs and refused starts use no slots.
+  - Overlapping runs appear on separate tracks. **Peak** shows the most Workers running at once in this interval. **Limit** is the project’s current setting. A track can show different Workers as slots become free.
 - **Events** gives a list for the same interval. Use it when blocks overlap or when you prefer text.
 - **Replies** lists each rejected Worker reply, the error category and field, the pipeline step, the Worker and model settings, and the final outcome. Use **View log** to inspect the redacted reply and the correction. A corrected attempt stays visible. Provider outages are recorded separately in **Runs → Event journal**.
 - **Usage** counts working time inside the interval. Waiting time covers the rest of a card’s life in that window. Token and cost totals use available reports for entire overlapping runs. A dash means cost data is missing. Adjacent windows can count the same run’s reported cost twice.
