@@ -164,7 +164,9 @@ COMMANDS = {
         "state.propose": "kind, key, revision from inspection, changes object and reason with evidence. Returns an operator review topic ID.",
         "state.apply": "Only topic ID. Apply the exact state proposal after the operator replies @RepairService apply.",
         "candidate": "id and command. Run a shell command in the offline candidate to inspect, edit and test a local patch.",
-        "prepare": "title, optional project. Make a separate local candidate checkout.",
+        "prepare": "title, optional project. Default is installed Galère. For a Hermes fix supply source hermes-agent and its configured project.",
+        "upstream.review": "Proposed Hermes repair id and public title, problem, fix and tests. Request separate Forum approval for that patch and PR.",
+        "upstream.publish": "Only topic ID. Publish the approved Hermes PR after the operator replies @RepairService publish.",
         "propose": "id, diagnosis, test, before, after and rollback. Record verified evidence and propose the local patch.",
         "retain": "id and assessment of an earlier fix for this version.",
     },
@@ -271,7 +273,13 @@ def execute(service, staff, action, data):
         if service.github:
             return owner.label(service.store, params, service.github)
         return owner.request(service.store, "label", params)
-    if action in ("prepare", "candidate", "propose", "retain"):
+    if action == "upstream.publish":
+        from . import owner
+
+        if set(data) != {"topic"} or not isinstance(data["topic"], str):
+            raise Error("Supply only the upstream review topic ID")
+        return owner.request(service.store, action, data)
+    if action in ("prepare", "candidate", "propose", "retain", "upstream.review"):
         from .repairs import repair
 
         return repair(service.store, action, data)

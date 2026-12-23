@@ -641,3 +641,235 @@ def test_repair_updates_dependencies_and_checks_outstanding_prerequisites(tmp_pa
             changes={"phase": "closed"},
             reason="Close early",
         )
+
+
+@pytest.fixture
+def hermes_repair(tmp_path, monkeypatch):
+    from galere import github, owner, upstream
+
+    from .fake import item
+
+    repo = upstream.REPOSITORY
+    lab = Lab(tmp_path / "lab", repositories=[dict(name=repo, branch="release")])
+    tool = state_tool(lab)
+    source = tmp_path / "hermes"
+    source.mkdir()
+    repairs._git(source, "init", "-q", "-b", "release")
+    (source / "check.py").write_text("assert False\n")
+    (source / "remove").write_text("old\n")
+    baseline = repairs._commit(source, "Synthetic Hermes")
+    monkeypatch.setattr(upstream, "REMOTE", source.as_uri())
+    candidate = tool("prepare", project=lab.project, title="Private incident", source="hermes-agent")
+    path = Path(candidate["path"])
+    assert candidate["baseline"] == baseline and (path / "check.py").read_text() == "assert False\n"
+    (path / "check.py").write_text("assert True\n")
+    (path / "remove").unlink()
+    (path / "test.txt").write_text("synthetic\n")
+    local = tool(
+        "propose",
+        id=candidate["id"],
+        diagnosis="Private diagnosis",
+        test="Local command",
+        before="failed",
+        after="passed",
+        rollback="Private instructions",
+    )
+    (path / "check.py").write_text("Unreviewed edit\n")
+    tree = repairs._git(path, "rev-parse", local["revision"] + "^{tree}")
+    head = "galere-repair-" + local["revision"]
+    title = "Correct synthetic check"
+    draft = dict(
+        id=candidate["id"],
+        title=title,
+        problem="The check always fails",
+        fix="Use the expected result",
+        tests="Synthetic check now passes",
+    )
+    sha = "a" * 40
+    state = dict(
+        writes=[],
+        grants=[],
+        pulls=[],
+        base=baseline,
+        permissions=dict(contents="write", pull_requests="write"),
+    )
+
+    def grant(self, app, repos, *, fresh):
+        assert fresh and repos == [repo] and app["slug"] == "example"
+        state["grants"].append(app)
+        return "fixture", state["permissions"]
+
+    def request(client, method, route, token, body):
+        assert token == "fixture" and route.startswith("/repos/" + repo + "/")
+        suffix = route.removeprefix("/repos/" + repo)
+        if method == "POST":
+            state["writes"].append(suffix)
+            assert all(x not in str(body) for x in ("Private", "Unreviewed", "Local command", str(path)))
+            if suffix == "/git/trees":
+                assert body["base_tree"] == repairs._git(source, "rev-parse", "HEAD^{tree}")
+                assert body["tree"] == [
+                    dict(path="check.py", type="blob", mode="100644", content="assert True\n"),
+                    dict(path="remove", type="blob", mode="100644", sha=None),
+                    dict(path="test.txt", type="blob", mode="100644", content="synthetic\n"),
+                ]
+                return dict(sha=tree)
+            if suffix == "/git/commits":
+                assert body == dict(message=title, tree=tree, parents=[baseline])
+                return dict(sha=sha)
+            if suffix == "/git/refs":
+                assert body == dict(ref="refs/heads/" + head, sha=sha) and "branch" not in state
+                state["branch"] = sha
+                if state.pop("interrupt_branch", False):
+                    raise Error("Lost response")
+                return body
+            assert suffix == "/pulls" and body["head"] == head and body["base"] == "release"
+            assert all(draft[k] in body["body"] for k in ("problem", "fix", "tests"))
+            state["pulls"].append(
+                item(
+                    "example[bot]",
+                    f"https://github.com/{repo}/pull/7",
+                    number=7,
+                    title=body["title"],
+                    body=body["body"],
+                    head=dict(ref=head, sha=sha, repo=dict(full_name=repo)),
+                    base=dict(ref="release"),
+                )
+            )
+            if state.pop("interrupt_pull", False):
+                raise Error("Lost response")
+            return dict(number=7)
+        assert method == "GET"
+        if suffix == "/pulls?state=all&head=NousResearch%3A" + head:
+            return state["pulls"]
+        if suffix == "/git/ref/heads/release":
+            return dict(object=dict(sha=state["base"]))
+        if suffix == "/git/ref/heads/" + head:
+            if "branch" not in state:
+                raise github.GitHubResponseError(404, method, route)
+            return dict(object=dict(sha=state["branch"]))
+        if suffix == "/git/commits/" + sha:
+            return dict(tree=dict(sha=state.get("tree", tree)), message=title, parents=[dict(sha=baseline)])
+        assert suffix == "/pulls/7"
+        return state["pulls"][0]
+
+    monkeypatch.setattr(host, "hermes", lambda store, pulse, option, key, timeout: owner.apply(store, key))
+    monkeypatch.setattr(github.Apps, "_grant", grant)
+    monkeypatch.setattr(github, "request", request)
+    return lab, tool, draft, state, local
+
+
+def test_upstream_reconciles_interrupted_branch_and_pull(hermes_repair):
+    lab, tool, draft, remote, local = hermes_repair
+    topic = tool("upstream.review", **draft)
+    assert tool("upstream.review", **draft) == topic
+    text = tool("forum.read", topic=topic)["posts"][0]["body"]
+    assert all(value in text for value in (draft["problem"], local["revision"], "example[bot]", "release"))
+    assert "Private" not in text
+    with pytest.raises(Error, match="previous upstream review"):
+        tool("upstream.review", **dict(draft, problem="New explanation"))
+    with pytest.raises(Error, match="only"):
+        tool("upstream.publish", topic=topic, title="Other title")
+    lab.operator("forum.reply", topic=topic, body="@RepairService publish")
+    remote.update(interrupt_branch=True, interrupt_pull=True)
+    for _ in range(2):
+        with pytest.raises(Error, match="Lost response"):
+            tool("upstream.publish", topic=topic)
+    remote["pulls"][0]["title"] = "Edited"
+    with pytest.raises(Error, match="differs"):
+        tool("upstream.publish", topic=topic)
+    remote["pulls"][0]["title"] = draft["title"]
+    result = tool("upstream.publish", topic=topic)
+    assert result == dict(url=remote["pulls"][0]["html_url"], head="a" * 40)
+    assert tool("upstream.publish", topic=topic) == result
+    assert remote["writes"] == ["/git/trees", "/git/commits", "/git/refs", "/pulls"]
+    assert tool("repairs")[0]["details"]["pull_request"] == result["url"]
+    thread = tool("forum.read", topic=topic)
+    assert thread["closed"] and result["url"] in thread["posts"][-1]["body"]
+    with lab.store.transaction(read=True) as tx:
+        (event,) = tx.all("SELECT details FROM events WHERE kind='repair.published'")
+        assert event["details"]["authorization"] == thread["posts"][1]["seq"]
+
+
+@pytest.mark.parametrize(
+    "reason",
+    ["missing", "staff", "withdrawn", "closed", "retained", "patch", "app", "grant", "base", "collision"],
+)
+def test_upstream_refuses_unapproved_or_stale_writes(hermes_repair, reason):
+    lab, tool, draft, remote, local = hermes_repair
+    topic = tool("upstream.review", **draft)
+    if reason == "staff":
+        tool("forum.reply", topic=topic, body="@RepairService publish", author="Operator")
+    elif reason != "missing":
+        lab.operator("forum.reply", topic=topic, body="@RepairService publish")
+    if reason == "withdrawn":
+        lab.operator("forum.reply", topic=topic, body="Stop")
+    elif reason == "closed":
+        lab.operator("forum.close", topic=topic)
+    elif reason == "retained":
+        tool("retain", id=draft["id"], assessment="No longer needed")
+    elif reason == "patch":
+        Path(local["patch"]).write_text("Changed")
+    elif reason == "app":
+        with lab.store.transaction() as tx:
+            tx.execute("UPDATE projects SET config=json_set(config,'$.apps.default.installation',2)")
+    elif reason == "grant":
+        remote["permissions"]["pull_requests"] = "read"
+    elif reason == "base":
+        remote["base"] = "b" * 40
+    elif reason == "collision":
+        remote.update(branch="a" * 40, tree="b" * 40)
+    with pytest.raises(Error):
+        tool("upstream.publish", topic=topic)
+    assert not remote["writes"]
+    if reason not in ("grant", "base", "collision"):
+        assert not remote["grants"]
+
+
+def test_upstream_requires_a_hermes_project_and_public_text(tmp_path, hermes_repair):
+    lab, tool, draft, remote, local = hermes_repair
+    with pytest.raises(Error, match="private data"):
+        tool("upstream.review", **dict(draft, fix="password=private"))
+    with pytest.raises(Error, match="outside"):
+        lab.tool("upstream.publish", topic="ignored")
+    other = Lab(tmp_path / "other")
+    repair = state_tool(other)
+    with pytest.raises(Error, match="configured for"):
+        repair("prepare", project=other.project, title="Wrong source", source="hermes-agent")
+    candidate = repair("prepare", project=other.project, title="Galère only")
+    (Path(candidate["path"]) / "extra").write_text("Local fix")
+    repair(
+        "propose",
+        id=candidate["id"],
+        diagnosis="Local",
+        test="test",
+        before="bad",
+        after="ok",
+        rollback="undo",
+    )
+    with pytest.raises(Error, match="hermes-agent"):
+        repair("upstream.review", **dict(draft, id=candidate["id"]))
+    assert not remote["grants"]
+
+
+def test_upstream_rechecks_authorization_between_writes(hermes_repair, monkeypatch):
+    from galere import github
+
+    lab, tool, draft, remote, _ = hermes_repair
+    topic = tool("upstream.review", **draft)
+    lab.operator("forum.reply", topic=topic, body="@RepairService publish")
+    send = github.request
+
+    def withdraw(*args):
+        reply = send(*args)
+        if args[2].endswith("/git/refs"):
+            lab.operator("forum.reply", topic=topic, body="Stop before opening the PR")
+        return reply
+
+    monkeypatch.setattr(github, "request", withdraw)
+    with pytest.raises(Error, match="authorization"):
+        tool("upstream.publish", topic=topic)
+    assert remote["writes"] == ["/git/trees", "/git/commits", "/git/refs"]
+    assert "pull_request" not in tool("repairs")[0]["details"]
+    lab.operator("forum.reply", topic=topic, body="@RepairService publish")
+    assert tool("upstream.publish", topic=topic)["head"] == "a" * 40
+    assert remote["writes"] == ["/git/trees", "/git/commits", "/git/refs", "/pulls"]
