@@ -37,7 +37,7 @@ def available():
 
 def restrict_tools(tool_name="", **kwargs):
     """Cover interactive profiles too, including a gateway with extra tools enabled."""
-    if tool_name in {"galere_staff", "memory", "tool_search"}:
+    if tool_name in {"galere_staff", "memory", "tool_search", "terminal", "process_manage"}:
         return None
     try:
         _, profile = host.installation()
@@ -52,7 +52,7 @@ def restrict_tools(tool_name="", **kwargs):
             return None
     return {
         "action": "block",
-        "message": "Use galere_staff. Managed Staff cannot use personal tools or GitHub credentials.",
+        "message": "This tool is unavailable to managed Staff. Use the terminal or galere_staff.",
     }
 
 
@@ -139,7 +139,6 @@ COMMON = {
 COMMANDS = {
     "GitHubManager": {
         "scan": "List eligible sources and tracked cards. Scan first when reconciling GitHub.",
-        "inspect": "Supply card ID or issue URL to read fresh discussions and reviews.",
         "intake": "issue URL, optional priority integer, authorization (operator comment permalink for external issues), dependencies and require_closed as below for new or reopened cards.",
         "dependencies": "card, dependencies (all prerequisite card IDs, issue URLs or current PR URLs) and optional require_closed (subset that must close before work, e.g. for an integrated baseline). Use [] to clear either list.",
         "retry": "card. Release a Worker block once resolved or gated. For work requiring a merge, set require_closed before retrying. Never repeat an unchanged blocked attempt.",
@@ -165,8 +164,7 @@ COMMANDS = {
         "state.inspect": "No data for object types and fields. Supply kind and key object to read state and revision.",
         "state.propose": "kind, key, revision from inspection, changes object and reason with evidence. Returns an operator review topic ID.",
         "state.apply": "Only topic ID. Apply the exact state proposal after the operator replies @RepairService apply.",
-        "candidate": "id and command. Run a shell command in the offline candidate to inspect, edit and test a local patch.",
-        "prepare": "title, optional project. Default is installed Galère. For a Hermes fix supply source hermes-agent and its configured project.",
+        "prepare": "title, optional project. Return the checkout path and repair id for local testing. Default is installed Galère. For a Hermes fix supply source hermes-agent and its configured project.",
         "upstream.review": "Proposed Hermes repair id and public title, problem, fix and tests. Request separate Forum approval for that patch and PR.",
         "upstream.publish": "Only topic ID. Publish the approved Hermes PR after the operator replies @RepairService publish.",
         "propose": "id, diagnosis, test, before, after and rollback. Record verified evidence and propose the local patch.",
@@ -265,7 +263,7 @@ def execute(service, staff, action, data):
             return tx.all("SELECT * FROM repairs ORDER BY created DESC LIMIT 50")
         if role == "GitHubManager" and tx.project(project)["paused"]:
             raise Error("This project is paused")
-    if role == "GitHubManager" and action in {"scan", "inspect", "intake", "confirm", "close", "feedback"}:
+    if role == "GitHubManager" and action in {"scan", "intake", "confirm", "close", "feedback"}:
         return service.manager(project, action, data)
     if action == "configure":
         return service.configure(project, data, role)
@@ -282,7 +280,7 @@ def execute(service, staff, action, data):
         if set(data) != {"topic"} or not isinstance(data["topic"], str):
             raise Error("Supply only the upstream review topic ID")
         return owner.request(service.store, action, data)
-    if action in ("prepare", "candidate", "propose", "retain", "upstream.review"):
+    if action in ("prepare", "propose", "retain", "upstream.review"):
         from .repairs import repair
 
         return repair(service.store, action, data)

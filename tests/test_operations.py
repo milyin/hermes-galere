@@ -253,7 +253,11 @@ def test_repair_candidate_isolated_tested_and_retained(tmp_path):
     )
     with pytest.raises(Error, match="patch"):
         tool("propose", **data)
-    prompt_path.write_text(content + "\nTest synthetic fixture 12345.\n")
+    subprocess.run(
+        ["sh", "-c", "echo 'Test synthetic fixture 12345.' >> galere/prompts/Reviewer.md"],
+        cwd=path,
+        check=True,
+    )
     (path / "zz-example.md").write_text("Explicit Markdown line break  \n")
     assert check() == "pass"
     proposal = tool("propose", **data)
@@ -645,8 +649,8 @@ def test_state_repair_other_objects_and_role_boundary(tmp_path):
         tool("state.propose", **request, changes={"paused": 0})
 
 
-def test_staff_tools_do_not_offer_a_personal_github_route(tmp_path, monkeypatch):
-    from galere import candidate, github, staff
+def test_staff_can_use_the_terminal_without_enabling_personal_connectors(tmp_path, monkeypatch):
+    from galere import github, staff
 
     lab = Lab(tmp_path)
     repair = profile(lab, "RepairService")
@@ -657,45 +661,18 @@ def test_staff_tools_do_not_offer_a_personal_github_route(tmp_path, monkeypatch)
         profile(lab, "ProjectManager", lab.project),
     ):
         monkeypatch.setattr(host, "installation", lambda: (lab.store, member))
-        for tool in ("terminal", "write_file", "execute_code", "github_create_issue", "delegate_task"):
+        for tool in ("write_file", "execute_code", "github_create_issue", "delegate_task"):
             assert staff.restrict_tools(tool_name=tool)["action"] == "block"
-        assert staff.restrict_tools(tool_name="galere_staff") is None
+        for tool in ("terminal", "process_manage", "galere_staff"):
+            assert staff.restrict_tools(tool_name=tool) is None
     monkeypatch.setattr(host, "installation", lambda: (lab.store, None))
-    assert staff.restrict_tools(tool_name="terminal") is None
+    assert staff.restrict_tools(tool_name="write_file") is None
+    assert "candidate" not in lab.service.staff(repair, "help", {})["actions"]
+    assert "inspect" not in lab.tool("help")["actions"]
     for grants in ({}, {"a/b": ""}, {"a/b": "fixture", "c/d": None}):
         with pytest.raises(Error, match="App"):
-            github.worker_environment(grants)
-    record = lab.service.staff(repair, "prepare", {"title": "Check offline execution"})
-    monkeypatch.setattr(candidate.shutil, "which", lambda name: None)
-    with pytest.raises(Error, match="bubblewrap"):
-        lab.service.staff(repair, "candidate", {"id": record["id"], "command": "touch unexpected"})
-    assert not (Path(record["path"]) / "unexpected").exists()
-
-
-def test_candidate_can_edit_offline_without_host_identity(tmp_path, monkeypatch):
-    from galere import candidate
-
-    lab = Lab(tmp_path)
-    tool = state_tool(lab)
-    record = tool("prepare", title="Check offline execution")
-    monkeypatch.setenv("GH_TOKEN", "synthetic")
-    command = """set -eu
-    test -z "${GH_TOKEN:-}"
-    test ! -e .git/config
-    test ! -e /home
-    test ! -e /sys/class/net
-    test -f galere/staff.py
-    echo test > offline.txt
-    cat offline.txt"""
-    try:
-        result = tool("candidate", id=record["id"], command=command)
-    except Error as exc:
-        if str(exc) == candidate.UNAVAILABLE:
-            pytest.skip("This test host does not support bubblewrap")
-        raise
-    assert result == {"exit": 0, "output": "test\n"}
-    assert (Path(record["path"]) / "offline.txt").read_text() == "test\n"
-    assert (Path(record["path"]) / ".git/config").exists()
+            with github.cli_environment(grants, dict.fromkeys(grants, "test[bot]")):
+                pytest.fail("missing grant")
 
 
 def test_repair_updates_dependencies_and_checks_outstanding_prerequisites(tmp_path):

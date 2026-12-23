@@ -1,8 +1,8 @@
 """Per-turn Manager RPC on a private Unix socket.
 
 A Hermes chat client can be served by a multiplexed gateway. Client environment
-variables do not constitute a profile credential channel. Keep the App key and
-installation tokens in the owner process and expose only Manager operations.
+variables do not constitute a profile credential channel. Keep the App key in the owner process.
+Use this channel for actions that reconcile or change Galère state.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from pathlib import Path
 
 from .store import Error, encode
 
-ALLOWED = frozenset({"scan", "inspect", "intake", "confirm", "close", "feedback"})
+ALLOWED = frozenset({"scan", "intake", "confirm", "close", "feedback"})
 LIMIT = 16 * 1024 * 1024
 
 
@@ -50,7 +50,7 @@ def serve(store, run, manager):
                 response = encode({"ok": True, "value": result}).encode()
                 if len(response) > LIMIT:
                     raise Error("Too much GitHub history. Narrow the query.")
-                if payload["action"] in {"scan", "inspect"}:
+                if payload["action"] == "scan":
                     calls["reads"] += 1
             except Error as exc:
                 calls["last_error"] = str(exc)[:350]

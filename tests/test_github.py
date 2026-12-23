@@ -1,5 +1,10 @@
 import base64
 import json
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
 
 import httpx
 import pytest
@@ -7,7 +12,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from galere.config import Project
-from galere.github import Apps, GitHub, jwt, request, worker_environment
+from galere.github import Apps, GitHub, cli_environment, jwt, request
 from galere.store import Error
 
 from .fake import ISSUE, PR, project
@@ -91,10 +96,11 @@ def test_app_exchange_repository_scope_and_short_lived_grants():
     assert review["demo/project"] == review["demo/wiki"] != review["demo/red"]
     assert grants[review["demo/project"]] == ["demo/project", "demo/wiki"]
     assert grants[review["demo/red"]] == ["demo/red"]
-    env, mapping = worker_environment(review)
-    assert env[mapping["demo/project"]] == review["demo/project"]
-    assert mapping["demo/red"] == "GH_TOKEN_2" and env["GH_TOKEN_2"] == review["demo/red"]
-    assert first[1] not in json.dumps(env) and second[1] not in json.dumps(env)
+    with cli_environment(review, dict.fromkeys(review, "test[bot]")) as (env, mapping):
+        assert mapping["demo/project"] == mapping["demo/wiki"] == "GH_CONFIG_DIR"
+        assert mapping["demo/red"] == "GH_CONFIG_DIR_2"
+        assert not any(token in json.dumps(env) for token in review.values())
+        assert first[1] not in json.dumps(env) and second[1] not in json.dumps(env)
     now[0] += 3301
     assert apps.grants(cfg, "GitHubManager") != manager
     report = apps.verify(cfg)
@@ -256,3 +262,43 @@ def test_dedicated_app_check_uses_assigned_roles():
     assert permission_gaps({"Developer"}, read) == ["contents (write)", "pull requests (write)"]
     assert permission_gaps({"Reviewer"}, dict(read, issues="read")) == ["issues (write)"]
     assert not permission_gaps({"Custom"}, {})
+
+
+@pytest.mark.skipif(not shutil.which("gh"), reason="requires gh")
+def test_cli_app_selection_across_manager_and_worker_shells(tmp_path, monkeypatch):
+    from galere.github import manager_commands
+
+    # A multiplexed terminal can have a different environment from its launcher.
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "with spaces"))
+    Path(tempfile.tempdir).mkdir()
+    grants = {"demo/repo": "first-fixture", "demo/other": "second-fixture"}
+    actors = {"demo/repo": "first[bot]", "demo/other": "second[bot]"}
+    base = dict(HOME=str(tmp_path), PATH=os.environ["PATH"], GIT_CONFIG_NOSYSTEM="1")
+    with pytest.raises(RuntimeError, match="interrupt"):
+        with cli_environment(grants, actors) as (env, names):
+            commands = manager_commands(env, names)
+            assert not any(token in str((commands, env)) for token in grants.values())
+            folders = [Path(env[name]) for name in names.values()]
+            for repo, expected in grants.items():
+                folder = Path(env[names[repo]])
+                assert folder.stat().st_mode & 0o777 == 0o700
+                assert (folder / "hosts.yml").stat().st_mode & 0o777 == 0o600
+                assert f"GH_REPO={repo}" in commands[repo]
+                manager = {**base, "GH_TOKEN": "unrelated", "GITHUB_TOKEN": "unrelated"}
+                worker = {**base, **env, "GH_CONFIG_DIR": str(folder)}
+                for args, session in (
+                    (["sh", "-c", commands[repo] + " auth git-credential get"], manager),
+                    (["git", "credential", "fill"], worker),
+                ):
+                    output = subprocess.run(
+                        args,
+                        input="protocol=https\nhost=github.com\n\n",
+                        capture_output=True,
+                        text=True,
+                        env=session,
+                        check=True,
+                        timeout=10,
+                    ).stdout
+                    assert "password=" + expected in output.splitlines()
+            raise RuntimeError("interrupt")
+    assert all(not folder.exists() for folder in folders)

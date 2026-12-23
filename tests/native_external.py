@@ -28,15 +28,24 @@ def send(client, method, url, **kwargs):
         return http.request(method, data["api"] + url.removeprefix("https://api.github.com"), **kwargs)
 
 
+def local_login(env, host):
+    """Use the same synthetic App login on the loopback Enterprise host."""
+    assert host.startswith("127.0.0.1:")
+    hosts = Path(env["GH_CONFIG_DIR"]) / "hosts.yml"
+    config = hosts.read_text()
+    hosts.write_text(config + config.replace("github.com:", host + ":"))
+
+
 def run_fixture(store, run_id):
     from . import runtime, workspace
 
     root, data = fixture()
     assert store.root.parents[2] == root and Path(os.environ["HERMES_HOME"]) == root / "agent"
 
-    def checkout(store, run, grants):
-        folder, env, repos = workspace.prepare(store, run, grants, remote=lambda name: data["git"])
+    def checkout(store, run, access):
+        folder, env, repos = workspace.prepare(store, run, access, remote=lambda name: data["git"])
         assert Path(env.get("CODEX_HOME", Path(env["HOME"]) / ".codex")).resolve() == root / "home/.codex"
+        local_login(env, data["env"]["GH_HOST"])
         return folder, {**env, **data["env"]}, repos
 
     runtime.supervise(store, run_id, prepare=checkout)

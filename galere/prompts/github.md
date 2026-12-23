@@ -1,4 +1,4 @@
-Use Git and gh directly. Each repository has its own checkout in this workspace. Use HTTPS remotes. For repositories with a separate token variable, prefix each command with GH_TOKEN="$GH_TOKEN_2" (substitute the listed variable). Never print, store or publish any credential.
+Use Git and gh directly. Each repository has its own checkout in this workspace. Use HTTPS remotes. Never print, store or publish any credential.
 
 Include the full original issue URL in each PR body as an ordinary reference. Avoid closing keywords. Use full https://github.com/owner/repo/issues/N task URLs and https://github.com/owner/repo/pull/N delivery URLs. A PR on a stack may target its parent until integration. Keep the configured final target. Never merge outside the Merger role. A Merger must check for changed heads and withdrawn approvals, use a head match when merging and verify the base.
 

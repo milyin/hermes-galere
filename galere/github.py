@@ -6,7 +6,11 @@ import base64
 import hashlib
 import json
 import re
+import shlex
+import tempfile
 import time
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
 from urllib.parse import quote
 
 import httpx
@@ -319,13 +323,15 @@ class Apps:
         except Error as exc:
             raise InvalidFields({"prerequisites": str(exc)}) from exc
 
+    @contextmanager
     def backup(self, cfg, backup):
         token, permissions = self._connection_grant(cfg["apps"][backup["app"]], backup["name"])
         if permissions.get("contents") not in {"write", "admin"}:
             raise InvalidFields(
                 {"prerequisites": "Grant the App Contents read and write access on the backup repository."}
             )
-        return "https://github.com/" + backup["name"] + ".git", git_auth(token)
+        with git_auth(token, cfg["apps"][backup["app"]]["slug"] + "[bot]") as auth:
+            yield "https://github.com/" + backup["name"] + ".git", auth
 
     def verify(self, cfg, *, captured=()):
         """One complete report. A bad installation must not hide an independent fault."""
@@ -506,33 +512,71 @@ def permission_gaps(roles, grants):
     ]
 
 
-def git_auth(token):
+@contextmanager
+def git_auth(token, actor):
+    """Give the native GitHub CLI a private App login for one invocation."""
     if not isinstance(token, str) or not token.strip():
         raise Error("A GitHub App installation grant is required")
-    return {
-        "GH_TOKEN": token,
-        "GH_PROMPT_DISABLED": "1",
-        "GH_NO_UPDATE_NOTIFIER": "1",
-        "GIT_TERMINAL_PROMPT": "0",
-        "GIT_CONFIG_COUNT": "2",
-        "GIT_CONFIG_KEY_0": "credential.helper",
-        "GIT_CONFIG_VALUE_0": "",
-        "GIT_CONFIG_KEY_1": "credential.https://github.com.helper",
-        "GIT_CONFIG_VALUE_1": "!gh auth git-credential",
-    }
+    with tempfile.TemporaryDirectory(prefix="galere-gh-") as home:
+        path = Path(home) / "hosts.yml"
+        with path.open("x", encoding="utf-8") as file:
+            path.chmod(0o600)
+            file.write(
+                f"github.com:\n    user: {json.dumps(actor)}\n    oauth_token: {json.dumps(token)}\n"
+                "    git_protocol: https\n"
+            )
+        yield {
+            "GH_CONFIG_DIR": home,
+            "GH_PROMPT_DISABLED": "1",
+            "GH_NO_UPDATE_NOTIFIER": "1",
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_CONFIG_COUNT": "2",
+            "GIT_CONFIG_KEY_0": "credential.helper",
+            "GIT_CONFIG_VALUE_0": "",
+            "GIT_CONFIG_KEY_1": "credential.https://github.com.helper",
+            "GIT_CONFIG_VALUE_1": "!gh auth git-credential",
+        }
 
 
-def worker_environment(grants):
-    if not grants or any(not isinstance(token, str) or not token.strip() for token in grants.values()):
+@contextmanager
+def cli_environment(grants, identities):
+    """Use one private gh configuration per installation grant, shared by Git and gh."""
+    if not grants or grants.keys() != identities.keys():
         raise Error("A GitHub App installation grant is required for every repository")
-    tokens = list(dict.fromkeys(grants.values()))
-    env = git_auth(tokens[0])
-    mapping = {}
-    for repo, token in grants.items():
-        name = "GH_TOKEN" if token == tokens[0] else "GH_TOKEN_" + str(tokens.index(token) + 1)
-        env[name] = token
-        mapping[repo] = name
-    return env, mapping
+    with ExitStack() as stack:
+        env, names, variables = {}, {}, {}
+        for repo, token in grants.items():
+            if token not in variables:
+                auth = stack.enter_context(git_auth(token, identities[repo]))
+                name = "GH_CONFIG_DIR"
+                if not variables:
+                    env.update(auth)
+                else:
+                    name += "_" + str(len(variables) + 1)
+                    env[name] = auth["GH_CONFIG_DIR"]
+                variables[token] = name
+            names[repo] = variables[token]
+        yield env, names
+
+
+def manager_commands(env, names):
+    # A multiplexed Hermes terminal may not inherit the chat client's environment.
+    return {
+        repo: shlex.join(
+            [
+                "env",
+                "-u",
+                "GH_TOKEN",
+                "-u",
+                "GITHUB_TOKEN",
+                "GH_HOST=github.com",
+                f"GH_CONFIG_DIR={env[name]}",
+                f"GH_REPO={repo}",
+                "gh",
+            ]
+        )
+        for repo, name in names.items()
+    }
 
 
 class GitHub:

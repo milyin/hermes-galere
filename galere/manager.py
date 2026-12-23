@@ -24,18 +24,6 @@ from .store import Error
 URLS = re.compile(r"https://github\.com/[\w-]+/[\w.-]+/(?:issues|pull)/[1-9]\d*")
 
 
-def message(item):
-    return dict(
-        author=actor(item),
-        url=item.get("html_url"),
-        text=(item.get("body") or "")[:6000],
-        at=item.get("submitted_at") or item.get("created_at"),
-        updated=edited(item),
-        state=item.get("state"),
-        head=item.get("commit_id"),
-    )
-
-
 def evidence(items, url, operator):
     if not url:
         raise InvalidAgreement("Supply a GitHub permalink to the operator's decision")
@@ -155,6 +143,8 @@ class Manager:
                     state=r["state"],
                     links=r["links"],
                     phase=r["phase"],
+                    reason=r["reason"],
+                    agreement=r["acceptance"],
                     pipeline=r["active_pipeline"],
                     step=r["node"],
                     event=cards.current(r).get("wait"),
@@ -172,38 +162,6 @@ class Manager:
                 if r["source"] and not r["closed"]
             ]
         return dict(issues=issues, cards=live)
-
-    def inspect(self, data):
-        row = self.card(data["card"]) if data.get("card") else None
-        url = row["source"] if row else canonical(self.cfg, data["issue"], "issues")
-        issue = self.gh.issue(url)
-        result = dict(
-            issue=message(issue),
-            labels=sorted(labels(issue)),
-            comments=[message(i) for i in issue["comments_log"]],
-            pulls=[],
-        )
-        refs = deliveries(self.cfg, row["links"]) if row else []
-        if self.cfg["peers"] and any(label.casefold() in labels(issue) for label in self.cfg["peers"]):
-            refs.extend(link for link in self.gh.references(url) if link not in refs)
-        if row:
-            result["phase"] = row["phase"]
-            result["reason"] = row["reason"]
-            result["agreement"] = row["acceptance"]
-        for ref in refs:
-            pr = self.gh.pull(ref)
-            result["pulls"].append(
-                dict(
-                    url=ref,
-                    head=pr["head"]["sha"],
-                    base=pr["base"]["ref"],
-                    merged=pr["merged"],
-                    body=message(pr),
-                    reviews=[message(i) for i in pr["reviews"]],
-                    comments=[message(i) for i in pr["comments_log"]],
-                )
-            )
-        return result
 
     def intake(self, data):
         url = canonical(self.cfg, data["issue"], "issues")

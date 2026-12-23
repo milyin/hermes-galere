@@ -12,6 +12,7 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 import psutil
@@ -36,7 +37,17 @@ from . import (
     workspace,
 )
 from .config import settings
-from .github import Apps, GitHub, GitHubResponseError, Unavailable, canonical, deliveries, reference
+from .github import (
+    Apps,
+    GitHub,
+    GitHubResponseError,
+    Unavailable,
+    canonical,
+    cli_environment,
+    deliveries,
+    manager_commands,
+    reference,
+)
 from .manager import InvalidAgreement, Manager
 from .projects import Projects
 from .scheduler import Scheduler, complete, incident
@@ -225,7 +236,7 @@ def _staff_output(child, payload, store, run, log, check):
     return final, tail
 
 
-def _staff(store, run, log, check):
+def _staff(store, run, log, check, *, github_commands=None):
     cfg = run["config"]
     with store.transaction(read=True) as tx:
         profile = tx.one(
@@ -239,9 +250,7 @@ def _staff(store, run, log, check):
         )
     profiles.before_turn(store, profile, run, log)
     env = host.environment(host.home(store))
-    toolsets = "galere,memory"
-    if "merge" in run["context"]:
-        toolsets = "galere"
+    toolsets = "galere,terminal" if "merge" in run["context"] else "galere,memory,terminal"
     argv = [
         "hermes",
         "-p",
@@ -267,7 +276,7 @@ def _staff(store, run, log, check):
         argv, env=env, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     )
     log.write("progress", "Opening the Hermes profile")
-    prompt = prompts.staff(run)
+    prompt = prompts.staff(run, github_commands=github_commands)
     if "merge" not in run["context"]:
         log.prompt(prompt)
     try:
@@ -446,6 +455,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
     original = pending.get("original")
     deferred = False
     checkout = None
+    access = ExitStack()
     log = logs.Log(store, run)
     stopped = False
 
@@ -478,11 +488,12 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log.write("progress", "Requesting GitHub repository access")
             grants = apps.grants(run["context"]["project"], run["worker"])
             log = logs.Log(store, run, grants.values())
+            auth = access.enter_context(cli_environment(grants, run["config"]["identity"]))
         if run["worker"] == "GitHubManager":
             gh = GitHub(run["context"]["project"], grants, apps.client)
             manager = Manager(store, run["project"], gh, run["context"]["project"])
             with channel.serve(store, run, manager) as calls:
-                raw, metrics = _staff(store, run, log, check)
+                raw, metrics = _staff(store, run, log, check, github_commands=manager_commands(*auth))
             if not calls["reads"] and "forum" not in run["context"]:
                 raise Error(
                     "GitHub Manager did not read any sources. "
@@ -494,7 +505,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log.write("progress", "Rechecking the saved reply without starting another Worker turn")
         else:
             log.write("progress", "Preparing the Worker workspace")
-            checkout = prepare(store, run, grants)
+            checkout = prepare(store, run, auth)
             check()
             if report_stage:
                 log.write(
@@ -557,7 +568,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                     run["config"]["attempt"] = run["config"].get("attempt", 1) + 1
                     run["purpose"] = "resend"
                     if checkout is None:
-                        checkout = prepare(store, run, grants)
+                        checkout = prepare(store, run, auth)
                     raw, usage = worker_turn(store, run, checkout, log, check, duration)
                     raw = logs.redact(raw, grants.values())
                     for key, value in usage.items():
@@ -586,6 +597,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
         error = f"Invocation failed ({type(exc).__name__}). Check the harness and workspace."
     finally:
         signal.signal(signal.SIGTERM, previous)
+        access.close()
         if deferred:
             log.write(
                 "provider",

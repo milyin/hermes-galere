@@ -448,7 +448,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
                 "--format",
                 "stream-json",
                 "--toolsets",
-                "galere,memory",
+                "galere,memory,terminal",
                 message=f"Add this project instruction to the configuration and check its history. {instruction}",
             )
             assert not tools and not errors, (tools, errors)

@@ -33,7 +33,7 @@ The **App ID** identifies the bot registration. An **installation** grants it pe
 
 ## Staff
 
-Staff are Hermes profiles with access to Galère’s administrative tools. Galère creates them when you start automation, or you can create project profiles in **Workflow → Team** and shared profiles in **Service → Installation**. Use **New topic** beside a profile to start a shared [Forum discussion](FORUM.md). Use **Chat** for a direct Hermes conversation, including checking model access before enabling automation.
+Staff are Hermes profiles with access to the terminal and Galère’s administrative tools. Galère creates them when you start automation, or you can create project profiles in **Workflow → Team** and shared profiles in **Service → Installation**. Use **New topic** beside a profile to start a shared [Forum discussion](FORUM.md). Use **Chat** for a direct Hermes conversation, including checking model access before enabling automation.
 
 ### GitHub Manager
 
@@ -49,7 +49,7 @@ Shared by all projects. Investigates stalled work and broken pipelines. The Tech
 
 ### Repair Service
 
-Shared by all projects. Investigates faults in Galère, can apply an exact local state change after your authorization in Forum and can prepare a patch in a separate offline checkout. It can mention `@Operator` in Forum and link the repair record. You decide whether to install it. For Hermes Agent defects, you can separately [authorize an upstream pull request](SETUP.md#publish-a-hermes-repair) in Forum. You can also ask this profile to [suggest a template conflict resolution](CONFIGURATION.md#merge-a-template-update). That request produces text for review without installing a patch or saving configuration. [Inspect a repair and plan a rollback](SETUP.md#review-a-local-repair).
+Shared by all projects. Investigates faults in Galère, can apply an exact local state change after your authorization in Forum and can prepare a patch in a separate Git checkout. It can mention `@Operator` in Forum and link the repair record. You decide whether to install it. For Hermes Agent defects, you can separately [authorize an upstream pull request](SETUP.md#publish-a-hermes-repair) in Forum. You can also ask this profile to [suggest a template conflict resolution](CONFIGURATION.md#merge-a-template-update). That request produces text for review without installing a patch or saving configuration. [Inspect a repair and plan a rollback](SETUP.md#review-a-local-repair).
 
 ## Workers
 
@@ -68,6 +68,6 @@ A Worker keeps a [session and workspace](CARDS.md#sessions-and-workspaces) for e
 
 ## What runs with your permissions
 
-Use trusted repositories and protect the gateway account. Workers can run commands without asking, use the network and change any file the Hermes account can change, including files outside their checkouts. Galère requests full access for its [Codex](SETUP.md#how-codex-runs) and [Copilot](SETUP.md#how-copilot-runs) sessions. Workers publish through the App. Limit the App’s permissions and keep branch protections in place. Hermes and the coding tools can incur charges while the WebApp is closed.
+Use trusted repositories and protect the gateway account. All Staff can run terminal commands under Hermes policy. On a local terminal, this can include host files and the network. Workers can run commands without asking, use the network and change any file the Hermes account can change, including files outside their checkouts. Galère requests full access for its [Codex](SETUP.md#how-codex-runs) and [Copilot](SETUP.md#how-copilot-runs) sessions. Workers publish through the App. Limit the App’s permissions and keep branch protections in place. Hermes and the coding tools can incur charges while the WebApp is closed.
 
 [Prepare the accounts](SETUP.md#check-gateway-tools) or [follow one issue through the team](FIRST-ISSUE.md).

@@ -107,7 +107,7 @@ def test_manager_records_issue_prerequisites_before_dispatch_and_reconciles_pr_c
     issue = "https://github.com/demo/consumer/issues/12"
     lab.forge.open(url=issue)
     lab.forge.issues[issue]["body"] = f"Blocked by {ISSUE}. Wait for merge."
-    assert ISSUE in lab.tool("inspect", issue=issue)["issue"]["text"]
+    assert issue in {i["url"] for i in lab.tool("scan")["issues"]}
     card = lab.tool("intake", issue=issue, dependencies=[ISSUE], require_closed=[PR])
     lab.engine.tick()
     assert not lab.pending and lab.board()[card]["waiting"] == [baseline]
@@ -124,7 +124,7 @@ def test_manager_records_issue_prerequisites_before_dispatch_and_reconciles_pr_c
     lab.forge.pulls[OTHER]["comments_log"].append(
         item("operator", OTHER + "#issuecomment-1", f"Wait for merge of {PR} before testing.")
     )
-    assert PR in lab.tool("inspect", card=card)["pulls"][0]["comments"][0]["text"]
+    assert next(c for c in lab.tool("scan")["cards"] if c["id"] == card)["links"]["delivery"] == OTHER
     ref = PR.replace("demo", "DEMO") + "#issuecomment-1"
     lab.tool("dependencies", card=card, dependencies=[ref, ISSUE], require_closed=[ref])
     assert lab.board()[card]["dependencies"] == lab.board()[card]["waiting"] == [baseline]
@@ -165,7 +165,10 @@ def test_measurement_needs_the_integrated_baseline_even_after_retry(tmp_path):
         item("example[bot]", measurement + "#issuecomment-1", f"Blocked by {ISSUE}. Measure after merge.")
     )
     lab.act("Developer", "blocked", reason="Need the integrated baseline")
-    assert "after merge" in lab.tool("inspect", card=key)["comments"][0]["text"]
+    assert (
+        next(c for c in lab.tool("scan")["cards"] if c["id"] == key)["reason"]
+        == "Need the integrated baseline"
+    )
     lab.tool("dependencies", card=key, dependencies=[baseline], require_closed=[baseline])
     lab.tool("retry", card=key)
     lab.boot()
@@ -797,8 +800,7 @@ def test_other_installation_and_lost_closure_ack(tmp_path, remove):
     peer = PR + "1"
     lab.forge.pulls[peer] = deepcopy(lab.forge.pulls[PR])
     lab.forge.pulls[peer].update(html_url=peer, merged=False, state="open", base={"ref": "stable"})
-    pulls = lab.tool("inspect", card=card)["pulls"]
-    assert {p["url"] for p in pulls} == {PR, peer}
+    assert set(lab.forge.references(ISSUE)) == {PR, peer}
     with pytest.raises(Error, match="other participating"):
         lab.tool("close", card=card, peers=[])
     if remove:

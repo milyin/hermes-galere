@@ -727,7 +727,7 @@ def test_supervised_reply_survives_provider_outage_and_gateway_restart(tmp_path,
         client = None
 
         def grants(self, *_args):
-            return {}
+            return {"demo/project": "fixture"}
 
     def execute(store, request, *_args):
         runtime.runs.identify(store, request, "test", thread="same-session")
@@ -1261,7 +1261,7 @@ def test_scheduled_corrections_preserve_thread_and_budget(tmp_path, monkeypatch,
         client = None
 
         def grants(self, *_):
-            return {}
+            return {"demo/project": "fixture"}
 
     def execute(store, run, *_):
         nonlocal offline

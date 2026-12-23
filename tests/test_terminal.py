@@ -247,10 +247,11 @@ def test_local_checkout_preserved_worker_identity_and_environment(tmp_path, monk
     grants = {"demo/project": "fixture-grant"}
     prepare = workspace.prepare
 
-    def local(store, run, grants, **kw):
-        return prepare(store, run, grants, remote=lambda _: original, **kw)
+    def local(store, run, access, **kw):
+        return prepare(store, run, access, remote=lambda _: original, **kw)
 
-    folder, env, _ = local(lab.store, run, grants)
+    with github.cli_environment(grants, run["config"]["identity"]) as access:
+        folder, _, _ = local(lab.store, run, access)
     assert folder == tmp_path / "cards" / key / "Developer"
     marker = folder / "demo--project" / "local-only"
     marker.write_text("untouched")
@@ -273,6 +274,10 @@ def test_local_checkout_preserved_worker_identity_and_environment(tmp_path, monk
     def start(args, **kw):
         if args[0] != harness:
             return popen(args, **kw)
+        assert "GH_TOKEN" not in kw["env"] and "fixture-grant" not in str(kw)
+        assert "operator-value" not in str(kw) and "private-key" not in str(kw)
+        temp.append(Path(kw["env"]["GH_CONFIG_DIR"]))
+        assert "fixture-grant" in (temp[-1] / "hosts.yml").read_text()
         if harness == "copilot":
             assert "--resume=" + THREAD in args and "--allow-all" in args
             assert "--sandbox" not in args and "--no-ask-user" not in args
@@ -280,23 +285,13 @@ def test_local_checkout_preserved_worker_identity_and_environment(tmp_path, monk
             assert args[args.index("--model") + 1] == "sample"
             assert args[args.index("--reasoning-effort") + 1] == "high"
             assert kw["cwd"] == folder and kw["pass_fds"] == (102, 103)
-            assert (
-                "GH_TOKEN" not in kw["env"]
-                and "operator-value" not in str(kw)
-                and "private-key" not in str(kw)
-            )
-            temp.append(Path(kw["env"]["GH_CONFIG_DIR"]))
-            assert "fixture-grant" in (temp[-1] / "hosts.yml").read_text()
             return process
         assert args[1:3] == ["resume", "--no-daemon"]
         assert args[-1] == THREAD and args[args.index("-C") + 1] == str(folder)
         assert args[args.index("--sandbox") + 1] == "danger-full-access"
         assert args[args.index("--ask-for-approval") + 1] == "never"
         assert kw["cwd"] == folder and kw["pass_fds"] == (102, 103)
-        assert kw["env"]["GH_TOKEN"] == "fixture-grant"
         assert kw["env"]["TERM"] == "xterm-256color"
-        assert "operator-value" not in str(kw) and "private-key" not in str(kw)
-        assert "fixture-grant" not in str(args) and kw["env"]["GH_CONFIG_DIR"] == env["GH_CONFIG_DIR"]
         return process
 
     with patch.object(subprocess, "Popen", side_effect=start):

@@ -120,7 +120,9 @@ The [Codex app server](https://developers.openai.com/codex/app-server/) receives
 
 [Copilot CLI](SETUP.md#how-copilot-runs) reports authentication, settings and supported models over a private stdio connection. A prompt travels on standard input. Each turn uses a specific UUID with `--session-id`. The interactive terminal uses `--resume` with that same ID. Galère checks the session and final result in the JSON event stream. It discards reasoning, raw tool responses and subagent replies. If the CLI starts afresh after its history was removed, Galère records that in the log.
 
-Copilot runs with `--allow-all`, `COPILOT_ALLOW_ALL=true` and session sync off. The Worker directory is trusted for that process. The subscriber’s login provides model access. The bundled GitHub MCP servers are disabled. The default Worker App token goes into a private, temporary `gh` configuration outside the checkout so a `GH_TOKEN` variable cannot replace the Copilot login. Git uses the same `gh` credential helper. Additional repository credentials keep their numbered variable names. The launcher removes the temporary directory on exit.
+Copilot runs with `--allow-all`, `COPILOT_ALLOW_ALL=true` and session sync off. The Worker directory is trusted for that process. The subscriber’s login provides model access. The bundled GitHub MCP servers are disabled.
+
+Git and `gh` share a private temporary configuration per GitHub App grant outside the checkout. The GitHub Manager, both Worker CLIs, resumed terminals and project backups use the same mechanism. Git calls `gh auth git-credential`. Workers inherit `GH_CONFIG_DIR` and select additional grants with numbered configuration variables. The Manager gets explicit command prefixes because the Hermes terminal can run in another process. The launcher removes the directories when the invocation exits. The App permissions apply to shell commands too. Role instructions govern their use.
 
 Return one JSON object. Here is a normal development result.
 

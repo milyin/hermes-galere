@@ -251,9 +251,9 @@ The registered `galere_staff` tool resolves the active Hermes profile. Start wit
 {"action":"help"}
 ```
 
-On success the decoded tool result contains `ok: true` and `result`. Help includes `role`, `project`, `actions` with field descriptions and `first_read`. The Project Manager starts with `configuration`. The GitHub Manager starts with `scan` during an authorized pass. Shared Staff start with `health`. On a Forum turn, `first_read` supplies `forum.read` with the assigned topic ID. Read the topic and respond there. Use only the returned commands and full IDs. A failure returns `ok: false` and `error`. A GitHub Manager conversation outside an authorized pass cannot initiate a repository scan.
+On success the decoded tool result contains `ok: true` and `result`. Help includes `role`, `project`, `actions` with field descriptions and `first_read`. The Project Manager starts with `configuration`. The GitHub Manager starts with `scan` during an authorized pass. Shared Staff start with `health`. On a Forum turn, `first_read` supplies `forum.read` with the assigned topic ID. Read the topic and respond there. Use full IDs for Galère actions. Ordinary commands run through the Hermes terminal. A failure returns `ok: false` and `error`. A GitHub Manager conversation outside an authorized pass cannot initiate a repository scan.
 
-The GitHub Manager’s `scan` exposes each card’s `dependencies`, `require_closed` and `waiting`, plus its own open `topics` linked to that card. Use `inspect` to read the issue and, for a tracked card, its current PR discussions and the reason for a block.
+The GitHub Manager’s `scan` exposes each card’s `dependencies`, `require_closed` and `waiting`, plus its own open `topics` linked to that card. The scan also returns the reason for a block, recorded agreement and delivery links. During scheduled and Forum turns, the Manager uses the supplied App-specific `gh` command for each repository to read issues, PRs, reviews and comments. Galère independently verifies the evidence before changing card state. Direct chats receive no App configuration.
 
 Both the GitHub Manager and the Technician can supply card IDs, full GitHub issue URLs or current delivery PR URLs in `dependencies` and its optional subset `require_closed`. Each URL must identify exactly one card in the project. Galère resolves references and validates the graph in the same transaction. The stored values are card IDs. The two roles use the action differently.
 
@@ -276,13 +276,13 @@ Only the managed Repair Service can call the following `galere_staff` actions. T
 
 The operator can override ordinary workflow transitions. A card revision includes its generation and expanded saved workflow. Held and running cards cannot be edited. Setting the phase to `closed` uses normal local closure bookkeeping. No GitHub reads, writes or automatic delivery verification occur here. Credentials, profile grants, audit events and arbitrary SQL are outside the tool.
 
-For code investigations, `candidate` takes the `id` from `prepare` and a shell `command` for the offline checkout. The command has 90 seconds and returns `exit` and up to 32,000 bytes of combined output. Only changes to the candidate persist. Use `propose` for the tested patch.
+For code investigations, `prepare` returns the repair `id` and checkout `path`. Use the Hermes terminal there to edit and test. Call `propose` with the repair ID and verification evidence. The checkout is a separate working copy with normal host access.
 
 ### Hermes repair pull requests
 
 These actions belong to Repair Service and are disabled during template merges. The [operator review](SETUP.md#publish-a-hermes-repair) is independent of local patch review and card approvals.
 
-1. Call `prepare` with `title`, `source` set to `hermes-agent` and the `project` configured for `NousResearch/hermes-agent`. The result includes the repository, branch and fetched baseline. Omitting `source` still copies the installed Galère plugin. Test with `candidate`, then use `propose` with `id`, `diagnosis`, `test`, `before`, `after` and `rollback`.
+1. Call `prepare` with `title`, `source` set to `hermes-agent` and the `project` configured for `NousResearch/hermes-agent`. The result includes the repository, branch and fetched baseline. Omitting `source` still copies the installed Galère plugin. Test in the returned checkout, then use `propose` with `id`, `diagnosis`, `test`, `before`, `after` and `rollback`.
 2. Call `upstream.review` with `id` and separate public strings for `title` (160 characters), `problem`, `fix` and `tests` (2,000 characters each). The result is a Forum topic ID. An identical open request reuses the topic. Close it before changing the text.
 3. After authorization call `upstream.publish` with only `topic`. The owner profile checks the App grant and creates a single commit from the reviewed changes. The service verifies the remote tree, parent, commit message, PR author, branches and text. It returns `url` and `head` and saves them as `pull_request` and `upstream_head` on the repair. Repeating a completed request returns the saved result.
 

@@ -10,7 +10,7 @@ import shlex
 import shutil
 import subprocess
 import sys
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from time import sleep
 from uuid import UUID
 
@@ -191,8 +191,8 @@ def _launch_data(store, session):
 
 
 def _interactive(store, run, thread, descriptors):
-    from . import codex, copilot, workspace
-    from .github import Apps
+    from . import workspace
+    from .github import Apps, cli_environment
 
     if host.paused(store):
         raise Error("Hermes is paused. Resume it before starting a Worker.")
@@ -200,25 +200,30 @@ def _interactive(store, run, thread, descriptors):
     if directory.resolve() != directory.absolute():
         raise Error("The Worker directory cannot be a symbolic link.")
     grants = Apps().grants(run["context"]["project"], run["worker"])
-    cwd, env, directories = workspace.prepare(store, run, grants, refresh=False)
+    with cli_environment(grants, run["config"]["identity"]) as access:
+        cwd, env, _ = workspace.prepare(store, run, access, refresh=False)
+        return _resume(cwd, env, run["config"], thread, descriptors)
+
+
+def _resume(cwd, env, config, thread, descriptors):
+    from . import codex, copilot
+
     env.update(
         {k: os.environ[k] for k in ("TERM", "COLORTERM", "TERM_PROGRAM", "LANGUAGE") if k in os.environ}
     )
-    config = run["config"]
     name = config["harness"]
     if name not in harness.NAMES:
         raise Error("This Worker does not support direct terminal access.")
     if name == "copilot":
         args = copilot.arguments(config, thread, interactive=True)
-        credentials = copilot.credentials(env, directories)
+        env = copilot.environment(env)
     else:
         args = codex.resume_arguments(cwd, config, thread)
-        credentials = nullcontext(env)
     print(
         f"Opening the existing {harness.NAMES[name]} thread with Worker access. Commands can change files and GitHub.",
         flush=True,
     )
-    with credentials as auth, subprocess.Popen(args, cwd=cwd, env=auth, pass_fds=descriptors) as client:
+    with subprocess.Popen(args, cwd=cwd, env=env, pass_fds=descriptors) as client:
         while True:
             try:
                 return client.wait()
