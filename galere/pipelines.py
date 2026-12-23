@@ -914,7 +914,7 @@ def prepare(cfg, snap, project, version):
         **snap,
         "workers": team,
         "instructions": cfg["instructions"],
-        "base_prompts": prompts.card_bases(snap),
+        "base_prompts": prompts.card_bases({**snap, "workers": team}, cfg),
         "prompt_version": prompts.VERSION,
     }
     # The cursor and Git revision are individual to each card. Identical

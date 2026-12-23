@@ -1,4 +1,4 @@
-const GALERE_BUILD = "cfabe48a5f7a62f0";
+const GALERE_BUILD = "0d684fda2e629672";
 // main.jsx
 import React18, { useCallback as useCallback2, useEffect as useEffect15, useRef as useRef11, useState as useState17, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -4977,6 +4977,49 @@ function MemoryEdit({ text, name, close }) {
     )
   );
 }
+var promptLabels = {
+  common: "All Workers",
+  github: "Workers \xB7 GitHub publications",
+  planning: "Workers \xB7 Scheduled planning",
+  plan_format: "Workers \xB7 Plan format",
+  GitHubManager: "Staff \xB7 GitHub Manager",
+  ProjectManager: "Staff \xB7 Project Manager",
+  forum: "Staff \xB7 Forum"
+};
+function BasePrompts({ workflow }) {
+  const [key, select] = useState11("common");
+  const prompts = workflow.cfg.base_prompts;
+  return /* @__PURE__ */ React12.createElement(
+    Panel,
+    {
+      name: "Project base prompts",
+      sub: "Shared by role across this project. Save to apply to future starts, schedules and Staff conversations. Started cards keep their captured prompts."
+    },
+    /* @__PURE__ */ React12.createElement("div", { className: "gl-pad gl-stack" }, /* @__PURE__ */ React12.createElement(
+      Input,
+      {
+        label: "Instructions for",
+        options: Object.keys(prompts).map((name) => [
+          name,
+          promptLabels[name] || name + " \xB7 Scheduled work and dialogue"
+        ]),
+        value: key,
+        onChange: select
+      }
+    ), /* @__PURE__ */ React12.createElement(
+      Input,
+      {
+        label: "Base prompt",
+        note: "Edit individual goals and extra Staff instructions on the agent above. Operations define card assignments. Keep secrets out of prompts.",
+        rows: 10,
+        maxLength: 32e3,
+        value: prompts[key],
+        onChange: (text) => workflow.setPrompt(key, text),
+        error: !prompts[key].trim() ? "Write instructions before saving." : void 0
+      }
+    ))
+  );
+}
 function Team({ workflow, installation = false }) {
   const { state, project, act, fail, go } = useApp();
   const model = useConfig(workflow);
@@ -5070,7 +5113,7 @@ function Team({ workflow, installation = false }) {
       sub: /* @__PURE__ */ React12.createElement(React12.Fragment, null, "Starting automation creates these Hermes profiles. Use ", /* @__PURE__ */ React12.createElement(Doc, { topic: "forum" }, "Forum"), " for shared questions or Chat for a direct conversation. Check each profile\u2019s", " ", /* @__PURE__ */ React12.createElement(Doc, { topic: "profiles" }, "model access"), " in Hermes.")
     },
     agents(cfg.staff, true)
-  ), draft && /* @__PURE__ */ React12.createElement(AgentForm, { model }), memory && /* @__PURE__ */ React12.createElement(Memory, { name: memory, close: () => view() }));
+  ), /* @__PURE__ */ React12.createElement(BasePrompts, { workflow }), draft && /* @__PURE__ */ React12.createElement(AgentForm, { model }), memory && /* @__PURE__ */ React12.createElement(Memory, { name: memory, close: () => view() }));
 }
 function Cron({ value, onChange, error }) {
   const { read } = useApp();
@@ -6066,6 +6109,24 @@ function identities(cfg) {
     Object.entries(cfg.workers).filter(([, v]) => v.app).map(([k, v]) => [k, v.app])
   ]);
 }
+function UpdateNotice({ editor, open }) {
+  const [updates, set] = useState15();
+  useEffect13(() => {
+    let current = true;
+    set();
+    editor.command("updates").then(
+      (result) => current && set(result),
+      () => current && set({ error: true })
+    );
+    return () => {
+      current = false;
+    };
+  }, [editor.revision]);
+  if (!updates || editor.yaml?.merged || editor.stale) return null;
+  if (updates.error) return /* @__PURE__ */ React16.createElement(Problem, null, "Could not check for workflow updates. Open workflow.yaml to compare.");
+  const describe = (keys) => keys.map((key) => key.replaceAll("_", " ").replaceAll(".", " \u2192 ")).join(", ");
+  return /* @__PURE__ */ React16.createElement("div", { className: "gl-advice gl-stack" }, /* @__PURE__ */ React16.createElement("strong", null, "Gal\xE8re has a new workflow template"), !!updates.changed.length && /* @__PURE__ */ React16.createElement("span", null, "Changed in Gal\xE8re \xB7 ", describe(updates.changed)), !!updates.edited.length && /* @__PURE__ */ React16.createElement("span", null, "Also edited in this project \xB7 ", describe(updates.edited)), /* @__PURE__ */ React16.createElement("span", null, "Merge applies updates to your draft. Review local edits or ask Repair Service about conflicts. Only Save changes activates the update."), !editor.raw && /* @__PURE__ */ React16.createElement("div", null, /* @__PURE__ */ React16.createElement(Button, { onClick: open }, "Review workflow update")));
+}
 function Workflow() {
   const {
     project,
@@ -6177,6 +6238,7 @@ function Workflow() {
     dirty,
     revision,
     cfg: tab === "Team" || tab === "Schedules" ? materialize(d, cfg).config : cfg,
+    setPrompt: (key, text) => editor.update({ d, cfg: { ...cfg, base_prompts: { ...cfg.base_prompts, [key]: text } } }),
     apply: (next) => {
       const { workers, staff, schedules, repositories, backup } = next;
       const draft = copy(d);
@@ -6248,7 +6310,7 @@ function Workflow() {
   const openCount = assigned2.length;
   const deleteHint = assigned2.some((r) => !r.snapshot && r.selection?.manual) ? "Reassign waiting cards that explicitly use this pipeline, or rename it." : refs.length ? "Change incoming routes before deleting" : "";
   const nameIssue = nameError(d.pipelines, pipe, "pipeline", cfg.pipelines);
-  return /* @__PURE__ */ React16.createElement(Designer.Provider, { value: model }, /* @__PURE__ */ React16.createElement("div", { className: "gl-designer", ...editor.bind, onKeyDown: shortcut }, /* @__PURE__ */ React16.createElement(Tabs, { label: "Workflow", items: tabs, selected: tab, choose: switchTab }, editor.raw ? /* @__PURE__ */ React16.createElement(YamlEditor, { editor }) : page === "team" ? /* @__PURE__ */ React16.createElement(Team, { workflow }) : page === "schedules" ? /* @__PURE__ */ React16.createElement(Schedules, { workflow }) : /* @__PURE__ */ React16.createElement(React16.Fragment, null, /* @__PURE__ */ React16.createElement(
+  return /* @__PURE__ */ React16.createElement(Designer.Provider, { value: model }, /* @__PURE__ */ React16.createElement("div", { className: "gl-designer", ...editor.bind, onKeyDown: shortcut }, /* @__PURE__ */ React16.createElement(UpdateNotice, { editor, open: () => switchTab("workflow.yaml") }), /* @__PURE__ */ React16.createElement(Tabs, { label: "Workflow", items: tabs, selected: tab, choose: switchTab }, editor.raw ? /* @__PURE__ */ React16.createElement(YamlEditor, { editor }) : page === "team" ? /* @__PURE__ */ React16.createElement(Team, { workflow }) : page === "schedules" ? /* @__PURE__ */ React16.createElement(Schedules, { workflow }) : /* @__PURE__ */ React16.createElement(React16.Fragment, null, /* @__PURE__ */ React16.createElement(
     Heading,
     {
       name: library ? "Operations" : "Pipelines",

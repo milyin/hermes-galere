@@ -143,7 +143,7 @@ Return one JSON object. Here is a normal development result.
 
 ## GitHub evidence
 
-Use an ordinary full issue URL in every PR body. The signature is `Worker version+revision, harness, model, effort`. For example, `Developer 0.1.0+01933b6a, codex, example-model, high`. The version identifies the bundled prompts, and the revision identifies the project settings captured for that card. Both remain stable across a plugin update. A new card takes the updated versions at dispatch. The adapter separately checks the actual GitHub account, matching invocation settings and revision evidence.
+Use an ordinary full issue URL in every PR body. The signature is `Worker version+revision, harness, model, effort`. For example, `Developer 0.1.0+01933b6a, codex, example-model, high`. The version identifies the Galère release at dispatch. The revision identifies the project settings and prompts captured for that card. Both remain stable across a plugin update. A new card takes the updated versions at dispatch. The adapter separately checks the actual GitHub account, matching invocation settings and revision evidence.
 
 A Reviewer signs a review or comment identifying the full PR head SHA. Put the exact attribution on its own line. For a Developer report without a PR follow the discussion protocol below. The Manager interprets operator intent. It supplies a permalink to a clear issue comment, or uses the operator's current approvals on all PR heads. The adapter checks authorship, stores the evidence and rechecks it before handoff. Natural language still requires model judgment. A mechanical change to an approved head needs a signed Merger comment containing both full SHAs. The Manager checks merged target branches, later requests for changes and any participating peer deliveries before closing. A lost closure acknowledgement causes a fresh read.
 
@@ -178,7 +178,7 @@ See [operator examples](CARDS.md#decide-what-to-do-with-a-report) and the [discu
 
 The GitHub adapter reserves `umbrella`. Both this label and the installation intake label must exist. On intake the pair selects the configured `umbrella_pipeline` ahead of custom routes. One scheduled Architect invocation can assess all the active objectives and rank them together. Each umbrella card waits without a Worker slot. Membership can include nested umbrellas or a shared task from another configured repository. Cycles, including mixed membership and dependency cycles, are rejected. Its ordered members inherit the highest applicable plan priority and the earliest position at that priority. Membership adds no dependency edges. A held or closed plan contributes no priority.
 
-To synchronize task membership and priority, the Architect maintains a signed checklist on each umbrella. Other signed comments can record an assessment or a decision without replacing the checklist. For an installation using `galere`, the following example illustrates the [publication instructions](../galere/prompts/plan_format.md).
+To synchronize task membership and priority, the Architect maintains a signed checklist on each umbrella. Other signed comments can record an assessment or a decision without replacing the checklist. For an installation using `galere`, the following example illustrates the [publication instructions](../galere/templates/workflow.yaml).
 
 ```text
 Galère plan / galere
