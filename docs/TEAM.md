@@ -45,11 +45,11 @@ One per project. Helps you adjust the team, prompts, schedules and pipelines thr
 
 ### Technician
 
-Shared by all projects. Investigates stalled work and broken pipelines. It can stop an unresponsive run, repair an invalid pipeline and mention `@RepairService` in Forum with a description of a problem it cannot resolve. You can also enable periodic checks in **Service → Installation**.
+Shared by all projects. Investigates stalled work and broken pipelines. The Technician can add prerequisites reported by a blocked Worker so the same step resumes when they are satisfied. It can stop an unresponsive run, repair an invalid pipeline and mention `@RepairService` in Forum with a description of a problem it cannot resolve. You can also enable periodic checks in **Service → Installation**.
 
 ### Repair Service
 
-Shared by all projects. Investigates faults in Galère, can apply an exact local state change after your authorization in Forum and can prepare a patch in a separate offline checkout. It can mention `@Operator` in Forum and link the repair record. You decide whether to install it. You can also ask this profile to [suggest a template conflict resolution](CONFIGURATION.md#merge-a-template-update). That request produces text for review without installing a patch or saving configuration. [Inspect a repair and plan a rollback](SETUP.md#review-a-local-repair).
+Shared by all projects. Investigates faults in Galère, can apply an exact local state change after your authorization in Forum and can prepare a patch in a separate offline checkout. It can mention `@Operator` in Forum and link the repair record. You decide whether to install it. For Hermes Agent defects, you can separately [authorize an upstream pull request](SETUP.md#publish-a-hermes-repair) in Forum. You can also ask this profile to [suggest a template conflict resolution](CONFIGURATION.md#merge-a-template-update). That request produces text for review without installing a patch or saving configuration. [Inspect a repair and plan a rollback](SETUP.md#review-a-local-repair).
 
 ## Workers
 

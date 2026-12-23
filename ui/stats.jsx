@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import {
   Button,
+  Check,
   Doc,
   Empty,
   Heading,
@@ -57,7 +58,7 @@ const readings = [
   ['cpu_percent', 'CPU', '%', 'var(--gl-orange)'],
 ]
 
-function Chart({ stats, points, max, caption, unit, color, step = false }) {
+function Chart({ stats, points, max, caption, unit, color }) {
   const [selected, select] = useState()
   const span = stats.end - stats.start
   const gap = 180
@@ -67,8 +68,7 @@ function Chart({ stats, points, max, caption, unit, color, step = false }) {
   for (let i = 0; i < points.length; i++) {
     const [at, v] = points[i],
       previous = points[i - 1]
-    if (!previous || (!step && at - previous[0] > gap)) d += 'M' + x(at) + ' ' + y(v) + 'h0.3'
-    else if (step) d += 'H' + x(at) + 'V' + y(v)
+    if (!previous || at - previous[0] > gap) d += 'M' + x(at) + ' ' + y(v) + 'h0.3'
     else d += 'L' + x(at) + ' ' + y(v)
   }
   const cursor = selected == null ? -1 : Math.min(points.length - 1, selected)
@@ -153,18 +153,17 @@ function Chart({ stats, points, max, caption, unit, color, step = false }) {
   )
 }
 
-function laneSlots(stats, project) {
-  const changes = []
-  for (const entry of stats.timeline) {
-    if (entry.kind !== 'run' || entry.project !== project || entry.agent_type !== 'worker') continue
-    changes.push([Math.max(entry.start, stats.start), 1])
-    if (entry.finish && entry.finish <= stats.end) changes.push([entry.finish, -1])
+// The timeline is ordered by start time. Slots are capacity, without persistent
+// IDs, so reuse the first free track and keep concurrent runs on separate tracks.
+function slotTracks(events) {
+  const tracks = []
+  for (const run of events) {
+    if (run.kind !== 'run' || run.agent_type !== 'worker') continue
+    const free = tracks.find((track) => (track.at(-1).finish ?? Infinity) <= run.start)
+    if (free) free.push(run)
+    else tracks.push([run])
   }
-  let n = 0
-  const values = [[stats.start, n]]
-  changes.sort((a, b) => a[0] - b[0]).forEach(([at, add]) => values.push([at, (n += add)]))
-  values.push([Math.min(stats.now, stats.end), n])
-  return values
+  return tracks
 }
 
 function TimelineList({ stats, projects, select }) {
@@ -235,10 +234,38 @@ function TimelineList({ stats, projects, select }) {
   )
 }
 
-function Timeline({ stats, projects, list }) {
+function HealthCharts({ stats }) {
+  return (
+    <>
+      <div className="gl-group">Machine health · shared</div>
+      {!stats.samples.length && (
+        <p>
+          No measurements in this interval. Look at Service → Installation for the scheduler and
+          retention limits.
+        </p>
+      )}
+      {readings.map(([key, name, unit, color]) => {
+        const points = stats.samples.map((r) => [r.at, r[key]]).filter((r) => r[1] != null)
+        return (
+          <Chart
+            key={key}
+            stats={stats}
+            points={points}
+            caption={name}
+            unit={unit}
+            color={color}
+            max={key === 'cpu_percent' ? 100 : Math.max(1, ...points.map((x) => x[1]))}
+          />
+        )
+      })}
+    </>
+  )
+}
+
+function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup }) {
   const { open, project, select: chooseProject } = useApp()
-  const [selected, select] = useState()
-  const [group, showGroup] = useState()
+  const agents = new Set()
+  const titlesByCard = new Map(stats.lanes.map((c) => [c.id, c.title]))
   const span = stats.end - stats.start
   const x = (at) => ((at - stats.start) * 100) / span
   const position = (start, end) => ({
@@ -268,18 +295,72 @@ function Timeline({ stats, projects, list }) {
     if (choices.length === 1) select(choices[0])
     else showGroup({ name, events: choices })
   }
-  function lane(p, name, card, job) {
-    const events = stats.timeline.filter(
-      (r) => r.project === p && ((card && r.card === card.id) || (job && r.job === job)),
-    )
+  function track(name, events, { card, slot } = {}) {
+    for (const r of events) {
+      if (r.kind === 'run') agents.add(r.worker)
+    }
     return (
-      <div className="gl-axis-row" key={p + (card?.id || job)}>
+      <div className="gl-track" key={name}>
+        {card && <div className="gl-wait" style={position(card.from, card.to)} />}
+        {!!events.length && (
+          <button
+            type="button"
+            className="gl-lane-events"
+            title={'Inspect ' + name}
+            onClick={(e) => inspect(e, name, events)}
+          >
+            <span className="gl-sr">
+              Inspect lane {name} · {events.length} {events.length === 1 ? 'event' : 'events'}
+            </span>
+            {events.map((r, i) => {
+              const run = r.kind === 'run'
+              const source = slot && (titlesByCard.get(r.card) || r.job || r.card)
+              const text =
+                (source ? source + ' · ' : '') +
+                (run
+                  ? label(r.worker) + ' · ' + age((r.finish || stats.now) - r.start)
+                  : r.kind + ' · ' + r.reason) +
+                ' · ' +
+                format(r.at, true)
+              return (
+                <span
+                  key={r.id || i}
+                  className={'gl-block ' + r.kind + (r.finish ? '' : ' live')}
+                  title={text}
+                  style={
+                    run
+                      ? { ...position(r.start, r.finish || stats.now), '--agent': paint(r.worker) }
+                      : { left: pct(x(r.at)) }
+                  }
+                >
+                  {run && (
+                    <>
+                      <span>
+                        {source && source + ' · '}
+                        {label(r.worker)}
+                      </span>
+                      <span className="gl-short-role">
+                        {source || (Object.hasOwn(compact, r.worker) ? compact[r.worker] : r.worker)}
+                      </span>
+                    </>
+                  )}
+                </span>
+              )
+            })}
+          </button>
+        )}
+      </div>
+    )
+  }
+  function lane(events, name, card) {
+    return (
+      <div className="gl-axis-row" key={card ? card.id : 'job-' + name}>
         <div className="gl-lane-name" title={name}>
           {card && !card.deleted ? (
             <button
               className="gl-text-btn gl-truncate"
               onClick={() => {
-                if (p !== project.id) chooseProject(p)
+                if (card.project !== project.id) chooseProject(card.project)
                 open('card', { card: card.id })
               }}
             >
@@ -290,102 +371,111 @@ function Timeline({ stats, projects, list }) {
           )}
           <p>{card ? age(card.working) + ' work · ' + age(card.waiting) + ' wait' : 'Schedule'}</p>
         </div>
-        <div className="gl-track">
-          {card && <div className="gl-wait" style={position(card.from, card.to)} />}
-          {!!events.length && (
-            <button
-              type="button"
-              className="gl-lane-events"
-              title={'Inspect ' + name}
-              onClick={(e) => inspect(e, name, events)}
-            >
-              <span className="gl-sr">
-                Inspect lane {name} · {events.length} {events.length === 1 ? 'event' : 'events'}
-              </span>
-              {events.map((r, i) => {
-                const run = r.kind === 'run'
-                const text =
-                  (run
-                    ? label(r.worker) + ' · ' + age((r.finish || stats.now) - r.start)
-                    : r.kind + ' · ' + r.reason) +
-                  ' · ' +
-                  format(r.at, true)
-                return (
-                  <span
-                    key={i}
-                    className={'gl-block ' + r.kind + (r.finish ? '' : ' live')}
-                    title={text}
-                    style={
-                      run
-                        ? { ...position(r.start, r.finish || stats.now), '--agent': paint(r.worker) }
-                        : { left: pct(x(r.at)) }
-                    }
-                  >
-                    {run && (
-                      <>
-                        <span>{label(r.worker)}</span>
-                        <span className="gl-short-role">
-                          {Object.hasOwn(compact, r.worker) ? compact[r.worker] : r.worker}
-                        </span>
-                      </>
-                    )}
-                  </span>
-                )
-              })}
-            </button>
-          )}
-        </div>
+        {track(name, events, { card })}
       </div>
     )
   }
-  const agents = [...new Set(stats.timeline.filter((r) => r.kind === 'run').map((x) => x.worker))]
+  const groups = projects.map((proj) => {
+    const tasks = filters.tasks ? stats.lanes.filter((r) => r.project === proj.id) : []
+    const events = stats.timeline.filter((r) => r.project === proj.id)
+    const jobs = new Set()
+    if (filters.jobs) {
+      for (const row of [...stats.jobs, ...events]) {
+        if (row.project === proj.id && row.job) jobs.add(row.job)
+      }
+    }
+    const slots = filters.stats && proj.id ? slotTracks(events) : null
+    if (!proj.id && filters.jobs && !jobs.size) {
+      return (
+        <React.Fragment key={proj.id}>
+          <div className="gl-group">{proj.name}</div>
+          <p>No installation Staff activity in this interval.</p>
+        </React.Fragment>
+      )
+    }
+    if (!tasks.length && !jobs.size && !slots) return null
+    return (
+      <React.Fragment key={proj.id}>
+        <div className="gl-group">{proj.name}</div>
+        {tasks.map((row) => lane(events.filter((r) => r.card === row.id), row.title, row))}
+        {[...jobs].map((name) => lane(events.filter((r) => r.job === name), name))}
+        {slots && (
+          <div className="gl-axis-row">
+            <div>
+              <b>Worker slots</b>
+              <p>Peak {slots.length} · Limit {proj.slots}</p>
+            </div>
+            <div className="gl-slot-tracks">
+              {slots.map((runs, i) => track('Worker slots · ' + (i + 1), runs, { slot: true }))}
+              {!slots.length && <div className="gl-track" />}
+            </div>
+          </div>
+        )}
+      </React.Fragment>
+    )
+  })
   return (
-    <>
-      {list ? (
-        <TimelineList stats={stats} projects={projects} select={select} />
+    <Panel
+      name="Timeline"
+      sub="Select a block for details, a lane for nearby events or Events to search all runs."
+    >
+      <div className="gl-line">
+        <div className="gl-row" role="group" aria-label="Show timeline rows">
+          {Object.entries({ tasks: 'Tasks', jobs: 'Scheduled runs', stats: 'Stats' }).map(([key, name]) => (
+            <Check key={key} checked={filters[key]} onChange={(on) => setFilters({ ...filters, [key]: on })}>
+              {name}
+            </Check>
+          ))}
+        </div>
+        <Help title="How do I read this timeline?">
+          <p>
+            Choose Tasks for cards or Scheduled runs for jobs and Staff lanes. Stripes mark waiting time,
+            diamonds mark refused starts and orange lines mark skipped schedules. A job can show both.
+          </p>
+          <p>
+            Stats shows Worker slots and shared machine health. Overlapping Workers appear on separate
+            tracks. Hiding a card or job keeps its runs in Worker slots. Staff use no slots.
+          </p>
+          <p>
+            Machine charts show the latest value in the interval. Point, tap or focus a chart and use
+            the arrow keys to inspect readings. Home and End go to the first and last values.
+          </p>
+        </Help>
+      </div>
+      {!filters.stats && !groups.some(Boolean) ? (
+        <Empty>Choose another row type to see activity in this interval.</Empty>
       ) : (
-        <Panel
-          name="Timeline"
-          sub="Each row is a card, scheduled job or Staff task. Select a block for details, a lane for nearby events or Events to search all runs."
-        >
+        <>
           {!stats.timeline.length && (
             <div className="gl-line">
               <p>No runs or skips here yet. Try a longer interval or check the project’s schedules.</p>
             </div>
           )}
           <div className="gl-legend">
-            {agents.map((name) => (
+            {[...agents].map((name) => (
               <span key={name}>
                 <i style={{ background: paint(name) }} />
                 {label(name)}
               </span>
             ))}
-            <span>
-              <i className="gl-stripe" />
-              Waiting
-            </span>
-            <span>
-              <i className="gl-ref" />
-              Refused
-            </span>
-            <span>
-              <i className="gl-skip" />
-              Skipped
-            </span>
-          </div>
-          <div className="gl-line">
-            <Help title="How do I read this timeline?">
-              <p>
-                Time moves from left to right. Stripes show time outside Worker turns. A diamond marks a
-                refused start due to resources. A thin orange line marks a skipped schedule. One occurrence
-                can show both.
-              </p>
-              <p>
-                Each chart shows the latest value in the selected interval. Point, tap or focus it and use the
-                arrow keys to inspect readings. Home and End go to the first and last values. Machine health
-                covers every project.
-              </p>
-            </Help>
+            {filters.tasks && (
+              <span>
+                <i className="gl-stripe" />
+                Waiting
+              </span>
+            )}
+            {(filters.tasks || filters.jobs) && (
+              <span>
+                <i className="gl-ref" />
+                Refused
+              </span>
+            )}
+            {filters.jobs && (
+              <span>
+                <i className="gl-skip" />
+                Skipped
+              </span>
+            )}
           </div>
           <div className="gl-scroll" tabIndex={0} role="region" aria-label="Timeline and resource charts">
             <div className="gl-timeline">
@@ -399,59 +489,33 @@ function Timeline({ stats, projects, list }) {
                   ))}
                 </div>
               </div>
-              {projects.map((proj) => {
-                const tasks = stats.lanes.filter((r) => r.project === proj.id)
-                const jobs = [
-                  ...new Set(
-                    [...stats.jobs, ...stats.timeline]
-                      .filter((x) => x.project === proj.id && x.job)
-                      .map((x) => x.job),
-                  ),
-                ]
-                const usage = laneSlots(stats, proj.id)
-                return (
-                  <React.Fragment key={proj.id}>
-                    <div className="gl-group">{proj.name}</div>
-                    {tasks.map((row) => lane(proj.id, row.title, row))}
-                    {jobs.map((name) => lane(proj.id, name, null, name))}
-                    {proj.id && (
-                      <Chart
-                        stats={stats}
-                        points={usage}
-                        caption="Worker slots"
-                        unit={'/ ' + proj.slots}
-                        max={Math.max(proj.slots, ...usage.map((x) => x[1]))}
-                        color="var(--gl-blue)"
-                        step
-                      />
-                    )}
-                  </React.Fragment>
-                )
-              })}
-              <div className="gl-group">Machine health · shared</div>
-              {!stats.samples.length && (
-                <p>
-                  No measurements in this interval. Look at Service → Installation for the scheduler and
-                  retention limits.
-                </p>
-              )}
-              {readings.map(([key, name, unit, color]) => {
-                const points = stats.samples.map((r) => [r.at, r[key]]).filter((r) => r[1] != null)
-                return (
-                  <Chart
-                    key={key}
-                    stats={stats}
-                    points={points}
-                    caption={name}
-                    unit={unit}
-                    color={color}
-                    max={key === 'cpu_percent' ? 100 : Math.max(1, ...points.map((x) => x[1]))}
-                  />
-                )
-              })}
+              {groups}
+              {filters.stats && <HealthCharts stats={stats} />}
             </div>
           </div>
-        </Panel>
+        </>
+      )}
+    </Panel>
+  )
+}
+
+function Timeline({ stats, projects, list, filters, setFilters }) {
+  const { open } = useApp()
+  const [selected, select] = useState()
+  const [group, showGroup] = useState()
+  return (
+    <>
+      {list ? (
+        <TimelineList stats={stats} projects={projects} select={select} />
+      ) : (
+        <TimelineGraph
+          stats={stats}
+          projects={projects}
+          filters={filters}
+          setFilters={setFilters}
+          select={select}
+          showGroup={showGroup}
+        />
       )}
       {group && (
         <Sheet name={'Events · ' + group.name} close={() => showGroup()}>
@@ -698,6 +762,7 @@ export function Stats() {
   const [span, zoom] = useState(21600)
   const [step, shift] = useState(0)
   const [view, set] = useState('Timeline')
+  const [filters, setFilters] = useState({ tasks: true, jobs: true, stats: true })
   const data = useQuery('stats', { project: all ? '' : project.id, span, step }, 15000)
   const projects = all
     ? [...state.projects, { id: '', name: 'Installation Staff' }]
@@ -777,6 +842,8 @@ export function Stats() {
             key={String(all) + step + span}
             stats={data}
             projects={projects}
+            filters={filters}
+            setFilters={setFilters}
             list={view === 'Events'}
           />
         ) : (

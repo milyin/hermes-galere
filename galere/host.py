@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import unicodedata
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -249,25 +250,75 @@ def scheduler(store, enabled, minutes=1):
         return state
 
 
-def profile_name(role, project):
+def profile_name(role, suffix):
     short = {
         "GitHubManager": "gm",
         "ProjectManager": "pm",
         "Technician": "technician",
         "RepairService": "repair",
     }[role]
-    return "galere-" + short + ("-" + project[:12] if project else "")
+    return "galere-" + short + ("-" + suffix if suffix else "")
+
+
+def _slug(label):
+    label = unicodedata.normalize("NFKD", label.casefold())
+    label = "".join(c for c in label if not unicodedata.combining(c))
+    return re.sub("[^a-z0-9_-]+", "-", label).strip("-_")
+
+
+def _saved_suffix(tx, project):
+    suffix = tx.option("profile-suffix-" + project)
+    if suffix is not None and not re.fullmatch("[a-z0-9][a-z0-9_-]{0,53}", suffix):
+        raise Error("Invalid managed profile suffix")
+    return suffix
+
+
+def _project_suffix(tx, project):
+    # Reserve the same suffix for both managers, even if created separately.
+    saved = _saved_suffix(tx, project)
+    if saved:
+        return saved
+    cfg = tx.project(project)["config"]
+    slug = _slug(cfg["name"]) or _slug(cfg["repositories"][0]["name"].split("/")[-1]) or "project"
+    # Hermes allows 64 characters including the galere-gm- or galere-pm- prefix.
+    limit = 64 - len("galere-gm-")
+    suffix = slug[:limit].rstrip("-_")
+    number = 2
+    while tx.one(
+        "SELECT name FROM profiles WHERE name IN (?,?)",
+        profile_name("GitHubManager", suffix),
+        profile_name("ProjectManager", suffix),
+    ):
+        tail = f"-{number}"
+        suffix = slug[: limit - len(tail)].rstrip("-_") + tail
+        number += 1
+    return suffix
+
+
+def owns_profile_name(tx, row):
+    role, project, name = row["role"], row["project"], row["name"]
+    # A project may already have one or both managers from an older installation.
+    if name == profile_name(role, project[:12]):
+        return True
+    suffix = _saved_suffix(tx, project) if project else None
+    return suffix is not None and name == profile_name(role, suffix)
 
 
 def provision(store, role, project=""):
     """Register only newly created profiles. A name collision is never adopted."""
     from . import activation, diagnostics
 
-    name = profile_name(role, project)
-    directory = home(store) / "profiles" / name
     with lock(store.root / "host.lock"):
         with store.transaction(read=True) as tx:
-            existing = tx.one("SELECT * FROM profiles WHERE name=?", name)
+            existing = tx.one("SELECT * FROM profiles WHERE role=? AND project=?", role, project)
+            if existing and not owns_profile_name(tx, existing):
+                raise Error("Profile ownership changed. Check " + existing["name"])
+            if existing:
+                name = existing["name"]
+            else:
+                suffix = _project_suffix(tx, project) if project else ""
+                name = profile_name(role, suffix)
+        directory = home(store) / "profiles" / name
         if not existing:
             if directory.exists() or directory.is_symlink():
                 raise Error("A different profile already uses " + name)
@@ -287,6 +338,8 @@ def provision(store, role, project=""):
             )
             with store.transaction("operator") as tx:
                 tx.execute("INSERT INTO profiles VALUES(?,?,?,0)", name, role, project)
+                if project:
+                    tx.set_option("profile-suffix-" + project, suffix)
         if directory.is_symlink() or not directory.is_dir():
             raise Error("Cannot find managed profile " + name)
         installed = directory / "plugins" / "galere"
@@ -351,14 +404,13 @@ def unregister(store, project):
     with lock(store.root / "host.lock"):
         with store.transaction(read=True) as tx:
             profiles = tx.all("SELECT * FROM profiles WHERE project=?", project)
+            for profile in profiles:
+                if not owns_profile_name(tx, profile):
+                    raise Error("Profile ownership changed. Check " + profile["name"])
         for profile in profiles:
             name = profile["name"]
             path = home(store) / "profiles" / name
-            if (
-                name != profile_name(profile["role"], project)
-                or path.is_symlink()
-                or (path.exists() and (path / "plugins" / "galere").resolve() != PACKAGE)
-            ):
+            if path.is_symlink() or (path.exists() and (path / "plugins" / "galere").resolve() != PACKAGE):
                 raise Error("Profile ownership changed. Check " + name)
             if path.exists():
                 diagnostics.step("Remove the project’s managed Hermes profile")
@@ -368,6 +420,8 @@ def unregister(store, project):
                 tx.set_option("profile-" + name, {})
                 tx.execute("DELETE FROM options WHERE name=?", "profile-build-" + name)
                 tx.event("profile.removed", project, name=name)
+        with store.transaction("operator") as tx:
+            tx.execute("DELETE FROM options WHERE name=?", "profile-suffix-" + project)
 
 
 def prerequisites():

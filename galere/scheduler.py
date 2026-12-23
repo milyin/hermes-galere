@@ -793,16 +793,17 @@ class Scheduler:
                             if "contract" in run["context"] and valid:
                                 if publication in {"proposal", "plan"} and not proof:
                                     raise Error("Missing verified Architect publication")
-                                if publication == "assessment" and not assessment:
+                                if library.duty(publication) == "assessment" and not assessment:
                                     raise Error("Missing verified assessment of the objective.")
                                 if (
-                                    publication == "findings"
+                                    library.duty(publication) == "findings"
                                     and op != "check_findings"
                                     and (library.structured(run["config"]) or result["status"] == "accept")
                                 ):
                                     if not reply["metrics"].get("review"):
                                         raise Error("Missing verified independent review.")
-                                    tx.set_option("review-" + card, reply["metrics"]["review"])
+                                    if publication == "findings":
+                                        tx.set_option("review-" + card, reply["metrics"]["review"])
                             cards.transition(
                                 tx, row, run, result, proof=proof, assessment=assessment, check=checked
                             )

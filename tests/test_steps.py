@@ -100,6 +100,8 @@ def test_unlinked_preview_separates_role_from_steps_and_has_no_destination(tmp_p
         ("develop", "merge", "ready", {"to": "review"}, "directly to closure"),
         ("develop", "decision", "approve_local", {"to": "merge"}, "without delivery"),
         ("umbrella", "assess", "more_work", {"to": "decision"}, "without reviewed"),
+        ("umbrella", "review", "decline", {"to": "decision"}, "without reviewed"),
+        ("umbrella", "assess", "more_work", {"to": "review"}, "without targets"),
     ],
 )
 def test_publications_cannot_lose_their_destination_or_bypass_approval(

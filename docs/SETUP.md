@@ -256,7 +256,8 @@ Under **Coding tools**, select a CLI for each Worker if both are ready. For exam
 If your provider needs per-profile setup, prepare Staff while the project stays paused. Otherwise you can let Galère create the profiles at startup.
 
 - In **Workflow → Team**, select **Create profile** for the GitHub Manager and Project Manager. In **Service → Installation**, create the shared Technician and Repair Service profiles.
-- The profile names appear beside the roles and in `hermes profile list`. Galère requests new profiles without copying the owner's credentials. Hermes may resolve an existing shared sign-in. If the provider requires an API key in each profile, use Hermes' own model setup for that profile, for example `hermes -p galere-technician setup`. Never put model keys in the project document.
+- The profile names appear beside the roles and in `hermes profile list`. For **My Tools**, Galère creates `galere-gm-my-tools` and `galere-pm-my-tools`. If another project uses the same names, the next pair gets `-2`. When the project name has no usable letters or digits for Hermes, Galère tries the first repository name. Existing profiles keep their names after an upgrade or project rename.
+- Galère requests new profiles without copying the owner's credentials. Hermes may resolve an existing shared sign-in. If the provider requires an API key in each profile, use Hermes' own model setup for that profile, for example `hermes -p galere-technician setup`. Never put model keys in the project document.
 - Use **Chat** beside each role to confirm the profile can answer in Hermes. For the Project Manager try “Show me the current pipeline and suggest a review checklist. Leave the configuration unchanged.” The GitHub Manager's repository commands are available during a scheduled or manually started Manager pass.
 - Select a strong tool-capable model for the Repair Service and ensure its reasoning setting is supported. Local code investigation uses an offline candidate. Install Linux bubblewrap (`bwrap`) and allow unprivileged user namespaces for that feature. Local state repair works without bubblewrap.
 
@@ -461,6 +462,16 @@ hermes plugins install "file://$candidate" --enable --yes-deps
 ```
 
 To switch back, disable scheduling, remove the local component in Hermes and reinstall from the recorded original source or select the reviewed catalog version in Hermes Market. Restore the matching offline data snapshot with Hermes stopped if the old version cannot read the newer database. Re-enable scheduling when ready. The Repair Service can assess retained fixes against newer upstream releases. Installing a version never applies all retained patches automatically.
+
+### Publish a Hermes repair
+
+For a bug in Hermes Agent itself, ask Repair Service in Forum to reproduce it against the configured branch of `NousResearch/hermes-agent`. This requires an active Galère project with that repository. The repository’s configured GitHub App needs **Contents** and **Pull requests** write access directly on the upstream repository. Access to a personal fork alone is insufficient. Without permission, keep the proposal local. Galère plugin patches stay local.
+
+Repair Service fetches a separate public checkout, works offline and records its test observations. In **Service → Repairs**, check the baseline, reproduce the test and inspect the complete `repair.patch`, including new files and regression cases. Only ordinary UTF-8 text files outside GitHub workflows are supported. The new contents of changed files together must fit within 2 MB. Never install this checkout as a Galère plugin.
+
+Review the bot, target, patch digest, PR title, problem explanation, fix and tests in the separate **Publish a Hermes repair upstream?** topic. Remove private details from the patch and text before approving. Automated checks cannot identify all private information. Reply exactly `@RepairService publish` there to authorize the public branch and PR. Close the topic to decline. Local review and `@RepairService apply` do not authorize GitHub writes.
+
+The latest reply must still authorize each write. Withdrawing approval stops subsequent writes and leaves any published content in place. If interrupted, ask Repair Service to retry the same topic and renew the exact authorization if needed. If the base moved before publication, request a fresh candidate and test it again. The verified PR URL and head appear in the topic and repair record. Publication leaves installation and integration decisions with you.
 
 ## 9. Troubleshooting
 

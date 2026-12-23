@@ -16,6 +16,8 @@ export const routeName = (r) =>
 // special. The same order appears on a card with the captured graph.
 export const sequenceOf = (p) => [p.entry, ...Object.keys(p.states).filter((k) => k !== p.entry)]
 const own = (map, key) => (map && Object.hasOwn(map, key) ? map[key] : undefined)
+const duties = { worklist: 'assessment', gaps: 'findings' }
+export const publicationDuty = (output) => own(duties, output) || output
 const trimmed = (list) => list.map((v) => v.trim()).filter(Boolean)
 export const entries = Object.entries
 export const slot = '{{choices}}'
@@ -35,6 +37,13 @@ export function connects(d, p, node, key, route) {
   const output = d.steps[node.step]?.choices[key]?.publish
   if (output === 'integration' || output === 'plan') return linkedOperation(p, route) === 'close'
   if (output === 'report') return !!route.pipeline && inputOf(d.pipelines[route.pipeline]) === 'report'
+  if (output === 'worklist' || output === 'gaps') {
+    const target = route.pipeline ? d.pipelines[route.pipeline] : p
+    const next = target?.states[route.pipeline ? target.entry : route.to]
+    if (next?.wait === 'objective' || next?.operation === 'close') return false
+    const choices = d.steps[next?.step]?.choices || {}
+    if (Object.values(choices).some((choice) => publicationDuty(choice.publish) === 'findings')) return false
+  }
   if (route.pipeline) {
     const target = inputOf(d.pipelines[route.pipeline])
     return (

@@ -140,8 +140,8 @@ COMMANDS = {
     "GitHubManager": {
         "scan": "List eligible sources and tracked cards. Scan first when reconciling GitHub.",
         "inspect": "Supply card ID or issue URL to read fresh discussions and reviews.",
-        "intake": "issue URL, optional priority integer and authorization (operator comment permalink for external issues).",
-        "dependencies": "card, dependencies (all prerequisite IDs) and optional require_closed (subset that must close before work, e.g. for an integrated baseline). Use [] to clear either list.",
+        "intake": "issue URL, optional priority integer, authorization (operator comment permalink for external issues), dependencies and require_closed as below for new or reopened cards.",
+        "dependencies": "card, dependencies (all prerequisite card IDs, issue URLs or current PR URLs) and optional require_closed (subset that must close before work, e.g. for an integrated baseline). Use [] to clear either list.",
         "retry": "card. Release a Worker block once resolved or gated. For work requiring a merge, set require_closed before retrying. Never repeat an unchanged blocked attempt.",
         "priority": "card and priority integer.",
         "feedback": "card, evidence (operator feedback permalink), optional worker in snapshot. For report_decision send corrections, rejection or questions to the Architect.",
@@ -153,7 +153,8 @@ COMMANDS = {
         "label": "issue URL and label. Add a configured route or intake label at the operator's request.",
     },
     "Technician": {
-        "health": "Inspect incidents, failed cards, current runs and samples.",
+        "health": "Inspect problems including blocked Worker reasons, incidents, current runs and samples.",
+        "dependencies": "project, blocked card and dependencies (prerequisite card IDs, issue URLs or current PR URLs). Optional require_closed subset for merge waits. Adds to existing requirements and resumes into a dependency wait atomically. No separate retry.",
         "terminate": "run ID of a verified unresponsive invocation.",
         "repair": "project, card, pipeline name and optional worker. Select an existing valid pipeline.",
         "retry": "project and card. Resume a stalled step after addressing its cause.",
@@ -165,7 +166,9 @@ COMMANDS = {
         "state.propose": "kind, key, revision from inspection, changes object and reason with evidence. Returns an operator review topic ID.",
         "state.apply": "Only topic ID. Apply the exact state proposal after the operator replies @RepairService apply.",
         "candidate": "id and command. Run a shell command in the offline candidate to inspect, edit and test a local patch.",
-        "prepare": "title, optional project. Make a separate local candidate checkout.",
+        "prepare": "title, optional project. Default is installed Galère. For a Hermes fix supply source hermes-agent and its configured project.",
+        "upstream.review": "Proposed Hermes repair id and public title, problem, fix and tests. Request separate Forum approval for that patch and PR.",
+        "upstream.publish": "Only topic ID. Publish the approved Hermes PR after the operator replies @RepairService publish.",
         "propose": "id, diagnosis, test, before, after and rollback. Record verified evidence and propose the local patch.",
         "retain": "id and assessment of an earlier fix for this version.",
     },
@@ -174,6 +177,7 @@ COMMANDS = {
 
 def execute(service, staff, action, data):
     from . import cards, forum, views
+    from .manager import dependency_fields
 
     role = staff["role"]
     if role == "RepairService":
@@ -272,7 +276,13 @@ def execute(service, staff, action, data):
         if service.github:
             return owner.label(service.store, params, service.github)
         return owner.request(service.store, "label", params)
-    if action in ("prepare", "candidate", "propose", "retain"):
+    if action == "upstream.publish":
+        from . import owner
+
+        if set(data) != {"topic"} or not isinstance(data["topic"], str):
+            raise Error("Supply only the upstream review topic ID")
+        return owner.request(service.store, action, data)
+    if action in ("prepare", "candidate", "propose", "retain", "upstream.review"):
         from .repairs import repair
 
         return repair(service.store, action, data)
@@ -284,6 +294,11 @@ def execute(service, staff, action, data):
             tx.execute("UPDATE runs SET cancel='terminate' WHERE id=?", run["id"])
             tx.event("run.terminate", run["project"], card=run["card"], run=run["id"])
         else:
+            if action == "dependencies":
+                fields = dependency_fields(tx, project, data)
+                if role == "Technician":
+                    return _wait_for_dependencies(tx, project, data["card"], fields)
+                data = {"card": data["card"], **fields}
             if action == "priority":
                 action, data = "edit", {"card": data["card"], "priority": data["priority"]}
             if (
@@ -294,3 +309,30 @@ def execute(service, staff, action, data):
                 raise Error("Operational recovery belongs to the Technician")
             return cards.command(tx, project, data["card"], action, data)
     return True
+
+
+def _wait_for_dependencies(tx, project, card, fields):
+    """A Technician may strengthen a Worker block, never clear unrelated prerequisites."""
+    from . import cards
+
+    row = tx.card(card, project)
+    if row["phase"] != "blocked" or not cards.current(row).get("worker") or row["links"].get("question"):
+        raise Error("Choose a blocked Worker step without an operator question")
+    targets = fields.get("dependencies", [])
+    required = fields.get("require_closed", [])
+    if not targets or not set(required).issubset(targets):
+        raise Error("Supply dependencies and select require_closed from those prerequisites")
+    previous = cards.board(tx, project)[card]
+    cards.command(
+        tx,
+        project,
+        card,
+        "dependencies",
+        dict(
+            dependencies=previous["dependencies"] + targets,
+            require_closed=previous["require_closed"] + required,
+        ),
+    )
+    if not set(targets).intersection(cards.board(tx, project)[card]["waiting"]):
+        raise Error("These prerequisites do not enforce a wait. Recheck the Worker block before retrying.")
+    return cards.command(tx, project, card, "retry")

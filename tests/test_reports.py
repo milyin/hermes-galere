@@ -148,6 +148,7 @@ def test_revise_then_apply_and_close_as_architect(tmp_path):
     assert run["config"]["report_stage"] == "review"
     assert lab.board()[card]["phase"] == "report_review"
     assert "Do not change plans or create tasks yet" in lab.trace[-1]["prompt"]
+    assert "Compare alternatives" in lab.trace[-1]["prompt"]
     assert "On each planning pass" not in lab.trace[-1]["prompt"]
     assert run["card"] == card and not run["job"]
     propose(lab)
@@ -183,6 +184,7 @@ def test_revise_then_apply_and_close_as_architect(tmp_path):
     assert "umbrellas" not in active["context"]["evidence"]
     assert active["context"]["evidence"]["proposal"]["url"] == ISSUE + "#issuecomment-6"
     assert "Apply only the agreed changes" in lab.trace[-1]["prompt"]
+    assert "Link the report and exact operator approval" in lab.trace[-1]["prompt"]
     assert lab.forge.issues[ISSUE]["state"] == "open"
     assert not lab.service.read("overview", {})["notices"]
     record(lab, decision)

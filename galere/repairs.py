@@ -33,9 +33,11 @@ INCLUDE = (
 )
 
 
-def _git(folder, *args):
+def _git(folder, *args, raw=False):
     env = host.environment(None, worker=True)
-    env.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0")
+    env.update(
+        HOME="/dev/null", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0"
+    )
     result = subprocess.run(
         [
             "git",
@@ -51,14 +53,14 @@ def _git(folder, *args):
         env=env,
         capture_output=True,
         stdin=subprocess.DEVNULL,
-        text=True,
-        errors="replace",
-        timeout=30,
+        timeout=90 if args[0] == "fetch" else 30,
     )
     if result.returncode:
         raise Error("Could not " + args[0] + " the repair candidate")
     # Keep trailing whitespace from the final context line in a patch.
-    return result.stdout.removesuffix("\n")
+    if raw:
+        return result.stdout
+    return result.stdout.decode(errors="replace").removesuffix("\n")
 
 
 def _field(data, key, limit=4000):
@@ -101,14 +103,7 @@ def _record(store, patch=None):
         abort.pop_all()
 
 
-def prepare(store, data):
-    _require_current(host.PACKAGE)
-    key, title = store.ident(), _field(data, "title", 200)
-    project = data.get("project", "")
-    directory = store.root / "repairs" / key
-    candidate = directory / "candidate"
-    candidate.mkdir(parents=True, mode=0o700)
-
+def _installed(candidate):
     def ignored(path, names):
         return {
             name
@@ -117,19 +112,37 @@ def prepare(store, data):
             or (Path(path) / name).is_symlink()
         }
 
+    for name in INCLUDE:
+        source = host.PACKAGE / name
+        if source.is_symlink() or not source.exists():
+            continue
+        if source.is_dir():
+            shutil.copytree(source, candidate / name, ignore=ignored)
+        else:
+            shutil.copy2(source, candidate / name)
+    _require_current(candidate)
+    _git(candidate, "init", "-q", "-b", "repair")
+    return _commit(candidate, "Installed Galère " + VERSION)
+
+
+def prepare(store, data):
+    _require_current(host.PACKAGE)
+    key, title = store.ident(), _field(data, "title", 200)
+    project = data.get("project", "")
+    directory = store.root / "repairs" / key
+    candidate = directory / "candidate"
+    candidate.mkdir(parents=True, mode=0o700)
     try:
-        for name in INCLUDE:
-            source = host.PACKAGE / name
-            if source.is_symlink() or not source.exists():
-                continue
-            if source.is_dir():
-                shutil.copytree(source, candidate / name, ignore=ignored)
-            else:
-                shutil.copy2(source, candidate / name)
-        _require_current(candidate)
-        _git(candidate, "init", "-q", "-b", "repair")
-        baseline = _commit(candidate, "Installed Galère " + VERSION)
-        details = {"path": str(candidate), "baseline": baseline, "build": activation.LOADED_BUILD}
+        details = {"path": str(candidate), "build": activation.LOADED_BUILD}
+        source = data.get("source", "galere")
+        if source == "hermes-agent":
+            from . import upstream
+
+            details.update(upstream.checkout(store, project, candidate))
+        elif source == "galere":
+            details["baseline"] = _installed(candidate)
+        else:
+            raise Error("Choose galere or hermes-agent as the repair source")
         with _record(store) as tx:
             if project:
                 tx.project(project)
@@ -162,6 +175,10 @@ def repair(store, action, data):
             raise Error("Unknown repair")
         key, details = record["id"], record["details"]
         publication = None
+        if action == "upstream.review":
+            from . import upstream
+
+            return upstream.review(store, record, data)
         if action in ("propose", "candidate"):
             if record["status"] != "investigating":
                 raise Error("Prepare a new candidate for an adaptation")
@@ -247,6 +264,7 @@ def repair(store, action, data):
                     repair=key,
                 )
             else:
+                forum.resolved(tx, "upstream-" + key, "The patch was retained. Publication cancelled.")
                 forum.resolved(
                     tx, "proposal-" + key, "The patch was retained for reference. See the repair record."
                 )
