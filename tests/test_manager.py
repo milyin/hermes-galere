@@ -320,6 +320,153 @@ def test_delivery_never_uses_stale_or_unattributed_work(tmp_path, problem):
     assert lab.forge.issues[ISSUE]["state"] == "open"
 
 
+def self_authored(lab, urls=(PR,)):
+    card = deliver(lab, urls)
+    pull = lab.forge.pulls[PR]
+    # The Developer signed a follow-up on an existing Operator PR.
+    pull["comments_log"].append(item("example[bot]", PR + "#issuecomment-2", pull["body"]))
+    pull["user"]["login"] = "Operator"
+    pull["body"] = ISSUE
+    approval = item("OPERATOR", PR + "#issuecomment-3", f"Approved {HEAD}", created_at="2026-03-01T10:00:00Z")
+    pull["comments_log"].append(approval)
+    return card, pull, approval
+
+
+@pytest.mark.parametrize("explicit", [False, True])
+def test_operator_can_approve_own_pr_at_independently_reviewed_head(tmp_path, explicit):
+    lab = Lab(tmp_path)
+    card, pull, approval = self_authored(lab)
+    if explicit:
+        approval["body"] = f"Approved `{HEAD}`"
+    args = {"comment": approval["html_url"]} if explicit else {}
+    proof = lab.tool("confirm", card=card, **args)
+    assert proof["comment"] is None
+    assert proof["pulls"][PR]["approval"] == approval["html_url"]
+    assert proof["pulls"][PR]["head"] == HEAD
+    lab.engine.tick()
+    run = lab.active("Merger")
+    assert run["context"]["evidence"] == proof
+    Manager(lab.store, lab.project, lab.forge).preflight(lab.board()[card])
+    lab.forge.merge(run)
+    lab.act("Merger")
+    assert lab.tool("close", card=card) == card
+
+
+def test_pr_approval_comment_only_covers_its_own_delivery(tmp_path):
+    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/consumer")])
+    card, pull, approval = self_authored(lab, (PR, OTHER))
+    with pytest.raises(InvalidAgreement, match="current head"):
+        lab.tool("confirm", card=card, comment=approval["html_url"])
+    lab.forge.approve(url=OTHER)
+    proof = lab.tool("confirm", card=card, comment=approval["html_url"])
+    assert proof["pulls"][OTHER]["approval"] == lab.forge.pulls[OTHER]["reviews"][0]["html_url"]
+    lab.engine.tick()
+    lab.forge.merge(lab.active("Merger"))
+    pull["comments_log"].remove(approval)
+    with pytest.raises(InvalidAgreement):
+        Manager(lab.store, lab.project, lab.forge).preflight(lab.board()[card])
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        "other_author",
+        "other_operator",
+        "no_link",
+        "other_pr",
+        "inline",
+        "missing",
+        "short",
+        "stale",
+        "quoted",
+        "conditional",
+        "wrong_link",
+        "no_reviewer",
+        "old_review",
+        "withdrawn",
+    ],
+)
+def test_operator_pr_comment_requires_current_consent_and_review(tmp_path, problem):
+    lab = Lab(tmp_path)
+    card, pull, approval = self_authored(lab)
+    args = {}
+    if problem == "other_author":
+        pull["user"]["login"] = "someone-else"
+    elif problem == "other_operator":
+        approval["user"]["login"] = "someone-else"
+    elif problem == "no_link":
+        del approval["html_url"]
+    elif problem == "other_pr":
+        approval["html_url"] = OTHER + "#issuecomment-3"
+    elif problem == "inline":
+        approval["html_url"] = PR + "#discussion_r3"
+    elif problem == "missing":
+        approval["body"] = "Approved"
+    elif problem == "short":
+        approval["body"] = f"Approved {HEAD[:12]}"
+    elif problem == "stale":
+        approval["body"] = "Approved " + "2" * 40
+    elif problem == "quoted":
+        approval["body"] = f"> Approved {HEAD}"
+    elif problem == "conditional":
+        approval["body"] += " if CI passes"
+    elif problem == "wrong_link":
+        args["comment"] = PR + "#issuecomment-99"
+    elif problem == "no_reviewer":
+        pull["comments_log"].pop(0)
+    elif problem == "old_review":
+        note = pull["comments_log"][0]
+        note["body"] = note["body"].replace(HEAD, "2" * 40)
+    elif problem == "withdrawn":
+        pull["comments_log"].append(item("operator", PR + "#issuecomment-4", "Wait"))
+    with pytest.raises(InvalidAgreement):
+        lab.tool("confirm", card=card, **args)
+    assert lab.board()[card]["acceptance"] is None
+
+
+@pytest.mark.parametrize("landed", [False, True])
+@pytest.mark.parametrize(
+    "change", ["deleted", "edited", "replaced", "withdrawn", "changes", "review", "review_edit", "author"]
+)
+def test_operator_pr_comment_rechecked_before_integration_and_closure(tmp_path, landed, change):
+    lab = Lab(tmp_path)
+    card, pull, approval = self_authored(lab)
+    lab.tool("confirm", card=card)
+    if landed:
+        lab.engine.tick()
+        lab.forge.merge(lab.active("Merger"))
+        lab.act("Merger")
+    if change == "deleted":
+        pull["comments_log"].remove(approval)
+    elif change == "edited":
+        approval["body"] = f"Approved `{HEAD}`"
+    elif change == "replaced":
+        approval["html_url"] = PR + "#issuecomment-5"
+    elif change == "withdrawn":
+        pull["comments_log"].append(item("operator", PR + "#issuecomment-4", "Withdrawn"))
+    elif change == "changes":
+        pull["reviews"].append(
+            item(
+                "operator",
+                PR + "#pullrequestreview-1",
+                state="CHANGES_REQUESTED",
+                submitted_at="2026-03-01T11:00:00Z",
+            )
+        )
+    elif change == "review":
+        pull["comments_log"].pop(0)
+    elif change == "review_edit":
+        pull["comments_log"][0]["body"] += "\nWithdrawn"
+    elif change == "author":
+        pull["user"]["login"] = "someone-else"
+    with pytest.raises(InvalidAgreement):
+        if landed:
+            lab.tool("close", card=card)
+        else:
+            Manager(lab.store, lab.project, lab.forge).preflight(lab.board()[card])
+    assert lab.forge.issues[ISSUE]["state"] == "open"
+
+
 def test_stale_after_wait_returns_to_approval_without_invoking_codex(tmp_path, monkeypatch):
     lab = Lab(tmp_path)
     card = deliver(lab)

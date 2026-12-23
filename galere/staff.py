@@ -145,7 +145,7 @@ COMMANDS = {
         "retry": "card. Release a Worker block once resolved or gated. For work requiring a merge, set require_closed before retrying. Never repeat an unchanged blocked attempt.",
         "priority": "card and priority integer.",
         "feedback": "card, evidence (operator feedback permalink), optional worker in snapshot. For report_decision send corrections, rejection or questions to the Architect.",
-        "confirm": "card. Check current operator PR approvals or supply comment (operator issue comment permalink agreeing to close). For report_decision supply the new comment approving the latest Architect proposal.",
+        "confirm": "card. Check each current PR for operator approval (on their own PR, a standalone Approved <full head SHA> comment). Optional comment selects that PR comment by permalink or supplies an operator issue comment agreeing to close. For report_decision supply the new comment approving the latest Architect proposal.",
         "close": "card and peers (array of ALL same-issue PR URLs for other participating installation labels). Verify landing first.",
     },
     "ProjectManager": {
