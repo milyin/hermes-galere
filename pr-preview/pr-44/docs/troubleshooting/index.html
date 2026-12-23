@@ -1,0 +1,258 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Troubleshooting · Galère</title>
+  <meta name="description" content="Symptom">
+  <meta name="theme-color" content="#105d55">
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/troubleshooting/">
+  <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/troubleshooting/">
+  <meta property="og:title" content="Troubleshooting">
+  <meta property="og:description" content="Symptom">
+  <meta property="og:site_name" content="Galère">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
+  <meta property="og:image:alt" content="Galère project overview in Hermes with simulated work">
+  <link rel="icon" type="image/svg+xml" href="/hermes-galere/pr-preview/pr-44/assets/galere.svg">
+  <link rel="preload" href="/hermes-galere/pr-preview/pr-44/assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/hermes-galere/pr-preview/pr-44/assets/site.css">
+  <script defer src="/hermes-galere/pr-preview/pr-44/assets/site.js"></script>
+</head>
+<body class="guide" data-base="/hermes-galere/pr-preview/pr-44/">
+  <a class="skip" href="#content">Skip to content</a>
+  <div class="preview">Preview of <a href="https://github.com/milyin/hermes-galere/pull/44">PR #44</a><span aria-hidden="true"> · </span><a href="/hermes-galere/">Go to the published site</a></div>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="/hermes-galere/pr-preview/pr-44/"><img width="34" height="34" src="/hermes-galere/pr-preview/pr-44/assets/galere.svg" alt="">Galère</a>
+      <nav aria-label="Main">
+        <a class="tour" href="/hermes-galere/pr-preview/pr-44/#how-it-works">How it works</a>
+        <a href="/hermes-galere/pr-preview/pr-44/docs/" aria-current="true">Docs</a>
+        <a href="https://github.com/milyin/hermes-galere">GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+      </nav>
+      <button class="open-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" hidden>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg><span>Search documentation</span><kbd>⌘ K</kbd>
+      </button>
+    </div>
+  </header>
+  
+    <div class="docs-layout">
+      <div class="sidebar">
+        <button type="button" class="topics" aria-controls="topics" aria-expanded="false" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg> Browse docs <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <nav id="topics" aria-label="Documentation">
+    <p>Get started</p>
+    <a href="/hermes-galere/pr-preview/pr-44/docs/" >Documentation</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/team/" >People and accounts</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/setup/" >Install Galère</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/github-app/" >Create a GitHub App</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/keys/" >Import a private key</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/connect/" >Connect a project</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/first-issue/" >Your first issue</a>
+    <p>Run a project</p>
+    <a href="/hermes-galere/pr-preview/pr-44/docs/webapp/" >WebApp tour</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/cards/" >Cards and approvals</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/forum/" >Forum and Staff messages</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/delivery/" >Follow a delivery</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/pipelines/" >Team and pipelines</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/schedules/" >Schedules and Stats</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/projects/" >Multiple repositories</a>
+    <p>Maintain Galère</p>
+    <a href="/hermes-galere/pr-preview/pr-44/docs/backup/" >Backup and restore</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/maintenance/" >Updates and repairs</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/troubleshooting/" aria-current="page">Troubleshooting</a>
+    <p>Reference</p>
+    <a href="/hermes-galere/pr-preview/pr-44/docs/configuration/" >Configuration</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/api/" >WebApp, CLI and Staff API</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/contracts/" >Runtime contracts</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/verification/" >Verification and limits</a>
+    <p>Contribute</p>
+    <a href="/hermes-galere/pr-preview/pr-44/docs/testing/" >Testing Galère</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/scenarios/" >Write a scenario</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-44/docs/site/" >Work on this site</a></nav>
+      </div>
+      <main id="content" tabindex="-1">
+        <div class="crumb"><a href="/hermes-galere/pr-preview/pr-44/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Maintain Galère</div>
+        <article class=""><h1 id="9-troubleshooting">Troubleshooting</h1>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>What to check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No sidebar entry</td>
+<td>Enable both components in Hermes Market, reload the browser and check the plugin diagnostics. Start in the default Hermes profile.</td>
+</tr>
+<tr>
+<td>Blank prerequisite checks or “Unknown operator command” after an update</td>
+<td><a href="/hermes-galere/pr-preview/pr-44/docs/maintenance/#verify-an-update">Verify the running version</a>. A new tab can still reach an old gateway. Keep your project and key in place.</td>
+</tr>
+<tr>
+<td>Finish updating Galère</td>
+<td>Copy any unsaved edits. Follow the message to reload the tab or restart the gateway when safe. After the gateway is available, choose <strong>Check again</strong>.</td>
+</tr>
+<tr>
+<td>Can’t select interface text to copy</td>
+<td>Turn on <strong>Allow text selection</strong> in <strong>Galère → Settings → Developer settings</strong> or <strong>Hermes Settings → Plugins → Galère</strong>. With a form open, press <strong>Ctrl+K</strong> or <strong>⌘K</strong> and choose <strong>Toggle Galère text selection</strong> to keep your draft. Drag across the text, then press <strong>Ctrl+C</strong> or <strong>⌘C</strong>. Hermes remembers the choice for all Galère projects in this browser.</td>
+</tr>
+<tr>
+<td>Reloading the Galère page shows a chat</td>
+<td>Hermes 1.0.5 can restore the page before it has loaded plugin routes. In the Hermes sidebar, open <strong>Settings</strong>, then <strong>Galère</strong>.</td>
+</tr>
+<tr>
+<td>Connect a project is disabled</td>
+<td>Open <a href="/hermes-galere/pr-preview/pr-44/docs/setup/#prerequisites">Prerequisites</a>. Check every required row and the App’s installation permissions. A backup-only App needs Issues and Pull requests read and write access for a project. Choose <strong>Check again</strong> after a change.</td>
+</tr>
+<tr>
+<td>Missing key</td>
+<td>Switch to the default Hermes profile. Check the numeric App ID and choose <strong>Import .pem</strong>. If the running gateway still uses a previous setting after a CLI import, restart it.</td>
+</tr>
+<tr>
+<td>Cannot read the file in the terminal</td>
+<td>Check that the gateway user can read the download. If the file is on the browser device, use <strong>Import .pem</strong> there.</td>
+</tr>
+<tr>
+<td>Invalid private key</td>
+<td>Choose the original <code>.pem</code> downloaded under the App's <strong>Credentials → Key pairs</strong>. Use one unencrypted RSA key per file. A manually entered base64 value must encode the whole file exactly once.</td>
+</tr>
+<tr>
+<td>App verification fails</td>
+<td>Match the App ID, slug and installation ID. Check that the key belongs to that App. Check repository selection, the target branch, human login and gateway clock. Review any pending organization approval.</td>
+</tr>
+<tr>
+<td>Copilot unavailable</td>
+<td>Check that the <strong>gateway user</strong> can run <code>copilot --version</code>. Run <code>copilot login</code> as that user, then <strong>Check again</strong>. If the CLI cannot report its settings, update the standalone CLI. See <a href="/hermes-galere/pr-preview/pr-44/docs/setup/#how-copilot-runs">Copilot setup</a>.</td>
+</tr>
+<tr>
+<td>Model or reasoning level unavailable</td>
+<td>In <strong>Workflow → Team</strong>, edit the Worker and choose <strong>Load Codex models</strong> or <strong>Load Copilot models</strong>. Choose an available model and level. If a started card still uses an old setting, <a href="/hermes-galere/pr-preview/pr-44/docs/cards/#retry-park-restart-or-delete">review the effects of restarting</a> before replacing its saved workflow.</td>
+</tr>
+<tr>
+<td>Codex unavailable</td>
+<td>Check the service’s <code>PATH</code> and <code>HOME</code>, then run <code>codex login status</code> as the user running Hermes. Codex needs working model access even if Hermes chat already works.</td>
+</tr>
+<tr>
+<td>Codex could not open a session or grant full access</td>
+<td>Check that Codex starts under the Hermes account. If an organization manages that account, ask its administrator whether it allows <a href="/hermes-galere/pr-preview/pr-44/docs/setup/#how-codex-runs">unattended sessions with full access</a>.</td>
+</tr>
+<tr>
+<td>Codex needs interactive attention</td>
+<td>Open the session log. If a tool needs you to sign in or answer a question, resolve it and retry the step. Galère never invents an answer.</td>
+</tr>
+<tr>
+<td>App authenticates but no installation is found</td>
+<td>Check the repository spelling. In GitHub Apps open <strong>Edit → Install App → Configure</strong> and add that repository. Check for pending organization approval.</td>
+</tr>
+<tr>
+<td>Label missing or unknown</td>
+<td>Open the repository’s labels. Create or correct the exact label, confirm Issues access and try <strong>Verify access</strong> again.</td>
+</tr>
+<tr>
+<td>A form says settings changed</td>
+<td>Keep a copy of your edits. Reload the current project, review the newer values, then reapply only the changes still needed.</td>
+</tr>
+<tr>
+<td>Showing the last available data</td>
+<td>Reconnect to Hermes and choose <strong>Try again</strong>. If a submission lost its reply, refresh to check whether it succeeded before repeating it.</td>
+</tr>
+<tr>
+<td>Waiting for gateway</td>
+<td>Check the gateway, global Hermes pause and <code>hermes cron list</code>. The <code>galere-pulse</code> job belongs to the default profile. Enable it from <strong>Service → Installation</strong>. Check that Hermes can load plugin CLI commands.</td>
+</tr>
+<tr>
+<td>No progress after a group of tasks</td>
+<td>Open <a href="/hermes-galere/pr-preview/pr-44/docs/cards/#umbrella-issues">Project direction</a>. Check outstanding links, holds and dependencies on the umbrella card. Its assessment runs without a schedule. For a project-wide review inspect the planning log, schedule and optional triggers.</td>
+</tr>
+<tr>
+<td>Configuration upgrade paused</td>
+<td>Back up the local configuration directory. Inspect the reported file under <code>projects/&lt;id&gt;/configuration/</code> (for older projects, <code>project.json</code>) in the <a href="/hermes-galere/pr-preview/pr-44/docs/contracts/#ownership-and-persistence">plugin data directory</a>. Reconcile local changes with the active Git revision or restore that file from the matching backup. Preserve any Worker notes. Reopen Galère, confirm the upgrade notice cleared and review the paused project before starting it.</td>
+</tr>
+<tr>
+<td>Waiting for GitHub</td>
+<td>Open the card’s run log. Galère keeps the answer and retries verification automatically. Check access and connectivity if it persists.</td>
+</tr>
+<tr>
+<td>A Worker keeps returning invalid replies</td>
+<td>Open <strong>Stats → Replies</strong>. Inspect the field and the correction in <strong>View log</strong>, then try a sample in <a href="/hermes-galere/pr-preview/pr-44/docs/pipelines/#test-a-reply">Test reply</a>. A running card keeps its captured contract.</td>
+</tr>
+<tr>
+<td>Manager sees no task</td>
+<td>Check open state, exact repository, intake label and external authorization. Read <strong>Runs</strong> and the last Manager run. Test the managed profile's model access.</td>
+</tr>
+<tr>
+<td>Waiting for delivery</td>
+<td>Check the operator account, current PR heads, signed review comments, outstanding dependencies and peer labels. The issue URL must be present in each PR body.</td>
+</tr>
+<tr>
+<td>A run stalled</td>
+<td>Inspect its session and events. Check resource floors, access, model reasoning support, approvals and the checkout. Retry keeps the original workflow. To use edited settings, restart the card after preserving unpublished work or have the Technician repair it.</td>
+</tr>
+<tr>
+<td>Project is active but no Worker starts</td>
+<td>Check the project slot count and <strong>Stats</strong> for CPU, memory or disk refusal markers. Also check operator holds, missing Workers and the project's next due Manager pass.</td>
+</tr>
+<tr>
+<td>Staff have not answered a Forum message</td>
+<td>Check the selected recipients and the status beside each mention. <a href="/hermes-galere/pr-preview/pr-44/docs/forum/#what-happens-after-a-mention">Check delivery</a> and open the linked run log.</td>
+</tr>
+<tr>
+<td>Frequent missed runs</td>
+<td>Check <strong>Runs</strong> for overlap, slow invocations and resource pressure. Adjust intervals or project slots before increasing the alert threshold.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Use the <a href="/hermes-galere/pr-preview/pr-44/docs/api/">WebApp API and Staff reference</a> for request formats, <a href="/hermes-galere/pr-preview/pr-44/docs/contracts/">the contracts</a> to interpret recorded states and <a href="/hermes-galere/pr-preview/pr-44/docs/testing/">the test guide</a> to reproduce an incident without real credentials. Redact private links, transcripts, local paths and customer material before sharing a report.</p>
+</article>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/a7a7953e515a829dfa184d0c3d5f3e006ee488a0/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <nav class="neighbors" aria-label="Adjacent pages">
+          <a href="/hermes-galere/pr-preview/pr-44/docs/maintenance/"><span>Previous</span>Updates and repairs</a><a href="/hermes-galere/pr-preview/pr-44/docs/configuration/"><span>Next</span>Configuration</a>
+        </nav>
+      </main>
+      <aside></aside>
+    </div>
+  <footer>
+    <div class="wrap">
+      <a class="brand" href="/hermes-galere/pr-preview/pr-44/"><img width="34" height="34" src="/hermes-galere/pr-preview/pr-44/assets/galere.svg" alt="">Galère</a>
+      <span>v0.7.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <nav aria-label="More resources">
+        <a href="/hermes-galere/pr-preview/pr-44/docs/troubleshooting/">Troubleshooting</a>
+        <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.fr.md" lang="fr">Français</a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.ru.md" lang="ru">Русский</a>
+      </nav>
+    </div>
+  </footer>
+  <dialog aria-label="Search documentation" id="search">
+    <div class="search-bar">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg>
+      <input type="search" aria-label="Search documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false">
+      <button type="button" aria-label="Close search"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
+    </div>
+    <p role="status"></p>
+    <ul></ul>
+    <div class="hints"><span>↑ ↓ Navigate</span><span>Enter Open</span><span>Esc Close</span></div>
+  </dialog>
+</body>
+</html>
