@@ -12,7 +12,7 @@ from galere.config import Settings
 from galere.scheduler import complete, slots
 from galere.store import Error, Store, Tx
 
-from .fake import ISSUE, Lab, project
+from .fake import ISSUE, PR, Lab, project
 
 
 def profile(lab, role, project=""):
@@ -34,6 +34,9 @@ def test_card_notice_lifecycle_and_deduplication(tmp_path):
         return lab.service.read("overview", {})["notices"]
 
     assert not notices()
+    tech = profile(lab, "Technician")
+    with pytest.raises(Error, match="operator question"):
+        lab.service.staff(tech, "dependencies", dict(project=lab.project, card=key, dependencies=[key]))
     (topic,) = lab.tool("forum.list", card=key)["rows"]
     thread = lab.tool("forum.read", topic=topic["id"])
     assert thread["url"] == question and thread["posts"][0]["body"] == "Choose a version"
@@ -58,6 +61,87 @@ def test_card_notice_lifecycle_and_deduplication(tmp_path):
         lab.operator("card.accept", card=key)
     lab.operator("card.restart", card=key)
     assert not notices()
+
+
+@pytest.mark.parametrize("merge", [False, True])
+def test_technician_turns_worker_reason_into_one_wait_and_resumes_same_session(tmp_path, merge):
+    lab = Lab(tmp_path)
+    tech = profile(lab, "Technician")
+    assert "dependencies" in lab.service.staff(tech, "help", {})["actions"]
+    card = lab.create(priority=10)
+    lab.engine.tick()
+    parent = lab.create(links={"task": ISSUE})
+    reason = f"Blocked by {ISSUE}" + (". Wait for merge for the integrated version." if merge else "")
+    trial = lab.act("Developer", "blocked", reason=reason)
+    (problem,) = lab.service.staff(tech, "health", {})["problems"]
+    assert problem["id"] == card and problem["reason"] == reason
+    data = dict(project=problem["project"], card=card, dependencies=[ISSUE])
+    if merge:
+        data["require_closed"] = [ISSUE]
+    assert lab.service.staff(tech, "dependencies", data) == card
+    with pytest.raises(Error, match="blocked Worker"):
+        lab.service.staff(tech, "dependencies", data)
+    assert lab.active("Developer")["card"] == parent
+    lab.forge.open()
+    lab.forge.publish(lab.active("Developer"))
+    lab.act("Developer", links={"task": ISSUE, "delivery": PR})
+    assert lab.board()[card]["waiting"] == [parent]
+    lab.forge.report(lab.active("Reviewer"))
+    lab.act("Reviewer", "accept")
+    if merge:
+        lab.boot()
+        for _ in range(3):
+            lab.engine.tick()
+            assert not lab.pending
+            assert lab.board()[card]["state"] == "waiting"
+        lab.forge.approve()
+        lab.tool("confirm", card=parent)
+        lab.engine.tick()
+        lab.forge.merge(lab.active("Merger"))
+        lab.act("Merger")
+        assert not lab.pending
+        lab.tool("close", card=parent)
+        lab.engine.tick()
+    resumed = lab.active("Developer")
+    assert resumed["card"] == card and resumed["session"] == trial["session"]
+    assert len([r for r in lab.trace if r.get("session") == trial["session"]]) == 2
+
+
+def test_technician_preserves_requirements_and_rolls_back_unsafe_handoffs(tmp_path):
+    lab = Lab(tmp_path)
+    tech = profile(lab, "Technician")
+    card = lab.create()
+    lab.engine.tick()
+    lab.act("Developer", "blocked", reason="Need the baseline")
+    reviewed = lab.create()
+    lab.engine.tick()
+    lab.act("Developer")
+    lab.act("Reviewer", "accept")
+    first, second = lab.create(), lab.create()
+    lab.tool("dependencies", card=card, dependencies=[first], require_closed=[first])
+
+    def wait(targets, **extra):
+        data = dict(project=lab.project, card=card, dependencies=targets, **extra)
+        return lab.service.staff(tech, "dependencies", data)
+
+    other = lab.service.projects.create(project(name="Other"), paused=False)
+    foreign = lab.service.operator("card.create", dict(project=other, title="Other", links={"task": ISSUE}))
+    with pytest.raises(Error, match="do not enforce a wait"):
+        wait([reviewed])
+    for invalid in ([], [card], [ISSUE], [foreign], "missing", [None]):
+        with pytest.raises(Error):
+            wait(invalid)
+    with pytest.raises(Error, match="require_closed"):
+        wait([second], require_closed=[first])
+    lab.operator("card.park", card=card)
+    with pytest.raises(Error, match="operator"):
+        wait([second])
+    lab.operator("card.unpark", card=card)
+    assert lab.board()[card]["dependencies"] == [first]
+    assert lab.board()[card]["reason"] == "Need the baseline"
+    wait([second], require_closed=[])
+    row = lab.board()[card]
+    assert row["require_closed"] == [first] and set(row["waiting"]) == {first, second}
 
 
 def test_combined_stats_with_skips_pressure_and_no_charge_for_waiting(tmp_path):
@@ -433,8 +517,6 @@ def state_tool(lab):
 
 
 def test_repair_closes_existing_card_once_with_local_authorization(tmp_path):
-    from .fake import PR
-
     lab = Lab(tmp_path)
     tool = state_tool(lab)
     lab.forge.open()

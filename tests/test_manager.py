@@ -101,6 +101,55 @@ def test_external_intake_and_operator_feedback(tmp_path):
     assert lab.board()[key]["step"] == 1
 
 
+def test_manager_records_issue_prerequisites_before_dispatch_and_reconciles_pr_comments(tmp_path):
+    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/consumer")])
+    baseline = deliver(lab)
+    issue = "https://github.com/demo/consumer/issues/12"
+    lab.forge.open(url=issue)
+    lab.forge.issues[issue]["body"] = f"Blocked by {ISSUE}. Wait for merge."
+    assert ISSUE in lab.tool("inspect", issue=issue)["issue"]["text"]
+    card = lab.tool("intake", issue=issue, dependencies=[ISSUE], require_closed=[PR])
+    lab.engine.tick()
+    assert not lab.pending and lab.board()[card]["waiting"] == [baseline]
+    assert lab.tool("intake", issue=issue, dependencies=[]) == card
+    assert lab.board()[card]["require_closed"] == [baseline]
+
+    lab.forge.issues[issue]["body"] = f"Stack on {PR} instead."
+    lab.tool("dependencies", card=card, dependencies=[PR], require_closed=[])
+    lab.engine.tick()
+    run = lab.active("Developer")
+    assert run["card"] == card
+    lab.forge.publish(run, url=OTHER, issue=issue)
+    lab.act("Developer", links={"task": issue, "delivery": OTHER})
+    lab.forge.pulls[OTHER]["comments_log"].append(
+        item("operator", OTHER + "#issuecomment-1", f"Wait for merge of {PR} before testing.")
+    )
+    assert PR in lab.tool("inspect", card=card)["pulls"][0]["comments"][0]["text"]
+    ref = PR.replace("demo", "DEMO") + "#issuecomment-1"
+    lab.tool("dependencies", card=card, dependencies=[ref, ISSUE], require_closed=[ref])
+    assert lab.board()[card]["dependencies"] == lab.board()[card]["waiting"] == [baseline]
+    assert lab.active("Reviewer")["card"] == card
+
+
+def test_manager_does_not_guess_prerequisites_or_partially_admit_an_issue(tmp_path):
+    lab = Lab(tmp_path)
+    lab.forge.open()
+    for missing in (ISSUE + "2", PR, PR.replace("demo", "elsewhere")):
+        with pytest.raises(Error):
+            lab.tool("intake", issue=ISSUE, dependencies=[missing])
+        assert not lab.board()
+    first = lab.tool("intake", issue=ISSUE)
+    second = lab.create(links={"task": ISSUE + "2"})
+    lab.operator("card.edit", card=first, links={"task": ISSUE, "feedback": PR})
+    with pytest.raises(Error, match="one tracked card"):
+        lab.tool("dependencies", card=second, dependencies=[PR])
+    for key in (first, second):
+        lab.operator("card.edit", card=key, links={**lab.board()[key]["links"], "delivery": PR})
+    with pytest.raises(Error, match="one tracked card"):
+        lab.tool("dependencies", card=second, dependencies=[PR])
+    assert not lab.board()[second]["dependencies"]
+
+
 def test_measurement_needs_the_integrated_baseline_even_after_retry(tmp_path):
     """Replay a real stack that was runnable for code but too early for a benchmark."""
     lab = Lab(tmp_path)

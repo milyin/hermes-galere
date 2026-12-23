@@ -11,12 +11,12 @@ from .config import STAFF
 from .store import Error
 
 
-def _managed(directory, row):
-    role, project, name = row["role"], row["project"], row["name"]
+def _managed(tx, directory, row):
+    role, project = row["role"], row["project"]
     return (
         role in STAFF
         and (not project or re.fullmatch("[a-f0-9]{20}", project))
-        and name == host.profile_name(role, project)
+        and host.owns_profile_name(tx, row)
         and not directory.is_symlink()
         and (directory / "plugins/galere").resolve() == host.PACKAGE
     )
@@ -46,6 +46,7 @@ def _refresh(store, row, deadline, *, force=False, launching=""):
                 return False
             if build and not force and tx.option(key) == build:
                 return True
+            managed = _managed(tx, directory, row)
             busy = tx.one(
                 """SELECT 1 FROM runs WHERE kind='staff' AND worker=? AND project=?
                 AND handled=0 AND id<>?""",
@@ -58,7 +59,7 @@ def _refresh(store, row, deadline, *, force=False, launching=""):
             return False
         with diagnostics.operation(store, "refresh_staff", row) as op:
             diagnostics.step("Check the managed profile and installed build")
-            if build and build == activation.installed_build() and _managed(directory, row):
+            if build and build == activation.installed_build() and managed:
                 diagnostics.step("Request a plugin reload for this profile from Hermes")
                 try:
                     ok = _reload(home, directory, deadline)
@@ -99,8 +100,9 @@ def refresh_idle(store):
 
 def _current(store, row, disk):
     try:
-        if not _managed(host.home(store) / "profiles" / row["name"], row):
-            return False
+        with store.transaction(read=True) as tx:
+            if not _managed(tx, host.home(store) / "profiles" / row["name"], row):
+                return False
         proc = host.hermes(store, "gateway", "attach", "--json", profile=row["name"], timeout=20)
         return activation.matches(activation._plugin_status(json.loads(proc.stdout)), disk)
     except (Exception, SystemExit):

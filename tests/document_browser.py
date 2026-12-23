@@ -49,6 +49,8 @@ def workflow(w, history):
     expect(w.button("Save changes")).to_have_count(0)
     w.tab("Team")
     expect(w.button("Save changes")).to_have_count(0)
+    w.field("Instructions for").select_option("ProjectManager")
+    w.field("Base prompt").fill("Help maintain our local workflow.")
     w.click("Edit Developer")
     w.field("Role prompt").fill("Preserve compatibility across releases.")
     w.click("Apply to draft")
@@ -57,6 +59,7 @@ def workflow(w, history):
     w.field("Operation prompt").fill("Check the migration. {{choices}}")
     w.tab("workflow.yaml")
     text = area.input_value()
+    assert "Help maintain our local workflow." in text
     assert "Preserve compatibility" in text and "Check the migration." in text
     assert "operator:" not in text and "apps:" not in text
     w.audit("workflow-yaml")
@@ -111,6 +114,8 @@ def workflow(w, history):
     w.has("This draft already includes the installed template.")
     w.tab("Team")
     expect(w.button("Save changes")).to_have_count(0)
+    w.field("Instructions for").select_option("ProjectManager")
+    expect(w.field("Base prompt")).to_have_value("Help maintain our local workflow.")
     w.click("Edit Developer")
     expect(w.field("Role prompt")).to_have_value("Preserve compatibility across releases.")
     w.click("Cancel")
@@ -152,16 +157,24 @@ def merge(w, history):
     old = history.files(templates=True)
     templates = {
         "project": old["project"].replace("slots: 1", "slots: 3"),
-        "workflow": old["workflow"].replace("loop_limit: 3", "loop_limit: 6"),
+        "workflow": old["workflow"]
+        .replace("loop_limit: 3", "loop_limit: 6")
+        .replace("You are a project Worker.", "Read project policy first."),
     }
     # Installing a new build reloads the WebApp. Start from the saved Git revision.
     w.nav("Overview")
     with patch.object(documents, "installed", templates.__getitem__):
-        w.nav("workflow.yaml")
+        w.nav("Workflow")
+        w.contains("base prompts → common")
+        w.click("Review workflow update")
         w.has("Template update available")
         w.click("Merge")
         area = textbox(w, "workflow")
-        expected = original["workflow"].replace("loop_limit: 3", "loop_limit: 6")
+        expected = (
+            original["workflow"]
+            .replace("loop_limit: 3", "loop_limit: 6")
+            .replace("You are a project Worker.", "Read project policy first.")
+        )
         expect(area).to_have_value(expected)
         assert history.files() == original
         w.click("Undo merge")

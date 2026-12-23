@@ -48,6 +48,7 @@ WORKFLOW = (
     "routes",
     "loop_limit",
     "schedules",
+    "base_prompts",
 )
 GROUPS = {"project": PROJECT, "workflow": WORKFLOW}
 
@@ -300,7 +301,7 @@ def _update(node, value, previous=None):
             # unrelated edits, including fields nested in Worker definitions.
             if key not in node and known and previous[key] == v:
                 continue
-            node[key] = _update(node.get(key), v, previous[key] if known else None)
+            node[key] = _update(node.get(key), v, previous[key] if known and key in node else None)
         return node
     if isinstance(value, list):
         if not isinstance(node, CommentedSeq):
@@ -368,7 +369,7 @@ def validate_base(name, text):
     """The project template is intentionally unconfigured and cannot run as a project."""
     try:
         _, values = _load(name, text)
-        if missing := set(GROUPS[name]) - values.keys():
+        if missing := set(GROUPS[name]) - {"base_prompts"} - values.keys():
             raise Error("Missing template field " + sorted(missing)[0])
     except Error as exc:
         raise Error(f"Invalid template base in .galere/templates/{file_name(name)}. {exc}") from None
@@ -384,9 +385,100 @@ def diff(left, right, a, b):
     )
 
 
+def _items(workflow):
+    """Compare prompts and named definitions independently of models, timers and App settings."""
+    for group in (
+        "base_prompts",
+        "operations",
+        "choice_presets",
+        "pipelines",
+        "workers",
+        "staff",
+        "schedules",
+    ):
+        entries = workflow.get(group)
+        if not isinstance(entries, dict):
+            continue
+        for key, value in entries.items():
+            if group in ("workers", "staff", "schedules"):
+                if isinstance(value, dict) and "prompt" in value:
+                    yield (group, key, "prompt"), value["prompt"]
+            else:
+                yield (group, key), value
+
+
+def workflow_updates(ours, base, template):
+    local, old, new = (dict(_items(_values("workflow", text))) for text in (ours, base, template))
+    return {
+        path: local.get(path) != old.get(path) and local.get(path) != new.get(path)
+        for path in sorted(old.keys() | new.keys())
+        if old.get(path) != new.get(path)
+    }
+
+
+def _block(root, lines, path):
+    """Locate a whole block entry. Leave flow-style or missing entries to Git."""
+    for key in path[:-1]:
+        root = root.get(key) if isinstance(root, dict) else None
+    if not isinstance(root, CommentedMap) or path[-1] not in root or root.fa.flow_style():
+        return None
+    start, indent = root.lc.key(path[-1])
+    if lines[start][:indent].strip():
+        return None
+    end = start + 1
+    while end < len(lines):
+        line = lines[end]
+        if line.strip() and len(line) - len(line.lstrip()) <= indent:
+            break
+        end += 1
+    while end > start + 1 and not lines[end - 1].strip():
+        end -= 1
+    return start, end, indent
+
+
+def _review_edits(ours, result, paths):
+    """Even disjoint line edits can change the meaning of the same prompt or pipeline."""
+    if not paths:
+        return result
+    original = _load("workflow", ours)[0]
+    try:
+        combined = _load("workflow", result)[0]
+    except Error:
+        return result  # The editor will show the validation error on the draft.
+    before, after = ours.splitlines(keepends=True), result.splitlines(keepends=True)
+    changes = []
+    for path in paths:
+        a, b = _block(original, before, path), _block(combined, after, path)
+        if not a or not b or a[2] != b[2]:
+            continue
+        left = "".join(before[a[0] : a[1]])
+        right = "".join(after[b[0] : b[1]])
+        if left != right:
+            changes.append((b[0], b[1], left, right))
+    for start, end, left, right in sorted(changes, reverse=True):
+        after[start:end] = [
+            "<<<<<<< Project\n",
+            left if left.endswith("\n") else left + "\n",
+            "=======\n",
+            right if right.endswith("\n") else right + "\n",
+            ">>>>>>> Installed Galère\n",
+        ]
+    return checked("".join(after))
+
+
 def merge(name, ours, base, template):
     """Git's three-way file merge prints conflicts without touching the live checkout."""
     file_name(name)
+    # Earlier workflows end with schedules. Adding an independent section at
+    # EOF would otherwise conflict with local changes to the last schedule.
+    suffix = ""
+    if (
+        name == "workflow"
+        and next(reversed(_values(name, template))) == "base_prompts"
+        and all("base_prompts" not in _values(name, text) for text in (base, ours))
+    ):
+        template, marker, prompts = template.partition("\nbase_prompts:")
+        suffix = marker + prompts
     with tempfile.TemporaryDirectory(prefix="galere-merge-") as folder:
         paths = []
         for i, body in enumerate((ours, base, template)):
@@ -419,9 +511,15 @@ def merge(name, ours, base, template):
     # error status converted by the shell to 255.
     if not 0 <= proc.returncode <= 127:
         raise Error("Git could not merge the template. Check file size and encoding.")
-    result = checked(proc.stdout.decode())
+    output = proc.stdout.decode()
+    if suffix and not output.endswith("\n"):
+        output += "\n"
+    result = checked(output + suffix)
     if bool(proc.returncode) != bool(MARKER.search(result)):
         raise Error("Unexpected Git conflict markers. Check the YAML files before merging.")
+    if name == "workflow" and not proc.returncode and result != ours:
+        changes = workflow_updates(ours, base, template)
+        return _review_edits(ours, result, [path for path, edited in changes.items() if edited])
     return result
 
 
@@ -445,6 +543,15 @@ def edit(store, data):
     current, saved, bases = snapshot(store, data)
     templates = {name: installed(name) for name in FILES}
     op = data.get("op", "open")
+    if op == "updates":
+        previous, latest = bases["workflow"], templates["workflow"]
+        if previous == latest:
+            return None
+        changes = workflow_updates(saved["workflow"], previous, latest)
+        return {
+            "changed": [".".join(key) for key in changes],
+            "edited": [".".join(key) for key, edited in changes.items() if edited],
+        }
     if op == "open":
         return {
             "files": saved,
@@ -477,7 +584,7 @@ def edit(store, data):
         parse(files)
         merged = merge(name, text, bases[name], template)
         return {"text": merged, "template": digest(template), "conflicts": len(CONFLICT.findall(merged))}
-    raise Error("Choose open, validate, format, compare or merge.")
+    raise Error("Choose updates, open, validate, format, compare or merge.")
 
 
 CONFLICT = re.compile(

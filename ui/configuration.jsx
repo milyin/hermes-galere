@@ -505,6 +505,48 @@ function MemoryEdit({ text, name, close }) {
   )
 }
 
+const promptLabels = {
+  common: 'All Workers',
+  github: 'Workers · GitHub publications',
+  planning: 'Workers · Scheduled planning',
+  plan_format: 'Workers · Plan format',
+  GitHubManager: 'Staff · GitHub Manager',
+  ProjectManager: 'Staff · Project Manager',
+  forum: 'Staff · Forum',
+}
+
+function BasePrompts({ workflow }) {
+  const [key, select] = useState('common')
+  const prompts = workflow.cfg.base_prompts
+  return (
+    <Panel
+      name="Project base prompts"
+      sub="Shared by role across this project. Save to apply to future starts, schedules and Staff conversations. Started cards keep their captured prompts."
+    >
+      <div className="gl-pad gl-stack">
+        <Input
+          label="Instructions for"
+          options={Object.keys(prompts).map((name) => [
+            name,
+            promptLabels[name] || name + ' · Scheduled work and dialogue',
+          ])}
+          value={key}
+          onChange={select}
+        />
+        <Input
+          label="Base prompt"
+          note="Edit individual goals and extra Staff instructions on the agent above. Operations define card assignments. Keep secrets out of prompts."
+          rows={10}
+          maxLength={32000}
+          value={prompts[key]}
+          onChange={(text) => workflow.setPrompt(key, text)}
+          error={!prompts[key].trim() ? 'Write instructions before saving.' : undefined}
+        />
+      </div>
+    </Panel>
+  )
+}
+
 export function Team({ workflow, installation = false }) {
   const { state, project, act, fail, go } = useApp()
   const model = useConfig(workflow)
@@ -659,6 +701,7 @@ export function Team({ workflow, installation = false }) {
       >
         {agents(cfg.staff, true)}
       </Panel>
+      <BasePrompts workflow={workflow} />
 
       {draft && <AgentForm model={model} />}
       {memory && <Memory name={memory} close={() => view()} />}

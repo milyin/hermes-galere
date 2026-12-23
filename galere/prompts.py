@@ -13,9 +13,15 @@ def base(role):
     return (DIRECTORY / (role + ".md")).read_text(encoding="utf-8").strip()
 
 
-def card_bases(snap):
-    """Keep bundled instructions stable across an upgrade during a card."""
+def instructions(cfg, names):
+    project = cfg.get("base_prompts", {})
+    return {key: project.get(key) or base(key) for key in sorted(names)}
+
+
+def card_bases(snap, cfg):
+    """Dialogue turns also need the captured Worker’s role instructions."""
     names = {"common", "github", "plan_format"}
+    names.update(w["role"] for w in snap["workers"].values())
     if "steps" not in snap:
         names.update(
             {
@@ -30,7 +36,7 @@ def card_bases(snap):
                 "verification",
             }
         )
-    return {name: base(name) for name in sorted(names)}
+    return instructions(cfg, names)
 
 
 def signature(run):
@@ -165,7 +171,9 @@ def staff(run):
 
         return prompt(ctx["merge"]["case"])
     project = ctx.get("project")
-    blocks = [base(cfg["role"]), cfg["prompt"], cfg["cron_prompt"], base("forum")]
+    role = cfg["role"]
+    texts = instructions(ctx, (role, "forum"))
+    blocks = [texts[role], cfg["prompt"], cfg["cron_prompt"], texts["forum"]]
     if case := ctx.get("forum"):
         blocks.append(
             f"You were mentioned on Forum topic {case['topic']}. "
