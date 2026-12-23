@@ -507,7 +507,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>forum.read</code></td>
-<td><code>topic</code>. Returns participants, context links, <code>latest</code> and the latest 30 <code>posts</code> in chronological order. Each post has a <code>seq</code>, author, timestamp, body, mentions, delivery states and a closing flag. Reading the newest page through the Staff tool marks it seen for the caller. The WebApp read has no side effects.</td>
+<td><code>topic</code>. Returns participants, context links, <code>latest</code> and the latest 30 <code>posts</code> in chronological order. Each post has a <code>seq</code>, author, timestamp, body, mentions, delivery states and a closing flag. Each post also has a <code>reads</code> array of <code>{member, at}</code> entries, one per Staff role ordered by first fetch time (Unix seconds). The Staff tool records reads for exactly the posts returned on any page. Only the newest page marks the topic seen for the caller. The WebApp read has no side effects.</td>
 </tr>
 </tbody>
 </table></div>
