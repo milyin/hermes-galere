@@ -2,7 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from galere import workspace
+from galere import runtime, workspace
 from galere.config import Project, Settings
 from galere.scheduler import Scheduler, complete, slots
 from galere.store import Error
@@ -341,6 +341,136 @@ def test_global_pressure_does_not_consume_slots(tmp_path, key, reading):
     with lab.store.transaction(read=True) as tx:
         assert not slots(tx, lab.project)
         assert tx.one("SELECT * FROM events WHERE kind='admission.refused'")["details"][key] == reading
+
+
+def waiting_workspace(lab):
+    card = lab.create()
+    lab.engine.tick()
+    folder = workspace.directory(lab.store, lab.active("Developer"))
+    folder.mkdir(parents=True)
+    (folder / "artifact").write_text("temporary")
+    lab.act("Developer")
+    lab.act("Reviewer", "accept")
+    return card, folder
+
+
+def test_disk_pressure_parks_oldest_wait_one_at_a_time_and_preserves_approval(tmp_path):
+    lab = Lab(tmp_path)
+    first, first_dir = waiting_workspace(lab)
+    lab.t += 60
+    second, second_dir = waiting_workspace(lab)
+    before = lab.board()[first]
+    with lab.store.transaction() as tx:
+        tx.set_option("settings", Settings(disk_mib=100).model_dump())
+        sessions = tx.all("SELECT * FROM sessions WHERE card=? ORDER BY id", first)
+    lab.metrics["disk_mib"] = 99
+    lab.t = 7 * 86400 - 1
+    lab.engine.tick()
+    assert first_dir.exists()
+    lab.t += 61
+    lab.metrics.update(disk_mib=100, available_mib=1)
+    lab.engine.tick()
+    assert first_dir.exists() and second_dir.exists()
+    lab.metrics["disk_mib"] = 99
+    lab.engine.tick()
+    assert not first_dir.parent.exists() and second_dir.exists()
+    assert lab.board()[first]["hold"] == "parked" and not lab.board()[second]["hold"]
+    lab.boot()
+    lab.metrics["disk_mib"] = 100
+    lab.engine.tick()
+    assert second_dir.exists()
+    with lab.store.transaction(read=True) as tx:
+        assert tx.all("SELECT * FROM sessions WHERE card=? ORDER BY id", first) == sessions
+        assert (
+            tx.one("SELECT actor FROM events WHERE kind='card.park' AND card=?", first)["actor"]
+            == "scheduler"
+        )
+        assert tx.one("SELECT 1 FROM events WHERE kind='workspace.cleaned' AND card=?", first)
+    notices = lab.service.read("overview", {})["notices"]
+    assert any(n["card"] == first and "Low disk space" in n["title"] for n in notices)
+    lab.operator("card.unpark", card=first)
+    after = lab.board()[first]
+    for key in ("phase", "snapshot", "links", "generation", "hold"):
+        assert after[key] == before[key]
+    assert [n["kind"] for n in lab.service.read("overview", {})["notices"] if n["card"] == first] == [
+        "approval"
+    ]
+    lab.metrics["disk_mib"] = 99
+    lab.engine.tick()
+    assert not second_dir.exists() and not lab.board()[first]["hold"]
+
+
+def test_disk_pressure_skips_controlled_active_paused_recent_and_linked_workspaces(tmp_path):
+    lab = Lab(tmp_path)
+    held, held_dir = waiting_workspace(lab)
+    lab.operator("card.take", card=held)
+    linked, linked_dir = waiting_workspace(lab)
+    linked_dir.parent.rename(tmp_path / "elsewhere")
+    linked_dir.parent.symlink_to(tmp_path / "elsewhere")
+    recent, recent_dir = waiting_workspace(lab)
+    active = lab.create()
+    lab.engine.tick()
+    run = lab.active("Developer")
+    active_dir = workspace.directory(lab.store, run)
+    active_dir.mkdir(parents=True)
+    lab.t += 8 * 86400
+    lab.operator("card.edit", card=recent, title="Still reviewing")
+    lab.metrics["disk_mib"] = 1
+    lab.engine.tick()
+    assert lab.active("Developer")["card"] == active
+    assert lab.board()[held]["hold"] == "controlled"
+    assert not lab.board()[linked]["hold"] and not lab.board()[recent]["hold"]
+    assert all(path.exists() for path in (held_dir, linked_dir, recent_dir, active_dir))
+    lab.act("Developer", "blocked")
+    lab.t += 7 * 86400
+    lab.operator("pause")
+    lab.engine.tick()
+    assert active_dir.exists() and recent_dir.exists()
+    assert not lab.board()[active]["hold"] and not lab.board()[recent]["hold"]
+
+
+def test_pulse_rechecks_free_space_after_cleanup_before_starting_work(tmp_path, monkeypatch):
+    lab = Lab(tmp_path / "plugin-data/galere")
+    first, folder = waiting_workspace(lab)
+    lab.t += 7 * 86400
+    queued = lab.create()
+    with lab.store.transaction() as tx:
+        tx.set_option("cron", {"enabled": True})
+    monkeypatch.setattr(runtime, "engine", lambda store: lab.engine)
+    monkeypatch.setattr(runtime, "_quotas", lambda store: {})
+    monkeypatch.setattr(runtime.profiles, "refresh_idle", lambda store: None)
+    lab.engine.probe = lambda: dict(lab.metrics, disk_mib=1 if folder.exists() else 3000)
+    runtime.pulse(lab.store)
+    assert lab.board()[first]["hold"] == "parked"
+    assert lab.active("Developer")["card"] == queued
+
+
+def test_disk_parking_retries_failed_cleanup_after_restart(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    card, folder = waiting_workspace(lab)
+    lab.metrics["disk_mib"] = 0
+    lab.t += 7 * 86400
+    with lab.store.transaction() as tx:
+        tx.set_option("settings", Settings(disk_mib=0).model_dump())
+    lab.engine.tick()
+    assert not lab.board()[card]["hold"]
+    with lab.store.transaction() as tx:
+        tx.set_option("settings", Settings().model_dump())
+
+    def unavailable(path):
+        raise OSError("Temporary failure")
+
+    with monkeypatch.context() as m:
+        m.setattr(workspace, "_remove", unavailable)
+        lab.engine.tick()
+    assert folder.exists() and lab.board()[card]["hold"] == "parked"
+    lab.boot()
+    workspace.clean(lab.store)
+    lab.engine.tick()
+    assert not folder.exists()
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.one("SELECT 1 FROM cleanup")
+        assert len(tx.all("SELECT 1 FROM events WHERE kind='card.park'")) == 1
 
 
 def test_mixed_misses_and_pause(tmp_path):

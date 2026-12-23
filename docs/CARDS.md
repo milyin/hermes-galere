@@ -205,3 +205,9 @@ For the latest Galère run log only, use `hermes galere-session Developer abc123
 | Release the issue entirely | **Delete** | Removes the card from use, clears dependency links and releases its issue. An open eligible issue may immediately get a new card. Historical statistics retain a deletion marker. |
 
 For a project-wide break, [pause the project](SETUP.md#8-maintenance-and-repair). This lets active work finish.
+
+### Automatic parking when disk space is low
+
+After routine cleanup, if Hermes storage or a card workspace disk falls below the [free space minimum](CONFIGURATION.md#installation-settings), Galère parks at most one card per scheduler check across all running projects. It considers cards unchanged for at least seven days, oldest change first. The card must be blocked or waiting for approval, a proposal decision, prerequisites or subtasks. Its saved workspace must be nonempty and on an affected disk, even if the project now uses a different folder. Galère skips cards with a hold, an active run, queued messages or pending cleanup.
+
+**Parking removes all of the card’s checkouts, including unpublished changes.** The issue stays reserved. Check **Overview → Needs your decision** for the low disk space notice. Choose **View card → Unpark** to resume from the saved step. Recovering disk space alone leaves the card parked.

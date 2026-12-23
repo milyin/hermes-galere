@@ -996,6 +996,7 @@ def command(tx, project, card, action, data=None, *, intake_labels=None):
         if row["hold"] != "parked":
             raise Error("This card is not parked")
         change(tx, row, hold="")
+        tx.clear("disk-" + card)
     elif action == "restart":
         selected = row["selection"] or {}
         labels = selected.get("labels") if intake_labels is None else intake_labels

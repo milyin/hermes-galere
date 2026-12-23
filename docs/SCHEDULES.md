@@ -38,7 +38,7 @@ The gateway can check just before a job becomes due. Galère allows the next che
 
 ## Machine limits
 
-**Service → Installation** applies to all projects. The default limits prevent new Staff and Worker starts when available memory is below 1,024 MiB, free disk space is below 2,048 MiB or CPU use reaches 95%. Card starts also require the same free space on their [workspace disk](CONFIGURATION.md#card-workspace-folder). A full or unavailable workspace disk leaves cards on other disks and scheduled jobs eligible. Active turns can finish. Check machine use before increasing the slot count.
+**Service → Installation** applies to all projects. The default limits prevent new Staff and Worker starts when available memory is below 1,024 MiB, free disk space is below 2,048 MiB or CPU use reaches 95%. Card starts also require the same free space on their [workspace disk](CONFIGURATION.md#card-workspace-folder). A full or unavailable workspace disk leaves cards on other disks and scheduled jobs eligible. Active turns can finish. Low disk space can also trigger [automatic parking](CARDS.md#automatic-parking-when-disk-space-is-low) of waiting cards on the affected disk. Check machine use before increasing the slot count.
 
 A missing or invalid Worker reply triggers up to two resends by default. The Worker checks its session, workspace and publications first. It returns an existing result or finishes any missing work. If the attempts fail, the card stalls. Check the log, correct the cause and choose **Retry step** to preserve its session. The default turn timeout is 50 minutes. Increasing it can outlast the one-hour GitHub installation token.
 
