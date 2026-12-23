@@ -567,13 +567,32 @@ def write(tx, action, data, profile=None):
     return topic
 
 
-def incident(tx, run, title, *, repair=False):
+def incident(tx, run, title, *, repair=False, scheduled=False):
     """Report one machine condition. Preserve simultaneous, unrelated incidents."""
     row = run or {}
     target = "RepairService" if repair else "Technician"
     reason = _clean(title)
-    key = encode(["health", target, row.get("project"), row.get("card"), row.get("id"), reason])
+    # A failed job can repeat every few minutes. Keep the first run as
+    # evidence, but still identify live problems (e.g. timeouts) by run.
+    source = [row["worker"], row["job"]] if scheduled else row.get("id")
+    key = encode(["health", target, row.get("project"), row.get("card"), source, reason])
     if tx.one("SELECT 1 FROM forum_topics WHERE origin=? AND closed IS NULL", key):
+        return
+    # Earlier releases keyed even scheduled failures by run ID. Match only
+    # automatic reports, never a participant's message with the same title.
+    # Start with open topics so this never scans the project's run history.
+    if scheduled and tx.one(
+        """SELECT 1 FROM forum_topics t CROSS JOIN runs r ON r.id=t.run
+           WHERE t.closed IS NULL AND t.origin IS NOT NULL
+             AND r.project=? AND r.card IS ? AND r.worker=? AND r.job IS ?
+             AND t.origin=json_array('health',?,r.project,r.card,r.id,?)""",
+        row["project"],
+        row["card"],
+        row["worker"],
+        row["job"],
+        target,
+        reason,
+    ):
         return
     automatic(
         tx,

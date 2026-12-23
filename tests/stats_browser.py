@@ -25,6 +25,7 @@ def scenarios(w):
     home.now += 120
     plan = home.engine.now(project, "plan")
     assert plan and home.engine.now(project, "intake")
+    home.metrics["workspace_disks"] = {"7": dict(free_mib=512, projects=[project])}
     home.engine.sample(quotas={"codex": {"primary": {"remaining": 85, "minutes": 300}}})
     home.now += 60
     assert not home.engine.now(project, "plan")
@@ -58,6 +59,12 @@ def scenarios(w):
     w.contains("≈ 312 tokens in view")
     primary = w.root.get_by_role("slider", name="Codex primary · 5h readings")
     expect(primary).to_have_attribute("aria-valuetext", re.compile("^85 %"))
+    expect(w.root.get_by_role("slider", name="Hermes free disk readings")).to_have_attribute(
+        "aria-valuetext", re.compile("MiB")
+    )
+    expect(w.root.get_by_role("slider", name="Workspace free disk · Portside readings")).to_have_attribute(
+        "aria-valuetext", re.compile("^512 MiB")
+    )
     w.audit("timeline")
     w.field("Tasks").uncheck()
     expect(w.button("Collect notes")).to_have_count(0)

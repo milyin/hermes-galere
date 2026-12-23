@@ -7,17 +7,40 @@ import shutil
 import stat
 import subprocess
 import tempfile
+from pathlib import Path
 
 from . import host
 from .github import git_auth, worker_environment
 from .store import Error
 
 
+def card_root(tx, card):
+    # No binding means the original Hermes location, including pre-upgrade cards.
+    return tx.option("workspace-" + card, {}).get("root", "")
+
+
+def custom_root(value):
+    root = Path(value)
+    try:
+        if root.resolve(strict=True) != root or not root.is_dir() or (root / "cards").is_symlink():
+            raise Error("Choose a workspace folder without symbolic links.")
+    except (OSError, RuntimeError) as exc:
+        raise Error("Check that the card workspace folder is mounted and accessible.") from exc
+    return root
+
+
 def directory(store, run):
     root = store.root / "work"
-    if run["card"]:
-        return root / "cards" / run["card"] / run["worker"]
-    return root / "jobs" / run["id"]
+    if not run["card"]:
+        return root / "jobs" / run["id"]
+    with store.transaction(read=True) as tx:
+        value = card_root(tx, run["card"])
+    if value:
+        root = custom_root(value)
+    folder = root / "cards" / run["card"] / run["worker"]
+    if folder.is_symlink() or folder.parent.is_symlink() or folder.parent.parent.is_symlink():
+        raise Error("The Worker directory cannot be a symbolic link.")
+    return folder
 
 
 def _git(cwd, env, *args):
@@ -112,14 +135,17 @@ def clean(store):
         with store.transaction(read=True) as tx:
             pending = tx.all("""SELECT * FROM cleanup c WHERE c.card IS NULL OR NOT EXISTS
                 (SELECT 1 FROM runs r WHERE r.card=c.card AND r.handled=0)""")
+            for record in pending:
+                record["root"] = card_root(tx, record["card"]) if record["card"] else ""
         for record in pending:
-            work = store.root / "work"
-            path = work / record["path"]
             notice = "cleanup-" + record["id"]
             try:
+                work = custom_root(record["root"]) if record["root"] else store.root / "work"
+                path = work / record["path"]
                 expected = ("cards/" if record["card"] else "jobs/") + record["id"]
                 if (
                     record["path"] != expected
+                    or (record["card"] and record["card"] != record["id"])
                     or path.parent.parent != work
                     or path.name in {"", ".", ".."}
                     or work.is_symlink()
@@ -150,4 +176,11 @@ def clean(store):
             with store.transaction() as tx:
                 tx.execute("DELETE FROM cleanup WHERE id=?", record["id"])
                 tx.execute("DELETE FROM options WHERE name=?", notice)
+                # Parking preserves the session and its location. Restart,
+                # deletion and closure release the binding after cleanup.
+                if record["root"] and not tx.one(
+                    "SELECT 1 FROM cards WHERE id=? AND snapshot IS NOT NULL AND phase!='closed' AND deleted IS NULL",
+                    record["card"],
+                ):
+                    tx.execute("DELETE FROM options WHERE name=?", "workspace-" + record["card"])
                 tx.event("workspace.cleaned", record["project"], card=record["card"])

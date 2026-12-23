@@ -83,6 +83,7 @@ A name for an agent, App, operation, choice, pipeline, position or schedule star
 | `operator` | Required string | Personal GitHub username without `@`. |
 | `label` | Label, `galere` | [Intake label](CARDS.md#intake-label) on open issues. |
 | `slots` | Integer, `1` | 1–128 simultaneous Worker invocations in this project. |
+| `workspace_root` | Absolute folder path, empty | Optional [card workspace folder](#card-workspace-folder) on the gateway. |
 | `external_issues` | `authorize` or `allow` | Defaults to requiring operator authorization for outside issues. |
 | `instructions` | Prompt, empty | Guidance shared by Workers in this project. |
 | `apps` | Required map | 1–100 named App registrations and installations. |
@@ -90,6 +91,14 @@ A name for an agent, App, operation, choice, pipeline, position or schedule star
 | `worker_apps` | Name to App alias map, empty | Default identity by Worker across repositories. |
 | `peers` | Label to target branch map, empty | [Other installations](SETUP.md#two-installations-on-the-same-repository) participating in closure. Use different labels. |
 | `backup` | Object or `null` | Optional [GitHub configuration backup](SETUP.md#7-back-up-or-restore-configuration). |
+
+## Card workspace folder
+
+To keep large checkouts off the Hermes disk, create a private folder on another volume and give the gateway account write access. In **Project → General → Card workspace folder**, enter its absolute path without symbolic links. Leave the field blank to use Hermes storage. The path is part of `project.yaml` and its Git backup. Check it after restoring on another machine.
+
+Galère creates `cards/<card>/<Worker>` under the folder. Each card keeps the location it used at first start, including after a settings change, parking and unparking, or a terminal resume. New and restarted cards use the latest setting. Galère does not move existing files. **Restart removes unpublished work and starts new sessions.** Scheduled jobs, logs, project Git and the database stay in Hermes storage.
+
+Keep the volume mounted while cards use it. If the folder becomes inaccessible, check the refused starts in **Stats → Events** and restore access. Cleanup retries on later scheduler checks.
 
 ## Repositories and identities
 

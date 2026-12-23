@@ -57,6 +57,10 @@ Galère saves the message before attempting delivery. A mention of a Staff membe
 
 The Technician can stop unresponsive work and handle routine recovery. For a problem it cannot fix, it describes what happened and mentions `@RepairService`. Repair Service can ask you a question in the same topic. A [local patch proposal](SETUP.md#review-a-local-repair) has a review topic linked to its repair record. You decide whether to install it.
 
+## Repeated schedule failures
+
+When the same job fails with the same error on successive runs, Galère keeps one open incident for that project and agent. The original run stays linked. Repeats leave the conversation and its read status unchanged. Check **Runs** for each attempt. A different error or a failure after you close the topic can start a new discussion.
+
 ## Which decisions belong elsewhere?
 
 - **GitHub** holds delivery approvals, instructions to change a PR, permission for external intake and decisions on an [Architect's proposal](CARDS.md#decide-what-to-do-with-a-report). A Forum answer can help the Manager find the right evidence. Closing a topic leaves the card and issue unchanged.
