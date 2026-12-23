@@ -389,12 +389,10 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             pem.chmod(0o600)
             imported = native.command("galere-import-key", "--app-id", "1", message=pem.read_text())
             pem.unlink()
-            settings = native.command("plugins", "config", "galere")
-            assert "Imported" in imported and "GitHub keys" in settings and ": set" in settings
-            assert api.app_secret() not in imported + settings
+            assert "Imported" in imported and api.app_secret() not in imported
             credentials = host.credential_store()
             assert json.loads(credentials.get(host.KEYS)) == {"1": api.app_secret()}
-            print("PASS Hermes imported and masked the key. Original download deleted.")
+            print("PASS Hermes saved the key and read it back after deleting the download.")
             refused = subprocess.run(
                 [hermes, "-p", profiles["Technician"], "galere-import-key", "--app-id", "1", "--replace"],
                 input=api.app_pem(),
@@ -422,9 +420,9 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
                 cfg = yaml.safe_load(path.read_text())
                 cfg.update(model=model, model_catalog={"enabled": False})
                 path.write_text(yaml.safe_dump(cfg))
-            assert app.operator("check_tools", {}) == dict(
-                model="local-transport-only", access="dangerFullAccess", approval="never"
-            )
+            access = app.operator("check_tools", {})
+            assert access.pop("models")
+            assert access == dict(model="local-transport-only", access="dangerFullAccess", approval="never")
             print("PASS unattended Codex access without personal permission settings")
             native.start()
             # Use an operator request without the Staff prompt assembled for cron.

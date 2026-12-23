@@ -9,16 +9,3 @@ provides_tools:
 provides_hooks:
   - pre_llm_call
   - pre_tool_call
-config_schema:
-  github_keys:
-    type: secret
-    env: GALERE_GITHUB_KEYS
-    label: GitHub keys (optional · .pem in hermes webapp)
-    description: |-
-      First setup? Press Enter, then choose Done. Run hermes webapp and open
-      Galère → Prerequisites → Set up GitHub App. The App publishes as a bot
-      so you can approve changes from your own account.
-      For a downloaded key choose Import .pem or run hermes galere-import-key.
-      App setup guide https://milyin.github.io/hermes-galere/docs/github-app/
-      This field replaces ALL keys with one base64 PEM or an App ID to base64
-      JSON map. Never enter a path, raw PEM or personal access token here.

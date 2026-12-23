@@ -196,9 +196,9 @@ Supply `project` and, except when creating, `card`. Use IDs from `overview` and 
 
 ### Coding tool checks
 
-A single-tool `check_tools` result includes `model`, `approval: "never"` and `access` (`dangerFullAccess` for [Codex](SETUP.md#how-codex-runs), `allow-all` for [Copilot](SETUP.md#how-copilot-runs)). Copilot adds `models`, a map from available model IDs to supported effort levels. An empty list means the model manages its own reasoning. For a mixed project the result is `{"harnesses":{"codex":{…},"copilot":{…}}}`.
+A single-tool `check_tools` result includes `model`, `approval: "never"` and `access` (`dangerFullAccess` for [Codex](SETUP.md#how-codex-runs), `allow-all` for [Copilot](SETUP.md#how-copilot-runs)). Both CLIs return `models`, a map from available model IDs to effort levels supported by Galère. A custom Codex provider can supply a default outside this map. In that case leave the Worker’s model blank to use the provider default. An empty list means the model manages its own reasoning. For a mixed project the result is `{"harnesses":{"codex":{…},"copilot":{…}}}`.
 
-At project creation the supplied `workflow` or `config.workers` controls the choice per Worker. With neither field, the starter team uses the first ready CLI. Starting a project rechecks every required CLI and Copilot model choice. A running project also checks newly selected tools and Copilot model settings before committing a workflow edit. A tool needed by a started card must remain available until that card finishes or restarts.
+At project creation the supplied `workflow` or `config.workers` controls the choice per Worker. With neither field, the starter team uses the first ready CLI. Starting a project rechecks every required CLI, model and reasoning level. A running project also checks newly selected tools, models and reasoning levels before committing a workflow edit. A tool needed by a started card must remain available until that card finishes or restarts.
 
 ## Worker sessions in a terminal
 
@@ -232,7 +232,7 @@ For both paged reads use `limit` from 1 to 100 and pass the returned `before` cu
 
 | Write action | Input and effect |
 |---|---|
-| `forum.create` | `title` (1–180 characters), `body` (1–8,000 characters) and at least one recipient. Optional `project`, `card`, `run`, `repair` and HTTP(S) `url`. Context must match the project. Returns the topic ID. An identical open request from the same author returns the existing ID. |
+| `forum.create` | `body` (1–8,000 characters) and at least one recipient. An optional `title` can contain up to 180 characters. For a missing or blank title, Galère uses up to 100 characters from the opening line after leading mentions. Optional `project`, `card`, `run`, `repair` and HTTP(S) `url`. Context must match the project. Returns the topic ID. An identical open request from the same author returns the existing ID. |
 | `forum.reply` | `topic` and `body`. Optional recipients. To invite a manager to an installation discussion, also pass `invite_project`. This binds the topic to that project. |
 | `forum.close` | `topic`, optional final `body` and `through` set to the last `seq` read. A newer reply prevents closure. Ends the discussion and cancels pending mentions. |
 | `forum.join` | Operator only. `topic`. Join an open Staff discussion. |

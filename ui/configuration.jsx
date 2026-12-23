@@ -214,12 +214,18 @@ function AgentForm({ model }) {
   const isStaff = d.key === 'staff'
   const [editingGoal, editGoal] = useState(false)
   const [preferences, remember] = useState({})
-  const [catalog, report] = useState()
+  const [catalogs, setCatalogs] = useState({})
   const { harness, model: chosen, effort } = d.value
   const copilot = harness === 'copilot'
-  const access = copilot && catalog?.models ? catalog : null
-  const available = access?.models[chosen || access.model]
-  const unsupported = access && !available
+  const cli = harnessNames[harness]
+  const catalog = catalogs[harness]
+  const access = catalog?.models ? catalog : null
+  const efforts = (value) => {
+    const name = value || access?.model
+    return access && Object.hasOwn(access.models, name) ? access.models[name] : undefined
+  }
+  const available = efforts(chosen)
+  const unsupported = access && !!chosen && !available
   const levels = available
     ? available.length
       ? available
@@ -231,14 +237,15 @@ function AgentForm({ model }) {
     update({ harness: next, ...(preferences[next] || { model: '', effort: 'high' }) })
   }
   const checkCatalog = () => {
+    const report = (result) => setCatalogs((old) => ({ ...old, [harness]: result }))
     report({ loading: true })
-    act('check_tools', { harness: 'copilot' }, report, (e) => {
+    act('check_tools', { harness }, report, (e) => {
       report({ error: e.message })
       return true
     })
   }
   const chooseModel = (value) => {
-    const supported = access?.models[value || access.model]
+    const supported = efforts(value)
     const patch = { model: value }
     if (supported && !supported.includes(effort))
       patch.effort = supported.includes('high') ? 'high' : supported[0] || 'none'
@@ -326,17 +333,21 @@ function AgentForm({ model }) {
             onChange={switchCli}
           />
         )}
-        {copilot && (
+        {!isStaff && (
           <div className="gl-stack gl-span">
             <div className="gl-row">
               <Button tone="small" onClick={checkCatalog} disabled={catalog?.loading}>
                 {catalog?.loading
-                  ? 'Checking Copilot…'
+                  ? 'Checking ' + cli + '…'
                   : access
                     ? 'Check models again'
-                    : 'Load Copilot models'}
+                    : 'Load ' + cli + ' models'}
               </Button>
-              <Doc topic="copilot">Copilot setup</Doc>
+              {copilot ? (
+                <Doc topic="copilot">Copilot setup</Doc>
+              ) : (
+                <Doc topic="codex">Codex setup</Doc>
+              )}
               {catalog && <LogLink action="check_tools" />}
             </div>
             {catalog?.error ? (

@@ -47,28 +47,15 @@ def run(root, hermes):
             dimensions=(30, 80),
         )
 
-    def done(child, success=True):
-        child.expect(pexpect.EOF)
+    def done(child, success=True, *, forbidden=()):
+        result = child.expect_exact([pexpect.EOF, *forbidden])
+        assert result == 0, child.after
         child.close()
         assert (child.exitstatus == 0) == success, child.exitstatus
 
     with start("plugins", "install", source.as_uri(), "--enable") as install:
-        install.expect_exact("Edit these now?")
-        assert ".pem in hermes webapp" in install.before
-        install.sendline("")
-        done(install)
-    print("PASS installer offers WebApp import before the optional settings editor")
-    with start("plugins", "config", "galere") as editor:
-        editor.expect_exact("GitHub keys")
-        editor.send("\r")
-        editor.expect_exact("New value (Enter keeps the current one)")
-        assert "Press Enter" in editor.before and "hermes galere-import-key" in editor.before
-        assert "Prerequisites" in editor.before
-        editor.sendline("")
-        editor.expect_exact("unchanged")
-        editor.send("\x1b")
-        done(editor)
-    print("PASS optional editor explains how to skip and where to import")
+        done(install, forbidden=("Edit these now?", "GitHub keys"))
+    print("PASS installer finished without prompting for Galère settings")
 
     for command, phrase in [
         ("galere-check", "--expect COMMIT"),
@@ -144,10 +131,10 @@ def run(root, hermes):
         text=True,
         timeout=60,
     )
-    assert ": set" in settings.stdout
+    assert "GitHub keys" not in settings.stdout
     saved = (root / "agent/.env").read_text()
     assert app_key in saved and name not in saved and app_key not in settings.stdout + settings.stderr
-    print("PASS declined rotation, cancelled import, retained the key and masked its value")
+    print("PASS declined rotation, cancelled import, retained the key without exposing it in plugin settings")
 
 
 def main():

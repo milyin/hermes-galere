@@ -354,10 +354,28 @@ def test_staff_feedback_loop_has_a_bound_and_a_human_restart(tmp_path):
     assert lab.active("RepairService")
 
 
+def test_optional_title_uses_the_opening_message_once(tmp_path):
+    lab = Lab(tmp_path)
+    body = "@Technician, @RepairService:\n  Why   did this stop?\nMore details."
+    key = lab.operator("forum.create", body=body)
+    for title in ("", "  ", "Why did this stop?"):
+        assert lab.operator("forum.create", title=title, body=body) == key
+    assert inbox(lab)[0]["title"] == "Why did this stop?"
+    assert [p["body"] for p in thread(lab, key)["posts"]] == [body]
+    other = lab.operator("forum.create", body=body + " More.")
+    assert other != key
+    assert thread(lab, other)["title"] == thread(lab, key)["title"]
+    request = lab.tool("forum.create", body="@Operator " + "é" * 200)
+    assert thread(lab, request)["title"] == "é" * 99 + "…"
+    ping = lab.tool("forum.create", body="@Operator")
+    assert thread(lab, ping)["title"] == "@Operator"
+
+
 @pytest.mark.parametrize(
     "data",
     [
-        dict(title=" "),
+        dict(title=123),
+        dict(title="a" * 181),
         dict(body=""),
         dict(body="x" * 8001),
         dict(body="@me, no such user", mentions=[]),
