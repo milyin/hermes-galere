@@ -134,6 +134,7 @@ def detail(tx, card):
                 session["command"] = command
     return {
         "card": cards.board(tx, row["project"])[card],
+        "cleanup_pending": bool(tx.one("SELECT 1 FROM cleanup WHERE card=?", card)),
         "topics": forum.listing(tx, {"card": card, "status": "all", "limit": 5}),
         "events": activity(tx, row["project"], card, limit=500),
         "sessions": sessions,

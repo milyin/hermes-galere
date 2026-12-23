@@ -562,7 +562,9 @@ def test_workspace_unavailable_or_redirected(tmp_path):
     folder.mkdir(parents=True)
     moved = tmp_path / "other"
     root.rename(moved)
+    assert workspace.usage(lab.store)[card] is None
     root.symlink_to(moved, target_is_directory=True)
+    assert workspace.usage(lab.store)[card] is None
     with pytest.raises(Error, match="symbolic link"):
         workspace.directory(lab.store, run)
     lab.operator("card.delete", card=card)

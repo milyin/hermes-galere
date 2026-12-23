@@ -7,6 +7,8 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
+from functools import lru_cache
 from pathlib import Path
 
 from . import host
@@ -107,6 +109,51 @@ def prepare(store, run, grants, *, remote=repository, refresh=True):
     return folder, env, directories
 
 
+@lru_cache(maxsize=512)
+def _allocated(path, identity, minute):
+    # du counts allocated blocks, includes hidden files, counts hard links
+    # once and does not follow symlinks. Never return a partial total.
+    result = subprocess.run(
+        ["du", "-sk", str(path)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True, timeout=30
+    )
+    return int(result.stdout.split(maxsplit=1)[0]) * 1024
+
+
+def _usage(store, card, root):
+    try:
+        work = custom_root(root) if root else store.root / "work"
+        parent = work / "cards"
+        if work.is_symlink() or parent.is_symlink() or Path(card).name != card or card in {"", ".", ".."}:
+            return None
+        path = parent / card
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return 0
+        if not stat.S_ISDIR(info.st_mode):
+            return None
+        # Always check for removal or replacement, even within a cache interval.
+        identity = (info.st_dev, info.st_ino, info.st_ctime_ns)
+        return _allocated(path, identity, int(time.monotonic() // 60))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def usage(store, project="", card=""):
+    """Read bindings once, then measure outside SQLite and the main WebApp poll."""
+    with store.transaction(read=True) as tx:
+        rows = tx.all(
+            """SELECT c.id, json_extract(o.settings,'$.root') AS root
+               FROM cards c LEFT JOIN options o ON o.name='workspace-' || c.id
+               WHERE c.deleted IS NULL AND (?='' OR c.project=?) AND (?='' OR c.id=?)""",
+            project,
+            project,
+            card,
+            card,
+        )
+    return {row["id"]: _usage(store, row["id"], row["root"]) for row in rows}
+
+
 def _remove(path):
     try:
         shutil.rmtree(path)
@@ -152,14 +199,21 @@ def clean(store):
                     or path.parent.is_symlink()
                 ):
                     raise Error("Unexpected workspace path")
-                if path.is_symlink():
-                    path.unlink()
-                else:
-                    try:
+                try:
+                    if path.is_symlink():
+                        path.unlink()
+                    else:
                         _remove(path)
-                    except FileNotFoundError:
-                        if path.exists():
-                            raise
+                except FileNotFoundError:
+                    pass
+                # A child may have disappeared during removal, or a late
+                # writer may have recreated the folder. Only confirm absence.
+                try:
+                    path.lstat()
+                except FileNotFoundError:
+                    pass
+                else:
+                    raise Error("Workspace still exists after cleanup")
             except (OSError, Error) as exc:
                 with store.transaction() as tx:
                     if not tx.option(notice):

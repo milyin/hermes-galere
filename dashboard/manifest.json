@@ -2,5 +2,5 @@
   "name": "galere",
   "api": "plugin_api.py",
   "version": "0.7.0",
-  "build": "db80876a98d69165"
+  "build": "8407ffdfb39ff032"
 }
