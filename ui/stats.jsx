@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import { tokenUsage } from './token-usage.mjs'
 import {
   Button,
   Check,
@@ -19,12 +20,14 @@ import {
   format,
   id,
   label,
+  names,
   paint,
   useApp,
   useQuery,
 } from './common'
 
 const pct = (n) => Math.min(100, Math.max(0, n)) + '%'
+const shortCount = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
 const compact = {
   Developer: 'Dev',
   Reviewer: 'Rev',
@@ -58,22 +61,31 @@ const readings = [
   ['cpu_percent', 'CPU', '%', 'var(--gl-orange)'],
 ]
 
-function Chart({ stats, points, max, caption, unit, color }) {
+function tokens(run) {
+  return run.metrics?.tokens == null ? 'Tokens unavailable' : count(run.metrics.tokens) + ' tokens'
+}
+
+function Chart({ stats, points, max, caption, unit, color, areas, describe }) {
   const [selected, select] = useState()
   const span = stats.end - stats.start
   const gap = 180
   const x = (at) => ((at - stats.start) * 1000) / span
   const y = (v) => 40 - (35 * v) / max
   let d = ''
-  for (let i = 0; i < points.length; i++) {
-    const [at, v] = points[i],
+  for (let i = 0; !areas && i < points.length; i++) {
+    const [at, v, gapBefore] = points[i],
       previous = points[i - 1]
-    if (!previous || at - previous[0] > gap) d += 'M' + x(at) + ' ' + y(v) + 'h0.3'
+    if (!previous || gapBefore || at - previous[0] > gap) d += 'M' + x(at) + ' ' + y(v) + 'h0.3'
     else d += 'L' + x(at) + ' ' + y(v)
   }
   const cursor = selected == null ? -1 : Math.min(points.length - 1, selected)
   const last = points[cursor] || points.at(-1)
-  const reading = last ? count(Math.round(last[1] * 10) / 10) + ' ' + unit : 'No sample'
+  const reading = describe
+    ? describe(cursor)
+    : last
+      ? count(Math.round(last[1] * 10) / 10) + ' ' + unit
+      : 'No sample'
+  const stamp = last && format(last[0], !areas || span >= 86400)
   const point = (e) => {
     if (!points.length) return
     const rect = e.currentTarget.getBoundingClientRect()
@@ -100,7 +112,7 @@ function Chart({ stats, points, max, caption, unit, color }) {
               'aria-valuemin': 1,
               'aria-valuemax': points.length,
               'aria-valuenow': cursor < 0 ? points.length : cursor + 1,
-              'aria-valuetext': reading + ' · ' + format(last[0], true),
+              'aria-valuetext': reading + ' · ' + stamp,
               onPointerMove: point,
               onPointerDown: point,
               onMouseLeave: () => select(),
@@ -127,15 +139,17 @@ function Chart({ stats, points, max, caption, unit, color }) {
           : {})}
       >
         <svg viewBox="0 0 1000 46" preserveAspectRatio="none" height="46" width="100%" aria-hidden="true">
-          <path
-            d={d}
-            fill="none"
-            stroke={color}
-            strokeWidth="1.8"
-            vectorEffect="non-scaling-stroke"
-            strokeLinejoin="round"
-            strokeLinecap="round"
-          />
+          {areas || (
+            <path
+              d={d}
+              fill="none"
+              stroke={color}
+              strokeWidth="1.8"
+              vectorEffect="non-scaling-stroke"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+          )}
         </svg>
         {cursor >= 0 && last && (
           <>
@@ -144,7 +158,7 @@ function Chart({ stats, points, max, caption, unit, color }) {
               className="gl-marker-note"
               style={{ left: 'clamp(74px,' + pct(x(last[0]) / 10) + ',calc(100% - 74px))' }}
             >
-              {format(last[0], true)}
+              {stamp}
             </span>
           </>
         )}
@@ -177,7 +191,7 @@ function TimelineList({ stats, projects, select }) {
       const project = projectNames.get(r.project) || 'Previous project'
       const summary =
         r.kind === 'run'
-          ? label(r.worker) + ' · ' + (r.result || r.state) + ' · ' + age((r.finish || stats.now) - r.start)
+          ? [label(r.worker), r.result || r.state, age((r.finish || stats.now) - r.start), tokens(r)].join(' · ')
           : (r.kind === 'skip' ? 'Skipped' : 'Launch refused') + ' · ' + skipReason(r.reason)
       return { r, source, project, summary }
     })
@@ -234,6 +248,88 @@ function TimelineList({ stats, projects, select }) {
   )
 }
 
+function interval(seconds) {
+  if (seconds % 86400 === 0) return seconds / 86400 + 'd'
+  if (seconds % 3600 === 0) return seconds / 3600 + 'h'
+  if (seconds % 60 === 0) return seconds / 60 + 'm'
+  return age(seconds)
+}
+
+function TokenChart({ stats, color }) {
+  const { points, series, width } = tokenUsage(stats)
+  const max = Math.max(1, ...points.map(([, total]) => total))
+  const baseline = new Float64Array(points.length)
+  const areas = []
+  for (const [agent, values] of series) {
+    // Each step spans the whole bucket. Stack on the previous agents' totals.
+    let path = ''
+    const dx = 1000 / points.length
+    values.forEach((value, i) => {
+      if (!value) return
+      const height = (35 * value) / max
+      path += 'M' + i * dx + ' ' + (40 - baseline[i]) + 'v-' + height + 'h' + dx + 'v' + height + 'Z'
+      baseline[i] += height
+    })
+    areas.push(<path key={agent} fill={color(agent)} d={path} />)
+  }
+  const amount = (n) => count(Math.round(n * 10) / 10)
+  function describe(i) {
+    if (!points.length) return 'No token reports'
+    if (i < 0) return '≈ ' + amount(points.reduce((sum, p) => sum + p[1], 0)) + ' tokens in view'
+    const parts = [...series]
+      .filter(([, values]) => values[i] > 0)
+      .map(([agent, values]) => label(agent) + ' ' + amount(values[i]))
+    return [amount(points[i][1]) + ' tokens', ...parts].join(' · ')
+  }
+  return (
+    <Chart
+      stats={stats}
+      points={points}
+      caption={'Estimated tokens per ' + interval(width)}
+      describe={describe}
+      areas={areas}
+    />
+  )
+}
+
+function QuotaCharts({ stats }) {
+  const samples = stats.samples
+  if (!samples.some((s) => s.quotas?.codex)) return null
+  return (
+    <>
+      <div className="gl-group">Codex quota remaining · shared</div>
+      {['primary', 'secondary'].map((key) => {
+        const points = []
+        let minutes
+        let missing = false
+        for (const sample of samples) {
+          const window = sample.quotas?.codex?.[key]
+          if (window?.remaining == null) {
+            missing = true
+            continue
+          }
+          points.push([sample.at, window.remaining, missing || minutes !== window.minutes])
+          minutes = window.minutes
+          missing = false
+        }
+        if (!points.length && key === 'secondary') return null
+        const duration = minutes && interval(minutes * 60)
+        return (
+          <Chart
+            key={key}
+            stats={stats}
+            points={points}
+            caption={'Codex ' + key + (duration ? ' · ' + duration : '')}
+            unit="%"
+            color={key === 'primary' ? 'var(--gl-blue)' : 'var(--gl-green)'}
+            max={100}
+          />
+        )
+      })}
+    </>
+  )
+}
+
 function HealthCharts({ stats }) {
   return (
     <>
@@ -265,6 +361,15 @@ function HealthCharts({ stats }) {
 function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup }) {
   const { open, project, select: chooseProject } = useApp()
   const agents = new Set()
+  const colors = new Map()
+  for (const run of stats.timeline) {
+    if (run.kind !== 'run') continue
+    if (filters.stats && run.metrics?.tokens != null) agents.add(run.worker)
+    if (!Object.hasOwn(names, run.worker) && !colors.has(run.worker)) {
+      colors.set(run.worker, 'hsl(' + ((colors.size * 137.5 + 325) % 360) + ' 60% 41%)')
+    }
+  }
+  const color = (agent) => colors.get(agent) || paint(agent)
   const titlesByCard = new Map(stats.lanes.map((c) => [c.id, c.title]))
   const span = stats.end - stats.start
   const x = (at) => ((at - stats.start) * 100) / span
@@ -315,32 +420,42 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
             {events.map((r, i) => {
               const run = r.kind === 'run'
               const source = slot && (titlesByCard.get(r.card) || r.job || r.card)
+              const short = Object.hasOwn(compact, r.worker) ? compact[r.worker] : r.worker
+              const measured = run && r.metrics?.tokens != null
               const text =
                 (source ? source + ' · ' : '') +
                 (run
-                  ? label(r.worker) + ' · ' + age((r.finish || stats.now) - r.start)
+                  ? label(r.worker) + ' · ' + age((r.finish || stats.now) - r.start) + ' · ' + tokens(r)
                   : r.kind + ' · ' + r.reason) +
                 ' · ' +
                 format(r.at, true)
               return (
                 <span
                   key={r.id || i}
-                  className={'gl-block ' + r.kind + (r.finish ? '' : ' live')}
+                  className={'gl-block ' + r.kind + (r.finish ? '' : ' live') + (measured ? ' measured' : '')}
                   title={text}
                   style={
                     run
-                      ? { ...position(r.start, r.finish || stats.now), '--agent': paint(r.worker) }
+                      ? { ...position(r.start, r.finish || stats.now), '--agent': color(r.worker) }
                       : { left: pct(x(r.at)) }
                   }
                 >
                   {run && (
                     <>
                       <span>
-                        {source && source + ' · '}
+                        {measured && tokens(r) + ' · '}
                         {label(r.worker)}
+                        {source && ' · ' + source}
                       </span>
                       <span className="gl-short-role">
-                        {source || (Object.hasOwn(compact, r.worker) ? compact[r.worker] : r.worker)}
+                        {measured ? (
+                          <>
+                            {shortCount.format(r.metrics.tokens)}
+                            <b> {short}</b>
+                          </>
+                        ) : (
+                          source || short
+                        )}
                       </span>
                     </>
                   )}
@@ -434,8 +549,13 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
             diamonds mark refused starts and orange lines mark skipped schedules. A job can show both.
           </p>
           <p>
-            Stats shows Worker slots and shared machine health. Overlapping Workers appear on separate
-            tracks. Hiding a card or job keeps its runs in Worker slots. Staff use no slots.
+            Stats shows Worker slots, token use, quota and shared machine health. Overlapping Workers
+            appear on separate tracks. Hiding a card or job keeps its runs in Stats. Staff use no slots.
+          </p>
+          <p>
+            Token areas estimate consumption by spreading each reported total evenly over its run.
+            Colors stack when agents overlap. Runs without reports are omitted. Codex percentages show
+            the quota left in each account window.
           </p>
           <p>
             Machine charts show the latest value in the interval. Point, tap or focus a chart and use
@@ -455,7 +575,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
           <div className="gl-legend">
             {[...agents].map((name) => (
               <span key={name}>
-                <i style={{ background: paint(name) }} />
+                <i style={{ background: color(name) }} />
                 {label(name)}
               </span>
             ))}
@@ -491,7 +611,13 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
                 </div>
               </div>
               {groups}
-              {filters.stats && <HealthCharts stats={stats} />}
+              {filters.stats && (
+                <>
+                  <TokenChart stats={stats} color={color} />
+                  <QuotaCharts stats={stats} />
+                  <HealthCharts stats={stats} />
+                </>
+              )}
             </div>
           </div>
         </>
@@ -555,6 +681,7 @@ function Timeline({ stats, projects, list, filters, setFilters }) {
                     ['Run', selected.id],
                     ['Outcome', selected.result || selected.message || selected.state],
                     ['Duration', age((selected.finish || stats.now) - selected.start)],
+                    ['Tokens', selected.metrics?.tokens == null ? 'Unavailable' : count(selected.metrics.tokens)],
                     ['Purpose', title(selected.purpose)],
                     ['Model', selected.config.model || 'Default'],
                     ['Reasoning', selected.config.effort],

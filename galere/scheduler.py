@@ -242,8 +242,10 @@ class Scheduler:
         self.probe = probe or (lambda: measure(store.root))
         self.memory = memory
 
-    def sample(self):
+    def sample(self, *, quotas=None):
         value = self.probe()
+        if quotas:
+            value["quotas"] = quotas
         with self.store.transaction() as tx:
             value["slots"] = {
                 r["id"]: slots(tx, r["id"]) for r in tx.all("SELECT id FROM projects WHERE removed IS NULL")

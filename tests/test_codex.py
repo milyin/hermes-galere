@@ -5,15 +5,17 @@ import shutil
 import subprocess
 import sys
 from collections import deque
+from contextlib import nullcontext
 from unittest.mock import Mock, call
 
 import pytest
 
-from galere import codex, harness, runs, workspace
+from galere import codex, harness, runs, runtime, workspace
+from galere.config import Project
 from galere.logs import Log, transcript
 from galere.scheduler import complete
 
-from .fake import Lab
+from .fake import Lab, project
 from .local_model import codex_home, endpoint
 
 
@@ -21,12 +23,13 @@ from .local_model import codex_home, endpoint
 def test_thread_access_is_explicit_including_expired_resume(tmp_path, prior):
     client = Mock()
     bound = {"thread": {"id": "test", "status": {"type": "idle"}}}
-    client.rpc.side_effect = [{}, None, bound] if prior == "expired" else [{}, bound]
+    client.rpc.side_effect = [None, bound] if prior == "expired" else [bound]
     assert codex.Client.thread(client, tmp_path, "", prior) == bound
     methods = ["thread/resume" if prior else "thread/start"]
     if prior == "expired":
         methods.append("thread/start")
-    threads = [call.args for call in client.rpc.call_args_list[1:]]
+    client.initialize.assert_called_once_with()
+    threads = [call.args for call in client.rpc.call_args_list]
     assert [name for name, _ in threads] == methods
     for _, params in threads:
         assert params["sandbox"] == "danger-full-access" and params["approvalPolicy"] == "never"
@@ -249,3 +252,53 @@ def test_codex_rechecks_explicit_worker_model_before_sending_a_prompt(tmp_path, 
         with pytest.raises(codex.Error, match="Codex model retired-worker-model is unavailable"):
             codex.execute(lab.store, run, checkout, Log(lab.store, run), lambda: None, 25)
         assert not calls
+
+
+def test_shared_quota_samples_are_optional_and_numeric_only(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    lab.service.projects.create(project(name="Another"))
+    client = Mock()
+    monkeypatch.setattr(codex, "_probe", lambda store, timeout: nullcontext((client, None)))
+    client.rpc.side_effect = [
+        dict(
+            accountId="private",
+            rateLimits=dict(primary=dict(usedPercent=99)),
+            rateLimitsByLimitId=dict(
+                codex=dict(
+                    primary=dict(usedPercent=24.5, windowDurationMins=300),
+                    secondary=dict(usedPercent=100, windowDurationMins=10080),
+                    credits=dict(balance="private"),
+                )
+            ),
+        ),
+        TimeoutError(),
+        dict(rateLimits=dict(primary=dict(usedPercent=0), secondary=dict(usedPercent=True))),
+    ]
+    for lab.t in (0, 60, 120):
+        lab.engine.sample(quotas=runtime._quotas(lab.store))
+    assert (
+        client.method_calls
+        == [call.initialize(), call.rpc("account/rateLimits/read", {"excludeResetCreditDetails": True})] * 3
+    )
+    samples = lab.service.read("stats", dict(project=lab.project))["samples"]
+    assert samples == lab.service.read("stats", {})["samples"]
+    assert [row["quotas"] for row in samples] == [
+        {
+            "codex": {
+                "primary": {"remaining": 75.5, "minutes": 300},
+                "secondary": {"remaining": 0, "minutes": 10080},
+            }
+        },
+        {"codex": {}},
+        {"codex": {"primary": {"remaining": 100}}},
+    ]
+    assert all(row["cpu_percent"] == 1 for row in samples)
+    assert "private" not in repr(samples)
+    with lab.store.transaction() as tx:
+        tx.execute("UPDATE projects SET removed=?", tx.at)
+    workers = Project.parse(project())["workers"]
+    for worker in workers.values():
+        worker["harness"] = "copilot"
+    lab.service.projects.create(project(name="Copilot only", workers=workers))
+    assert runtime._quotas(lab.store) == {}
+    assert client.rpc.call_count == 3
