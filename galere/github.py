@@ -593,6 +593,19 @@ class GitHub:
         record["comments_log"].extend(self.pages(repo["name"], f"pulls/{number}/comments"))
         return record
 
+    def head_pushed_at(self, pull):
+        """Use GitHub's branch activity, since a commit can be pushed long after it was written."""
+        head = pull["head"]
+        name = (head.get("repo") or {}).get("full_name", "")
+        repo = next((r for r in self.grants if r.casefold() == name.casefold()), None)
+        if not repo or not head.get("ref"):
+            return None
+        ref = "refs/heads/" + head["ref"]
+        events = self.api(repo, f"activity?ref={quote(ref, safe='')}&direction=desc&per_page=1")
+        if events and events[0].get("ref") == ref and events[0].get("after") == head["sha"]:
+            return events[0].get("timestamp")
+        return None
+
     def references(self, url):
         """Find PRs in project repositories referencing this issue, including other installations."""
         repo, _, number = reference(self.cfg, url, "issues")

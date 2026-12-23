@@ -128,6 +128,29 @@ def test_wrong_git_app_rejected_before_use():
         apps.token(dict(id=1, installation=7, slug="demo"), ["demo/project"])
 
 
+def test_head_push_time_requires_latest_activity_on_exact_branch_and_commit():
+    head = dict(repo={"full_name": "Demo/Project"}, ref="dev/topic&other", sha="f" * 40)
+    event = dict(ref="refs/heads/dev/topic&other", after=head["sha"], timestamp="2026-03-01T10:00:00Z")
+    events = [event]
+
+    def api(req):
+        assert req.url.path == "/repos/demo/project/activity"
+        assert dict(req.url.params) == dict(ref="refs/heads/dev/topic&other", direction="desc", per_page="1")
+        return httpx.Response(200, json=events)
+
+    client = httpx.Client(transport=httpx.MockTransport(api))
+    gh = GitHub(Project.parse(project()), {"demo/project": "fixture"}, client)
+    assert gh.head_pushed_at(dict(head=head)) == event["timestamp"]
+    event["after"] = "b" * 40
+    assert gh.head_pushed_at(dict(head=head)) is None
+    event.update(after=head["sha"], ref="refs/heads/another")
+    assert gh.head_pushed_at(dict(head=head)) is None
+    events.clear()
+    assert gh.head_pushed_at(dict(head=head)) is None
+    head["repo"] = {"full_name": "elsewhere/fork"}
+    assert gh.head_pushed_at(dict(head=head)) is None
+
+
 def test_manager_rest_paging_review_threads_peer_discovery_and_lost_write():
     writes = []
     issue = dict(state="open")

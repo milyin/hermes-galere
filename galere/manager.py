@@ -22,7 +22,6 @@ from .github import (
 from .store import Error
 
 URLS = re.compile(r"https://github\.com/[\w-]+/[\w.-]+/(?:issues|pull)/[1-9]\d*")
-PR_APPROVAL = re.compile(r"Approved[ \t]+(`?)(?P<head>[0-9a-f]{40})\1", re.ASCII | re.IGNORECASE)
 
 
 def message(item):
@@ -44,6 +43,23 @@ def evidence(items, url, operator):
         if item.get("html_url") == url and actor(item) == operator.casefold():
             return item
     raise InvalidAgreement("The referenced decision did not come from the configured operator")
+
+
+def approval_links(urls, comment):
+    """Separate an issue decision from the PR comments selected by the Manager."""
+    pulls = {url.casefold(): url for url in urls}
+    if isinstance(comment, str) and comment.partition("#")[0].casefold() in pulls:
+        comment = [comment]
+    if not isinstance(comment, list):
+        return comment, {}
+
+    selected = {}
+    for link in comment:
+        url = pulls.get(link.partition("#")[0].casefold()) if isinstance(link, str) else None
+        if not url or url in selected:
+            raise InvalidAgreement("Supply one approval permalink per operator-authored PR")
+        selected[url] = link
+    return None, selected
 
 
 def linked(body, url):
@@ -414,19 +430,19 @@ class Manager:
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
 
-    def _delivery_evidence(self, row, url, pull, decision):
+    def _delivery_evidence(self, row, url, pull, decision, comment):
         repo = reference(self.cfg, url)[0]["name"]
         notes = pull["comments_log"] + pull["reviews"]
         if self._assigned(row, "develop") or self._authors(row, "Developer"):
             self._signed(row, "Developer", repo, [pull, *notes])
         head = pull["head"]["sha"]
-        if not decision and actor(pull) == self.operator:
-            return self._self_approval(row, url, pull, head)
+        if comment:
+            return self._self_approval(row, url, pull, head, comment)
         if self._assigned(row, "review") or self._authors(row, "Reviewer"):
             self._signed(row, "Reviewer", repo, notes, head=head)
         return {"approval": self._approval(pull, decision)}
 
-    def _self_approval(self, row, url, pull, head):
+    def _self_approval(self, row, url, pull, head, comment):
         """Bind the Operator's own PR to a conversation comment and a separate accepted review."""
         if actor(pull) != self.operator:
             raise InvalidAgreement("Only the operator's own PR can use a PR approval comment")
@@ -435,13 +451,18 @@ class Manager:
         discussion = [c for c in comments if "pull_request_review_id" not in c]
         note = discussion[-1] if discussion else {}
         link = note.get("html_url") or ""
-        match = PR_APPROVAL.fullmatch((note.get("body") or "").strip())
         if (
-            not re.fullmatch(re.escape(url) + r"#issuecomment-[1-9][0-9]*", link, re.IGNORECASE)
-            or not match
-            or match["head"].lower() != head
+            link != comment
+            or not re.fullmatch(re.escape(url) + r"#issuecomment-[1-9][0-9]*", link, re.IGNORECASE)
+            or not (note.get("body") or "").strip()
         ):
-            raise InvalidAgreement("The operator must comment Approved followed by the full current head SHA")
+            raise InvalidAgreement("Supply the latest operator approval comment on this PR")
+        if not pull["merged"]:
+            pushed = self.gh.head_pushed_at(pull)
+            # Editing an older message cannot authorize a later revision. GitHub times have
+            # second precision, so the order of a push and comment in the same second is unknown.
+            if not pushed or (note.get("created_at") or "") <= pushed:
+                raise InvalidAgreement("Verify the current branch push and obtain approval after it")
         # A later message might withdraw consent. Require a fresh approval even for ambiguous prose.
         if any(edited(c) > edited(note) for c in comments) or any(
             actor(r) == self.operator and (not edited(r) or edited(r) >= edited(note))
@@ -459,7 +480,7 @@ class Manager:
         }
 
     def _verify_self_approval(self, row, url, pull, record):
-        current = self._self_approval(row, url, pull, record["head"])
+        current = self._self_approval(row, url, pull, record["head"], record["approval"])
         if not current.items() <= record.items():
             raise InvalidAgreement("The recorded PR approval or independent review changed")
 
@@ -563,12 +584,9 @@ class Manager:
         issue = self.gh.issue(row["source"])
         urls = deliveries(self.cfg, row["links"])
         self._scope(row, issue, urls)
-        comment = data.get("comment")
-        # A supplied PR permalink selects evidence for that delivery only.
-        selected = comment.partition("#")[0] if isinstance(comment, str) else None
-        issue_comment = None if selected in urls else comment
-        decision = self._decision(issue, issue_comment)
-        accepted = {"comment": issue_comment, "operator": self.operator, "pulls": {}}
+        comment, selected = approval_links(urls, data.get("comment"))
+        decision = self._decision(issue, comment)
+        accepted = {"comment": comment, "operator": self.operator, "pulls": {}}
         if decision:
             accepted["digest"] = digest(decision)
         if row["phase"] == "report_decision":
@@ -584,9 +602,7 @@ class Manager:
             pull = self.gh.pull(url)
             if not linked(pull["body"], row["source"]) or pull["state"] != "open" or pull.get("draft"):
                 raise Error("Each delivery must be an open, ready PR referencing the same task URL")
-            proof = self._delivery_evidence(row, url, pull, decision)
-            if selected == url and ("comment_digest" not in proof or proof["approval"] != comment):
-                raise InvalidAgreement("Supply the current operator approval comment on this PR")
+            proof = self._delivery_evidence(row, url, pull, decision, selected.get(url))
             accepted["pulls"][url] = {
                 "head": pull["head"]["sha"],
                 **proof,
@@ -646,7 +662,8 @@ class Manager:
                 continue
             if pull["head"]["sha"] != record["head"] or pull["state"] != "open" or pull.get("draft"):
                 raise InvalidAgreement("Delivery changed while waiting for integration")
-            proof = self._delivery_evidence(row, url, pull, decision)
+            comment = record["approval"] if "comment_digest" in record else None
+            proof = self._delivery_evidence(row, url, pull, decision, comment)
             if not proof.items() <= record.items():
                 raise InvalidAgreement("Approval changed while waiting for integration")
 

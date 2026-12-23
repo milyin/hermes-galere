@@ -131,6 +131,9 @@ class Forge:
             raise GitHubResponseError(404, "GET", "/pulls/unknown")
         return copy.deepcopy(self.pulls[url])
 
+    def head_pushed_at(self, pull):
+        return pull["head"].get("pushed_at")
+
     def references(self, url):
         return [pr for pr, item in self.pulls.items() if url in item.get("body", "")]
 
