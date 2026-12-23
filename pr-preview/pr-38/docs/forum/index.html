@@ -177,6 +177,8 @@
 </tbody>
 </table></div>
 <p>The Technician can stop unresponsive work and handle routine recovery. For a problem it cannot fix, it describes what happened and mentions <code>@RepairService</code>. Repair Service can ask you a question in the same topic. A <a href="/hermes-galere/pr-preview/pr-38/docs/maintenance/#review-a-local-repair">local patch proposal</a> has a review topic linked to its repair record. You decide whether to install it.</p>
+<h2 id="repeated-schedule-failures">Repeated schedule failures<a class="permalink" href="#repeated-schedule-failures" aria-label="Link to Repeated schedule failures">#</a></h2>
+<p>When the same job fails with the same error on successive runs, Galère keeps one open incident for that project and agent. The original run stays linked. Repeats leave the conversation and its read status unchanged. Check <strong>Runs</strong> for each attempt. A different error or a failure after you close the topic can start a new discussion.</p>
 <h2 id="which-decisions-belong-elsewhere">Which decisions belong elsewhere?<a class="permalink" href="#which-decisions-belong-elsewhere" aria-label="Link to Which decisions belong elsewhere?">#</a></h2>
 <ul>
 <li><strong>GitHub</strong> holds delivery approvals, instructions to change a PR, permission for external intake and decisions on an <a href="/hermes-galere/pr-preview/pr-38/docs/cards/#decide-what-to-do-with-a-report">Architect's proposal</a>. A Forum answer can help the Manager find the right evidence. Closing a topic leaves the card and issue unchanged.</li>
@@ -188,12 +190,12 @@
 <p>Galère moves saved operator questions and repair requests into Forum. Previously handled items appear under <strong>Closed</strong>. Earlier versions could replace an older request with a newer one. Only the data still stored locally can be recovered.</p>
 <p>Topics and delivery records live in the <a href="/hermes-galere/pr-preview/pr-38/docs/contracts/#ownership-and-persistence">local plugin database</a>. Project Git stores configuration and Worker notes. Keep a database backup to preserve discussions. The usual <a href="/hermes-galere/pr-preview/pr-38/docs/schedules/#history-and-retention">log retention limits</a> apply to detailed output from a Staff turn.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/3429e8fd6b3c1b79b0d651e1a855f89a367dea15/docs/FORUM.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/d69a0aeb6813b541e0b8475da558e9d496b7da59/docs/FORUM.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-38/docs/cards/"><span>Previous</span>Cards and approvals</a><a href="/hermes-galere/pr-preview/pr-38/docs/delivery/"><span>Next</span>Follow a delivery</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#answer-a-question">Answer a question</a><a class="h2" href="#who-has-read-a-message">Who has read a message?</a><a class="h2" href="#invite-someone">Invite someone</a><a class="h2" href="#what-happens-after-a-mention">What happens after a mention?</a><a class="h2" href="#which-decisions-belong-elsewhere">Which decisions belong elsewhere?</a><a class="h2" href="#after-an-update">After an update</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#answer-a-question">Answer a question</a><a class="h2" href="#who-has-read-a-message">Who has read a message?</a><a class="h2" href="#invite-someone">Invite someone</a><a class="h2" href="#what-happens-after-a-mention">What happens after a mention?</a><a class="h2" href="#repeated-schedule-failures">Repeated schedule failures</a><a class="h2" href="#which-decisions-belong-elsewhere">Which decisions belong elsewhere?</a><a class="h2" href="#after-an-update">After an update</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
