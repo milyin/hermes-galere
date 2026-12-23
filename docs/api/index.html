@@ -284,6 +284,10 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </thead>
 <tbody>
 <tr>
+<td><code>updates</code></td>
+<td>Returns <code>null</code> if the accepted workflow template is current. Otherwise <code>changed</code> lists updated prompt and definition paths and <code>edited</code> lists those with differing local edits.</td>
+</tr>
+<tr>
 <td><code>open</code></td>
 <td>Returns the exact saved <code>files</code>, <code>revision</code> and the <code>base</code> and <code>installed</code> template IDs for each file under <code>templates</code>.</td>
 </tr>

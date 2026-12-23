@@ -142,10 +142,10 @@
 </ul>
 <p>To use an identity override, keep the corresponding Worker name in the workflow or remove its override in <strong>Project → General</strong> before replacing the workflow. The same applies to a repository-specific assignment. Review prompts you wrote for project-specific details before sharing them.</p>
 <h2 id="merge-a-template-update">Merge a template update<a class="permalink" href="#merge-a-template-update" aria-label="Link to Merge a template update">#</a></h2>
-<p>An installation update makes new templates available. It leaves local customizations in place. To adopt a change, open the relevant YAML tab and choose <strong>Compare</strong>. Each file has its own <strong>Base</strong>, the last accepted template. <strong>Installed template</strong> identifies the version available on this machine.</p>
+<p>Open <strong>Workflow</strong> after an installation update. A notice lists the supplied prompts, operations and pipelines that changed since the last accepted template. It flags entries also edited in your saved workflow. Choose <strong>Review workflow update</strong> to open <strong>workflow.yaml</strong>. Checking for updates leaves project Git and active cards unchanged. To adopt a change, open the relevant YAML tab and choose <strong>Compare</strong>. Each file has its own <strong>Base</strong>, the last accepted template. <strong>Installed template</strong> identifies the version available on this machine.</p>
 <ol>
 <li>Choose <strong>Merge</strong>. Galère runs <code>git merge-file</code> on your current draft, its base and the installed template. You can include unsaved edits. Your running project continues to use the saved files.</li>
-<li>Review a clean result. If both sides changed the same lines, choose <strong>Accept ours</strong> for the project text or <strong>Accept theirs</strong> for the installed text in each block. You can also edit the lines directly. Remove all three marker lines in each block.</li>
+<li>Galère applies clean updates automatically to the draft. Review the result. If both sides changed the same lines, choose <strong>Accept ours</strong> for the project text or <strong>Accept theirs</strong> for the incoming text in each block. When Git combines separate edits to the same prompt, operation or pipeline without a conflict, Galère also offers the combined block for review in standard block-style YAML. You can also edit the lines directly. Remove all three marker lines in each block.</li>
 <li>For assistance, choose <strong>Ask Repair Service</strong> before editing the conflict blocks. Confirm to send the draft, base and installed template with the conflicts to the configured model. This needs the shared scheduler and a managed Repair Service profile in <strong>Service → Installation</strong>. Model charges may apply. <strong>View run log</strong> shows progress. Inspect <strong>Review proposed YAML</strong>, then choose <strong>Use proposal in draft</strong> or <strong>Dismiss proposal</strong>.</li>
 <li>Choose <strong>Validate</strong> and <strong>Compare</strong>. <strong>Undo merge</strong> restores the pre-merge draft. <strong>Save changes</strong> commits your chosen text and advances only this file’s template base. Galère blocks saving while markers remain or either file is invalid.</li>
 </ol>
@@ -277,6 +277,11 @@ repositories:
 <td><code>GitHubManager</code> and <code>ProjectManager</code>.</td>
 </tr>
 <tr>
+<td><code>base_prompts</code></td>
+<td>Map of named instructions, each 1–32,000 characters</td>
+<td>Shared Worker instructions, scheduled roles, plan format, project managers and Forum. Keep every supplied key.</td>
+</tr>
+<tr>
 <td><code>operations</code></td>
 <td>Map of up to 4,096 Worker operations</td>
 <td>Reusable definitions for card work. Each sets a Worker, prompt and choices.</td>
@@ -319,6 +324,9 @@ repositories:
 </tbody>
 </table></div>
 <h2 id="agents-and-jobs">Agents and jobs<a class="permalink" href="#agents-and-jobs" aria-label="Link to Agents and jobs">#</a></h2>
+<p>Use <strong>Workflow → Team → Project base prompts</strong> to choose and edit shared instructions. For example, choose <strong>Staff · Project Manager</strong> to change how the manager helps with configuration in chat and Forum. The extra instructions on the individual Staff profile still apply. The Technician and Repair Service serve the installation and keep their separate settings.</p>
+<p>For Workers, <code>common</code> and <code>github</code> apply across assignments. Role-specific base instructions cover scheduled work and dialogue. For card work, edit the individual Worker's goal in <strong>Team</strong> and the assignment and reply choices in <strong>Operations</strong>. Galère supplies identity, request data, permission checks and the reply protocol separately.</p>
+<p>Older workflows without <code>base_prompts</code> continue using the previous bundled instructions. Merging the workflow template or editing a base prompt puts the full set in project Git. Staff turns and scheduled jobs use the settings at reservation. Started cards keep their captured instructions through retries. Waiting cards take the saved workflow at first dispatch.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
