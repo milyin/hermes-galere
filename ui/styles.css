@@ -1147,6 +1147,24 @@
     display: block;
   }
 }
+.gl-track .gl-short-role b {
+  font: inherit;
+}
+@container (max-width: 59px) {
+  .gl-track .gl-block .gl-short-role b {
+    display: none;
+  }
+}
+@container (max-width: 134px) {
+  .gl-track .gl-block.measured span:first-child {
+    display: none;
+  }
+}
+@container (min-width: 36px) and (max-width: 134px) {
+  .gl-track .gl-block.measured .gl-short-role {
+    display: block;
+  }
+}
 .gl-track .gl-block.live.run {
   border-right: 2px dashed #defeed;
 }

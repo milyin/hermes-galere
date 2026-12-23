@@ -1,5 +1,7 @@
 """Check the Stats timeline against real card, schedule and Staff runs."""
 
+import re
+
 from playwright.sync_api import expect
 
 from .fake import Forge
@@ -23,6 +25,7 @@ def scenarios(w):
     home.now += 120
     plan = home.engine.now(project, "plan")
     assert plan and home.engine.now(project, "intake")
+    home.engine.sample(quotas={"codex": {"primary": {"remaining": 85, "minutes": 300}}})
     home.now += 60
     assert not home.engine.now(project, "plan")
     home.finish()
@@ -47,6 +50,10 @@ def scenarios(w):
         original = w.root.locator(f'.gl-lane-name + .gl-track .run[title^="{role} ·"]')
         assert block.get_attribute("style") == original.get_attribute("style")
     expect(w.root.locator(".gl-block.refusal")).to_have_count(1)
+    expect(slots.locator(".run").first).to_contain_text("312 tokens")
+    w.contains("≈ 312 tokens in view")
+    primary = w.root.get_by_role("slider", name="Codex primary · 5h readings")
+    expect(primary).to_have_attribute("aria-valuetext", re.compile("^85 %"))
     w.audit("timeline")
     w.field("Tasks").uncheck()
     expect(w.button("Collect notes")).to_have_count(0)
@@ -56,6 +63,7 @@ def scenarios(w):
     expect(slots.locator(".run")).to_have_count(3)
     tracks.last.get_by_role("button").press("Enter")
     expect(w.dialog("Architect")).to_contain_text(plan)
+    expect(w.dialog("Architect")).to_contain_text("Unavailable")
     w.click("View session")
     w.has("Working on the test task")
     w.close()
@@ -63,8 +71,36 @@ def scenarios(w):
     tracks.first.get_by_role("button").press("Enter")
     w.dialog("Events · Worker slots · 1").wait_for()
     w.contains("2 events")
+    w.contains("312 tokens")
+    w.dialog("Events · Worker slots · 1").get_by_role("button", name=re.compile("Developer")).click()
+    expect(w.dialog("Developer")).to_contain_text("312")
+    w.close()
     w.close()
     w.audit("slots-only")
+    home.finish()  # The Architect overlapped the Developer. Both now have reports.
+    home.engine.sample(
+        quotas={
+            "codex": {
+                "primary": {"remaining": 70, "minutes": 300},
+                "secondary": {"remaining": 0, "minutes": 10080},
+            }
+        }
+    )
+    w.click("Refresh")
+    w.contains("≈ 624 tokens in view")
+    expect(primary).to_have_attribute("aria-valuetext", re.compile("^70 %"))
+    expect(w.root.get_by_role("slider", name="Codex secondary · 7d readings")).to_have_attribute(
+        "aria-valuetext", re.compile("^0 %")
+    )
+    chart = w.root.get_by_role("slider", name="Estimated tokens per 3s readings")
+    paths = chart.locator("path")
+    expect(paths).to_have_count(2)
+    assert paths.first.get_attribute("fill") != paths.last.get_attribute("fill")
+    chart.press("Home")
+    for _ in range(22):
+        chart.press("PageUp")
+    expect(chart).to_have_attribute("aria-valuetext", re.compile("Developer .*Architect"))
+    w.audit("token-overlap")
     home.now += 750
     w.click("Refresh")
     expect(slots.locator(".run")).to_have_count(2)

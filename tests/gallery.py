@@ -45,7 +45,14 @@ def example(home, *, extra_repositories=(), label="ready"):
                 available_mib=round(12500 - slots * (2300 + 540 * math.sin(t / 19))),
                 disk_mib=round(47000 - slots * 3350 - t * 7),
             )
-            home.engine.sample()
+            home.engine.sample(
+                quotas={
+                    "codex": {
+                        "primary": {"remaining": 98 - int(t / 5), "minutes": 300},
+                        "secondary": {"remaining": 76 - int(t / 30), "minutes": 10080},
+                    }
+                }
+            )
         home.scheduler(None, True, 1)
 
     def issue(n, title, priority, requires=None):

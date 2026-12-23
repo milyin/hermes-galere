@@ -597,6 +597,23 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             complete(store, run["request"], raw, error=error, metrics=metrics)
 
 
+def _quotas(store):
+    # All projects share the gateway account. Never hold a transaction during CLI I/O.
+    with store.transaction(read=True) as tx:
+        configured = tx.one("""
+            SELECT 1 FROM projects p, json_each(p.config, '$.workers') w
+            WHERE p.removed IS NULL AND json_extract(w.value, '$.harness')='codex' LIMIT 1
+        """)
+    if not configured:
+        return {}
+    try:
+        return {"codex": codex.quota(store)}
+    except Exception:
+        # Optional telemetry must never prevent dispatch. Providers without
+        # account limits and missed polls both leave a gap in the series.
+        return {"codex": {}}
+
+
 def pulse(store):
     if host.paused(store):
         return
@@ -621,13 +638,15 @@ def pulse(store):
                     diagnostics.step("Updated the scheduler to forward COPILOT_HOME")
                 profiles.refresh_idle(store)
                 diagnostics.step("Check machine limits, schedules and health")
-                scheduler.sample()
                 scheduler.timers(checked_at=checked_at)
                 scheduler.health()
                 diagnostics.step("Deliver outstanding Forum mentions")
                 scheduler.deliver_forum()
                 diagnostics.step("Dispatch eligible work and prune old logs")
                 scheduler.dispatch()
+                # Account polling may need the network. Start eligible work first.
+                diagnostics.step("Record machine and quota readings")
+                scheduler.sample(quotas=_quotas(store))
                 logs.prune(store)
             with store.transaction(read=True) as tx:
                 candidates = tx.all(

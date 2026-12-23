@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import time
 from collections import deque
+from contextlib import contextmanager
 from typing import get_args
 
 from . import harness, host, prompts, runs
@@ -87,11 +88,14 @@ class Client:
                 raise Error("Codex refused " + method + ". See the session log.")
             return msg["result"]
 
-    def thread(self, cwd, model, prior, *, ephemeral=False):
+    def initialize(self):
         self.rpc(
             "initialize", {"clientInfo": {"name": "galere", "title": "Galère", "version": prompts.VERSION}}
         )
         self.send({"method": "initialized"})
+
+    def thread(self, cwd, model, prior, *, ephemeral=False):
+        self.initialize()
         # Scope the access contract to this thread, including probes, resumes
         # and replacement threads. Leave the user's other Codex sessions alone.
         args = {"cwd": str(cwd), **THREAD_ACCESS}
@@ -217,8 +221,8 @@ def _models(client, bound):
     return models
 
 
-def check_access(store):
-    """Query the installed harness. No model turn, shell command or project checkout."""
+@contextmanager
+def _probe(store, timeout):
     env = host.environment(host.home(store), worker=True)
     with tempfile.TemporaryDirectory(dir=store.root) as folder:
         try:
@@ -232,7 +236,7 @@ def check_access(store):
             )
         except OSError as exc:
             raise Error("Hermes cannot start Codex. Check its installation and permissions.") from exc
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + timeout
 
         def check_deadline():
             if time.monotonic() > deadline:
@@ -240,13 +244,40 @@ def check_access(store):
 
         client = Client(proc, check_deadline, None)
         try:
-            bound = client.thread(folder, "", None, ephemeral=True)
-            account = client.rpc("account/read", {"refreshToken": False})
-            access = _checked_access(bound, account)
-            return {**access, "models": _models(client, bound)}
+            yield client, folder
         finally:
             client.selector.close()
             shutdown(proc)
+
+
+def check_access(store):
+    """Query the installed harness. No model turn, shell command or project checkout."""
+    with _probe(store, 15) as (client, folder):
+        bound = client.thread(folder, "", None, ephemeral=True)
+        account = client.rpc("account/read", {"refreshToken": False})
+        access = _checked_access(bound, account)
+        return {**access, "models": _models(client, bound)}
+
+
+def quota(store):
+    """Read the default Codex bucket without opening a thread. Keep only numeric readings."""
+    with _probe(store, 5) as (client, _):
+        client.initialize()
+        reply = client.rpc("account/rateLimits/read", {"excludeResetCreditDetails": True})
+    limits = (reply.get("rateLimitsByLimitId") or {}).get("codex") or reply["rateLimits"]
+    readings = {}
+    for key in ("primary", "secondary"):
+        window = limits.get(key)
+        if not isinstance(window, dict):
+            continue
+        used = window.get("usedPercent")
+        if type(used) not in (int, float) or not 0 <= used <= 100:
+            continue
+        readings[key] = {"remaining": 100 - used}
+        minutes = window.get("windowDurationMins")
+        if type(minutes) is int and minutes > 0:
+            readings[key]["minutes"] = minutes
+    return readings
 
 
 def execute(store, run, workspace, log, check, timeout):
