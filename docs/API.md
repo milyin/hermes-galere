@@ -227,7 +227,7 @@ See [Talk to Staff in Forum](FORUM.md) for the operator workflow. Both the WebAp
 |---|---|
 | `forum.members` | Optional `project`. Returns `you`, available `projects` and `members` with `name` and `ready`. Include a project to address its managers. |
 | `forum.list` | Returns `rows` in order of latest activity. Set `status` to `open` (default), `closed` or `all`. Optional `mine` and `unread` booleans, `project` (empty for installation topics), `card`, `run`, `repair` and `query` (up to 200 characters in the title or posts). Default 40 rows. |
-| `forum.read` | `topic`. Returns participants, context links, `latest` and the latest 30 `posts` in chronological order. Each post has a `seq`, author, timestamp, body, mentions, delivery states and a closing flag. Reading the newest page through the Staff tool marks it seen for the caller. The WebApp read has no side effects. |
+| `forum.read` | `topic`. Returns participants, context links, `latest` and the latest 30 `posts` in chronological order. Each post has a `seq`, author, timestamp, body, mentions, delivery states and a closing flag. Each post also has a `reads` array of `{member, at}` entries, one per Staff role ordered by first fetch time (Unix seconds). The Staff tool records reads for exactly the posts returned on any page. Only the newest page marks the topic seen for the caller. The WebApp read has no side effects. |
 
 For both paged reads use `limit` from 1 to 100 and pass the returned `before` cursor to read older records. A null cursor means the end. The `overview` summary counts the operator’s open, unread and closed unread topics across projects.
 

@@ -83,6 +83,55 @@ def test_participants_are_not_role_aliases_or_supplied_by_the_model(tmp_path):
     assert not lab.pending
 
 
+def test_staff_reads_record_only_returned_posts_once_per_member(tmp_path):
+    lab = Lab(tmp_path)
+    tech = member(lab, "Technician")
+    repair = member(lab, "RepairService")
+    key = lab.operator("forum.create", body="@Technician @RepairService Please investigate")
+    lab.operator("forum.reply", topic=key, body="More context")
+    other = lab.operator("forum.create", body="@Technician Separate conversation")
+    lab.operator("forum.reply", topic=key, body="Latest update")
+    latest = thread(lab, key)["latest"]
+    lab.operator("forum.seen", topic=key, through=latest)
+    assert tech("list", unread=True)["rows"]
+    with pytest.raises(Error):
+        lab.tool("forum.read", topic=key)
+    with pytest.raises(Error):
+        tech("read", topic=key, limit=0)
+    assert all(not post["reads"] for post in thread(lab, key)["posts"])
+
+    lab.t += 7
+    first = {"member": "Technician", "at": lab.now()}
+    page = tech("read", topic=key, limit=1, actor="RepairService")
+    assert page["posts"][0]["reads"] == [first]
+    assert [p["reads"] for p in thread(lab, key)["posts"]] == [[], [], [first]]
+    lab.t += 4
+    earlier = {"member": "RepairService", "at": lab.now()}
+    repair("read", topic=key, before=page["before"], limit=1)
+    assert repair("list", unread=True)["rows"][0]["id"] == key
+    lab.t += 5
+    later = {"member": "Technician", "at": lab.now()}
+    tech("read", topic=key)
+    lab.boot()
+    assert [p["reads"] for p in thread(lab, key)["posts"]] == [[later], [earlier, later], [first]]
+    assert thread(lab, other)["posts"][0]["reads"] == []
+
+
+def test_v4_upgrade_preserves_seen_without_inventing_receipts(tmp_path):
+    lab = Lab(tmp_path)
+    key = lab.operator("forum.create", body="@GitHubManager Any progress?")
+    lab.tool("forum.read", topic=key)
+    with lab.store.transaction() as tx:
+        tx.execute("DROP TABLE forum_reads")
+        tx.execute("PRAGMA user_version=4")
+    lab.boot()
+    assert not lab.tool("forum.list", unread=True)["rows"]
+    assert thread(lab, key)["posts"][0]["reads"] == []
+    lab.t += 20
+    lab.tool("forum.read", topic=key)
+    assert thread(lab, key)["posts"][0]["reads"] == [{"member": "GitHubManager", "at": lab.now()}]
+
+
 def test_operator_browse_and_join_are_distinct_from_staff_visibility(tmp_path, monkeypatch):
     lab = Lab(tmp_path)
     tech = member(lab, "Technician")
@@ -249,7 +298,7 @@ def test_migration_of_open_closed_and_queued_messages_is_atomic_and_idempotent(t
         tx.notice("approval-" + card, "approval", "Approval", project=lab.project, card=card)
         tx.set_option("triage-technician", {"at": tx.at, "reason": "Slow turn", "run": run})
         tx.set_option("triage-repair", {"at": tx.at, "reason": "Reassess the previous version", "run": None})
-        for table in ("forum_deliveries", "forum_members", "forum_posts", "forum_topics"):
+        for table in ("forum_reads", "forum_deliveries", "forum_members", "forum_posts", "forum_topics"):
             tx.execute("DROP TABLE " + table)
         tx.execute("PRAGMA user_version=3")
     with ThreadPoolExecutor(max_workers=4) as executor:
@@ -257,7 +306,7 @@ def test_migration_of_open_closed_and_queued_messages_is_atomic_and_idempotent(t
     for _ in range(2):
         lab.boot()
         with lab.store.transaction(read=True) as tx:
-            assert tx.one("pragma user_version")["user_version"] == 4
+            assert tx.one("pragma user_version")["user_version"] == 5
             assert not tx.all("pragma foreign_key_check")
             assert tx.all("SELECT kind FROM notices") == [{"kind": "approval"}]
             assert not tx.all("SELECT * FROM options WHERE name LIKE 'triage-%'")
@@ -330,6 +379,74 @@ def test_automatic_reports_do_not_parse_untrusted_handles_or_silence_a_different
     assert len(tech("list")["rows"]) == 2 and all(r["participants"] == ["Technician"] for r in inbox(lab))
     lab.engine.deliver_forum()
     assert [r["worker"] for r in lab.pending.values()] == ["Technician"]
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_recurring_failure_keeps_one_open_discussion_and_all_run_records(tmp_path, legacy):
+    job = dict(agent="GitHubManager", cron="*/10 * * * *")
+    lab = Lab(tmp_path, schedules={"intake": job})
+    tech = member(lab, "Technician")
+    reason = "Hermes Staff turn failed. Check this profile's model and credentials."
+
+    def fail_intake():
+        lab.t += 600
+        lab.engine.timers()
+        run = lab.active("GitHubManager")
+        lab.pending.pop(run["request"])
+        complete(lab.store, run["request"], error=reason)
+        lab.engine.reconcile()
+        return run["id"]
+
+    first = fail_intake()
+    (topic,) = inbox(lab)
+    key = topic["id"]
+    lab.engine.deliver_forum()
+    tech("read", topic=key)
+    tech("reply", topic=key, body="@Operator Please check the profile.")
+    lab.act("Technician")
+    previous = thread(lab, key)
+    lab.operator("forum.seen", topic=key, through=previous["latest"])
+    if legacy:
+        # Simulate upgrading with the earlier run-specific incident still open.
+        with lab.store.transaction() as tx:
+            origin = forum.encode(["health", "Technician", lab.project, None, first, reason])
+            tx.execute("UPDATE forum_topics SET origin=? WHERE id=?", origin, key)
+    lab.boot()
+    runs = [first, fail_intake(), fail_intake()]
+    assert [row["id"] for row in inbox(lab)] == [key]
+    assert not inbox(lab, unread=True)
+    assert thread(lab, key)["posts"] == previous["posts"]
+    assert thread(lab, key)["run"] == first
+    lab.engine.deliver_forum()
+    assert not lab.pending
+    with lab.store.transaction(read=True) as tx:
+        assert all(tx.run(run)["state"] == "failed" for run in runs)
+        assert len(tx.all("SELECT 1 FROM events WHERE kind='health.escalated'")) == 1
+
+    lab.operator("forum.close", topic=key)
+    next_run = fail_intake()
+    (fresh,) = inbox(lab)
+    assert fresh["id"] != key and fresh["run"] == next_run
+
+
+def test_scheduled_failure_matching_respects_project_job_and_reason(tmp_path):
+    job = dict(agent="GitHubManager", cron="*/10 * * * *")
+    lab = Lab(tmp_path, schedules={"intake": job, "sync": job})
+    other = lab.service.projects.create(project(name="Another", schedules={"intake": job}), paused=False)
+    for project_id, name, reason in (
+        (lab.project, "intake", "Unavailable"),
+        (lab.project, "sync", "Unavailable"),
+        (other, "intake", "Unavailable"),
+        (lab.project, "intake", "Other failure"),
+        (lab.project, "intake", "Unavailable"),
+    ):
+        lab.t += 1
+        lab.engine.now(project_id, name)
+        run = lab.active("GitHubManager")
+        lab.pending.pop(run["request"])
+        complete(lab.store, run["request"], error=reason)
+        lab.engine.reconcile()
+    assert len(inbox(lab)) == 4
 
 
 def test_staff_feedback_loop_has_a_bound_and_a_human_restart(tmp_path):
@@ -535,7 +652,7 @@ def test_only_the_migrated_worker_question_closes_when_the_block_clears(tmp_path
     question = ISSUE + "#issuecomment-6"
     lab.act("Developer", "blocked", links={"task": ISSUE, "question": question}, reason="Choose a version")
     with lab.store.transaction() as tx:
-        for table in ("forum_deliveries", "forum_members", "forum_posts", "forum_topics"):
+        for table in ("forum_reads", "forum_deliveries", "forum_members", "forum_posts", "forum_topics"):
             tx.execute("DROP TABLE " + table)
         tx.notice(
             "question-" + key, "question", "Choose a version", card=key, project=lab.project, url=question

@@ -193,5 +193,5 @@ def test_v1_store_upgrade_retains_runs(tmp_path):
         conn.execute("PRAGMA user_version=1")
     for _ in range(2):
         with Store(tmp_path).transaction(read=True) as tx:
-            assert tx.one("PRAGMA user_version")["user_version"] == 4
+            assert tx.one("PRAGMA user_version")["user_version"] == 5
             assert tx.run(r["id"]) == r

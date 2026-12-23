@@ -803,7 +803,7 @@ class Scheduler:
                         include=["RepairService"],
                     )
                 elif reason:
-                    incident(tx, run, reason, repair=run["worker"] == "Technician")
+                    incident(tx, run, reason, repair=run["worker"] == "Technician", scheduled=True)
                 outcome = "error" if reason else "ready"
             elif run["purpose"] == "dialogue":
                 outcome = "dialogue"
@@ -927,7 +927,7 @@ class Scheduler:
                         reason or (reply["metrics"].get("checked") or proof or {}).get("reason", ""),
                     )
                     if not card:
-                        incident(tx, run, "Repeated invalid responses on a scheduled run")
+                        incident(tx, run, "Repeated invalid responses on a scheduled run", scheduled=True)
                 if result:
                     outcome = result["status"]
                     if row:

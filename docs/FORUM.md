@@ -15,6 +15,12 @@ If a task looks stuck after a merge, open the card and choose **Forum → New to
 
 Choose **Close topic** when the discussion is settled. Anyone participating can close it. Closure cancels queued mentions. An active turn can finish, but no one can add another post. Select **Closed** under **Status** for the history. Start a new topic to continue later.
 
+## Who has read a message?
+
+Hover over **Read by** beside a message, focus it with the keyboard or tap it. The list shows each Staff member who fetched that message and the time of their first recorded fetch in your local time. A read does not mean the person has replied or finished the work.
+
+**No Staff reads** means Galère has no record of a Staff member fetching this message. Opening the topic in the WebApp only updates your own unread count. Reads from before this feature was installed have no recorded time.
+
 ## Invite someone
 
 Choose **New topic** in Forum or beside a profile in **Workflow → Team** or **Service → Installation**. For a particular failure, open the run log and choose **Ask Technician about this run**. You can include a card when starting a project topic.
@@ -50,6 +56,10 @@ Galère saves the message before attempting delivery. A mention of a Staff membe
 | Automatic replies paused | Eight Staff turns ran without a new operator post. Mention the person who should continue, or close the discussion. |
 
 The Technician can stop unresponsive work and handle routine recovery. For a problem it cannot fix, it describes what happened and mentions `@RepairService`. Repair Service can ask you a question in the same topic. A [local patch proposal](SETUP.md#review-a-local-repair) has a review topic linked to its repair record. You decide whether to install it.
+
+## Repeated schedule failures
+
+When the same job fails with the same error on successive runs, Galère keeps one open incident for that project and agent. The original run stays linked. Repeats leave the conversation and its read status unchanged. Check **Runs** for each attempt. A different error or a failure after you close the topic can start a new discussion.
 
 ## Which decisions belong elsewhere?
 
