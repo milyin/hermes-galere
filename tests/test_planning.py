@@ -4,8 +4,10 @@ import json
 
 import pytest
 
-from galere import cards, prompts, roadmap, workspace
+from galere import cards, prompts, protocol, roadmap, runtime, workspace
 from galere.config import Project
+from galere.github import Unavailable
+from galere.manager import Manager
 from galere.store import Error
 
 from .fake import HEAD, ISSUE, Lab, item, project
@@ -348,6 +350,63 @@ def test_plain_language_assessment_is_bound_to_the_actual_integrated_revisions(t
     assert lab.board()[parent]["closed"] and lab.forge.issues[ISSUE]["state"] == "closed"
 
 
+@pytest.mark.parametrize("outcome", ["empty", "closed", "deleted"])
+def test_more_work_requires_an_outstanding_task_even_after_renaming(tmp_path, outcome):
+    cfg = Project.parse(project())
+    choices = cfg["steps"]["assess"]["choices"]
+    routes = cfg["pipelines"]["umbrella"]["states"]["assess"]["on"]
+    choices["expand"] = choices.pop("more_work")
+    routes["expand"] = routes.pop("more_work")
+    lab = Lab(tmp_path, **cfg)
+    parent = objective(lab)
+    lab.forge.open(CHILD)
+    if outcome == "closed":
+        lab.forge.issues[CHILD]["state"] = "closed"
+    if outcome == "deleted":
+        child = lab.tool("intake", issue=CHILD)
+        lab.operator("card.delete", card=child)
+    lab.engine.tick()
+    run = lab.active("Architect")
+    assessment(lab, run, children=[] if outcome == "empty" else [CHILD])
+    lab.act("Architect", "expand", links=dict(task=ISSUE, plan=PLAN))
+    again = lab.active("Architect")
+    assert again["session"] == run["session"] and again["purpose"] == "resend"
+    assert "/links/plan" in again["context"]["previous_error"]
+    assert "outstanding" in again["context"]["previous_error"]
+    assert not lab.board()[parent]["plan"]
+    lab.forge.open(SECOND)
+    assessment(lab, again, children=[SECOND])
+    lab.act("Architect", "expand", links=dict(task=ISSUE, plan=PLAN))
+    assert lab.board()[parent]["unfinished"] == [SECOND] and not lab.pending
+
+
+def test_outstanding_work_uses_the_same_reply_after_an_outage(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    objective(lab)
+    lab.forge.open(CHILD)
+    lab.engine.tick()
+    run = lab.active("Architect")
+    assessment(lab, run)
+    raw = json.dumps(dict(request=run["request"], status="more_work", links=dict(task=ISSUE, plan=PLAN)))
+    manager = Manager(lab.store, lab.project, lab.forge)
+
+    def offline(url):
+        raise Unavailable("Offline")
+
+    with monkeypatch.context() as during:
+        during.setattr(lab.forge, "issue_record", offline)
+        with pytest.raises(Unavailable, match="Offline"):
+            runtime.verify_worker(manager, run, raw, original=run["original"])
+    del lab.forge.issues[CHILD]
+    with pytest.raises(protocol.InvalidReply) as missing:
+        runtime.verify_worker(manager, run, raw, original=run["original"])
+    assert missing.value.path == "/links/plan"
+    lab.forge.open(CHILD)
+    receipt = runtime.verify_worker(manager, run, raw, original=run["original"])
+    assert receipt["assessment"]["children"] == [CHILD]
+    assert not receipt["assessment"]["candidate"]
+
+
 def test_new_tasks_follow_the_configured_route_before_the_subtask_wait(tmp_path):
     cfg = Project.parse(project())
     cfg["steps"]["summarize"] = {
@@ -459,7 +518,6 @@ def test_stale_evidence_invalidates_approval(tmp_path, change):
 
 
 def test_verification_rechecks_real_publication_before_exposing_approval(tmp_path):
-    from galere.manager import Manager
     from galere.scheduler import complete
 
     lab, parent, _, report = candidate(tmp_path)

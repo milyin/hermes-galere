@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   chosen,
   conditions,
+  connects,
   compatibleRevision,
   draftFor,
   materialize,
@@ -286,6 +287,26 @@ test('a publication belongs to a choice and never follows its route', () => {
   assert.equal(materialize(d, cfg).config.pipelines.build.states.begin.requires_closed, true)
   delete choice.publish
   assert.equal(materialize(d, cfg).config.pipelines.build.states.begin.requires_closed, undefined)
+})
+
+test('outstanding work and review gaps need reassessment before another review or decision', () => {
+  const d = draftFor(cfg)
+  const p = d.pipelines.goal
+  d.steps.check = { choices: { pass: { publish: 'findings' } } }
+  p.states.audit = { step: 'check' }
+  p.states.confirm = { wait: 'objective' }
+  p.states.assess = { step: 'findings' }
+  d.steps.findings.choices.done.publish = 'assessment'
+  d.pipelines.other = { ...p, entry: 'audit' }
+  for (const publish of ['worklist', 'gaps']) {
+    d.steps.custom = { choices: { retry: { publish } } }
+    const allowed = (route) => connects(d, p, { step: 'custom' }, 'retry', route)
+    assert.equal(allowed({ to: 'audit' }), false)
+    assert.equal(allowed({ to: 'confirm' }), false)
+    assert.equal(allowed({ pipeline: 'other' }), false)
+    assert.equal(allowed({ to: 'assess' }), true)
+    assert.equal(allowed({ to: 'wait' }), true)
+  }
 })
 
 test('changing a publication points to any incompatible destination without deleting it', () => {
