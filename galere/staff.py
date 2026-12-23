@@ -59,7 +59,7 @@ def restrict_tools(tool_name="", **kwargs):
 def context(**kwargs):
     """Keep interactive profile chats aligned with the managed team."""
     from .config import settings
-    from .prompts import base
+    from .prompts import instructions
 
     try:
         store, profile = host.installation()
@@ -68,13 +68,14 @@ def context(**kwargs):
         role, project = profile["role"], profile["project"]
         with store.transaction(read=True) as tx:
             config = tx.project(project)["config"] if project else settings(tx)
-        role_text = base(role)
+        texts = instructions(config, (role, "forum"))
+        role_text = texts[role]
         if role_text in str(kwargs.get("user_message", "")):
             return None
         parts = [
             role_text,
             config["staff"][role]["prompt"],
-            base("forum"),
+            texts["forum"],
             "Use galere_staff with action help. If deferred, use tool_search to discover galere_staff.",
         ]
         if project:

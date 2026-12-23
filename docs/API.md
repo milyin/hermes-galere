@@ -117,6 +117,7 @@ Use `documents` with the selected project and its latest configuration revision.
 
 | `op` | Input and result |
 | --- | --- |
+| `updates` | Returns `null` if the accepted workflow template is current. Otherwise `changed` lists updated prompt and definition paths and `edited` lists those with differing local edits. |
 | `open` | Returns the exact saved `files`, `revision` and the `base` and `installed` template IDs for each file under `templates`. |
 | `validate` | Send `files`. Returns the expanded `config` for the two documents and checks linked choices. |
 | `format` | Send `files` and the expanded `config` from a visual edit. Returns patched `files`. Keep the returned text for subsequent edits. |

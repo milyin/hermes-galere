@@ -547,3 +547,29 @@ def test_only_the_migrated_worker_question_closes_when_the_block_clears(tmp_path
     lab.tool("retry", card=key)
     assert thread(lab, worker["id"])["closed"] is not None
     assert thread(lab, local)["closed"] is None
+
+
+def test_project_staff_prompts_match_chat_and_forum_and_keep_extra_guidance(tmp_path, monkeypatch):
+    from .test_cards import change
+
+    lab = Lab(tmp_path)
+    actor = member(lab, "ProjectManager", lab.project)
+
+    def customize(cfg):
+        cfg["base_prompts"].update(ProjectManager="Manager policy", forum="Forum policy")
+        cfg["staff"]["ProjectManager"]["prompt"] = "Extra guidance"
+
+    monkeypatch.setattr(host, "configure_profile", lambda *_: None)
+    change(lab, customize)
+    lab.operator("forum.create", title="Configuration", body="Review", mentions=["ProjectManager"])
+    lab.engine.tick()
+    prompt = prompts.staff(lab.active("ProjectManager"))
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, actor.profile))
+    chat = staff.context()["context"]
+    for text in (prompt, chat):
+        assert "Manager policy" in text and "Extra guidance" in text and "Forum policy" in text
+        assert prompts.base("ProjectManager") not in text
+    assert staff.context(user_message=prompt) is None
+    tech = member(lab, "Technician")
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, tech.profile))
+    assert "Forum policy" not in staff.context()["context"]
