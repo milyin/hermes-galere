@@ -44,6 +44,10 @@ CREATE TABLE IF NOT EXISTS forum_members(
     topic TEXT NOT NULL REFERENCES forum_topics, member TEXT NOT NULL,
     seen INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(topic,member)
 );
+CREATE TABLE IF NOT EXISTS forum_reads(
+    post INTEGER NOT NULL REFERENCES forum_posts, member TEXT NOT NULL, at REAL NOT NULL,
+    PRIMARY KEY(post,member)
+);
 CREATE TABLE IF NOT EXISTS forum_deliveries(
     post INTEGER NOT NULL REFERENCES forum_posts, member TEXT NOT NULL, run TEXT REFERENCES runs,
     PRIMARY KEY(post,member)
@@ -196,11 +200,13 @@ def retire(tx, project):
         _post(tx, row["id"], SYSTEM, "The project was removed.", closing=True)
 
 
-def migrate(tx):
+def migrate(tx, version):
     """Move the last state retained by each legacy channel, under the schema lock."""
     for stmt in SCHEMA.split(";"):
         if stmt.strip():
             tx.execute(stmt)
+    if version >= 4:
+        return
     for row in tx.all("SELECT * FROM notices WHERE kind IN ('question','repair') ORDER BY created,id"):
         key, card, project = row["id"], row["card"], row["project"]
         member = "GitHubManager" if row["kind"] == "question" and project else "RepairService"
@@ -376,6 +382,30 @@ def summary(tx):
     return {**counts, **listing(tx, {"mine": True, "limit": 5}, attention=True)}
 
 
+def _receipts(tx, posts, member):
+    # The topic cursor also advances on replies. Only a Staff fetch proves
+    # which posts were returned, including pages of earlier messages.
+    page = (posts[0]["topic"], posts[0]["seq"], posts[-1]["seq"])
+    if member != OPERATOR:
+        tx.execute(
+            """INSERT INTO forum_reads(post,member,at)
+               SELECT seq,?,? FROM forum_posts WHERE topic=? AND seq BETWEEN ? AND ?
+               ON CONFLICT(post,member) DO NOTHING""",
+            member,
+            tx.at,
+            *page,
+        )
+    by_post = {post["seq"]: [] for post in posts}
+    for receipt in tx.all(
+        """SELECT r.post,r.member,r.at FROM forum_posts p JOIN forum_reads r ON r.post=p.seq
+           WHERE p.topic=? AND p.seq BETWEEN ? AND ? ORDER BY r.at,r.member""",
+        *page,
+    ):
+        by_post[receipt.pop("post")].append(receipt)
+    for post in posts:
+        post["reads"] = by_post[post["seq"]]
+
+
 def read(tx, action, data, profile=None):
     _validate(data)
     actor, scope = (profile["role"], profile["project"]) if profile else (OPERATOR, "")
@@ -407,6 +437,7 @@ def read(tx, action, data, profile=None):
     more = posts[limit - 1]["seq"] if len(posts) > limit else None
     posts = posts[:limit][::-1]
     if posts:
+        _receipts(tx, posts, actor)
         deliveries = tx.all(
             """SELECT d.post,d.member,d.run,coalesce(r.state,'queued') AS state
                FROM forum_deliveries d JOIN forum_posts p ON p.seq=d.post LEFT JOIN runs r ON r.id=d.run

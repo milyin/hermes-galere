@@ -282,13 +282,13 @@ class Store:
         self.ident = new_id or (lambda: secrets.token_hex(10))
         conn = self.connect()
         try:
-            if conn.execute("PRAGMA user_version").fetchone()["user_version"] != 4:
+            if conn.execute("PRAGMA user_version").fetchone()["user_version"] != 5:
                 # First launch can race another profile or the cron dispatcher.
                 # Re-read under the same lock as the migration.
                 with conn:
                     conn.execute("BEGIN IMMEDIATE")
                     version = conn.execute("PRAGMA user_version").fetchone()["user_version"]
-                    if version > 4:
+                    if version > 5:
                         raise Error(NEWER_DATABASE)
                     if version == 0:
                         for statement in SCHEMA.split(";"):
@@ -304,11 +304,11 @@ class Store:
                     conn.execute(
                         "CREATE INDEX IF NOT EXISTS card_workflow ON cards(project,json_extract(snapshot, '$.revision'))"
                     )
-                    if version < 4:
+                    if version < 5:
                         from . import forum
 
-                        forum.migrate(Tx(conn, self.now(), "upgrade", self.ident, root=self.root))
-                    conn.execute("PRAGMA user_version=4")
+                        forum.migrate(Tx(conn, self.now(), "upgrade", self.ident, root=self.root), version)
+                    conn.execute("PRAGMA user_version=5")
                 self.path.chmod(0o600)
         finally:
             conn.close()
