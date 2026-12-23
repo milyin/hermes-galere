@@ -153,6 +153,7 @@ class Forge:
             "Refs " + issue + "\n" + prompts.signature(run),
             state="open",
             merged=False,
+            mergeable=True,
             head=dict(sha=head),
             base=dict(ref=base),
             reviews=[],

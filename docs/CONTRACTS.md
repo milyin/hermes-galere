@@ -84,6 +84,8 @@ The supplied pipelines use two checks and three operator decisions. Each has fix
 
 Galère validates the reply and publication before following the chosen route. Its GitHub adapter checks the App, Worker attribution, location and currency of linked publications. Workers judge the content and completeness. The operator decides whether to approve. Local cards can use delivery and review without a GitHub publication.
 
+Before testing and publishing each PR, the Developer fetches its latest base and merges it into the PR branch. A stacked PR uses its immediate parent. Only the Merger can land approved changes. Galère checks each delivery for merge conflicts against its current GitHub base. While GitHub computes mergeability, Galère retries the saved reply. Confirmed conflicts go back to the Developer for resolution, retesting and an update to the same PR before review. Pending checks and branch protections alone do not count as conflicts.
+
 Before integration or an approved plan update, the supervisor confirms consent again. A successful integration or application leads to `close`. A stale authorization follows the configured recovery route. Pending operations wait without a Worker slot. Invalid replies go to the same session for correction. A provider outage preserves the reply for [recovery](#scheduler-and-recovery).
 
 Earlier workflows can still contain explicit publication and verification positions. Captured cards keep those positions, handlers and destinations. Merge the [installed template](CONFIGURATION.md#merge-a-template-update) into an existing workflow to use the direct routes on future starts.

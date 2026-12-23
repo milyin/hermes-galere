@@ -36,7 +36,7 @@ from . import (
     workspace,
 )
 from .config import settings
-from .github import Apps, GitHub, GitHubResponseError, Unavailable, canonical, deliveries, reference
+from .github import Apps, GitHub, GitHubResponseError, Unavailable, canonical, reference
 from .manager import InvalidAgreement, Manager
 from .projects import Projects
 from .scheduler import Scheduler, complete, incident
@@ -328,10 +328,7 @@ def _publication(manager, run, result, raw, output, original, check):
                 for name, link in refs.items():
                     if re.fullmatch(r"delivery(?:-\d+)?", name):
                         canonical(manager.cfg, link, "pull")
-                if "publications" in run["config"]:
-                    manager.check_delivery(run, refs)
-                else:
-                    deliveries(manager.cfg, refs)
+                manager.check_delivery(run, refs)
         elif output == "report":
             raise Error("A report discussion needs an external task.")
     elif output == "review":

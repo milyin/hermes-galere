@@ -188,6 +188,7 @@ class API:
                 state="open",
                 title=body["title"],
                 merged=False,
+                mergeable=True,
                 head=dict(sha=self.head, ref=body["head"]),
                 base=dict(ref="main"),
                 reviews=[],
