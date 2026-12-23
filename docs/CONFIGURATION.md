@@ -98,6 +98,8 @@ To keep large checkouts off the Hermes disk, create a private folder on another 
 
 Galère creates `cards/<card>/<Worker>` under the folder. Each card keeps the location it used at first start, including after a settings change, parking and unparking, or a terminal resume. New and restarted cards use the latest setting. Galère does not move existing files. **Restart removes unpublished work and starts new sessions.** Scheduled jobs, logs, project Git and the database stay in Hermes storage.
 
+Each card Worker gets a private `.tmp` folder alongside its checkouts. Galère sets `TMPDIR`, `TMP` and `TEMP` to that folder, including on terminal resume. Park and Close remove it with the card workspace once work stops. Tools that choose their own storage and files left in shared temporary folders by earlier runs are outside this cleanup.
+
 Keep the volume mounted while cards use it. If the folder becomes inaccessible, check the refused starts in **Stats → Events** and restore access. Cleanup retries on later scheduler checks.
 
 ## Repositories and identities
@@ -208,7 +210,7 @@ These settings apply across projects and stay on this installation. Edit them in
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `memory_mib` | 1024 | Minimum available memory in MiB, 0 or greater. |
-| `disk_mib` | 2048 | Minimum free disk space in MiB, 0 or greater. |
+| `disk_mib` | 2048 | Minimum free disk space in MiB. Below this limit Galère can [park old cards and remove their checkouts](CARDS.md#automatic-parking-when-disk-space-is-low). Zero disables both the disk check and automatic parking. |
 | `cpu_percent` | 95 | Wait at or above this percentage, 1–100. Zero disables the CPU check. |
 | `retries` | 2 | Resends for a missing or invalid reply, 0–10. |
 | `run_minutes` | 50 | Turn timeout, 1–1440 minutes. |

@@ -644,6 +644,7 @@ def pulse(store):
                 diagnostics.step("Collect replies and clean released workspaces")
                 scheduler.reconcile()
                 workspace.clean(store)
+                scheduler.relieve_disk_pressure()
                 if host.refresh_script(store):
                     diagnostics.step("Updated the scheduler to forward COPILOT_HOME")
                 profiles.refresh_idle(store)

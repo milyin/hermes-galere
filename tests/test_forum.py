@@ -83,6 +83,55 @@ def test_participants_are_not_role_aliases_or_supplied_by_the_model(tmp_path):
     assert not lab.pending
 
 
+def test_staff_reads_record_only_returned_posts_once_per_member(tmp_path):
+    lab = Lab(tmp_path)
+    tech = member(lab, "Technician")
+    repair = member(lab, "RepairService")
+    key = lab.operator("forum.create", body="@Technician @RepairService Please investigate")
+    lab.operator("forum.reply", topic=key, body="More context")
+    other = lab.operator("forum.create", body="@Technician Separate conversation")
+    lab.operator("forum.reply", topic=key, body="Latest update")
+    latest = thread(lab, key)["latest"]
+    lab.operator("forum.seen", topic=key, through=latest)
+    assert tech("list", unread=True)["rows"]
+    with pytest.raises(Error):
+        lab.tool("forum.read", topic=key)
+    with pytest.raises(Error):
+        tech("read", topic=key, limit=0)
+    assert all(not post["reads"] for post in thread(lab, key)["posts"])
+
+    lab.t += 7
+    first = {"member": "Technician", "at": lab.now()}
+    page = tech("read", topic=key, limit=1, actor="RepairService")
+    assert page["posts"][0]["reads"] == [first]
+    assert [p["reads"] for p in thread(lab, key)["posts"]] == [[], [], [first]]
+    lab.t += 4
+    earlier = {"member": "RepairService", "at": lab.now()}
+    repair("read", topic=key, before=page["before"], limit=1)
+    assert repair("list", unread=True)["rows"][0]["id"] == key
+    lab.t += 5
+    later = {"member": "Technician", "at": lab.now()}
+    tech("read", topic=key)
+    lab.boot()
+    assert [p["reads"] for p in thread(lab, key)["posts"]] == [[later], [earlier, later], [first]]
+    assert thread(lab, other)["posts"][0]["reads"] == []
+
+
+def test_v4_upgrade_preserves_seen_without_inventing_receipts(tmp_path):
+    lab = Lab(tmp_path)
+    key = lab.operator("forum.create", body="@GitHubManager Any progress?")
+    lab.tool("forum.read", topic=key)
+    with lab.store.transaction() as tx:
+        tx.execute("DROP TABLE forum_reads")
+        tx.execute("PRAGMA user_version=4")
+    lab.boot()
+    assert not lab.tool("forum.list", unread=True)["rows"]
+    assert thread(lab, key)["posts"][0]["reads"] == []
+    lab.t += 20
+    lab.tool("forum.read", topic=key)
+    assert thread(lab, key)["posts"][0]["reads"] == [{"member": "GitHubManager", "at": lab.now()}]
+
+
 def test_operator_browse_and_join_are_distinct_from_staff_visibility(tmp_path, monkeypatch):
     lab = Lab(tmp_path)
     tech = member(lab, "Technician")
@@ -249,7 +298,7 @@ def test_migration_of_open_closed_and_queued_messages_is_atomic_and_idempotent(t
         tx.notice("approval-" + card, "approval", "Approval", project=lab.project, card=card)
         tx.set_option("triage-technician", {"at": tx.at, "reason": "Slow turn", "run": run})
         tx.set_option("triage-repair", {"at": tx.at, "reason": "Reassess the previous version", "run": None})
-        for table in ("forum_deliveries", "forum_members", "forum_posts", "forum_topics"):
+        for table in ("forum_reads", "forum_deliveries", "forum_members", "forum_posts", "forum_topics"):
             tx.execute("DROP TABLE " + table)
         tx.execute("PRAGMA user_version=3")
     with ThreadPoolExecutor(max_workers=4) as executor:
@@ -257,7 +306,7 @@ def test_migration_of_open_closed_and_queued_messages_is_atomic_and_idempotent(t
     for _ in range(2):
         lab.boot()
         with lab.store.transaction(read=True) as tx:
-            assert tx.one("pragma user_version")["user_version"] == 4
+            assert tx.one("pragma user_version")["user_version"] == 5
             assert not tx.all("pragma foreign_key_check")
             assert tx.all("SELECT kind FROM notices") == [{"kind": "approval"}]
             assert not tx.all("SELECT * FROM options WHERE name LIKE 'triage-%'")
@@ -603,7 +652,7 @@ def test_only_the_migrated_worker_question_closes_when_the_block_clears(tmp_path
     question = ISSUE + "#issuecomment-6"
     lab.act("Developer", "blocked", links={"task": ISSUE, "question": question}, reason="Choose a version")
     with lab.store.transaction() as tx:
-        for table in ("forum_deliveries", "forum_members", "forum_posts", "forum_topics"):
+        for table in ("forum_reads", "forum_deliveries", "forum_members", "forum_posts", "forum_topics"):
             tx.execute("DROP TABLE " + table)
         tx.notice(
             "question-" + key, "question", "Choose a version", card=key, project=lab.project, url=question

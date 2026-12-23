@@ -971,32 +971,124 @@ def test_workspace_devices_and_card_admission(tmp_path, monkeypatch):
     assert lab.active("Developer")
 
 
-def test_workspace_on_another_filesystem(tmp_path):
-    import shutil
-    import tempfile
-
+@pytest.mark.parametrize("custom", [True, False])
+def test_park_action_releases_measured_card_folder(tmp_path, monkeypatch, custom):
     from .test_cards import change
+
+    volume = tmp_path / "volume"
+    volume.mkdir()
+    lab = Lab(tmp_path / "data", workspace_root=str(volume) if custom else "")
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, None))
+    monkeypatch.setattr("galere.service.Service", lambda store: lab.service)
+    card = lab.create()
+    lab.engine.tick()
+    folder = workspace.directory(lab.store, lab.active("Developer"))
+    folder.mkdir(parents=True)
+    artifact = folder / ".artifact"
+    artifact.write_bytes(os.urandom(1024 * 1024))
+    lab.act("Developer")
+    reviewer = workspace.directory(lab.store, lab.active("Reviewer"))
+    reviewer.mkdir()
+    (reviewer / "copy").hardlink_to(artifact)
+    other = reviewer / "scratch"
+    other.write_bytes(os.urandom(512 * 1024))
+    outside = tmp_path / "keep"
+    outside.mkdir()
+    (outside / "data").write_bytes(os.urandom(2 * 1024 * 1024))
+    link = reviewer / "link"
+    link.symlink_to(outside, target_is_directory=True)
+    change(lab, lambda cfg: cfg.update(workspace_root=str(outside)))
+    queued = lab.create()
+
+    def usage(**data):
+        return api.view(dict(action="workspace_usage", data=data))["value"]
+
+    size = sum(p.lstat().st_blocks * 512 for p in (folder.parent, folder, artifact, reviewer, other, link))
+    assert usage(project=lab.project) == {card: size, queued: 0}
+    assert usage(card=card) == {card: size}
+    assert usage(project="other") == {}
+    assert api.action(dict(action="card.park", data=dict(project=lab.project, card=card)))["ok"]
+    assert not lab.pending and not folder.parent.exists()
+    assert (outside / "data").stat().st_size == 2 * 1024 * 1024
+    assert usage(card=card) == {card: 0}
+    detail = lab.service.read("detail", dict(card=card))
+    assert detail["card"]["hold"] == "parked" and not detail["cleanup_pending"]
+
+
+def test_park_retries_when_cleanup_leaves_files(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    folder = lab.store.root / "work/cards" / card
+    folder.mkdir(parents=True)
+    (folder / "test").write_text("still here")
+    lab.operator("card.park", card=card)
+    with monkeypatch.context() as m:
+        m.setattr(workspace, "_remove", lambda path: None)
+        workspace.clean(lab.store)
+    assert lab.service.read("detail", dict(card=card))["cleanup_pending"]
+    assert workspace.usage(lab.store)[card] > 0
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.one("SELECT 1 FROM events WHERE kind='workspace.cleaned' AND card=?", card)
+    workspace.clean(lab.store)
+    assert not folder.exists()
+    assert not lab.service.read("detail", dict(card=card))["cleanup_pending"]
+    assert workspace.usage(lab.store)[card] == 0
+
+
+@pytest.fixture
+def second_volume(tmp_path):
+    import tempfile
 
     volume = Path("/dev/shm")
     if not os.access(volume, os.W_OK | os.X_OK) or volume.stat().st_dev == tmp_path.stat().st_dev:
         pytest.skip("Needs a second writable filesystem")
     with tempfile.TemporaryDirectory(dir=volume) as root:
-        lab = Lab(tmp_path, workspace_root=root)
-        with lab.store.transaction() as tx:
-            tx.set_option("settings", Settings(disk_mib=0).model_dump())
-        card = lab.create()
-        lab.engine.tick()
-        folder = workspace.directory(lab.store, lab.active("Developer"))
-        folder.mkdir(parents=True)
-        device = str(folder.stat().st_dev)
-        change(lab, lambda cfg: cfg.update(workspace_root=""))
-        sample = lab.engine.sample()
-        assert sample["disk_mib"] == lab.metrics["disk_mib"]
-        disk = sample["workspace_disks"][device]
-        assert disk["projects"] == [lab.project]
-        assert 0 <= disk["free_mib"] <= shutil.disk_usage(volume).total / 1048576
-        lab.operator("card.delete", card=card)
-        lab.engine.reconcile()
-        workspace.clean(lab.store)
-        assert not folder.parent.exists()
-        assert "workspace_disks" not in lab.engine.sample()
+        yield root
+
+
+def test_disk_pressure_only_parks_cards_on_the_affected_volume(tmp_path, second_volume, monkeypatch):
+    from galere import scheduler
+
+    from .test_cards import change, waiting_workspace
+
+    lab = Lab(tmp_path)
+    older, healthy = waiting_workspace(lab)
+    lab.t += 60
+    change(lab, lambda cfg: cfg.update(workspace_root=second_volume))
+    monkeypatch.setattr(scheduler, "disk_free", lambda path: 8192)
+    newer, affected = waiting_workspace(lab)
+    change(lab, lambda cfg: cfg.update(workspace_root=""))
+    lab.boot()
+    lab.t += 7 * 86400
+    monkeypatch.setattr(scheduler, "disk_free", lambda path: 100)
+    lab.engine.tick()
+    assert lab.board()[newer]["hold"] == "parked" and not affected.parent.exists()
+    assert healthy.exists() and not lab.board()[older]["hold"]
+    lab.engine.tick()
+    assert healthy.exists() and not lab.board()[older]["hold"]
+
+
+def test_workspace_on_another_filesystem(tmp_path, second_volume):
+    import shutil
+
+    from .test_cards import change
+
+    lab = Lab(tmp_path, workspace_root=second_volume)
+    with lab.store.transaction() as tx:
+        tx.set_option("settings", Settings(disk_mib=0).model_dump())
+    card = lab.create()
+    lab.engine.tick()
+    folder = workspace.directory(lab.store, lab.active("Developer"))
+    folder.mkdir(parents=True)
+    device = str(folder.stat().st_dev)
+    change(lab, lambda cfg: cfg.update(workspace_root=""))
+    sample = lab.engine.sample()
+    assert sample["disk_mib"] == lab.metrics["disk_mib"]
+    disk = sample["workspace_disks"][device]
+    assert disk["projects"] == [lab.project]
+    assert 0 <= disk["free_mib"] <= shutil.disk_usage(second_volume).total / 1048576
+    lab.operator("card.delete", card=card)
+    lab.engine.reconcile()
+    workspace.clean(lab.store)
+    assert not folder.parent.exists()
+    assert "workspace_disks" not in lab.engine.sample()

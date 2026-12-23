@@ -14,6 +14,8 @@ workers:
     effort: high
     prompt: |-
       Independently judge whether the work achieves the intended goal. Look for missing requirements, regressions and unsupported conclusions.
+
+      After publishing a positive review, remove all temporary files from this card’s scratch directory, regardless of who created them. This includes temporary builds, caches and test files in every Worker’s workspace for this card. Leave only work results, including unpublished changes and supporting evidence, while waiting for operator approval. Stay within this card’s directory and do not follow symbolic links.
     harness: codex
     role: Reviewer
   Merger:

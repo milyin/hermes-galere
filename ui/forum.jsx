@@ -573,12 +573,42 @@ function MessageText({ text }) {
   )
 }
 
+function ReadStatus({ reads }) {
+  const hint = useId()
+  const [visible, show] = useState(false)
+  if (!reads.length) return <Tag>No Staff reads</Tag>
+  return (
+    <span className="gl-read-status" onMouseEnter={() => show(true)} onMouseLeave={() => show(false)}>
+      <button
+        type="button"
+        aria-describedby={hint}
+        onFocus={() => show(true)}
+        onClick={() => show(true)}
+        onBlur={() => show(false)}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') show(false)
+        }}
+      >
+        <Tag tone="teal">Read by {reads.length}</Tag>
+      </button>
+      <span id={hint} role="tooltip" className="gl-read-times" hidden={!visible}>
+        {reads.map(({ member, at }) => (
+          <span key={member}>
+            {byName(member)} · {new Date(at * 1000).toLocaleString()}
+          </span>
+        ))}
+      </span>
+    </span>
+  )
+}
+
 function Post({ post, scope, latest }) {
   const { state } = useApp()
   return (
     <li className="gl-forum-post" ref={latest}>
-      <div className="gl-row">
+      <div className="gl-row gl-post-header">
         <Person name={post.author} />
+        <ReadStatus reads={post.reads} />
         {post.closing ? <Tag>Closed topic</Tag> : null}
         <time dateTime={new Date(post.at * 1000).toISOString()}>{format(post.at, true)}</time>
       </div>

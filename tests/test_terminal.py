@@ -274,6 +274,7 @@ def test_local_checkout_preserved_worker_identity_and_environment(tmp_path, monk
     def start(args, **kw):
         if args[0] != harness:
             return popen(args, **kw)
+        assert all(kw["env"][key] == str(folder / ".tmp") for key in ("TMPDIR", "TMP", "TEMP"))
         assert "GH_TOKEN" not in kw["env"] and "fixture-grant" not in str(kw)
         assert "operator-value" not in str(kw) and "private-key" not in str(kw)
         temp.append(Path(kw["env"]["GH_CONFIG_DIR"]))

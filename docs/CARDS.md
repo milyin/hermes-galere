@@ -62,6 +62,8 @@ Manual changes to GitHub cards can be reconciled on the next Manager check. Keep
 
 ## Priority and dependencies
 
+In **Cards**, select the number in the **Priority** column, or open a card and choose **Edit priority**. Enter the new base priority and choose **Save priority**. This changes only the card’s priority. The list shows the effective priority used for scheduling, so a higher inherited priority or a plan can keep the card in the same position. Editing the base priority leaves the Architect’s plan unchanged.
+
 The **priority** is an integer from −9999 to 9999. Zero is normal. Higher values run first within a project. The Architect gives each active umbrella a distinct priority from 1 to 9999. Its required tasks follow that priority and their checklist order. When several active plans share a task, the highest priority wins. A prerequisite inherits the highest priority of its open, unheld dependents, even through several dependencies. This is its **effective priority**. Remaining ties use creation order, then card ID. Projects have separate [Worker slots](SCHEDULES.md#worker-slots).
 
 Being part of a plan does not make an issue a blocking prerequisite. Declare a dependency only when one task really requires another.
@@ -150,6 +152,10 @@ For a **manual card without a GitHub issue**, choose **Authorize delivery** for 
 
 A **session** is one Worker’s conversation in Codex or Copilot. A **turn** is one request and response. The **workspace** contains that Worker’s local checkouts for this card. A Developer and a Reviewer have separate sessions and workspaces. Repeated turns normally reuse each Worker’s own session. Closing the WebApp leaves active runs alone.
 
+**Cards** shows the disk space used by each card folder, including checkouts and temporary files from all its Workers. Open a card to check its size after **Park**. Galère waits for active work to stop, removes the entire folder and checks that it is gone. **Cleanup pending** means removal is still queued. If removal fails, Galère retries on the next scheduler check. Check the workspace disk and permissions if the message persists.
+
+The reading uses allocated space, skips symbolic link targets and counts hard links within the folder once. A missing folder shows **0 B**. **Unavailable** means Galère could not measure it. Free space can increase by less than the reading if other programs still have files open or other folders share the same data.
+
 A scheduled run starts a fresh session. Previous sessions and scheduled runs can be read from available logs. [Retention limits](SCHEDULES.md#history-and-retention) apply.
 
 ## Talk to a Worker
@@ -195,8 +201,14 @@ For the latest Galère run log only, use `hermes galere-session Developer abc123
 | --- | --- | --- |
 | Repeat an interrupted step | **Retry step** | Clears the failure count and tries the saved step and Worker settings again. Fix the cause first. |
 | Ask for another pass | **Return to step** | Goes to the selected step in the captured pipeline and clears approval. |
-| Free disk space and keep the issue reserved | **Park** | Stops work, drops queued messages and removes checkouts. **Unpark** rebuilds clean checkouts on demand and can reuse retained CLI history. |
+| Free disk space and keep the issue reserved | **Park** | Stops work, drops queued messages and removes the entire card folder, including unpublished files. **Unpark** rebuilds clean checkouts on demand and can reuse retained CLI history. |
 | Start the card from step one | **Restart card** | Returns to the queue. Captures the [latest workflow](PIPELINES.md#change-a-running-pipeline) when work starts. Clears approval, holds, messages, session associations and checkouts. Keeps the source, prerequisites and history. |
 | Release the issue entirely | **Delete** | Removes the card from use, clears dependency links and releases its issue. An open eligible issue may immediately get a new card. Historical statistics retain a deletion marker. |
 
 For a project-wide break, [pause the project](SETUP.md#8-maintenance-and-repair). This lets active work finish.
+
+### Automatic parking when disk space is low
+
+After routine cleanup, if Hermes storage or a card workspace disk falls below the [free space minimum](CONFIGURATION.md#installation-settings), Galère parks at most one card per scheduler check across all running projects. It considers cards unchanged for at least seven days, oldest change first. The card must be blocked or waiting for approval, a proposal decision, prerequisites or subtasks. Its saved workspace must be nonempty and on an affected disk, even if the project now uses a different folder. Galère skips cards with a hold, an active run, queued messages or pending cleanup.
+
+**Parking removes all of the card’s checkouts, including unpublished changes.** The issue stays reserved. Check **Overview → Needs your decision** for the low disk space notice. Choose **View card → Unpark** to resume from the saved step. Recovering disk space alone leaves the card parked.

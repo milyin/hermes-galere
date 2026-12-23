@@ -634,6 +634,46 @@ class Scheduler:
             )
         return run
 
+    def relieve_disk_pressure(self):
+        """Park at most one waiting card per pulse, after routine cleanup and before admission."""
+        free_by_device = {device: disk["free_mib"] for device, disk in workspace_disks(self.store).items()}
+        free_by_device[str(self.store.root.stat().st_dev)] = self.probe()["disk_mib"]
+        with self.store.transaction() as tx:
+            floor = settings(tx)["disk_mib"]
+            low = {device: free for device, free in free_by_device.items() if free < floor}
+            if not low:
+                return
+            # Selection and parking share the write lock. Manual Park can cancel a
+            # run or discard a conversation, neither of which is appropriate here.
+            candidates = tx.all(
+                """SELECT c.id,c.title,c.project FROM cards c JOIN projects p ON p.id=c.project
+                   WHERE p.removed IS NULL AND p.paused=0 AND c.deleted IS NULL AND c.hold=''
+                     AND c.phase IN ('approval','report_decision','tracking','prerequisites','blocked')
+                     AND c.changed<=?
+                     AND NOT EXISTS (SELECT 1 FROM runs WHERE card=c.id AND handled=0)
+                     AND NOT EXISTS (SELECT 1 FROM messages WHERE card=c.id)
+                     AND NOT EXISTS (SELECT 1 FROM cleanup WHERE card=c.id)
+                   ORDER BY c.changed,c.id""",
+                tx.at - 7 * 86400,
+            )
+            for row in candidates:
+                card = row["id"]
+                free = low.get(workspace.reclaimable_device(tx, card))
+                if free is None:
+                    continue
+                cards.command(tx, row["project"], card, "park")
+                tx.notice(
+                    "disk-" + card,
+                    "parked",
+                    f"Low disk space ({free:g} MiB free, minimum {floor} MiB). Unpark to resume {row['title']}",
+                    project=row["project"],
+                    card=card,
+                )
+                break
+            else:
+                return
+        workspace.clean(self.store)
+
     def timers(self, *, checked_at=None):
         with self.store.transaction(read=True) as tx:
             # Hermes can tick just before a minute boundary. Allow one poll
@@ -1142,6 +1182,7 @@ class Scheduler:
     def tick(self, *, timers=True):
         self.reconcile()
         if timers:
+            self.relieve_disk_pressure()
             self.timers()
             self.health()
             self.deliver_forum()

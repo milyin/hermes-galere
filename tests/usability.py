@@ -19,7 +19,7 @@ import httpx
 from fastapi import FastAPI
 from playwright.sync_api import expect, sync_playwright
 
-from galere import api, diagnostics, host, runs
+from galere import api, diagnostics, host, runs, workspace
 from galere.github import Apps
 from galere.logs import Log
 from galere.scheduler import Scheduler, complete
@@ -1190,7 +1190,35 @@ def cards_and_sessions(w):
     w.click("Save card")
     w.contains("Collect notes · waiting for closure")
     w.audit("waiting-card")
+    w.click("Edit priority")
+    priority = w.field("Priority")
+    expect(priority).to_have_value("10")
+    expect(w.button("Save priority")).to_be_disabled()
+    for invalid in ("", "1.5", "10000", "-10000"):
+        priority.fill(invalid)
+        w.click("Save priority")
+        w.has("Use a whole number from −9999 to 9999.")
+        expect(priority).to_be_focused()
+    priority.fill("-9999")
+    w.click("Save priority")
+    w.contains("Priority -9999")
+    w.contains("Collect notes · waiting for closure")
     w.close()
+    w.page.set_viewport_size(dict(width=360, height=740))
+    w.click("Edit priority for Propose documentation, effective priority -9999")
+    expect(priority).to_have_value("-9999")
+    w.audit("priority-phone")
+    priority.fill("9999")
+    w.click("Save priority")
+    expect(w.root.get_by_role("dialog")).to_have_count(0)
+    w.button("Edit priority for Collect notes, effective priority 9999").press("Enter")
+    expect(priority).to_have_value("0")
+    w.contains("is currently 9999")
+    priority.fill("5")
+    w.click("Cancel")
+    w.click("Discard changes")
+    w.contains("(base 0)")
+    w.page.set_viewport_size(dict(width=1280, height=860))
     w.nav("Overview")
     w.page.evaluate("window.textSelectionCommand.run()")
     activity = w.root.locator(".gl-event button").filter(has_text="Propose documentation").first
@@ -1272,7 +1300,10 @@ def cards_and_sessions(w):
     w.home.finish(links={"task": source, "delivery": pull})
     w.home.engine.dispatch()
     forge.report(w.home.pending[0], pull)
-    w.home.finish("accept")
+    reviewed = w.home.finish("accept")
+    folder = workspace.directory(w.home.store, reviewed)
+    folder.mkdir(parents=True)
+    (folder / "test").write_bytes(b"x" * 1024 * 1024)
     w.click("Refresh")
     w.nav("Overview")
     w.click("Awaiting approval 1")
@@ -1280,9 +1311,14 @@ def cards_and_sessions(w):
     w.contains("On GitHub, approve")
     w.audit("external-approval")
     expect(w.button("Authorize delivery")).not_to_be_visible()
+    w.contains("Disk 1 MiB")
+    w.contains("Card disk now · 1 MiB")
     w.click("Park")
-    w.click("Park card")
-    w.has("Unpark")
+    with patch.object(api, "_wake", lambda app: workspace.clean(app.store)):
+        w.click("Park card")
+        w.has("Unpark")
+    w.contains("Card disk now · 0 B")
+    assert not folder.parent.exists()
     w.audit("parked")
     w.click("Unpark")
     w.has("Park")
