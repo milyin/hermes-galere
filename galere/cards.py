@@ -225,6 +225,10 @@ def published_lists(tx, project, updates):
         record_plan(tx, row, update, old, batch=batch)
 
 
+def unfinished(outcomes):
+    return [url for url, status in outcomes.items() if status not in {"closed", "deleted"}]
+
+
 def membership(tx, project, rows):
     """Classify each required link, preserving recorded deletion vs unknown intake."""
     live = {r["source"]: r for r in rows.values() if r["source"]}
@@ -239,7 +243,7 @@ def membership(tx, project, rows):
             else:
                 outcomes[link] = row["plan"].get("external", {}).get(link, "awaiting intake")
         row["subtasks"] = outcomes
-        row["unfinished"] = [url for url, status in outcomes.items() if status not in {"closed", "deleted"}]
+        row["unfinished"] = unfinished(outcomes)
 
 
 def tombstone(project, source):
@@ -767,7 +771,7 @@ def reject_evidence(tx, row, reason, outcome="stale"):
     positions = [
         flow.destination(snap, k)
         for k, kind in steps.publications(current(row)).items()
-        if kind in {"integration", "proposal", "plan", "assessment", "findings"}
+        if steps.duty(kind) in {"integration", "proposal", "plan", "assessment", "findings"}
     ]
     if not positions:
         raise Error("Missing check for a changed precondition.")

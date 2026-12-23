@@ -95,19 +95,28 @@ def scenarios(w):
     w.click("umbrella")
     w.contains("Wait for subtasks")
     w.contains("Whole goal decision")
+    w.contains("Signed outstanding subtasks")
+    w.contains("Signed review requesting changes")
     w.click("Wait for subtasks tasks step")
     expect(w.field("Choose operation")).to_have_value("operation.subtasks")
     w.click("Architect assess step")
     expect(w.field("Choose operation")).to_have_value("step.assess")
     expect(w.field("Destination for more_work on assess")).to_have_value("to.tasks")
+    expect(w.field("Destination for more_work on assess").locator('option[value="to.review"]')).to_have_count(
+        0
+    )
     w.click("Reviewer review step")
     expect(w.field("Choose operation")).to_have_value("step.verify_goal")
     expect(w.field("Destination for decline on review")).to_have_value("to.assess")
     expect(w.root.get_by_role("dialog")).to_have_count(0)
+    expect(w.field("Destination for decline on review").locator('option[value="to.decision"]')).to_have_count(
+        0
+    )
     w.audit("edit-umbrella")
     w.click("Open operation for review")
     expect(w.field("Worker")).to_have_value("Reviewer")
     assert "Independently verify the whole objective" in w.field("Operation prompt").input_value()
+    w.contains("Require a fresh assessment before approval.")
     w.audit("configured-goal-review")
     w.nav("Schedules")
     w.contains("New evidence on · Idle queue on")

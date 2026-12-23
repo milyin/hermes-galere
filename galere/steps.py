@@ -71,7 +71,7 @@ def check_definition(name, definition, workers):
         if not isinstance(key, str) or not NAME.fullmatch(key):
             raise ValueError(f"{path} · Start each choice name with a letter and use up to 48 characters.")
         check_choice(choice, f"{path} / {key}")
-    kinds = set(outputs(definition).values())
+    kinds = {duty(output) for output in outputs(definition).values()}
     if len(kinds) > 1 and not kinds <= {"delivery", "report"}:
         raise ValueError(f"{path} · Use separate operations for these publications.")
 
@@ -138,6 +138,20 @@ OUTPUTS = {
     ),
     "assessment": _output(
         "Goal assessment", "Sign the assessment on this umbrella.", "objective", "Architect", "plan"
+    ),
+    "worklist": _output(
+        "Outstanding subtasks",
+        "Sign a checklist on this umbrella with at least one outstanding task.",
+        "objective",
+        "Architect",
+        "plan",
+    ),
+    "gaps": _output(
+        "Review requesting changes",
+        "Sign the independent findings on this umbrella. Require a fresh assessment before approval.",
+        "objective",
+        "Reviewer",
+        "report",
     ),
     "findings": _output(
         "Independent findings",
@@ -234,8 +248,13 @@ def publications(node):
     return {key: PRIOR_OUTPUT[value] for key, value in old.items()}
 
 
+def duty(output):
+    """Related publications share Worker context but provide different evidence."""
+    return {"worklist": "assessment", "gaps": "findings"}.get(output, output)
+
+
 def has(node, *kinds):
-    return not set(kinds).isdisjoint(publications(node).values())
+    return any(duty(output) in kinds for output in publications(node).values())
 
 
 def publication(node, result):
@@ -296,5 +315,5 @@ def role_for(output):
 def protections(node):
     """Preserve the approval and context requirements when repairing a step."""
     return {"integration", "proposal", "plan", "assessment", "findings"}.intersection(
-        publications(node).values()
+        duty(output) for output in publications(node).values()
     )

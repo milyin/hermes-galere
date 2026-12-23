@@ -256,6 +256,8 @@ The GitHub Manager's `scan` exposes each card’s `dependencies`, `require_close
 
 A [Developer report without a PR](CONTRACTS.md#report-discussions) uses card phases `report_review`, `report_decision` and `report_apply`. Use `active_pipeline` and `node` to locate the configured step. Its links include `report`, `proposal`, optional `feedback`, final `approval` and verified `plan` links after closure. The link map is locked during this discussion. The `proposal` notice opens the latest Architect comment. For a card at `report_decision`, supply the operator’s latest issue reply to `feedback` as `evidence` or to `confirm` as `comment`. The Architect handles revision and closure. `card.route` and local acceptance are unavailable.
 
+For objective operations, `catalog.publications` includes [two choices for further work](CONTRACTS.md#worker-publications). Use `publish: worklist` for a signed checklist with outstanding tasks and `publish: gaps` for a review requesting changes. The preview validates the required `links.plan` or `links.report` field. Source lookups and signature checks happen during execution. Neither publication supplies evidence for the next approval.
+
 Umbrella cards expose an ordered `plan.children` list of source links and `plan.remaining` from the last signed checklist. `subtasks` maps each required link to its latest outcome. `unfinished` identifies unresolved links. The `plan` object is empty until a matching plan is read. Members expose `parents` (card IDs), `position` and `effective`. A `scan` reconciles plans. `card.route` on an umbrella card requests reassessment and invalidates the current closure decision. [Planning and evidence](CARDS.md#umbrella-issues) explain the contract.
 
 ### Local state repair

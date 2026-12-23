@@ -1,4 +1,4 @@
-const GALERE_BUILD = "04b639743ef88ffe";
+const GALERE_BUILD = "aa55f9f82d773bba";
 // main.jsx
 import React18, { useCallback as useCallback2, useEffect as useEffect15, useRef as useRef11, useState as useState17, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -2233,6 +2233,8 @@ var inputOf = (pipe) => pipe?.input || "task";
 var routeName = (r) => r.to ? "to." + r.to : r.pipeline ? "pipeline." + r.pipeline : r.complete ? "complete" : r.wait ? "wait." + r.wait : "";
 var sequenceOf = (p) => [p.entry, ...Object.keys(p.states).filter((k) => k !== p.entry)];
 var own = (map, key) => map && Object.hasOwn(map, key) ? map[key] : void 0;
+var duties = { worklist: "assessment", gaps: "findings" };
+var publicationDuty = (output) => own(duties, output) || output;
 var trimmed = (list) => list.map((v) => v.trim()).filter(Boolean);
 var entries = Object.entries;
 var slot = "{{choices}}";
@@ -2247,6 +2249,13 @@ function connects(d, p, node, key, route) {
   const output = d.steps[node.step]?.choices[key]?.publish;
   if (output === "integration" || output === "plan") return linkedOperation(p, route) === "close";
   if (output === "report") return !!route.pipeline && inputOf(d.pipelines[route.pipeline]) === "report";
+  if (output === "worklist" || output === "gaps") {
+    const target = route.pipeline ? d.pipelines[route.pipeline] : p;
+    const next = target?.states[route.pipeline ? target.entry : route.to];
+    if (next?.wait === "objective" || next?.operation === "close") return false;
+    const choices = d.steps[next?.step]?.choices || {};
+    if (Object.values(choices).some((choice) => publicationDuty(choice.publish) === "findings")) return false;
+  }
   if (route.pipeline) {
     const target = inputOf(d.pipelines[route.pipeline]);
     return target === inputOf(p) || node.operation === "check_report" && key === "verified" && target === "report";
@@ -2539,7 +2548,7 @@ var previousOutputs = {
   targets: "assessment",
   check_tasks: "assessment"
 };
-var publishes = (node, ...kinds2) => Object.values(node?.choices || {}).some((choice) => kinds2.includes(choice.publish)) || [node?.assignment, ...Object.values(node?.checks || {})].some((op) => kinds2.includes(previousOutputs[op]));
+var publishes = (node, ...kinds2) => Object.values(node?.choices || {}).some(({ publish }) => kinds2.includes(publicationDuty(publish))) || [node?.assignment, ...Object.values(node?.checks || {})].some((op) => kinds2.includes(previousOutputs[op]));
 var currentNode = (row, cfg) => {
   const p = definition(row, cfg);
   return p?.states?.[row.node || p.entry];
