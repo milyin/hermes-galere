@@ -33,7 +33,11 @@ def local_login(env, host):
     assert host.startswith("127.0.0.1:")
     hosts = Path(env["GH_CONFIG_DIR"]) / "hosts.yml"
     config = hosts.read_text()
-    hosts.write_text(config + config.replace("github.com:", host + ":"))
+    # gh 2.98 looks up the host with its port, while 2.107 uses just the hostname.
+    hostname = host.partition(":")[0]
+    hosts.write_text(
+        config + config.replace("github.com:", host + ":") + config.replace("github.com:", hostname + ":")
+    )
 
 
 def run_fixture(store, run_id):
