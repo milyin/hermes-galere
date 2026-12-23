@@ -211,6 +211,11 @@ repositories:
 <td>1–128 simultaneous Worker invocations in this project.</td>
 </tr>
 <tr>
+<td><code>workspace_root</code></td>
+<td>Absolute folder path, empty</td>
+<td>Optional <a href="/hermes-galere/docs/configuration/#card-workspace-folder">card workspace folder</a> on the gateway.</td>
+</tr>
+<tr>
 <td><code>external_issues</code></td>
 <td><code>authorize</code> or <code>allow</code></td>
 <td>Defaults to requiring operator authorization for outside issues.</td>
@@ -247,6 +252,10 @@ repositories:
 </tr>
 </tbody>
 </table></div>
+<h2 id="card-workspace-folder">Card workspace folder<a class="permalink" href="#card-workspace-folder" aria-label="Link to Card workspace folder">#</a></h2>
+<p>To keep large checkouts off the Hermes disk, create a private folder on another volume and give the gateway account write access. In <strong>Project → General → Card workspace folder</strong>, enter its absolute path without symbolic links. Leave the field blank to use Hermes storage. The path is part of <code>project.yaml</code> and its Git backup. Check it after restoring on another machine.</p>
+<p>Galère creates <code>cards/&lt;card&gt;/&lt;Worker&gt;</code> under the folder. Each card keeps the location it used at first start, including after a settings change, parking and unparking, or a terminal resume. New and restarted cards use the latest setting. Galère does not move existing files. <strong>Restart removes unpublished work and starts new sessions.</strong> Scheduled jobs, logs, project Git and the database stay in Hermes storage.</p>
+<p>Keep the volume mounted while cards use it. If the folder becomes inaccessible, check the refused starts in <strong>Stats → Events</strong> and restore access. Cleanup retries on later scheduler checks.</p>
 <h2 id="repositories-and-identities">Repositories and identities<a class="permalink" href="#repositories-and-identities" aria-label="Link to Repositories and identities">#</a></h2>
 <p>An App entry requires positive integer <code>id</code> and <code>installation</code> values and a <code>slug</code> string, the part after <code>github.com/apps/</code>. The alias is local to the project. Separate installations under different owners can use the same App key.</p>
 <p>A repository requires <code>name</code> in <code>owner/repository</code> form. Its <code>branch</code> defaults to <code>main</code> and its <code>app</code> alias defaults to <code>default</code>. Optional <code>identities</code> maps agent names to App aliases. Galère tries the repository’s assignment for that agent first, then <code>worker_apps</code> for a Worker, then the repository default. Each referenced alias must exist.</p>
@@ -478,7 +487,7 @@ pipelines:
           <a href="/hermes-galere/docs/troubleshooting/"><span>Previous</span>Troubleshooting</a><a href="/hermes-galere/docs/api/"><span>Next</span>WebApp, CLI and Staff API</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#edit-and-save">Edit and save</a><a class="h2" href="#reuse-a-workflow">Reuse a workflow</a><a class="h2" href="#merge-a-template-update">Merge a template update</a><a class="h2" href="#minimal-project">Minimal project</a><a class="h2" href="#project-fields">Project fields</a><a class="h2" href="#repositories-and-identities">Repositories and identities</a><a class="h2" href="#workflow-fields">Workflow fields</a><a class="h2" href="#agents-and-jobs">Agents and jobs</a><a class="h3" href="#step-and-placement">Step and placement</a><a class="h3" href="#upgrading">Upgrading</a><a class="h2" href="#installation-settings">Installation settings</a><a class="h2" href="#developer-settings">Developer settings</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#edit-and-save">Edit and save</a><a class="h2" href="#reuse-a-workflow">Reuse a workflow</a><a class="h2" href="#merge-a-template-update">Merge a template update</a><a class="h2" href="#minimal-project">Minimal project</a><a class="h2" href="#project-fields">Project fields</a><a class="h2" href="#card-workspace-folder">Card workspace folder</a><a class="h2" href="#repositories-and-identities">Repositories and identities</a><a class="h2" href="#workflow-fields">Workflow fields</a><a class="h2" href="#agents-and-jobs">Agents and jobs</a><a class="h3" href="#step-and-placement">Step and placement</a><a class="h3" href="#upgrading">Upgrading</a><a class="h2" href="#installation-settings">Installation settings</a><a class="h2" href="#developer-settings">Developer settings</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
