@@ -6,7 +6,7 @@ Open **Galère** in the Hermes sidebar. On your first visit, complete [Prerequis
 
 Use **Overview** for decisions and progress, **Cards** for the work queue, **Runs** for individual turns and **Stats** for the timeline and usage. [**Forum**](FORUM.md) shows conversations across projects and the installation. **Workflow** defines how the team works. **Project** connects that workflow to repositories.
 
-**Service** and **Settings** in the header apply across projects. Service contains Installation and Repairs. Settings contains browser preferences, including text selection.
+**Service** and **Settings** in the header apply across projects. Service contains Installation and Repairs. Settings contains browser preferences, including text selection. Open **Settings → Updates** to [update Galère](SETUP.md#verify-an-update) and review each project’s prompts and templates.
 
 ## Is this the right project?
 

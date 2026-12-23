@@ -84,7 +84,7 @@ export function Workflow() {
   const [view, choose] = useState(() => {
     const last = pipelineSelection.current.get(project.id)
     if (destination?.pipeline) return { pipe: destination.pipeline }
-    if (Object.hasOwn(pages, destination)) return { page: pages[destination] }
+    if (destination !== 'workflow.yaml' && Object.hasOwn(pages, destination)) return { page: pages[destination] }
     return last || { page: 'team' }
   })
   const savedStep = useRef({ kind: view.kind, id: view.id })
@@ -239,6 +239,9 @@ export function Workflow() {
     if (!editor.raw && (key === 'Team' || key === 'Schedules') && !prepare()) return
     editor.changeView(next, key === 'workflow.yaml')
   }
+  useEffect(() => {
+    if (destination === 'workflow.yaml') switchTab(destination)
+  }, [])
   const shortcut = (event) => {
     if (pending || saving || event.defaultPrevented || event.isComposing) return
     const key = event.key.toLowerCase()

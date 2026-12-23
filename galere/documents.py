@@ -544,6 +544,16 @@ def edit(store, data):
     current, saved, bases = snapshot(store, data)
     templates = {name: installed(name) for name in FILES}
     op = data.get("op", "open")
+    if op == "status":
+        local, incoming = (dict(_items(_values("workflow", pair["workflow"]))) for pair in (saved, templates))
+        return {
+            "pending": [name for name in FILES if bases[name] != templates[name]],
+            "different": [
+                ".".join(key)
+                for key in sorted(local.keys() | incoming.keys())
+                if local.get(key) != incoming.get(key)
+            ],
+        }
     if op == "updates":
         previous, latest = bases["workflow"], templates["workflow"]
         if previous == latest:
@@ -585,7 +595,7 @@ def edit(store, data):
         parse(files)
         merged = merge(name, text, bases[name], template)
         return {"text": merged, "template": digest(template), "conflicts": len(CONFLICT.findall(merged))}
-    raise Error("Choose updates, open, validate, format, compare or merge.")
+    raise Error("Choose status, updates, open, validate, format, compare or merge.")
 
 
 CONFLICT = re.compile(

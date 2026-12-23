@@ -6,6 +6,8 @@ export const traceId = () =>
 
 const names = {
   'card.track': 'Checking and tracking an umbrella issue',
+  check_update: 'Checking for Galère updates',
+  update_plugin: 'Updating Galère',
   check_prerequisites: 'Checking prerequisites',
   check_tools: 'Checking local tools',
   check_start: 'Checking project settings',
