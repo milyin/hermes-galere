@@ -19,7 +19,7 @@ hermes webapp
 
 Open **Galère** in the WebApp. If the sidebar entry is missing, turn on **Hermes Market → Galère → Desktop**. This switch also controls the browser version.
 
-**Already installed?** Run `hermes plugins update galere` in the default profile, reload Galère and run `hermes galere-check`. See [how to verify an update](docs/SETUP.md#verify-an-update) if the checks stay blank or Hermes reports an unknown command.
+**Already installed?** In the default profile, open **Settings → Updates → Check for updates** or run `hermes plugins update galere`. After updating, reload Galère and run `hermes galere-check`. See [how to verify an update](docs/SETUP.md#verify-an-update) if the checks stay blank or Hermes reports an unknown command.
 
 1. Check [Prerequisites](docs/SETUP.md#prerequisites). Install Git and `gh`, then sign in to [Codex](docs/SETUP.md#how-codex-runs), [Copilot](docs/SETUP.md#how-copilot-runs) or both as the user running Hermes. Choose **Check again** after a change.
 2. Choose **Set up GitHub App**. The App publishes as a bot so you can approve from your own account. Use the [prefilled GitHub form](docs/SETUP.md#register-the-bot) or an existing App. Enter its numeric **App ID** and install it on the repository.

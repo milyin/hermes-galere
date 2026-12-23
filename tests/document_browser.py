@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import expect
 
-from galere import documents
+from galere import documents, updates
 from galere.projects import History
 
 from .test_github import key
@@ -164,6 +164,12 @@ def merge(w, history):
     # Installing a new build reloads the WebApp. Start from the saved Git revision.
     w.nav("Overview")
     with patch.object(documents, "installed", templates.__getitem__):
+        w.nav("Updates")
+        w.has("Review project.yaml")
+        w.has("Review workflow.yaml")
+        w.root.get_by_text("Prompts and definitions that differ", exact=False).click()
+        w.has("base prompts → common")
+        assert history.files() == original and history.files(templates=True) == old
         w.nav("Workflow")
         w.contains("base prompts → common")
         w.click("Review workflow update")
@@ -291,9 +297,48 @@ def reuse(w, old):
     assert target.document()["operator"] == "operator"
     assert "local.yaml" not in target.files()["project"]
 
+    w.nav("Updates")
+    w.has("Template bases current")
+    w.has("Review project.yaml")
+    w.has("Review workflow.yaml")
+    w.page.set_viewport_size(dict(width=320, height=700))
+    w.audit("project-updates-phone")
+    w.page.set_viewport_size(dict(width=1280, height=860))
+    w.click("Open project.yaml for " + old.document()["name"])
+    expect(textbox(w, "project")).to_have_value(old.files()["project"])
+    w.nav("Updates")
+    w.click("Open workflow.yaml for Custom workflow")
+    expect(textbox(w, "workflow")).to_have_value(text)
+    w.has("Current template")
+
+
+def update_controls(w):
+    w.nav("Updates")
+    w.has("No projects connected.")
+    with patch.object(updates, "check", return_value=dict(status="current", current="a" * 40)):
+        w.click("Check for updates")
+        w.has("Up to date")
+        expect(w.button("Update Galère")).to_have_count(0)
+    offer = dict(current="a" * 40, latest="b" * 40)
+    with (
+        patch.object(updates, "check", return_value=dict(status="available", **offer)),
+        patch.object(updates, "install", return_value=dict(revision=offer["latest"])) as install,
+    ):
+        w.click("Check for updates")
+        w.click("Update Galère")
+        w.click("Cancel")
+        install.assert_not_called()
+        w.audit("update-offer")
+        w.click("Update Galère")
+        w.dialog("Update Galère").get_by_role("button", name="Update Galère").click()
+        w.contains("Update installed")
+        install.assert_called_once_with(w.home.store, offer)
+        expect(w.button("Update Galère")).to_have_count(0)
+
 
 def scenarios(w):
     home = w.home
+    update_controls(w)
     w.nav("Service")
     w.click("Edit Technician")
     w.contains("Shared across every project")

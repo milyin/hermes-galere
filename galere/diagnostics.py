@@ -18,6 +18,8 @@ from .store import event_log
 
 _current = ContextVar("galere_operation", default=None)
 ACTIONS = {
+    "check_update",
+    "update_plugin",
     "check_prerequisites",
     "check_start",
     "check_tools",

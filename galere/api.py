@@ -156,6 +156,11 @@ def _call(envelope, *, write):
         store, staff = host.installation()
         app = Service(store)
         if write:
+            if action in ("check_update", "update_plugin"):
+                if staff:
+                    raise Error("Open Galère in the default Hermes profile to manage updates.")
+                if not envelope.get("build"):
+                    raise Error("Supply the current Galère build to manage updates.")
             with diagnostics.operation(store, action, data, trace=envelope.get("trace")) as operation:
                 if staff and action in owner.OPERATOR:
                     diagnostics.step("Run checks in the default Hermes profile")
