@@ -1,4 +1,4 @@
-const GALERE_BUILD = "c5c7cf8e0fa224ce";
+const GALERE_BUILD = "5797e066c126d9c1";
 // main.jsx
 import React19, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState18, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -2674,6 +2674,7 @@ var activityNames = {
   "card.park": "Card parked",
   "card.unpark": "Card unparked",
   "card.restart": "Card restarted",
+  "workspace.saved": "Workspace saved on restart",
   "card.delete": "Card deleted",
   "card.terminate": "Stop requested",
   "card.retry": "Retry requested",
@@ -3346,6 +3347,7 @@ function CardSheet({ card }) {
   const disk = useQuery("workspace_usage", { card }, 15e3);
   if (!data) return /* @__PURE__ */ React7.createElement(Sheet, { name: "Loading card", close });
   const row = data.card;
+  const saved = data.saved_workspaces || [];
   const send = (action, extra = {}, done) => act("card." + action, { project: row.project, card, ...extra }, done);
   const confirm = (name, note, action) => ask(name, note, () => send(action, {}, action === "delete" ? close : void 0));
   const live = row.hold === "controlled";
@@ -3385,7 +3387,7 @@ function CardSheet({ card }) {
           disabled: !!data.terminal,
           onClick: () => confirm(
             "Restart card",
-            "Stop work and return this card to the queue. " + (row.selection?.manual === false ? "Current routing selects " + row.automatic_pipeline + ". " : "The card will use " + row.pipeline + ". ") + "Gal\xE8re captures the workflow when work starts. Restart clears approval, queued messages, operator control, sessions and checkouts. " + (row.source ? "Only the task link stays on the card. GitHub history is preserved." : "The card keeps its links."),
+            "Stop work and return this card to the queue. " + (row.selection?.manual === false ? "Current routing selects " + row.automatic_pipeline + ". " : "The card will use " + row.pipeline + ". ") + "Restart clears approval, queued messages, operator control and sessions. Gal\xE8re saves the entire workspace on disk, including clean checkouts. Review the saved folder on the card and remove it when safe. " + (row.source ? "Only the task link stays on the card. GitHub history is preserved." : "The card keeps its links."),
             "restart"
           )
         },
@@ -3405,6 +3407,7 @@ function CardSheet({ card }) {
     )),
     /* @__PURE__ */ React7.createElement("h2", null, row.title),
     /* @__PURE__ */ React7.createElement("p", null, "Card disk now \xB7 ", cardDisk(disk, card), data.cleanup_pending && " \xB7 Cleanup pending. Gal\xE8re retries after work stops on the next scheduler check."),
+    saved.length > 0 && /* @__PURE__ */ React7.createElement("details", null, /* @__PURE__ */ React7.createElement("summary", null, "Workspaces saved on restart (", saved.length, ")"), saved.map((event) => /* @__PURE__ */ React7.createElement("p", { key: event.seq }, event.message)), /* @__PURE__ */ React7.createElement("p", null, "Saved folders are separate from the disk usage above. Check for unpublished work before removing them. ", /* @__PURE__ */ React7.createElement(Doc, { topic: "restart" }, "Recover local work"))),
     /* @__PURE__ */ React7.createElement(Pipeline, { row }),
     /* @__PURE__ */ React7.createElement(Captured, { row, events: data.events }),
     /* @__PURE__ */ React7.createElement(NextAction, { row, queued: data.queued.length, terminal: data.terminal }),

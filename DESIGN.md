@@ -74,7 +74,7 @@ Each card and Worker pair has a dedicated workspace and a persistent session dur
 | Park | Retain the card to prevent duplicate intake. Release resources and clean up its directories. |
 | Unpark | Recreate clean directories and resume retained harness history when available. |
 | Delete | Remove the card. A still-eligible source can produce a new card with fresh context. |
-| Restart Card | Stop active runs and clear every Worker session and directory for this card. Clear progress, intermediate results and retries. Requeue step one. Capture current definitions when the new generation starts. |
+| Restart Card | Stop active runs, clear session associations and save the old workspace for recovery. Clear progress, intermediate results and retries. Requeue step one. Capture current definitions when the new generation starts. |
 
 **Restart Card** preserves card identity, external links, dependencies, execution history, statistics and project memory. Old harness transcripts may remain under harness retention rules. Galère never resumes those sessions after this action. External work stays in place. There is no separate per-Worker reset.
 

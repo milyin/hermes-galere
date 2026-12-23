@@ -668,7 +668,7 @@ def test_cleanup_failure_does_not_hold_other_cards(tmp_path, monkeypatch):
         folder = lab.store.root / "work/cards" / c
         folder.mkdir(parents=True)
         lab.operator("card.restart", card=c)
-    original = workspace.shutil.rmtree
+    original = Path.rmdir
 
     def fail_one(path):
         if path.name == a:
@@ -676,7 +676,7 @@ def test_cleanup_failure_does_not_hold_other_cards(tmp_path, monkeypatch):
         original(path)
 
     with monkeypatch.context() as m:
-        m.setattr(workspace.shutil, "rmtree", fail_one)
+        m.setattr(Path, "rmdir", fail_one)
         workspace.clean(lab.store)
         workspace.clean(lab.store)
     lab.engine.tick()

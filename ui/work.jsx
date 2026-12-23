@@ -80,6 +80,7 @@ const activityNames = {
   'card.park': 'Card parked',
   'card.unpark': 'Card unparked',
   'card.restart': 'Card restarted',
+  'workspace.saved': 'Workspace saved on restart',
   'card.delete': 'Card deleted',
   'card.terminate': 'Stop requested',
   'card.retry': 'Retry requested',
@@ -1570,6 +1571,7 @@ export function CardSheet({ card }) {
   const disk = useQuery('workspace_usage', { card }, 15000)
   if (!data) return <Sheet name="Loading card" close={close} />
   const row = data.card
+  const saved = data.saved_workspaces || []
   const send = (action, extra = {}, done) =>
     act('card.' + action, { project: row.project, card, ...extra }, done)
   const confirm = (name, note, action) =>
@@ -1624,7 +1626,8 @@ export function CardSheet({ card }) {
                   (row.selection?.manual === false
                     ? 'Current routing selects ' + row.automatic_pipeline + '. '
                     : 'The card will use ' + row.pipeline + '. ') +
-                  'Galère captures the workflow when work starts. Restart clears approval, queued messages, operator control, sessions and checkouts. ' +
+                  'Restart clears approval, queued messages, operator control and sessions. ' +
+                  'Galère saves the entire workspace on disk, including clean checkouts. Review the saved folder on the card and remove it when safe. ' +
                   (row.source
                     ? 'Only the task link stays on the card. GitHub history is preserved.'
                     : 'The card keeps its links.'),
@@ -1670,6 +1673,18 @@ export function CardSheet({ card }) {
         Card disk now · {cardDisk(disk, card)}
         {data.cleanup_pending && ' · Cleanup pending. Galère retries after work stops on the next scheduler check.'}
       </p>
+      {saved.length > 0 && (
+        <details>
+          <summary>Workspaces saved on restart ({saved.length})</summary>
+          {saved.map((event) => (
+            <p key={event.seq}>{event.message}</p>
+          ))}
+          <p>
+            Saved folders are separate from the disk usage above. Check for unpublished work before
+            removing them. <Doc topic="restart">Recover local work</Doc>
+          </p>
+        </details>
+      )}
       <Pipeline row={row} />
       <Captured row={row} events={data.events} />
       <NextAction row={row} queued={data.queued.length} terminal={data.terminal} />

@@ -196,15 +196,22 @@ For the latest Galère run log only, use `hermes galere-session Developer abc123
 
 ## Retry, park, restart or delete
 
-**Before parking, restarting or deleting**, preserve unpublished work you need. These actions can stop an active run and remove checkouts. None of them undoes GitHub changes.
+**Before parking or deleting**, preserve unpublished work you need. Park, restart and delete can stop an active run. None undoes GitHub changes.
 
 | Your goal | Action | Result |
 | --- | --- | --- |
 | Repeat an interrupted step | **Retry step** | Clears the failure count and tries the saved step and Worker settings again. Fix the cause first. |
 | Ask for another pass | **Return to step** | Goes to the selected step in the captured pipeline and clears approval. |
 | Free disk space and keep the issue reserved | **Park** | Stops work, drops queued messages and removes the entire card folder, including unpublished files. **Unpark** rebuilds clean checkouts on demand and can reuse retained CLI history. |
-| Start the card from step one | **Restart card** | Returns to the queue. Captures the [latest workflow](PIPELINES.md#change-a-running-pipeline) when work starts. Clears approval, holds, messages, session associations and checkouts. Keeps the source, prerequisites and history. |
+| Start the card from step one | **Restart card** | Returns to the queue. Captures the [latest workflow](PIPELINES.md#change-a-running-pipeline) when work starts. Clears approval, holds, messages and session associations. Saves the old workspace and starts with fresh checkouts. Keeps the source, prerequisites and history. |
 | Release the issue entirely | **Delete** | Removes the card from use, clears dependency links and releases its issue. An open eligible issue may immediately get a new card. Historical statistics retain a deletion marker. |
+
+**Recover work after a restart.** Once the Worker stops, Galère renames the entire nonempty card folder on the same disk. This keeps local branches, reflogs, staged and unstaged edits, untracked files and temporary files even if GitHub is unreachable. Restart never pushes changes. If Galère cannot save the folder, the card stays in **Cleanup pending** and no new Worker starts. Check access to the disk and whether the destination already exists. Move any conflicting folder somewhere safe before the next retry.
+
+1. Open the card and expand **Workspaces saved on restart**. Find the Worker and repository in the relevant entry.
+2. On the gateway, look under the [workspace folder](CONFIGURATION.md#card-workspace-folder) in use before restart. The default is `work` in Galère’s plugin data. Open `cards/<card>.restart-<generation>/<Worker>/<owner>--<repository>` there.
+3. Check `git status`, `git branch -vv` and `git reflog`. Compare local commits with the current remote before discarding anything. A clean working tree can still contain unpushed commits.
+4. Copy out anything you need, then remove the saved folder manually when safe. Galère keeps even fully published checkouts until you remove them. Saved folders consume disk space separately from **Card disk now**. The event remains in history after removal.
 
 For a project-wide break, [pause the project](SETUP.md#8-maintenance-and-repair). This lets active work finish.
 

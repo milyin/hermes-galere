@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import expect
 
-from galere import terminal
+from galere import terminal, workspace
 
 from .test_github import key
 from .usability import run_browser_tasks
@@ -166,6 +166,20 @@ def scenarios(w):
     w.click("Return to workflow")
     w.has("Take control")
     assert not details()["card"]["hold"] and len(details()["runs"]) == 2
+
+    checkout = home.store.root / "work/cards" / card / "Developer/demo--project"
+    checkout.mkdir(parents=True)
+    (checkout / "new.py").write_text("local source")
+    w.click("Restart card")
+    w.contains("including clean checkouts")
+    w.click("Restart card")
+    w.contains("Cleanup pending")
+    workspace.clean(home.store)
+    w.root.get_by_text("Workspaces saved on restart (1)", exact=True).click()
+    saved = w.root.locator("details[open]").filter(has_text="Workspaces saved on restart")
+    expect(saved).to_contain_text(card + ".restart-1")
+    expect(saved).to_contain_text("Developer (demo/project)")
+    w.audit("restart-recovery")
 
 
 if __name__ == "__main__":
