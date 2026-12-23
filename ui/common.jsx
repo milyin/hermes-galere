@@ -38,6 +38,15 @@ export const age = (sec) =>
       : sec < 3600
         ? Math.floor(sec / 60) + 'm ' + Math.floor(sec % 60) + 's'
         : Math.floor(sec / 3600) + 'h ' + Math.floor((sec / 60) % 60) + 'm'
+export function cardDisk(readings, id) {
+  if (!readings) return 'Measuring…'
+  const bytes = readings[id]
+  if (bytes == null) return 'Unavailable'
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB']
+  let unit = 0
+  while (unit < units.length - 1 && bytes >= 1024 ** (unit + 1)) unit++
+  return Number((bytes / 1024 ** unit).toFixed(1)) + ' ' + units[unit]
+}
 export const count = (n) => new Intl.NumberFormat().format(n)
 export const title = (code) => code.replaceAll(/[._-]/g, ' ').replace(/^\w/, (l) => l.toUpperCase())
 export const tones = {
@@ -683,6 +692,7 @@ export function useQuery(action, params, interval = 0, delay = 0) {
   const [data, setData] = useState()
   const key = JSON.stringify(params)
   useEffect(() => {
+    if (!action) return
     let timer,
       alive = true
     const load = async () => {

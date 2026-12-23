@@ -1,4 +1,4 @@
-const GALERE_BUILD = "f988852a6032f592";
+const GALERE_BUILD = "270fce833e7a7834";
 // main.jsx
 import React18, { useCallback as useCallback2, useEffect as useEffect15, useRef as useRef11, useState as useState17, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -97,6 +97,15 @@ var format = (at2, full = false) => at2 ? new Date(at2 * 1e3).toLocaleString(
   full ? { dateStyle: "medium", timeStyle: "short" } : { hour: "2-digit", minute: "2-digit", second: "2-digit" }
 ) : "\u2014";
 var age = (sec) => sec == null ? "\u2014" : sec < 60 ? Math.round(sec) + "s" : sec < 3600 ? Math.floor(sec / 60) + "m " + Math.floor(sec % 60) + "s" : Math.floor(sec / 3600) + "h " + Math.floor(sec / 60 % 60) + "m";
+function cardDisk(readings2, id2) {
+  if (!readings2) return "Measuring\u2026";
+  const bytes = readings2[id2];
+  if (bytes == null) return "Unavailable";
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let unit = 0;
+  while (unit < units.length - 1 && bytes >= 1024 ** (unit + 1)) unit++;
+  return Number((bytes / 1024 ** unit).toFixed(1)) + " " + units[unit];
+}
 var count = (n) => new Intl.NumberFormat().format(n);
 var title = (code) => code.replaceAll(/[._-]/g, " ").replace(/^\w/, (l) => l.toUpperCase());
 var tones = {
@@ -539,6 +548,7 @@ function useQuery(action, params, interval2 = 0, delay = 0) {
   const [data, setData] = useState();
   const key = JSON.stringify(params);
   useEffect(() => {
+    if (!action) return;
     let timer, alive = true;
     const load = async () => {
       try {
@@ -2954,6 +2964,7 @@ function Captured({ row, events }) {
 }
 function Cards() {
   const { state, open, destination } = useApp();
+  const disk = useQuery("workspace_usage", { project: state.project.id }, 6e4);
   const [query, search] = useState6("");
   const [filter, choose] = useState6(destination || "Current");
   const rows = state.cards.filter(
@@ -3006,7 +3017,7 @@ function Cards() {
       }
     },
     "Reset filters"
-  ), /* @__PURE__ */ React7.createElement("small", { role: "status" }, rows.length, " of ", state.cards.length, " cards")), /* @__PURE__ */ React7.createElement(Panel, null, rows.length ? /* @__PURE__ */ React7.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Cards by priority" }, /* @__PURE__ */ React7.createElement("table", { className: "gl-card-table", "aria-label": "Cards" }, /* @__PURE__ */ React7.createElement("thead", null, /* @__PURE__ */ React7.createElement("tr", null, /* @__PURE__ */ React7.createElement("th", null, "Card"), /* @__PURE__ */ React7.createElement("th", null, "Status"), /* @__PURE__ */ React7.createElement("th", null, "Current step"), /* @__PURE__ */ React7.createElement("th", null, "Priority"), /* @__PURE__ */ React7.createElement("th", null, "Updated"))), /* @__PURE__ */ React7.createElement("tbody", null, rows.map((row) => /* @__PURE__ */ React7.createElement("tr", { key: row.id, onClick: () => open("card", { card: row.id }) }, /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement("button", { className: "gl-name", "aria-label": "Open card " + row.title }, row.title), /* @__PURE__ */ React7.createElement("p", null, id(row.id), isGoal(row) ? " \xB7 Umbrella" : row.position ? " \xB7 Plan item " + row.position : "", row.dependencies.length ? " \xB7 " + row.dependencies.length + (row.dependencies.length === 1 ? " prerequisite" : " prerequisites") : "")), /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement(Tag, { value: row.state })), /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement(Pipeline, { row })), /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement("small", { className: "gl-narrow-only" }, "Priority "), /* @__PURE__ */ React7.createElement(
+  ), /* @__PURE__ */ React7.createElement("small", { role: "status" }, rows.length, " of ", state.cards.length, " cards")), /* @__PURE__ */ React7.createElement(Panel, null, rows.length ? /* @__PURE__ */ React7.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Cards by priority" }, /* @__PURE__ */ React7.createElement("table", { className: "gl-card-table", "aria-label": "Cards" }, /* @__PURE__ */ React7.createElement("thead", null, /* @__PURE__ */ React7.createElement("tr", null, /* @__PURE__ */ React7.createElement("th", null, "Card"), /* @__PURE__ */ React7.createElement("th", null, "Status"), /* @__PURE__ */ React7.createElement("th", null, "Current step"), /* @__PURE__ */ React7.createElement("th", null, "Priority"), /* @__PURE__ */ React7.createElement("th", null, "Updated"))), /* @__PURE__ */ React7.createElement("tbody", null, rows.map((row) => /* @__PURE__ */ React7.createElement("tr", { key: row.id, onClick: () => open("card", { card: row.id }) }, /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement("button", { className: "gl-name", "aria-label": "Open card " + row.title }, row.title), /* @__PURE__ */ React7.createElement("p", null, id(row.id), " \xB7 Disk ", cardDisk(disk, row.id), isGoal(row) ? " \xB7 Umbrella" : row.position ? " \xB7 Plan item " + row.position : "", row.dependencies.length ? " \xB7 " + row.dependencies.length + (row.dependencies.length === 1 ? " prerequisite" : " prerequisites") : "")), /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement(Tag, { value: row.state })), /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement(Pipeline, { row })), /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement("small", { className: "gl-narrow-only" }, "Priority "), /* @__PURE__ */ React7.createElement(
     Button,
     {
       tone: "small",
@@ -3330,6 +3341,7 @@ function CardSheet({ card }) {
   const { state, open, close, act, ask, go } = useApp();
   const sessions = useRef5();
   const data = useQuery("detail", { card }, 3500);
+  const disk = useQuery("workspace_usage", { card }, 15e3);
   if (!data) return /* @__PURE__ */ React7.createElement(Sheet, { name: "Loading card", close });
   const row = data.card;
   const send = (action, extra = {}, done) => act("card." + action, { project: row.project, card, ...extra }, done);
@@ -3360,7 +3372,7 @@ function CardSheet({ card }) {
           disabled: !!data.terminal,
           onClick: () => confirm(
             "Park card",
-            "Stop work, discard queued messages and remove local checkouts. The card still reserves the issue. Unpark to rebuild clean directories and reuse any available harness history.",
+            "Stop work, discard queued messages and remove the entire card folder, including unpublished files. The card still reserves the issue. Unpark to rebuild clean directories and reuse any available harness history.",
             "park"
           )
         },
@@ -3390,6 +3402,7 @@ function CardSheet({ card }) {
       "Sessions and runs \u2193"
     )),
     /* @__PURE__ */ React7.createElement("h2", null, row.title),
+    /* @__PURE__ */ React7.createElement("p", null, "Card disk now \xB7 ", cardDisk(disk, card), data.cleanup_pending && " \xB7 Cleanup pending. Gal\xE8re retries after work stops on the next scheduler check."),
     /* @__PURE__ */ React7.createElement(Pipeline, { row }),
     /* @__PURE__ */ React7.createElement(Captured, { row, events: data.events }),
     /* @__PURE__ */ React7.createElement(NextAction, { row, queued: data.queued.length, terminal: data.terminal }),
@@ -3524,6 +3537,7 @@ function Session({ run, card, info }) {
     "This message hasn\u2019t been queued. Discard the draft and close this session?"
   );
   const detail = useQuery(card ? "detail" : "overview", card ? { card } : {}, card ? 2400 : 0);
+  const disk = useQuery(card ? "workspace_usage" : null, { card }, 6e4);
   const row = detail?.card;
   const base = detail?.runs?.find((x) => x.id === run) || info;
   const latest = detail?.runs?.find((x) => x.session === base?.session);
@@ -3595,7 +3609,8 @@ function Session({ run, card, info }) {
         ["Revision", cfg.version],
         ["Identity", Object.values(cfg.identity || {}).join(", ") || "Hermes profile"],
         ["Session", session?.thread || meta.session],
-        ["Tokens", meta.metrics?.tokens]
+        ["Tokens", meta.metrics?.tokens],
+        ["Card disk now", card ? cardDisk(disk, card) : null]
       ].filter(([, v]) => v != null)
     }
   ), meta.message && /* @__PURE__ */ React7.createElement("div", { className: "gl-callout" }, meta.message), /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, row && /* @__PURE__ */ React7.createElement(Button, { tone: "small", onClick: () => open("card", { card }) }, "Open card"), cfg?.pipeline && project && Object.hasOwn(project.config.pipelines, cfg.pipeline) && /* @__PURE__ */ React7.createElement(Button, { tone: "small", onClick: () => go("Workflow", { pipeline: cfg.pipeline }) }, "Current pipeline"), meta.job && project && Object.hasOwn(project.config.schedules, meta.job) && meta.project === project.id && /* @__PURE__ */ React7.createElement(Button, { tone: "small", onClick: () => go("Workflow", "Schedules") }, "Current schedule")), prompt && /* @__PURE__ */ React7.createElement(Help, { title: "Prompt sent to the agent" }, /* @__PURE__ */ React7.createElement("pre", { className: "gl-run-prompt", tabIndex: 0 }, prompt)), meta.events?.length > 0 && /* @__PURE__ */ React7.createElement(Help, { title: "Run events" }, /* @__PURE__ */ React7.createElement(EventList, { events: meta.events.map((x) => ({ ...x, run: null })) }))), /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React7.createElement("h3", null, "Session output"), /* @__PURE__ */ React7.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React7.createElement(Check, { checked: following, onChange: auto }, "Follow latest output")), /* @__PURE__ */ React7.createElement(
@@ -3804,8 +3819,8 @@ function tokenUsage({ timeline, start, end, now }, bins = end - start < 3600 ? 3
   const series = /* @__PURE__ */ new Map();
   const points = Array.from({ length: bins }, (_, i) => [start + (i + 0.5) * width, 0]);
   for (const run of timeline) {
-    const tokens2 = run.metrics?.tokens;
-    if (run.kind !== "run" || !Number.isFinite(tokens2) || tokens2 < 0) continue;
+    const tokens = run.metrics?.tokens;
+    if (run.kind !== "run" || !Number.isFinite(tokens) || tokens < 0) continue;
     const finish = run.finish ?? now;
     const duration2 = finish - run.start;
     if (duration2 < 0 || run.start >= end || (duration2 ? finish <= start : finish < start)) continue;
@@ -3816,7 +3831,7 @@ function tokenUsage({ timeline, start, end, now }, bins = end - start < 3600 ? 3
     for (let i = first2; i <= last; i++) {
       const left = start + i * width;
       const overlap = Math.min(finish, left + width) - Math.max(run.start, left);
-      const amount = duration2 ? tokens2 * Math.max(0, overlap) / duration2 : tokens2;
+      const amount = duration2 ? tokens * Math.max(0, overlap) / duration2 : tokens;
       values[i] += amount;
       points[i][1] += amount;
     }
@@ -3860,8 +3875,9 @@ var readings = [
   ["disk_mib", "Free disk", "MiB", "var(--gl-purple)"],
   ["cpu_percent", "CPU", "%", "var(--gl-orange)"]
 ];
-function tokens(run) {
-  return run.metrics?.tokens == null ? "Tokens unavailable" : count(run.metrics.tokens) + " tokens";
+function runUsage(run, disk) {
+  const usage = run.metrics?.tokens == null ? "Tokens unavailable" : count(run.metrics.tokens) + " tokens";
+  return run.card ? usage + " \xB7 Card disk now " + cardDisk(disk, run.card) : usage;
 }
 function Chart({ stats, points, max, caption, unit, color, areas, describe }) {
   const [selected, select] = useState8();
@@ -3965,7 +3981,7 @@ function TimelineList({ stats, projects, select }) {
   const rows = stats.timeline.map((r) => {
     const source = cards.get(r.card)?.title || r.job || label(r.worker) || "Installation";
     const project = projectNames.get(r.project) || "Previous project";
-    const summary = r.kind === "run" ? [label(r.worker), r.result || r.state, age((r.finish || stats.now) - r.start), tokens(r)].join(" \xB7 ") : (r.kind === "skip" ? "Skipped" : "Launch refused") + " \xB7 " + skipReason(r.reason);
+    const summary = r.kind === "run" ? [label(r.worker), r.result || r.state, age((r.finish || stats.now) - r.start), runUsage(r, stats.disk)].join(" \xB7 ") : (r.kind === "skip" ? "Skipped" : "Launch refused") + " \xB7 " + skipReason(r.reason);
     return { r, source, project, summary };
   }).reverse().filter(
     (row) => [row.source, row.project, row.summary].join(" ").toLowerCase().includes(q.trim().toLowerCase())
@@ -4160,7 +4176,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
         const source = slot2 && (titlesByCard.get(r.card) || r.job || r.card);
         const short = Object.hasOwn(compact, r.worker) ? compact[r.worker] : r.worker;
         const measured = run && r.metrics?.tokens != null;
-        const text = (source ? source + " \xB7 " : "") + (run ? label(r.worker) + " \xB7 " + age((r.finish || stats.now) - r.start) + " \xB7 " + tokens(r) : r.kind + " \xB7 " + r.reason) + " \xB7 " + format(r.at, true);
+        const text = (source ? source + " \xB7 " : "") + (run ? label(r.worker) + " \xB7 " + age((r.finish || stats.now) - r.start) + " \xB7 " + runUsage(r, stats.disk) : r.kind + " \xB7 " + r.reason) + " \xB7 " + format(r.at, true);
         return /* @__PURE__ */ React9.createElement(
           "span",
           {
@@ -4169,7 +4185,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
             title: text,
             style: run ? { ...position(r.start, r.finish || stats.now), "--agent": color(r.worker) } : { left: pct(x(r.at)) }
           },
-          run && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement("span", null, measured && tokens(r) + " \xB7 ", label(r.worker), source && " \xB7 " + source), /* @__PURE__ */ React9.createElement("span", { className: "gl-short-role" }, measured ? /* @__PURE__ */ React9.createElement(React9.Fragment, null, shortCount.format(r.metrics.tokens), /* @__PURE__ */ React9.createElement("b", null, " ", short)) : source || short))
+          run && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement("span", null, measured && count(r.metrics.tokens) + " tokens \xB7 ", label(r.worker), source && " \xB7 " + source, r.card && " \xB7 Disk now " + cardDisk(stats.disk, r.card)), /* @__PURE__ */ React9.createElement("span", { className: "gl-short-role" }, measured ? /* @__PURE__ */ React9.createElement(React9.Fragment, null, shortCount.format(r.metrics.tokens), /* @__PURE__ */ React9.createElement("b", null, " ", short)) : source || short))
         );
       })
     ));
@@ -4185,7 +4201,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
         }
       },
       name
-    ) : /* @__PURE__ */ React9.createElement("b", null, name), card && /* @__PURE__ */ React9.createElement("p", { title: card.id }, id(card.id)), /* @__PURE__ */ React9.createElement("p", null, card ? age(card.working) + " work \xB7 " + age(card.waiting) + " wait" : "Schedule")), track(name, events, { card }));
+    ) : /* @__PURE__ */ React9.createElement("b", null, name), card && /* @__PURE__ */ React9.createElement("p", { title: card.id }, id(card.id)), /* @__PURE__ */ React9.createElement("p", null, card ? age(card.working) + " work \xB7 " + age(card.waiting) + " wait" : "Schedule"), card && !card.deleted && /* @__PURE__ */ React9.createElement("p", null, "Disk now \xB7 ", cardDisk(stats.disk, card.id))), track(name, events, { card }));
   }
   const groups = projects.map((proj) => {
     const tasks = filters.tasks ? stats.lanes.filter((r) => r.project === proj.id) : [];
@@ -4209,12 +4225,14 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
       name: "Timeline",
       sub: "Select a block for details, a lane for nearby events or Events to search all runs."
     },
-    /* @__PURE__ */ React9.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-row", role: "group", "aria-label": "Show timeline rows" }, Object.entries({ tasks: "Tasks", jobs: "Scheduled runs", stats: "Stats" }).map(([key, name]) => /* @__PURE__ */ React9.createElement(Check, { key, checked: filters[key], onChange: (on) => setFilters({ ...filters, [key]: on }) }, name))), /* @__PURE__ */ React9.createElement(Help, { title: "How do I read this timeline?" }, /* @__PURE__ */ React9.createElement("p", null, "Choose Tasks for cards or Scheduled runs for jobs and Staff lanes. Stripes mark waiting time, diamonds mark refused starts and orange lines mark skipped schedules. A job can show both."), /* @__PURE__ */ React9.createElement("p", null, "Stats shows Worker slots, token use, quota and shared machine health. Overlapping Workers appear on separate tracks. Hiding a card or job keeps its runs in Stats. Staff use no slots."), /* @__PURE__ */ React9.createElement("p", null, "Token areas estimate consumption by spreading each reported total evenly over its run. Colors stack when agents overlap. Runs without reports are omitted. Codex percentages show the quota left in each account window."), /* @__PURE__ */ React9.createElement("p", null, "Machine charts show the latest value in the interval. Point, tap or focus a chart and use the arrow keys to inspect readings. Home and End go to the first and last values."))),
+    /* @__PURE__ */ React9.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-row", role: "group", "aria-label": "Show timeline rows" }, Object.entries({ tasks: "Tasks", jobs: "Scheduled runs", stats: "Stats" }).map(([key, name]) => /* @__PURE__ */ React9.createElement(Check, { key, checked: filters[key], onChange: (on) => setFilters({ ...filters, [key]: on }) }, name))), /* @__PURE__ */ React9.createElement(Help, { title: "How do I read this timeline?" }, /* @__PURE__ */ React9.createElement("p", null, "Choose Tasks for cards or Scheduled runs for jobs and Staff lanes. Stripes mark waiting time, diamonds mark refused starts and orange lines mark skipped schedules. A job can show both."), /* @__PURE__ */ React9.createElement("p", null, "Stats shows Worker slots, token use, quota and shared machine health. Overlapping Workers appear on separate tracks. Hiding a card or job keeps its runs in Stats. Staff use no slots."), /* @__PURE__ */ React9.createElement("p", null, "Card disk shows the latest size of the whole card folder across all Workers, even when viewing an earlier run. Token areas estimate consumption by spreading each reported total evenly over its run. Colors stack when agents overlap. Runs without reports are omitted. Codex percentages show the quota left in each account window."), /* @__PURE__ */ React9.createElement("p", null, "Machine charts show the latest value in the interval. Point, tap or focus a chart and use the arrow keys to inspect readings. Home and End go to the first and last values."))),
     !filters.stats && !groups.some(Boolean) ? /* @__PURE__ */ React9.createElement(Empty, null, "Choose another row type to see activity in this interval.") : /* @__PURE__ */ React9.createElement(React9.Fragment, null, !stats.timeline.length && /* @__PURE__ */ React9.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React9.createElement("p", null, "No runs or skips here yet. Try a longer interval or check the project\u2019s schedules.")), /* @__PURE__ */ React9.createElement("div", { className: "gl-legend" }, [...agents].map((name) => /* @__PURE__ */ React9.createElement("span", { key: name }, /* @__PURE__ */ React9.createElement("i", { style: { background: color(name) } }), label(name))), filters.tasks && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-stripe" }), "Waiting"), (filters.tasks || filters.jobs) && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-ref" }), "Refused"), filters.jobs && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-skip" }), "Skipped")), /* @__PURE__ */ React9.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Timeline and resource charts" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-timeline" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-axis-row gl-axis" }, /* @__PURE__ */ React9.createElement("div", null, "Local time"), /* @__PURE__ */ React9.createElement("div", null, axis.map((n) => /* @__PURE__ */ React9.createElement("time", { key: n, style: { left: pct(100 * n), transform: "translateX(-" + 100 * n + "%)" } }, tick(stats.start + span * n))))), groups, filters.stats && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(TokenChart, { stats, color }), /* @__PURE__ */ React9.createElement(QuotaCharts, { stats }), /* @__PURE__ */ React9.createElement(HealthCharts, { stats, projects })))))
   );
 }
-function Timeline({ stats, projects, list, filters, setFilters }) {
+function Timeline({ stats: data, projects, list, filters, setFilters, project }) {
   const { open } = useApp();
+  const disk = useQuery("workspace_usage", { project }, 6e4);
+  const stats = { ...data, disk };
   const [selected, select] = useState8();
   const [group, showGroup] = useState8();
   return /* @__PURE__ */ React9.createElement(React9.Fragment, null, list ? /* @__PURE__ */ React9.createElement(TimelineList, { stats, projects, select }) : /* @__PURE__ */ React9.createElement(
@@ -4243,6 +4261,7 @@ function Timeline({ stats, projects, list, filters, setFilters }) {
           ["Outcome", selected.result || selected.message || selected.state],
           ["Duration", age((selected.finish || stats.now) - selected.start)],
           ["Tokens", selected.metrics?.tokens == null ? "Unavailable" : count(selected.metrics.tokens)],
+          ...selected.card ? [["Card disk now", cardDisk(disk, selected.card)]] : [],
           ["Purpose", title(selected.purpose)],
           ["Model", selected.config.model || "Default"],
           ["Reasoning", selected.config.effort],
@@ -4370,6 +4389,7 @@ function Stats() {
     Timeline,
     {
       key: String(all) + step + span,
+      project: all ? "" : project.id,
       stats: data,
       projects,
       filters,

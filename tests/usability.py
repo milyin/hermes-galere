@@ -19,7 +19,7 @@ import httpx
 from fastapi import FastAPI
 from playwright.sync_api import expect, sync_playwright
 
-from galere import api, diagnostics, host, runs
+from galere import api, diagnostics, host, runs, workspace
 from galere.github import Apps
 from galere.logs import Log
 from galere.scheduler import Scheduler, complete
@@ -1300,7 +1300,10 @@ def cards_and_sessions(w):
     w.home.finish(links={"task": source, "delivery": pull})
     w.home.engine.dispatch()
     forge.report(w.home.pending[0], pull)
-    w.home.finish("accept")
+    reviewed = w.home.finish("accept")
+    folder = workspace.directory(w.home.store, reviewed)
+    folder.mkdir(parents=True)
+    (folder / "test").write_bytes(b"x" * 1024 * 1024)
     w.click("Refresh")
     w.nav("Overview")
     w.click("Awaiting approval 1")
@@ -1308,9 +1311,14 @@ def cards_and_sessions(w):
     w.contains("On GitHub, approve")
     w.audit("external-approval")
     expect(w.button("Authorize delivery")).not_to_be_visible()
+    w.contains("Disk 1 MiB")
+    w.contains("Card disk now · 1 MiB")
     w.click("Park")
-    w.click("Park card")
-    w.has("Unpark")
+    with patch.object(api, "_wake", lambda app: workspace.clean(app.store)):
+        w.click("Park card")
+        w.has("Unpark")
+    w.contains("Card disk now · 0 B")
+    assert not folder.parent.exists()
     w.audit("parked")
     w.click("Unpark")
     w.has("Park")

@@ -16,6 +16,7 @@ from . import (
     staff,
     terminal,
     views,
+    workspace,
 )
 from .config import STAFF, InvalidFields, Project, Settings, Worker, schedule_preview, settings
 from .github import LINK, Apps, GitHub, access_scope, canonical, require_access
@@ -145,6 +146,8 @@ class Service:
     def read(self, action, data, profile=None):
         from . import history
 
+        if action == "workspace_usage":
+            return workspace.usage(self.store, data.get("project", ""), data.get("card", ""))
         if action == "documents":
             return documents.edit(self.store, data)
         with self.store.transaction(read=True) as tx:
@@ -206,7 +209,7 @@ class Service:
             if action == "template":
                 return documents.initial(data["config"], data.get("workflow"))[0]
         raise Error(
-            "Unknown view. Try overview, detail, session, forum.list, activity, runs, diagnostics, stats, memory, documents, template, preview or schedule_preview."
+            "Unknown view. Try overview, detail, workspace_usage, session, forum.list, activity, runs, diagnostics, stats, memory, documents, template, preview or schedule_preview."
         )
 
     def operator(self, action, data):

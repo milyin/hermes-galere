@@ -22,6 +22,7 @@ import {
   Sheet,
   Tag,
   age,
+  cardDisk,
   copy,
   format,
   id,
@@ -848,6 +849,7 @@ function Captured({ row, events }) {
 
 export function Cards() {
   const { state, open, destination } = useApp()
+  const disk = useQuery('workspace_usage', { project: state.project.id }, 60000)
   const [query, search] = useState('')
   const [filter, choose] = useState(destination || 'Current')
   const rows = state.cards
@@ -943,7 +945,7 @@ export function Cards() {
                         {row.title}
                       </button>
                       <p>
-                        {id(row.id)}
+                        {id(row.id)} · Disk {cardDisk(disk, row.id)}
                         {isGoal(row) ? ' · Umbrella' : row.position ? ' · Plan item ' + row.position : ''}
                         {row.dependencies.length
                           ? ' · ' +
@@ -1565,6 +1567,7 @@ export function CardSheet({ card }) {
   const { state, open, close, act, ask, go } = useApp()
   const sessions = useRef()
   const data = useQuery('detail', { card }, 3500)
+  const disk = useQuery('workspace_usage', { card }, 15000)
   if (!data) return <Sheet name="Loading card" close={close} />
   const row = data.card
   const send = (action, extra = {}, done) =>
@@ -1603,7 +1606,7 @@ export function CardSheet({ card }) {
                 onClick={() =>
                   confirm(
                     'Park card',
-                    'Stop work, discard queued messages and remove local checkouts. The card still reserves the issue. Unpark to rebuild clean directories and reuse any available harness history.',
+                    'Stop work, discard queued messages and remove the entire card folder, including unpublished files. The card still reserves the issue. Unpark to rebuild clean directories and reuse any available harness history.',
                     'park',
                   )
                 }
@@ -1663,6 +1666,10 @@ export function CardSheet({ card }) {
         )}
       </div>
       <h2>{row.title}</h2>
+      <p>
+        Card disk now · {cardDisk(disk, card)}
+        {data.cleanup_pending && ' · Cleanup pending. Galère retries after work stops on the next scheduler check.'}
+      </p>
       <Pipeline row={row} />
       <Captured row={row} events={data.events} />
       <NextAction row={row} queued={data.queued.length} terminal={data.terminal} />
@@ -1899,6 +1906,7 @@ export function Session({ run, card, info }) {
     'This message hasn’t been queued. Discard the draft and close this session?',
   )
   const detail = useQuery(card ? 'detail' : 'overview', card ? { card } : {}, card ? 2400 : 0)
+  const disk = useQuery(card ? 'workspace_usage' : null, { card }, 60000)
   const row = detail?.card
   const base = detail?.runs?.find((x) => x.id === run) || info
   const latest = detail?.runs?.find((x) => x.session === base?.session)
@@ -1997,6 +2005,7 @@ export function Session({ run, card, info }) {
                 ['Identity', Object.values(cfg.identity || {}).join(', ') || 'Hermes profile'],
                 ['Session', session?.thread || meta.session],
                 ['Tokens', meta.metrics?.tokens],
+                ['Card disk now', card ? cardDisk(disk, card) : null],
               ].filter(([, v]) => v != null)}
             />
           )}

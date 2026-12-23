@@ -993,6 +993,70 @@ def test_workspace_devices_and_card_admission(tmp_path, monkeypatch):
     assert lab.active("Developer")
 
 
+@pytest.mark.parametrize("custom", [True, False])
+def test_park_action_releases_measured_card_folder(tmp_path, monkeypatch, custom):
+    from .test_cards import change
+
+    volume = tmp_path / "volume"
+    volume.mkdir()
+    lab = Lab(tmp_path / "data", workspace_root=str(volume) if custom else "")
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, None))
+    monkeypatch.setattr("galere.service.Service", lambda store: lab.service)
+    card = lab.create()
+    lab.engine.tick()
+    folder = workspace.directory(lab.store, lab.active("Developer"))
+    folder.mkdir(parents=True)
+    artifact = folder / ".artifact"
+    artifact.write_bytes(os.urandom(1024 * 1024))
+    lab.act("Developer")
+    reviewer = workspace.directory(lab.store, lab.active("Reviewer"))
+    reviewer.mkdir()
+    (reviewer / "copy").hardlink_to(artifact)
+    other = reviewer / "scratch"
+    other.write_bytes(os.urandom(512 * 1024))
+    outside = tmp_path / "keep"
+    outside.mkdir()
+    (outside / "data").write_bytes(os.urandom(2 * 1024 * 1024))
+    link = reviewer / "link"
+    link.symlink_to(outside, target_is_directory=True)
+    change(lab, lambda cfg: cfg.update(workspace_root=str(outside)))
+    queued = lab.create()
+
+    def usage(**data):
+        return api.view(dict(action="workspace_usage", data=data))["value"]
+
+    size = sum(p.lstat().st_blocks * 512 for p in (folder.parent, folder, artifact, reviewer, other, link))
+    assert usage(project=lab.project) == {card: size, queued: 0}
+    assert usage(card=card) == {card: size}
+    assert usage(project="other") == {}
+    assert api.action(dict(action="card.park", data=dict(project=lab.project, card=card)))["ok"]
+    assert not lab.pending and not folder.parent.exists()
+    assert (outside / "data").stat().st_size == 2 * 1024 * 1024
+    assert usage(card=card) == {card: 0}
+    detail = lab.service.read("detail", dict(card=card))
+    assert detail["card"]["hold"] == "parked" and not detail["cleanup_pending"]
+
+
+def test_park_retries_when_cleanup_leaves_files(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    folder = lab.store.root / "work/cards" / card
+    folder.mkdir(parents=True)
+    (folder / "test").write_text("still here")
+    lab.operator("card.park", card=card)
+    with monkeypatch.context() as m:
+        m.setattr(workspace, "_remove", lambda path: None)
+        workspace.clean(lab.store)
+    assert lab.service.read("detail", dict(card=card))["cleanup_pending"]
+    assert workspace.usage(lab.store)[card] > 0
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.one("SELECT 1 FROM events WHERE kind='workspace.cleaned' AND card=?", card)
+    workspace.clean(lab.store)
+    assert not folder.exists()
+    assert not lab.service.read("detail", dict(card=card))["cleanup_pending"]
+    assert workspace.usage(lab.store)[card] == 0
+
+
 @pytest.fixture
 def second_volume(tmp_path):
     import tempfile

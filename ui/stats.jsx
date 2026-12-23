@@ -16,6 +16,7 @@ import {
   Sheet,
   Tag,
   age,
+  cardDisk,
   count,
   format,
   id,
@@ -62,8 +63,9 @@ const readings = [
   ['cpu_percent', 'CPU', '%', 'var(--gl-orange)'],
 ]
 
-function tokens(run) {
-  return run.metrics?.tokens == null ? 'Tokens unavailable' : count(run.metrics.tokens) + ' tokens'
+function runUsage(run, disk) {
+  const usage = run.metrics?.tokens == null ? 'Tokens unavailable' : count(run.metrics.tokens) + ' tokens'
+  return run.card ? usage + ' · Card disk now ' + cardDisk(disk, run.card) : usage
 }
 
 function Chart({ stats, points, max, caption, unit, color, areas, describe }) {
@@ -192,7 +194,7 @@ function TimelineList({ stats, projects, select }) {
       const project = projectNames.get(r.project) || 'Previous project'
       const summary =
         r.kind === 'run'
-          ? [label(r.worker), r.result || r.state, age((r.finish || stats.now) - r.start), tokens(r)].join(' · ')
+          ? [label(r.worker), r.result || r.state, age((r.finish || stats.now) - r.start), runUsage(r, stats.disk)].join(' · ')
           : (r.kind === 'skip' ? 'Skipped' : 'Launch refused') + ' · ' + skipReason(r.reason)
       return { r, source, project, summary }
     })
@@ -448,7 +450,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
               const text =
                 (source ? source + ' · ' : '') +
                 (run
-                  ? label(r.worker) + ' · ' + age((r.finish || stats.now) - r.start) + ' · ' + tokens(r)
+                  ? label(r.worker) + ' · ' + age((r.finish || stats.now) - r.start) + ' · ' + runUsage(r, stats.disk)
                   : r.kind + ' · ' + r.reason) +
                 ' · ' +
                 format(r.at, true)
@@ -466,9 +468,10 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
                   {run && (
                     <>
                       <span>
-                        {measured && tokens(r) + ' · '}
+                        {measured && count(r.metrics.tokens) + ' tokens · '}
                         {label(r.worker)}
                         {source && ' · ' + source}
+                        {r.card && ' · Disk now ' + cardDisk(stats.disk, r.card)}
                       </span>
                       <span className="gl-short-role">
                         {measured ? (
@@ -509,6 +512,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
           )}
           {card && <p title={card.id}>{id(card.id)}</p>}
           <p>{card ? age(card.working) + ' work · ' + age(card.waiting) + ' wait' : 'Schedule'}</p>
+          {card && !card.deleted && <p>Disk now · {cardDisk(stats.disk, card.id)}</p>}
         </div>
         {track(name, events, { card })}
       </div>
@@ -576,7 +580,9 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
             appear on separate tracks. Hiding a card or job keeps its runs in Stats. Staff use no slots.
           </p>
           <p>
-            Token areas estimate consumption by spreading each reported total evenly over its run.
+            Card disk shows the latest size of the whole card folder across all Workers, even when
+            viewing an earlier run. Token areas estimate consumption by spreading each reported
+            total evenly over its run.
             Colors stack when agents overlap. Runs without reports are omitted. Codex percentages show
             the quota left in each account window.
           </p>
@@ -649,8 +655,10 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
   )
 }
 
-function Timeline({ stats, projects, list, filters, setFilters }) {
+function Timeline({ stats: data, projects, list, filters, setFilters, project }) {
   const { open } = useApp()
+  const disk = useQuery('workspace_usage', { project }, 60000)
+  const stats = { ...data, disk }
   const [selected, select] = useState()
   const [group, showGroup] = useState()
   return (
@@ -705,6 +713,7 @@ function Timeline({ stats, projects, list, filters, setFilters }) {
                     ['Outcome', selected.result || selected.message || selected.state],
                     ['Duration', age((selected.finish || stats.now) - selected.start)],
                     ['Tokens', selected.metrics?.tokens == null ? 'Unavailable' : count(selected.metrics.tokens)],
+                    ...(selected.card ? [['Card disk now', cardDisk(disk, selected.card)]] : []),
                     ['Purpose', title(selected.purpose)],
                     ['Model', selected.config.model || 'Default'],
                     ['Reasoning', selected.config.effort],
@@ -991,6 +1000,7 @@ export function Stats() {
         ) : view !== 'Usage' ? (
           <Timeline
             key={String(all) + step + span}
+            project={all ? '' : project.id}
             stats={data}
             projects={projects}
             filters={filters}
