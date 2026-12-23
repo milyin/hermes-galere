@@ -61,13 +61,14 @@ def run():
         assert not (Path(os.environ["GH_CONFIG_DIR"]) / "hosts.yml").exists()
         return catalog(login == "1")
     assert binary and str(Path(binary).resolve()) != str(Path(__file__).resolve())
-    assert (Path(os.environ["GH_CONFIG_DIR"]) / "hosts.yml").stat().st_mode & 0o777 == 0o600
     assert os.environ["COPILOT_ALLOW_ALL"] == "true"
     assert os.environ["COPILOT_DISABLE_LOGIN_SHELL_ENV"] == "1"
     if "--output-format" in args:
+        assert (Path(os.environ["GH_CONFIG_DIR"]) / "hosts.yml").stat().st_mode & 0o777 == 0o600
         assert "--no-ask-user" in args
         assert "-p" not in args and "--prompt" not in args
     else:
+        assert not (Path(os.environ["GH_CONFIG_DIR"]) / "hosts.yml").exists()
         assert any(a.startswith("--resume=") for a in args)
     os.environ.update(
         COPILOT_OFFLINE="true",

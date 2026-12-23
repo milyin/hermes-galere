@@ -137,20 +137,26 @@ def check_access(store, check=lambda: None):
             return _catalog(process, check)
 
 
-@contextmanager
-def credentials(env, directories):
-    """Keep App auth available to real Git and gh without overriding Copilot login."""
-    # GH_TOKEN and GITHUB_TOKEN take precedence over a stored Copilot login.
-    # A private per-process GH_CONFIG_DIR lets gh use its native default host
-    # credentials instead. Never put it in a checkout, session or project Git.
+def session_environment(env):
     auth = dict(env)
-    token = auth.pop("GH_TOKEN")
+    auth.pop("GH_TOKEN", None)
     auth.pop("GITHUB_TOKEN", None)
     auth.pop("COPILOT_GITHUB_TOKEN", None)
     # --allow-all covers tools, paths and URLs. The native terminal also
     # asks about the workspace itself unless this process trusts it.
     auth["COPILOT_ALLOW_ALL"] = "true"
     auth["COPILOT_DISABLE_LOGIN_SHELL_ENV"] = "1"
+    return auth
+
+
+@contextmanager
+def credentials(env, directories):
+    """Keep App auth available to real Git and gh without overriding Copilot login."""
+    # GH_TOKEN and GITHUB_TOKEN take precedence over a stored Copilot login.
+    # A private per-process GH_CONFIG_DIR lets gh use its native default host
+    # credentials instead. Never put it in a checkout, session or project Git.
+    auth = session_environment(env)
+    token = env["GH_TOKEN"]
     with tempfile.TemporaryDirectory(prefix="galere-gh-") as home:
         auth["GH_CONFIG_DIR"] = home
         actor = directories[0]["actor"]

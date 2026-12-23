@@ -1,21 +1,25 @@
 """CLI and WebApp must share one operator hold, even across processes."""
 
 import argparse
+import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import httpx
 import pytest
 
-from galere import github, host, logs, terminal, workspace
+from galere import github, host, logs, terminal, terminal_auth, workspace
 from galere.scheduler import slots
 from galere.store import Error
 
 from .fake import Lab, project
 from .test_codex import repo
+from .test_github import key as app_key
 
 THREAD = "018f13a9-9b83-7554-9f31-f7ce4bc12345"
 
@@ -250,7 +254,7 @@ def test_local_checkout_preserved_worker_identity_and_environment(tmp_path, monk
     def local(store, run, grants, **kw):
         return prepare(store, run, grants, remote=lambda _: original, **kw)
 
-    folder, env, _ = local(lab.store, run, grants)
+    folder, _, _ = local(lab.store, run, grants)
     assert folder == tmp_path / "cards" / key / "Developer"
     marker = folder / "demo--project" / "local-only"
     marker.write_text("untouched")
@@ -274,6 +278,14 @@ def test_local_checkout_preserved_worker_identity_and_environment(tmp_path, monk
         if args[0] != harness:
             return popen(args, **kw)
         assert all(kw["env"][key] == str(folder / ".tmp") for key in ("TMPDIR", "TMP", "TEMP"))
+        assert "GH_TOKEN" not in kw["env"]
+        assert "fixture-grant" not in str(kw)
+        assert "operator-value" not in str(kw) and "private-key" not in str(kw)
+        temp.append(Path(kw["env"]["GH_CONFIG_DIR"]))
+        assert temp[-1].stat().st_mode & 0o777 == 0o700
+        assert not (temp[-1] / "hosts.yml").exists()
+        temp.append(Path(kw["env"]["PATH"].split(os.pathsep)[0]))
+        assert (temp[-1] / "gh").is_file()
         if harness == "copilot":
             assert "--resume=" + THREAD in args and "--allow-all" in args
             assert "--sandbox" not in args and "--no-ask-user" not in args
@@ -281,23 +293,16 @@ def test_local_checkout_preserved_worker_identity_and_environment(tmp_path, monk
             assert args[args.index("--model") + 1] == "sample"
             assert args[args.index("--reasoning-effort") + 1] == "high"
             assert kw["cwd"] == folder and kw["pass_fds"] == (102, 103)
-            assert (
-                "GH_TOKEN" not in kw["env"]
-                and "operator-value" not in str(kw)
-                and "private-key" not in str(kw)
-            )
-            temp.append(Path(kw["env"]["GH_CONFIG_DIR"]))
-            assert "fixture-grant" in (temp[-1] / "hosts.yml").read_text()
+            assert kw["env"]["COPILOT_DISABLE_LOGIN_SHELL_ENV"] == "1"
+            assert kw["env"]["COPILOT_ALLOW_ALL"] == "true"
             return process
         assert args[1:3] == ["resume", "--no-daemon"]
         assert args[-1] == THREAD and args[args.index("-C") + 1] == str(folder)
         assert args[args.index("--sandbox") + 1] == "danger-full-access"
         assert args[args.index("--ask-for-approval") + 1] == "never"
         assert kw["cwd"] == folder and kw["pass_fds"] == (102, 103)
-        assert kw["env"]["GH_TOKEN"] == "fixture-grant"
+        assert "allow_login_shell=false" in args
         assert kw["env"]["TERM"] == "xterm-256color"
-        assert "operator-value" not in str(kw) and "private-key" not in str(kw)
-        assert "fixture-grant" not in str(args) and kw["env"]["GH_CONFIG_DIR"] == env["GH_CONFIG_DIR"]
         return process
 
     with patch.object(subprocess, "Popen", side_effect=start):
@@ -391,3 +396,109 @@ def test_repaired_card_cannot_send_a_message_to_an_old_cli(lab, monkeypatch):
     lab.operator("say", card=key, session=new["session"], text="Right CLI")
     lab.engine.tick()
     assert lab.active("Developer")["session"] == new["session"]
+
+
+@pytest.mark.skipif(not shutil.which("gh"), reason="requires gh")
+def test_terminal_renews_only_requested_installation_for_git_and_gh(tmp_path, monkeypatch):
+    lab = Lab(
+        tmp_path / "store",
+        repositories=[
+            dict(name="demo/project"),
+            dict(name="demo/docs"),
+            dict(name="demo/library", identities={"Developer": "library"}),
+        ],
+        apps=dict(
+            default=dict(id=1, installation=10, slug="example"),
+            library=dict(id=2, installation=20, slug="second"),
+        ),
+    )
+    _, run = saved(lab)
+    cfg = run["context"]["project"]
+    now = [1767571200]
+    requests = []
+    failed = False
+
+    def exchange(req):
+        if req.url.path == "/app":
+            from .test_github import unpack
+
+            claims = unpack(req.headers["authorization"].removeprefix("Bearer "))[1]
+            app = int(json.loads(claims)["iss"])
+            return httpx.Response(200, json=dict(id=app, slug="example" if app == 1 else "second"))
+        repos = json.loads(req.content)["repositories"]
+        requests.append((req.url.path, repos))
+        if failed:
+            raise RuntimeError("private diagnostic")
+        return httpx.Response(
+            201,
+            json=dict(
+                token=f"fixture-{len(requests)}",
+                repositories=[dict(full_name="demo/" + name) for name in repos],
+            ),
+        )
+
+    secret = json.dumps({1: app_key()[1], 2: app_key()[1]})
+    with httpx.Client(transport=httpx.MockTransport(exchange)) as client:
+        apps = github.Apps(lambda: secret, client, clock=lambda: now[0])
+        env, names = github.worker_environment(apps.grants(cfg, run["worker"]))
+        env.update(
+            HOME=str(tmp_path),
+            PATH=os.environ["PATH"],
+            GIT_CONFIG_GLOBAL="/dev/null",
+            GIT_CONFIG_NOSYSTEM="1",
+        )
+        directories = [dict(name=k, token_variable=v) for k, v in names.items()]
+        first = ("/app/installations/10/access_tokens", ["project", "docs"])
+        second = ("/app/installations/20/access_tokens", ["library"])
+        assert requests == [first, second]
+
+        def check(expected, *, git=False, selector=None):
+            command = ["git", "credential", "fill"] if git else ["gh", "auth", "git-credential", "get"]
+            result = subprocess.run(
+                command,
+                env=auth if selector is None else {**auth, "GH_TOKEN": selector},
+                cwd=tmp_path,
+                text=True,
+                input="protocol=https\nhost=github.com\n\n",
+                capture_output=True,
+                timeout=10,
+            )
+            if expected:
+                assert result.returncode == 0
+                assert "password=" + expected in result.stdout.splitlines()
+            else:
+                assert result.returncode and not result.stdout
+                assert "GitHub App access unavailable" in result.stderr
+                assert "private diagnostic" not in result.stderr
+
+        with terminal_auth.credentials(lab.store, run, apps, directories, env) as auth:
+            home = Path(auth["GH_CONFIG_DIR"])
+            launcher = Path(shutil.which("gh", path=auth["PATH"]))
+            assert "fixture-" not in str(auth) and "fixture-" not in launcher.read_text()
+            other = auth[names["demo/library"]]
+            check("fixture-1")
+            check("fixture-2", git=True, selector=other)
+            check(None, selector="unknown")
+            assert requests == [first, second]
+            now[0] += 3301
+            check("fixture-3", git=True)
+            check("fixture-3")
+            assert requests == [first, second, first]
+            now[0] += 3600
+            failed = True
+            check(None, selector=other)
+            failed = False
+            check("fixture-5", selector=other)
+            check("fixture-6")
+            assert requests == [first, second, first, second, second, first]
+            monkeypatch.setattr(host, "paused", lambda store: True)
+            check(None)
+            monkeypatch.setattr(host, "paused", lambda store: False)
+            with lab.store.transaction() as tx:
+                changed = tx.project(run["project"])["config"]
+                changed["apps"]["default"]["installation"] = 42
+                tx.execute("UPDATE projects SET config=? WHERE id=?", json.dumps(changed), run["project"])
+            now[0] += 3600
+            check(None)
+            assert len(requests) == 6
+        assert not home.exists() and not launcher.exists()
