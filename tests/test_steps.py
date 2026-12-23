@@ -231,7 +231,10 @@ def test_edited_steps_and_worker_settings_apply_only_at_first_dispatch(tmp_path)
     old = lab.active("Reviewer")
     assert "Prioritize backwards compatibility." not in lab.trace[-1]["prompt"]
     assert steps.ROLE_PROMPTS["Reviewer"] in lab.trace[-1]["prompt"]
-    assert "After publishing a positive review, remove only temporary files" in lab.trace[-1]["prompt"]
+    prompt = lab.trace[-1]["prompt"]
+    assert "After publishing a positive review, remove all temporary files" in prompt
+    assert "this card’s scratch directory, regardless of who created them" in prompt
+    assert "Leave only work results" in prompt
     assert old["config"]["effort"] == pinned["workers"]["Reviewer"]["effort"] == "high"
     assert pinned["steps"]["review"]["prompt"] == old["context"]["step_prompt"]
     assert "Test the failure path." not in lab.trace[-1]["prompt"]

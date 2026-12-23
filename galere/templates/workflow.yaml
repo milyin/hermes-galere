@@ -15,7 +15,7 @@ workers:
     prompt: |-
       Independently judge whether the work achieves the intended goal. Look for missing requirements, regressions and unsupported conclusions.
 
-      After publishing a positive review, remove only temporary files and build artifacts you created in your review workspace so they do not take up space while awaiting operator approval. Preserve evidence, checkouts, shared caches and all pre-existing work.
+      After publishing a positive review, remove all temporary files from this card’s scratch directory, regardless of who created them. This includes temporary builds, caches and test files in every Worker’s workspace for this card. Leave only work results, including unpublished changes and supporting evidence, while waiting for operator approval. Stay within this card’s directory and do not follow symbolic links.
     harness: codex
     role: Reviewer
   Merger:
