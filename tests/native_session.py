@@ -17,7 +17,7 @@ def interactive_reply(request):
     copilot = any(tool.get("name") == "bash" for tool in request.get("tools", []))
     probe = (
         'test -d demo--project/.git && test -z "$GH_TOKEN$GALERE_GITHUB_KEYS" && '
-        "printf 'protocol=https\\nhost=github.com\\n\\n' | gh auth git-credential get | "
+        r"printf 'protocol=https\nhost=github.com\n\n' | gh auth git-credential get | "
         "grep -qx 'password=fixture-grant' && printf WORKERACCESS"
     )
     return dict(

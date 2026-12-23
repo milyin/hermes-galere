@@ -304,14 +304,9 @@ class Apps:
         return token, permissions
 
     def grants(self, cfg, worker):
-        groups = {}
-        for repo in cfg["repositories"]:
-            app = selected_app(cfg, repo, worker)
-            key = app["id"], app["installation"], app["slug"]
-            groups.setdefault(key, []).append(repo["name"])
         grants = {}
-        for (app_id, install, slug), repos in groups.items():
-            token = self.token(dict(id=app_id, installation=install, slug=slug), repos)
+        for app, repos in grant_groups(cfg, worker):
+            token = self.token(app, repos)
             for name in repos:
                 grants[name] = token
         return grants
@@ -512,6 +507,34 @@ def permission_gaps(roles, grants):
     ]
 
 
+def grant_groups(cfg, worker):
+    """Keep the repository scope of each Worker installation stable across renewals."""
+    groups = {}
+    for repo in cfg["repositories"]:
+        app = selected_app(cfg, repo, worker)
+        key = app["id"], app["installation"], app["slug"]
+        groups.setdefault(key, (app, []))[1].append(repo["name"])
+    return list(groups.values())
+
+
+def config_variable(index):
+    return "GH_CONFIG_DIR" if index == 1 else f"GH_CONFIG_DIR_{index}"
+
+
+def cli_settings(home):
+    return {
+        "GH_CONFIG_DIR": home,
+        "GH_PROMPT_DISABLED": "1",
+        "GH_NO_UPDATE_NOTIFIER": "1",
+        "GIT_TERMINAL_PROMPT": "0",
+        "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_KEY_0": "credential.helper",
+        "GIT_CONFIG_VALUE_0": "",
+        "GIT_CONFIG_KEY_1": "credential.https://github.com.helper",
+        "GIT_CONFIG_VALUE_1": "!gh auth git-credential",
+    }
+
+
 @contextmanager
 def git_auth(token, actor):
     """Give the native GitHub CLI a private App login for one invocation."""
@@ -525,17 +548,7 @@ def git_auth(token, actor):
                 f"github.com:\n    user: {json.dumps(actor)}\n    oauth_token: {json.dumps(token)}\n"
                 "    git_protocol: https\n"
             )
-        yield {
-            "GH_CONFIG_DIR": home,
-            "GH_PROMPT_DISABLED": "1",
-            "GH_NO_UPDATE_NOTIFIER": "1",
-            "GIT_TERMINAL_PROMPT": "0",
-            "GIT_CONFIG_COUNT": "2",
-            "GIT_CONFIG_KEY_0": "credential.helper",
-            "GIT_CONFIG_VALUE_0": "",
-            "GIT_CONFIG_KEY_1": "credential.https://github.com.helper",
-            "GIT_CONFIG_VALUE_1": "!gh auth git-credential",
-        }
+        yield cli_settings(home)
 
 
 @contextmanager
@@ -548,11 +561,10 @@ def cli_environment(grants, identities):
         for repo, token in grants.items():
             if token not in variables:
                 auth = stack.enter_context(git_auth(token, identities[repo]))
-                name = "GH_CONFIG_DIR"
+                name = config_variable(len(variables) + 1)
                 if not variables:
                     env.update(auth)
                 else:
-                    name += "_" + str(len(variables) + 1)
                     env[name] = auth["GH_CONFIG_DIR"]
                 variables[token] = name
             names[repo] = variables[token]

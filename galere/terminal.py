@@ -191,16 +191,17 @@ def _launch_data(store, session):
 
 
 def _interactive(store, run, thread, descriptors):
-    from . import workspace
-    from .github import Apps, cli_environment
+    from . import terminal_auth, workspace
+    from .github import Apps
 
     if host.paused(store):
         raise Error("Hermes is paused. Resume it before starting a Worker.")
     directory = workspace.directory(store, run)
     if directory.resolve() != directory.absolute():
         raise Error("The Worker directory cannot be a symbolic link.")
-    grants = Apps().grants(run["context"]["project"], run["worker"])
-    with cli_environment(grants, run["config"]["identity"]) as access:
+    apps = Apps()
+    apps.grants(run["context"]["project"], run["worker"])
+    with terminal_auth.credentials(store, run, apps) as access:
         cwd, env, _ = workspace.prepare(store, run, access, refresh=False)
         return _resume(cwd, env, run["config"], thread, descriptors)
 

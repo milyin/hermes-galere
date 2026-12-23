@@ -182,6 +182,8 @@ Galère shows the CLI beside each Worker. Use the same command format for both p
    hermes galere-session Developer abc1234 --release
    ```
 
+**Working past the first hour** is automatic for Git over HTTPS and `gh` in both terminals. Use the usual commands and keep the terminal’s PATH. Galère renews the Worker’s [GitHub App access](SETUP.md#why-galère-needs-an-app) on demand. A command already in progress keeps its original grant. If it fails, check what reached GitHub before retrying. If the project’s repositories or App assignments change, exit and reconnect with the same command.
+
 For the latest Galère run log only, use `hermes galere-session Developer abc1234`. It follows an active run until it finishes. Ctrl+C stops viewing. Direct conversations stay in the CLI’s own history. Galère records the connection and disconnection in card history without copying your discussion into a run.
 
 **If you can’t connect**, check that you have a current saved session for that Worker. Unpark a parked card first. A restart clears the old session link. If the ID matches several cards, copy the full command again. If WebApp messages are queued, let them finish or discard them. Only one terminal can control a card at a time. Exit it before using WebApp chat, returning the card or removing its workspace. If Codex cannot find the saved conversation, check `codex login status` and `CODEX_HOME` as the gateway user. For Copilot, check the account used with `copilot login` and the `COPILOT_HOME` directory. You can still return a held card after an unsuccessful connection.

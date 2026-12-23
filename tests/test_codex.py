@@ -209,7 +209,7 @@ def test_visible_codex_models_use_invocation_names_and_supported_levels_across_p
     config = dict(harness="codex", model="automatic", effort="high")
     assert harness.selection(config, dict(models=models)) == ("automatic", None)
     args = codex.resume_arguments(".", dict(config, effort_control=False), "saved")
-    assert "-c" not in args
+    assert not any(arg.startswith("model_reasoning_effort=") for arg in args)
 
 
 @pytest.mark.parametrize(
