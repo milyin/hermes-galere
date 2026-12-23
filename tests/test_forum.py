@@ -332,6 +332,74 @@ def test_automatic_reports_do_not_parse_untrusted_handles_or_silence_a_different
     assert [r["worker"] for r in lab.pending.values()] == ["Technician"]
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_recurring_failure_keeps_one_open_discussion_and_all_run_records(tmp_path, legacy):
+    job = dict(agent="GitHubManager", cron="*/10 * * * *")
+    lab = Lab(tmp_path, schedules={"intake": job})
+    tech = member(lab, "Technician")
+    reason = "Hermes Staff turn failed. Check this profile's model and credentials."
+
+    def fail_intake():
+        lab.t += 600
+        lab.engine.timers()
+        run = lab.active("GitHubManager")
+        lab.pending.pop(run["request"])
+        complete(lab.store, run["request"], error=reason)
+        lab.engine.reconcile()
+        return run["id"]
+
+    first = fail_intake()
+    (topic,) = inbox(lab)
+    key = topic["id"]
+    lab.engine.deliver_forum()
+    tech("read", topic=key)
+    tech("reply", topic=key, body="@Operator Please check the profile.")
+    lab.act("Technician")
+    previous = thread(lab, key)
+    lab.operator("forum.seen", topic=key, through=previous["latest"])
+    if legacy:
+        # Simulate upgrading with the earlier run-specific incident still open.
+        with lab.store.transaction() as tx:
+            origin = forum.encode(["health", "Technician", lab.project, None, first, reason])
+            tx.execute("UPDATE forum_topics SET origin=? WHERE id=?", origin, key)
+    lab.boot()
+    runs = [first, fail_intake(), fail_intake()]
+    assert [row["id"] for row in inbox(lab)] == [key]
+    assert not inbox(lab, unread=True)
+    assert thread(lab, key)["posts"] == previous["posts"]
+    assert thread(lab, key)["run"] == first
+    lab.engine.deliver_forum()
+    assert not lab.pending
+    with lab.store.transaction(read=True) as tx:
+        assert all(tx.run(run)["state"] == "failed" for run in runs)
+        assert len(tx.all("SELECT 1 FROM events WHERE kind='health.escalated'")) == 1
+
+    lab.operator("forum.close", topic=key)
+    next_run = fail_intake()
+    (fresh,) = inbox(lab)
+    assert fresh["id"] != key and fresh["run"] == next_run
+
+
+def test_scheduled_failure_matching_respects_project_job_and_reason(tmp_path):
+    job = dict(agent="GitHubManager", cron="*/10 * * * *")
+    lab = Lab(tmp_path, schedules={"intake": job, "sync": job})
+    other = lab.service.projects.create(project(name="Another", schedules={"intake": job}), paused=False)
+    for project_id, name, reason in (
+        (lab.project, "intake", "Unavailable"),
+        (lab.project, "sync", "Unavailable"),
+        (other, "intake", "Unavailable"),
+        (lab.project, "intake", "Other failure"),
+        (lab.project, "intake", "Unavailable"),
+    ):
+        lab.t += 1
+        lab.engine.now(project_id, name)
+        run = lab.active("GitHubManager")
+        lab.pending.pop(run["request"])
+        complete(lab.store, run["request"], error=reason)
+        lab.engine.reconcile()
+    assert len(inbox(lab)) == 4
+
+
 def test_staff_feedback_loop_has_a_bound_and_a_human_restart(tmp_path):
     lab = Lab(tmp_path)
     tech = member(lab, "Technician")
