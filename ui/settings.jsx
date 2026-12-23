@@ -1053,7 +1053,12 @@ function Scheduler() {
 
 const limits = {
   memory_mib: ['Available memory minimum (MiB)', 0, null, 'Free memory required before starting work.'],
-  disk_mib: ['Free disk minimum (MiB)', 0, null, 'Applies to Hermes storage and the workspace disk for each card.'],
+  disk_mib: [
+    'Free disk minimum (MiB)',
+    0,
+    null,
+    'Applies to Hermes and card workspace disks. Below this limit, each check can park one waiting card idle for at least 7 days on the affected disk and remove its checkouts, including unpublished changes.',
+  ],
   cpu_percent: ['CPU limit (%)', 0, 100, 'Wait when measured use reaches this percentage.'],
   retries: [
     'Resend attempts',

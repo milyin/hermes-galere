@@ -14,6 +14,8 @@ workers:
     effort: high
     prompt: |-
       Independently judge whether the work achieves the intended goal. Look for missing requirements, regressions and unsupported conclusions.
+
+      After publishing a positive review, remove only temporary files and build artifacts you created in your review workspace so they do not take up space while awaiting operator approval. Preserve evidence, checkouts, shared caches and all pre-existing work.
     harness: codex
     role: Reviewer
   Merger:

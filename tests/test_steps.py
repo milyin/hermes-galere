@@ -231,6 +231,7 @@ def test_edited_steps_and_worker_settings_apply_only_at_first_dispatch(tmp_path)
     old = lab.active("Reviewer")
     assert "Prioritize backwards compatibility." not in lab.trace[-1]["prompt"]
     assert steps.ROLE_PROMPTS["Reviewer"] in lab.trace[-1]["prompt"]
+    assert "After publishing a positive review, remove only temporary files" in lab.trace[-1]["prompt"]
     assert old["config"]["effort"] == pinned["workers"]["Reviewer"]["effort"] == "high"
     assert pinned["steps"]["review"]["prompt"] == old["context"]["step_prompt"]
     assert "Test the failure path." not in lab.trace[-1]["prompt"]
@@ -242,6 +243,7 @@ def test_edited_steps_and_worker_settings_apply_only_at_first_dispatch(tmp_path)
     assert new["config"]["effort"] == "low"
     assert "Test the failure path." in lab.trace[-1]["prompt"]
     assert "Role prompt\nPrioritize backwards compatibility." in lab.trace[-1]["prompt"]
+    assert "After publishing a positive review" not in lab.trace[-1]["prompt"]
     assert lab.board()[second]["snapshot"]["loop_limit"] == 9
 
 
