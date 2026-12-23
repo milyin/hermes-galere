@@ -159,7 +159,7 @@
 <blockquote>
 <p>Blocked by https://github.com/acme/widget/issues/37</p>
 </blockquote>
-<p>The Manager can also interpret ordinary language. Check <strong>Prerequisites</strong> on card 42. A card cannot depend on itself, a card in another project or a chain leading back to itself.</p>
+<p>The GitHub Manager checks the issue before intake and follows later changes in issue and PR discussions. It can also interpret ordinary language and match a current PR URL to its card. A reference alone does not establish a dependency. Check <strong>Prerequisites</strong> on card 42. A card cannot depend on itself, a card in another project or a chain leading back to itself.</p>
 <p>Work on 42 can start when 37 reaches approval. This lets the team build a stack of related changes while you review them. A held prerequisite stops progression. The Merger must wait for 37 to close, even if you approved 42 first. Adding a dependency leaves a running Worker alone. Galère checks it at the next transition.</p>
 <p>Some tasks need an integrated result. For example, a benchmark might need the version that actually landed on the target branch. Say so on the dependent issue.</p>
 <blockquote>
@@ -167,6 +167,7 @@
 </blockquote>
 <p>The Manager marks that prerequisite <strong>Wait for closure</strong>. In <strong>Cards → Edit → Prerequisites</strong>, select a card to see or change this option. Keep the GitHub discussion up to date so the next check preserves your choice. Other prerequisites can still allow stacked work.</p>
 <p>The card shows <strong>waiting for closure</strong> and uses no Worker slot. Work resumes automatically after the prerequisite closes and the other dependencies are ready. If a Worker already reported this blocker, the Manager records the dependency and retries the step once to put it in this wait. Resolve any separate questions first.</p>
+<p>A Developer who discovers a prerequisite includes its URL and any merge requirement in the blocked result as well as the issue comment. During a health check the Technician can use this reason to add the missing prerequisites and put the card into the same wait. If a link is ambiguous or has no card, the Technician can ask the GitHub Manager to check the source and intake eligibility.</p>
 <h2 id="understand-a-cards-status">Understand a card’s status<a class="permalink" href="#understand-a-cards-status" aria-label="Link to Understand a card’s status">#</a></h2>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
@@ -357,7 +358,7 @@
 </table></div>
 <p>For a project-wide break, <a href="/hermes-galere/pr-preview/pr-25/docs/maintenance/#8-maintenance-and-repair">pause the project</a>. This lets active work finish.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/06749a268017a4ecd22b39ef7f406f9409251890/docs/CARDS.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/71cf5731911eaed2f0e08af79d3dcd6126479e24/docs/CARDS.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-25/docs/webapp/"><span>Previous</span>WebApp tour</a><a href="/hermes-galere/pr-preview/pr-25/docs/forum/"><span>Next</span>Forum and Staff messages</a>
         </nav>
