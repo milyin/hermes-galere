@@ -860,6 +860,7 @@ def _evidence_paths(pipes, edges, registry, workers):
                         "proposal": "proposed",
                         "assessment": "targets",
                         "findings": "reviewed",
+                        "gaps": "",
                         "plan": "verified",
                         "integration": "verified",
                     }.get(publication, next_proof)
