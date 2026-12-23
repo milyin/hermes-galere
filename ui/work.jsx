@@ -960,12 +960,23 @@ export function Cards() {
                     </td>
                     <td>
                       <small className="gl-narrow-only">Priority </small>
-                      {row.effective}
-                      {row.effective !== row.priority && (
-                        <small>
-                          {row.plan?.url || row.parents?.length ? ' · plan' : ' (base ' + row.priority + ')'}
-                        </small>
-                      )}
+                      <Button
+                        tone="small"
+                        icon="edit"
+                        aria-label={`Edit priority for ${row.title}, effective priority ${row.effective}`}
+                        title="Edit priority"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          open('priority', { row })
+                        }}
+                      >
+                        {row.effective}
+                      </Button>
+                      {hasPlanPriority(row) ? (
+                        <small> · plan</small>
+                      ) : row.effective !== row.priority ? (
+                        <small> (base {row.priority})</small>
+                      ) : null}
                     </td>
                     <td>
                       <small>
@@ -1011,6 +1022,77 @@ export function Cards() {
         </Help>
       )}
     </>
+  )
+}
+
+const hasPlanPriority = (row) => row?.plan?.priority != null || !!row?.parents?.length
+
+const validPriority = (value) => Number.isInteger(value) && Math.abs(value) <= 9999
+const priorityError = 'Use a whole number from −9999 to 9999.'
+
+function PriorityField({ row, ...props }) {
+  return (
+    <Input
+      label="Priority"
+      type="number"
+      min={-9999}
+      max={9999}
+      note={
+        <>
+          Higher runs first. Zero is normal. <Doc topic="priority">Effective priority</Doc>
+          {row && (
+            <>
+              {' '}is currently {row.effective}.{' '}
+              {hasPlanPriority(row)
+                ? 'The plan sets the order. Changing the base priority leaves the plan in place.'
+                : 'A prerequisite can inherit a higher priority from cards that need it.'}
+            </>
+          )}
+        </>
+      }
+      {...props}
+    />
+  )
+}
+
+export function PriorityEditor({ row }) {
+  const { state, act, close, focusInvalid } = useApp()
+  const [priority, setPriority] = useState(row.priority)
+  const [error, setError] = useState('')
+  const dirty = priority !== row.priority
+  const dismiss = useDismiss(dirty, close)
+  const save = () => {
+    if (!validPriority(priority)) {
+      setError(priorityError)
+      focusInvalid()
+      return
+    }
+    act('card.edit', { project: row.project, card: row.id, priority }, close)
+  }
+  return (
+    <Sheet
+      name="Edit priority"
+      close={dismiss}
+      footer={
+        <>
+          <Button onClick={dismiss}>Cancel</Button>
+          <Button tone="primary" disabled={!dirty} onClick={save}>
+            Save priority
+          </Button>
+        </>
+      }
+    >
+      <h3>{row.title}</h3>
+      <PriorityField
+        row={state.cards.find((card) => card.id === row.id) || row}
+        value={priority}
+        error={error}
+        onChange={(value) => {
+          setPriority(value)
+          setError('')
+        }}
+      />
+    </Sheet>
   )
 }
 
@@ -1077,8 +1159,7 @@ export function CardEditor({ row }) {
     const problems = {}
     if (!data.title.trim() || data.title.trim().length > 250)
       problems.title = 'Give the card a title of 1–250 characters.'
-    if (!Number.isInteger(data.priority) || Math.abs(data.priority) > 9999)
-      problems.priority = 'Use a whole number from −9999 to 9999.'
+    if (!validPriority(data.priority)) problems.priority = priorityError
     const links = Object.create(null)
     refs.forEach(([key, url], i) => {
       const name = key.trim()
@@ -1147,18 +1228,7 @@ export function CardEditor({ row }) {
         {...bind('title')}
       />
       <div className="gl-form">
-        <Input
-          label="Priority"
-          type="number"
-          min={-9999}
-          max={9999}
-          note={
-            <>
-              Higher runs first. Zero is normal. <Doc topic="priority">Effective priority</Doc>
-            </>
-          }
-          {...bind('priority')}
-        />
+        <PriorityField row={latest} {...bind('priority')} />
         <Input
           label="Pipeline"
           note={
@@ -1570,15 +1640,16 @@ export function CardSheet({ card }) {
       <div className="gl-row">
         <Tag value={row.state} />
         <span>
-          {row.plan?.url || row.parents?.length ? (
-            <Doc topic="planning">Plan priority</Doc>
-          ) : (
+          Priority {row.priority} · <Doc topic="priority">effective priority</Doc> {row.effective}
+          {hasPlanPriority(row) && (
             <>
-              Priority {row.priority} · <Doc topic="priority">effective priority</Doc>
+              {' '}· <Doc topic="planning">Plan priority</Doc>
             </>
-          )}{' '}
-          {row.effective}
+          )}
         </span>
+        <Button tone="small" icon="edit" onClick={() => open('priority', { row })}>
+          Edit priority
+        </Button>
         {data.runs.length > 0 && (
           <Button
             tone="small"

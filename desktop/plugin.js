@@ -1,4 +1,4 @@
-const GALERE_BUILD = "ec651f161f253e75";
+const GALERE_BUILD = "0df0193ad4102107";
 // main.jsx
 import React18, { useCallback as useCallback2, useEffect as useEffect15, useRef as useRef11, useState as useState17, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -2987,7 +2987,20 @@ function Cards() {
       }
     },
     "Reset filters"
-  ), /* @__PURE__ */ React7.createElement("small", { role: "status" }, rows.length, " of ", state.cards.length, " cards")), /* @__PURE__ */ React7.createElement(Panel, null, rows.length ? /* @__PURE__ */ React7.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Cards by priority" }, /* @__PURE__ */ React7.createElement("table", { className: "gl-card-table", "aria-label": "Cards" }, /* @__PURE__ */ React7.createElement("thead", null, /* @__PURE__ */ React7.createElement("tr", null, /* @__PURE__ */ React7.createElement("th", null, "Card"), /* @__PURE__ */ React7.createElement("th", null, "Status"), /* @__PURE__ */ React7.createElement("th", null, "Current step"), /* @__PURE__ */ React7.createElement("th", null, "Priority"), /* @__PURE__ */ React7.createElement("th", null, "Updated"))), /* @__PURE__ */ React7.createElement("tbody", null, rows.map((row) => /* @__PURE__ */ React7.createElement("tr", { key: row.id, onClick: () => open("card", { card: row.id }) }, /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement("button", { className: "gl-name", "aria-label": "Open card " + row.title }, row.title), /* @__PURE__ */ React7.createElement("p", null, id(row.id), isGoal(row) ? " \xB7 Umbrella" : row.position ? " \xB7 Plan item " + row.position : "", row.dependencies.length ? " \xB7 " + row.dependencies.length + (row.dependencies.length === 1 ? " prerequisite" : " prerequisites") : "")), /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement(Tag, { value: row.state })), /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement(Pipeline, { row })), /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement("small", { className: "gl-narrow-only" }, "Priority "), row.effective, row.effective !== row.priority && /* @__PURE__ */ React7.createElement("small", null, row.plan?.url || row.parents?.length ? " \xB7 plan" : " (base " + row.priority + ")")), /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement("small", null, /* @__PURE__ */ React7.createElement("span", { className: "gl-narrow-only" }, "Updated "), format(row.changed, true)))))))) : !state.cards.length ? /* @__PURE__ */ React7.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React7.createElement(Intake, null), /* @__PURE__ */ React7.createElement("p", null, "For work outside GitHub, create a card manually with one or more links to the task.")) : /* @__PURE__ */ React7.createElement(Empty, null, /* @__PURE__ */ React7.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React7.createElement("b", null, "No cards match this view."), /* @__PURE__ */ React7.createElement(
+  ), /* @__PURE__ */ React7.createElement("small", { role: "status" }, rows.length, " of ", state.cards.length, " cards")), /* @__PURE__ */ React7.createElement(Panel, null, rows.length ? /* @__PURE__ */ React7.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Cards by priority" }, /* @__PURE__ */ React7.createElement("table", { className: "gl-card-table", "aria-label": "Cards" }, /* @__PURE__ */ React7.createElement("thead", null, /* @__PURE__ */ React7.createElement("tr", null, /* @__PURE__ */ React7.createElement("th", null, "Card"), /* @__PURE__ */ React7.createElement("th", null, "Status"), /* @__PURE__ */ React7.createElement("th", null, "Current step"), /* @__PURE__ */ React7.createElement("th", null, "Priority"), /* @__PURE__ */ React7.createElement("th", null, "Updated"))), /* @__PURE__ */ React7.createElement("tbody", null, rows.map((row) => /* @__PURE__ */ React7.createElement("tr", { key: row.id, onClick: () => open("card", { card: row.id }) }, /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement("button", { className: "gl-name", "aria-label": "Open card " + row.title }, row.title), /* @__PURE__ */ React7.createElement("p", null, id(row.id), isGoal(row) ? " \xB7 Umbrella" : row.position ? " \xB7 Plan item " + row.position : "", row.dependencies.length ? " \xB7 " + row.dependencies.length + (row.dependencies.length === 1 ? " prerequisite" : " prerequisites") : "")), /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement(Tag, { value: row.state })), /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement(Pipeline, { row })), /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement("small", { className: "gl-narrow-only" }, "Priority "), /* @__PURE__ */ React7.createElement(
+    Button,
+    {
+      tone: "small",
+      icon: "edit",
+      "aria-label": `Edit priority for ${row.title}, effective priority ${row.effective}`,
+      title: "Edit priority",
+      onClick: (event) => {
+        event.stopPropagation();
+        open("priority", { row });
+      }
+    },
+    row.effective
+  ), hasPlanPriority(row) ? /* @__PURE__ */ React7.createElement("small", null, " \xB7 plan") : row.effective !== row.priority ? /* @__PURE__ */ React7.createElement("small", null, " (base ", row.priority, ")") : null), /* @__PURE__ */ React7.createElement("td", null, /* @__PURE__ */ React7.createElement("small", null, /* @__PURE__ */ React7.createElement("span", { className: "gl-narrow-only" }, "Updated "), format(row.changed, true)))))))) : !state.cards.length ? /* @__PURE__ */ React7.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React7.createElement(Intake, null), /* @__PURE__ */ React7.createElement("p", null, "For work outside GitHub, create a card manually with one or more links to the task.")) : /* @__PURE__ */ React7.createElement(Empty, null, /* @__PURE__ */ React7.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React7.createElement("b", null, "No cards match this view."), /* @__PURE__ */ React7.createElement(
     Button,
     {
       onClick: () => {
@@ -2997,6 +3010,58 @@ function Cards() {
     },
     "Show all cards"
   )))), !!state.cards.length && /* @__PURE__ */ React7.createElement(Help, { title: "How do priority and dependencies work?" }, /* @__PURE__ */ React7.createElement("p", null, "Open cards exclude parked and closed work. A ", /* @__PURE__ */ React7.createElement(Doc, { topic: "priority" }, "prerequisite"), " inherits the highest priority of cards that need it. Work normally starts when the prerequisite reaches approval. Choose ", /* @__PURE__ */ React7.createElement("b", null, "Wait for closure"), " if you need its integrated result. Delivery always waits for closure."), /* @__PURE__ */ React7.createElement(Intake, null)));
+}
+var hasPlanPriority = (row) => row?.plan?.priority != null || !!row?.parents?.length;
+var validPriority = (value) => Number.isInteger(value) && Math.abs(value) <= 9999;
+var priorityError = "Use a whole number from \u22129999 to 9999.";
+function PriorityField({ row, ...props }) {
+  return /* @__PURE__ */ React7.createElement(
+    Input,
+    {
+      label: "Priority",
+      type: "number",
+      min: -9999,
+      max: 9999,
+      note: /* @__PURE__ */ React7.createElement(React7.Fragment, null, "Higher runs first. Zero is normal. ", /* @__PURE__ */ React7.createElement(Doc, { topic: "priority" }, "Effective priority"), row && /* @__PURE__ */ React7.createElement(React7.Fragment, null, " ", "is currently ", row.effective, ".", " ", hasPlanPriority(row) ? "The plan sets the order. Changing the base priority leaves the plan in place." : "A prerequisite can inherit a higher priority from cards that need it.")),
+      ...props
+    }
+  );
+}
+function PriorityEditor({ row }) {
+  const { state, act, close, focusInvalid } = useApp();
+  const [priority, setPriority] = useState6(row.priority);
+  const [error, setError] = useState6("");
+  const dirty = priority !== row.priority;
+  const dismiss = useDismiss(dirty, close);
+  const save = () => {
+    if (!validPriority(priority)) {
+      setError(priorityError);
+      focusInvalid();
+      return;
+    }
+    act("card.edit", { project: row.project, card: row.id, priority }, close);
+  };
+  return /* @__PURE__ */ React7.createElement(
+    Sheet,
+    {
+      name: "Edit priority",
+      close: dismiss,
+      footer: /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement(Button, { onClick: dismiss }, "Cancel"), /* @__PURE__ */ React7.createElement(Button, { tone: "primary", disabled: !dirty, onClick: save }, "Save priority"))
+    },
+    /* @__PURE__ */ React7.createElement("h3", null, row.title),
+    /* @__PURE__ */ React7.createElement(
+      PriorityField,
+      {
+        row: state.cards.find((card) => card.id === row.id) || row,
+        value: priority,
+        error,
+        onChange: (value) => {
+          setPriority(value);
+          setError("");
+        }
+      }
+    )
+  );
 }
 function CardEditor({ row }) {
   const { project, close, act, state, open, focusInvalid } = useApp();
@@ -3050,8 +3115,7 @@ function CardEditor({ row }) {
     const problems = {};
     if (!data.title.trim() || data.title.trim().length > 250)
       problems.title = "Give the card a title of 1\u2013250 characters.";
-    if (!Number.isInteger(data.priority) || Math.abs(data.priority) > 9999)
-      problems.priority = "Use a whole number from \u22129999 to 9999.";
+    if (!validPriority(data.priority)) problems.priority = priorityError;
     const links = /* @__PURE__ */ Object.create(null);
     refs.forEach(([key, url], i) => {
       const name = key.trim();
@@ -3106,17 +3170,7 @@ function CardEditor({ row }) {
         ...bind("title")
       }
     ),
-    /* @__PURE__ */ React7.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React7.createElement(
-      Input,
-      {
-        label: "Priority",
-        type: "number",
-        min: -9999,
-        max: 9999,
-        note: /* @__PURE__ */ React7.createElement(React7.Fragment, null, "Higher runs first. Zero is normal. ", /* @__PURE__ */ React7.createElement(Doc, { topic: "priority" }, "Effective priority")),
-        ...bind("priority")
-      }
-    ), /* @__PURE__ */ React7.createElement(
+    /* @__PURE__ */ React7.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React7.createElement(PriorityField, { row: latest, ...bind("priority") }), /* @__PURE__ */ React7.createElement(
       Input,
       {
         label: "Pipeline",
@@ -3305,7 +3359,7 @@ function CardSheet({ card }) {
         "Restart card"
       ), /* @__PURE__ */ React7.createElement(Button, { tone: "primary", icon: "edit", onClick: () => open("edit", { row }) }, "Edit"))
     },
-    /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React7.createElement(Tag, { value: row.state }), /* @__PURE__ */ React7.createElement("span", null, row.plan?.url || row.parents?.length ? /* @__PURE__ */ React7.createElement(Doc, { topic: "planning" }, "Plan priority") : /* @__PURE__ */ React7.createElement(React7.Fragment, null, "Priority ", row.priority, " \xB7 ", /* @__PURE__ */ React7.createElement(Doc, { topic: "priority" }, "effective priority")), " ", row.effective), data.runs.length > 0 && /* @__PURE__ */ React7.createElement(
+    /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React7.createElement(Tag, { value: row.state }), /* @__PURE__ */ React7.createElement("span", null, "Priority ", row.priority, " \xB7 ", /* @__PURE__ */ React7.createElement(Doc, { topic: "priority" }, "effective priority"), " ", row.effective, hasPlanPriority(row) && /* @__PURE__ */ React7.createElement(React7.Fragment, null, " ", "\xB7 ", /* @__PURE__ */ React7.createElement(Doc, { topic: "planning" }, "Plan priority"))), /* @__PURE__ */ React7.createElement(Button, { tone: "small", icon: "edit", onClick: () => open("priority", { row }) }, "Edit priority"), data.runs.length > 0 && /* @__PURE__ */ React7.createElement(
       Button,
       {
         tone: "small",
@@ -7496,6 +7550,7 @@ var sheets = {
   activation: Activation,
   card: CardSheet,
   edit: CardEditor,
+  priority: PriorityEditor,
   session: Session
 };
 function textSelectionPreference(storage) {

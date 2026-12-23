@@ -16,7 +16,7 @@ import {
 } from './common'
 import { Activation, AppSetup, Wizard } from './setup'
 import { usePrerequisites, Welcome } from './prerequisites'
-import { CardEditor, CardSheet, Cards, Overview, Session } from './work'
+import { CardEditor, CardSheet, Cards, Overview, PriorityEditor, Session } from './work'
 import { Runs } from './runs'
 import { Stats } from './stats'
 import { Forum } from './forum'
@@ -52,6 +52,7 @@ const sheets = {
   activation: Activation,
   card: CardSheet,
   edit: CardEditor,
+  priority: PriorityEditor,
   session: Session,
 }
 
