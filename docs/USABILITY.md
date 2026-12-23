@@ -18,7 +18,7 @@ Test from a new install, a returning operator, a managed profile and an installa
 
 | Task and entry point | Risk found in the initial walk-through | Observable pass condition |
 |---|---|---|
-| Install and open Galère | Generic settings invite a secret before the App exists. A sidebar entry can be missing. | Installer and first page tell the operator which profile to use, what to skip, how to enable Desktop and where to check prerequisites. |
+| Install and open Galère | Generic settings invite a secret before the App exists. A sidebar entry can be missing. | Installation finishes without asking for GitHub keys. The setup guide explains which profile to use, how to enable Desktop and where to check prerequisites. |
 | Update or reinstall on a running gateway | A successful install can leave the WebApp showing ten dashes and an unknown command. An automatic reload can lose a draft. | The table displays a result for each prerequisite. When the plugin cannot verify a matching build, it gives a recovery step, preserves draft text for copying and blocks writes. The operator can [check the installation](SETUP.md#verify-an-update) from a terminal. |
 | Understand a term without leaving setup | Staff, Workers and the gateway sound like three accounts to create. | Omit role names until the operator configures a team. Open contextual [documentation](README.md) in another tab, then continue with the same draft. No form values travel in the link. |
 | Copy interface text for a support request | Dragging can activate a button or link. Leaving a form to change preferences can lose the draft. | Enable selection from the command palette with the form open, copy the exact text and continue editing. Dragging over a label leaves its control unchanged. |

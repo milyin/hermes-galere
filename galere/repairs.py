@@ -1,7 +1,8 @@
-"""Local Repair Service notebook. Never replace or execute code from a candidate."""
+"""Local Repair Service notebook. Keep candidate execution isolated from the host."""
 
 from __future__ import annotations
 
+import hashlib
 import shutil
 import subprocess
 from contextlib import ExitStack, contextmanager
@@ -32,9 +33,11 @@ INCLUDE = (
 )
 
 
-def _git(folder, *args):
+def _git(folder, *args, raw=False):
     env = host.environment(None, worker=True)
-    env.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0")
+    env.update(
+        HOME="/dev/null", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0"
+    )
     result = subprocess.run(
         [
             "git",
@@ -50,14 +53,14 @@ def _git(folder, *args):
         env=env,
         capture_output=True,
         stdin=subprocess.DEVNULL,
-        text=True,
-        errors="replace",
-        timeout=30,
+        timeout=90 if args[0] == "fetch" else 30,
     )
     if result.returncode:
         raise Error("Could not " + args[0] + " the repair candidate")
     # Keep trailing whitespace from the final context line in a patch.
-    return result.stdout.removesuffix("\n")
+    if raw:
+        return result.stdout
+    return result.stdout.decode(errors="replace").removesuffix("\n")
 
 
 def _field(data, key, limit=4000):
@@ -100,14 +103,7 @@ def _record(store, patch=None):
         abort.pop_all()
 
 
-def prepare(store, data):
-    _require_current(host.PACKAGE)
-    key, title = store.ident(), _field(data, "title", 200)
-    project = data.get("project", "")
-    directory = store.root / "repairs" / key
-    candidate = directory / "candidate"
-    candidate.mkdir(parents=True, mode=0o700)
-
+def _installed(candidate):
     def ignored(path, names):
         return {
             name
@@ -116,19 +112,37 @@ def prepare(store, data):
             or (Path(path) / name).is_symlink()
         }
 
+    for name in INCLUDE:
+        source = host.PACKAGE / name
+        if source.is_symlink() or not source.exists():
+            continue
+        if source.is_dir():
+            shutil.copytree(source, candidate / name, ignore=ignored)
+        else:
+            shutil.copy2(source, candidate / name)
+    _require_current(candidate)
+    _git(candidate, "init", "-q", "-b", "repair")
+    return _commit(candidate, "Installed Galère " + VERSION)
+
+
+def prepare(store, data):
+    _require_current(host.PACKAGE)
+    key, title = store.ident(), _field(data, "title", 200)
+    project = data.get("project", "")
+    directory = store.root / "repairs" / key
+    candidate = directory / "candidate"
+    candidate.mkdir(parents=True, mode=0o700)
     try:
-        for name in INCLUDE:
-            source = host.PACKAGE / name
-            if source.is_symlink() or not source.exists():
-                continue
-            if source.is_dir():
-                shutil.copytree(source, candidate / name, ignore=ignored)
-            else:
-                shutil.copy2(source, candidate / name)
-        _require_current(candidate)
-        _git(candidate, "init", "-q", "-b", "repair")
-        baseline = _commit(candidate, "Installed Galère " + VERSION)
-        details = {"path": str(candidate), "baseline": baseline, "build": activation.LOADED_BUILD}
+        details = {"path": str(candidate), "build": activation.LOADED_BUILD}
+        source = data.get("source", "galere")
+        if source == "hermes-agent":
+            from . import upstream
+
+            details.update(upstream.checkout(store, project, candidate))
+        elif source == "galere":
+            details["baseline"] = _installed(candidate)
+        else:
+            raise Error("Choose galere or hermes-agent as the repair source")
         with _record(store) as tx:
             if project:
                 tx.project(project)
@@ -161,17 +175,48 @@ def repair(store, action, data):
             raise Error("Unknown repair")
         key, details = record["id"], record["details"]
         publication = None
-        if action == "propose":
+        if action == "upstream.review":
+            from . import upstream
+
+            return upstream.review(store, record, data)
+        if action in ("propose", "candidate"):
             if record["status"] != "investigating":
                 raise Error("Prepare a new candidate for an adaptation")
             if details.get("build") != activation.LOADED_BUILD or record["version"] != VERSION:
                 raise Error("Galère changed since this investigation. Prepare a new candidate on this build.")
+            path = store.root / "repairs" / key / "candidate"
+            if (
+                path.resolve() != path.absolute()
+                or not (path / ".git").is_dir()
+                or (path / ".git").is_symlink()
+            ):
+                raise Error("Repair directory changed")
+            if action == "candidate":
+                from . import candidate
+
+                command = _field(data, "command", 32000)
+                with _record(store) as tx:
+                    digest = hashlib.sha256(command.encode()).hexdigest()
+                    tx.event(
+                        "repair.command",
+                        record["project"],
+                        repair=key,
+                        command=digest,
+                        build=activation.LOADED_BUILD,
+                    )
+                result = candidate.run(path, command)
+                with _record(store) as tx:
+                    tx.event(
+                        "repair.command_finished",
+                        record["project"],
+                        repair=key,
+                        command=digest,
+                        exit=result["exit"],
+                    )
+                return result
             details.update({k: _field(data, k) for k in ("diagnosis", "test", "before", "after", "rollback")})
             if details["before"] == details["after"]:
                 raise Error("Record distinct failing and passing observations")
-            path = store.root / "repairs" / key / "candidate"
-            if path.is_symlink() or not (path / ".git").is_dir() or (path / ".git").is_symlink():
-                raise Error("Repair directory changed")
             _git(path, "add", "-A")
             patch = _git(path, "diff", "--cached", "--no-ext-diff", "--no-textconv", details["baseline"])
             if not patch or len(patch) > 2000000 or "Binary files " in patch or "mode 120000" in patch:
@@ -219,6 +264,7 @@ def repair(store, action, data):
                     repair=key,
                 )
             else:
+                forum.resolved(tx, "upstream-" + key, "The patch was retained. Publication cancelled.")
                 forum.resolved(
                     tx, "proposal-" + key, "The patch was retained for reference. See the repair record."
                 )

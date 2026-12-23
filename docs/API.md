@@ -196,9 +196,9 @@ Supply `project` and, except when creating, `card`. Use IDs from `overview` and 
 
 ### Coding tool checks
 
-A single-tool `check_tools` result includes `model`, `approval: "never"` and `access` (`dangerFullAccess` for [Codex](SETUP.md#how-codex-runs), `allow-all` for [Copilot](SETUP.md#how-copilot-runs)). Copilot adds `models`, a map from available model IDs to supported effort levels. An empty list means the model manages its own reasoning. For a mixed project the result is `{"harnesses":{"codex":{…},"copilot":{…}}}`.
+A single-tool `check_tools` result includes `model`, `approval: "never"` and `access` (`dangerFullAccess` for [Codex](SETUP.md#how-codex-runs), `allow-all` for [Copilot](SETUP.md#how-copilot-runs)). Both CLIs return `models`, a map from available model IDs to effort levels supported by Galère. A custom Codex provider can supply a default outside this map. In that case leave the Worker’s model blank to use the provider default. An empty list means the model manages its own reasoning. For a mixed project the result is `{"harnesses":{"codex":{…},"copilot":{…}}}`.
 
-At project creation the supplied `workflow` or `config.workers` controls the choice per Worker. With neither field, the starter team uses the first ready CLI. Starting a project rechecks every required CLI and Copilot model choice. A running project also checks newly selected tools and Copilot model settings before committing a workflow edit. A tool needed by a started card must remain available until that card finishes or restarts.
+At project creation the supplied `workflow` or `config.workers` controls the choice per Worker. With neither field, the starter team uses the first ready CLI. Starting a project rechecks every required CLI, model and reasoning level. A running project also checks newly selected tools, models and reasoning levels before committing a workflow edit. A tool needed by a started card must remain available until that card finishes or restarts.
 
 ## Worker sessions in a terminal
 
@@ -232,7 +232,7 @@ For both paged reads use `limit` from 1 to 100 and pass the returned `before` cu
 
 | Write action | Input and effect |
 |---|---|
-| `forum.create` | `title` (1–180 characters), `body` (1–8,000 characters) and at least one recipient. Optional `project`, `card`, `run`, `repair` and HTTP(S) `url`. Context must match the project. Returns the topic ID. An identical open request from the same author returns the existing ID. |
+| `forum.create` | `body` (1–8,000 characters) and at least one recipient. An optional `title` can contain up to 180 characters. For a missing or blank title, Galère uses up to 100 characters from the opening line after leading mentions. Optional `project`, `card`, `run`, `repair` and HTTP(S) `url`. Context must match the project. Returns the topic ID. An identical open request from the same author returns the existing ID. |
 | `forum.reply` | `topic` and `body`. Optional recipients. To invite a manager to an installation discussion, also pass `invite_project`. This binds the topic to that project. |
 | `forum.close` | `topic`, optional final `body` and `through` set to the last `seq` read. A newer reply prevents closure. Ends the discussion and cancels pending mentions. |
 | `forum.join` | Operator only. `topic`. Join an open Staff discussion. |
@@ -257,5 +257,27 @@ The GitHub Manager's `scan` exposes each card’s `dependencies`, `require_close
 A [Developer report without a PR](CONTRACTS.md#report-discussions) uses card phases `report_review`, `report_decision` and `report_apply`. Use `active_pipeline` and `node` to locate the configured step. Its links include `report`, `proposal`, optional `feedback`, final `approval` and verified `plan` links after closure. The link map is locked during this discussion. The `proposal` notice opens the latest Architect comment. For a card at `report_decision`, supply the operator’s latest issue reply to `feedback` as `evidence` or to `confirm` as `comment`. The Architect handles revision and closure. `card.route` and local acceptance are unavailable.
 
 Umbrella cards expose an ordered `plan.children` list of source links and `plan.remaining` from the last signed checklist. `subtasks` maps each required link to its latest outcome. `unfinished` identifies unresolved links. The `plan` object is empty until a matching plan is read. Members expose `parents` (card IDs), `position` and `effective`. A `scan` reconciles plans. `card.route` on an umbrella card requests reassessment and invalidates the current closure decision. [Planning and evidence](CARDS.md#umbrella-issues) explain the contract.
+
+### Local state repair
+
+Only the managed Repair Service can call the following `galere_staff` actions. They are unavailable during a YAML merge proposal.
+
+1. Call `state.inspect` without data for the supported objects, key fields and writable fields. Supply a `kind` and exact `key` object to get current values and a revision. For example, use `{"kind":"cards","key":{"id":"<card ID>"}}`.
+2. Call `state.propose` with that kind, key and revision, a `changes` object containing only the new field values, and a `reason` with evidence, impact and rollback. This records a `repair.requested` event and returns the ID of an operator review topic. Identical pending requests reuse it.
+3. After the [operator authorizes the proposal](SETUP.md#review-a-local-repair), call `state.apply` with only `topic`. The latest post must be the operator’s exact authorization in that open topic. The service rechecks the object and build, updates local state, records the authorization post and change in `repair.applied` and closes the topic in one transaction. Repeating an applied request returns `{"changed":false}`.
+
+The operator can override ordinary workflow transitions. A card revision includes its generation and expanded saved workflow. Held and running cards cannot be edited. Setting the phase to `closed` uses normal local closure bookkeeping. No GitHub reads, writes or automatic delivery verification occur here. Credentials, profile grants, audit events and arbitrary SQL are outside the tool.
+
+For code investigations, `candidate` takes the `id` from `prepare` and a shell `command` for the offline checkout. The command has 90 seconds and returns `exit` and up to 32,000 bytes of combined output. Only changes to the candidate persist. Use `propose` for the tested patch.
+
+### Hermes repair pull requests
+
+These actions belong to Repair Service and are disabled during template merges. The [operator review](SETUP.md#publish-a-hermes-repair) is independent of local patch review and card approvals.
+
+1. Call `prepare` with `title`, `source` set to `hermes-agent` and the `project` configured for `NousResearch/hermes-agent`. The result includes the repository, branch and fetched baseline. Omitting `source` still copies the installed Galère plugin. Test with `candidate`, then use `propose` with `id`, `diagnosis`, `test`, `before`, `after` and `rollback`.
+2. Call `upstream.review` with `id` and separate public strings for `title` (160 characters), `problem`, `fix` and `tests` (2,000 characters each). The result is a Forum topic ID. An identical open request reuses the topic. Close it before changing the text.
+3. After authorization call `upstream.publish` with only `topic`. The owner profile checks the App grant and creates a single commit from the reviewed changes. The service verifies the remote tree, parent, commit message, PR author, branches and text. It returns `url` and `head` and saves them as `pull_request` and `upstream_head` on the repair. Repeating a completed request returns the saved result.
+
+The audit trail records the proposal in `repair.upstream_requested`, each attempted GitHub write and authorization post in `repair.upstream_write`, and the verified result in `repair.published`. A partial attempt can leave a public branch. Retry the same topic to check for that branch and any existing PR, including closed ones. The service refuses conflicting evidence and never force-pushes, reopens or merges.
 
 For exact schemas and transition checks see [configuration](../galere/config.py), [operator services](../galere/service.py), [card commands](../galere/cards.py) and [Staff roles](../galere/staff.py).

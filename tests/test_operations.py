@@ -421,3 +421,455 @@ def test_reject_future_schema(tmp_path):
         db.execute("PRAGMA user_version=999")
     with pytest.raises(Error, match="newer"):
         Store(tmp_path)
+
+
+def state_tool(lab):
+    repair = profile(lab, "RepairService")
+
+    def call(action, **data):
+        return lab.service.staff(repair, action, data)
+
+    return call
+
+
+def test_repair_closes_existing_card_once_with_local_authorization(tmp_path):
+    from .fake import PR
+
+    lab = Lab(tmp_path)
+    tool = state_tool(lab)
+    lab.forge.open()
+    key = lab.tool("intake", issue=ISSUE)
+    lab.engine.tick()
+    lab.forge.publish(lab.active("Developer"), url=PR)
+    lab.act("Developer", links={"task": ISSUE, "delivery": PR})
+    lab.forge.report(lab.active("Reviewer"), url=PR)
+    lab.act("Reviewer", "accept")
+    lab.forge.pulls[PR]["merged"] = True
+    lab.forge.issues[ISSUE]["state"] = "closed"
+    original = lab.board()[key]
+    assert original["phase"] == "approval" and original["acceptance"] is None
+    trace = list(lab.trace)
+    target = dict(kind="cards", key={"id": key})
+    info = tool("state.inspect", **target)
+    request = dict(
+        **target,
+        revision=info["revision"],
+        changes={"phase": "closed"},
+        reason="Checked landed PR and closed issue. Restore approval phase to undo.",
+    )
+    topic = tool("state.propose", **request)
+    assert tool("state.propose", **request) == topic
+    thread = lab.service.read("forum.read", {"topic": topic})
+    assert thread["card"] == key and '"phase":"closed"' in thread["posts"][0]["body"]
+    with pytest.raises(Error, match="authorization"):
+        tool("state.apply", topic=topic)
+    lab.operator("forum.reply", topic=topic, body="@RepairService apply")
+    with pytest.raises(Error, match="only"):
+        tool("state.apply", topic=topic, changes={"priority": 150})
+    assert tool("state.apply", topic=topic) == {"changed": True}
+    lab.boot()
+    assert tool("state.apply", topic=topic) == {"changed": False}
+    assert lab.trace == trace
+    with lab.store.transaction(read=True) as tx:
+        row = tx.card(key)
+        assert row["phase"] == "closed"
+        for field in ("generation", "snapshot", "links", "acceptance"):
+            assert row[field] == original[field]
+        assert tx.one("SELECT 1 FROM cleanup WHERE card=?", key)
+        assert not tx.one("SELECT 1 FROM notices WHERE card=? AND resolved IS NULL", key)
+        (applied,) = tx.all("SELECT * FROM events WHERE kind='repair.applied'")
+        change = applied["details"]["change"]
+        assert applied["actor"] == "RepairService" and applied["card"] == key
+        assert change["before"] == {"phase": "approval"} and change["after"] == request["changes"]
+        assert change["reason"] == request["reason"]
+        assert tx.one("SELECT author FROM forum_posts WHERE seq=?", applied["details"]["authorization"]) == {
+            "author": "Operator"
+        }
+
+
+@pytest.mark.parametrize(
+    "obstacle", ["withdrawn", "spoof", "held", "active", "generation", "workflow", "audit"]
+)
+def test_state_repair_rechecks_at_commit(tmp_path, obstacle, monkeypatch):
+    lab = Lab(tmp_path)
+    tool = state_tool(lab)
+    key = lab.create()
+    lab.engine.tick()
+    lab.act("Developer", "blocked", reason="Waiting")
+    target = dict(kind="cards", key={"id": key})
+    rev = tool("state.inspect", **target)["revision"]
+    topic = tool("state.propose", **target, revision=rev, changes={"phase": "closed"}, reason="Duplicate")
+    if obstacle == "spoof":
+        tool("forum.reply", topic=topic, body="@RepairService apply", author="Operator")
+    else:
+        lab.operator("forum.reply", topic=topic, body="@RepairService apply")
+    if obstacle == "withdrawn":
+        lab.operator("forum.reply", topic=topic, body="Stop")
+    if obstacle == "active":
+        with lab.store.transaction() as tx:
+            tx.execute("UPDATE runs SET handled=0 WHERE card=?", key)
+    if obstacle == "generation":
+        with lab.store.transaction() as tx:
+            tx.execute("UPDATE cards SET generation=generation+1 WHERE id=?", key)
+    if obstacle == "held":
+        lab.operator("card.take", card=key)
+    if obstacle == "workflow":
+        with lab.store.transaction() as tx:
+            tx.execute("UPDATE workflows SET payload=json_set(payload,'$.loop_limit',17)")
+    if obstacle == "audit":
+        original = Tx.event
+
+        def fail(tx, kind, *args, **kwargs):
+            if kind == "repair.applied":
+                raise Error("Audit unavailable")
+            return original(tx, kind, *args, **kwargs)
+
+        monkeypatch.setattr(Tx, "event", fail)
+    before = lab.board()[key]
+    with pytest.raises(Error, match="authorization|changed|active|Audit"):
+        tool("state.apply", topic=topic)
+    assert lab.board()[key] == before
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.one("SELECT 1 FROM events WHERE kind='repair.applied'")
+        assert not tx.one("SELECT 1 FROM cleanup WHERE card=?", key)
+
+
+def test_state_repair_other_objects_and_role_boundary(tmp_path):
+    lab = Lab(tmp_path)
+    tool = state_tool(lab)
+    assert {"runs", "projects", "sessions", "schedules"} <= tool("state.inspect").keys()
+    with pytest.raises(Error, match="outside"):
+        lab.tool("state.inspect")
+    for kind in ("events", "profiles", "options", "projects WHERE 1=1 --"):
+        with pytest.raises(Error):
+            tool("state.inspect", kind=kind, key={"id": lab.project})
+    target = dict(kind="projects", key={"id": lab.project})
+    rev = tool("state.inspect", **target)["revision"]
+    request = dict(**target, revision=rev, reason="Pause for inspection")
+    for changes in (
+        {"paused": "0"},
+        {"id": "test"},
+        {"paused=1 --": 0},
+        {"paused": 0},
+        {"sync_message": "ghp_" + "x" * 24},
+    ):
+        with pytest.raises(Error):
+            tool("state.propose", **request, changes=changes)
+    topic = tool("state.propose", **request, changes={"paused": 1})
+    lab.operator("forum.reply", topic=topic, body="@RepairService apply")
+    tool("state.apply", topic=topic)
+    assert tool("state.inspect", **target)["state"]["paused"] == 1
+    with pytest.raises(Error, match="changed"):
+        tool("state.propose", **request, changes={"paused": 0})
+
+
+def test_staff_tools_do_not_offer_a_personal_github_route(tmp_path, monkeypatch):
+    from galere import candidate, github, staff
+
+    lab = Lab(tmp_path)
+    repair = profile(lab, "RepairService")
+    for member in (
+        lab.profile,
+        repair,
+        profile(lab, "Technician"),
+        profile(lab, "ProjectManager", lab.project),
+    ):
+        monkeypatch.setattr(host, "installation", lambda: (lab.store, member))
+        for tool in ("terminal", "write_file", "execute_code", "github_create_issue", "delegate_task"):
+            assert staff.restrict_tools(tool_name=tool)["action"] == "block"
+        assert staff.restrict_tools(tool_name="galere_staff") is None
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, None))
+    assert staff.restrict_tools(tool_name="terminal") is None
+    for grants in ({}, {"a/b": ""}, {"a/b": "fixture", "c/d": None}):
+        with pytest.raises(Error, match="App"):
+            github.worker_environment(grants)
+    record = lab.service.staff(repair, "prepare", {"title": "Check offline execution"})
+    monkeypatch.setattr(candidate.shutil, "which", lambda name: None)
+    with pytest.raises(Error, match="bubblewrap"):
+        lab.service.staff(repair, "candidate", {"id": record["id"], "command": "touch unexpected"})
+    assert not (Path(record["path"]) / "unexpected").exists()
+
+
+def test_candidate_can_edit_offline_without_host_identity(tmp_path, monkeypatch):
+    from galere import candidate
+
+    lab = Lab(tmp_path)
+    tool = state_tool(lab)
+    record = tool("prepare", title="Check offline execution")
+    monkeypatch.setenv("GH_TOKEN", "synthetic")
+    command = """set -eu
+    test -z "${GH_TOKEN:-}"
+    test ! -e .git/config
+    test ! -e /home
+    test ! -e /sys/class/net
+    test -f galere/staff.py
+    echo test > offline.txt
+    cat offline.txt"""
+    try:
+        result = tool("candidate", id=record["id"], command=command)
+    except Error as exc:
+        if str(exc) == candidate.UNAVAILABLE:
+            pytest.skip("This test host does not support bubblewrap")
+        raise
+    assert result == {"exit": 0, "output": "test\n"}
+    assert (Path(record["path"]) / "offline.txt").read_text() == "test\n"
+    assert (Path(record["path"]) / ".git/config").exists()
+
+
+def test_repair_updates_dependencies_and_checks_outstanding_prerequisites(tmp_path):
+    lab = Lab(tmp_path)
+    tool = state_tool(lab)
+    parent = lab.create()
+    target = dict(kind="cards", key={"id": lab.create()})
+    rev = tool("state.inspect", **target)["revision"]
+    topic = tool(
+        "state.propose",
+        **target,
+        revision=rev,
+        changes={"dependencies": [parent], "require_closed": [parent]},
+        reason="Restore the missing prerequisite",
+    )
+    lab.operator("forum.reply", topic=topic, body="@RepairService apply")
+    tool("state.apply", topic=topic)
+    view = tool("state.inspect", **target)
+    assert view["state"]["dependencies"] == view["state"]["require_closed"] == [parent]
+    with pytest.raises(Error, match="prerequisites"):
+        tool(
+            "state.propose",
+            **target,
+            revision=view["revision"],
+            changes={"phase": "closed"},
+            reason="Close early",
+        )
+
+
+@pytest.fixture
+def hermes_repair(tmp_path, monkeypatch):
+    from galere import github, owner, upstream
+
+    from .fake import item
+
+    repo = upstream.REPOSITORY
+    lab = Lab(tmp_path / "lab", repositories=[dict(name=repo, branch="release")])
+    tool = state_tool(lab)
+    source = tmp_path / "hermes"
+    source.mkdir()
+    repairs._git(source, "init", "-q", "-b", "release")
+    (source / "check.py").write_text("assert False\n")
+    (source / "remove").write_text("old\n")
+    baseline = repairs._commit(source, "Synthetic Hermes")
+    monkeypatch.setattr(upstream, "REMOTE", source.as_uri())
+    candidate = tool("prepare", project=lab.project, title="Private incident", source="hermes-agent")
+    path = Path(candidate["path"])
+    assert candidate["baseline"] == baseline and (path / "check.py").read_text() == "assert False\n"
+    (path / "check.py").write_text("assert True\n")
+    (path / "remove").unlink()
+    (path / "test.txt").write_text("synthetic\n")
+    local = tool(
+        "propose",
+        id=candidate["id"],
+        diagnosis="Private diagnosis",
+        test="Local command",
+        before="failed",
+        after="passed",
+        rollback="Private instructions",
+    )
+    (path / "check.py").write_text("Unreviewed edit\n")
+    tree = repairs._git(path, "rev-parse", local["revision"] + "^{tree}")
+    head = "galere-repair-" + local["revision"]
+    title = "Correct synthetic check"
+    draft = dict(
+        id=candidate["id"],
+        title=title,
+        problem="The check always fails",
+        fix="Use the expected result",
+        tests="Synthetic check now passes",
+    )
+    sha = "a" * 40
+    state = dict(
+        writes=[],
+        grants=[],
+        pulls=[],
+        base=baseline,
+        permissions=dict(contents="write", pull_requests="write"),
+    )
+
+    def grant(self, app, repos, *, fresh):
+        assert fresh and repos == [repo] and app["slug"] == "example"
+        state["grants"].append(app)
+        return "fixture", state["permissions"]
+
+    def request(client, method, route, token, body):
+        assert token == "fixture" and route.startswith("/repos/" + repo + "/")
+        suffix = route.removeprefix("/repos/" + repo)
+        if method == "POST":
+            state["writes"].append(suffix)
+            assert all(x not in str(body) for x in ("Private", "Unreviewed", "Local command", str(path)))
+            if suffix == "/git/trees":
+                assert body["base_tree"] == repairs._git(source, "rev-parse", "HEAD^{tree}")
+                assert body["tree"] == [
+                    dict(path="check.py", type="blob", mode="100644", content="assert True\n"),
+                    dict(path="remove", type="blob", mode="100644", sha=None),
+                    dict(path="test.txt", type="blob", mode="100644", content="synthetic\n"),
+                ]
+                return dict(sha=tree)
+            if suffix == "/git/commits":
+                assert body == dict(message=title, tree=tree, parents=[baseline])
+                return dict(sha=sha)
+            if suffix == "/git/refs":
+                assert body == dict(ref="refs/heads/" + head, sha=sha) and "branch" not in state
+                state["branch"] = sha
+                if state.pop("interrupt_branch", False):
+                    raise Error("Lost response")
+                return body
+            assert suffix == "/pulls" and body["head"] == head and body["base"] == "release"
+            assert all(draft[k] in body["body"] for k in ("problem", "fix", "tests"))
+            state["pulls"].append(
+                item(
+                    "example[bot]",
+                    f"https://github.com/{repo}/pull/7",
+                    number=7,
+                    title=body["title"],
+                    body=body["body"],
+                    head=dict(ref=head, sha=sha, repo=dict(full_name=repo)),
+                    base=dict(ref="release"),
+                )
+            )
+            if state.pop("interrupt_pull", False):
+                raise Error("Lost response")
+            return dict(number=7)
+        assert method == "GET"
+        if suffix == "/pulls?state=all&head=NousResearch%3A" + head:
+            return state["pulls"]
+        if suffix == "/git/ref/heads/release":
+            return dict(object=dict(sha=state["base"]))
+        if suffix == "/git/ref/heads/" + head:
+            if "branch" not in state:
+                raise github.GitHubResponseError(404, method, route)
+            return dict(object=dict(sha=state["branch"]))
+        if suffix == "/git/commits/" + sha:
+            return dict(tree=dict(sha=state.get("tree", tree)), message=title, parents=[dict(sha=baseline)])
+        assert suffix == "/pulls/7"
+        return state["pulls"][0]
+
+    monkeypatch.setattr(host, "hermes", lambda store, pulse, option, key, timeout: owner.apply(store, key))
+    monkeypatch.setattr(github.Apps, "_grant", grant)
+    monkeypatch.setattr(github, "request", request)
+    return lab, tool, draft, state, local
+
+
+def test_upstream_reconciles_interrupted_branch_and_pull(hermes_repair):
+    lab, tool, draft, remote, local = hermes_repair
+    topic = tool("upstream.review", **draft)
+    assert tool("upstream.review", **draft) == topic
+    text = tool("forum.read", topic=topic)["posts"][0]["body"]
+    assert all(value in text for value in (draft["problem"], local["revision"], "example[bot]", "release"))
+    assert "Private" not in text
+    with pytest.raises(Error, match="previous upstream review"):
+        tool("upstream.review", **dict(draft, problem="New explanation"))
+    with pytest.raises(Error, match="only"):
+        tool("upstream.publish", topic=topic, title="Other title")
+    lab.operator("forum.reply", topic=topic, body="@RepairService publish")
+    remote.update(interrupt_branch=True, interrupt_pull=True)
+    for _ in range(2):
+        with pytest.raises(Error, match="Lost response"):
+            tool("upstream.publish", topic=topic)
+    remote["pulls"][0]["title"] = "Edited"
+    with pytest.raises(Error, match="differs"):
+        tool("upstream.publish", topic=topic)
+    remote["pulls"][0]["title"] = draft["title"]
+    result = tool("upstream.publish", topic=topic)
+    assert result == dict(url=remote["pulls"][0]["html_url"], head="a" * 40)
+    assert tool("upstream.publish", topic=topic) == result
+    assert remote["writes"] == ["/git/trees", "/git/commits", "/git/refs", "/pulls"]
+    assert tool("repairs")[0]["details"]["pull_request"] == result["url"]
+    thread = tool("forum.read", topic=topic)
+    assert thread["closed"] and result["url"] in thread["posts"][-1]["body"]
+    with lab.store.transaction(read=True) as tx:
+        (event,) = tx.all("SELECT details FROM events WHERE kind='repair.published'")
+        assert event["details"]["authorization"] == thread["posts"][1]["seq"]
+
+
+@pytest.mark.parametrize(
+    "reason",
+    ["missing", "staff", "withdrawn", "closed", "retained", "patch", "app", "grant", "base", "collision"],
+)
+def test_upstream_refuses_unapproved_or_stale_writes(hermes_repair, reason):
+    lab, tool, draft, remote, local = hermes_repair
+    topic = tool("upstream.review", **draft)
+    if reason == "staff":
+        tool("forum.reply", topic=topic, body="@RepairService publish", author="Operator")
+    elif reason != "missing":
+        lab.operator("forum.reply", topic=topic, body="@RepairService publish")
+    if reason == "withdrawn":
+        lab.operator("forum.reply", topic=topic, body="Stop")
+    elif reason == "closed":
+        lab.operator("forum.close", topic=topic)
+    elif reason == "retained":
+        tool("retain", id=draft["id"], assessment="No longer needed")
+    elif reason == "patch":
+        Path(local["patch"]).write_text("Changed")
+    elif reason == "app":
+        with lab.store.transaction() as tx:
+            tx.execute("UPDATE projects SET config=json_set(config,'$.apps.default.installation',2)")
+    elif reason == "grant":
+        remote["permissions"]["pull_requests"] = "read"
+    elif reason == "base":
+        remote["base"] = "b" * 40
+    elif reason == "collision":
+        remote.update(branch="a" * 40, tree="b" * 40)
+    with pytest.raises(Error):
+        tool("upstream.publish", topic=topic)
+    assert not remote["writes"]
+    if reason not in ("grant", "base", "collision"):
+        assert not remote["grants"]
+
+
+def test_upstream_requires_a_hermes_project_and_public_text(tmp_path, hermes_repair):
+    lab, tool, draft, remote, local = hermes_repair
+    with pytest.raises(Error, match="private data"):
+        tool("upstream.review", **dict(draft, fix="password=private"))
+    with pytest.raises(Error, match="outside"):
+        lab.tool("upstream.publish", topic="ignored")
+    other = Lab(tmp_path / "other")
+    repair = state_tool(other)
+    with pytest.raises(Error, match="configured for"):
+        repair("prepare", project=other.project, title="Wrong source", source="hermes-agent")
+    candidate = repair("prepare", project=other.project, title="Galère only")
+    (Path(candidate["path"]) / "extra").write_text("Local fix")
+    repair(
+        "propose",
+        id=candidate["id"],
+        diagnosis="Local",
+        test="test",
+        before="bad",
+        after="ok",
+        rollback="undo",
+    )
+    with pytest.raises(Error, match="hermes-agent"):
+        repair("upstream.review", **dict(draft, id=candidate["id"]))
+    assert not remote["grants"]
+
+
+def test_upstream_rechecks_authorization_between_writes(hermes_repair, monkeypatch):
+    from galere import github
+
+    lab, tool, draft, remote, _ = hermes_repair
+    topic = tool("upstream.review", **draft)
+    lab.operator("forum.reply", topic=topic, body="@RepairService publish")
+    send = github.request
+
+    def withdraw(*args):
+        reply = send(*args)
+        if args[2].endswith("/git/refs"):
+            lab.operator("forum.reply", topic=topic, body="Stop before opening the PR")
+        return reply
+
+    monkeypatch.setattr(github, "request", withdraw)
+    with pytest.raises(Error, match="authorization"):
+        tool("upstream.publish", topic=topic)
+    assert remote["writes"] == ["/git/trees", "/git/commits", "/git/refs"]
+    assert "pull_request" not in tool("repairs")[0]["details"]
+    lab.operator("forum.reply", topic=topic, body="@RepairService publish")
+    assert tool("upstream.publish", topic=topic)["head"] == "a" * 40
+    assert remote["writes"] == ["/git/trees", "/git/commits", "/git/refs", "/pulls"]

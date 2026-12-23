@@ -507,6 +507,8 @@ def permission_gaps(roles, grants):
 
 
 def git_auth(token):
+    if not isinstance(token, str) or not token.strip():
+        raise Error("A GitHub App installation grant is required")
     return {
         "GH_TOKEN": token,
         "GH_PROMPT_DISABLED": "1",
@@ -521,6 +523,8 @@ def git_auth(token):
 
 
 def worker_environment(grants):
+    if not grants or any(not isinstance(token, str) or not token.strip() for token in grants.values()):
+        raise Error("A GitHub App installation grant is required for every repository")
     tokens = list(dict.fromkeys(grants.values()))
     env = git_auth(tokens[0])
     mapping = {}

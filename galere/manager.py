@@ -645,20 +645,25 @@ class Manager:
                 or not linked(pull["body"], row["source"])
             ):
                 return None
-            if pull["head"]["sha"] != record["head"]:
+            landed_head = pull["head"]["sha"]
+            if landed_head != record["head"]:
                 # Accept only a Merger's explicit record of mechanical integration.
                 repo = reference(self.cfg, url)[0]["name"]
                 notes = [c for c in pull["comments_log"] if record["head"] in (c.get("body") or "")]
                 try:
-                    self._signed(row, "Merger", repo, notes, head=pull["head"]["sha"])
+                    self._signed(row, "Merger", repo, notes, head=landed_head)
                 except InvalidAgreement as exc:
                     self._outcome(row, "pending", str(exc))
                     raise Error(str(exc)) from exc
             self._approval(pull, decision, approved_head=record["head"])
             if not approval.get("comment"):
                 review = evidence(pull["reviews"], record["approval"], self.operator)
-                if review["commit_id"] != record["head"] or review["state"] != "APPROVED":
+                if review["state"] != "APPROVED":
                     raise InvalidAgreement("Approval was withdrawn")
+                # GitHub can update the same review's commit_id to the adjusted
+                # head. A different head is allowed only after the mapping above.
+                if review["commit_id"] not in {record["head"], landed_head}:
+                    raise InvalidAgreement("The recorded approval refers to an unrelated revision")
         return issue
 
     def _outcome(self, row, result, reason=""):

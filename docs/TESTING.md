@@ -101,7 +101,7 @@ Use an installed Hermes CLI with this plugin’s runtime dependencies available.
 python -m tests.terminal --hermes "$(command -v hermes)"
 ```
 
-The [terminal walk](../tests/terminal.py) checks the real optional settings prompt at 80 columns, all four help commands, a verification attempt with no running gateway, recovery from a mistyped App ID and path, hidden file entry, successful import, cancellation, declined replacement and masked settings. Use a disposable test account. The test generates its own RSA files.
+The [terminal walk](../tests/terminal.py) checks that installation finishes in an 80-column terminal without offering the Galère settings editor. It also checks all four help commands, a verification attempt with no running gateway, recovery from a mistyped App ID and path, hidden file entry, successful import, cancellation, declined replacement and key privacy in plugin settings. Use a disposable test account. The test generates its own RSA files.
 
 ### Live installs and upgrades
 

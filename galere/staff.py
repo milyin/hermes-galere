@@ -1,5 +1,7 @@
 """The registered tool resolves identity from Hermes, never from model input."""
 
+import sqlite3
+
 from . import host
 from .store import Error, encode
 
@@ -31,6 +33,27 @@ def available():
         return bool(host.installation()[1])
     except (OSError, Error):
         return False
+
+
+def restrict_tools(tool_name="", **kwargs):
+    """Cover interactive profiles too, including a gateway with extra tools enabled."""
+    if tool_name in {"galere_staff", "memory", "tool_search"}:
+        return None
+    try:
+        _, profile = host.installation()
+        if not profile:
+            return None
+    except (OSError, Error, sqlite3.Error):
+        # Do not open the host toolset to a managed profile during a database outage.
+        from hermes_constants import get_hermes_home
+
+        home = get_hermes_home()
+        if home.parent.name != "profiles" or not home.name.startswith("galere-"):
+            return None
+    return {
+        "action": "block",
+        "message": "Use galere_staff. Managed Staff cannot use personal tools or GitHub credentials.",
+    }
 
 
 def context(**kwargs):
@@ -107,7 +130,7 @@ COMMON = {
     "forum.members": "Names to @mention and available projects. Supply a project for its managers.",
     "forum.list": "Your topics. Optional status (open, closed, all), unread, project, card, query, limit or before.",
     "forum.read": "topic ID. Read the latest messages. Optional limit or before for earlier messages.",
-    "forum.create": "title, body with @mentions or mentions array of names. Optional project, card, run, repair, url. Returns the topic ID.",
+    "forum.create": "body with @mentions or mentions array of names. Optional title (defaults to message text), project, card, run, repair, url. Returns the topic ID.",
     "forum.reply": "topic ID, body, optional mentions. An @mention invites and alerts that person. On an installation topic, provide invite_project to invite a manager.",
     "forum.close": "topic ID, optional final body and through (latest message number). Ends discussion only.",
     "configuration": "Read the current project settings and revision. Installation Staff supply project.",
@@ -137,7 +160,13 @@ COMMANDS = {
     "RepairService": {
         "health": "Inspect incidents, failed cards, current runs and samples.",
         "repairs": "Read the local repair notebook including earlier versions.",
-        "prepare": "title, optional project. Make a separate local candidate checkout.",
+        "state.inspect": "No data for object types and fields. Supply kind and key object to read state and revision.",
+        "state.propose": "kind, key, revision from inspection, changes object and reason with evidence. Returns an operator review topic ID.",
+        "state.apply": "Only topic ID. Apply the exact state proposal after the operator replies @RepairService apply.",
+        "candidate": "id and command. Run a shell command in the offline candidate to inspect, edit and test a local patch.",
+        "prepare": "title, optional project. Default is installed Galère. For a Hermes fix supply source hermes-agent and its configured project.",
+        "upstream.review": "Proposed Hermes repair id and public title, problem, fix and tests. Request separate Forum approval for that patch and PR.",
+        "upstream.publish": "Only topic ID. Publish the approved Hermes PR after the operator replies @RepairService publish.",
         "propose": "id, diagnosis, test, before, after and rollback. Record verified evidence and propose the local patch.",
         "retain": "id and assessment of an earlier fix for this version.",
     },
@@ -149,12 +178,25 @@ def execute(service, staff, action, data):
 
     role = staff["role"]
     if role == "RepairService":
-        # A merge proposal is a text-only request, even if a prompt in the
-        # document asks the profile to start an installation repair.
-        with service.store.transaction(read=True) as tx:
+        with service.store.transaction(role, read=action not in {"state.propose", "state.apply"}) as tx:
+            if not tx.one(
+                "SELECT 1 FROM profiles WHERE name=? AND role=? AND project='' AND managed=1",
+                staff["name"],
+                role,
+            ):
+                raise Error("This profile is no longer registered")
             if tx.one("""SELECT 1 FROM runs WHERE worker='RepairService' AND handled=0
                          AND json_extract(config,'$.template_project') IS NOT NULL"""):
                 raise Error("Return the merge proposal directly. No Staff actions are needed for this turn.")
+            if action in COMMANDS[role] and action.startswith("state."):
+                from . import state_repair
+                from .repairs import _require_current
+
+                _require_current(host.PACKAGE)
+                result = state_repair.execute(tx, action, data)
+                if action != "state.inspect":
+                    _require_current(host.PACKAGE)
+                return result
     project = staff["project"] or data.get("project", "")
     allowed = {**COMMON, **COMMANDS[role]}
     if action not in allowed:
@@ -231,7 +273,13 @@ def execute(service, staff, action, data):
         if service.github:
             return owner.label(service.store, params, service.github)
         return owner.request(service.store, "label", params)
-    if action in ("prepare", "propose", "retain"):
+    if action == "upstream.publish":
+        from . import owner
+
+        if set(data) != {"topic"} or not isinstance(data["topic"], str):
+            raise Error("Supply only the upstream review topic ID")
+        return owner.request(service.store, action, data)
+    if action in ("prepare", "candidate", "propose", "retain", "upstream.review"):
         from .repairs import repair
 
         return repair(service.store, action, data)

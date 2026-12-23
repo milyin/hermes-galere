@@ -9,8 +9,10 @@ import subprocess
 import tempfile
 import time
 from collections import deque
+from typing import get_args
 
-from . import host, prompts, runs
+from . import harness, host, prompts, runs
+from .config import Effort
 from .harness import Interrupted, saved_thread, shutdown
 from .harness import prompt as worker_prompt
 from .store import Error, encode
@@ -176,6 +178,45 @@ def _checked_access(bound, account):
     return {"model": bound["model"], **_worker_access(bound)}
 
 
+def _models(client, bound):
+    """Read the visible model names accepted by thread/start, across all pages."""
+    models = {}
+    params = {}
+    seen = set()
+    try:
+        while True:
+            page = client.rpc("model/list", params)
+            if not isinstance(page["data"], list):
+                raise Error(PROBE_ERROR)
+            for item in page["data"]:
+                if item.get("hidden"):
+                    continue
+                name = item["model"]
+                efforts = item["supportedReasoningEfforts"]
+                if not isinstance(name, str) or not name.strip() or not isinstance(efforts, list):
+                    raise Error(PROBE_ERROR)
+                levels = [option["reasoningEffort"] for option in efforts]
+                if not all(isinstance(level, str) for level in levels):
+                    raise Error(PROBE_ERROR)
+                supported = [level for level in levels if level in get_args(Effort)]
+                if supported or not levels:
+                    models[name] = supported
+            cursor = page.get("nextCursor")
+            if cursor is None:
+                break
+            if not isinstance(cursor, str) or not cursor or cursor in seen:
+                raise Error(PROBE_ERROR)
+            seen.add(cursor)
+            params = {"cursor": cursor}
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise Error(PROBE_ERROR) from None
+    if not models:
+        raise Error("No models are available. Check the gateway account’s Codex configuration.")
+    if bound["model"] not in models and bound.get("modelProvider", "openai") == "openai":
+        raise Error("Codex selected an unavailable model. Check the Worker and Codex default model settings.")
+    return models
+
+
 def check_access(store):
     """Query the installed harness. No model turn, shell command or project checkout."""
     env = host.environment(host.home(store), worker=True)
@@ -201,7 +242,8 @@ def check_access(store):
         try:
             bound = client.thread(folder, "", None, ephemeral=True)
             account = client.rpc("account/read", {"refreshToken": False})
-            return _checked_access(bound, account)
+            access = _checked_access(bound, account)
+            return {**access, "models": _models(client, bound)}
         finally:
             client.selector.close()
             shutdown(proc)
@@ -220,8 +262,14 @@ def execute(store, run, workspace, log, check, timeout):
     )
     client = Client(process, check, log)
     try:
-        bound = client.thread(cwd, run["config"]["model"], prior)
+        config = run["config"]
+        bound = client.thread(cwd, config["model"], prior)
         _worker_access(bound)
+        access = dict(model=bound["model"], models=_models(client, bound))
+        model, effort = harness.selection(config, access)
+        if model != bound["model"]:
+            raise Error("Codex selected a different model. Check this Worker’s model in Workflow → Team.")
+        config.update(effort=effort or "none", effort_control=effort is not None)
         thread = bound["thread"]["id"]
         runs.identify(store, run, bound["model"], thread=thread)
         prompt = worker_prompt(store, run, directories, log)
@@ -231,7 +279,7 @@ def execute(store, run, workspace, log, check, timeout):
             {
                 "threadId": thread,
                 "model": bound["model"],
-                "effort": run["config"]["effort"],
+                **({"effort": effort} if effort is not None else {}),
                 "cwd": str(cwd),
                 **TURN_ACCESS,
                 "input": [{"type": "text", "text": prompt}],
@@ -266,7 +314,7 @@ def resume_arguments(cwd, config, thread):
     ]
     if model := config.get("model"):
         args += ["--model", model]
-    if effort := config.get("effort"):
+    if config.get("effort_control", True) and (effort := config.get("effort")):
         args += ["-c", "model_reasoning_effort=" + json.dumps(effort)]
     args.append(thread)
     return args
