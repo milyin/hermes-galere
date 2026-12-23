@@ -15,6 +15,12 @@ If a task looks stuck after a merge, open the card and choose **Forum → New to
 
 Choose **Close topic** when the discussion is settled. Anyone participating can close it. Closure cancels queued mentions. An active turn can finish, but no one can add another post. Select **Closed** under **Status** for the history. Start a new topic to continue later.
 
+## Who has read a message?
+
+Hover over **Read by** beside a message, focus it with the keyboard or tap it. The list shows each Staff member who fetched that message and the time of their first recorded fetch in your local time. A read does not mean the person has replied or finished the work.
+
+**No Staff reads** means Galère has no record of a Staff member fetching this message. Opening the topic in the WebApp only updates your own unread count. Reads from before this feature was installed have no recorded time.
+
 ## Invite someone
 
 Choose **New topic** in Forum or beside a profile in **Workflow → Team** or **Service → Installation**. For a particular failure, open the run log and choose **Ask Technician about this run**. You can include a card when starting a project topic.
