@@ -425,3 +425,119 @@ def test_documented_configuration_matches_the_project_template():
     ):
         text = reference.split("## " + section + "\n")[1].split("\n## ")[0]
         assert set(re.findall(r"^\| `(\w+)` \|", text, re.M)) == set(fields)
+
+
+def test_plugin_update_rechecks_offer_and_preserves_project_data(browser, monkeypatch):
+    from galere import activation
+    from galere.projects import History
+
+    client, lab = browser
+    history = History(lab.store, lab.project)
+    before = history.files(), history.files(templates=True), history.git("rev-parse", "HEAD")
+    current, latest = "a" * 40, "b" * 40
+    report = {
+        "name": "galere",
+        "class": "git",
+        "current": current,
+        "latest": latest,
+        "update_available": True,
+    }
+    calls = []
+
+    def hermes(store, *args, **kwargs):
+        calls.append(args)
+        assert store is lab.store
+        if args == ("plugins", "check-updates", "--json"):
+            rows = [{"name": "other", "reason": "private"}, report]
+            return SimpleNamespace(returncode=0, stdout=json.dumps(rows))
+        assert args == ("plugins", "update", "galere")
+        return SimpleNamespace(returncode=0, stdout="private")
+
+    monkeypatch.setattr(host, "hermes", hermes)
+    revisions = iter((current, latest))
+    monkeypatch.setattr(activation, "_commit", lambda: next(revisions))
+
+    def send(action, **data):
+        return client("/action", json=dict(action=action, data=data, build=api.LOADED_BUILD)).json()
+
+    offer = dict(current=current, latest=latest)
+    assert send("check_update") == {"ok": True, "value": dict(status="available", **offer)}
+    assert not send("update_plugin", **offer, force=True)["ok"]
+    report["latest"] = "c" * 40
+    assert not send("update_plugin", **offer)["ok"]
+    report["latest"] = latest
+    with host.lock(lab.store.root / "update.lock"):
+        assert not send("update_plugin", **offer)["ok"]
+    assert send("update_plugin", **offer)["value"]["revision"] == latest
+    assert calls == [("plugins", "check-updates", "--json")] * 4 + [("plugins", "update", "galere")]
+    assert before == (history.files(), history.files(templates=True), history.git("rev-parse", "HEAD"))
+    logs = lab.service.read("diagnostics", {})
+    assert logs[0]["action"] == "update_plugin" and "private" not in json.dumps(logs)
+
+
+def test_update_requires_current_default_profile(browser, monkeypatch):
+    client, lab = browser
+    monkeypatch.setattr(host, "hermes", lambda *a, **k: pytest.fail("unexpected CLI call"))
+    for action in ("check_update", "update_plugin"):
+        for build in (None, "old"):
+            assert not client("/action", json=dict(action=action, build=build)).json()["ok"]
+    monkeypatch.setattr(host, "installation", lambda: (lab.store, {"role": "Technician"}))
+    for action in ("check_update", "update_plugin"):
+        reply = api.webapp_rpc(dict(route="action", body=dict(action=action, build=api.LOADED_BUILD)))
+        assert "default Hermes profile" in reply["error"]
+
+
+@pytest.mark.parametrize(
+    ("overrides", "status"),
+    [
+        ({"latest": "a" * 40, "update_available": False}, "current"),
+        ({"latest": None, "reason": "pinned @ abc", "update_available": False}, "pinned"),
+        ({"needs_fixing": "private"}, None),
+        ({"reason": "private", "update_available": None}, None),
+        ({"latest": "private"}, None),
+        ({"name": "other"}, None),
+    ],
+)
+def test_unavailable_plugin_updates_never_run_installer(browser, monkeypatch, overrides, status):
+    client, _ = browser
+    row = {
+        "name": "galere",
+        "class": "git",
+        "current": "a" * 40,
+        "latest": "b" * 40,
+        "update_available": True,
+    }
+    row.update(overrides)
+
+    def hermes(store, *args, **kwargs):
+        assert args == ("plugins", "check-updates", "--json")
+        return SimpleNamespace(returncode=0, stdout=json.dumps([row]))
+
+    monkeypatch.setattr(host, "hermes", hermes)
+    body = dict(action="check_update", build=api.LOADED_BUILD)
+    reply = client("/action", json=body).json()
+    assert "private" not in json.dumps(reply)
+    if status:
+        assert reply["value"]["status"] == status
+    else:
+        assert not reply["ok"]
+    body.update(action="update_plugin", data=dict(current=row["current"], latest=row["latest"]))
+    assert not client("/action", json=body).json()["ok"]
+
+
+@pytest.mark.parametrize("failure", ["refused", "moved"])
+def test_failed_update_does_not_confirm_or_repeat_install(browser, monkeypatch, failure):
+    from unittest.mock import Mock
+
+    from galere import activation, updates
+
+    client, _ = browser
+    data = {"current": "a" * 40, "latest": "b" * 40}
+    monkeypatch.setattr(updates, "check", lambda store: dict(status="available", **data))
+    monkeypatch.setattr(activation, "_commit", Mock(side_effect=[data["current"], "c" * 40]))
+    cli = Mock(return_value=SimpleNamespace(returncode=int(failure == "refused"), stdout="private"))
+    monkeypatch.setattr(host, "hermes", cli)
+    body = dict(action="update_plugin", build=api.LOADED_BUILD, data=data)
+    result = client("/action", json=body).json()
+    assert not result["ok"] and "private" not in result["error"]
+    assert cli.call_count == 1
