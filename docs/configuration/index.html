@@ -119,6 +119,11 @@
 <td><a href="/hermes-galere/docs/configuration/#installation-settings">Installation settings</a> on this machine</td>
 </tr>
 <tr>
+<td>The installed plugin and the templates available to projects</td>
+<td><strong>Settings → Updates</strong></td>
+<td><a href="/hermes-galere/docs/maintenance/#verify-an-update">Update Galère</a> and <a href="/hermes-galere/docs/configuration/#merge-a-template-update">review each project</a></td>
+</tr>
+<tr>
 <td>Text selection on all Galère pages</td>
 <td><strong>Settings</strong></td>
 <td><a href="/hermes-galere/docs/configuration/#developer-settings">Developer settings</a> in this browser</td>
@@ -142,7 +147,8 @@
 </ul>
 <p>To use an identity override, keep the corresponding Worker name in the workflow or remove its override in <strong>Project → General</strong> before replacing the workflow. The same applies to a repository-specific assignment. Review prompts you wrote for project-specific details before sharing them.</p>
 <h2 id="merge-a-template-update">Merge a template update<a class="permalink" href="#merge-a-template-update" aria-label="Link to Merge a template update">#</a></h2>
-<p>Open <strong>Workflow</strong> after an installation update. A notice lists the supplied prompts, operations and pipelines that changed since the last accepted template. It flags entries also edited in your saved workflow. Choose <strong>Review workflow update</strong> to open <strong>workflow.yaml</strong>. Checking for updates leaves project Git and active cards unchanged. To adopt a change, open the relevant YAML tab and choose <strong>Compare</strong>. Each file has its own <strong>Base</strong>, the last accepted template. <strong>Installed template</strong> identifies the version available on this machine.</p>
+<p>After an installation update, reload Galère and open <strong>Settings → Updates → Project templates</strong>. Each <strong>Review</strong> label identifies a file whose installed template differs from its last accepted base. <strong>Template bases current</strong> means both bases match. A project can still have local customizations. Expand <strong>Prompts and definitions that differ</strong> to see how its saved workflow differs from the installation, including local additions and removals. Choose <strong>workflow.yaml</strong> or <strong>project.yaml</strong> on that row to open the corresponding editor for that project.</p>
+<p>You can also open <strong>Workflow</strong> from a project. A notice lists the supplied prompts, operations and pipelines that changed since the last accepted template. It flags entries also edited in your saved workflow. Choose <strong>Review workflow update</strong> to open <strong>workflow.yaml</strong>. Checking for updates leaves project Git and active cards unchanged. To adopt a change, open the relevant YAML tab and choose <strong>Compare</strong>. Each file has its own <strong>Base</strong>, the last accepted template. <strong>Installed template</strong> identifies the version available on this machine.</p>
 <ol>
 <li>Choose <strong>Merge</strong>. Galère runs <code>git merge-file</code> on your current draft, its base and the installed template. You can include unsaved edits. Your running project continues to use the saved files.</li>
 <li>Galère applies clean updates automatically to the draft. Review the result. If both sides changed the same lines, choose <strong>Accept ours</strong> for the project text or <strong>Accept theirs</strong> for the incoming text in each block. When Git combines separate edits to the same prompt, operation or pipeline without a conflict, Galère also offers the combined block for review in standard block-style YAML. You can also edit the lines directly. Remove all three marker lines in each block.</li>

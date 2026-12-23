@@ -288,6 +288,10 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </thead>
 <tbody>
 <tr>
+<td><code>status</code></td>
+<td>Returns <code>pending</code>, the file names (<code>project</code>, <code>workflow</code>) with changed template bases, and <code>different</code>, the saved prompt and definition paths that differ from the installed workflow. Use each project’s <code>revision</code> from <code>overview.projects</code>.</td>
+</tr>
+<tr>
 <td><code>updates</code></td>
 <td>Returns <code>null</code> if the accepted workflow template is current. Otherwise <code>changed</code> lists updated prompt and definition paths and <code>edited</code> lists those with differing local edits.</td>
 </tr>
@@ -337,6 +341,14 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>check_update</code></td>
+<td>Default profile and current top-level <code>build</code> required. Runs <code>hermes plugins check-updates --json</code> on demand. Returns Galère’s <code>status</code> of <code>pinned</code>, <code>current</code> or <code>available</code>, with full Git revisions <code>current</code> and <code>latest</code> for the latter two.</td>
+</tr>
+<tr>
+<td><code>update_plugin</code></td>
+<td>Default profile and current top-level <code>build</code> required. Send only <code>current</code> and <code>latest</code> from the confirmed offer in <code>data</code>. Rechecks the offer, runs <code>hermes plugins update galere</code> and verifies the installed Git revision. Returns <code>revision</code> and <code>build</code>. <a href="/hermes-galere/docs/maintenance/#verify-an-update">Verify the running version</a> before retrying an interrupted request.</td>
+</tr>
 <tr>
 <td><code>check_prerequisites</code></td>
 <td>Optional numeric <code>app_id</code> to check first. Returns the readiness report above. No private keys, installation lists or tokens are returned.</td>
