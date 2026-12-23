@@ -190,9 +190,12 @@ def merge(w, history):
         w.nav("Project")
         expect(w.root.get_by_role("tab")).to_have_text(["General", "GitHub access", "Backup", "project.yaml"])
         w.field("Worker slots").fill("2")
+        folder = str(w.home.path)
+        w.field("Card workspace folder").fill(folder)
         w.tab("project.yaml")
         area = textbox(w, "project")
         mine = original["project"].replace("slots: 1", "slots: 2")
+        mine = mine.replace("workspace_root: ''", f"workspace_root: '{folder}'")
         expect(area).to_have_value(mine)
         w.click("Merge")
         w.has("Resolve every conflict before saving")
@@ -231,6 +234,7 @@ def merge(w, history):
         assert history.files(templates=True)["project"] == old["project"]
         w.tab("General")
         expect(w.field("Worker slots")).to_have_value("4")
+        expect(w.field("Card workspace folder")).to_have_value(folder)
         save(w)
         assert history.files() == {"project": expected_project, "workflow": expected}
         assert history.files(templates=True) == templates

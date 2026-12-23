@@ -44,7 +44,8 @@ const titles = {
   disk_floor_mib: 'Free disk floor (MiB)',
   ceiling: 'CPU ceiling (%)',
   cpu_percent: 'CPU usage (%)',
-  disk_mib: 'Free disk (MiB)',
+  disk_mib: 'Hermes free disk (MiB)',
+  workspace_mib: 'Workspace free disk (MiB)',
   available_mib: 'Available memory (MiB)',
 }
 const hours = [
@@ -330,7 +331,18 @@ function QuotaCharts({ stats }) {
   )
 }
 
-function HealthCharts({ stats }) {
+function HealthCharts({ stats, projects }) {
+  const disks = new Map()
+  for (const sample of stats.samples) {
+    for (const [device, disk] of Object.entries(sample.workspace_disks || {})) {
+      const owners = projects.filter((p) => disk.projects.includes(p.id))
+      if (!owners.length) continue
+      if (!disks.has(device)) disks.set(device, { names: new Set(), points: [] })
+      const series = disks.get(device)
+      owners.forEach((p) => series.names.add(p.name))
+      series.points.push([sample.at, disk.free_mib])
+    }
+  }
   return (
     <>
       <div className="gl-group">Machine health · shared</div>
@@ -347,13 +359,24 @@ function HealthCharts({ stats }) {
             key={key}
             stats={stats}
             points={points}
-            caption={name}
+            caption={disks.size && key === 'disk_mib' ? 'Hermes free disk' : name}
             unit={unit}
             color={color}
             max={key === 'cpu_percent' ? 100 : Math.max(1, ...points.map((x) => x[1]))}
           />
         )
       })}
+      {[...disks].map(([device, { names, points }]) => (
+        <Chart
+          key={device}
+          stats={stats}
+          points={points}
+          caption={'Workspace free disk · ' + [...names].join(', ') + (disks.size > 1 ? ' · ' + device : '')}
+          unit="MiB"
+          color="var(--gl-teal)"
+          max={Math.max(1, ...points.map((x) => x[1]))}
+        />
+      ))}
     </>
   )
 }
@@ -615,7 +638,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
                 <>
                   <TokenChart stats={stats} color={color} />
                   <QuotaCharts stats={stats} />
-                  <HealthCharts stats={stats} />
+                  <HealthCharts stats={stats} projects={projects} />
                 </>
               )}
             </div>

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from datetime import datetime, timezone
 
 import psutil
 from croniter import croniter
 
-from . import cards, forum, logs, loops, merge_help, migration, prompts, protocol, runs
+from . import cards, forum, logs, loops, merge_help, migration, prompts, protocol, runs, workspace
 from . import pipelines as flow
 from . import steps as library
 from .config import STAFF, can_assign, selected_app, settings
@@ -168,10 +169,60 @@ def planning_busy(tx, project, assignment="plan"):
     )
 
 
+def disk_free(path):
+    return round(shutil.disk_usage(path).free / 1048576, 2)
+
+
+def workspace_device(value):
+    root = workspace.custom_root(value)
+    cards_dir = root / "cards"
+    path = cards_dir if cards_dir.exists() else root
+    if not path.is_dir() or not os.access(path, os.W_OK | os.X_OK):
+        raise Error("Check write access to the card workspace folder.")
+    return path, path.stat().st_dev
+
+
+def workspace_readings(store, project=""):
+    """Probe configured and retained folders outside the reservation transaction."""
+    with store.transaction(read=True) as tx:
+        roots = tx.all(
+            """SELECT id AS project, json_extract(config,'$.workspace_root') AS root
+            FROM projects WHERE removed IS NULL AND (?='' OR id=?)
+            UNION SELECT json_extract(settings,'$.project'), json_extract(settings,'$.root')
+            FROM options WHERE name GLOB 'workspace-*' AND (?='' OR json_extract(settings,'$.project')=?)""",
+            project,
+            project,
+            project,
+            project,
+        )
+    # None reuses the Hermes reading. A missing root makes only its cards wait.
+    free = {store.root.stat().st_dev: None}
+    for row in roots:
+        if not row["root"]:
+            continue
+        try:
+            path, device = workspace_device(row["root"])
+            if device not in free:
+                free[device] = disk_free(path)
+        except (Error, OSError):
+            continue
+        yield row["project"], row["root"], str(device), free[device]
+
+
+def workspace_disks(store):
+    disks = {}
+    for project, _, device, free in workspace_readings(store):
+        if free is not None:
+            disk = disks.setdefault(device, dict(free_mib=free, projects=[]))
+            if project not in disk["projects"]:
+                disk["projects"].append(project)
+    return disks
+
+
 def measure(path):
     return {
         "available_mib": round(psutil.virtual_memory().available / 1048576, 2),
-        "disk_mib": round(shutil.disk_usage(path).free / 1048576, 2),
+        "disk_mib": disk_free(path),
         "cpu_percent": psutil.cpu_percent(interval=0.1),
     }
 
@@ -185,6 +236,11 @@ def refusal(metrics, limits):
             return reason
     if limits["cpu_percent"] and metrics["cpu_percent"] >= limits["cpu_percent"]:
         return "cpu"
+    if "workspace_mib" in metrics:
+        if metrics["workspace_mib"] is None:
+            return "workspace_unavailable"
+        if metrics["workspace_mib"] < limits["disk_mib"]:
+            return "workspace_disk"
     return ""
 
 
@@ -244,6 +300,8 @@ class Scheduler:
 
     def sample(self, *, quotas=None):
         value = self.probe()
+        if disks := workspace_disks(self.store):
+            value["workspace_disks"] = disks
         if quotas:
             value["quotas"] = quotas
         with self.store.transaction() as tx:
@@ -450,6 +508,8 @@ class Scheduler:
 
     def reserve_next(self, project):
         metrics = self.probe()
+        capacity = {root: free for _, root, _, free in workspace_readings(self.store, project)}
+        refused = set()
         with self.store.transaction() as tx:
             proj = tx.project(project)
             cfg = proj["config"]
@@ -514,10 +574,25 @@ class Scheduler:
                     )
                     incident(tx, {"project": project, "id": source_run, "card": card["id"]}, reason)
                     continue
-                if self._admit(tx, proj, metrics, card=card):
+                root = (
+                    workspace.card_root(tx, card["id"]) if card["snapshot"] else cfg.get("workspace_root", "")
+                )
+                if root in refused:
+                    continue
+                readings = metrics
+                if root and (root not in capacity or capacity[root] is not None):
+                    readings = dict(metrics, workspace_mib=capacity.get(root))
+                reason = self._admit(tx, proj, readings, card=card)
+                if reason in {"workspace_disk", "workspace_unavailable"}:
+                    # Other cards may still be using an earlier workspace folder.
+                    refused.add(root)
+                    continue
+                if reason:
                     return None
                 if not card["snapshot"]:
                     cards.bind(tx, card, proj)
+                    if root:
+                        tx.set_option("workspace-" + card["id"], dict(root=root, project=project))
                 return self._reserve(tx, project, name, card=card, message=message)
         return None
 

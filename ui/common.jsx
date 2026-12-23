@@ -100,6 +100,8 @@ export function skipReason(reason) {
     slots: 'All Worker slots were in use. Wait for a slot or review the project limit.',
     memory: 'Available memory was below the installation minimum.',
     disk: 'Free disk space was below the installation minimum.',
+    workspace_disk: 'Free space on the card workspace disk was below the installation minimum.',
+    workspace_unavailable: 'Check the card workspace folder, mount and write permissions on the gateway.',
     cpu: 'CPU usage reached the installation limit.',
   }
   return Object.hasOwn(reasons, reason) ? reasons[reason] : reason

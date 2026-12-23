@@ -496,3 +496,82 @@ def test_cleanup_failure_does_not_hold_other_cards(tmp_path, monkeypatch):
 def test_workspace_aliases_must_be_unique():
     with pytest.raises(Error, match="checkout directory"):
         Project.parse(project(repositories=[dict(name="org/repo--a"), dict(name="org--repo/a")]))
+
+
+@pytest.mark.parametrize("value", ["relative", "~/work", "/", "/folder/../other", "/bad\x00name"])
+def test_workspace_requires_absolute_folder(value):
+    with pytest.raises(Error, match="absolute workspace"):
+        Project.parse(project(workspace_root=value))
+
+
+@pytest.mark.parametrize("custom", [True, False])
+def test_workspace_follows_card_through_edits_reboot_and_park(tmp_path, custom):
+    from galere import documents
+    from galere.projects import History
+
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    lab = Lab(tmp_path / "data", workspace_root=str(first) if custom else "")
+    files = History(lab.store, lab.project).files()
+    assert documents.parse(files)["workspace_root"] == (str(first) if custom else "")
+    assert "workspace_root" not in files["workflow"]
+    card = lab.create()
+    lab.engine.tick()
+    dev = lab.active("Developer")
+    folder = workspace.directory(lab.store, dev)
+    root = first if custom else lab.store.root / "work"
+    assert folder == root / "cards" / card / "Developer"
+    folder.mkdir(parents=True)
+    (folder / "test").write_text("temporary")
+    change(lab, lambda cfg: cfg.update(workspace_root=str(second)))
+    lab.boot()
+    lab.act("Developer")
+    review = lab.active("Reviewer")
+    assert workspace.directory(lab.store, review) == folder.parent / "Reviewer"
+    assert str(first) not in lab.trace[-1]["prompt"]
+    lab.operator("card.park", card=card)
+    lab.engine.reconcile()
+    workspace.clean(lab.store)
+    assert not folder.parent.exists()
+    lab.operator("card.unpark", card=card)
+    lab.engine.tick()
+    resumed = workspace.directory(lab.store, lab.active("Reviewer"))
+    assert resumed == folder.parent / "Reviewer"
+    resumed.mkdir(parents=True)
+    lab.operator("card.restart", card=card)
+    lab.engine.reconcile()
+    workspace.clean(lab.store)
+    assert not resumed.exists()
+    lab.engine.tick()
+    assert workspace.directory(lab.store, lab.active("Developer")) == second / "cards" / card / "Developer"
+
+
+def test_workspace_unavailable_or_redirected(tmp_path):
+    root = tmp_path / "volume"
+    lab = Lab(tmp_path / "data", workspace_root=str(root))
+    card = lab.create()
+    lab.engine.tick()
+    assert not lab.pending and not root.exists()
+    stats = lab.service.read("stats", dict(project=lab.project))
+    assert stats["timeline"][0]["reason"] == "workspace_unavailable"
+    root.mkdir()
+    lab.engine.tick()
+    run = lab.active("Developer")
+    folder = workspace.directory(lab.store, run)
+    folder.mkdir(parents=True)
+    moved = tmp_path / "other"
+    root.rename(moved)
+    root.symlink_to(moved, target_is_directory=True)
+    with pytest.raises(Error, match="symbolic link"):
+        workspace.directory(lab.store, run)
+    lab.operator("card.delete", card=card)
+    lab.engine.reconcile()
+    workspace.clean(lab.store)
+    assert folder.exists()
+    root.unlink()
+    moved.rename(root)
+    workspace.clean(lab.store)
+    assert not folder.parent.exists()
+    with lab.store.transaction(read=True) as tx:
+        assert not workspace.card_root(tx, card)

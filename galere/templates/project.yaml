@@ -9,6 +9,9 @@ label: galere
 slots: 1
 external_issues: authorize
 
+# Existing absolute folder for card checkouts. Leave empty to use Hermes storage.
+workspace_root: ''
+
 # Guidance for every Worker in this project.
 instructions: ''
 
