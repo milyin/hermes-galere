@@ -73,6 +73,14 @@ def prepare(store, run, grants, *, remote=repository, refresh=True):
         GIT_CEILING_DIRECTORIES=str(folder.parent),
         GH_CONFIG_DIR=str(folder / ".gh"),
     )
+    if run["card"]:
+        scratch = folder.absolute() / ".tmp"
+        if scratch.is_symlink():
+            raise Error("The Worker temporary directory cannot be a symbolic link.")
+        scratch.mkdir(mode=0o700, exist_ok=True)
+        if not os.access(scratch, os.W_OK | os.X_OK):
+            raise Error("Check write access to the Worker temporary directory.")
+        env.update(TMPDIR=str(scratch), TMP=str(scratch), TEMP=str(scratch))
     auth, names = worker_environment(grants)
     env.update(auth)
     directories = []
