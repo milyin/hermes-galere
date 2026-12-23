@@ -110,7 +110,7 @@ Decide which trusted repositories the bot may use. You’ll select them during G
 
 The App gives Galère its own GitHub identity. For example, `acme-galere[bot]` can read labeled issues, push branches, open pull requests and post reviews. You approve delivery from your human account. Galère checks who wrote each approval so the bot's own reviews cannot authorize a merge. One App can serve the entire team. You can [assign different Apps to individual roles](#several-repositories-or-apps) later.
 
-You choose which repositories the App can access and what it can do there. Galère uses the private key on the Hermes gateway to sign a request for a [short-lived installation token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app). Git and `gh` receive a token scoped to the requested repositories. The token expires after one hour. The default 50-minute turn limit leaves a margin.
+You choose which repositories the App can access and what it can do there. Galère uses the private key on the Hermes gateway to sign a request for a [short-lived installation token](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app). Git and `gh` receive a token scoped to the requested repositories. The token expires after one hour. The default 50-minute turn limit leaves a margin. In an [operator terminal](CARDS.md#connect-in-a-terminal), Galère requests a replacement on the next GitHub command after 55 minutes. Idle terminals make no renewal requests.
 
 ### Register the bot
 

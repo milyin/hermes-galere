@@ -14,17 +14,12 @@ def interactive_reply(request):
         return "Developer session"  # Codex may also ask for a title.
     if any(item.get("call_id") == "ct_terminal" for item in request["input"]):
         return "DIRECTREPLY"
-    probe = (
-        'test -d demo--project/.git && test "$GH_TOKEN" = fixture-grant && '
-        'test -z "$GALERE_GITHUB_KEYS" && printf WORKERACCESS'
-    )
     copilot = any(tool.get("name") == "bash" for tool in request.get("tools", []))
-    if copilot:
-        probe = (
-            'test -d demo--project/.git && test -z "$GH_TOKEN$GALERE_GITHUB_KEYS" && '
-            "printf 'protocol=https\\nhost=github.com\\n\\n' | gh auth git-credential get | "
-            "grep -qx 'password=fixture-grant' && printf WORKERACCESS"
-        )
+    probe = (
+        'test -d demo--project/.git && test -z "$GH_TOKEN$GALERE_GITHUB_KEYS" && '
+        r"printf 'protocol=https\nhost=github.com\n\n' | gh auth git-credential get | "
+        "grep -qx 'password=fixture-grant' && printf WORKERACCESS"
+    )
     return dict(
         type="function_call",
         id="fc_terminal",

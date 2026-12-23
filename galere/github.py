@@ -300,14 +300,9 @@ class Apps:
         return token, permissions
 
     def grants(self, cfg, worker):
-        groups = {}
-        for repo in cfg["repositories"]:
-            app = selected_app(cfg, repo, worker)
-            key = app["id"], app["installation"], app["slug"]
-            groups.setdefault(key, []).append(repo["name"])
         grants = {}
-        for (app_id, install, slug), repos in groups.items():
-            token = self.token(dict(id=app_id, installation=install, slug=slug), repos)
+        for app, repos in grant_groups(cfg, worker):
+            token = self.token(app, repos)
             for name in repos:
                 grants[name] = token
         return grants
@@ -504,6 +499,16 @@ def permission_gaps(roles, grants):
         for key, level in expected.items()
         if grants.get(key) not in {level, "write", "admin"}
     ]
+
+
+def grant_groups(cfg, worker):
+    """Keep the repository scope of each Worker installation stable across renewals."""
+    groups = {}
+    for repo in cfg["repositories"]:
+        app = selected_app(cfg, repo, worker)
+        key = app["id"], app["installation"], app["slug"]
+        groups.setdefault(key, (app, []))[1].append(repo["name"])
+    return list(groups.values())
 
 
 def git_auth(token):
