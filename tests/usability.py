@@ -8,7 +8,7 @@ import base64
 import json
 import re
 import subprocess
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -1602,7 +1602,7 @@ def recovery(w):
 def backup_and_restore(w, folder):
     with (
         local_git(folder) as remote,
-        patch.object(w.home.service.projects, "remote", lambda cfg, backup: (remote.url, {})),
+        patch.object(w.home.service.projects, "remote", lambda cfg, backup: nullcontext((remote.url, {}))),
     ):
         old = w.home.overview()["project"]
         w.tab("Backup")
