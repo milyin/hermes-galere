@@ -68,6 +68,19 @@ function runUsage(run, disk) {
   return run.card ? usage + ' · Card disk now ' + cardDisk(disk, run.card) : usage
 }
 
+function taskHint(card, events, disk) {
+  let tokens = null
+  for (const event of events) {
+    if (event.kind === 'run' && event.metrics?.tokens != null) {
+      tokens = (tokens ?? 0) + event.metrics.tokens
+    }
+  }
+  const lines = [card.id + ' ' + card.title, age(card.working) + ' work', age(card.waiting) + ' wait']
+  if (!card.deleted) lines.push(cardDisk(disk, card.id) + ' disk usage')
+  lines.push(tokens == null ? 'Token usage unavailable' : count(tokens) + ' token usage')
+  return lines.join('\n')
+}
+
 function Chart({ stats, points, max, caption, unit, color, areas, describe }) {
   const [selected, select] = useState()
   const span = stats.end - stats.start
@@ -494,25 +507,28 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
     )
   }
   function lane(events, name, card) {
+    const caption = card ? id(card.id) + ' ' + name : name
+    const hint = card ? taskHint(card, events, stats.disk) : name
     return (
-      <div className="gl-axis-row" key={card ? card.id : 'job-' + name}>
-        <div className="gl-lane-name" title={name}>
+      <div className={card ? 'gl-axis-row gl-task-row' : 'gl-axis-row'} key={card ? card.id : 'job-' + name}>
+        <div className="gl-lane-name">
           {card && !card.deleted ? (
             <button
               className="gl-text-btn gl-truncate"
+              title={hint}
               onClick={() => {
                 if (card.project !== project.id) chooseProject(card.project)
                 open('card', { card: card.id })
               }}
             >
-              {name}
+              {caption}
             </button>
           ) : (
-            <b>{name}</b>
+            <b className={card ? 'gl-truncate' : undefined} title={hint}>
+              {caption}
+            </b>
           )}
-          {card && <p title={card.id}>{id(card.id)}</p>}
-          <p>{card ? age(card.working) + ' work · ' + age(card.waiting) + ' wait' : 'Schedule'}</p>
-          {card && !card.deleted && <p>Disk now · {cardDisk(stats.disk, card.id)}</p>}
+          {!card && <p>Schedule</p>}
         </div>
         {track(name, events, { card })}
       </div>
@@ -580,11 +596,14 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
             appear on separate tracks. Hiding a card or job keeps its runs in Stats. Staff use no slots.
           </p>
           <p>
-            Card disk shows the latest size of the whole card folder across all Workers, even when
-            viewing an earlier run. Token areas estimate consumption by spreading each reported
-            total evenly over its run.
-            Colors stack when agents overlap. Runs without reports are omitted. Codex percentages show
-            the quota left in each account window.
+            Hover over a task name for work and wait times, current disk usage and reported tokens
+            for whole runs overlapping this interval. Card disk shows the latest size of the whole
+            card folder across all Workers, even when viewing an earlier run.
+          </p>
+          <p>
+            Token areas estimate consumption by spreading each reported total evenly over its run.
+            Colors stack when agents overlap. Runs without reports are omitted. Codex percentages
+            show the quota left in each account window.
           </p>
           <p>
             Machine charts show the latest value in the interval. Point, tap or focus a chart and use

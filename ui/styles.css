@@ -1047,6 +1047,12 @@
   min-width: 0;
   padding: 7px 12px 7px 0;
 }
+.gl-task-row {
+  min-height: 36px;
+}
+.gl-task-row > div:first-child {
+  padding-block: 3px;
+}
 .gl-axis-row b,
 .gl-axis-row .gl-text-btn {
   font-size: 12px;

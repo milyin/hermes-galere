@@ -42,10 +42,17 @@ def scenarios(w):
     w.field("Interval").select_option("900")
     w.has("Peak 2 · Limit 2")
     lane = w.root.locator(".gl-lane-name").filter(has_text="Collect notes")
-    expect(lane.locator("button + p")).to_have_text(card[:7])
-    expect(lane.locator("button + p")).to_have_attribute("title", card)
-    expect(lane.locator("button + p + p")).to_contain_text("work ·")
-    expect(lane).to_contain_text("Disk now · 1 MiB")
+    caption = f"{card[:7]} Collect notes"
+    expect(lane).to_have_text(caption)
+    task = w.button(caption)
+    task.hover()
+    expect(task).to_have_attribute(
+        "title", f"{card} Collect notes\n6m 14s work\n0s wait\n1 MiB disk usage\n312 token usage"
+    )
+    expect(task).to_have_accessible_description(re.compile("312 token usage"))
+    task.click()
+    expect(w.dialog(f"Card {card[:7]}")).to_contain_text("Collect notes")
+    w.close()
     slots = w.root.locator(".gl-slot-tracks")
     tracks = slots.locator(".gl-track")
     expect(tracks).to_have_count(2)
@@ -74,7 +81,7 @@ def scenarios(w):
     )
     w.audit("timeline")
     w.field("Tasks").uncheck()
-    expect(w.button("Collect notes")).to_have_count(0)
+    expect(w.button(caption)).to_have_count(0)
     w.has("plan")
     w.field("Scheduled runs").uncheck()
     expect(w.root.locator(".gl-lane-name")).to_have_count(0)
@@ -138,7 +145,8 @@ def scenarios(w):
     w.field("Stats").uncheck()
     w.contains("Choose another row type")
     w.field("Tasks").check()
-    w.button("Collect notes").wait_for()
+    task.wait_for()
+    expect(task).to_have_attribute("title", re.compile("Token usage unavailable"))
     expect(slots).to_have_count(0)
     expect(w.root.get_by_role("slider")).to_have_count(0)
     w.field("Scheduled runs").check()
@@ -146,8 +154,21 @@ def scenarios(w):
     expect(slots).to_have_count(0)
     w.field("Stats").check()
     w.has("Machine health · shared")
-    home.create(name="Idle")
+    home.finish()  # GitHub Manager
+    home.finish("accept")  # Reviewer
+    deleted = home.service.operator(
+        "card.create", dict(project=project, title="Discarded", links={"task": "work:discarded"})
+    )
+    home.service.operator("card.delete", dict(project=project, card=deleted))
+    idle = home.create(name="Idle")
+    title = "Collect release notes for all projects and verify every delivery link"
+    long_card = home.service.operator(
+        "card.create", dict(project=idle, title=title, links={"task": "work:release"})
+    )
     w.click("Refresh")
+    w.field("Interval").select_option("3600")
+    expect(task).to_have_attribute("title", re.compile("624 token usage"))
+    w.field("Interval").select_option("900")
     w.field("Scope").select_option("all")
     w.has("Peak 0 · Limit 1")
     w.has("Installation Staff")
@@ -156,6 +177,17 @@ def scenarios(w):
     expect(slots).to_have_count(2)
     expect(slots.locator(".run")).to_have_count(2)
     w.page.set_viewport_size(dict(width=320, height=700))
+    expect(task).to_have_css("white-space", "nowrap")
+    assert lane.evaluate("e => e.parentElement.offsetHeight") <= 36
+    archived = w.root.locator(".gl-lane-name b")
+    expect(archived).to_have_text(f"{deleted[:7]} Deleted card")
+    expect(archived).to_have_attribute(
+        "title", f"{deleted} Deleted card\n0s work\n0s wait\nToken usage unavailable"
+    )
+    long_task = w.button(f"{long_card[:7]} {title}")
+    expect(long_task).to_have_css("text-overflow", "ellipsis")
+    assert long_task.evaluate("e => e.scrollWidth > e.clientWidth")
+    expect(long_task).to_have_attribute("title", re.compile(title))
     w.audit("all-projects-phone")
 
 
