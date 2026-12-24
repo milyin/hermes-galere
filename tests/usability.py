@@ -502,7 +502,9 @@ def migrated_reader(w):
 def text_selection(w):
     title = w.root.get_by_role("heading", name="Connect your first repository")
     assert not drag_text(title, "your first")
-    w.nav("Developer settings")
+    w.nav("System")
+    w.root.get_by_role("tab", name="System", exact=True).press("End")
+    expect(w.root.get_by_role("tab", name="Developer settings")).to_be_focused()
     toggle = w.field("Allow text selection")
     expect(toggle).not_to_be_checked()
     toggle.check()
@@ -909,6 +911,7 @@ def settings(w):
     w.audit("http-reload-log")
     w.click("Close log")
     w.nav("System")
+    w.has("Key saved")
     w.audit("installation")
     w.field("CPU limit (%)").fill("101")
     w.click("Save installation settings")

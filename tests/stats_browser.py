@@ -36,6 +36,7 @@ def scenarios(w):
     home.engine.dispatch()  # Reviewer reuses the Developer's slot at the same instant.
     home.now += 180
     assert [r["worker"] for r in home.pending] == ["Architect", "GitHubManager", "Reviewer"]
+    home.service.operator("settings", dict(settings=dict(memory_mib=4096, cpu_percent=80, disk_mib=16384)))
     w.click("Refresh")
     w.has("Portside")
     w.nav("Stats")
@@ -93,6 +94,16 @@ def scenarios(w):
     expect(
         w.root.get_by_role("slider", name="Scratch disk free space · Portside readings")
     ).to_have_attribute("aria-valuetext", re.compile("^512 MiB"))
+    # Current limits apply to earlier samples too. The scratch disk is below its minimum
+    # throughout the interval, so its scale must include the limit above the readings.
+    limits = w.root.locator(".gl-axis-row:has(svg line)")
+    expect(limits.locator("b")).to_have_text(
+        ["Available memory", "CPU", "Hermes free disk", "Scratch disk free space · Portside"]
+    )
+    for row, y in zip(limits.all(), [22.5, 12, 31.25, 5], strict=True):
+        line = row.locator("line")
+        assert float(line.get_attribute("y1")) == float(line.get_attribute("y2")) == y
+    expect(primary.locator("line")).to_have_count(0)
     w.audit("timeline")
     w.field("Tasks").uncheck()
     expect(task).to_have_count(0)
@@ -147,6 +158,10 @@ def scenarios(w):
         chart.press("PageUp")
     expect(chart).to_have_attribute("aria-valuetext", re.compile("Developer .*Architect"))
     w.audit("token-overlap")
+    home.service.operator("settings", dict(settings=dict(memory_mib=0, cpu_percent=0, disk_mib=0)))
+    w.click("Refresh")
+    expect(limits).to_have_count(0)
+    expect(primary).to_be_visible()
     home.now += 750
     w.click("Refresh")
     expect(slots.locator(".run")).to_have_count(2)

@@ -59,7 +59,7 @@ const scopes = {
 const numeric = (value) => (validId(String(value)) ? Number(value) : value)
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
-const globalTabs = ['System', 'Services', 'Repairs', 'Developer settings', 'Updates']
+const globalTabs = ['System', 'Services', 'Repairs', 'Updates', 'Developer settings']
 
 export function Settings() {
   const { state, selection, destination, guard } = useApp()
