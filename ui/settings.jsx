@@ -1163,7 +1163,7 @@ function Limits() {
 }
 
 function RepairAccess() {
-  const { state, act } = useApp()
+  const { state, act, defaultProfile } = useApp()
   const app = state.repair_app
   const [id, setId] = useState('')
   const enable = (enabled) =>
@@ -1175,7 +1175,7 @@ function RepairAccess() {
           Publication is optional. The App needs Issues, Contents and Pull requests write access on
           milyin/hermes-galere. Each publication requires your confirmation.
         </p>
-        {state.staff ? (
+        {!defaultProfile ? (
           <p>Open the default Hermes profile to manage repairs.</p>
         ) : (
           <>
@@ -1201,12 +1201,12 @@ function RepairAccess() {
 }
 
 function RepairActions({ record }) {
-  const { state, ask, act } = useApp()
+  const { state, ask, act, defaultProfile } = useApp()
   const { id, details, status } = record
   const app = state.repair_app
   const request = { id, revision: details.revision }
   const busy = state.cron.enabled || state.active.length > 0
-  if (state.staff || details.repository || status !== 'proposed') return null
+  if (!defaultProfile || details.repository || status !== 'proposed') return null
   return (
     <>
       {!details.applied_build && busy && <p>Let current runs finish, then stop Galère in System to apply locally.</p>}

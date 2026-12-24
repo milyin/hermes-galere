@@ -30,6 +30,8 @@ Hermes asks you to review a source installation. The public catalog uses separat
 
 Open **Galère** in the sidebar. If the entry is missing, go to **Hermes Market → Galère**, check that **Agent** is enabled and turn on **Desktop**. This switch also enables the browser interface. You can use it without Electron.
 
+You can leave a chat with another profile selected. Galère opens the default profile’s installation on the same connection. Select **Default** to import an App key, manage Galère updates or apply or publish repairs.
+
 <details>
 <summary>Open a remote or headless gateway</summary>
 

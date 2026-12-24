@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Button, Doc, Empty, Help, LogLink, Panel, Problem, Tag, projectName, useApp } from './common'
 
 export function Updates() {
-  const { state, perform, write, ask } = useApp()
+  const { state, defaultProfile, perform, write, ask } = useApp()
   const [offer, show] = useState()
   const check = () =>
     perform(async () => {
@@ -33,9 +33,9 @@ export function Updates() {
               Build <code>{state.build}</code>
             </span>
             <span className="gl-spacer" />
-            {!state.staff && <Button onClick={check}>Check for updates</Button>}
+            {defaultProfile && <Button onClick={check}>Check for updates</Button>}
           </div>
-          {state.staff && <p>Open Galère in the default Hermes profile to check for and install updates.</p>}
+          {!defaultProfile && <p>Open Galère in the default Hermes profile to check for and install updates.</p>}
           {offer && (
             <div className="gl-row" role="status">
               {offer.status === 'pinned' ? (

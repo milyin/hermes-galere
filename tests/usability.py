@@ -427,6 +427,50 @@ def mixed_installation(w):
         tab.page.close()
 
 
+def secondary_chat(w):
+    """The selected chat has no Galère backend. Two connections offer Default."""
+    requests = []
+
+    async def simulate(route, body):
+        action = body["action"]
+        requests.append((route, action))
+        if not route.startswith("/owner/"):
+            raise RuntimeError("Plugin unavailable on this profile")
+        return await asyncio.to_thread(api.webapp_rpc, dict(route=route.split("/")[-1], body=body))
+
+    script = """
+        window.chat = {connectionId: 'work', profile: 'visitor'}
+        window.routes = [
+          {connectionId: 'local', profile: 'default', targetProfile: 'default'},
+          {connectionId: 'work', profile: 'default', targetProfile: 'visitor'},
+          {connectionId: 'work', profile: 'owner', targetProfile: 'default'},
+        ]
+        window.profileCall = (target, method, {route, body}, timeout) => {
+          if (target !== window.routes[2] || method !== 'plugin.galere.webapp' || timeout !== 120000)
+            throw new Error('Wrong gateway request')
+          return window.galereCall('/owner/' + route, body)
+        }
+    """
+    with patch.object(w.home, "call", simulate):
+        tab = Walk(w.page.context, w.home, script + w.script, w.shots)
+    try:
+        tab.has("No key")
+        tab.contains("switch to the default Hermes profile")
+        assert requests[:2] == [("/owner/view", "overview"), ("/owner/action", "check_prerequisites")]
+        assert not tab.page.evaluate("window.lastChat")
+        tab.nav("Repairs")
+        tab.has("Open the default Hermes profile to manage repairs.")
+        expect(tab.field("Repair Service App ID")).to_have_count(0)
+        tab.tab("System")
+        tab.page.evaluate("window.routes.pop()")
+        tab.click("Check again")
+        tab.has("Open Galère in the default Hermes profile on this connection.")
+        assert all(route.startswith("/owner/") for route, _ in requests)
+        assert [action for _, action in requests if action != "overview"] == ["check_prerequisites"]
+    finally:
+        tab.page.close()
+
+
 def migrated_reader(w):
     # Once the gateway opens the new database, the old HTTP reader cannot
     # return an overview at all. Never send a write to that reader.
@@ -1712,6 +1756,7 @@ def scenarios(w):
     if not w.home.stale_dashboard:
         mixed_installation(w)
         migrated_reader(w)
+        secondary_chat(w)
     prerequisites(w)
     text_selection(w)
     connect(w)

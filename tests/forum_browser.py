@@ -309,7 +309,12 @@ def scenarios(w):
     w.click("Create issue and PR")
     expect(w.dialog("Create issue and PR")).to_contain_text("milyin/hermes-galere as example[bot]")
     w.audit("publish-repair")
-    w.click("Cancel")
+    # A chat switch while the dialog is open must not forward a repair write to Default.
+    w.page.evaluate("window.chat = {profile: 'visitor', connectionId: 'work'}")
+    w.dialog("Create issue and PR").get_by_role("button", name="Create issue and PR").click()
+    w.has("Switch to the default Hermes profile to do this.")
+    expect(w.button("Create issue and PR")).to_have_count(0)
+    expect(w.button("Apply local patch")).to_have_count(0)
     assert not set(home.actions).intersection({"repair_apply", "repair_publish"})
     assert not home.errors
 
