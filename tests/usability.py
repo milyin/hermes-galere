@@ -458,15 +458,16 @@ def secondary_chat(w):
         tab.contains("switch to the default Hermes profile")
         assert requests[:2] == [("/owner/view", "overview"), ("/owner/action", "check_prerequisites")]
         assert not tab.page.evaluate("window.lastChat")
-        tab.nav("Repairs")
-        tab.has("Open the default Hermes profile to manage repairs.")
-        expect(tab.field("Repair Service App ID")).to_have_count(0)
-        tab.tab("System")
-        tab.page.evaluate("window.routes.pop()")
+        tab.page.evaluate("window.owner = window.routes.pop()")
         tab.click("Check again")
         tab.has("Open Galère in the default Hermes profile on this connection.")
         assert all(route.startswith("/owner/") for route, _ in requests)
         assert [action for _, action in requests if action != "overview"] == ["check_prerequisites"]
+
+        tab.page.evaluate("window.routes.push(window.owner)")
+        tab.nav("Repairs")
+        tab.has("Open the default Hermes profile to manage repairs.")
+        expect(tab.field("Repair Service App ID")).to_have_count(0)
     finally:
         tab.page.close()
 
