@@ -9,6 +9,7 @@ from . import pipelines as flow
 from .config import UMBRELLA
 from .github import (
     InvalidAgreement,
+    Unavailable,
     actor,
     canonical,
     deliveries,
@@ -289,16 +290,33 @@ class Manager:
         raise InvalidAgreement(f"A signed {role} publication for this deliverable is missing")
 
     def check_delivery(self, run, links):
-        """A PR link must identify a publication by this Worker for this card."""
+        """Check each PR against its actual base before sending the work for review."""
+        conflicts, pending = [], []
         for url in deliveries(self.cfg, links):
-            repo = reference(self.cfg, url, "pull")[0]["name"]
             pull = self.gh.pull(url)
+            if pull["state"] == "open":
+                if pull.get("mergeable") is False or pull.get("mergeable_state") == "dirty":
+                    conflicts.append(url)
+                elif pull.get("mergeable") is None:
+                    pending.append(url)
+            # Earlier explicit checks leave attribution to the approval step.
+            if "publications" not in run["config"]:
+                continue
+            repo = reference(self.cfg, url, "pull")[0]["name"]
             if not linked(pull["body"], run["context"]["source"]):
                 raise Error("Link the original task from each pull request.")
             try:
                 self._find_signed([run["config"]], "Developer", repo, [pull, *pull["comments_log"]])
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
+
+        if conflicts:
+            raise Error(
+                "Merge conflicts in " + ", ".join(conflicts) + ". Fetch and merge each latest base into "
+                "its PR branch, resolve conflicts, retest and update the same PR before resubmitting."
+            )
+        if pending:
+            raise Unavailable("GitHub is computing mergeability for " + ", ".join(pending))
 
     def check_review(self, run, links):
         """Check the current reviewer's own publication before asking for approval."""

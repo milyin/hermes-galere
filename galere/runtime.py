@@ -44,7 +44,6 @@ from .github import (
     Unavailable,
     canonical,
     cli_environment,
-    deliveries,
     manager_commands,
     reference,
 )
@@ -337,10 +336,7 @@ def _publication(manager, run, result, raw, output, original, check):
                 for name, link in refs.items():
                     if re.fullmatch(r"delivery(?:-\d+)?", name):
                         canonical(manager.cfg, link, "pull")
-                if "publications" in run["config"]:
-                    manager.check_delivery(run, refs)
-                else:
-                    deliveries(manager.cfg, refs)
+                manager.check_delivery(run, refs)
         elif output == "report":
             raise Error("A report discussion needs an external task.")
     elif output == "review":
