@@ -12,8 +12,8 @@ class Local:
         return {"demo/project": "fixture-grant"}
 
 
-def checkout(store, run, grants):
-    return workspace.prepare(store, run, grants, remote=lambda name: str(store.root.parent / "repo"))
+def checkout(store, run, access):
+    return workspace.prepare(store, run, access, remote=lambda name: str(store.root.parent / "repo"))
 
 
 if __name__ == "__main__":

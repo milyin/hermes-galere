@@ -251,10 +251,11 @@ def test_local_checkout_preserved_worker_identity_and_environment(tmp_path, monk
     grants = {"demo/project": "fixture-grant"}
     prepare = workspace.prepare
 
-    def local(store, run, grants, **kw):
-        return prepare(store, run, grants, remote=lambda _: original, **kw)
+    def local(store, run, access, **kw):
+        return prepare(store, run, access, remote=lambda _: original, **kw)
 
-    folder, _, _ = local(lab.store, run, grants)
+    with github.cli_environment(grants, run["config"]["identity"]) as access:
+        folder, _, _ = local(lab.store, run, access)
     assert folder == tmp_path / "cards" / key / "Developer"
     marker = folder / "demo--project" / "local-only"
     marker.write_text("untouched")
@@ -440,23 +441,22 @@ def test_terminal_renews_only_requested_installation_for_git_and_gh(tmp_path, mo
     secret = json.dumps({1: app_key()[1], 2: app_key()[1]})
     with httpx.Client(transport=httpx.MockTransport(exchange)) as client:
         apps = github.Apps(lambda: secret, client, clock=lambda: now[0])
-        env, names = github.worker_environment(apps.grants(cfg, run["worker"]))
-        env.update(
+        apps.grants(cfg, run["worker"])
+        env = dict(
             HOME=str(tmp_path),
             PATH=os.environ["PATH"],
             GIT_CONFIG_GLOBAL="/dev/null",
             GIT_CONFIG_NOSYSTEM="1",
         )
-        directories = [dict(name=k, token_variable=v) for k, v in names.items()]
         first = ("/app/installations/10/access_tokens", ["project", "docs"])
         second = ("/app/installations/20/access_tokens", ["library"])
         assert requests == [first, second]
 
-        def check(expected, *, git=False, selector=None):
+        def check(expected, *, git=False, **selection):
             command = ["git", "credential", "fill"] if git else ["gh", "auth", "git-credential", "get"]
             result = subprocess.run(
                 command,
-                env=auth if selector is None else {**auth, "GH_TOKEN": selector},
+                env={**env, **auth, **selection},
                 cwd=tmp_path,
                 text=True,
                 input="protocol=https\nhost=github.com\n\n",
@@ -471,14 +471,19 @@ def test_terminal_renews_only_requested_installation_for_git_and_gh(tmp_path, mo
                 assert "GitHub App access unavailable" in result.stderr
                 assert "private diagnostic" not in result.stderr
 
-        with terminal_auth.credentials(lab.store, run, apps, directories, env) as auth:
+        with terminal_auth.credentials(lab.store, run, apps) as (auth, names):
             home = Path(auth["GH_CONFIG_DIR"])
             launcher = Path(shutil.which("gh", path=auth["PATH"]))
             assert "fixture-" not in str(auth) and "fixture-" not in launcher.read_text()
             other = auth[names["demo/library"]]
             check("fixture-1")
-            check("fixture-2", git=True, selector=other)
-            check(None, selector="unknown")
+            check("fixture-2", git=True, GH_CONFIG_DIR=other)
+            assert names["demo/docs"] == names["demo/project"] == "GH_CONFIG_DIR"
+            assert names["demo/library"] == "GH_CONFIG_DIR_2"
+            assert not (Path(other) / "hosts.yml").exists()
+            check("fixture-2", GH_TOKEN=auth["GH_TOKEN_2"])
+            check(None, GH_CONFIG_DIR="unknown")
+            check(None, GH_TOKEN="unknown")
             assert requests == [first, second]
             now[0] += 3301
             check("fixture-3", git=True)
@@ -486,9 +491,9 @@ def test_terminal_renews_only_requested_installation_for_git_and_gh(tmp_path, mo
             assert requests == [first, second, first]
             now[0] += 3600
             failed = True
-            check(None, selector=other)
+            check(None, GH_CONFIG_DIR=other)
             failed = False
-            check("fixture-5", selector=other)
+            check("fixture-5", GH_CONFIG_DIR=other)
             check("fixture-6")
             assert requests == [first, second, first, second, second, first]
             monkeypatch.setattr(host, "paused", lambda store: True)

@@ -13,7 +13,7 @@ import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -256,8 +256,25 @@ def local_github(folder):
                 api.unexpected.append((self.command, path))
                 self.send_error(400)
                 return
+            query = parse_qs(urlsplit(self.path).query)
+            more = None
+            if self.command == "GET" and path.endswith("/issues") and "labels" in query:
+                label = query["labels"][0]
+                result = [
+                    issue
+                    for issue in result
+                    if issue["state"] == query["state"][0] and {"name": label} in issue["labels"]
+                ]
+                size = int(query["per_page"][0])
+                page = int(query.get("page", ["1"])[0])
+                if len(result) > size * page:
+                    query["page"] = [str(page + 1)]
+                    more = f'<https://{api.host}{path}?{urlencode(query, doseq=True)}>; rel="next"'
+                result = result[(page - 1) * size : page * size]
             raw = json.dumps(result).encode()
             self.send_response(404 if result is None else 200)
+            if more:
+                self.send_header("Link", more)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()

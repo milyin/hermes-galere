@@ -1,8 +1,8 @@
 """Per-turn Manager RPC on a private Unix socket.
 
 A Hermes chat client can be served by a multiplexed gateway. Client environment
-variables do not constitute a profile credential channel. Keep the App key and
-installation tokens in the owner process and expose only Manager operations.
+variables do not constitute a profile credential channel. Keep the App key in the owner process.
+Use this channel for actions that reconcile or change Galère state.
 """
 
 from __future__ import annotations
@@ -17,20 +17,19 @@ from pathlib import Path
 
 from .store import Error, encode
 
-ALLOWED = frozenset({"scan", "inspect", "intake", "confirm", "close", "feedback"})
+ALLOWED = frozenset({"intake", "confirm", "close", "feedback"})
 LIMIT = 16 * 1024 * 1024
 
 
 def perform(manager, action, data):
     if action not in ALLOWED:
         raise Error("Unknown GitHub Manager action")
-    return manager.scan() if action == "scan" else getattr(manager, action)(data)
+    return getattr(manager, action)(data)
 
 
 @contextmanager
 def serve(store, run, manager):
     project = run["project"]
-    calls = {"reads": 0, "last_error": ""}
 
     class Request(socketserver.StreamRequestHandler):
         def handle(self):
@@ -50,10 +49,7 @@ def serve(store, run, manager):
                 response = encode({"ok": True, "value": result}).encode()
                 if len(response) > LIMIT:
                     raise Error("Too much GitHub history. Narrow the query.")
-                if payload["action"] in {"scan", "inspect"}:
-                    calls["reads"] += 1
             except Error as exc:
-                calls["last_error"] = str(exc)[:350]
                 response = encode({"ok": False, "error": str(exc)[:500]}).encode()
             except Exception:
                 response = encode(
@@ -73,7 +69,7 @@ def serve(store, run, manager):
             with store.transaction("supervisor") as tx:
                 tx.set_option("manager-" + project, {"path": path, "run": run["id"]})
             try:
-                yield calls
+                yield
             finally:
                 with store.transaction("supervisor") as tx:
                     tx.set_option("manager-" + project, None)

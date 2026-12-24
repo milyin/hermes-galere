@@ -507,11 +507,10 @@ class Projects:
         app = App.parse(raw.get("apps", {}).get(alias))
         cfg = {"apps": {alias: app}}
         diagnostics.step("Check backup repository access")
-        url, env = self.remote(cfg, backup)
         history = History(self.store, self.store.ident())
         history.path.parent.mkdir(parents=True, mode=0o700, exist_ok=False)
         try:
-            with host.lock(history.mutex):
+            with self.remote(cfg, backup) as (url, env), host.lock(history.mutex):
                 history.init()
                 diagnostics.step("Fetch the backup branch")
                 history.git("fetch", "--no-tags", url, "refs/heads/" + backup["backup"], env=env)
@@ -544,39 +543,39 @@ class Projects:
             if not backup:
                 raise Error("Configure a remote first")
             try:
-                url, env = self.remote(cfg, backup)
-                backup_ref = "HEAD:refs/heads/" + backup["backup"]
-                diagnostics.step("Push the local backup branch")
-                # Never pull from or force-push over a backup branch.
-                history.git("push", url, backup_ref, env=env)
-                diagnostics.step("Fetch and validate the upstream base")
-                history.git("fetch", "--no-tags", url, "refs/heads/" + backup["branch"], env=env)
-                history.validate_tree("FETCH_HEAD")
-                diagnostics.step("Merge compatible settings")
-                before = history.git("rev-parse", "HEAD")
-                try:
-                    if (
-                        history.git(
-                            "merge", "--allow-unrelated-histories", "--no-edit", "FETCH_HEAD", check=False
-                        )
-                        is None
-                    ):
-                        raise Error(
-                            "Merge conflict on " + backup["branch"] + ". Local settings remain active."
-                        )
-                    merged = history.document()
-                    if merged["backup"] != backup or merged["apps"] != cfg["apps"]:
-                        raise Error("Change App or backup settings locally before merging")
-                    rev = history.normalized_revision(merged)
-                    if rev != before:
-                        if self.verify:
-                            self.verify(project, cfg, merged, "Git")
-                        self._activate(project, merged, rev, "Git")
-                except Exception:
-                    history.git("reset", "--hard", before)
-                    raise
-                if rev != before:
+                with self.remote(cfg, backup) as (url, env):
+                    backup_ref = "HEAD:refs/heads/" + backup["backup"]
+                    diagnostics.step("Push the local backup branch")
+                    # Never pull from or force-push over a backup branch.
                     history.git("push", url, backup_ref, env=env)
+                    diagnostics.step("Fetch and validate the upstream base")
+                    history.git("fetch", "--no-tags", url, "refs/heads/" + backup["branch"], env=env)
+                    history.validate_tree("FETCH_HEAD")
+                    diagnostics.step("Merge compatible settings")
+                    before = history.git("rev-parse", "HEAD")
+                    try:
+                        if (
+                            history.git(
+                                "merge", "--allow-unrelated-histories", "--no-edit", "FETCH_HEAD", check=False
+                            )
+                            is None
+                        ):
+                            raise Error(
+                                "Merge conflict on " + backup["branch"] + ". Local settings remain active."
+                            )
+                        merged = history.document()
+                        if merged["backup"] != backup or merged["apps"] != cfg["apps"]:
+                            raise Error("Change App or backup settings locally before merging")
+                        rev = history.normalized_revision(merged)
+                        if rev != before:
+                            if self.verify:
+                                self.verify(project, cfg, merged, "Git")
+                            self._activate(project, merged, rev, "Git")
+                    except Exception:
+                        history.git("reset", "--hard", before)
+                        raise
+                    if rev != before:
+                        history.git("push", url, backup_ref, env=env)
             except (OSError, Error) as exc:
                 message = str(exc)[:500]
             with self.store.transaction("Git") as tx:

@@ -12,7 +12,6 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import host
-from .github import git_auth, worker_environment
 from .store import Error
 
 
@@ -63,7 +62,7 @@ def repository(name):
     return "https://github.com/" + name + ".git"
 
 
-def prepare(store, run, grants, *, remote=repository, refresh=True):
+def prepare(store, run, access, *, remote=repository, refresh=True):
     folder = directory(store, run)
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     env = host.environment(host.home(store), worker=True)
@@ -71,7 +70,6 @@ def prepare(store, run, grants, *, remote=repository, refresh=True):
         GIT_CONFIG_GLOBAL="/dev/null",
         GIT_CONFIG_NOSYSTEM="1",
         GIT_CEILING_DIRECTORIES=str(folder.parent),
-        GH_CONFIG_DIR=str(folder / ".gh"),
     )
     if run["card"]:
         scratch = folder.absolute() / ".tmp"
@@ -81,14 +79,14 @@ def prepare(store, run, grants, *, remote=repository, refresh=True):
         if not os.access(scratch, os.W_OK | os.X_OK):
             raise Error("Check write access to the Worker temporary directory.")
         env.update(TMPDIR=str(scratch), TMP=str(scratch), TEMP=str(scratch))
-    auth, names = worker_environment(grants)
+    auth, names = access
     env.update(auth)
     directories = []
     for repo in run["context"]["project"]["repositories"]:
         name = repo["name"]
         identity = run["config"]["identity"][name]
         dest = folder / name.replace("/", "--")
-        auth_env = {**env, **git_auth(grants[name])}
+        auth_env = {**env, "GH_CONFIG_DIR": env[names[name]]}
         url = remote(name)
         if dest.is_symlink():
             raise Error("The checkout path is a symbolic link")
@@ -110,7 +108,7 @@ def prepare(store, run, grants, *, remote=repository, refresh=True):
                 name=name,
                 branch=repo["branch"],
                 directory=dest.name,
-                token_variable=names[name],
+                config_variable=names[name],
                 actor=identity,
             )
         )

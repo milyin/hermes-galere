@@ -6,7 +6,11 @@ import base64
 import hashlib
 import json
 import re
+import shlex
+import tempfile
 import time
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
 from urllib.parse import quote
 
 import httpx
@@ -314,13 +318,15 @@ class Apps:
         except Error as exc:
             raise InvalidFields({"prerequisites": str(exc)}) from exc
 
+    @contextmanager
     def backup(self, cfg, backup):
         token, permissions = self._connection_grant(cfg["apps"][backup["app"]], backup["name"])
         if permissions.get("contents") not in {"write", "admin"}:
             raise InvalidFields(
                 {"prerequisites": "Grant the App Contents read and write access on the backup repository."}
             )
-        return "https://github.com/" + backup["name"] + ".git", git_auth(token)
+        with git_auth(token, cfg["apps"][backup["app"]]["slug"] + "[bot]") as auth:
+            yield "https://github.com/" + backup["name"] + ".git", auth
 
     def verify(self, cfg, *, captured=()):
         """One complete report. A bad installation must not hide an independent fault."""
@@ -511,11 +517,13 @@ def grant_groups(cfg, worker):
     return list(groups.values())
 
 
-def git_auth(token):
-    if not isinstance(token, str) or not token.strip():
-        raise Error("A GitHub App installation grant is required")
+def config_variable(index):
+    return "GH_CONFIG_DIR" if index == 1 else f"GH_CONFIG_DIR_{index}"
+
+
+def cli_settings(home):
     return {
-        "GH_TOKEN": token,
+        "GH_CONFIG_DIR": home,
         "GH_PROMPT_DISABLED": "1",
         "GH_NO_UPDATE_NOTIFIER": "1",
         "GIT_TERMINAL_PROMPT": "0",
@@ -527,17 +535,60 @@ def git_auth(token):
     }
 
 
-def worker_environment(grants):
-    if not grants or any(not isinstance(token, str) or not token.strip() for token in grants.values()):
+@contextmanager
+def git_auth(token, actor):
+    """Give the native GitHub CLI a private App login for one invocation."""
+    if not isinstance(token, str) or not token.strip():
+        raise Error("A GitHub App installation grant is required")
+    with tempfile.TemporaryDirectory(prefix="galere-gh-") as home:
+        path = Path(home) / "hosts.yml"
+        with path.open("x", encoding="utf-8") as file:
+            path.chmod(0o600)
+            file.write(
+                f"github.com:\n    user: {json.dumps(actor)}\n    oauth_token: {json.dumps(token)}\n"
+                "    git_protocol: https\n"
+            )
+        yield cli_settings(home)
+
+
+@contextmanager
+def cli_environment(grants, identities):
+    """Use one private gh configuration per installation grant, shared by Git and gh."""
+    if not grants or grants.keys() != identities.keys():
         raise Error("A GitHub App installation grant is required for every repository")
-    tokens = list(dict.fromkeys(grants.values()))
-    env = git_auth(tokens[0])
-    mapping = {}
-    for repo, token in grants.items():
-        name = "GH_TOKEN" if token == tokens[0] else "GH_TOKEN_" + str(tokens.index(token) + 1)
-        env[name] = token
-        mapping[repo] = name
-    return env, mapping
+    with ExitStack() as stack:
+        env, names, variables = {}, {}, {}
+        for repo, token in grants.items():
+            if token not in variables:
+                auth = stack.enter_context(git_auth(token, identities[repo]))
+                name = config_variable(len(variables) + 1)
+                if not variables:
+                    env.update(auth)
+                else:
+                    env[name] = auth["GH_CONFIG_DIR"]
+                variables[token] = name
+            names[repo] = variables[token]
+        yield env, names
+
+
+def manager_commands(env, names):
+    # A multiplexed Hermes terminal may not inherit the chat client's environment.
+    return {
+        repo: shlex.join(
+            [
+                "env",
+                "-u",
+                "GH_TOKEN",
+                "-u",
+                "GITHUB_TOKEN",
+                "GH_HOST=github.com",
+                f"GH_CONFIG_DIR={env[name]}",
+                f"GH_REPO={repo}",
+                "gh",
+            ]
+        )
+        for repo, name in names.items()
+    }
 
 
 class GitHub:
@@ -563,12 +614,6 @@ class GitHub:
             if len(page) < 100:
                 return result
         raise Error("GitHub result exceeds 10,000 entries. Narrow the intake label.")
-
-    def scan(self):
-        for r in self.cfg["repositories"]:
-            for i in self.pages(r["name"], "issues?state=open&labels=" + quote(self.cfg["label"], safe="")):
-                if not i.get("pull_request"):
-                    yield i
 
     def heads(self):
         """Read the exact integrated target in each repository."""
@@ -597,6 +642,19 @@ class GitHub:
         record["comments_log"] = self.pages(repo["name"], f"issues/{number}/comments")
         record["comments_log"].extend(self.pages(repo["name"], f"pulls/{number}/comments"))
         return record
+
+    def head_pushed_at(self, pull):
+        """Use GitHub's branch activity, since a commit can be pushed long after it was written."""
+        head = pull["head"]
+        name = (head.get("repo") or {}).get("full_name", "")
+        repo = next((r for r in self.grants if r.casefold() == name.casefold()), None)
+        if not repo or not head.get("ref"):
+            return None
+        ref = "refs/heads/" + head["ref"]
+        events = self.api(repo, f"activity?ref={quote(ref, safe='')}&direction=desc&per_page=1")
+        if events and events[0].get("ref") == ref and events[0].get("after") == head["sha"]:
+            return events[0].get("timestamp")
+        return None
 
     def references(self, url):
         """Find PRs in project repositories referencing this issue, including other installations."""

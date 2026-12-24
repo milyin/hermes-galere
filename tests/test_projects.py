@@ -1,5 +1,6 @@
 import os
 import subprocess
+from contextlib import nullcontext
 
 import pytest
 
@@ -50,7 +51,7 @@ def setup(tmp_path):
     git(tmp_path, "clone", "--bare", str(seed), str(remote))
     git(seed, "remote", "add", "origin", str(remote))
     lab = Lab(tmp_path / "data", backup={"name": "demo/config"})
-    lab.service.projects.remote = lambda cfg, backup: (str(remote), {})
+    lab.service.projects.remote = lambda cfg, backup: nullcontext((str(remote), {}))
     return lab, seed, remote
 
 

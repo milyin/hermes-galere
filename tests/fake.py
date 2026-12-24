@@ -105,9 +105,6 @@ class Forge:
     def heads(self):
         return dict(self.targets)
 
-    def scan(self):
-        return list(self.issues.values())
-
     def open(self, url=ISSUE, author="operator", label="build"):
         assert url not in self.issues
         self.issues[url] = item(
@@ -130,6 +127,9 @@ class Forge:
 
             raise GitHubResponseError(404, "GET", "/pulls/unknown")
         return copy.deepcopy(self.pulls[url])
+
+    def head_pushed_at(self, pull):
+        return pull["head"].get("pushed_at")
 
     def references(self, url):
         return [pr for pr, item in self.pulls.items() if url in item.get("body", "")]
@@ -233,6 +233,8 @@ class Lab:
         self.seen.add(run["id"])
         if not begin_turn(self.store, run, self.forge):
             return
+        if run["worker"] == "GitHubManager" and "forum" not in run["context"]:
+            self.reconcile_sources()
         self.pending[run["request"]] = run
         if run["kind"] == "worker":
             runs.identify(
@@ -304,6 +306,9 @@ class Lab:
     def board(self):
         with self.store.transaction(read=True) as tx:
             return cards.board(tx, self.project)
+
+    def reconcile_sources(self):
+        Manager(self.store, self.project, self.service.github).reconcile()
 
     def tool(self, action, **data):
         return self.service.staff(self.profile, action, data)

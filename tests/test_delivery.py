@@ -20,13 +20,12 @@ from .fake import ISSUE, PR, Lab, item
 from .local_git import local_git
 from .local_github import local_github
 from .local_model import codex_home, endpoint
+from .native_external import local_login
 
 
 def gh_command(role, signature, head, *, objective=False):
     def call(*args):
-        return 'GH_ENTERPRISE_TOKEN="$GH_TOKEN" ' + shlex.join(
-            ["gh", "api", "repos/demo/project/" + args[0], *args[1:]]
-        )
+        return shlex.join(["gh", "api", "repos/demo/project/" + args[0], *args[1:]])
 
     if role == "Architect" or objective:
         note = (
@@ -104,7 +103,7 @@ class Script:
             note = "Measured a regression in the current release."
             refs["report"] = ISSUE + f"#issuecomment-{n}"
         self.links[run["request"]] = refs
-        return 'GH_ENTERPRISE_TOKEN="$GH_TOKEN" ' + shlex.join(
+        return shlex.join(
             [
                 "gh",
                 "api",
@@ -135,12 +134,6 @@ class Script:
                 else gh_command(role, signature, self.api.head, objective="verification" in run["context"])
             )
             if copilot:
-                # The simulator uses a loopback Enterprise host. Give it the
-                # same default App credential that gh reads for github.com.
-                command = command.replace(
-                    'GH_ENTERPRISE_TOKEN="$GH_TOKEN"',
-                    '''GH_ENTERPRISE_TOKEN="$(printf 'protocol=https\\nhost=github.com\\n\\n' | gh auth git-credential get | sed -n 's/^password=//p')"''',
-                )
                 command += " && echo GALERE_SUCCESS"
             self.commands[request] = command
             return dict(
@@ -238,10 +231,11 @@ def worker_origin(tmp_path, monkeypatch, **config):
                     )
                     return {repo["name"]: token for repo in cfg["repositories"]}
 
-            def checkout(store, run, grants):
+            def checkout(store, run, access):
                 directory, env, names = workspace.prepare(
-                    store, run, grants, remote=lambda name: script.origins.get(name, original)
+                    store, run, access, remote=lambda name: script.origins.get(name, original)
                 )
+                local_login(env, api.host)
                 return directory, {**env, **api.env}, names
 
             lab.service.github = GitHub(
@@ -258,7 +252,6 @@ def test_real_gh_worker_delivery(tmp_path, monkeypatch, copilots):
     for key in copilots:
         workers[key]["harness"] = "copilot"
     with worker_origin(tmp_path, monkeypatch, workers=workers) as (lab, api, script, calls, apps, checkout):
-        assert lab.tool("scan")["issues"][0]["url"] == ISSUE
         card = lab.tool("intake", issue=ISSUE)
         for role in ("Developer", "Reviewer", "Merger"):
             r = lab.engine.reserve_next(lab.project)
@@ -289,24 +282,24 @@ def test_real_gh_worker_delivery(tmp_path, monkeypatch, copilots):
         assert not api.unexpected and len(calls) == 6 and len(script.results) == 3
         assert "fixture-grant" not in str(calls) and "fixture-manager" not in str(calls)
         assert [x[0] for x in api.requests if x[0] != "GET"] == ["POST", "POST", "PUT", "PATCH"]
-        # Also exercise the usual high-level gh commands and their GraphQL read paths.
-        for kind, n, state in (("issue", "1", "CLOSED"), ("pr", "2", "CLOSED")):
-            proc = subprocess.run(
-                ["gh", kind, "view", n, "--repo", api.host + "/demo/project", "--json", "number,state"],
-                cwd=tmp_path,
-                env={
-                    **api.env,
-                    "GH_ENTERPRISE_TOKEN": "fixture-grant",
-                    "GH_NO_UPDATE_NOTIFIER": "1",
-                    "HOME": str(tmp_path),
-                    "PATH": os.environ["PATH"],
-                },
-                text=True,
-                capture_output=True,
-                timeout=10,
-            )
-            assert proc.returncode == 0, proc.stderr
-            assert json.loads(proc.stdout) == dict(number=int(n), state=state)
+
+        # Run the Manager's native gh commands against the same delivery.
+        repo = "demo/project"
+        with github.cli_environment({repo: "fixture-manager"}, {repo: "manager[bot]"}) as access:
+            local_login(access[0], api.host)
+            prefix = github.manager_commands(*access)[repo].replace("github.com", api.host)
+            for kind, n in (("issue", "1"), ("pr", "2")):
+                proc = subprocess.run(
+                    ["sh", "-c", prefix + f" {kind} view {n} --json number,state"],
+                    cwd=tmp_path,
+                    env={**api.env, "HOME": str(tmp_path), "PATH": os.environ["PATH"]},
+                    text=True,
+                    capture_output=True,
+                    timeout=10,
+                )
+                assert proc.returncode == 0, proc.stderr
+                assert json.loads(proc.stdout) == dict(number=int(n), state="CLOSED")
+                assert api.requests[-1] == ("POST", "/api/graphql", "manager[bot]")
         assert not api.unexpected
 
 
@@ -342,7 +335,7 @@ def test_real_gh_architect_and_independent_check(tmp_path, monkeypatch):
                     script.results,
                     api.unexpected,
                 )
-            lab.tool("scan")
+            lab.reconcile_sources()
             lab.engine.tick(timers=False)
         row = lab.board()[card]
         assert row["phase"] == "approval" and row["effective"] == 900
@@ -426,7 +419,7 @@ def test_real_gh_report_revision_and_architect_close(tmp_path, monkeypatch, arch
             else:
                 lab.tool("confirm", card=card, comment=url)
         assert len(threads) == 1 and None not in threads
-        lab.tool("scan")
+        lab.reconcile_sources()
         assert lab.board()[card]["closed"] and lab.board()[root]["plan"]["priority"] == 876
         assert (
             api.forge.issues[ISSUE]["state"] == "closed" and api.forge.issues[ISSUE + "1"]["state"] == "open"
@@ -492,7 +485,7 @@ def test_scheduled_architect_reproduces_a_partial_merge_and_reuses_one_repair(tm
             # Script the model at the same process boundary as the delivery tests.
             # Its first action reproduces the failure using the actual target checkouts.
             return (
-                'set -eu\nexport GH_ENTERPRISE_TOKEN="$GH_TOKEN"\n'
+                "set -eu\n"
                 "test -s demo--project/API && test -s demo--consumer/API\n"
                 "if cmp -s demo--project/API demo--consumer/API; then exit 1; fi\n"
                 'title="Coordinated API mismatch"\n'
@@ -541,3 +534,40 @@ def test_scheduled_architect_reproduces_a_partial_merge_and_reuses_one_repair(tm
         ]
         assert [r.head("main") for r in (api.git, consumer)] == heads
         assert not api.unexpected
+
+
+def test_manager_lists_only_open_labeled_issues_across_pages(tmp_path):
+    label = "Needs review & docs/CLI"
+    lab = Lab(
+        tmp_path / "store", label=label, schedules={"intake": dict(agent="GitHubManager", cron="* * * * *")}
+    )
+    lab.t = 60
+    lab.engine.tick()
+    run = lab.active("GitHubManager")
+    repo = "demo/project"
+    with (
+        local_github(tmp_path) as api,
+        github.cli_environment({repo: "fixture-manager"}, run["config"]["identity"]) as access,
+    ):
+        local_login(access[0], api.host)
+        # The default issue lacks this project's label. The first matching result is a PR.
+        api.forge.open(ISSUE + "0", label=label)
+        api.forge.issues[ISSUE + "0"]["pull_request"] = {"html_url": PR}
+        urls = [ISSUE + str(i) for i in range(1, 101)]
+        for url in urls:
+            api.forge.open(url, label=label)
+        commands = github.manager_commands(*access)
+        prompt = prompts.staff(run, github_commands=commands)
+        suffix = next(line for line in prompt.splitlines() if line.startswith("api --paginate"))
+        command = commands[repo].replace("github.com", api.host) + " " + suffix
+        result = subprocess.run(
+            ["sh", "-c", command],
+            cwd=tmp_path,
+            env={**api.env, "HOME": str(tmp_path), "PATH": os.environ["PATH"]},
+            text=True,
+            capture_output=True,
+            timeout=10,
+        )
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines() == urls
+        assert api.requests == [("GET", "/api/v3/repos/demo/project/issues", "manager[bot]")] * 2

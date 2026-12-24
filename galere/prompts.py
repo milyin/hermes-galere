@@ -1,6 +1,7 @@
 """Versioned instructions with separate role, project and invocation inputs."""
 
 from pathlib import Path
+from urllib.parse import quote
 
 from . import VERSION, pipelines, protocol, steps
 from .roadmap import marker
@@ -61,7 +62,9 @@ def worker(run, memory, directories):
         instruction("github"),
         "Use only the supplied GitHub App bot access for all GitHub writes. Never use personal "
         "accounts, connectors, SSH or alternate credentials. Stop if the App grant is unavailable.",
-        "Repositories and token variable names\n" + encode(directories),
+        "Git and gh use the listed App configurations. For a numbered config_variable, prefix commands "
+        'with GH_CONFIG_DIR="$GH_CONFIG_DIR_2" using the listed number. No token variables are needed.\n'
+        + encode(directories),
         f"Operator @{p['operator']} · intake label {p['label']}",
         "Attribution\n" + signature(run),
     ]
@@ -164,7 +167,7 @@ def worker(run, memory, directories):
     return "\n\n".join(b for b in blocks if b)
 
 
-def staff(run):
+def staff(run, *, github_commands=None):
     cfg, ctx = run["config"], run["context"]
     if "merge" in ctx:
         from .merge_help import prompt
@@ -174,6 +177,19 @@ def staff(run):
     role = cfg["role"]
     texts = instructions(ctx, (role, "forum"))
     blocks = [texts[role], cfg["prompt"], cfg["cron_prompt"], texts["forum"]]
+    if github_commands:
+        blocks.append(
+            "Use these command prefixes for GitHub reads in this turn. They select each repository’s App. "
+            "Never use a personal login or read the credential files.\n"
+            + "\n".join(f"{repo}  {command}" for repo, command in github_commands.items())
+        )
+        if "forum" not in ctx:
+            label = quote(project["label"], safe="")
+            blocks.append(
+                "List eligible issues with each repository’s prefix followed by\n"
+                f"api --paginate 'repos/{{owner}}/{{repo}}/issues?state=open&labels={label}&per_page=100' "
+                "--jq '.[] | select(.pull_request == null) | .html_url'"
+            )
     if case := ctx.get("forum"):
         blocks.append(
             f"You were mentioned on Forum topic {case['topic']}. "

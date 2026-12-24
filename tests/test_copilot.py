@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from galere import copilot, github, harness, logs, runtime, workspace
+from galere import copilot, harness, logs, runtime, workspace
 from galere.config import Project
 from galere.store import Error
 
@@ -78,8 +78,8 @@ Path(sys.argv[2]).write_text(os.environ['GH_CONFIG_DIR'])
         status = "ready" if len(calls) == 1 else "accept"
         return json.dumps(dict(status=status, request=turns[-1]["request"]))
 
-    def prepare(store, run, grants):
-        return workspace.prepare(store, run, grants, remote=lambda _: original)
+    def prepare(store, run, access):
+        return workspace.prepare(store, run, access, remote=lambda _: original)
 
     def invoke():
         r = lab.engine.reserve_next(lab.project)
@@ -154,8 +154,8 @@ def test_scheduled_correction_resumes_then_next_job_starts_fresh(tmp_path, monke
     launches = []
     apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture-grant"})
 
-    def prepare(store, run, grants):
-        return workspace.prepare(store, run, grants, remote=lambda _: original)
+    def prepare(store, run, access):
+        return workspace.prepare(store, run, access, remote=lambda _: original)
 
     def launch(run):
         launches.append(run)
@@ -256,34 +256,3 @@ def test_reasoning_none_can_be_an_explicit_setting_or_no_control():
             args = copilot.arguments(cfg, str(uuid4()), interactive=interactive)
             assert ("--reasoning-effort" in args) is bool(levels)
             assert "--model" in args and model in args
-
-
-@pytest.mark.skipif(not shutil.which("gh"), reason="requires gh")
-def test_separate_repository_tokens_remain_available_and_private(tmp_path):
-    import subprocess
-
-    env, names = github.worker_environment({"demo/repo": "first-fixture", "demo/other": "second-fixture"})
-    env.update(
-        HOME=str(tmp_path), PATH=os.environ["PATH"], GITHUB_TOKEN="personal", COPILOT_GITHUB_TOKEN="personal"
-    )
-    with pytest.raises(RuntimeError, match="interrupt"):
-        with copilot.credentials(env, [{"actor": "bot[bot]"}]) as auth:
-            folder = Path(auth["GH_CONFIG_DIR"])
-            assert folder.stat().st_mode & 0o777 == 0o700
-            assert not {"GH_TOKEN", "GITHUB_TOKEN", "COPILOT_GITHUB_TOKEN"}.intersection(auth)
-            for name, expected in [("demo/repo", "first-fixture"), ("demo/other", "second-fixture")]:
-                command = dict(auth)
-                if name == "demo/other":
-                    command["GH_TOKEN"] = auth[names[name]]
-                output = subprocess.run(
-                    ["gh", "auth", "git-credential", "get"],
-                    input="protocol=https\nhost=github.com\n\n",
-                    capture_output=True,
-                    text=True,
-                    env=command,
-                    check=True,
-                    timeout=10,
-                ).stdout
-                assert "password=" + expected in output.splitlines()
-            raise RuntimeError("interrupt")
-    assert not folder.exists() and env["GH_TOKEN"] == "first-fixture"

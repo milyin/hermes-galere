@@ -157,17 +157,17 @@ def test_owner_manager_channel_scoped_and_closed(tmp_path):
     def call(action, **data):
         return channel.call(lab.store, lab.project, action, data)
 
-    with channel.serve(lab.store, run, manager) as stats:
-        assert len(call("scan")["issues"]) == 1
-        assert stats["reads"] == 1
+    with channel.serve(lab.store, run, manager):
+        with pytest.raises(Error, match="Unknown"):
+            call("scan")
         assert call("intake", issue=ISSUE)
         with pytest.raises(Error, match="Unknown"):
             call("propose")
         lab.operator("pause")
         with pytest.raises(Error, match="no longer active"):
-            call("scan")
+            call("intake", issue=ISSUE)
     with pytest.raises(Error, match="schedule"):
-        call("scan")
+        call("intake", issue=ISSUE)
 
 
 def test_registered_project_staff_scope(tmp_path):
@@ -215,3 +215,72 @@ def test_webapp_owner_command_one_use_and_scoped_credentials(tmp_path, monkeypat
         owner.request(lab.store, "remove", {"project": lab.project})
     with lab.store.transaction(read=True) as tx:
         assert not tx.one("SELECT 1 FROM options WHERE name LIKE 'owner-%'")
+
+
+@pytest.mark.parametrize("role", ["GitHubManager", "ProjectManager", "Technician", "RepairService"])
+def test_staff_terminal_toolset(tmp_path, monkeypatch, role):
+    from unittest.mock import Mock
+
+    lab = Lab(tmp_path)
+    project = lab.project if role.endswith("Manager") else ""
+    if role != "GitHubManager":
+        with lab.store.transaction() as tx:
+            tx.execute("INSERT INTO profiles VALUES(?,?,?,1)", role.lower(), role, project)
+    run = dict(
+        worker=role,
+        project=project,
+        context={},
+        config=dict(role=role, prompt="", cron_prompt="", model="", provider="", effort="high"),
+    )
+    monkeypatch.setattr(runtime.profiles, "before_turn", Mock())
+    launch = Mock(return_value=Mock(returncode=0))
+    monkeypatch.setattr(runtime.subprocess, "Popen", launch)
+    output = Mock(return_value=({"exit_code": 0, "text": "done"}, b""))
+    monkeypatch.setattr(runtime, "_staff_output", output)
+    runtime._staff(lab.store, run, Mock(), lambda: None)
+    args = launch.call_args.args[0]
+    assert set(args[args.index("--toolsets") + 1].split(",")) == {"galere", "memory", "terminal"}
+    assert b"terminal" in output.call_args.args[1]
+    if role == "RepairService":
+        run["context"]["merge"] = {"case": {}}
+        runtime._staff(lab.store, run, Mock(), lambda: None)
+        args = launch.call_args.args[0]
+        assert set(args[args.index("--toolsets") + 1].split(",")) == {"galere", "terminal"}
+
+
+@pytest.mark.parametrize("forum", [False, True])
+def test_manager_receives_turn_scoped_gh_commands_without_mandatory_rpc(tmp_path, monkeypatch, forum):
+    from pathlib import Path
+    from shlex import split
+
+    lab = Lab(tmp_path, schedules={"intake": dict(agent="GitHubManager", cron="* * * * *")})
+    lab.forge.open()
+    folders = []
+    reconciled = []
+    monkeypatch.setattr(Manager, "reconcile", lambda manager: reconciled.append(manager.project))
+
+    def chat(store, run, log, check, *, github_commands):
+        command = github_commands["demo/project"]
+        prompt = runtime.prompts.staff(run, github_commands=github_commands)
+        assert command in prompt and "fixture-manager" not in prompt
+        folder = Path(
+            next(arg.split("=", 1)[1] for arg in split(command) if arg.startswith("GH_CONFIG_DIR="))
+        )
+        assert (folder / "hosts.yml").is_file()
+        assert reconciled == ([] if forum else [lab.project])
+        assert ("api --paginate" in prompt) == (not forum)
+        folders.append(folder)
+        return "Done", {}
+
+    apps = SimpleNamespace(client=None, grants=lambda *_: {"demo/project": "fixture-manager"})
+    monkeypatch.setattr(runtime, "GitHub", lambda *_: lab.forge)
+    monkeypatch.setattr(runtime, "_staff", chat)
+    monkeypatch.setattr(lab, "start", lambda run: runtime.supervise(lab.store, run["id"], apps=apps))
+    if forum:
+        lab.operator("forum.create", title="Question", body="@GitHubManager Check this issue.")
+    else:
+        lab.t = 60
+    lab.engine.tick()
+    assert len(folders) == 1 and not folders[0].exists()
+    with lab.store.transaction(read=True) as tx:
+        assert tx.one("SELECT error FROM completions")["error"] == ""

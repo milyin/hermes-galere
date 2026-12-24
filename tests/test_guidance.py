@@ -201,7 +201,8 @@ def test_staff_help_is_role_specific_and_actionable(tmp_path):
         return json.loads(staff.handle(data, lambda: (lab.service, lab.profile)))
 
     help_result = call({"action": "help"})["result"]
-    assert help_result["first_read"] == dict(action="scan")
+    assert help_result["first_read"] == dict(action="cards")
+    assert "scan" not in help_result["actions"]
     assert "configure" not in help_result["actions"]
     for bad in [{}, [], dict(action="cards", data=[]), dict(action="terminate")]:
         result = call(bad)
@@ -374,7 +375,7 @@ def test_published_read_examples_use_live_handlers(browser):
     assert "Choose one result" in checked["prompt"]
     assert json.loads(staff.handle(help_request, lambda: (lab.service, lab.profile)))["result"][
         "first_read"
-    ] == dict(action="scan")
+    ] == dict(action="cards")
     assert client("/view", json={"action": "overview"}).json()["value"]["project"] == initial["project"]
 
 

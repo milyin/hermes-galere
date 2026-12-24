@@ -5,6 +5,7 @@ import base64
 import json
 import shutil
 import subprocess
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -246,8 +247,11 @@ def test_missing_or_suspended_installation_and_backup_only_rights(gateway):
     assert "backup_error" not in report["apps"][0]
     assert "pull requests" in report["checks"]["github"]["error"]
     source = {"app": "default", "name": "demo/project"}
-    url, auth = gateway.service.apps.backup(project(), source)
-    assert url == "https://github.com/demo/project.git" and auth["GH_TOKEN"] == "private-grant"
+    with gateway.service.apps.backup(project(), source) as (url, auth):
+        assert url == "https://github.com/demo/project.git"
+        folder = Path(auth["GH_CONFIG_DIR"])
+        assert "private-grant" in (folder / "hosts.yml").read_text()
+    assert not folder.exists()
     with pytest.raises(InvalidFields, match="issues"):
         gateway.service.operator("create", {"config": project()})
     gateway.tools["codex"] = False
@@ -329,7 +333,8 @@ def test_gh_probe_keeps_cli_state_out_of_the_gateway_home(tmp_path, monkeypatch)
     binary.write_text("""#!/bin/sh
 set -e
 mkdir -p "$HOME/.local/state/gh"
-echo "password=$GH_TOKEN"
+test -f "$GH_CONFIG_DIR/hosts.yml"
+echo "password=galere-local-check"
 """)
     binary.chmod(0o700)
     monkeypatch.setenv("PATH", str(tmp_path) + ":/usr/bin:/bin")

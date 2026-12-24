@@ -362,7 +362,7 @@ def _sync(manager, row, issue, heads):
 
 
 def reconcile(manager, table):
-    """Run on a Manager scan. Network reads are deliberately outside write transactions."""
+    """Run before a scheduled Manager turn. Network reads are deliberately outside write transactions."""
     active = [r for r in table.values() if cards.tracking(r) and not r["closed"] and not r["hold"]]
     if not active:
         return
@@ -389,7 +389,7 @@ def reconcile(manager, table):
                 tx.event(
                     "plan.evidence", manager.project, reason="Project targets or operator direction changed"
                 )
-        # Ask the Architect to resolve each new tie once. A Manager scan must
+        # Ask the Architect to resolve each new tie once. The Manager must
         # never choose the winner or repeatedly start an unchanged assessment.
         conflict_key = "planning-ties-" + manager.project
         ties = cards.priority_ties(cards.board(tx, manager.project).values())

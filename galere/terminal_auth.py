@@ -21,7 +21,7 @@ def _launch(address, binary, *args):
         with socket.socket(socket.AF_UNIX) as client:
             client.settimeout(60)
             client.connect(address)
-            selector = os.environ.get("GH_TOKEN") or "GH_TOKEN"
+            selector = os.environ.get("GH_TOKEN") or os.environ.get("GH_CONFIG_DIR", "")
             client.sendall((selector + "\n").encode())
             with client.makefile("rb") as stream:
                 token = stream.readline()
@@ -36,7 +36,7 @@ def _launch(address, binary, *args):
 
 
 @contextmanager
-def credentials(store, run, apps, directories, env):
+def credentials(store, run, apps):
     """Serve only this session's original installation groups, serializing cache refreshes."""
     from . import github, host
     from .store import Error
@@ -47,10 +47,7 @@ def credentials(store, run, apps, directories, env):
     binary = os.path.abspath(binary)
     worker = run["worker"]
     groups = github.grant_groups(run["context"]["project"], worker)
-    names = {repo["name"]: repo["token_variable"] for repo in directories}
-    choices = {names[repos[0]]: (app, repos) for app, repos in groups}
-    if len(choices) != len(groups):
-        raise Error("Cannot distinguish the Worker's GitHub App installations.")
+    choices = {}
 
     class Grant(socketserver.StreamRequestHandler):
         timeout = 5
@@ -85,19 +82,30 @@ def credentials(store, run, apps, directories, env):
         launcher.chmod(0o700)
         if os.pathsep in folder or not os.access(launcher, os.X_OK):
             raise Error("Cannot run the GitHub CLI launcher in the Galère data directory.")
-        # Keep the documented GH_TOKEN="$GH_TOKEN_2" prefix without pinning a token.
-        auth = {key: value for key, value in env.items() if key not in choices}
-        auth.update({name: name for name in choices if name != "GH_TOKEN"})
+        # Empty private directories select installations without pinning a token on disk.
+        auth = github.cli_settings(home)
+        names = {}
+        for index, group in enumerate(groups, 1):
+            name = github.config_variable(index)
+            directory = Path(home) / name
+            directory.mkdir(mode=0o700)
+            auth[name] = str(directory)
+            choices[str(directory)] = group
+            names.update(dict.fromkeys(group[1], name))
+            # Threads opened before the switch to GH_CONFIG_DIR can still use their old prefix.
+            if index > 1:
+                legacy = f"GH_TOKEN_{index}"
+                auth[legacy] = legacy
+                choices[legacy] = group
         auth.update(
-            PATH=folder + os.pathsep + env.get("PATH", os.defpath),
-            GH_CONFIG_DIR=home,
+            PATH=folder + os.pathsep + os.environ.get("PATH", os.defpath),
             GIT_CONFIG_VALUE_1="!" + shlex.quote(str(launcher)) + " auth git-credential",
         )
         with socketserver.UnixStreamServer(address, Grant) as server:
             thread = Thread(target=copy_context().run, args=(server.serve_forever, 0.1), daemon=True)
             thread.start()
             try:
-                yield auth
+                yield auth, names
             finally:
                 server.shutdown()
                 thread.join()

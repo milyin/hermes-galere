@@ -57,7 +57,7 @@ def publish(lab, **kw):
     assert run["job"] == "plan"
     lab.reply(run["request"], reason="Plan updated")
     lab.engine.reconcile()
-    lab.tool("scan")
+    lab.reconcile_sources()
     return note
 
 
@@ -135,7 +135,7 @@ def test_batch_ordering_survives_restart_and_targets_are_never_blocking_edges(tm
     lab.reply(run["request"], memory="Plan uses the public contract.")
     lab.engine.reconcile()
     lab.boot()
-    lab.tool("scan")
+    lab.reconcile_sources()
     assert lab.board()[first]["phase"] == lab.board()[other]["phase"] == "tracking"
     children = {}
     for link in (ISSUE + "6", CHILD, SECOND):
@@ -152,7 +152,7 @@ def test_batch_ordering_survives_restart_and_targets_are_never_blocking_edges(tm
     lab.t += 60
     # Change priorities in the external source without interrupting an active turn.
     assessment(lab, run, source=ISSUE + "5", children=[ISSUE + "6"], priority=950)
-    lab.tool("scan")
+    lab.reconcile_sources()
     lab.act("Developer", "blocked")
     assert lab.active("Developer")["card"] == children[ISSUE + "6"]
 
@@ -171,7 +171,7 @@ def test_authenticated_source_only_and_priority_recovery(tmp_path):
         fake = dict(note, updated_at="2026-01-02T00:00:00Z", html_url=PLAN + "23") | bad
         fake["body"] = fake["body"].replace("900", "9999")
         notes.append(fake)
-    lab.tool("scan")
+    lab.reconcile_sources()
     assert lab.board()[parent]["effective"] == 900
     with pytest.raises(Error):
         roadmap.parse(
@@ -182,10 +182,10 @@ def test_authenticated_source_only_and_priority_recovery(tmp_path):
         )
     lab.operator("card.park", card=parent)
     note["body"] = note["body"].replace("900", "800")
-    lab.tool("scan")
+    lab.reconcile_sources()
     assert lab.board()[parent]["effective"] == 900
     lab.operator("card.unpark", card=parent)
-    lab.tool("scan")
+    lab.reconcile_sources()
     assert lab.board()[parent]["effective"] == 800
 
 
@@ -198,12 +198,12 @@ def test_invalid_list_preserves_membership_until_an_explicit_correction(tmp_path
     prior = note["body"]
     assert lab.board()[parent]["unfinished"] == [CHILD]
     note["body"] = prior.replace("Priority: 900", "Priority: ???")
-    lab.tool("scan")
+    lab.reconcile_sources()
     lab.engine.tick(timers=False)
     row = lab.board()[parent]
     assert not lab.pending and row["unfinished"] == [CHILD] and row["effective"] == 900
     note["body"] = prior.replace(CHILD, SECOND).replace("Priority: 900", "Priority: 123")
-    lab.tool("scan")
+    lab.reconcile_sources()
     row = lab.board()[parent]
     assert row["unfinished"] == [SECOND] and row["effective"] == 123
 
@@ -222,18 +222,19 @@ def test_manager_sees_planned_work_in_dispatch_order_before_intake(tmp_path):
     # GitHub's list order can be the opposite of the desired intake order.
     for url in (shared, CHILD, SECOND):
         lab.forge.open(url, author="example[bot]")
-    scan = lab.tool("scan")
-    assert [i["url"] for i in scan["issues"][:3]] == [SECOND, CHILD, shared]
-    assert set(lab.board()) == {parent, other}
-    for entry in scan["issues"][:3]:
-        key = lab.tool("intake", issue=entry["url"])
+    lab.reconcile_sources()
+    rows = lab.tool("cards")
+    assert {row["id"] for row in rows} == {parent, other}
+    order = cards.planned_order(rows)
+    assert sorted(order, key=order.get) == [SECOND, CHILD, shared]
+    for url in sorted(order, key=order.get):
+        key = lab.tool("intake", issue=url)
         row = lab.board()[key]
-        assert (entry["plan_priority"], entry["position"]) == (row["effective"], row["position"])
-        if entry["url"] == CHILD:
+        rank, position, _ = order[url][0]
+        assert (-rank, position) == (row["effective"], row["position"])
+        if url == CHILD:
             assert row["parents"] == [parent, other]
     assert set(row["parents"]) == {other}
-    lab.forge.issues[SECOND]["html_url"] = SECOND.replace("demo/project", "Demo/Project")
-    assert lab.tool("scan")["issues"][0]["position"] == 1
 
 
 def test_convert_old_approved_breakdown_without_losing_history(tmp_path):
@@ -271,7 +272,7 @@ def test_reviewed_delivery_wakes_planner_empty_board_does_not_repeat(tmp_path):
     publish(lab)
     for i in range(1, 6):
         lab.t = 60 * i
-        lab.tool("scan")
+        lab.reconcile_sources()
         lab.engine.tick()
         assert not lab.pending
     lab.forge.open(CHILD)
@@ -288,7 +289,7 @@ def test_reviewed_delivery_wakes_planner_empty_board_does_not_repeat(tmp_path):
     assert review["config"]["trigger"] == "idle"
     assessment(lab, review, children=[SECOND, CHILD])
     lab.act("Architect")
-    lab.tool("scan")
+    lab.reconcile_sources()
     assert lab.board()[parent]["phase"] == "tracking"
     assert lab.board()[parent]["plan"]["children"] == [SECOND, CHILD]
     lab.t += 3600
@@ -296,13 +297,13 @@ def test_reviewed_delivery_wakes_planner_empty_board_does_not_repeat(tmp_path):
     lab.engine.tick()
     assert not lab.pending
     lab.forge.targets["demo/project"] = "3" * 40
-    lab.tool("scan")
+    lab.reconcile_sources()
     lab.engine.tick()
     assert lab.active("Architect")
     lab.act("Architect")
     lab.t += 360
     lab.forge.issues[ISSUE]["comments_log"].append(item("operator", DECISION, "Focus on compatibility"))
-    lab.tool("scan")
+    lab.reconcile_sources()
     lab.engine.tick()
     assert lab.active("Architect")
 
@@ -344,7 +345,7 @@ def test_plain_language_assessment_is_bound_to_the_actual_integrated_revisions(t
         )
     )
     approve(lab, parent)
-    lab.tool("scan")
+    lab.reconcile_sources()
     lab.tool("confirm", card=parent, comment=DECISION)
     lab.tool("close", card=parent)
     assert lab.board()[parent]["closed"] and lab.forge.issues[ISSUE]["state"] == "closed"
@@ -471,7 +472,7 @@ def test_reviewer_rejection_returns_to_same_card_for_assessment(tmp_path):
     lab.forge.open(SECOND)
     assessment(lab, run, children=[SECOND])
     lab.act("Architect", "more_work", links=dict(task=ISSUE, plan=PLAN))
-    lab.tool("scan")
+    lab.reconcile_sources()
     assert not lab.pending and lab.board()[parent]["phase"] == "tracking"
 
 
@@ -490,7 +491,7 @@ def test_final_agreement_must_follow_verified_review(tmp_path):
         lab.tool("confirm", card=parent, comment=DECISION)
     report["body"] = body
     lab.tool("confirm", card=parent, comment=DECISION)
-    lab.tool("scan")
+    lab.reconcile_sources()
     assert lab.board()[parent]["phase"] == "verify" and not lab.pending
     lab.tool("close", card=parent)
     assert lab.forge.issues[ISSUE]["state"] == "closed" and lab.board()[parent]["closed"]
@@ -511,7 +512,7 @@ def test_stale_evidence_invalidates_approval(tmp_path, change):
         lab.forge.issues[ISSUE]["body"] = "Additional requirement"
     with pytest.raises(Error):
         lab.tool("close", card=parent)
-    lab.tool("scan")
+    lab.reconcile_sources()
     assert lab.board()[parent]["phase"] in {"tracking", "work"}
     assert lab.board()[parent]["acceptance"] is None
     assert lab.forge.issues[ISSUE]["state"] == "open"
@@ -550,7 +551,7 @@ def test_scheduled_verify_cannot_bypass_card_assessment(tmp_path):
     lab.engine.tick(timers=False)
     assert not lab.pending
     lab.forge.issues[CHILD]["state"] = "closed"
-    lab.tool("scan")
+    lab.reconcile_sources()
     lab.engine.tick(timers=False)
     assert lab.active("Architect")["card"] == parent
     assert "Reviewer" not in [r["worker"] for r in lab.pending.values()]
@@ -592,7 +593,7 @@ def test_reactive_planning_honors_pause_pressure_overlap_and_job_toggle(tmp_path
     assessment(lab, plan, source=SECOND, priority=800)
     lab.reply(plan["request"])
     lab.engine.reconcile()
-    lab.tool("scan")
+    lab.reconcile_sources()
     lab.t += 60
     lab.engine.tick()
     assert lab.active("Architect")["id"] != plan["id"]
@@ -644,17 +645,17 @@ def test_tied_priorities_are_returned_once_to_the_architect(tmp_path):
     note = assessment(lab, run, source=other)
     lab.reply(run["request"])
     lab.engine.reconcile()
-    lab.tool("scan")
+    lab.reconcile_sources()
     lab.t += 320
     lab.engine.tick()
     assert lab.active("Architect")["context"]["planning"]["priority_ties"] == [[ISSUE, other]]
     lab.act("Architect")
     lab.t += 320
-    lab.tool("scan")
+    lab.reconcile_sources()
     lab.engine.tick()
     assert not lab.pending
     note["body"] = note["body"].replace("Priority: 900", "Priority: 700")
-    lab.tool("scan")
+    lab.reconcile_sources()
     lab.engine.tick()
     assert not lab.pending
     assert {r["effective"] for r in lab.board().values()} == {700, 900}
@@ -693,3 +694,20 @@ def test_closed_without_completion_counts_but_goal_still_requires_review(tmp_pat
     lab.act("Architect", links=dict(task=ISSUE, plan=PLAN))
     assert lab.active("Reviewer")["card"] == key
     assert lab.forge.issues[ISSUE]["state"] == "open"
+
+
+def test_idle_planner_waits_for_current_intake_but_keeps_its_evidence(tmp_path):
+    schedules = {**PLAN_JOB, "intake": dict(agent="GitHubManager", cron="* * * * *")}
+    lab = Lab(tmp_path, schedules=schedules)
+    lab.t = 60
+    lab.engine.tick()
+    lab.active("GitHubManager")
+    objective(lab)
+    lab.engine.plan_changes()
+    assert [r["worker"] for r in lab.pending.values()] == ["GitHubManager"]
+    lab.reply(lab.active("GitHubManager")["request"])
+    lab.engine.reconcile()
+    lab.t = 120
+    lab.engine.tick()
+    # Even a new intake every minute cannot starve the previous turn's evidence.
+    assert lab.active("Architect")["config"]["trigger"] == "idle"
