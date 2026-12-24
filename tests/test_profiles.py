@@ -290,6 +290,13 @@ def test_legacy_manager_build_check_and_refresh(managed, tmp_path, monkeypatch, 
         tx.set_option("profile-build-" + name, OLD)
         row = tx.one("SELECT * FROM profiles WHERE name=?", name)
         assert not host.owns_profile_name(tx, dict(row, managed=0))
+        assert not host.owns_profile_name(tx, dict(row, project="b" * 20))
+        assert not host.owns_profile_name(tx, dict(row, project=project[:12]))
+        other_role = "ProjectManager" if role == "GitHubManager" else "GitHubManager"
+        assert not host.owns_profile_name(tx, dict(row, role=other_role))
+        assert not host.owns_profile_name(
+            tx, dict(row, role="Technician", name=f"galere-technician-{project[:12]}")
+        )
 
     def attach(store, *args, profile, timeout):
         assert args == ("gateway", "attach", "--json")
