@@ -61,9 +61,9 @@ const hours = [
   ['30d', 2592000],
 ]
 const readings = [
-  ['available_mib', 'Available memory', 'MiB', 'var(--gl-teal)'],
-  ['disk_mib', 'Free disk', 'MiB', 'var(--gl-purple)'],
-  ['cpu_percent', 'CPU', '%', 'var(--gl-orange)'],
+  ['available_mib', 'Available memory', 'MiB', 'var(--gl-teal)', 'memory_mib'],
+  ['cpu_percent', 'CPU', '%', 'var(--gl-orange)', 'cpu_percent'],
+  ['disk_mib', 'Free disk', 'MiB', 'var(--gl-purple)', 'disk_mib'],
 ]
 
 function runUsage(run, disk) {
@@ -84,12 +84,13 @@ function taskHint(card, events, disk) {
   return lines.join('\n')
 }
 
-function Chart({ stats, points, max, caption, unit, color, areas, describe }) {
+function Chart({ stats, points, max, threshold = 0, caption, unit, color, areas, describe }) {
   const [selected, select] = useState()
   const span = stats.end - stats.start
   const gap = 180
   const x = (at) => ((at - stats.start) * 1000) / span
-  const y = (v) => 40 - (35 * v) / max
+  const scale = max ?? Math.max(1, threshold, ...points.map(([, value]) => value))
+  const y = (v) => 40 - (35 * v) / scale
   let d = ''
   for (let i = 0; !areas && i < points.length; i++) {
     const [at, v, gapBefore] = points[i],
@@ -128,6 +129,7 @@ function Chart({ stats, points, max, caption, unit, color, areas, describe }) {
               role: 'slider',
               tabIndex: 0,
               'aria-label': caption + ' readings',
+              'aria-description': threshold > 0 ? 'Current limit ' + count(threshold) + ' ' + unit : undefined,
               'aria-valuemin': 1,
               'aria-valuemax': points.length,
               'aria-valuenow': cursor < 0 ? points.length : cursor + 1,
@@ -158,6 +160,18 @@ function Chart({ stats, points, max, caption, unit, color, areas, describe }) {
           : {})}
       >
         <svg viewBox="0 0 1000 46" preserveAspectRatio="none" height="46" width="100%" aria-hidden="true">
+          {threshold > 0 && (
+            <line
+              x1="0"
+              x2="1000"
+              y1={y(threshold)}
+              y2={y(threshold)}
+              stroke="var(--gl-red)"
+              strokeOpacity="0.6"
+              strokeWidth="1"
+              vectorEffect="non-scaling-stroke"
+            />
+          )}
           {areas || (
             <path
               d={d}
@@ -349,7 +363,7 @@ function QuotaCharts({ stats }) {
   )
 }
 
-function HealthCharts({ stats, projects }) {
+function HealthCharts({ stats, projects, limits }) {
   const disks = new Map()
   for (const sample of stats.samples) {
     for (const [device, disk] of Object.entries(sample.workspace_disks || {})) {
@@ -370,7 +384,7 @@ function HealthCharts({ stats, projects }) {
           retention limits.
         </p>
       )}
-      {readings.map(([key, name, unit, color]) => {
+      {readings.map(([key, name, unit, color, limit]) => {
         const points = stats.samples.map((r) => [r.at, r[key]]).filter((r) => r[1] != null)
         return (
           <Chart
@@ -380,7 +394,8 @@ function HealthCharts({ stats, projects }) {
             caption={disks.size && key === 'disk_mib' ? 'Hermes free disk' : name}
             unit={unit}
             color={color}
-            max={key === 'cpu_percent' ? 100 : Math.max(1, ...points.map((x) => x[1]))}
+            threshold={limits[limit]}
+            max={key === 'cpu_percent' ? 100 : undefined}
           />
         )
       })}
@@ -392,7 +407,7 @@ function HealthCharts({ stats, projects }) {
           caption={'Scratch disk free space · ' + [...names].join(', ') + (disks.size > 1 ? ' · ' + device : '')}
           unit="MiB"
           color="var(--gl-teal)"
-          max={Math.max(1, ...points.map((x) => x[1]))}
+          threshold={limits.disk_mib}
         />
       ))}
     </>
@@ -626,7 +641,8 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
             show the quota left in each account window.
           </p>
           <p>
-            Machine charts show the latest value in the interval. Point, tap or focus a chart and use
+            Machine charts show the latest value in the interval. Thin red lines mark the current
+            limits in Settings → System, even in earlier intervals. Point, tap or focus a chart and use
             the arrow keys to inspect readings. Home and End go to the first and last values.
           </p>
         </Help>
@@ -683,7 +699,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
                 <>
                   <TokenChart stats={stats} color={color} />
                   <QuotaCharts stats={stats} />
-                  <HealthCharts stats={stats} projects={projects} />
+                  <HealthCharts stats={stats} projects={projects} limits={state.settings} />
                 </>
               )}
             </div>
