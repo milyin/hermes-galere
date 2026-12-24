@@ -9,6 +9,7 @@ from . import pipelines as flow
 from .config import UMBRELLA
 from .github import (
     InvalidAgreement,
+    Unavailable,
     actor,
     canonical,
     deliveries,
@@ -24,18 +25,6 @@ from .store import Error
 URLS = re.compile(r"https://github\.com/[\w-]+/[\w.-]+/(?:issues|pull)/[1-9]\d*")
 
 
-def message(item):
-    return dict(
-        author=actor(item),
-        url=item.get("html_url"),
-        text=(item.get("body") or "")[:6000],
-        at=item.get("submitted_at") or item.get("created_at"),
-        updated=edited(item),
-        state=item.get("state"),
-        head=item.get("commit_id"),
-    )
-
-
 def evidence(items, url, operator):
     if not url:
         raise InvalidAgreement("Supply a GitHub permalink to the operator's decision")
@@ -43,6 +32,23 @@ def evidence(items, url, operator):
         if item.get("html_url") == url and actor(item) == operator.casefold():
             return item
     raise InvalidAgreement("The referenced decision did not come from the configured operator")
+
+
+def approval_links(urls, comment):
+    """Separate an issue decision from the PR comments selected by the Manager."""
+    pulls = {url.casefold(): url for url in urls}
+    if isinstance(comment, str) and comment.partition("#")[0].casefold() in pulls:
+        comment = [comment]
+    if not isinstance(comment, list):
+        return comment, {}
+
+    selected = {}
+    for link in comment:
+        url = pulls.get(link.partition("#")[0].casefold()) if isinstance(link, str) else None
+        if not url or url in selected:
+            raise InvalidAgreement("Supply one approval permalink per operator-authored PR")
+        selected[url] = link
+    return None, selected
 
 
 def linked(body, url):
@@ -97,96 +103,14 @@ class Manager:
         with self.store.transaction(read=True) as tx:
             return tx.card(card, self.project)
 
-    def scan(self):
-        issues = [
-            {
-                "url": i["html_url"],
-                "author": actor(i),
-                "labels": sorted(labels(i)),
-                "title": i["title"],
-                "updated": i.get("updated_at"),
-            }
-            for i in self.gh.scan()
-        ]
+    def reconcile(self):
+        """Refresh tracked evidence before the scheduled Manager turn."""
         with self.store.transaction(read=True) as tx:
+            if tx.project(self.project)["paused"]:
+                raise Error("This project is paused")
             table = cards.board(tx, self.project)
         reports.reconcile(self, table)
-        if any(cards.tracking(row) for row in table.values()):
-            roadmap.reconcile(self, table)
-        with self.store.transaction(read=True) as tx:
-            table = cards.board(tx, self.project)
-            order = cards.planned_order(table.values())
-            # Point the Manager back to its own conversation on a later pass.
-            # Do not expose other participants' threads or copy local messages to GitHub.
-            topics = {}
-            for item in tx.all(
-                """SELECT t.id,t.card FROM forum_topics t JOIN forum_members m ON m.topic=t.id
-                   WHERE m.member='GitHubManager' AND t.project=? AND t.closed IS NULL
-                     AND t.card IS NOT NULL ORDER BY t.latest DESC""",
-                self.project,
-            ):
-                topics.setdefault(item["card"], []).append(item["id"])
-            for item in issues:
-                if entries := order.get(canonical(self.cfg, item["url"], "issues")):
-                    rank, position, _ = entries[0]
-                    item.update(plan_priority=-rank, position=position)
-            issues.sort(key=lambda i: (-i.get("plan_priority", 0), i.get("position", 0)))
-            live = [
-                dict(
-                    id=i,
-                    url=r["source"],
-                    state=r["state"],
-                    links=r["links"],
-                    phase=r["phase"],
-                    pipeline=r["active_pipeline"],
-                    step=r["node"],
-                    event=cards.current(r).get("wait"),
-                    operation=cards.current(r).get("operation"),
-                    dependencies=r["dependencies"],
-                    require_closed=r["require_closed"],
-                    waiting=r["waiting"],
-                    priority=r["effective"],
-                    tracking=cards.tracking(r),
-                    discussion=cards.reporting(r),
-                    topics=topics.get(i, []),
-                    parents=r["parents"],
-                )
-                for i, r in table.items()
-                if r["source"] and not r["closed"]
-            ]
-        return dict(issues=issues, cards=live)
-
-    def inspect(self, data):
-        row = self.card(data["card"]) if data.get("card") else None
-        url = row["source"] if row else canonical(self.cfg, data["issue"], "issues")
-        issue = self.gh.issue(url)
-        result = dict(
-            issue=message(issue),
-            labels=sorted(labels(issue)),
-            comments=[message(i) for i in issue["comments_log"]],
-            pulls=[],
-        )
-        refs = deliveries(self.cfg, row["links"]) if row else []
-        if self.cfg["peers"] and any(label.casefold() in labels(issue) for label in self.cfg["peers"]):
-            refs.extend(link for link in self.gh.references(url) if link not in refs)
-        if row:
-            result["phase"] = row["phase"]
-            result["reason"] = row["reason"]
-            result["agreement"] = row["acceptance"]
-        for ref in refs:
-            pr = self.gh.pull(ref)
-            result["pulls"].append(
-                dict(
-                    url=ref,
-                    head=pr["head"]["sha"],
-                    base=pr["base"]["ref"],
-                    merged=pr["merged"],
-                    body=message(pr),
-                    reviews=[message(i) for i in pr["reviews"]],
-                    comments=[message(i) for i in pr["comments_log"]],
-                )
-            )
-        return result
+        roadmap.reconcile(self, table)
 
     def intake(self, data):
         url = canonical(self.cfg, data["issue"], "issues")
@@ -210,14 +134,14 @@ class Manager:
         ):
             evidence(issue["comments_log"], data.get("authorization"), self.operator)
         with self.store.transaction("GitHubManager") as tx:
-            # A Manager scan can straddle a settings edit. Pick the route under
+            # A Manager turn can straddle a settings edit. Pick the route under
             # the same lock as creation, while respecting the original grants.
             cfg = tx.project(self.project)["config"]
             if any(
                 self.cfg[k] != cfg[k]
                 for k in ("operator", "label", "external_issues", "apps", "repositories")
             ):
-                raise Error("Intake settings changed during this scan. Retry with a fresh Manager run.")
+                raise Error("Intake settings changed during this turn. Retry with a fresh Manager run.")
             prerequisites = dependency_fields(tx, self.project, data)
             pipeline = cards.route(cfg, tags, "objective" if UMBRELLA in tags else "task")
             if prev:
@@ -366,16 +290,33 @@ class Manager:
         raise InvalidAgreement(f"A signed {role} publication for this deliverable is missing")
 
     def check_delivery(self, run, links):
-        """A PR link must identify a publication by this Worker for this card."""
+        """Check each PR against its actual base before sending the work for review."""
+        conflicts, pending = [], []
         for url in deliveries(self.cfg, links):
-            repo = reference(self.cfg, url, "pull")[0]["name"]
             pull = self.gh.pull(url)
+            if pull["state"] == "open":
+                if pull.get("mergeable") is False or pull.get("mergeable_state") == "dirty":
+                    conflicts.append(url)
+                elif pull.get("mergeable") is None:
+                    pending.append(url)
+            # Earlier explicit checks leave attribution to the approval step.
+            if "publications" not in run["config"]:
+                continue
+            repo = reference(self.cfg, url, "pull")[0]["name"]
             if not linked(pull["body"], run["context"]["source"]):
                 raise Error("Link the original task from each pull request.")
             try:
                 self._find_signed([run["config"]], "Developer", repo, [pull, *pull["comments_log"]])
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
+
+        if conflicts:
+            raise Error(
+                "Merge conflicts in " + ", ".join(conflicts) + ". Fetch and merge each latest base into "
+                "its PR branch, resolve conflicts, retest and update the same PR before resubmitting."
+            )
+        if pending:
+            raise Unavailable("GitHub is computing mergeability for " + ", ".join(pending))
 
     def check_review(self, run, links):
         """Check the current reviewer's own publication before asking for approval."""
@@ -413,12 +354,59 @@ class Manager:
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
 
-    def _check_publications(self, row, repo, pull):
+    def _delivery_evidence(self, row, url, pull, decision, comment):
+        repo = reference(self.cfg, url)[0]["name"]
         notes = pull["comments_log"] + pull["reviews"]
         if self._assigned(row, "develop") or self._authors(row, "Developer"):
             self._signed(row, "Developer", repo, [pull, *notes])
+        head = pull["head"]["sha"]
+        if comment:
+            return self._self_approval(row, url, pull, head, comment)
         if self._assigned(row, "review") or self._authors(row, "Reviewer"):
-            self._signed(row, "Reviewer", repo, notes, head=pull["head"]["sha"])
+            self._signed(row, "Reviewer", repo, notes, head=head)
+        return {"approval": self._approval(pull, decision)}
+
+    def _self_approval(self, row, url, pull, head, comment):
+        """Bind the Operator's own PR to a conversation comment and a separate accepted review."""
+        if actor(pull) != self.operator:
+            raise InvalidAgreement("Only the operator's own PR can use a PR approval comment")
+        comments = [c for c in pull["comments_log"] if actor(c) == self.operator]
+        # GitHub returns conversation comments in creation order, then inline review comments.
+        discussion = [c for c in comments if "pull_request_review_id" not in c]
+        note = discussion[-1] if discussion else {}
+        link = note.get("html_url") or ""
+        if (
+            link != comment
+            or not re.fullmatch(re.escape(url) + r"#issuecomment-[1-9][0-9]*", link, re.IGNORECASE)
+            or not (note.get("body") or "").strip()
+        ):
+            raise InvalidAgreement("Supply the latest operator approval comment on this PR")
+        if not pull["merged"]:
+            pushed = self.gh.head_pushed_at(pull)
+            # Editing an older message cannot authorize a later revision. GitHub times have
+            # second precision, so the order of a push and comment in the same second is unknown.
+            if not pushed or (note.get("created_at") or "") <= pushed:
+                raise InvalidAgreement("Verify the current branch push and obtain approval after it")
+        # A later message might withdraw consent. Require a fresh approval even for ambiguous prose.
+        if any(edited(c) > edited(note) for c in comments) or any(
+            actor(r) == self.operator and (not edited(r) or edited(r) >= edited(note))
+            for r in pull["reviews"]
+        ):
+            raise InvalidAgreement("Read the latest operator message and obtain fresh approval")
+        repo = reference(self.cfg, url)[0]["name"]
+        independent = [n for n in pull["comments_log"] + pull["reviews"] if actor(n) != self.operator]
+        review = self._signed(row, "Reviewer", repo, independent, head=head)
+        return {
+            "approval": link,
+            "comment_digest": digest(note),
+            "review": review["html_url"],
+            "review_digest": digest(review),
+        }
+
+    def _verify_self_approval(self, row, url, pull, record):
+        current = self._self_approval(row, url, pull, record["head"], record["approval"])
+        if not current.items() <= record.items():
+            raise InvalidAgreement("The recorded PR approval or independent review changed")
 
     def _report_review(self, authors, repo, comments, report):
         url = report["html_url"]
@@ -520,8 +508,9 @@ class Manager:
         issue = self.gh.issue(row["source"])
         urls = deliveries(self.cfg, row["links"])
         self._scope(row, issue, urls)
-        decision = self._decision(issue, data.get("comment"))
-        accepted = {"comment": data.get("comment"), "operator": self.operator, "pulls": {}}
+        comment, selected = approval_links(urls, data.get("comment"))
+        decision = self._decision(issue, comment)
+        accepted = {"comment": comment, "operator": self.operator, "pulls": {}}
         if decision:
             accepted["digest"] = digest(decision)
         if row["phase"] == "report_decision":
@@ -537,10 +526,10 @@ class Manager:
             pull = self.gh.pull(url)
             if not linked(pull["body"], row["source"]) or pull["state"] != "open" or pull.get("draft"):
                 raise Error("Each delivery must be an open, ready PR referencing the same task URL")
-            self._check_publications(row, repo["name"], pull)
+            proof = self._delivery_evidence(row, url, pull, decision, selected.get(url))
             accepted["pulls"][url] = {
                 "head": pull["head"]["sha"],
-                "approval": self._approval(pull, decision),
+                **proof,
                 "target": repo["branch"],
             }
         with self.store.transaction("GitHubManager") as tx:
@@ -592,15 +581,15 @@ class Manager:
                 # An interrupted Merger can already have landed part of a coordinated change.
                 if pull["base"]["ref"] != record["target"]:
                     raise InvalidAgreement("Partial delivery landed on the wrong branch")
+                if "comment_digest" in record:
+                    self._verify_self_approval(row, url, pull, record)
                 continue
-            if (
-                pull["head"]["sha"] != record["head"]
-                or pull["state"] != "open"
-                or pull.get("draft")
-                or self._approval(pull, decision) != record["approval"]
-            ):
-                raise InvalidAgreement("Delivery or approval changed while waiting for integration")
-            self._check_publications(row, repo["name"], pull)
+            if pull["head"]["sha"] != record["head"] or pull["state"] != "open" or pull.get("draft"):
+                raise InvalidAgreement("Delivery changed while waiting for integration")
+            comment = record["approval"] if "comment_digest" in record else None
+            proof = self._delivery_evidence(row, url, pull, decision, comment)
+            if not proof.items() <= record.items():
+                raise InvalidAgreement("Approval changed while waiting for integration")
 
     def _peers_landed(self, issue, peer_links):
         needed = {branch for label, branch in self.cfg["peers"].items() if label.casefold() in labels(issue)}
@@ -692,6 +681,9 @@ class Manager:
                 except InvalidAgreement as exc:
                     self._outcome(row, "pending", str(exc))
                     raise Error(str(exc)) from exc
+            if "comment_digest" in record:
+                self._verify_self_approval(row, url, pull, record)
+                continue
             self._approval(pull, decision, approved_head=record["head"])
             if not approval.get("comment"):
                 review = evidence(pull["reviews"], record["approval"], self.operator)

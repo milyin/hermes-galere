@@ -156,7 +156,7 @@ def test_revise_then_apply_and_close_as_architect(tmp_path):
     assert row["phase"] == "report_decision" and not row["eligible"] and not lab.pending
     (notice,) = lab.service.read("overview", {})["notices"]
     assert notice["url"] == PROPOSAL and "proposal" in notice["title"]
-    assert lab.tool("scan")["cards"][0]["discussion"]
+    assert next(r for r in lab.tool("cards") if r["id"] == card)["phase"] == "report_decision"
     for action in ("close", "confirm"):
         with pytest.raises(Error):
             lab.tool(action, card=card)
@@ -195,7 +195,7 @@ def test_revise_then_apply_and_close_as_architect(tmp_path):
     assert lab.forge.issues[ISSUE]["state"] == "closed"
     assert lab.forge.issues[ROOT]["state"] == "open" and not lab.pending
     parent = lab.tool("intake", issue=ROOT)
-    lab.tool("scan")
+    lab.reconcile_sources()
     assert lab.board()[parent]["plan"]["priority"] == 876
     assert lab.board()[parent]["phase"] == "tracking"
     assert not any(e.get("worker") in {"Reviewer", "Merger"} for e in lab.trace)
@@ -303,7 +303,7 @@ def test_upgrade_preserves_a_pending_proposal_without_requiring_republication(tm
     monkeypatch.setattr(prompts, "VERSION", "next")
     lab.boot()
     lab.engine.tick()
-    lab.tool("scan")
+    lab.reconcile_sources()
     assert lab.board()[key]["phase"] == "report_decision" and not lab.pending
     decision = approve(lab, key)
     apply_run = lab.active("Architect")
@@ -402,7 +402,7 @@ def test_changed_publications_before_approval_need_new_proposal(tmp_path, index)
     )
     with pytest.raises(Error, match="changed"):
         lab.tool("confirm", card=card, comment=consent)
-    lab.tool("scan")
+    lab.reconcile_sources()
     assert lab.board()[card]["phase"] == "report_review"
     assert not lab.service.read("overview", {})["notices"]
 

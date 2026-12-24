@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from galere import workspace
+from galere import github, workspace
 
 from .fake import Lab
 from .test_cards import change
@@ -34,9 +34,9 @@ def test_restart_checkout(tmp_path, case):
     remote = repo(tmp_path / "remote")
 
     def checkout(worker):
-        folder, _, _ = workspace.prepare(
-            lab.store, worker, {"demo/project": "fixture"}, remote=lambda _: remote
-        )
+        grants = {"demo/project": "fixture"}
+        with github.cli_environment(grants, worker["config"]["identity"]) as access:
+            folder, _, _ = workspace.prepare(lab.store, worker, access, remote=lambda _: remote)
         return folder / "demo--project"
 
     work = checkout(run)

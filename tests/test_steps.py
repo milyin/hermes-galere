@@ -785,7 +785,7 @@ def test_external_change_to_integrated_heads_refreshes_assessment_budget(tmp_pat
     with lab.store.transaction(read=True) as tx:
         assert loops.read(tx, tx.card(parent))["counts"]["umbrella/assess"] == 1
     lab.forge.targets["demo/project"] = "2" * 40
-    lab.tool("scan")
+    lab.reconcile_sources()
     with lab.store.transaction(read=True) as tx:
         assert loops.read(tx, tx.card(parent))["counts"] == {}
     lab.engine.tick(timers=False)
@@ -918,3 +918,61 @@ def test_delivery_check_validates_every_link_before_review(tmp_path, secondary):
             tx.one("SELECT details FROM events WHERE kind='result.invalid'")["details"]["field"]
             == "/links/delivery"
         )
+
+
+@pytest.mark.parametrize(
+    ("legacy", "conflict"),
+    [(False, {"mergeable": False}), (True, {"mergeable": None, "mergeable_state": "dirty"})],
+)
+def test_conflicting_delivery_returns_to_its_author_before_review(tmp_path, legacy, conflict):
+    cfg = Project.parse(v2()) if legacy else defaults()
+    if not legacy:
+        rename_choice(cfg, "develop", "develop", "ready", "publish")
+    lab = Lab(tmp_path, **cfg)
+    card = intake(lab)
+    dev = lab.active("Developer")
+    prompt = prompts.worker(dev, "", [])
+    assert "Before testing and publishing each PR" in prompt
+    assert "merge the latest base branch into the PR branch" in prompt
+    assert "Only the Merger may merge a PR into its base after approval" in prompt
+    stacked = PR + "3"
+    lab.forge.publish(dev)
+    lab.forge.publish(dev, url=stacked, base="parent")
+    lab.forge.pulls[PR].update(mergeable=True, mergeable_state="blocked")
+    pull = lab.forge.pulls[stacked]
+    pull.update(conflict)
+    links = {"task": ISSUE, "delivery": PR, "delivery-2": stacked}
+    status = "ready" if legacy else "publish"
+    lab.act("Developer", status, links=links)
+    retry = lab.active("Developer")
+    assert retry["session"] == dev["session"] and retry["purpose"] == "resend"
+    reason = retry["context"]["previous_error"]
+    assert "Merge conflicts" in reason and stacked in reason and "retest" in reason
+    assert lab.board()[card]["links"] == {"task": ISSUE}
+    assert transitions(lab, card) == ([("develop", "ready"), ("check_delivery", "invalid")] if legacy else [])
+
+    pull.update(mergeable=True, mergeable_state="behind", head={"sha": "2" * 40})
+    lab.act("Developer", status, links=links)
+    assert lab.active("Reviewer")["context"]["links"] == links
+
+
+def test_pending_mergeability_rechecks_the_same_reply_before_review(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    intake(lab)
+    dev = lab.active("Developer")
+    lab.forge.publish(dev)
+    manager = Manager(lab.store, lab.project, lab.forge, dev["context"]["project"])
+    raw = encode(dict(request=dev["request"], status="ready", links=dict(task=ISSUE, delivery=PR)))
+    pull = lab.forge.pulls[PR]
+    pull.update(mergeable=None, mergeable_state="unknown")
+    delays = []
+
+    def wait(seconds):
+        delays.append(seconds)
+        pull.update(mergeable=True, mergeable_state="unstable")
+
+    monkeypatch.setattr(runtime.time, "sleep", wait)
+    result = runtime.verify_available(
+        lambda: runtime.verify_worker(manager, dev, raw), lambda: None, runtime.logs.Log(lab.store, dev)
+    )
+    assert delays == [1] and result == {"published": "delivery"}

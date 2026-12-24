@@ -2,7 +2,7 @@
 
 import sqlite3
 
-from . import host
+from . import channel, host
 from .store import Error, encode
 
 SCHEMA = {
@@ -37,7 +37,7 @@ def available():
 
 def restrict_tools(tool_name="", **kwargs):
     """Cover interactive profiles too, including a gateway with extra tools enabled."""
-    if tool_name in {"galere_staff", "memory", "tool_search"}:
+    if tool_name in {"galere_staff", "memory", "tool_search", "terminal", "process_manage"}:
         return None
     try:
         _, profile = host.installation()
@@ -52,7 +52,7 @@ def restrict_tools(tool_name="", **kwargs):
             return None
     return {
         "action": "block",
-        "message": "Use galere_staff. Managed Staff cannot use personal tools or GitHub credentials.",
+        "message": "This tool is unavailable to managed Staff. Use the terminal or galere_staff.",
     }
 
 
@@ -138,14 +138,12 @@ COMMON = {
 }
 COMMANDS = {
     "GitHubManager": {
-        "scan": "List eligible sources and tracked cards. Scan first when reconciling GitHub.",
-        "inspect": "Supply card ID or issue URL to read fresh discussions and reviews.",
         "intake": "issue URL, optional priority integer, authorization (operator comment permalink for external issues), dependencies and require_closed as below for new or reopened cards.",
         "dependencies": "card, dependencies (all prerequisite card IDs, issue URLs or current PR URLs) and optional require_closed (subset that must close before work, e.g. for an integrated baseline). Use [] to clear either list.",
         "retry": "card. Release a Worker block once resolved or gated. For work requiring a merge, set require_closed before retrying. Never repeat an unchanged blocked attempt.",
         "priority": "card and priority integer.",
         "feedback": "card, evidence (operator feedback permalink), optional worker in snapshot. For report_decision send corrections, rejection or questions to the Architect.",
-        "confirm": "card. Check current operator PR approvals or supply comment (operator issue comment permalink agreeing to close). For report_decision supply the new comment approving the latest Architect proposal.",
+        "confirm": "card. Check current operator PR reviews. For PRs opened by the operator, supply comment with the permalink of their clear free-form approval after the latest push (an array for several PRs). Alternatively supply an operator issue comment permalink agreeing to close. For report_decision supply the new comment approving the latest Architect proposal.",
         "close": "card and peers (array of ALL same-issue PR URLs for other participating installation labels). Verify landing first.",
     },
     "ProjectManager": {
@@ -165,8 +163,7 @@ COMMANDS = {
         "state.inspect": "No data for object types and fields. Supply kind and key object to read state and revision.",
         "state.propose": "kind, key, revision from inspection, changes object and reason with evidence. Returns an operator review topic ID.",
         "state.apply": "Only topic ID. Apply the exact state proposal after the operator replies @RepairService apply.",
-        "candidate": "id and command. Run a shell command in the offline candidate to inspect, edit and test a local patch.",
-        "prepare": "title, optional project. Default is installed Galère. For a Hermes fix supply source hermes-agent and its configured project.",
+        "prepare": "title, optional project. Return the checkout path and repair id for local testing. Default is installed Galère. For a Hermes fix supply source hermes-agent and its configured project.",
         "upstream.review": "Proposed Hermes repair id and public title, problem, fix and tests. Request separate Forum approval for that patch and PR.",
         "upstream.publish": "Only topic ID. Publish the approved Hermes PR after the operator replies @RepairService publish.",
         "propose": "id, diagnosis, test, before, after and rollback. Record verified evidence and propose the local patch.",
@@ -208,7 +205,7 @@ def execute(service, staff, action, data):
         raise Error("This profile is assigned to another project")
     if action == "help":
         # A mention is a targeted request, even for roles that normally start
-        # with a repository scan or a review of installation health.
+        # with a card list or a review of installation health.
         with service.store.transaction(read=True) as tx:
             request = tx.one(
                 """SELECT m.topic FROM runs r JOIN forum_members m
@@ -225,7 +222,9 @@ def execute(service, staff, action, data):
                 {"action": "forum.read", "data": request}
                 if request
                 else {
-                    "action": {"GitHubManager": "scan", "ProjectManager": "configuration"}.get(role, "health")
+                    "action": {"GitHubManager": "cards", "ProjectManager": "configuration"}.get(
+                        role, "health"
+                    )
                 }
             ),
         }
@@ -265,7 +264,7 @@ def execute(service, staff, action, data):
             return tx.all("SELECT * FROM repairs ORDER BY created DESC LIMIT 50")
         if role == "GitHubManager" and tx.project(project)["paused"]:
             raise Error("This project is paused")
-    if role == "GitHubManager" and action in {"scan", "inspect", "intake", "confirm", "close", "feedback"}:
+    if role == "GitHubManager" and action in channel.ALLOWED:
         return service.manager(project, action, data)
     if action == "configure":
         return service.configure(project, data, role)
@@ -282,7 +281,7 @@ def execute(service, staff, action, data):
         if set(data) != {"topic"} or not isinstance(data["topic"], str):
             raise Error("Supply only the upstream review topic ID")
         return owner.request(service.store, action, data)
-    if action in ("prepare", "candidate", "propose", "retain", "upstream.review"):
+    if action in ("prepare", "propose", "retain", "upstream.review"):
         from .repairs import repair
 
         return repair(service.store, action, data)

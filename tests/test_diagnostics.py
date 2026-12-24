@@ -72,7 +72,7 @@ def test_staff_reports_progress_before_result_even_with_full_pipes(tmp_path):
 import json,sys,time,pathlib
 sys.stderr.write('E' * 150000)
 assert len(sys.stdin.buffer.read()) == 200000
-print(json.dumps(dict(type="tool_use",name="galere_staff",input=dict(action="scan",body="private"))), flush=True)
+print(json.dumps(dict(type="tool_use",name="galere_staff",input=dict(action="cards",body="private"))), flush=True)
 print(json.dumps(dict(type="tool_use",name="galere_staff",input=dict(action="private"))), flush=True)
 print(json.dumps(dict(type="tool_use",name="galere_staff",input=None)), flush=True)
 until = time.monotonic()+7
@@ -85,7 +85,7 @@ sys.stdout.write(json.dumps(dict(type="result",text="ready",exit_code=0)))
     def check():
         if log.path.exists():
             assert "private" not in log.path.read_text()
-            assert "galere_staff scan" in log.path.read_text()
+            assert "galere_staff cards" in log.path.read_text()
             signal.touch()
 
     with subprocess.Popen(

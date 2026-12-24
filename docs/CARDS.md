@@ -138,6 +138,7 @@ If you decide against new work, approve the proposal to record that conclusion. 
 For a GitHub card, follow the links in **Task and results**. Check the target branches, actual changes, tests and review. A PR’s **head** is the latest commit on its source branch. Check that the signed Reviewer assessment covers that commit.
 
 - **Accept code.** Approve every current PR head from the configured operator account, or write a clear issue comment accepting the specific work for closure. For coordinated PRs, name the whole set. Each PR body must include the same full issue URL. Avoid closing keywords such as `Fixes #42` that could close the issue early.
+- **Approve a PR you opened yourself.** After the latest push, use your configured operator account to post a clear approval on the PR’s **Conversation** tab. “Approved” or “Looks good, please merge” is enough. You can leave out the commit ID. The Manager checks the independent Reviewer’s acceptance of the current commit. After another push, post a fresh approval. Editing an earlier comment won’t cover the new work. GitHub branch rules still apply.
 - **Request changes.** Leave a clear comment on GitHub. Name the intended Worker if needed. The Manager can route new operator feedback back to a step. Review the new revision before accepting it.
 - **Review a report without a PR.** [Discuss the next steps with the Architect](#decide-what-to-do-with-a-report) and approve the final plan on the original issue.
 

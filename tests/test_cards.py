@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from galere import runtime, workspace
+from galere import github, runtime, workspace
 from galere.config import Project, Settings
 from galere.scheduler import Scheduler, complete, slots
 from galere.store import Error
@@ -567,16 +567,16 @@ def test_worker_pytest_files_follow_the_card_through_park_and_close(tmp_path, mo
     original = repo(tmp_path / "remote")
 
     def fixture(run):
-        folder, env, repos = workspace.prepare(
-            lab.store, run, {"demo/project": "fixture"}, remote=lambda _: original
-        )
-        checkout = folder / repos[0]["directory"]
-        (checkout / "test_tmp.py").write_text(
-            "from pathlib import Path\n"
-            "def test_fixture(tmp_path):\n"
-            "    Path('location').write_text(str(tmp_path))\n"
-        )
-        subprocess.run([sys.executable, "-m", "pytest", "-q"], cwd=checkout, env=env, check=True)
+        grants = {"demo/project": "fixture"}
+        with github.cli_environment(grants, run["config"]["identity"]) as access:
+            folder, env, repos = workspace.prepare(lab.store, run, access, remote=lambda _: original)
+            checkout = folder / repos[0]["directory"]
+            (checkout / "test_tmp.py").write_text(
+                "from pathlib import Path\n"
+                "def test_fixture(tmp_path):\n"
+                "    Path('location').write_text(str(tmp_path))\n"
+            )
+            subprocess.run([sys.executable, "-m", "pytest", "-q"], cwd=checkout, env=env, check=True)
         path = Path((checkout / "location").read_text())
         assert path.is_dir() and path.is_relative_to(folder / ".tmp")
         assert all(env[name] == str(folder / ".tmp") for name in ("TMPDIR", "TMP", "TEMP"))
@@ -614,8 +614,10 @@ def test_worker_temp_cannot_redirect_to_another_folder(tmp_path):
     folder = workspace.directory(lab.store, run)
     folder.mkdir(parents=True)
     (folder / ".tmp").symlink_to(tmp_path, target_is_directory=True)
-    with pytest.raises(Error, match="symbolic link"):
-        workspace.prepare(lab.store, run, {"demo/project": "fixture"}, remote=lambda _: "unused")
+    grants = {"demo/project": "fixture"}
+    with github.cli_environment(grants, run["config"]["identity"]) as access:
+        with pytest.raises(Error, match="symbolic link"):
+            workspace.prepare(lab.store, run, access, remote=lambda _: "unused")
 
 
 def test_closed_card_releases_read_only_fixtures_without_changing_active_work(tmp_path):

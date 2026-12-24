@@ -10,7 +10,7 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from galere import codex, harness, runs, runtime, workspace
+from galere import codex, github, harness, runs, runtime, workspace
 from galere.config import Project
 from galere.logs import Log, transcript
 from galere.scheduler import complete
@@ -96,13 +96,14 @@ def test_real_codex_thread(tmp_path, monkeypatch):
             run = runs.claim(lab.store, r["id"], os.getpid(), 0)
             replies.append(run["request"])
             grants = {"demo/project": "fixture-grant"}
-            checkout = workspace.prepare(lab.store, run, grants, remote=lambda name: original)
-            log = Log(lab.store, run, grants.values())
-            try:
-                raw, metrics = codex.execute(lab.store, run, checkout, log, lambda: None, 25)
-            except Exception:
-                print(transcript(lab.store, run))
-                raise
+            with github.cli_environment(grants, run["config"]["identity"]) as access:
+                checkout = workspace.prepare(lab.store, run, access, remote=lambda name: original)
+                log = Log(lab.store, run, grants.values())
+                try:
+                    raw, metrics = codex.execute(lab.store, run, checkout, log, lambda: None, 25)
+                except Exception:
+                    print(transcript(lab.store, run))
+                    raise
             assert json.loads(raw)["request"] == run["request"]
             assert marker.read_text() == str(os.getuid())
             marker.unlink()
@@ -139,9 +140,10 @@ def test_operator_conversation_uses_same_thread_and_park_rebuilds(tmp_path, monk
         r = lab.engine.reserve_next(lab.project)
         run = runs.claim(lab.store, r["id"], os.getpid(), 0)
         turns.append(run)
-        checkout = workspace.prepare(lab.store, run, {"demo/project": "fixture"}, remote=lambda _: original)
-        log = Log(lab.store, run)
-        raw, metrics = codex.execute(lab.store, run, checkout, log, lambda: None, 25)
+        with github.cli_environment({"demo/project": "fixture"}, run["config"]["identity"]) as access:
+            checkout = workspace.prepare(lab.store, run, access, remote=lambda _: original)
+            log = Log(lab.store, run)
+            raw, metrics = codex.execute(lab.store, run, checkout, log, lambda: None, 25)
         complete(lab.store, run["request"], raw, metrics=metrics)
         lab.engine.reconcile()
         with lab.store.transaction(read=True) as tx:
@@ -247,12 +249,13 @@ def test_codex_rechecks_explicit_worker_model_before_sending_a_prompt(tmp_path, 
     reservation = lab.engine.reserve_next(lab.project)
     run = runs.claim(lab.store, reservation["id"], os.getpid(), 0)
     run["config"]["model"] = "retired-worker-model"
-    checkout = workspace.prepare(lab.store, run, {"demo/project": "fixture"}, remote=lambda _: original)
-    with endpoint(lambda _: "unexpected") as (port, calls):
-        codex_home(home, port)
-        with pytest.raises(codex.Error, match="Codex model retired-worker-model is unavailable"):
-            codex.execute(lab.store, run, checkout, Log(lab.store, run), lambda: None, 25)
-        assert not calls
+    with github.cli_environment({"demo/project": "fixture"}, run["config"]["identity"]) as access:
+        checkout = workspace.prepare(lab.store, run, access, remote=lambda _: original)
+        with endpoint(lambda _: "unexpected") as (port, calls):
+            codex_home(home, port)
+            with pytest.raises(codex.Error, match="Codex model retired-worker-model is unavailable"):
+                codex.execute(lab.store, run, checkout, Log(lab.store, run), lambda: None, 25)
+            assert not calls
 
 
 def test_shared_quota_samples_are_optional_and_numeric_only(tmp_path, monkeypatch):

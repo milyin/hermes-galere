@@ -1,8 +1,7 @@
-"""Local Repair Service notebook. Keep candidate execution isolated from the host."""
+"""Local Repair Service notebook. Prepare separate checkouts and record tested patches."""
 
 from __future__ import annotations
 
-import hashlib
 import shutil
 import subprocess
 from contextlib import ExitStack, contextmanager
@@ -23,6 +22,7 @@ INCLUDE = (
     "docs",
     "scripts",
     "ruff.toml",
+    "AGENTS.md",
     "README.md",
     "README.ru.md",
     "README.fr.md",
@@ -179,7 +179,7 @@ def repair(store, action, data):
             from . import upstream
 
             return upstream.review(store, record, data)
-        if action in ("propose", "candidate"):
+        if action == "propose":
             if record["status"] != "investigating":
                 raise Error("Prepare a new candidate for an adaptation")
             if details.get("build") != activation.LOADED_BUILD or record["version"] != VERSION:
@@ -191,29 +191,6 @@ def repair(store, action, data):
                 or (path / ".git").is_symlink()
             ):
                 raise Error("Repair directory changed")
-            if action == "candidate":
-                from . import candidate
-
-                command = _field(data, "command", 32000)
-                with _record(store) as tx:
-                    digest = hashlib.sha256(command.encode()).hexdigest()
-                    tx.event(
-                        "repair.command",
-                        record["project"],
-                        repair=key,
-                        command=digest,
-                        build=activation.LOADED_BUILD,
-                    )
-                result = candidate.run(path, command)
-                with _record(store) as tx:
-                    tx.event(
-                        "repair.command_finished",
-                        record["project"],
-                        repair=key,
-                        command=digest,
-                        exit=result["exit"],
-                    )
-                return result
             details.update({k: _field(data, k) for k in ("diagnosis", "test", "before", "after", "rollback")})
             if details["before"] == details["after"]:
                 raise Error("Record distinct failing and passing observations")

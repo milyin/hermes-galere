@@ -224,7 +224,7 @@ def test_repair_service_can_only_propose_conflict_blocks(tmp_path, monkeypatch):
     profile = dict(name="service", role="RepairService", project="")
     with pytest.raises(Error, match="merge proposal directly"):
         lab.service.staff(profile, "prepare", {"title": "Unexpected repair"})
-    for action in ("state.inspect", "state.propose", "state.apply", "candidate"):
+    for action in ("state.inspect", "state.propose", "state.apply", "propose"):
         with pytest.raises(Error, match="merge proposal directly"):
             lab.service.staff(profile, action, {})
     with pytest.raises(Error, match="busy"):

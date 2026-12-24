@@ -60,7 +60,7 @@ def scenarios(w):
         )
     )
     home.finish(reason="Two required tasks")
-    manager.scan()
+    manager.reconcile()
     w.click("Refresh")
     w.contains("Plan item 1")
     rows = w.root.get_by_role("table", name="Cards").get_by_role("row")
@@ -239,7 +239,7 @@ def report_flow(w, manager, forge, source):
     plan["body"] += (
         f"\n- [ ] {waiting} Optional rollout\n- [ ] {selected} New work\n- [ ] {unavailable} Pending check"
     )
-    manager.scan()
+    manager.reconcile()
     w.click("Refresh")
     w.nav("Overview")
     w.contains("1 missing the intake label")

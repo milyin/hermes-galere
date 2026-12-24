@@ -137,39 +137,9 @@ def check_access(store, check=lambda: None):
             return _catalog(process, check)
 
 
-def session_environment(env):
-    auth = dict(env)
-    auth.pop("GH_TOKEN", None)
-    auth.pop("GITHUB_TOKEN", None)
-    auth.pop("COPILOT_GITHUB_TOKEN", None)
-    # --allow-all covers tools, paths and URLs. The native terminal also
-    # asks about the workspace itself unless this process trusts it.
-    auth["COPILOT_ALLOW_ALL"] = "true"
-    auth["COPILOT_DISABLE_LOGIN_SHELL_ENV"] = "1"
-    return auth
-
-
-@contextmanager
-def credentials(env, directories):
-    """Keep App auth available to real Git and gh without overriding Copilot login."""
-    # GH_TOKEN and GITHUB_TOKEN take precedence over a stored Copilot login.
-    # A private per-process GH_CONFIG_DIR lets gh use its native default host
-    # credentials instead. Never put it in a checkout, session or project Git.
-    auth = session_environment(env)
-    token = env["GH_TOKEN"]
-    with tempfile.TemporaryDirectory(prefix="galere-gh-") as home:
-        auth["GH_CONFIG_DIR"] = home
-        actor = directories[0]["actor"]
-        path = Path(home) / "hosts.yml"
-        with path.open("x", encoding="utf-8") as file:
-            path.chmod(0o600)
-            file.write(
-                f"github.com:\n    user: {json.dumps(actor)}\n    oauth_token: {json.dumps(token)}\n"
-                "    git_protocol: https\n"
-            )
-        # All other repository credentials retain their usual GH_TOKEN_N
-        # names. No special command or wrapper is needed for the default App.
-        yield auth
+def environment(env):
+    # The native terminal asks about the workspace unless this process trusts it.
+    return {**env, "COPILOT_ALLOW_ALL": "true", "COPILOT_DISABLE_LOGIN_SHELL_ENV": "1"}
 
 
 def arguments(config, thread, *, interactive=False):
@@ -358,26 +328,19 @@ def execute(store, run, workspace, log, check, timeout):
     model, effort = harness.selection(config, access)
     config.update(effort=effort or "none", effort_control=effort is not None)
     runs.identify(store, run, model)
-    repos = [
-        {**repo, "token_variable": "default (use gh and git directly)"}
-        if repo["token_variable"] == "GH_TOKEN"
-        else repo
-        for repo in directories
-    ]
-    text = harness.prompt(store, run, repos, log)
+    text = harness.prompt(store, run, directories, log)
     check()
     # Send the prompt through stdin so neither process listings nor argv
     # limits expose or truncate project instructions and operator messages.
     with (
-        credentials(env, directories) as auth,
         tempfile.TemporaryFile() as prompt,
         tempfile.TemporaryFile() as errors,
     ):
         prompt.write(text.encode())
         prompt.seek(0)
-        usage = Path(auth["GH_CONFIG_DIR"]) / "usage.json"
+        usage = Path(env["GH_CONFIG_DIR"]) / "usage.json"
         args = [*arguments(config, thread), "--usage-output-file", str(usage)]
-        with _process(args, cwd, auth, stdin=prompt, stderr=errors) as process:
+        with _process(args, cwd, environment(env), stdin=prompt, stderr=errors) as process:
             try:
                 reply = _answer(
                     _events(process, check, time.monotonic() + timeout), store, run, log, thread, prior

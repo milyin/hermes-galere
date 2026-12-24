@@ -191,7 +191,7 @@ def _launch_data(store, session):
 
 
 def _interactive(store, run, thread, descriptors):
-    from . import codex, copilot, terminal_auth, workspace
+    from . import terminal_auth, workspace
     from .github import Apps
 
     if host.paused(store):
@@ -200,28 +200,31 @@ def _interactive(store, run, thread, descriptors):
     if directory.resolve() != directory.absolute():
         raise Error("The Worker directory cannot be a symbolic link.")
     apps = Apps()
-    grants = apps.grants(run["context"]["project"], run["worker"])
-    cwd, env, directories = workspace.prepare(store, run, grants, refresh=False)
+    apps.grants(run["context"]["project"], run["worker"])
+    with terminal_auth.credentials(store, run, apps) as access:
+        cwd, env, _ = workspace.prepare(store, run, access, refresh=False)
+        return _resume(cwd, env, run["config"], thread, descriptors)
+
+
+def _resume(cwd, env, config, thread, descriptors):
+    from . import codex, copilot
+
     env.update(
         {k: os.environ[k] for k in ("TERM", "COLORTERM", "TERM_PROGRAM", "LANGUAGE") if k in os.environ}
     )
-    config = run["config"]
     name = config["harness"]
     if name not in harness.NAMES:
         raise Error("This Worker does not support direct terminal access.")
     if name == "copilot":
         args = copilot.arguments(config, thread, interactive=True)
-        env = copilot.session_environment(env)
+        env = copilot.environment(env)
     else:
         args = codex.resume_arguments(cwd, config, thread)
     print(
         f"Opening the existing {harness.NAMES[name]} thread with Worker access. Commands can change files and GitHub.",
         flush=True,
     )
-    with (
-        terminal_auth.credentials(store, run, apps, directories, env) as auth,
-        subprocess.Popen(args, cwd=cwd, env=auth, pass_fds=descriptors) as client,
-    ):
+    with subprocess.Popen(args, cwd=cwd, env=env, pass_fds=descriptors) as client:
         while True:
             try:
                 return client.wait()

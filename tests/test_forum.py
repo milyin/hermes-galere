@@ -203,7 +203,7 @@ def test_message_bodies_do_not_escape_to_events_or_prompts(tmp_path):
     prompt = prompts.staff(run)
     request = lab.service.staff(actor.profile, "help", {})["first_read"]
     assert request == {"action": "forum.read", "data": {"topic": key}}
-    assert lab.tool("help")["first_read"] == {"action": "scan"}
+    assert lab.tool("help")["first_read"] == {"action": "cards"}
     assert run["job"] == "Forum · ProjectManager"
     assert key in prompt and "forum.read" in prompt and "forum.reply" in prompt
     assert phrase not in prompt
@@ -562,17 +562,17 @@ def test_installation_topic_can_invite_one_projects_manager_without_changing_oth
     pm("close", topic=key)
 
 
-def test_manager_scan_points_only_to_its_own_open_linked_threads(tmp_path):
+def test_manager_sees_only_its_own_open_linked_threads(tmp_path):
     lab = Lab(tmp_path)
     lab.forge.open()
     card = lab.tool("intake", issue=ISSUE)
     key = lab.tool("forum.create", title="Question", body="@Operator Can you clarify?", card=card)
     lab.operator("forum.create", title="Not for the manager", body="@Technician Can you check?", card=card)
-    scan = lab.tool("scan")
-    assert scan["cards"][0]["topics"] == [key]
-    assert "Not for the manager" not in json.dumps(scan)
+    topics = lab.tool("forum.list", card=card, status="open")["rows"]
+    assert [row["id"] for row in topics] == [key]
+    assert "Not for the manager" not in json.dumps(topics)
     lab.operator("forum.close", topic=key)
-    assert not lab.tool("scan")["cards"][0]["topics"]
+    assert not lab.tool("forum.list", card=card, status="open")["rows"]
 
 
 def test_project_removal_cancels_pending_mentions_but_keeps_history(tmp_path, monkeypatch):
