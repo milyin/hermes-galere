@@ -1368,8 +1368,6 @@ export function CardEditor({ row }) {
 }
 
 function assigned(row, cfg, publication, signal) {
-  if (row.snapshot?.report_worker && ['proposal', 'plan'].includes(publication))
-    return row.snapshot.report_worker
   const pipe = definition(row, cfg)
   const current = currentNode(row, cfg)
   if (publishes(current, publication)) return current.worker

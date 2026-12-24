@@ -2,7 +2,6 @@
 
 from playwright.sync_api import expect
 
-from galere import cards
 from galere.manager import Manager
 from galere.prompts import signature
 
@@ -205,24 +204,11 @@ def report_flow(w, manager, forge, source):
     assert w.link("Read updated plan").fragment == "issuecomment-42"
     w.audit("report-complete")
     w.close()
-    # Closed records deliberately keep the original snapshot on upgrade. One
-    # archived v1 card must not prevent rendering the whole table.
-    with home.store.transaction() as tx:
-        cards.change(
-            tx,
-            tx.card(card),
-            snapshot={
-                "steps": ["Developer", "Reviewer"],
-                "delivery": "Merger",
-                "report_worker": "PreviousArchitect",
-                "tracking": False,
-            },
-        )
     w.click("Refresh")
     w.field("Card status").select_option("All")
     w.click("Open card Remove duplicate allocations")
-    w.contains("Earlier workflow")
-    w.contains("PreviousArchitect recorded your decision")
+    w.contains("Captured pipeline")
+    w.contains("Architect recorded your decision")
     assert w.link("Read report").fragment == "issuecomment-1"
     assert w.link("Read proposal").fragment == "issuecomment-2"
     assert w.link("Your approval").fragment == "issuecomment-3"
@@ -231,7 +217,7 @@ def report_flow(w, manager, forge, source):
     w.close()
     w.field("Card status").select_option("closed")
     w.click("Open card Remove duplicate allocations")
-    w.contains("PreviousArchitect recorded your decision")
+    w.contains("Architect recorded your decision")
     w.close()
     waiting, selected, unavailable = ISSUE + "3", ISSUE + "4", ISSUE + "5"
     forge.open(waiting, label="backlog")

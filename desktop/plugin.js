@@ -1,4 +1,4 @@
-const GALERE_BUILD = "5ab92ec4802d6660";
+const GALERE_BUILD = "3234ee23b6ab3a03";
 // main.jsx
 import React19, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState18, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -3235,8 +3235,6 @@ function CardEditor({ row }) {
   );
 }
 function assigned(row, cfg, publication, signal) {
-  if (row.snapshot?.report_worker && ["proposal", "plan"].includes(publication))
-    return row.snapshot.report_worker;
   const pipe = definition(row, cfg);
   const current = currentNode(row, cfg);
   if (publishes(current, publication)) return current.worker;
@@ -4897,9 +4895,7 @@ function useEditMap(model) {
   const { draft: d, setDraft, save } = model;
   const pinned = d.existing && d.key === "workers" ? state.cards.filter(
     (row) => !row.closed && Object.values(row.snapshot?.pipelines || {}).some(
-      (p) => Object.values(p.states).some(
-        (s) => (s.worker || row.snapshot.steps?.[s.step]?.worker) === d.original
-      )
+      (p) => Object.values(p.states).some((s) => row.snapshot.steps[s.step]?.worker === d.original)
     )
   ) : [];
   const [error, setError] = useState11("");
@@ -5384,7 +5380,7 @@ function JobEdit({ model }) {
       Input,
       {
         label: "Scheduled assignment",
-        value: d.value.assignment || (d.cfg.workers[d.value.agent]?.role === "Architect" ? "plan" : "routine"),
+        value: d.value.assignment,
         onChange: (assignment) => update({ assignment }),
         options: [
           ["routine", "Run the scheduled prompt"],
@@ -5405,7 +5401,7 @@ function JobEdit({ model }) {
       }
     ),
     /* @__PURE__ */ React12.createElement(Check, { checked: d.value.enabled, onChange: (v) => update({ enabled: v }) }, "Run automatically on this schedule"),
-    (d.value.assignment ? d.value.assignment === "plan" : d.cfg.workers[d.value.agent]?.role === "Architect") && /* @__PURE__ */ React12.createElement(
+    d.value.assignment === "plan" && /* @__PURE__ */ React12.createElement(
       Panel,
       {
         name: "Extra planning triggers",
