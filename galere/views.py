@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from . import VERSION, cards, diagnostics, forum, host, pipelines, terminal
+from .app_settings import service_apps
 from .config import settings
 from .scheduler import slots
 from .store import Error
@@ -135,6 +136,7 @@ def summary(tx, project="", staff=None, *, compact=False):
         ),
         "events": activity(tx, selected, limit=60),
         "sample": tx.one("SELECT * FROM samples ORDER BY at DESC LIMIT 1"),
+        "service_apps": service_apps(tx),
         "repair_app": tx.option("repair_app"),
         "repairs": tx.all("SELECT * FROM repairs ORDER BY created DESC LIMIT 50"),
     }

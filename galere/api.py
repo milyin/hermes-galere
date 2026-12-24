@@ -156,6 +156,10 @@ def _call(envelope, *, write):
         store, staff = host.installation()
         app = Service(store)
         if write:
+            if action in ("assign_app", "remove_app") and (staff or not envelope.get("build")):
+                raise Error(
+                    "Open the current Galère tab in the default Hermes profile to manage GitHub Apps."
+                )
             if action in ("repair_access", "repair_apply", "repair_publish") and (
                 staff or not envelope.get("build")
             ):

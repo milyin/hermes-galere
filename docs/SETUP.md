@@ -195,6 +195,15 @@ Every project using the same App ID shares the key. To rotate it, generate and i
 
 The key store requires a JSON map of App IDs to base64 keys. An unsupported setting blocks import. Preserve the original keys securely and restore a valid map before adding an App.
 
+### Assign Apps to profiles
+
+Open [**Settings → GitHub**](images/github-settings.png) in the default Hermes profile. **Add App** opens the setup guide. The list includes keys imported from the command line and from project setup. Each row shows the App ID, the bot name when known and the services and projects that use the key.
+
+- **Service profiles** apply across projects. Choose an App for the Repair Service before [enabling publication](#review-a-local-repair). The Technician can have an App assigned but has no GitHub actions.
+- **Project profiles** apply to the selected project. Choose a GitHub Manager or Project Manager App for each repository. Galère looks up the installation, reuses a matching alias or adds one, and saves the assignment to project Git. Choose **Repository default** to clear an override. [Worker assignments](#several-repositories-or-apps) stay in **Project → General**.
+
+To remove a key, clear or change its assignments first, including any backup. Choose **Remove** and confirm. Keep a secure backup if you plan to use the key again. Removing it from Hermes leaves the GitHub App, its installations and unused project aliases in place.
+
 ## 4. Connect an existing repository
 
 Complete [Prerequisites](#prerequisites) first. Connecting creates a paused project. You can inspect the configuration before any agents start.
@@ -443,7 +452,9 @@ The Repair Service runs ordinary terminal commands in the checkout returned by `
 
 After an update, the Repair Service checks earlier fixes against the installed build. It keeps records for future use and clears review requests for fixes the update covers. A proposed replacement must be based on the installed build. If the plugin changes while a record is being saved, follow [Verify an update](#verify-an-update) to refresh the running profiles before retrying.
 
-For a proposed Galère patch, first decide whether to share it. In **Settings → Repairs** in the default Hermes profile, enter an imported **Repair Service App ID** and select **Allow Repair Service to publish issues and pull requests**. Galère checks that installation for **Issues**, **Contents** and **Pull requests** write permission on `milyin/hermes-galere`. Clear the checkbox to disable publication. Local application works independently.
+To share a proposed Galère patch, [assign an App to the Repair Service](#assign-apps-to-profiles) in the default Hermes profile. In [**Settings → Repairs**](images/repairs.png), select **Allow Repair Service to publish issues and pull requests**. The checkbox stays disabled until you assign an App. Galère checks that installation for **Issues**, **Contents** and **Pull requests** write permission on `milyin/hermes-galere`.
+
+Clearing the checkbox keeps the App assigned. Changing or clearing the assignment disables publication. An App already enabled before the update remains assigned and enabled. Local application works independently.
 
 Review the title, diagnosis, test, before and after results and the entire patch for private data. If you choose **Create issue and PR** and confirm, Galère checks access again, applies the patch to a clean copy of upstream `main` and publishes an issue, branch and pull request. The record links to the verified issue and PR and shows the head revision. A retry checks earlier publications first. No merge happens here. Publish before installing a build-changing patch, since these actions require the original build.
 
