@@ -109,6 +109,7 @@ hermes webapp
 <p>Hermes asks you to review a source installation. The public catalog uses separate, maintainer-reviewed pins. See <a href="https://github.com/milyin/hermes-galere/blob/main/docs/CATALOG.md">catalog preparation</a>.</p>
 </details>
 <p>Open <strong>Galère</strong> in the sidebar. If the entry is missing, go to <strong>Hermes Market → Galère</strong>, check that <strong>Agent</strong> is enabled and turn on <strong>Desktop</strong>. This switch also enables the browser interface. You can use it without Electron.</p>
+<p>You can leave a chat with another profile selected. Galère opens the default profile’s installation on the same connection. Select <strong>Default</strong> to import an App key or manage Galère updates.</p>
 <details>
 <summary>Open a remote or headless gateway</summary>
 <p>For a headless gateway, <code>hermes webapp --no-open</code> prints a one-use sign-in link. Keep it private. If you already start your gateway with an explicit listener, save <code>hermes config set webapp.enabled true</code> and restart the gateway before opening the WebApp. Use Hermes' own authentication and connection instructions for a remote machine. Avoid exposing a new unauthenticated listener.</p>
