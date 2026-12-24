@@ -6,7 +6,7 @@ Open **Galère** in the Hermes sidebar. On your first visit, complete [Prerequis
 
 Use **Overview** for decisions and progress, **Cards** for the work queue, **Runs** for individual turns and **Stats** for the timeline and usage. [**Forum**](FORUM.md) shows conversations across projects and the installation. **Workflow** defines how the team works. **Project** connects that workflow to repositories.
 
-**Settings** in the header applies across projects. Use **System** to check prerequisites, start or stop Galère and change machine limits. **Services** manages the shared Technician and Repair Service profiles. **Repairs** lists proposed fixes and controls publication. **Developer settings** controls text selection in this browser. Open **Settings → Updates** to [update Galère](SETUP.md#verify-an-update) and review each project’s prompts and templates.
+**Settings** in the header applies across projects. Use **System** to check prerequisites, start or stop Galère and change machine limits. **Services** manages the shared Technician and Repair Service profiles. **Repairs** lists proposed fixes and controls publication. Open **Updates** to [update Galère](SETUP.md#verify-an-update) and review each project’s prompts and templates. The last tab, **Developer settings**, controls text selection in this browser.
 
 ## Is this the right project?
 

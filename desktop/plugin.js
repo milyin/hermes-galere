@@ -1,4 +1,4 @@
-const GALERE_BUILD = "e2b8cdbe9b80dcd1";
+const GALERE_BUILD = "9c76e2b703bfb958";
 // main.jsx
 import React19, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState18, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -3866,9 +3866,9 @@ var hours = [
   ["30d", 2592e3]
 ];
 var readings = [
-  ["available_mib", "Available memory", "MiB", "var(--gl-teal)"],
-  ["disk_mib", "Free disk", "MiB", "var(--gl-purple)"],
-  ["cpu_percent", "CPU", "%", "var(--gl-orange)"]
+  ["available_mib", "Available memory", "MiB", "var(--gl-teal)", "memory_mib"],
+  ["cpu_percent", "CPU", "%", "var(--gl-orange)", "cpu_percent"],
+  ["disk_mib", "Free disk", "MiB", "var(--gl-purple)", "disk_mib"]
 ];
 function runUsage(run, disk) {
   const usage = run.metrics?.tokens == null ? "Tokens unavailable" : count(run.metrics.tokens) + " tokens";
@@ -3886,12 +3886,13 @@ function taskHint(card, events, disk) {
   lines.push(tokens == null ? "Token usage unavailable" : count(tokens) + " token usage");
   return lines.join("\n");
 }
-function Chart({ stats, points, max, caption, unit, color, areas, describe }) {
+function Chart({ stats, points, max, threshold = 0, caption, unit, color, areas, describe }) {
   const [selected, select] = useState8();
   const span = stats.end - stats.start;
   const gap = 180;
   const x = (at2) => (at2 - stats.start) * 1e3 / span;
-  const y = (v) => 40 - 35 * v / max;
+  const scale = max ?? Math.max(1, threshold, ...points.map(([, value]) => value));
+  const y = (v) => 40 - 35 * v / scale;
   let d = "";
   for (let i = 0; !areas && i < points.length; i++) {
     const [at2, v, gapBefore] = points[i], previous = points[i - 1];
@@ -3920,6 +3921,7 @@ function Chart({ stats, points, max, caption, unit, color, areas, describe }) {
         role: "slider",
         tabIndex: 0,
         "aria-label": caption + " readings",
+        "aria-description": threshold > 0 ? "Current limit " + count(threshold) + " " + unit : void 0,
         "aria-valuemin": 1,
         "aria-valuemax": points.length,
         "aria-valuenow": cursor < 0 ? points.length : cursor + 1,
@@ -3948,7 +3950,19 @@ function Chart({ stats, points, max, caption, unit, color, areas, describe }) {
         }
       } : {}
     },
-    /* @__PURE__ */ React9.createElement("svg", { viewBox: "0 0 1000 46", preserveAspectRatio: "none", height: "46", width: "100%", "aria-hidden": "true" }, areas || /* @__PURE__ */ React9.createElement(
+    /* @__PURE__ */ React9.createElement("svg", { viewBox: "0 0 1000 46", preserveAspectRatio: "none", height: "46", width: "100%", "aria-hidden": "true" }, threshold > 0 && /* @__PURE__ */ React9.createElement(
+      "line",
+      {
+        x1: "0",
+        x2: "1000",
+        y1: y(threshold),
+        y2: y(threshold),
+        stroke: "var(--gl-red)",
+        strokeOpacity: "0.6",
+        strokeWidth: "1",
+        vectorEffect: "non-scaling-stroke"
+      }
+    ), areas || /* @__PURE__ */ React9.createElement(
       "path",
       {
         d,
@@ -4090,7 +4104,7 @@ function QuotaCharts({ stats }) {
     );
   }));
 }
-function HealthCharts({ stats, projects }) {
+function HealthCharts({ stats, projects, limits: limits2 }) {
   const disks = /* @__PURE__ */ new Map();
   for (const sample of stats.samples) {
     for (const [device, disk] of Object.entries(sample.workspace_disks || {})) {
@@ -4102,7 +4116,7 @@ function HealthCharts({ stats, projects }) {
       series.points.push([sample.at, disk.free_mib]);
     }
   }
-  return /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-group" }, "Machine health \xB7 shared"), !stats.samples.length && /* @__PURE__ */ React9.createElement("p", null, "No measurements in this interval. Look at Settings \u2192 System for the scheduler and retention limits."), readings.map(([key, name, unit, color]) => {
+  return /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-group" }, "Machine health \xB7 shared"), !stats.samples.length && /* @__PURE__ */ React9.createElement("p", null, "No measurements in this interval. Look at Settings \u2192 System for the scheduler and retention limits."), readings.map(([key, name, unit, color, limit]) => {
     const points = stats.samples.map((r) => [r.at, r[key]]).filter((r) => r[1] != null);
     return /* @__PURE__ */ React9.createElement(
       Chart,
@@ -4113,7 +4127,8 @@ function HealthCharts({ stats, projects }) {
         caption: disks.size && key === "disk_mib" ? "Hermes free disk" : name,
         unit,
         color,
-        max: key === "cpu_percent" ? 100 : Math.max(1, ...points.map((x) => x[1]))
+        threshold: limits2[limit],
+        max: key === "cpu_percent" ? 100 : void 0
       }
     );
   }), [...disks].map(([device, { names: names3, points }]) => /* @__PURE__ */ React9.createElement(
@@ -4125,7 +4140,7 @@ function HealthCharts({ stats, projects }) {
       caption: "Scratch disk free space \xB7 " + [...names3].join(", ") + (disks.size > 1 ? " \xB7 " + device : ""),
       unit: "MiB",
       color: "var(--gl-teal)",
-      max: Math.max(1, ...points.map((x) => x[1]))
+      threshold: limits2.disk_mib
     }
   )));
 }
@@ -4235,8 +4250,8 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
       name: "Timeline",
       sub: "Select a block for details, a lane for nearby events or Events to search all runs."
     },
-    /* @__PURE__ */ React9.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-row", role: "group", "aria-label": "Show timeline rows" }, Object.entries({ tasks: "Tasks", jobs: "Scheduled runs", stats: "Stats" }).map(([key, name]) => /* @__PURE__ */ React9.createElement(Check, { key, checked: filters[key], onChange: (on) => setFilters({ ...filters, [key]: on }) }, name))), /* @__PURE__ */ React9.createElement(Help, { title: "How do I read this timeline?" }, /* @__PURE__ */ React9.createElement("p", null, "Choose Tasks for cards or Scheduled runs for jobs and Staff lanes. Stripes mark waiting time, diamonds mark refused starts and orange lines mark skipped schedules. A job can show both."), /* @__PURE__ */ React9.createElement("p", null, "Stats shows Worker slots, token use, quota and shared machine health. Overlapping Workers appear on separate tracks. Hiding a card or job keeps its runs in Stats. Staff use no slots."), /* @__PURE__ */ React9.createElement("p", null, "The second line shows the latest outcome, destination and status, even in a past interval. Select the ID to copy it. Hover over the title for work and wait times, disk usage and tokens for whole runs overlapping this interval. Card disk shows the latest size of the whole card folder across all Workers, even when viewing an earlier run."), /* @__PURE__ */ React9.createElement("p", null, "Token areas estimate consumption by spreading each reported total evenly over its run. Colors stack when agents overlap. Runs without reports are omitted. Codex percentages show the quota left in each account window."), /* @__PURE__ */ React9.createElement("p", null, "Machine charts show the latest value in the interval. Point, tap or focus a chart and use the arrow keys to inspect readings. Home and End go to the first and last values."))),
-    !filters.stats && !groups.some(Boolean) ? /* @__PURE__ */ React9.createElement(Empty, null, "Choose another row type to see activity in this interval.") : /* @__PURE__ */ React9.createElement(React9.Fragment, null, !stats.timeline.length && /* @__PURE__ */ React9.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React9.createElement("p", null, "No runs or skips here yet. Try a longer interval or check the project\u2019s schedules.")), /* @__PURE__ */ React9.createElement("div", { className: "gl-legend" }, [...agents].map((name) => /* @__PURE__ */ React9.createElement("span", { key: name }, /* @__PURE__ */ React9.createElement("i", { style: { background: color(name) } }), label(name))), filters.tasks && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-stripe" }), "Waiting"), (filters.tasks || filters.jobs) && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-ref" }), "Refused"), filters.jobs && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-skip" }), "Skipped")), /* @__PURE__ */ React9.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Timeline and resource charts" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-timeline" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-axis-row gl-axis" }, /* @__PURE__ */ React9.createElement("div", null, "Local time"), /* @__PURE__ */ React9.createElement("div", null, axis.map((n) => /* @__PURE__ */ React9.createElement("time", { key: n, style: { left: pct(100 * n), transform: "translateX(-" + 100 * n + "%)" } }, tick(stats.start + span * n))))), groups, filters.stats && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(TokenChart, { stats, color }), /* @__PURE__ */ React9.createElement(QuotaCharts, { stats }), /* @__PURE__ */ React9.createElement(HealthCharts, { stats, projects })))))
+    /* @__PURE__ */ React9.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-row", role: "group", "aria-label": "Show timeline rows" }, Object.entries({ tasks: "Tasks", jobs: "Scheduled runs", stats: "Stats" }).map(([key, name]) => /* @__PURE__ */ React9.createElement(Check, { key, checked: filters[key], onChange: (on) => setFilters({ ...filters, [key]: on }) }, name))), /* @__PURE__ */ React9.createElement(Help, { title: "How do I read this timeline?" }, /* @__PURE__ */ React9.createElement("p", null, "Choose Tasks for cards or Scheduled runs for jobs and Staff lanes. Stripes mark waiting time, diamonds mark refused starts and orange lines mark skipped schedules. A job can show both."), /* @__PURE__ */ React9.createElement("p", null, "Stats shows Worker slots, token use, quota and shared machine health. Overlapping Workers appear on separate tracks. Hiding a card or job keeps its runs in Stats. Staff use no slots."), /* @__PURE__ */ React9.createElement("p", null, "The second line shows the latest outcome, destination and status, even in a past interval. Select the ID to copy it. Hover over the title for work and wait times, disk usage and tokens for whole runs overlapping this interval. Card disk shows the latest size of the whole card folder across all Workers, even when viewing an earlier run."), /* @__PURE__ */ React9.createElement("p", null, "Token areas estimate consumption by spreading each reported total evenly over its run. Colors stack when agents overlap. Runs without reports are omitted. Codex percentages show the quota left in each account window."), /* @__PURE__ */ React9.createElement("p", null, "Machine charts show the latest value in the interval. Thin red lines mark the current limits in Settings \u2192 System, even in earlier intervals. Point, tap or focus a chart and use the arrow keys to inspect readings. Home and End go to the first and last values."))),
+    !filters.stats && !groups.some(Boolean) ? /* @__PURE__ */ React9.createElement(Empty, null, "Choose another row type to see activity in this interval.") : /* @__PURE__ */ React9.createElement(React9.Fragment, null, !stats.timeline.length && /* @__PURE__ */ React9.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React9.createElement("p", null, "No runs or skips here yet. Try a longer interval or check the project\u2019s schedules.")), /* @__PURE__ */ React9.createElement("div", { className: "gl-legend" }, [...agents].map((name) => /* @__PURE__ */ React9.createElement("span", { key: name }, /* @__PURE__ */ React9.createElement("i", { style: { background: color(name) } }), label(name))), filters.tasks && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-stripe" }), "Waiting"), (filters.tasks || filters.jobs) && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-ref" }), "Refused"), filters.jobs && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-skip" }), "Skipped")), /* @__PURE__ */ React9.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Timeline and resource charts" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-timeline" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-axis-row gl-axis" }, /* @__PURE__ */ React9.createElement("div", null, "Local time"), /* @__PURE__ */ React9.createElement("div", null, axis.map((n) => /* @__PURE__ */ React9.createElement("time", { key: n, style: { left: pct(100 * n), transform: "translateX(-" + 100 * n + "%)" } }, tick(stats.start + span * n))))), groups, filters.stats && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(TokenChart, { stats, color }), /* @__PURE__ */ React9.createElement(QuotaCharts, { stats }), /* @__PURE__ */ React9.createElement(HealthCharts, { stats, projects, limits: state.settings })))))
   );
 }
 function Timeline({ stats: data, projects, list, filters, setFilters, project }) {
@@ -6759,7 +6774,7 @@ var scopes = {
 };
 var numeric = (value) => validId(String(value)) ? Number(value) : value;
 var same2 = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-var globalTabs = ["System", "Services", "Repairs", "Developer settings", "Updates"];
+var globalTabs = ["System", "Services", "Repairs", "Updates", "Developer settings"];
 function Settings() {
   const { state, selection, destination, guard: guard2 } = useApp();
   const [section, show] = useState17(

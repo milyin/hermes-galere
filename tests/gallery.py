@@ -44,6 +44,7 @@ def example(home, *, extra_repositories=(), label="ready"):
                 cpu_percent=round(8 + slots * (27 + 12 * math.sin(t / 6) + 7 * math.sin(t / 2))),
                 available_mib=round(12500 - slots * (2300 + 540 * math.sin(t / 19))),
                 disk_mib=round(47000 - slots * 3350 - t * 7),
+                workspace_disks={"7": dict(free_mib=12500 - slots * 2200 - t * 12, projects=[project])},
             )
             home.engine.sample(
                 quotas={
