@@ -46,6 +46,18 @@ function recoveryFor(overview) {
   return overview.build !== GALERE_BUILD ? 'reload' : ''
 }
 
+// ctx.rest follows the focused chat, which may have no Galère plugin.
+// Address the installation owner on that same connection without changing chats.
+async function ownerRequest(route, body, timeoutMs) {
+  if (route === 'github-key' || ['check_update', 'update_plugin'].includes(body.action))
+    return { ok: false, error: 'Switch to the default Hermes profile to do this.' }
+  const connection = host.state.focusedSessionOwner.get()?.connectionId || host.state.connectionId.get()
+  const routes = connection ? await host.profileRoutes(connection) : []
+  const owner = routes.find((r) => r.connectionId === connection && r.targetProfile === 'default')
+  if (!owner) return { ok: false, error: 'Open Galère in the default Hermes profile on this connection.' }
+  return host.requestProfile(owner, 'plugin.galere.webapp', { route, body }, timeoutMs)
+}
+
 const sheets = {
   wizard: Wizard,
   appSetup: AppSetup,
@@ -113,6 +125,7 @@ function App({ ctx, selection }) {
       const body = { ...payload, build: GALERE_BUILD }
       // A fresh profile can spend up to two minutes installing Hermes defaults.
       const timeoutMs = payload.action === 'profile' ? 210000 : 120000
+      if (host.state.profile.get() !== 'default') return ownerRequest(route, body, timeoutMs)
       const gateway = () => host.request('plugin.galere.webapp', { route, body }, timeoutMs)
       if (direct.current) return gateway()
       const reply = await ctx.rest('/' + route, { method: 'POST', body, timeoutMs })
@@ -379,6 +392,7 @@ function App({ ctx, selection }) {
     setup,
     selection,
     selectable,
+    defaultProfile: !state?.staff && host.state.profile.get() === 'default',
     state,
     project: current,
     destination,

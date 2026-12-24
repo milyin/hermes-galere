@@ -1,4 +1,4 @@
-const GALERE_BUILD = "d54f3b38823752c6";
+const GALERE_BUILD = "95c25173df8ea846";
 // main.jsx
 import React19, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState18, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -354,7 +354,7 @@ function useInvalidFocus(root, pending) {
   return () => move((n) => n + 1);
 }
 function ImportKey({ appId, onSaved, imported = false }) {
-  const { send, state, perform, ask, update, operation } = useApp();
+  const { send, defaultProfile, perform, ask, update, operation } = useApp();
   const picker = useRef();
   const [issue, setIssue] = useState("");
   const [saved, setSaved] = useState("");
@@ -364,7 +364,7 @@ function ImportKey({ appId, onSaved, imported = false }) {
   useEffect(() => {
     setIssue("");
   }, [id2]);
-  if (state.staff)
+  if (!defaultProfile)
     return /* @__PURE__ */ React.createElement("p", null, "Switch to the default Hermes profile to import private keys. You can still check access with keys already in Hermes.");
   const upload = (file, replace = false) => perform(
     async () => {
@@ -668,7 +668,7 @@ function Row({ name, item, requirement, available, missing, children, ready, act
   return /* @__PURE__ */ React2.createElement("tr", null, /* @__PURE__ */ React2.createElement("th", { scope: "row" }, name), /* @__PURE__ */ React2.createElement("td", { "data-label": "Requirement" }, level === "coding" || item?.group === "coding" && level !== "optional" ? "Codex or Copilot" : levels[level]), /* @__PURE__ */ React2.createElement("td", { "data-label": "Availability" }, item ? /* @__PURE__ */ React2.createElement(Tag, { tone: item.available ? "good" : level === "optional" ? "dim" : "amber" }, item.available ? available : missing) : "\u2014"), /* @__PURE__ */ React2.createElement("td", { "data-label": "Configuration" }, /* @__PURE__ */ React2.createElement("div", { className: "gl-check-result" }, /* @__PURE__ */ React2.createElement("div", { className: "gl-grow" }, item ? /* @__PURE__ */ React2.createElement(React2.Fragment, null, item.configured ? /* @__PURE__ */ React2.createElement("strong", { className: "gl-ready" }, "Ready") : level !== "optional" && /* @__PURE__ */ React2.createElement("strong", null, "Action needed"), item.configured ? ready : children) : "\u2014"), action)));
 }
 function Prerequisites({ inWizard = false, restore = false }) {
-  const { setup, open, state } = useApp();
+  const { setup, open, defaultProfile } = useApp();
   const { report, checking, failure, retry, stale } = setup;
   const statusId = useId2();
   useEffect2(() => {
@@ -729,7 +729,7 @@ function Prerequisites({ inWizard = false, restore = false }) {
       github2?.error || (restore ? "Give Gal\xE8re access to the repository that stores your configuration backup." : "Give Gal\xE8re a bot identity to open pull requests. You approve them from your own account.")
     )))),
     failure && /* @__PURE__ */ React2.createElement("div", { className: "gl-pad" }, /* @__PURE__ */ React2.createElement(Problem, null, failure)),
-    state.staff && /* @__PURE__ */ React2.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React2.createElement("p", null, "To import a new App key, switch to the default Hermes profile.")),
+    !defaultProfile && /* @__PURE__ */ React2.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React2.createElement("p", null, "To import a new App key, switch to the default Hermes profile.")),
     /* @__PURE__ */ React2.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React2.createElement("span", { role: "status", id: statusId }, message), /* @__PURE__ */ React2.createElement(LogLink, { action: "check_prerequisites" }), !inWizard && /* @__PURE__ */ React2.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React2.createElement(
       Button,
       {
@@ -6625,7 +6625,7 @@ import { ToggleRow } from "@hermes/plugin-sdk";
 // updates.jsx
 import React17, { useEffect as useEffect14, useState as useState16 } from "react";
 function Updates() {
-  const { state, perform, write, ask } = useApp();
+  const { state, defaultProfile, perform, write, ask } = useApp();
   const [offer, show] = useState16();
   const check = () => perform(async () => {
     show();
@@ -6644,7 +6644,7 @@ function Updates() {
       "primary"
     );
   };
-  return /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement(Panel, { name: "Gal\xE8re updates", sub: "Applies to this Hermes installation and all managed profiles." }, /* @__PURE__ */ React17.createElement("div", { className: "gl-pad gl-stack" }, /* @__PURE__ */ React17.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React17.createElement("strong", null, "Gal\xE8re ", state.version), /* @__PURE__ */ React17.createElement("span", null, "Build ", /* @__PURE__ */ React17.createElement("code", null, state.build)), /* @__PURE__ */ React17.createElement("span", { className: "gl-spacer" }), !state.staff && /* @__PURE__ */ React17.createElement(Button, { onClick: check }, "Check for updates")), state.staff && /* @__PURE__ */ React17.createElement("p", null, "Open Gal\xE8re in the default Hermes profile to check for and install updates."), offer && /* @__PURE__ */ React17.createElement("div", { className: "gl-row", role: "status" }, offer.status === "pinned" ? /* @__PURE__ */ React17.createElement("span", null, "Revision pinned. Review the pin in Hermes before changing versions.") : /* @__PURE__ */ React17.createElement("span", null, "Installed revision ", /* @__PURE__ */ React17.createElement("code", null, offer.current.slice(0, 12))), offer.status === "current" && /* @__PURE__ */ React17.createElement(Tag, { tone: "good" }, "Up to date"), offer.status === "installed" && /* @__PURE__ */ React17.createElement("strong", null, "Update installed. Reload the tab to verify."), offer.status === "available" && /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement("span", null, "Available revision ", /* @__PURE__ */ React17.createElement("code", null, offer.latest.slice(0, 12))), /* @__PURE__ */ React17.createElement(Button, { tone: "primary", onClick: install }, "Update Gal\xE8re"))), /* @__PURE__ */ React17.createElement(Help, { title: "Verify a Gal\xE8re update" }, /* @__PURE__ */ React17.createElement("p", null, "This tab loaded Gal\xE8re ", state.version, ", build ", /* @__PURE__ */ React17.createElement("code", null, state.build), ". Compare it with the build reported by ", /* @__PURE__ */ React17.createElement("code", null, "hermes galere-check"), " on the gateway machine.", " ", /* @__PURE__ */ React17.createElement(Doc, { topic: "update" }, "How to verify an update")), /* @__PURE__ */ React17.createElement("p", null, "The scheduler reloads Gal\xE8re in idle Staff profiles after an update. Let active turns finish. If scheduling is off, run ", /* @__PURE__ */ React17.createElement("code", null, "hermes galere-check --refresh-staff"), ".", " ", /* @__PURE__ */ React17.createElement(LogLink, { action: "refresh_staff" }, "View profile reloads")), /* @__PURE__ */ React17.createElement("p", null, "If the check reports an older HTTP API, the WebApp can still use the gateway. For scripts that call the API directly, run ", /* @__PURE__ */ React17.createElement("code", null, "hermes galere-check --refresh-http"), ".", " ", /* @__PURE__ */ React17.createElement(LogLink, { action: "refresh_http" }, "View API reloads"))))), /* @__PURE__ */ React17.createElement(
+  return /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement(Panel, { name: "Gal\xE8re updates", sub: "Applies to this Hermes installation and all managed profiles." }, /* @__PURE__ */ React17.createElement("div", { className: "gl-pad gl-stack" }, /* @__PURE__ */ React17.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React17.createElement("strong", null, "Gal\xE8re ", state.version), /* @__PURE__ */ React17.createElement("span", null, "Build ", /* @__PURE__ */ React17.createElement("code", null, state.build)), /* @__PURE__ */ React17.createElement("span", { className: "gl-spacer" }), defaultProfile && /* @__PURE__ */ React17.createElement(Button, { onClick: check }, "Check for updates")), !defaultProfile && /* @__PURE__ */ React17.createElement("p", null, "Open Gal\xE8re in the default Hermes profile to check for and install updates."), offer && /* @__PURE__ */ React17.createElement("div", { className: "gl-row", role: "status" }, offer.status === "pinned" ? /* @__PURE__ */ React17.createElement("span", null, "Revision pinned. Review the pin in Hermes before changing versions.") : /* @__PURE__ */ React17.createElement("span", null, "Installed revision ", /* @__PURE__ */ React17.createElement("code", null, offer.current.slice(0, 12))), offer.status === "current" && /* @__PURE__ */ React17.createElement(Tag, { tone: "good" }, "Up to date"), offer.status === "installed" && /* @__PURE__ */ React17.createElement("strong", null, "Update installed. Reload the tab to verify."), offer.status === "available" && /* @__PURE__ */ React17.createElement(React17.Fragment, null, /* @__PURE__ */ React17.createElement("span", null, "Available revision ", /* @__PURE__ */ React17.createElement("code", null, offer.latest.slice(0, 12))), /* @__PURE__ */ React17.createElement(Button, { tone: "primary", onClick: install }, "Update Gal\xE8re"))), /* @__PURE__ */ React17.createElement(Help, { title: "Verify a Gal\xE8re update" }, /* @__PURE__ */ React17.createElement("p", null, "This tab loaded Gal\xE8re ", state.version, ", build ", /* @__PURE__ */ React17.createElement("code", null, state.build), ". Compare it with the build reported by ", /* @__PURE__ */ React17.createElement("code", null, "hermes galere-check"), " on the gateway machine.", " ", /* @__PURE__ */ React17.createElement(Doc, { topic: "update" }, "How to verify an update")), /* @__PURE__ */ React17.createElement("p", null, "The scheduler reloads Gal\xE8re in idle Staff profiles after an update. Let active turns finish. If scheduling is off, run ", /* @__PURE__ */ React17.createElement("code", null, "hermes galere-check --refresh-staff"), ".", " ", /* @__PURE__ */ React17.createElement(LogLink, { action: "refresh_staff" }, "View profile reloads")), /* @__PURE__ */ React17.createElement("p", null, "If the check reports an older HTTP API, the WebApp can still use the gateway. For scripts that call the API directly, run ", /* @__PURE__ */ React17.createElement("code", null, "hermes galere-check --refresh-http"), ".", " ", /* @__PURE__ */ React17.createElement(LogLink, { action: "refresh_http" }, "View API reloads"))))), /* @__PURE__ */ React17.createElement(
     Panel,
     {
       name: "Project templates",
@@ -7485,6 +7485,15 @@ function recoveryFor(overview) {
   if (overview.build !== overview.installed_build) return "restart";
   return overview.build !== GALERE_BUILD ? "reload" : "";
 }
+async function ownerRequest(route, body, timeoutMs) {
+  if (route === "github-key" || ["check_update", "update_plugin"].includes(body.action))
+    return { ok: false, error: "Switch to the default Hermes profile to do this." };
+  const connection = host2.state.focusedSessionOwner.get()?.connectionId || host2.state.connectionId.get();
+  const routes = connection ? await host2.profileRoutes(connection) : [];
+  const owner = routes.find((r) => r.connectionId === connection && r.targetProfile === "default");
+  if (!owner) return { ok: false, error: "Open Gal\xE8re in the default Hermes profile on this connection." };
+  return host2.requestProfile(owner, "plugin.galere.webapp", { route, body }, timeoutMs);
+}
 var sheets = {
   wizard: Wizard,
   appSetup: AppSetup,
@@ -7545,6 +7554,7 @@ function App({ ctx, selection }) {
     async (route, payload) => {
       const body = { ...payload, build: GALERE_BUILD };
       const timeoutMs = payload.action === "profile" ? 21e4 : 12e4;
+      if (host2.state.profile.get() !== "default") return ownerRequest(route, body, timeoutMs);
       const gateway = () => host2.request("plugin.galere.webapp", { route, body }, timeoutMs);
       if (direct.current) return gateway();
       const reply = await ctx.rest("/" + route, { method: "POST", body, timeoutMs });
@@ -7784,6 +7794,7 @@ function App({ ctx, selection }) {
     setup,
     selection,
     selectable,
+    defaultProfile: !state?.staff && host2.state.profile.get() === "default",
     state,
     project: current,
     destination,

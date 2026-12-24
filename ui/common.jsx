@@ -391,7 +391,7 @@ export function useInvalidFocus(root, pending) {
   return () => move((n) => n + 1)
 }
 export function ImportKey({ appId, onSaved, imported = false }) {
-  const { send, state, perform, ask, update, operation } = useApp()
+  const { send, defaultProfile, perform, ask, update, operation } = useApp()
   const picker = useRef()
   const [issue, setIssue] = useState('')
   const [saved, setSaved] = useState('')
@@ -401,7 +401,7 @@ export function ImportKey({ appId, onSaved, imported = false }) {
   useEffect(() => {
     setIssue('')
   }, [id])
-  if (state.staff)
+  if (!defaultProfile)
     return (
       <p>
         Switch to the default Hermes profile to import private keys. You can still check access with keys
