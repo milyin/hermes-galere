@@ -94,6 +94,7 @@
         <div class="crumb"><a href="/hermes-galere/pr-preview/pr-59/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Run a project</div>
         <article class=""><h1 id="manage-cards-and-approvals">Manage cards and approvals</h1>
 <p>Open <strong>Cards</strong> to find a task, check its next step or intervene. A <strong>card</strong> is Galère’s record of a task. It holds a title, links, priority, prerequisites and a <a href="/hermes-galere/pr-preview/pr-59/docs/pipelines/">pipeline</a>. Keep requirements, decisions and deliverables in the linked sources so every Worker can find them.</p>
+<p>Click a short card ID to select and copy the full ID. If the browser denies clipboard access, use <strong>Copy</strong> on the selection. Select the title to open the card.</p>
 <h2 id="intake-label">Intake label<a class="permalink" href="#intake-label" aria-label="Link to Intake label">#</a></h2>
 <p>The <strong>intake label</strong> is the GitHub label that selects open issues for this installation. The default is <code>galere</code>. <a href="/hermes-galere/pr-preview/pr-59/docs/connect/#enter-repository-details">Create it in every project repository</a> before verifying access. The label must exist even when no issue carries it. The <a href="/hermes-galere/pr-preview/pr-59/docs/team/#github-manager">GitHub Manager</a> checks all repositories configured for the project. Each eligible issue gets one card in that project.</p>
 <ul>
@@ -170,6 +171,14 @@
 <p>The card shows <strong>waiting for closure</strong> and uses no Worker slot. Work resumes automatically after the prerequisite closes and the other dependencies are ready. If a Worker already reported this blocker, the Manager records the dependency and retries the step once to put it in this wait. Resolve any separate questions first.</p>
 <p>A Developer who discovers a prerequisite includes its URL and any merge requirement in the blocked result as well as the issue comment. During a health check the Technician can use this reason to add the missing prerequisites and put the card into the same wait. If a link is ambiguous or has no card, the Technician can ask the GitHub Manager to check the source and intake eligibility.</p>
 <h2 id="understand-a-cards-status">Understand a card’s status<a class="permalink" href="#understand-a-cards-status" aria-label="Link to Understand a card’s status">#</a></h2>
+<p>Open <strong>Cards → Local settings</strong> to choose which statuses to include, even when no card currently has that status. The selection appears as <strong>Custom statuses</strong> under <strong>Card status</strong>. Choose <strong>All cards</strong> to check the whole board or <strong>Restore defaults</strong> to return to the original view. Galère saves your choices for this project on this device. They have no effect on scheduling.</p>
+<p>You can also turn these columns on or off independently.</p>
+<ul>
+<li><strong>Status</strong> shows what is happening now. Operator control and parking take precedence over a running turn, a wait or the pipeline phase.</li>
+<li><strong>Last outcome</strong> shows the most recent operation result in this execution, including decisions and automatic checks. A dash means no result yet. Restarting a card starts a new execution.</li>
+<li><strong>Current step</strong> shows the Worker, decision or check at the current destination, with the pipeline and step names underneath. A blocked card keeps its step until you resolve the block.</li>
+<li><strong>Pipeline phase</strong> shows the underlying phase even while the status reflects a run or hold. For example, a card can show <strong>Running</strong> during the <strong>Merge queued</strong> phase.</li>
+</ul>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -372,7 +381,7 @@
 <p>After routine cleanup, if free space on the Hermes or scratch disk falls below the <a href="/hermes-galere/pr-preview/pr-59/docs/configuration/#installation-settings">free space minimum</a>, Galère parks at most one card per scheduler check across all running projects. It considers cards unchanged for at least seven days, oldest change first. The card must be blocked or waiting for approval, a proposal decision, prerequisites or subtasks. Its saved directory must be nonempty and on an affected disk, even if the project now uses a different folder. Galère skips cards with a hold, an active run, queued messages or pending cleanup.</p>
 <p><strong>Parking removes all of the card’s checkouts, including unpublished changes.</strong> The issue stays reserved. Check <strong>Overview → Needs your decision</strong> for the low disk space notice. Choose <strong>View card → Unpark</strong> to resume from the saved step. Recovering disk space alone leaves the card parked.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/10d89ee176c5ba69f88a818fe517b8de05614500/docs/CARDS.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/0da8ec4f590d6d0049ae0ab9f6cc4d9ffda700fd/docs/CARDS.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-59/docs/webapp/"><span>Previous</span>WebApp tour</a><a href="/hermes-galere/pr-preview/pr-59/docs/forum/"><span>Next</span>Forum and Staff messages</a>
         </nav>
