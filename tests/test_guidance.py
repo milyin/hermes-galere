@@ -245,7 +245,7 @@ def discovery():
         return httpx.Response(status, json=data)
 
     with httpx.Client(transport=httpx.MockTransport(github)) as client:
-        yield Apps(lambda: pem, client), calls, responses
+        yield Apps(lambda: json.dumps({1: pem}), client), calls, responses
 
 
 def test_discovery_only_reads_the_requested_repository(discovery):
@@ -333,7 +333,7 @@ def test_verify_distinguishes_label_from_access(status, expected):
         ("action", "scheduler", "enabled", "no"),
         ("action", "card.accept", "delivery", "false"),
         ("action", "say", "session", 123),
-        ("action", "verify", "check_label", "false"),
+        ("action", "resume", "require_scheduler", "false"),
         ("action", "memory", "expected", None),
     ],
 )

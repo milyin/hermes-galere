@@ -184,23 +184,8 @@ export function ProjectPage() {
     file: 'project',
     view: section,
     show: (next) => show(next || 'General'),
-    start: (config) => ({ cfg: config, peers: Object.entries(config.peers) }),
-    prepare: (form) => {
-      if (
-        form.peers.some(([label, branch]) => !label.trim() || !branch.trim()) ||
-        new Set(form.peers.map(([label]) => label.trim().toLowerCase())).size !== form.peers.length
-      ) {
-        show('General')
-        error(new Error('Give every peer a distinct label and a target branch.'))
-        return
-      }
-      return {
-        config: normalize({
-          ...form.cfg,
-          peers: Object.fromEntries(form.peers.map((row) => row.map((v) => v.trim()))),
-        }),
-      }
-    },
+    start: (config) => config,
+    prepare: (config) => ({ config: normalize(config) }),
     clear,
     failure: error,
     afterSave: clear,
@@ -208,10 +193,10 @@ export function ProjectPage() {
   useEffect(() => {
     if (destination === 'project.yaml') editor.changeView(destination, true)
   }, [])
-  const { cfg, peers } = editor.form
-  const patch = (changes) => editor.update({ ...editor.form, cfg: { ...cfg, ...changes } })
+  const cfg = editor.form
+  const patch = (changes) => editor.update({ ...cfg, ...changes })
   const verify = () => {
-    const config = normalize({ ...cfg, peers: Object.fromEntries(peers) })
+    const config = normalize(cfg)
     perform(async () => {
       status('Verifying…')
       clear()
@@ -231,8 +216,6 @@ export function ProjectPage() {
     verify,
     verified,
     working,
-    peers,
-    updatePeers: (next) => editor.update({ ...editor.form, peers: next }),
   }
   return (
     <div className="gl-designer" {...editor.bind}>
@@ -296,7 +279,7 @@ export function ProjectPage() {
   )
 }
 
-function Project({ cfg, patch, errors, peers, updatePeers }) {
+function Project({ cfg, patch, errors }) {
   const bind = (k) => ({ value: cfg[k], onChange: (v) => patch({ [k]: v }), error: errors[k] })
   const aliases = Object.keys(cfg.apps)
   return (
@@ -493,32 +476,6 @@ function Project({ cfg, patch, errors, peers, updatePeers }) {
           ))}
         </div>
       </Panel>
-      <Help title="Sharing a repository with another installation?">
-        <p>
-          Give each installation a distinct intake label. Add <Doc topic="peers">peer labels</Doc> here to
-          check each target branch before closing a shared issue.
-        </p>
-        {peers.map(([tag, branch], index) => (
-          <div className="gl-row" key={index}>
-            <Input
-              label={'Peer label ' + (index + 1)}
-              value={tag}
-              onChange={(v) => updatePeers(peers.map((row, i) => (i === index ? [v, branch] : row)))}
-            />
-            <Input
-              label={'Target branch for peer ' + (index + 1)}
-              value={branch}
-              onChange={(v) => updatePeers(peers.map((row, i) => (i === index ? [tag, v] : row)))}
-            />
-            <Button tone="small" onClick={() => updatePeers(peers.filter((_, i) => index !== i))}>
-              Remove peer
-            </Button>
-          </div>
-        ))}
-        <Button tone="small" onClick={() => updatePeers([...peers, ['', '']])}>
-          Add peer
-        </Button>
-      </Help>
     </>
   )
 }

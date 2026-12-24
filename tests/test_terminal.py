@@ -481,7 +481,7 @@ def test_terminal_renews_only_requested_installation_for_git_and_gh(tmp_path, mo
             assert names["demo/docs"] == names["demo/project"] == "GH_CONFIG_DIR"
             assert names["demo/library"] == "GH_CONFIG_DIR_2"
             assert not (Path(other) / "hosts.yml").exists()
-            check("fixture-2", GH_TOKEN=auth["GH_TOKEN_2"])
+            assert "GH_TOKEN_2" not in auth
             check(None, GH_CONFIG_DIR="unknown")
             check(None, GH_TOKEN="unknown")
             assert requests == [first, second]

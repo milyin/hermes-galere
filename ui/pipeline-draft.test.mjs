@@ -29,7 +29,6 @@ const cfg = {
   umbrella_pipeline: 'goal',
   workers: { Builder: { model: 'keep-this' } },
   schedules: { other: { enabled: false } },
-  routes: { priority: 'build' },
   loop_limit: 3,
   steps: {
     build: {
@@ -79,7 +78,7 @@ const cfg = {
     },
   },
 }
-const validate = (d) => firstError(d, cfg, (tag) => !!tag)
+const validate = (d) => firstError(d, cfg)
 test('a clean draft round trips with every unrelated field and no rename', () => {
   assert.deepEqual(materialize(draftFor(cfg), cfg), { config: cfg })
 })
@@ -98,7 +97,7 @@ test('names can be temporarily blank or collide without changing references', ()
   assert.equal(validate(d), undefined)
   const { config, rename_pipelines } = materialize(d, cfg)
   assert.deepEqual(rename_pipelines, { build: 'delivery', findings: 'investigate' })
-  assert.equal(config.routes.priority, 'delivery')
+  assert.equal(config.default_pipeline, 'delivery')
   const delivery = config.pipelines.delivery
   assert.equal(delivery.entry, 'propose')
   assert.equal(delivery.states.release.on.revise.to, 'propose')
@@ -145,17 +144,9 @@ test('a new branch cannot be published without a destination', () => {
   assert.equal(validate(d).result, 'ready')
   assert.deepEqual(cfg.pipelines.build.states.begin.on.done, { to: 'finish' })
 })
-test('a legal custom result never picks up inherited fields from the assignment table', () => {
-  const node = { worker: 'Builder', assignment: 'develop', on: { constructor: { to: 'review' } } }
-  assert.deepEqual(
-    requirements(
-      node,
-      'constructor',
-      { constructor: { require: ['reason'] } },
-      { required: {}, external: { develop: {} } },
-    ),
-    ['reason'],
-  )
+test('a legal custom choice name does not pick up inherited fields', () => {
+  const node = { worker: 'Builder', choices: { constructor: { require: ['reason'] } } }
+  assert.deepEqual(requirements(node, 'constructor', { publications: {} }), ['reason'])
 })
 
 test('unrelated project edits stay in the next revision, graph or binding edits conflict', () => {
@@ -176,9 +167,9 @@ test('unrelated project edits stay in the next revision, graph or binding edits 
   other.pipelines.build.entry = 'finish'
   assert.equal(compatible(), false)
   other.pipelines.build.entry = 'begin'
-  other.routes.second = 'build'
+  other.default_pipeline = 'other'
   assert.equal(compatible(), false)
-  delete other.routes.second
+  other.default_pipeline = cfg.default_pipeline
   other.steps.measure.choices.ready.prompt += '!'
   assert.equal(compatible(), false)
 })
@@ -187,8 +178,8 @@ test('raw spaces and trailing commas never change requirements or add an edit on
   const def = d.steps.build
   def.choices.done.require = ['reason', ' links.report ', '']
   const p = d.pipelines.build
-  const node = resolve(p, p.states.begin, d.steps)
-  assert.deepEqual(requirements(node, 'done', null, { inputs_required: {}, external_inputs: {} }), [
+  const node = resolve(p.states.begin, d.steps)
+  assert.deepEqual(requirements(node, 'done', { publications: {} }), [
     'reason',
     'links.report',
   ])
@@ -263,16 +254,14 @@ test('a publication belongs to a choice and never follows its route', () => {
       delivery: { title: 'Pull requests', require: [], external: ['links.delivery'] },
       review: { title: 'Delivery review', require: [], external: [] },
     },
-    inputs_required: {},
-    external_inputs: {},
   }
   choice.publish = 'delivery'
   for (const route of [{ to: 'finish' }, { to: 'begin' }, { pipeline: 'build' }]) {
     p.states.begin.on.done = route
-    const node = resolve(p, p.states.begin, d.steps)
-    assert.deepEqual(requirements(node, 'done', null, catalog), ['links.sample', 'links.delivery on GitHub'])
+    const node = resolve(p.states.begin, d.steps)
+    assert.deepEqual(requirements(node, 'done', catalog), ['links.sample', 'links.delivery on GitHub'])
     assert.equal(
-      conditions(node, 'done', null, catalog),
+      conditions(node, 'done', catalog),
       'Signed pull requests · Needs links.sample, links.delivery on GitHub',
     )
     assert.equal(materialize(d, cfg).config.steps.build.choices.done.publish, 'delivery')
@@ -280,7 +269,7 @@ test('a publication belongs to a choice and never follows its route', () => {
   choice.publish = 'review'
   delete choice.require
   assert.equal(
-    conditions(resolve(p, p.states.begin, d.steps), 'done', null, catalog),
+    conditions(resolve(p.states.begin, d.steps), 'done', catalog),
     'Signed delivery review',
   )
   choice.publish = 'integration'
@@ -331,24 +320,10 @@ test('changing a publication points to any incompatible destination without dele
   assert.equal(validate(d), undefined)
 })
 
-test('old workflows still show fields supplied by separate check positions', () => {
-  const d = draftFor(cfg),
-    p = d.pipelines.build
-  const catalog = { inputs_required: {}, external_inputs: { check_delivery: ['links.delivery'] } }
-  const node = p.states.begin
-  assert.deepEqual(requirements(resolve(p, node, d.steps), 'done', null, catalog), ['links.sample'])
-  p.states.finish = { operation: 'check_delivery' }
-  assert.deepEqual(requirements(resolve(p, node, d.steps), 'done', null, catalog), [
-    'links.sample',
-    'links.delivery on GitHub',
-  ])
-  assert.deepEqual(d.steps.build.choices.done.require, ['links.sample'])
-})
-
-test('a route to delivery verification persists the mandatory wait shown in the editor', () => {
+test('an integration publication persists the mandatory wait shown in the editor', () => {
   const d = draftFor(cfg)
   const states = d.pipelines.build.states
-  states.finish = { name: 'verify', operation: 'verify_delivery', on: {} }
+  d.steps.build.choices.done.publish = 'integration'
   states.begin.requires_closed = false
   const value = materialize(d, cfg).config
   assert.equal(value.pipelines.build.states.begin.requires_closed, true)

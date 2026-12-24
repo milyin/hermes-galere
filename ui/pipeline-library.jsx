@@ -8,8 +8,6 @@ import {
   fresh,
   setChoice,
   connects,
-  materialize,
-  legacyChecks,
   inputOf,
   nameError,
   nameHelp,
@@ -17,8 +15,6 @@ import {
   slot,
   countSlots,
   stepError,
-  requirements,
-  resolve,
 } from './pipeline-draft.mjs'
 
 const builtin = (catalog, kind) => (kind === 'wait' ? catalog.waits : catalog.operations)
@@ -82,7 +78,6 @@ function Index({ kind, id }) {
     ['Worker operations', 'step', Object.keys(d.steps)],
     ['Operator decisions', 'wait', Object.keys(catalog.waits)],
     ['Built-in operations', 'operation', catalog.builtins],
-    ['Earlier workflow', 'operation', legacyChecks(catalog, d)],
   ]
   const jump = (group, key) => show({ page: 'steps', kind: group, id: key }, '.gl-definition')
   const match = (group, k) =>
@@ -162,27 +157,17 @@ const help = {
   approve_local: 'The operator approved work that requires no integration.',
   revise: 'The operator requested changes.',
   stale: 'The evidence changed or the decision no longer applies.',
-  verified: 'The required evidence passed.',
-  invalid: 'The publication is missing or does not match the requirements.',
-  incomplete: 'Work or evidence is still missing.',
   done: 'No required tasks remain open.',
   satisfied: 'Every prerequisite is closed.',
   pending: 'Wait here for a change and check again.',
   closed: 'Finish this card.',
 }
 const guard = {
-  verify_delivery:
-    'Galère rechecks the operator agreement and delivery revisions immediately before integration.',
-  verify_plans: 'Galère rechecks the report, proposal and agreement before the Worker updates a plan.',
   close: 'Galère checks that the operator’s agreement still applies before closing.',
 }
 function Builtin({ id, kind, refs }) {
   const { catalog } = useDesigner()
   const { title, actor, inputs } = catalog.checks[id]
-  const fields = [
-    ...(catalog.inputs_required[id] || []),
-    ...(catalog.external_inputs[id] || []).map((k) => k + ' on GitHub'),
-  ]
   return (
     <>
       <div className="gl-panel-title">
@@ -195,18 +180,12 @@ function Builtin({ id, kind, refs }) {
           <dt>Identity</dt>
           <dd>{actor}</dd>
           <dt>Inputs</dt>
-          <dd>
-            {inputs} {fields.length > 0 && <code>{fields.join(', ')}</code>}
-          </dd>
+          <dd>{inputs}</dd>
           <dt>When to use</dt>
           <dd>
-            {id === 'verify_delivery'
-              ? 'Use after a Merger that waits for closed prerequisites. Work without an integration can go directly from approval to this check.'
-              : catalog.publication_checks.includes(id)
-                ? 'Place immediately after the Worker who supplies the evidence.'
-                : kind === 'wait'
-                  ? 'Wait for a decision on the external task.'
-                  : 'Galère runs this operation automatically.'}
+            {kind === 'wait'
+              ? 'Wait for a decision on the external task.'
+              : 'Galère runs this operation automatically.'}
             {catalog.kinds[id] && ' ' + catalog.inputs[catalog.kinds[id]] + '.'}
           </dd>
           {guard[id] && (
@@ -237,34 +216,18 @@ function Builtin({ id, kind, refs }) {
   )
 }
 
-function Preview({ id, refs }) {
-  const { d, cfg, catalog } = useDesigner()
+function Preview({ id }) {
+  const { d, cfg } = useDesigner()
   const { read, project } = useApp()
-  const [place, select] = useState()
   const [preview, set] = useState()
-  const code = (r) => r.pipe + '/' + r.step
-  const legacy = refs.some(({ pipe, step }) => {
-    const p = d.pipelines[pipe]
-    return Object.values(p.states[step].on).some((route) =>
-      catalog.publication_checks.includes(p.states[route.to]?.operation),
-    )
-  })
-  const at = place === '' || !legacy ? undefined : refs.find((r) => code(r) === place) || refs[0]
-  const selected = at ? code(at) : ''
   const problem = stepError(d, cfg, id)
   const payload = problem
     ? null
-    : at
-      ? {
-          config: materialize(d, cfg).config,
-          pipeline: display(d.pipelines[at.pipe]),
-          state: display(d.pipelines[at.pipe].states[at.step]),
-        }
-      : {
-          project: project.id,
-          definition: definitionOf(d.steps[id]),
-          worker_config: cfg.workers[d.steps[id].worker],
-        }
+    : {
+        project: project.id,
+        definition: definitionOf(d.steps[id]),
+        worker_config: cfg.workers[d.steps[id].worker],
+      }
   const fingerprint = JSON.stringify([payload, cfg.workers[d.steps[id].worker]?.prompt])
   useEffect(() => {
     if (!payload) return
@@ -285,18 +248,8 @@ function Preview({ id, refs }) {
   }, [fingerprint])
   return (
     <section className="gl-preview gl-stack" aria-label="Prompt preview">
-      {legacy && (
-        <Input
-          label="Preview for"
-          options={[...refs.map((r) => [code(r), r.label]), ['', 'Operation alone']]}
-          value={selected}
-          onChange={select}
-        />
-      )}
       <p>
-        {at
-          ? 'Includes the checks saved with this earlier pipeline.'
-          : 'All GitHub cards using this operation receive these instructions.'}{' '}
+        All GitHub cards using this operation receive these instructions.{' '}
         Galère adds project instructions, card links and the reply format at run time.
       </p>
       {problem ? (
@@ -304,10 +257,7 @@ function Preview({ id, refs }) {
       ) : preview?.fingerprint !== fingerprint ? (
         <p role="status">Rendering the prompt…</p>
       ) : preview.error ? (
-        <Problem>
-          {preview.error}
-          {at ? ' Choose Operation alone to preview without validating the pipeline.' : ''}
-        </Problem>
+        <Problem>{preview.error}</Problem>
       ) : (
         <pre tabIndex={0}>{'Role prompt\n' + preview.goal + '\n\nOperation prompt\n' + preview.prompt}</pre>
       )}
@@ -370,14 +320,6 @@ function Choices({ id, refs }) {
       {entries(choices).map(([k, choice]) => {
         const output = catalog.publications[choice.publish]
         const fields = output ? [...output.require, ...output.external.map((f) => f + ' on GitHub')] : []
-        const context = refs.flatMap(({ label, pipe, step }) => {
-          const p = d.pipelines[pipe]
-          if (choice.publish) return []
-          const fields = requirements(resolve(p, p.states[step], d.steps), k, null, catalog).filter(
-            (f) => !choice.require?.includes(f),
-          )
-          return fields.length ? [label + ' also needs ' + fields.join(', ')] : []
-        })
         const missing = refs.filter(({ pipe, step }) => {
           const p = d.pipelines[pipe]
           const node = p.states[step]
@@ -450,7 +392,6 @@ function Choices({ id, refs }) {
                 )}
               </small>
             )}
-            {context.length > 0 && <small>{context.join(' · ')}</small>}
             {!!missing.length && (
               <div className="gl-uses" role="status">
                 <b>Choose a destination</b>
@@ -584,7 +525,7 @@ function WorkerStep({ id, kind, refs, create, full }) {
             </Button>
           )}
         </div>
-        {preview && <Preview id={id} refs={refs} />}
+        {preview && <Preview id={id} />}
         <Choices id={id} refs={refs} />
       </div>
     </>

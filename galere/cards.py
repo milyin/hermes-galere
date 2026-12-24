@@ -22,12 +22,11 @@ def reporting(row):
 
 def category(row):
     snap = row.get("snapshot") or {}
-    if "active" in snap:
-        return flow.definition(snap).get("input", "task")
-    if not snap:
-        return (row.get("selection") or {}).get("input", "task")
-    # Read-only historical rows may have a pre-upgrade snapshot.
-    return "objective" if snap.get("tracking") else "report" if snap.get("report_worker") else "task"
+    return (
+        flow.definition(snap).get("input", "task")
+        if snap
+        else (row.get("selection") or {}).get("input", "task")
+    )
 
 
 def current(row):
@@ -35,16 +34,11 @@ def current(row):
     return flow.step(snap) if "active" in snap else row.get("selection") or {}
 
 
-def route(cfg, labels, kind):
-    if kind == "objective":
-        return cfg["umbrella_pipeline"]
-    return next(
-        (name for label, name in cfg["routes"].items() if label.casefold() in labels),
-        cfg["default_pipeline"],
-    )
+def default_pipeline(cfg, kind):
+    return cfg["umbrella_pipeline" if kind == "objective" else "default_pipeline"]
 
 
-def queued(cfg, name, *, labels=None, manual=False, target=None, position=None):
+def queued(cfg, name, *, manual=False, target=None, position=None):
     """Project a live queue position without copying the graph or its instructions."""
     if name not in cfg["pipelines"]:
         raise Error(f"Pipeline {name} has waiting cards. Reassign them or rename it in Pipelines.")
@@ -53,8 +47,7 @@ def queued(cfg, name, *, labels=None, manual=False, target=None, position=None):
         active=name, state=target or spec["entry"], pipelines=cfg["pipelines"], steps=cfg["steps"]
     )
     selection = {"input": spec.get("input", "task"), "active": pos["active"], "state": pos["state"]}
-    selection["labels"] = sorted(labels or ())
-    selection["manual"] = labels is None or manual
+    selection["manual"] = manual
     if target:
         selection["target"] = target
     node = flow.step(pos)
@@ -73,8 +66,6 @@ def live_position(row, cfg):
     name = row["pipeline"]
     if name not in cfg["pipelines"]:
         return None
-    if "steps" not in cfg:  # inline graph while a pre-upgrade turn finishes
-        return flow.capture(cfg, name)
     selected = row["selection"] or {}
     return dict(
         origin=name,
@@ -112,10 +103,9 @@ def reselect(tx, project, cfg):
         project,
     ):
         selected = row["selection"] or {}
-        labels = selected.get("labels")
         kind = selected.get("input", "task")
         manual = selected.get("manual", True)
-        name = row["pipeline"] if manual else route(cfg, labels, kind)
+        name = row["pipeline"] if manual else default_pipeline(cfg, kind)
         target = selected.get("target")
         if target and name in cfg["pipelines"]:
             state = cfg["pipelines"][name]["states"].get(target)
@@ -123,7 +113,7 @@ def reselect(tx, project, cfg):
                 not state
                 or "step" not in state
                 or steps.has(
-                    steps.placement(cfg["pipelines"], name, state, cfg["steps"]),
+                    steps.bind(state, cfg["steps"]),
                     "integration",
                     "plan",
                 )
@@ -131,7 +121,7 @@ def reselect(tx, project, cfg):
                 raise Error(
                     f"Reassign the waiting card {row['title']} before removing its chosen step {target}."
                 )
-        fields = queued(cfg, name, labels=labels, manual=manual, target=target)
+        fields = queued(cfg, name, manual=manual, target=target)
         if selected and fields["selection"]["input"] != kind:
             raise Error(f"Keep the input type of {name} or reassign its waiting cards.")
         if row["phase"] in {"invalid", "stalled", "blocked"}:
@@ -356,8 +346,7 @@ def board(tx, project):
         can_stack = (
             not state.get("requires_closed")
             and (child["snapshot"] or not (child["selection"] or {}).get("passed_prerequisites"))
-            and state.get("operation")
-            not in {"prerequisites", "verify_delivery", "verify_objective", "close"}
+            and state.get("operation") not in {"prerequisites", "close"}
             and parent["id"] not in child["require_closed"]
         )
         if parent["hold"] or (
@@ -401,10 +390,7 @@ def board(tx, project):
         cursor = snap or row.get("selection") or {}
         row["active_pipeline"] = cursor.get("active", row["pipeline"])
         row["node"] = cursor.get("state")
-        selection = row.get("selection") or {}
-        row["automatic_pipeline"] = route(
-            cfg, selection.get("labels", ()), "objective" if tracking(row) else "task"
-        )
+        row["automatic_pipeline"] = default_pipeline(cfg, category(row))
         if row["phase"] == "stalled":
             visits = loops.read(tx, row)
             if visits.get("paused"):
@@ -453,7 +439,7 @@ def dependencies(tx, row, targets, *, require_closed=...):
     board(tx, row["project"])  # reject the entire transaction on a cycle
 
 
-def create(tx, ident, project, data, *, source=None, labels=None):
+def create(tx, ident, project, data, *, source=None, kind="task"):
     cfg = tx.project(project)["config"]
     if source:
         existing = tx.one("SELECT id FROM cards WHERE project=? AND source=?", project, source)
@@ -463,7 +449,7 @@ def create(tx, ident, project, data, *, source=None, labels=None):
     priority = data.get("priority", 0)
     _fields(title, priority)
     refs = links(data.get("links"))
-    pipeline = data.get("pipeline") or cfg["default_pipeline"]
+    pipeline = data.get("pipeline") or default_pipeline(cfg, kind)
     if pipeline not in cfg["pipelines"]:
         raise Error("Unknown pipeline")
     spec = cfg["pipelines"][pipeline]
@@ -471,9 +457,7 @@ def create(tx, ident, project, data, *, source=None, labels=None):
         raise Error("An umbrella needs an external source.")
     if spec.get("input") == "report":
         raise Error("A report discussion needs an incoming task and report.")
-    if not data.get("pipeline"):
-        labels = []
-    initial = queued(cfg, pipeline, labels=labels)
+    initial = queued(cfg, pipeline, manual=bool(data.get("pipeline")))
     if source:
         tx.execute("DELETE FROM options WHERE name=?", tombstone(project, source))
     card = ident()
@@ -579,7 +563,7 @@ def _reset(tx, row, pending):
 def track(tx, row, pipeline):
     """Adopt a former task as an objective without losing its history."""
     cfg = tx.project(row["project"])["config"]
-    spec = queued(cfg, pipeline, labels=[])
+    spec = queued(cfg, pipeline)
     if spec["selection"]["input"] != "objective" or not row["source"] or tracking(row):
         raise Error("Choose an existing task and an objective pipeline.")
     if (
@@ -612,7 +596,6 @@ def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None):
         pending = queued(
             cfg,
             row["pipeline"],
-            labels=selected.get("labels"),
             manual=selected.get("manual", True),
             target=selected.get("target"),
             position=snap,
@@ -720,7 +703,7 @@ def advance(tx, row, result, *, links=None, reason="", run=None):
             )
     else:
         node = flow.step(snap)
-        if steps.structured(node):
+        if "worker" in node:
             keep = not steps.has(node, "plan", "integration") or steps.publication(node, result) in {
                 "plan",
                 "integration",
@@ -744,11 +727,7 @@ def settle(tx, project, *, updating_plans=False):
         if (
             tracking(row)
             and row["unfinished"]
-            and (
-                op in {"targets", "verify_objective", "close"}
-                or steps.has(node, "assessment", "findings")
-                or "wait" in node
-            )
+            and (op == "close" or steps.has(node, "assessment", "findings") or "wait" in node)
         ):
             wait_again(tx, row, "A required task is still outstanding.")
             continue
@@ -765,7 +744,7 @@ def settle(tx, project, *, updating_plans=False):
                 row = board(tx, project)[row["id"]]
 
 
-def reject_evidence(tx, row, reason, outcome="stale"):
+def reject_evidence(tx, row, reason):
     """An invalidated precondition has no Worker reply. Use the actual check's route."""
     snap = row["snapshot"]
     positions = [
@@ -776,18 +755,17 @@ def reject_evidence(tx, row, reason, outcome="stale"):
     if not positions:
         raise Error("Missing check for a changed precondition.")
     dest = positions[0]
-    if "publications" in current(row):
-        # A lost approval stops the action before it starts. Follow the
-        # configured stale route of its close or decision, never a fake reply.
-        if steps.has(current(row), "findings", "assessment"):
-            wait_again(tx, row, reason)
-            return
-        if steps.has(current(row), "proposal"):
-            enter(tx, row, snap, reason=reason)
-            return
-        if flow.step(dest).get("operation") != "close":
-            raise Error("An approved write must lead to closure.")
-        dest = flow.destination(dest, "stale")
+    # A lost approval stops the action before it starts. Follow the
+    # configured stale route of its close or decision, never a fake reply.
+    if steps.has(current(row), "findings", "assessment"):
+        wait_again(tx, row, reason)
+        return
+    if steps.has(current(row), "proposal"):
+        enter(tx, row, snap, reason=reason)
+        return
+    if flow.step(dest).get("operation") != "close":
+        raise Error("An approved write must lead to closure.")
+    dest = flow.destination(dest, "stale")
     tx.event(
         "pipeline.preflight",
         row["project"],
@@ -798,19 +776,14 @@ def reject_evidence(tx, row, reason, outcome="stale"):
         reason=reason,
     )
     enter(tx, row, dest, reason=reason)
-    if "publications" not in flow.step(snap):
-        advance(tx, row, outcome, reason=reason)
 
 
 def discuss(tx, row, *, feedback=None, reason=""):
     refs = dict(row["links"])
     if feedback:
         refs["feedback"] = feedback
-    if steps.structured(current(row)) and not feedback and steps.has(current(row), "proposal", "plan"):
+    if not feedback and steps.has(current(row), "proposal", "plan"):
         reject_evidence(tx, row, reason)
-    elif steps.has(current(row), "proposal") and not feedback:
-        # The source publication changed while the proposal was being written.
-        enter(tx, row, row["snapshot"], links=refs, reason=reason)
     else:
         advance(tx, row, "revise" if feedback else "stale", links=refs, reason=reason)
 
@@ -822,10 +795,7 @@ def wait_again(tx, row, reason):
     view = plan(tx, row)
     view["candidate"] = None
     tx.set_option("plan-" + row["id"], view)
-    if "incomplete" in current(row).get("on", {}) and "operation" in current(row):
-        advance(tx, row, "incomplete", reason=reason)
-    else:
-        enter(tx, row, {**snap, "state": target}, reason=reason)
+    enter(tx, row, {**snap, "state": target}, reason=reason)
     tx.event("plan.reconsider", row["project"], card=row["id"], reason=reason)
 
 
@@ -836,13 +806,10 @@ def reconsider(tx, row, reason):
     tx.set_option("plan-" + row["id"], plan_data)
     snap = live_position(row, tx.project(row["project"])["config"])
     step = current(row)
-    if step.get("wait") == "objective" or step.get("operation") in {"targets", "verify_objective", "close"}:
+    if step.get("wait") == "objective" or step.get("operation") == "close":
         advance(tx, row, "stale", reason=reason)
     elif steps.has(step, "findings"):
-        if steps.structured(step):
-            reject_evidence(tx, row, reason, "stale")
-        else:
-            advance(tx, row, "decline", reason=reason)
+        reject_evidence(tx, row, reason)
     else:
         enter(tx, row, {**snap, "state": flow.definition(snap)["entry"]}, reason=reason)
     tx.event("plan.reconsider", row["project"], card=row["id"], reason=reason)
@@ -861,7 +828,7 @@ def _repair(tx, row, cfg, name):
     if not snap:
         # Repairing an invalid entry before admission still leaves the card
         # on the live queue. Changes before the first reservation must apply.
-        pending = queued(cfg, name, labels=(row["selection"] or {}).get("labels"), manual=True)
+        pending = queued(cfg, name, manual=True)
         change(tx, row, **pending, failures=0, reason="")
         return live_position(row, cfg)
 
@@ -891,7 +858,7 @@ def _repair(tx, row, cfg, name):
     return None
 
 
-def command(tx, project, card, action, data=None, *, intake_labels=None):
+def command(tx, project, card, action, data=None, *, reopened=False):
     """One path for operator and Staff actions. Caller enforces actor capabilities."""
     data = data or {}
     row = tx.card(card, project)
@@ -921,10 +888,9 @@ def command(tx, project, card, action, data=None, *, intake_labels=None):
         priority = data.get("priority", row["priority"])
         _fields(title, priority)
         selected = row["selection"] or {}
-        labels = selected.get("labels", [])
         kind = "objective" if tracking(row) else "task"
         manual = bool(data["pipeline"]) if "pipeline" in data else selected.get("manual", True)
-        pipeline = data.get("pipeline", row["pipeline"]) or route(cfg, labels, kind)
+        pipeline = data.get("pipeline", row["pipeline"]) or default_pipeline(cfg, kind)
         if pipeline != row["pipeline"] and pipeline not in cfg["pipelines"]:
             raise Error("Unknown pipeline")
         if pipeline != row["pipeline"] and cfg["pipelines"][pipeline].get("input") == "report":
@@ -950,11 +916,11 @@ def command(tx, project, card, action, data=None, *, intake_labels=None):
             if not row["snapshot"] and row["phase"] != "closed":
                 if cfg["pipelines"][pipeline].get("input", "task") != kind:
                     raise Error("Choose an umbrella pipeline to keep this card’s goal and required tasks.")
-                fields = queued(cfg, pipeline, labels=labels, manual=manual)
+                fields = queued(cfg, pipeline, manual=manual)
             else:
                 fields = {
                     "pipeline": pipeline,
-                    "selection": {"labels": labels, "manual": manual, "input": kind},
+                    "selection": {"manual": manual, "input": kind},
                 }
         change(tx, row, title=title, priority=priority, links=refs, **fields)
         if fields and row["phase"] == "approval" and not row["snapshot"]:
@@ -999,16 +965,11 @@ def command(tx, project, card, action, data=None, *, intake_labels=None):
         tx.clear("disk-" + card)
     elif action == "restart":
         selected = row["selection"] or {}
-        labels = selected.get("labels") if intake_labels is None else intake_labels
         name = row["pipeline"]
-        kind = (
-            cfg["pipelines"][name].get("input", "task")
-            if intake_labels is not None
-            else selected.get("input", "task")
-        )
-        manual = intake_labels is None and selected.get("manual", True)
+        kind = cfg["pipelines"][name].get("input", "task") if reopened else selected.get("input", "task")
+        manual = not reopened and selected.get("manual", True)
         if not manual:
-            name = route(cfg, labels, kind)
+            name = default_pipeline(cfg, kind)
         if name not in cfg["pipelines"]:
             raise Error("Select an existing pipeline before restarting")
         if cfg["pipelines"][name].get("input") == "report":
@@ -1020,7 +981,7 @@ def command(tx, project, card, action, data=None, *, intake_labels=None):
                 "restart-" + card,
                 dict(generation=row["generation"], repositories=[r["name"] for r in cfg["repositories"]]),
             )
-        _reset(tx, row, queued(cfg, name, labels=labels, manual=manual))
+        _reset(tx, row, queued(cfg, name, manual=manual))
         tx.execute("UPDATE notices SET resolved=? WHERE card=? AND resolved IS NULL", tx.at, card)
         if "wait" in current(row):
             ask_approval(tx, row)
@@ -1079,7 +1040,6 @@ def command(tx, project, card, action, data=None, *, intake_labels=None):
                     **queued(
                         cfg,
                         snap["active"],
-                        labels=(row["selection"] or {}).get("labels"),
                         manual=True,
                         target=state if worker or explicit else None,
                     ),
@@ -1109,8 +1069,6 @@ def command(tx, project, card, action, data=None, *, intake_labels=None):
     elif action == "close":
         if row["phase"] != "verify" or not row["acceptance"] or board(tx, project)[card]["waiting"]:
             raise Error("Verify agreement, delivery and prerequisites first")
-        if current(row).get("operation") in {"verify_delivery", "verify_objective"}:
-            advance(tx, row, "verified")
         if current(row).get("operation") != "close":
             raise Error("Complete the verification steps before closure.")
         advance(tx, row, "closed")
@@ -1156,20 +1114,12 @@ def ask_approval(tx, row, author=None):
     )
 
 
-def transition(tx, row, run, result, *, proof=None, assessment=None, check=None):
+def transition(tx, row, run, result, *, proof=None, assessment=None):
     """Apply the validated result to the captured state, preserving source and sessions."""
     status = result["status"]
     refs = result.get("links", row["links"])
     node = current(row)
     publication = steps.publication(node, status)
-    operation = node.get("checks", {}).get(status)
-    if check and (
-        check["outcome"] == "invalid" or (check["outcome"] == "stale" and not assessment and not proof)
-    ):
-        # No unverified link can become the next Worker's input.
-        advance(tx, row, status, reason=check["reason"], run=run["id"])
-        advance(tx, row, check["outcome"], reason=check["reason"], run=run["id"])
-        return
     if publication == "report" and not row["source"]:
         raise protocol.InvalidReply("/links/task", "A report discussion needs an external task.")
     if assessment:
@@ -1194,28 +1144,14 @@ def transition(tx, row, run, result, *, proof=None, assessment=None, check=None)
     # tasks. Only an independent goal review needs all tasks to be finished.
     if assessment and checked == "incomplete" and steps.has(current(row), "findings"):
         wait_again(tx, row, problem)
-    if "checks" in node and check and operation in steps.PUBLICATIONS:
-        if current(row).get("operation") != operation:
-            raise Error("The evidence check changed during the Worker turn.")
-        advance(
-            tx, row, check["outcome"], reason=check.get("reason", result.get("reason", "")), run=run["id"]
+    if proof and publication == "plan" and current(row).get("operation") == "close":
+        advance(tx, row, "closed", run=run["id"])
+        tx.event(
+            "card.close",
+            row["project"],
+            card=row["id"],
+            phase="closed",
+            generation=row["generation"],
+            worker=run["worker"],
+            plans=proof["plans"],
         )
-    if assessment and current(row).get("operation") == "targets":
-        advance(tx, row, checked, reason=problem, run=run["id"])
-    if proof and publication == "plan":
-        if current(row).get("operation") == "verify_plans":
-            advance(tx, row, proof.get("check", "verified"), reason=proof.get("reason", ""), run=run["id"])
-        if proof.get("closure") == "stale":
-            advance(tx, row, "stale", reason=proof["reason"], run=run["id"])
-            return
-        if current(row).get("operation") == "close" and proof.get("closed", True):
-            advance(tx, row, "closed", run=run["id"])
-            tx.event(
-                "card.close",
-                row["project"],
-                card=row["id"],
-                phase="closed",
-                generation=row["generation"],
-                worker=run["worker"],
-                plans=proof["plans"],
-            )

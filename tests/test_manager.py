@@ -2,8 +2,7 @@ from copy import deepcopy
 
 import pytest
 
-from galere import prompts, runtime
-from galere.config import default_workers
+from galere import documents, prompts, runtime
 from galere.github import canonical, reference
 from galere.manager import InvalidAgreement, Manager
 from galere.store import Error
@@ -52,11 +51,7 @@ def land(lab, card):
 
 
 def test_intake_existing_and_deletion(tmp_path):
-    lab = Lab(
-        tmp_path,
-        routes={"urgent": "fast"},
-        pipelines={"standard": {}, "fast": {"steps": ["Developer", "Reviewer"]}},
-    )
+    lab = Lab(tmp_path)
     lab.forge.open(label="irrelevant")
     issue = lab.forge.issues[ISSUE]
     with pytest.raises(Error, match="open issues"):
@@ -66,7 +61,7 @@ def test_intake_existing_and_deletion(tmp_path):
         lab.tool("intake", issue=ISSUE)
     issue["state"] = "open"
     key = lab.tool("intake", issue=ISSUE, priority=5)
-    assert lab.board()[key]["pipeline"] == "fast" and lab.board()[key]["priority"] == 5
+    assert lab.board()[key]["pipeline"] == "develop" and lab.board()[key]["priority"] == 5
     lab.operator("card.park", card=key)
     issue["labels"] = []
     assert lab.tool("intake", issue=ISSUE.replace("/demo/", "/DEMO/") + "#issuecomment-2") == key
@@ -222,16 +217,17 @@ def test_previous_pull_feedback_remains_context_when_delivery_is_replaced(tmp_pa
 def test_reopened_source_reuses_card_but_starts_once_with_current_route(tmp_path):
     from galere.workspace import clean
 
-    lab = Lab(
-        tmp_path,
-        routes={"new-label": "updated"},
-        pipelines={"standard": {}, "updated": {"steps": ["Reviewer", "Developer", "Reviewer"]}},
-    )
+    lab = Lab(tmp_path)
     card = deliver(lab)
     land(lab, card)
     lab.tool("close", card=card)
     assert lab.tool("intake", issue=ISSUE) == card and lab.board()[card]["closed"]
     issue = lab.forge.issues[ISSUE]
+    edit = lab.tool("configuration")
+    cfg = edit["config"]
+    cfg["pipelines"]["updated"] = deepcopy(cfg["pipelines"]["develop"])
+    cfg["default_pipeline"] = "updated"
+    lab.operator("configure", revision=edit["revision"], config=cfg)
     issue.update(state="open", labels=[dict(name="new-label")])
     assert lab.tool("intake", issue=ISSUE) == card and lab.board()[card]["closed"]
     issue["labels"].append(dict(name="build"))
@@ -244,7 +240,7 @@ def test_reopened_source_reuses_card_but_starts_once_with_current_route(tmp_path
         assert not tx.one("SELECT 1 FROM sessions WHERE card=?", card)
     clean(lab.store)
     lab.engine.tick()
-    assert lab.active("Reviewer")["generation"] == 2
+    assert lab.active("Developer")["generation"] == 2
 
 
 def test_contributor_policy_and_worker_issue(tmp_path):
@@ -685,8 +681,16 @@ def test_rejected_integration_returns_to_development(tmp_path):
 
 def analyst_project(tmp_path):
     # A custom research pipeline can still specify its own independent review.
-    workers = {**{k: v.model_dump() for k, v in default_workers().items()}, "Analyst": {"role": "Custom"}}
-    return Lab(tmp_path, workers=workers, pipelines={"standard": {"steps": ["Analyst", "Reviewer"]}})
+    cfg = documents.seed()
+    cfg.update(label="build", schedules={})
+    cfg["workers"]["Analyst"] = {"role": "Custom"}
+    cfg["steps"]["develop"] = {
+        "worker": "Analyst",
+        "prompt": "Publish an analysis. {{choices}}",
+        "choices": {"ready": {"prompt": "Request review.", "require": ["links.report"]}},
+    }
+    cfg["pipelines"]["develop"]["states"]["develop"]["on"] = {"ready": {"to": "review"}}
+    return Lab(tmp_path, **cfg)
 
 
 def test_custom_report_needs_review_and_current_operator_agreement(tmp_path):
@@ -786,23 +790,15 @@ def test_revised_custom_report_needs_review_and_consent_for_the_latest_text(tmp_
     assert lab.board()[card]["closed"]
 
 
-@pytest.mark.parametrize("remove", [False, True])
-def test_other_installation_and_lost_closure_ack(tmp_path, remove):
-    lab = Lab(tmp_path, peers={"release": "stable"})
+def test_unrelated_label_and_pull_do_not_delay_closure_after_lost_ack(tmp_path):
+    lab = Lab(tmp_path)
     card = deliver(lab)
     issue = lab.forge.issues[ISSUE]
     issue["labels"].append(dict(name="release"))
     land(lab, card)
-    peer = PR + "1"
-    lab.forge.pulls[peer] = deepcopy(lab.forge.pulls[PR])
-    lab.forge.pulls[peer].update(html_url=peer, merged=False, state="open", base={"ref": "stable"})
-    assert set(lab.forge.references(ISSUE)) == {PR, peer}
-    with pytest.raises(Error, match="other participating"):
-        lab.tool("close", card=card, peers=[])
-    if remove:
-        issue["labels"].clear()
-    else:
-        lab.forge.pulls[peer].update(merged=True, state="closed")
+    unrelated = PR + "1"
+    lab.forge.pulls[unrelated] = deepcopy(lab.forge.pulls[PR])
+    lab.forge.pulls[unrelated].update(html_url=unrelated, merged=False, state="open", base={"ref": "stable"})
     lab.forge.lose_close = True
     with pytest.raises(Error, match="acknowledgement"):
         lab.tool("close", card=card)
@@ -813,7 +809,7 @@ def test_other_installation_and_lost_closure_ack(tmp_path, remove):
 
 
 def test_passive_manager_can_apply_project_label_only(tmp_path):
-    lab = Lab(tmp_path, routes={"performance": "standard"})
+    lab = Lab(tmp_path)
     lab.forge.open(label="misc")
     with lab.store.transaction() as tx:
         tx.execute("INSERT INTO profiles VALUES('projecthelper','ProjectManager',?,1)", lab.project)
@@ -822,16 +818,15 @@ def test_passive_manager_can_apply_project_label_only(tmp_path):
     def label(name):
         return lab.service.staff(pm, "label", dict(label=name, issue=ISSUE))
 
-    with pytest.raises(Error, match="configured routing"):
+    with pytest.raises(Error, match="intake label"):
         label("external")
     with pytest.raises(Error, match="outside"):
         lab.service.staff(pm, "intake", dict(issue=ISSUE))
-    assert label("performance")["issue"] == ISSUE
     with pytest.raises(Error, match="open issues"):
         lab.tool("intake", issue=ISSUE)
     label("build")
     label("build")
-    assert len(lab.forge.issues[ISSUE]["labels"]) == 3
+    assert len(lab.forge.issues[ISSUE]["labels"]) == 2
     assert lab.tool("intake", issue=ISSUE)
     with lab.store.transaction(read=True) as tx:
         assert not tx.one("SELECT 1 FROM options WHERE name LIKE 'label-%'")

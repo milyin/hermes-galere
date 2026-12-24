@@ -244,12 +244,6 @@ def assessment(manager, run, result, original=None):
     if not signed_by(note, run["config"], repo):
         raise Error("Return the signed plan comment on the current objective using this turn’s attribution.")
     plan = _assessment_note(cfg, source, issue, note, run["context"]["assessment"].get("plan", {}))
-    if run["config"].get("checks", {}).get(result["status"]) == "check_tasks" or (
-        "publications" not in run["config"]
-        and run["context"].get("operations", {}).get(result["status"]) == ["subtasks"]
-    ):
-        outcomes(manager, plan)
-        return plan
     heads = manager.gh.heads()
     if original and (
         original["objective"] != fingerprint(issue["title"], issue["body"]) or original["targets"] != heads

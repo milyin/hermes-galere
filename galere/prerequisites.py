@@ -6,8 +6,8 @@ import subprocess
 import tempfile
 import time
 
-from . import codex, copilot, diagnostics, harness, host, keys
-from .config import InvalidFields, default_workers
+from . import codex, copilot, diagnostics, documents, harness, host, keys
+from .config import InvalidFields
 from .github import git_auth
 from .store import Error
 
@@ -93,13 +93,6 @@ def tools(store, required=None):
             row["error"] = str(exc)
         except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError):
             row["error"] = f"Could not check {label}. Check its settings and local storage."
-    # Legacy clients use this diagnostic for the Codex session.
-    approval = access.get("codex", {}).get("approval")
-    checks["approval"] = dict(
-        requirement="optional",
-        available=approval is not None,
-        configured=approval == "never",
-    )
     return checks, access
 
 
@@ -156,10 +149,9 @@ def inspect(store, apps, preferred=None):
     identities = []
     try:
         secret = apps.credentials()
-        ids = keys.app_ids(store, secret)
-        legacy = bool(secret and not secret.startswith("{"))
-        row["available"] = bool(ids or legacy)
-        if preferred is not None and (preferred in ids or legacy):
+        ids = keys.app_ids(secret)
+        row["available"] = bool(ids)
+        if preferred in ids:
             ids = [preferred] + [i for i in ids if i != preferred]
         identities = [{"id": number} for number in ids]
         deadline = min(deadline, time.monotonic() + 40)
@@ -172,11 +164,6 @@ def inspect(store, apps, preferred=None):
             except Error as exc:
                 item["error"] = str(exc)
                 continue
-            if legacy and preferred == item["id"]:
-                # Only a successfully authenticated ID belongs to this public key.
-                option = keys.legacy_option(secret)
-                with store.transaction("operator") as tx:
-                    tx.set_option(option, preferred)
             if item.get("error"):
                 continue
             row["configured"] = True
@@ -186,8 +173,6 @@ def inspect(store, apps, preferred=None):
                 row["error"] = next(
                     (i["error"] for i in identities if i.get("backup")), identities[0]["error"]
                 )
-            elif legacy:
-                row["error"] = "A key is saved without an App ID. Choose Use existing App and enter its ID."
     except Error as exc:
         row["error"] = str(exc)
     tools_ready = bool(access) and all(checks[name]["configured"] for name in _REQUIRED)
@@ -195,6 +180,6 @@ def inspect(store, apps, preferred=None):
         "ready": tools_ready and row["configured"],
         "can_restore": tools_ready and any(item.get("backup") for item in identities),
         "checks": checks,
-        "starter_workers": list(default_workers()),
+        "starter_workers": list(documents.defaults("workflow")["workers"]),
         "apps": identities,
     }

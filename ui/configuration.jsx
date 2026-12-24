@@ -87,9 +87,7 @@ function useEditMap(model) {
           (row) =>
             !row.closed &&
             Object.values(row.snapshot?.pipelines || {}).some((p) =>
-              Object.values(p.states).some(
-                (s) => (s.worker || row.snapshot.steps?.[s.step]?.worker) === d.original,
-              ),
+              Object.values(p.states).some((s) => row.snapshot.steps[s.step]?.worker === d.original),
             ),
         )
       : []
@@ -795,9 +793,7 @@ function JobEdit({ model }) {
       {d.value.agent !== 'GitHubManager' && (
         <Input
           label="Scheduled assignment"
-          value={
-            d.value.assignment || (d.cfg.workers[d.value.agent]?.role === 'Architect' ? 'plan' : 'routine')
-          }
+          value={d.value.assignment}
           onChange={(assignment) => update({ assignment })}
           options={[
             ['routine', 'Run the scheduled prompt'],
@@ -817,9 +813,7 @@ function JobEdit({ model }) {
       <Check checked={d.value.enabled} onChange={(v) => update({ enabled: v })}>
         Run automatically on this schedule
       </Check>
-      {(d.value.assignment
-        ? d.value.assignment === 'plan'
-        : d.cfg.workers[d.value.agent]?.role === 'Architect') && (
+      {d.value.assignment === 'plan' && (
         <Panel
           name="Extra planning triggers"
           sub="These use the same job, limits and skip-if-running rule. Each umbrella still progresses through its own pipeline when this job is off."

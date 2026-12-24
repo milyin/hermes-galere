@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { Button, Doc, Empty, Help, LogLink, Panel, Problem, Tag, projectName, useApp } from './common'
 
 export function Updates() {
-  const { state, perform, write, ask } = useApp()
+  const { state, defaultProfile, perform, write, ask } = useApp()
   const [offer, show] = useState()
   const check = () =>
     perform(async () => {
@@ -33,9 +33,9 @@ export function Updates() {
               Build <code>{state.build}</code>
             </span>
             <span className="gl-spacer" />
-            {!state.staff && <Button onClick={check}>Check for updates</Button>}
+            {defaultProfile && <Button onClick={check}>Check for updates</Button>}
           </div>
-          {state.staff && <p>Open Galère in the default Hermes profile to check for and install updates.</p>}
+          {!defaultProfile && <p>Open Galère in the default Hermes profile to check for and install updates.</p>}
           {offer && (
             <div className="gl-row" role="status">
               {offer.status === 'pinned' ? (
@@ -82,14 +82,9 @@ export function Updates() {
         name="Project templates"
         sub="Compare each project with the templates installed on this machine. Merge changes into a draft and review them before choosing Save changes."
       >
-        {!state.projects.length && !state.upgrades.length && <Empty>No projects connected.</Empty>}
+        {!state.projects.length && <Empty>No projects connected.</Empty>}
         {state.projects.map((project) => (
           <ProjectTemplates key={project.id} project={project} />
-        ))}
-        {state.upgrades.map((row) => (
-          <div key={row.id} className="gl-pad gl-rule">
-            <strong>{row.name}</strong> · Comparison unavailable · {row.problem}
-          </div>
         ))}
       </Panel>
     </>

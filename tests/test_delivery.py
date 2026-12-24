@@ -11,8 +11,7 @@ from contextlib import contextmanager
 import httpx
 import pytest
 
-from galere import github, logs, prompts, runtime, workspace
-from galere.config import default_workers
+from galere import documents, github, logs, prompts, runtime, workspace
 from galere.github import GitHub
 
 from .copilot_provider import install
@@ -245,10 +244,10 @@ def worker_origin(tmp_path, monkeypatch, **config):
 
 
 @pytest.mark.parametrize(
-    "copilots", [(), ("Reviewer",), tuple(default_workers())], ids=["codex", "mixed", "copilot"]
+    "copilots", [(), ("Reviewer",), tuple(documents.seed()["workers"])], ids=["codex", "mixed", "copilot"]
 )
 def test_real_gh_worker_delivery(tmp_path, monkeypatch, copilots):
-    workers = {key: worker.model_dump() for key, worker in default_workers().items()}
+    workers = documents.seed()["workers"]
     for key in copilots:
         workers[key]["harness"] = "copilot"
     with worker_origin(tmp_path, monkeypatch, workers=workers) as (lab, api, script, calls, apps, checkout):
@@ -304,7 +303,7 @@ def test_real_gh_worker_delivery(tmp_path, monkeypatch, copilots):
 
 
 def test_real_gh_architect_and_independent_check(tmp_path, monkeypatch):
-    schedules = {"plan": {"agent": "Architect", "cron": "0 8 * * *"}}
+    schedules = {"plan": {"agent": "Architect", "assignment": "plan", "cron": "0 8 * * *"}}
     with worker_origin(tmp_path, monkeypatch, schedules=schedules) as (
         lab,
         api,
@@ -358,7 +357,7 @@ def test_real_gh_architect_and_independent_check(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("architect", ["codex", "copilot"])
 def test_real_gh_report_revision_and_architect_close(tmp_path, monkeypatch, architect):
-    workers = {k: v.model_dump() for k, v in default_workers().items()}
+    workers = documents.seed()["workers"]
     workers["Architect"].update(app="planner", harness=architect)
     apps = dict(
         default=dict(id=1, installation=1, slug="example"),
@@ -445,7 +444,7 @@ def test_scheduled_architect_reproduces_a_partial_merge_and_reuses_one_repair(tm
     cfg = Project.parse(
         project(
             repositories=[dict(name="demo/project"), dict(name="demo/consumer")],
-            schedules={"check": {"agent": "Architect", "cron": "* * * * *"}},
+            schedules={"check": {"agent": "Architect", "assignment": "plan", "cron": "* * * * *"}},
         )
     )
     cfg["apps"]["planner"] = dict(id=2, installation=2, slug="architect")

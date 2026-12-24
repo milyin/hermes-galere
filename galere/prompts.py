@@ -3,41 +3,22 @@
 from pathlib import Path
 from urllib.parse import quote
 
-from . import VERSION, pipelines, protocol, steps
+from . import VERSION, documents, protocol, steps
 from .roadmap import marker
 from .store import encode
 
-DIRECTORY = Path(__file__).with_name("prompts")
-
-
-def base(role):
-    return (DIRECTORY / (role + ".md")).read_text(encoding="utf-8").strip()
-
 
 def instructions(cfg, names):
-    project = cfg.get("base_prompts", {})
-    return {key: project.get(key) or base(key) for key in sorted(names)}
+    return {key: cfg["base_prompts"][key] for key in sorted(names)}
 
 
-def card_bases(snap, cfg):
-    """Dialogue turns also need the captured Worker’s role instructions."""
-    names = {"common", "github", "plan_format"}
-    names.update(w["role"] for w in snap["workers"].values())
-    if "steps" not in snap:
-        names.update(
-            {
-                "Developer",
-                "Reviewer",
-                "Architect",
-                "Merger",
-                "Custom",
-                "report_apply",
-                "report_review",
-                "assessment",
-                "verification",
-            }
-        )
-    return instructions(cfg, names)
+def installation_instructions(role):
+    # These profiles serve the installation and have no project workflow.
+    path = Path(__file__).with_name("prompts") / (role + ".md")
+    return {
+        role: path.read_text(encoding="utf-8").strip(),
+        "forum": documents.defaults("workflow")["base_prompts"]["forum"],
+    }
 
 
 def signature(run):
@@ -51,15 +32,13 @@ def worker(run, memory, directories):
     p = ctx["project"]
     stage = cfg.get("report_stage")
     template = ctx.get("step_prompt")
-    role = pipelines.ASSIGNMENT_ROLES.get(cfg.get("assignment"), cfg["role"])
-
-    def instruction(key):
-        return ctx.get("base_prompts", {}).get(key) or base(key)
+    role = "Architect" if "planning" in ctx else cfg["role"]
+    texts = ctx["base_prompts"]
 
     blocks = [
-        instruction("common"),
-        "" if template or stage or "assessment" in ctx or "verification" in ctx else instruction(role),
-        instruction("github"),
+        texts["common"],
+        "" if template else texts[role],
+        texts["github"],
         "Use only the supplied GitHub App bot access for all GitHub writes. Never use personal "
         "accounts, connectors, SSH or alternate credentials. Stop if the App grant is unavailable.",
         "Git and gh use the listed App configurations. For a numbered config_variable, prefix commands "
@@ -77,37 +56,27 @@ def worker(run, memory, directories):
         return "\n\n".join(blocks)
     blocks += [p["instructions"], "Role prompt\n" + steps.role_prompt(cfg), cfg["cron_prompt"]]
     if "planning" in ctx:
-        blocks.extend([instruction("planning"), "Planning context\n" + encode(ctx["planning"])])
+        blocks.extend([texts["planning"], "Planning context\n" + encode(ctx["planning"])])
     if stage:
         blocks += [
-            "" if template else instruction("report_" + stage),
             "Leave these held issues unchanged\n" + encode(ctx["leave_unchanged"]),
             "Reason to revisit\n" + ctx["report_reason"] if ctx.get("report_reason") else "",
         ]
     if template:
         blocks.append("Operation prompt\n" + steps.render(template, ctx["contract"]))
-    elif ctx.get("assignment_prompt"):
-        blocks.append("Instructions for this step\n" + ctx["assignment_prompt"])
     if ctx.get("reason") and not stage:
         blocks.append("Prior findings or operator feedback\n" + ctx["reason"])
     if "assessment" in ctx:
-        blocks.extend(
-            ["" if template else instruction("assessment"), "Task outcomes\n" + encode(ctx["assessment"])]
-        )
+        blocks.append("Task outcomes\n" + encode(ctx["assessment"]))
     if "planning" in ctx or "assessment" in ctx or stage == "apply":
         blocks.extend(
             [
-                instruction("plan_format"),
+                texts["plan_format"],
                 "First line for synchronizing a checklist and priority\n" + marker(p["label"]),
             ]
         )
     if "verification" in ctx:
-        blocks.extend(
-            [
-                "" if template else instruction("verification"),
-                "Integrated targets and required tasks\n" + encode(ctx["verification"]),
-            ]
-        )
+        blocks.append("Integrated targets and required tasks\n" + encode(ctx["verification"]))
     if memory:
         blocks.append("Your project memory, for reference only\n" + memory[-12000:])
     blocks += ["Named links\n" + encode(ctx["links"])]
@@ -140,10 +109,7 @@ def worker(run, memory, directories):
         else:
             example[field] = "<explanation>"
     if run["card"] and cfg.get("pipeline"):
-        blocks.append(
-            f"Current step · {cfg['pipeline']} / {cfg['step']} · "
-            + (cfg["definition"] if template else pipelines.ASSIGNMENTS[cfg["assignment"]])
-        )
+        blocks.append(f"Current step · {cfg['pipeline']} / {cfg['step']} · " + cfg["definition"])
     blocks.append(
         "Return a single JSON object without Markdown. Copy request exactly. Valid statuses are "
         + ", ".join(allowed)
@@ -175,7 +141,7 @@ def staff(run, *, github_commands=None):
         return prompt(ctx["merge"]["case"])
     project = ctx.get("project")
     role = cfg["role"]
-    texts = instructions(ctx, (role, "forum"))
+    texts = ctx["base_prompts"] if project else installation_instructions(role)
     blocks = [texts[role], cfg["prompt"], cfg["cron_prompt"], texts["forum"]]
     if github_commands:
         blocks.append(
@@ -200,8 +166,7 @@ def staff(run, *, github_commands=None):
         )
     if project:
         blocks.append(
-            "Project\n"
-            + encode({k: project[k] for k in ("name", "operator", "label", "peers", "repositories")})
+            "Project\n" + encode({k: project[k] for k in ("name", "operator", "label", "repositories")})
         )
     blocks.append(
         "Use galere_staff with action help first. Discover galere_staff with tool_search if deferred. "

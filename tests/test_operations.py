@@ -145,7 +145,7 @@ def test_technician_preserves_requirements_and_rolls_back_unsafe_handoffs(tmp_pa
 
 
 def test_combined_stats_with_skips_pressure_and_no_charge_for_waiting(tmp_path):
-    lab = Lab(tmp_path, schedules={"plan": {"agent": "Architect", "cron": "* * * * *"}})
+    lab = Lab(tmp_path, schedules={"plan": {"agent": "Architect", "assignment": "plan", "cron": "* * * * *"}})
     p = lab.service.projects.create(project(name="Second"), paused=False)
     card = lab.create()
     lab.metrics["disk_mib"] = 100
@@ -235,9 +235,9 @@ def test_repair_candidate_isolated_tested_and_retained(tmp_path):
     path = Path(record["path"])
     assert (path / "ruff.toml").is_file() and (path / "scripts/catalog_entry.py").is_file()
     assert (path / "AGENTS.md").read_bytes() == (host.PACKAGE / "AGENTS.md").read_bytes()
-    original = host.PACKAGE / "galere/prompts/Reviewer.md"
+    original = host.PACKAGE / "galere/prompts/Technician.md"
     content = original.read_text()
-    prompt_path = path / "galere/prompts/Reviewer.md"
+    prompt_path = path / "galere/prompts/Technician.md"
     assert prompt_path.read_text() == content
 
     def check():
@@ -247,7 +247,7 @@ def test_repair_candidate_isolated_tested_and_retained(tmp_path):
     data = dict(
         id=record["id"],
         diagnosis="Missing test step",
-        test="Check the Reviewer prompt",
+        test="Check the Technician prompt",
         before=check(),
         after="pass",
         rollback="Reinstall the previous plugin revision",
@@ -255,7 +255,7 @@ def test_repair_candidate_isolated_tested_and_retained(tmp_path):
     with pytest.raises(Error, match="patch"):
         tool("propose", **data)
     subprocess.run(
-        ["sh", "-c", "echo 'Test synthetic fixture 12345.' >> galere/prompts/Reviewer.md"],
+        ["sh", "-c", "echo 'Test synthetic fixture 12345.' >> galere/prompts/Technician.md"],
         cwd=path,
         check=True,
     )

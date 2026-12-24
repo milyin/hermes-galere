@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from . import VERSION, cards, diagnostics, forum, host, pipelines, terminal
-from .config import legacy_prompts, settings
+from .config import settings
 from .scheduler import slots
 from .store import Error
 
@@ -40,21 +40,8 @@ def activity(tx, project="", card=None, limit=120, before=None):
 
 
 def summary(tx, project="", staff=None, *, compact=False):
-    rows = tx.all("""SELECT id,config,revision,paused,created,last_sync,sync_message
+    choices = tx.all("""SELECT id,config,revision,paused,created,last_sync,sync_message
         FROM projects WHERE removed IS NULL ORDER BY created,id""")
-    upgrades, choices = [], []
-    for row in rows:
-        if row["config"].get("version") == 3 and tx.option("yaml-" + row["id"]):
-            choices.append(row)
-            continue
-        note = tx.one("SELECT title FROM notices WHERE id=? AND resolved IS NULL", "migration-" + row["id"])
-        upgrades.append(
-            {
-                "id": row["id"],
-                "name": row["config"].get("name", row["id"]),
-                "problem": note["title"] if note else "Configuration upgrade in progress.",
-            }
-        )
     selected = project or (choices[0]["id"] if choices else "")
     if project:
         tx.project(project)
@@ -73,8 +60,6 @@ def summary(tx, project="", staff=None, *, compact=False):
         for p in choices
     ]
     current = next((p for p in choices if p["id"] == selected), None)
-    if current and "base_prompts" not in current["config"]:
-        current["config"]["base_prompts"] = legacy_prompts()
     rows = list(cards.board(tx, selected).values()) if current else []
     shared = {}
     if compact:
@@ -96,7 +81,6 @@ def summary(tx, project="", staff=None, *, compact=False):
         "pulse": tx.option("pulse"),
         "background": diagnostics.active(tx),
         "projects": projects,
-        "upgrades": upgrades,
         "project": current,
         "profiles": tx.all("SELECT * FROM profiles ORDER BY role"),
         "cards": rows,

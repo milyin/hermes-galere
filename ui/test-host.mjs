@@ -39,6 +39,14 @@ const { outputFiles } = await build({
         build.onLoad({ filter: /.*/, namespace: 'test' }, () => ({
           contents: `
             export const host = {
+              state: {
+                profile: { get: () => window.chat?.profile || 'default' },
+                focusedSessionOwner: { get: () => window.chat },
+                connectionId: { get: () => 'local' },
+              },
+              profileRoutes: async () => window.routes,
+              requestProfile: (target, method, params, timeoutMs) =>
+                window.profileCall(target, method, params, timeoutMs),
               newChat: name => window.lastChat = name,
               request: (method, params) => {
                 if (method !== 'plugin.galere.webapp') throw new Error('Unexpected gateway method')

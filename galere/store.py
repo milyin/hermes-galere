@@ -284,31 +284,25 @@ class Store:
         try:
             if conn.execute("PRAGMA user_version").fetchone()["user_version"] != 5:
                 # First launch can race another profile or the cron dispatcher.
-                # Re-read under the same lock as the migration.
+                # Re-read under the same lock as schema creation.
                 with conn:
                     conn.execute("BEGIN IMMEDIATE")
                     version = conn.execute("PRAGMA user_version").fetchone()["user_version"]
                     if version > 5:
                         raise Error(NEWER_DATABASE)
+                    if version not in (0, 5):
+                        raise Error("Unsupported Galère database format. Open it with its original version.")
                     if version == 0:
-                        for statement in SCHEMA.split(";"):
-                            if statement.strip():
-                                conn.execute(statement)
-                    if version == 1:
-                        conn.execute("ALTER TABLE runs ADD COLUMN owner_key TEXT")
-                    if version in (1, 2) and "selection" not in {
-                        r["name"] for r in conn.execute("PRAGMA table_info(cards)")
-                    }:
-                        conn.execute("ALTER TABLE cards ADD COLUMN selection TEXT")
-                    conn.execute(WORKFLOWS)
-                    conn.execute(
-                        "CREATE INDEX IF NOT EXISTS card_workflow ON cards(project,json_extract(snapshot, '$.revision'))"
-                    )
-                    if version < 5:
                         from . import forum
 
-                        forum.migrate(Tx(conn, self.now(), "upgrade", self.ident, root=self.root), version)
-                    conn.execute("PRAGMA user_version=5")
+                        for schema in (SCHEMA, WORKFLOWS, forum.SCHEMA):
+                            for statement in schema.split(";"):
+                                if statement.strip():
+                                    conn.execute(statement)
+                        conn.execute(
+                            "CREATE INDEX card_workflow ON cards(project,json_extract(snapshot, '$.revision'))"
+                        )
+                        conn.execute("PRAGMA user_version=5")
                 self.path.chmod(0o600)
         finally:
             conn.close()
