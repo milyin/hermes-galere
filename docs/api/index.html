@@ -224,7 +224,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>detail</code></td>
-<td><code>card</code>. Card status, dependencies, events, sessions, runs, queued message IDs and <code>topics</code> linked to the card. <code>cleanup_pending</code> stays true until workspace removal is confirmed. <code>terminal</code> names the Worker in control or is null. A current Codex or Copilot session can include <code>command</code> for the operator to copy. It contains no credentials.</td>
+<td><code>card</code>. Card status, dependencies, events, sessions, runs, queued message IDs and <code>topics</code> linked to the card. <code>cleanup_pending</code> stays true until the active workspace is released. <code>saved_workspaces</code> lists recovery events (<code>seq</code>, <code>message</code>) newest first, including entries older than the recent activity window. <code>terminal</code> names the Worker in control or is null. A current Codex or Copilot session can include <code>command</code> for the operator to copy. It contains no credentials.</td>
 </tr>
 <tr>
 <td><code>session</code></td>
@@ -468,7 +468,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>card.restart</code>, <code>card.delete</code></td>
-<td>Discard local sessions and checkouts. Restart returns the card to the queue. First dispatch takes the latest workflow from the beginning. Delete releases the issue for fresh intake. Neither undoes a published change.</td>
+<td>Both clear session associations. Restart queues the latest workflow from the beginning and saves the previous nonempty workspace. The <code>workspace.saved</code> event identifies the recovery folder and checkouts. Delete removes active checkouts and releases the issue for fresh intake. Neither undoes a published change.</td>
 </tr>
 </tbody>
 </table></div>

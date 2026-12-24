@@ -324,7 +324,7 @@
 <li>Choose <strong>Return to workflow</strong>. Closing the session alone keeps the hold.</li>
 </ol>
 <h2 id="retry-park-restart-or-delete">Retry, park, restart or delete<a class="permalink" href="#retry-park-restart-or-delete" aria-label="Link to Retry, park, restart or delete">#</a></h2>
-<p><strong>Before parking, restarting or deleting</strong>, preserve unpublished work you need. These actions can stop an active run and remove checkouts. None of them undoes GitHub changes.</p>
+<p><strong>Before parking or deleting</strong>, preserve unpublished work you need. Park, restart and delete can stop an active run. None undoes GitHub changes.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -352,7 +352,7 @@
 <tr>
 <td>Start the card from step one</td>
 <td><strong>Restart card</strong></td>
-<td>Returns to the queue. Captures the <a href="/hermes-galere/docs/pipelines/#change-a-running-pipeline">latest workflow</a> when work starts. Clears approval, holds, messages, session associations and checkouts. Keeps the source, prerequisites and history.</td>
+<td>Returns to the queue. Captures the <a href="/hermes-galere/docs/pipelines/#change-a-running-pipeline">latest workflow</a> when work starts. Clears approval, holds, messages and session associations. Saves the old workspace and starts with fresh checkouts. Keeps the source, prerequisites and history.</td>
 </tr>
 <tr>
 <td>Release the issue entirely</td>
@@ -361,6 +361,13 @@
 </tr>
 </tbody>
 </table></div>
+<p><strong>Recover work after a restart.</strong> Once the Worker stops, Galère renames the entire nonempty card folder on the same disk. This keeps local branches, reflogs, staged and unstaged edits, untracked files and temporary files even if GitHub is unreachable. Restart never pushes changes. If Galère cannot save the folder, the card stays in <strong>Cleanup pending</strong> and no new Worker starts. Check access to the disk and whether the destination already exists. Move any conflicting folder somewhere safe before the next retry.</p>
+<ol>
+<li>Open the card and expand <strong>Workspaces saved on restart</strong>. Find the Worker and repository in the relevant entry.</li>
+<li>On the gateway, look under the <a href="/hermes-galere/docs/configuration/#card-workspace-folder">workspace folder</a> in use before restart. The default is <code>work</code> in Galère’s plugin data. Open <code>cards/&lt;card&gt;.restart-&lt;generation&gt;/&lt;Worker&gt;/&lt;owner&gt;--&lt;repository&gt;</code> there.</li>
+<li>Check <code>git status</code>, <code>git branch -vv</code> and <code>git reflog</code>. Compare local commits with the current remote before discarding anything. A clean working tree can still contain unpushed commits.</li>
+<li>Copy out anything you need, then remove the saved folder manually when safe. Galère keeps even fully published checkouts until you remove them. Saved folders consume disk space separately from <strong>Card disk now</strong>. The event remains in history after removal.</li>
+</ol>
 <p>For a project-wide break, <a href="/hermes-galere/docs/maintenance/#8-maintenance-and-repair">pause the project</a>. This lets active work finish.</p>
 <h3 id="automatic-parking-when-disk-space-is-low">Automatic parking when disk space is low<a class="permalink" href="#automatic-parking-when-disk-space-is-low" aria-label="Link to Automatic parking when disk space is low">#</a></h3>
 <p>After routine cleanup, if Hermes storage or a card workspace disk falls below the <a href="/hermes-galere/docs/configuration/#installation-settings">free space minimum</a>, Galère parks at most one card per scheduler check across all running projects. It considers cards unchanged for at least seven days, oldest change first. The card must be blocked or waiting for approval, a proposal decision, prerequisites or subtasks. Its saved workspace must be nonempty and on an affected disk, even if the project now uses a different folder. Galère skips cards with a hold, an active run, queued messages or pending cleanup.</p>
