@@ -140,7 +140,7 @@
 <p>A Worker rename can also change <code>project.yaml</code> if it updates an identity assignment. The save bar lists both files in that case. Key imports and saved <a href="/hermes-galere/pr-preview/pr-66/docs/pipelines/#worker-memory">Worker notes</a> take effect independently.</p>
 <p><a href="/hermes-galere/pr-preview/pr-66/docs/images/workflow-yaml.png"><img src="/hermes-galere/pr-preview/pr-66/docs/images/workflow-yaml.png" alt="Workflow editor showing the same team, operations and schedules as YAML" width="1280" height="970" loading="lazy"></a></p>
 <h2 id="reuse-a-workflow">Reuse a workflow<a class="permalink" href="#reuse-a-workflow" aria-label="Link to Reuse a workflow">#</a></h2>
-<p>Open <strong>Workflow → workflow.yaml</strong> in the source project and choose <strong>Copy YAML</strong>. You can also start with the <a href="https://github.com/milyin/hermes-galere/blob/0bf877af31114e597e977f8521fb503d5989f0d9/galere/templates/workflow.yaml">installed workflow template</a>. Only use workflows you trust. The prompts direct agents with access to the project.</p>
+<p>Open <strong>Workflow → workflow.yaml</strong> in the source project and choose <strong>Copy YAML</strong>. You can also start with the <a href="https://github.com/milyin/hermes-galere/blob/0bbdbf915cf6d1b6b93bcf975ef7cdb1535a6616/galere/templates/workflow.yaml">installed workflow template</a>. Only use workflows you trust. The prompts direct agents with access to the project.</p>
 <ul>
 <li><strong>New project</strong>. Connect the repository and <a href="/hermes-galere/pr-preview/pr-66/docs/connect/#review-the-connection">verify access</a>. On the review page, select <strong>Use an existing workflow.yaml</strong>. Paste the text or choose the file. Select <strong>Validate workflow</strong>, check the default pipeline and the number of enabled schedules, then choose <strong>Create project</strong>. Review the team and routes while the project is paused. The chosen file defines the workflow from the first commit.</li>
 <li><strong>Existing project</strong>. Replace the text in <strong>Workflow → workflow.yaml</strong>. Validate the draft, compare it with the saved version, then save. The same <a href="/hermes-galere/pr-preview/pr-66/docs/pipelines/">rules for operations in use</a> apply as in the visual editor. The receiving project keeps its own operator, repositories, credentials, intake label and Worker notes.</li>
@@ -479,7 +479,7 @@ pipelines:
 <h2 id="developer-settings">Developer settings<a class="permalink" href="#developer-settings" aria-label="Link to Developer settings">#</a></h2>
 <p><strong>Allow text selection</strong> lets you select and copy text on Galère pages. Open <strong>Galère → Settings → Developer settings</strong> or <strong>Hermes Settings → Plugins → Galère</strong>. To keep an open form, press <strong>Ctrl+K</strong> or <strong>⌘K</strong> in Hermes and choose <strong>Toggle Galère text selection</strong>. The choice applies to Galère projects in this browser. Check selected text for sensitive information before sharing it.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/0bf877af31114e597e977f8521fb503d5989f0d9/docs/CONFIGURATION.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/0bbdbf915cf6d1b6b93bcf975ef7cdb1535a6616/docs/CONFIGURATION.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-66/docs/troubleshooting/"><span>Previous</span>Troubleshooting</a><a href="/hermes-galere/pr-preview/pr-66/docs/api/"><span>Next</span>WebApp, CLI and Staff API</a>
         </nav>
@@ -489,7 +489,7 @@ pipelines:
   <footer>
     <div class="wrap">
       <a class="brand" href="/hermes-galere/pr-preview/pr-66/"><img width="34" height="34" src="/hermes-galere/pr-preview/pr-66/assets/galere.svg" alt="">Galère</a>
-      <span>v0.8.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <span>v0.9.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
       <nav aria-label="More resources">
         <a href="/hermes-galere/pr-preview/pr-66/docs/troubleshooting/">Troubleshooting</a>
         <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
