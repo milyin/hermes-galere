@@ -273,3 +273,44 @@ def test_control_targets_only_the_secondary(tmp_path, monkeypatch, secondary):
     if not secondary:
         expected.append(call(tmp_path, profile_home=directory, timeout=6))
     assert reload.call_args_list == expected
+
+
+@pytest.mark.parametrize("role, prefix", [("GitHubManager", "gm"), ("ProjectManager", "pm")])
+def test_legacy_manager_build_check_and_refresh(managed, tmp_path, monkeypatch, capsys, role, prefix):
+    store, reload, _, gm = managed
+    project = gm["project"]
+    name = f"galere-{prefix}-{project[:12]}"
+    directory = tmp_path / "profiles" / name
+    (directory / "plugins").mkdir(parents=True)
+    (directory / "plugins/galere").symlink_to(host.PACKAGE, target_is_directory=True)
+    with store.transaction() as tx:
+        tx.execute("DELETE FROM profiles WHERE name=?", gm["name"])
+        tx.execute("DELETE FROM options WHERE name=?", "profile-suffix-" + project)
+        tx.execute("INSERT INTO profiles VALUES(?,?,?,1)", name, role, project)
+        tx.set_option("profile-build-" + name, OLD)
+        row = tx.one("SELECT * FROM profiles WHERE name=?", name)
+        assert not host.owns_profile_name(tx, dict(row, managed=0))
+
+    def attach(store, *args, profile, timeout):
+        assert args == ("gateway", "attach", "--json")
+        return SimpleNamespace(stdout=json.dumps({"profile": profile}))
+
+    monkeypatch.setattr(host, "hermes", attach)
+    reports = []
+
+    def status(attachment):
+        target = attachment["profile"]
+        build = OLD if target == name and not reload.called else BUILD
+        reports.append((target, build))
+        return dict(version=VERSION, build=build, installed_build=BUILD)
+
+    monkeypatch.setattr(activation, "_plugin_status", status)
+    profiles.check(BUILD, refresh=True)
+    reload.assert_called_once()
+    assert reload.call_args.args[1] == directory
+    assert [build for target, build in reports if target == name] == [OLD, BUILD]
+    assert "in 2 managed Staff profiles" in capsys.readouterr().out
+    with store.transaction(read=True) as tx:
+        assert tx.option("profile-build-" + name) == BUILD
+        assert tx.option("profile-suffix-" + project) is None
+        assert tx.one("SELECT * FROM profiles WHERE name=?", name) == row
