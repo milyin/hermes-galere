@@ -70,6 +70,10 @@ def test_renamed_graph_dispatch_and_custom_tester_branch(tmp_path):
     tester = lab.active("Tester")
     assert "Measure sustained load." in lab.trace[-1]["prompt"]
     assert lab.board()[card]["node"] == "benchmark"
+    lane = lab.service.read("stats", {})["lanes"][0]
+    assert lane["last_outcome"] == "needs_benchmark"
+    assert lane["destination"] == {"worker": "Tester"}
+    assert (lane["active_pipeline"], lane["node"]) == ("ship", "benchmark")
     lab.act("Tester")
     auditor = lab.active("Auditor")
     assert auditor["config"]["step"] == "audit"

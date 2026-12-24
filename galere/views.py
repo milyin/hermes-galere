@@ -39,6 +39,41 @@ def activity(tx, project="", card=None, limit=120, before=None):
     return rows
 
 
+def _board(tx, project):
+    """Use the same current position in Cards and Stats, even in an earlier time window."""
+    rows = cards.board(tx, project)
+    if not rows:
+        return rows
+    cfg = tx.project(project)["config"]
+    # Look up the latest operation in this execution via card_history. A decision
+    # or automatic check can move the card after the last Worker has finished.
+    outcomes = tx.all(
+        """SELECT c.id, (
+            SELECT CASE e.kind WHEN 'run.failed' THEN 'failed' WHEN 'run.cancelled' THEN 'cancelled'
+                       ELSE json_extract(e.details,'$.result') END
+            FROM events e LEFT JOIN runs r ON r.id=e.run
+            WHERE e.card=c.id AND (
+                (e.kind IN ('pipeline.transition','pipeline.wait')
+                 AND json_extract(e.details,'$.generation')=c.generation)
+                OR (e.kind IN ('run.failed','run.cancelled') AND r.generation=c.generation
+                    AND r.purpose!='dialogue'))
+            ORDER BY e.seq DESC LIMIT 1
+        ) AS outcome FROM cards c WHERE c.project=? AND c.deleted IS NULL""",
+        project,
+    )
+    for item in outcomes:
+        row = rows[item["id"]]
+        row["last_outcome"] = item["outcome"]
+        row["destination"] = None
+        if row["closed"] or row["phase"] == "invalid":
+            continue
+        position = cards.live_position(row, cfg)
+        if position and "active" in position:
+            step = pipelines.step(position)
+            row["destination"] = {k: step[k] for k in ("worker", "operation", "wait") if k in step}
+    return rows
+
+
 def summary(tx, project="", staff=None, *, compact=False):
     choices = tx.all("""SELECT id,config,revision,paused,created,last_sync,sync_message
         FROM projects WHERE removed IS NULL ORDER BY created,id""")
@@ -60,7 +95,7 @@ def summary(tx, project="", staff=None, *, compact=False):
         for p in choices
     ]
     current = next((p for p in choices if p["id"] == selected), None)
-    rows = list(cards.board(tx, selected).values()) if current else []
+    rows = list(_board(tx, selected).values()) if current else []
     shared = {}
     if compact:
         # Keep the regular API self-contained. In the polling response, send
@@ -119,7 +154,7 @@ def detail(tx, card):
             if command := terminal.resume_command(session):
                 session["command"] = command
     return {
-        "card": cards.board(tx, row["project"])[card],
+        "card": _board(tx, row["project"])[card],
         "cleanup_pending": bool(tx.one("SELECT 1 FROM cleanup WHERE card=?", card)),
         "topics": forum.listing(tx, {"card": card, "status": "all", "limit": 5}),
         "events": activity(tx, row["project"], card, limit=500),
@@ -257,7 +292,12 @@ def stats(tx, project="", start=None, end=None):
         tx.at,
         start,
     )
+    boards = {p: _board(tx, p) for p in {r["project"] for r in lanes if not r["deleted"]}}
     for row in lanes:
+        if not row["deleted"]:
+            current = boards[row["project"]][row["id"]]
+            for key in ("state", "last_outcome", "destination", "active_pipeline", "node"):
+                row[key] = current[key]
         finish = row["deleted"] or (row["changed"] if row["phase"] == "closed" else tx.at)
         row["from"] = max(start, row["created"])
         row["to"] = min(end, finish)

@@ -2,6 +2,8 @@
 
 Open **Cards** to find a task, check its next step or intervene. A **card** is Galère’s record of a task. It holds a title, links, priority, prerequisites and a [pipeline](PIPELINES.md). Keep requirements, decisions and deliverables in the linked sources so every Worker can find them.
 
+Click a short card ID to select and copy the full ID. If the browser denies clipboard access, use **Copy** on the selection. Select the title to open the card.
+
 ## Intake label
 
 The **intake label** is the GitHub label that selects open issues for this installation. The default is `galere`. [Create it in every project repository](SETUP.md#enter-repository-details) before verifying access. The label must exist even when no issue carries it. The [GitHub Manager](TEAM.md#github-manager) checks all repositories configured for the project. Each eligible issue gets one card in that project.
@@ -87,6 +89,15 @@ The card shows **waiting for closure** and uses no Worker slot. Work resumes aut
 A Developer who discovers a prerequisite includes its URL and any merge requirement in the blocked result as well as the issue comment. During a health check the Technician can use this reason to add the missing prerequisites and put the card into the same wait. If a link is ambiguous or has no card, the Technician can ask the GitHub Manager to check the source and intake eligibility.
 
 ## Understand a card’s status
+
+Open **Cards → Local settings** to choose which statuses to include, even when no card currently has that status. The selection appears as **Custom statuses** under **Card status**. Choose **All cards** to check the whole board or **Restore defaults** to return to the original view. Galère saves your choices for this project on this device. They have no effect on scheduling.
+
+You can also turn these columns on or off independently.
+
+- **Status** shows what is happening now. Operator control and parking take precedence over a running turn, a wait or the pipeline phase.
+- **Last outcome** shows the most recent operation result in this execution, including decisions and automatic checks. A dash means no result yet. Restarting a card starts a new execution.
+- **Current step** shows the Worker, decision or check at the current destination, with the pipeline and step names underneath. A blocked card keeps its step until you resolve the block.
+- **Pipeline phase** shows the underlying phase even while the status reflects a run or hold. For example, a card can show **Running** during the **Merge queued** phase.
 
 | Status | What to do |
 | --- | --- |

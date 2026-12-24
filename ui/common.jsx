@@ -13,6 +13,31 @@ export const roles = {
 export const label = (name) => (Object.hasOwn(roles, name) ? roles[name] : name)
 export const copy = (obj) => JSON.parse(JSON.stringify(obj))
 export const id = (value) => (value ? value.slice(0, 7) : '—')
+export function CardId({ card }) {
+  const { announce } = useApp()
+  async function copyId(event) {
+    event.stopPropagation()
+    window.getSelection()?.selectAllChildren(event.currentTarget)
+    try {
+      await navigator.clipboard.writeText(card)
+      announce({ text: 'Card ID copied.' })
+    } catch {
+      announce({ text: 'Card ID selected. Use Copy to copy it to the clipboard.' })
+    }
+  }
+  return (
+    <button
+      type="button"
+      className="gl-card-id"
+      aria-label={'Copy card ID ' + card}
+      title={'Copy card ID · ' + card}
+      onClick={copyId}
+    >
+      {card}
+    </button>
+  )
+}
+
 export function projectName(state, key) {
   if (!key) return 'Installation'
   const project = state.projects.find((p) => p.id === key)
@@ -49,46 +74,31 @@ export function cardDisk(readings, id) {
 }
 export const count = (n) => new Intl.NumberFormat().format(n)
 export const title = (code) => code.replaceAll(/[._-]/g, ' ').replace(/^\w/, (l) => l.toUpperCase())
-export const tones = {
-  running: 'good',
-  verifying: 'amber',
-  tracking: 'blue',
-  prerequisites: 'amber',
-  targets: 'blue',
-  work: 'blue',
-  delivery: 'blue',
-  waiting: 'amber',
-  blocked: 'amber',
-  stalled: 'red',
-  approval: 'purple',
-  report_review: 'blue',
-  report_decision: 'purple',
-  report_apply: 'blue',
-  verify: 'purple',
-  failed: 'red',
-  closed: 'dim',
-  parked: 'dim',
-  controlled: 'amber',
-  invalid: 'red',
-  finished: 'good',
-  skipped: 'amber',
+// Keep the full set available to filters even on an empty board.
+const cardStates = {
+  work: ['Ready', 'blue'],
+  running: ['Running', 'good'],
+  tracking: ['Waiting for subtasks', 'blue'],
+  prerequisites: ['Waiting for prerequisites', 'amber'],
+  waiting: ['Waiting on a card', 'amber'],
+  verifying: ['Waiting for GitHub', 'amber'],
+  targets: ['Checking targets', 'blue'],
+  approval: ['Needs approval', 'purple'],
+  delivery: ['Merge queued', 'blue'],
+  verify: ['Verifying', 'purple'],
+  report_review: ['Report review', 'blue'],
+  report_decision: ['Needs plan decision', 'purple'],
+  report_apply: ['Plan update', 'blue'],
+  controlled: ['Operator control', 'amber'],
+  blocked: ['Blocked', 'amber'],
+  stalled: ['Stalled', 'red'],
+  invalid: ['Invalid pipeline', 'red'],
+  parked: ['Parked', 'dim'],
+  closed: ['Closed', 'dim'],
 }
-export const states = {
-  verifying: 'Waiting for GitHub',
-  tracking: 'Waiting for subtasks',
-  prerequisites: 'Waiting for prerequisites',
-  targets: 'Checking targets',
-  work: 'Ready',
-  approval: 'Needs approval',
-  report_review: 'Report review',
-  report_decision: 'Needs plan decision',
-  report_apply: 'Plan update',
-  delivery: 'Merge queued',
-  verify: 'Verifying',
-  controlled: 'Operator control',
-  waiting: 'Waiting on a card',
-  invalid: 'Invalid pipeline',
-}
+export const cardStatuses = Object.keys(cardStates)
+export const statusLabel = (key) => cardStates[key]?.[0] || title(key)
+const runTones = { failed: 'red', finished: 'good', skipped: 'amber' }
 export const names = {
   GitHubManager: 'indigo',
   Architect: 'teal',
@@ -222,8 +232,8 @@ export function Link({ url, children, button = false, inline = false }) {
 }
 export function Tag({ value, children, tone }) {
   return (
-    <span className={'gl-tag ' + (tone || tones[value] || 'dim')}>
-      {children || states[value] || title(value)}
+    <span className={'gl-tag ' + (tone || cardStates[value]?.[1] || runTones[value] || 'dim')}>
+      {children || statusLabel(value)}
     </span>
   )
 }
@@ -594,7 +604,7 @@ export function revealFocus(event) {
     field.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
 }
 
-export function Sheet({ name, close, children, footer, wide = false, inspecting = false, quiet = false }) {
+export function Sheet({ name, heading, close, children, footer, wide = false, inspecting = false, quiet = false }) {
   const ref = useRef()
   const { pending, recovery } = useApp()
   useLayoutEffect(() => {
@@ -668,7 +678,7 @@ export function Sheet({ name, close, children, footer, wide = false, inspecting 
         tabIndex={-1}
       >
         <div className="gl-sheet-top">
-          <h2>{name}</h2>
+          <h2>{heading || name}</h2>
           {inspecting ? (
             <button type="button" className="gl-btn ghost" aria-label="Close log" onClick={close}>
               <Icon name="close" />

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import {
   Button,
+  CardId,
   Doc,
   Empty,
   Heading,
@@ -10,7 +11,6 @@ import {
   Tag,
   age,
   format,
-  id,
   label,
   paint,
   skipReason,
@@ -215,7 +215,7 @@ function RunHistory({ search: [filters, set], pagination: [pages, page] }) {
                             {r.title}
                           </button>
                         ) : (
-                          r.title || r.job || id(r.card)
+                          r.title || r.job || (r.card && <CardId card={r.card} />)
                         )}
                         {r.operation && (r.pipeline || r.operation !== r.job) && (
                           <small>

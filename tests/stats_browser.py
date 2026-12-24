@@ -42,10 +42,31 @@ def scenarios(w):
     w.field("Interval").select_option("900")
     w.has("Peak 2 · Limit 2")
     lane = w.root.locator(".gl-lane-name").filter(has_text="Collect notes")
-    expect(lane.locator("button + p")).to_have_text(card[:7])
-    expect(lane.locator("button + p")).to_have_attribute("title", card)
-    expect(lane.locator("button + p + p")).to_contain_text("work ·")
-    expect(lane).to_contain_text("Disk now · 1 MiB")
+    task = w.button("Collect notes")
+    expect(lane.locator("p")).to_have_text("ready → Reviewer · Running")
+    # Use a clipboard stand-in so the walkthrough never changes the operator's clipboard.
+    w.page.evaluate("""Object.defineProperty(navigator, 'clipboard', {
+        configurable: true, value: {writeText: async text => { window.copied = text }}
+    })""")
+    copy = w.button("Copy card ID " + card)
+    copy.click()
+    w.has("Card ID copied.")
+    assert w.page.evaluate("window.copied") == card
+    assert w.page.evaluate("getSelection().toString()") == card
+    expect(w.root.get_by_role("dialog")).to_have_count(0)
+    task.hover()
+    expect(task).to_have_attribute(
+        "title", f"{card} Collect notes\n6m 14s work\n0s wait\n1 MiB disk usage\n312 token usage"
+    )
+    expect(task).to_have_accessible_description(re.compile("312 token usage"))
+    task.click()
+    dialog = w.dialog(f"Card {card[:7]}")
+    expect(dialog).to_contain_text("Collect notes")
+    w.page.evaluate("() => { navigator.clipboard.writeText = async () => { throw Error('denied') } }")
+    dialog.get_by_role("button", name="Copy card ID " + card).press("Enter")
+    w.contains("Card ID selected.")
+    assert w.page.evaluate("getSelection().toString()") == card
+    w.close()
     slots = w.root.locator(".gl-slot-tracks")
     tracks = slots.locator(".gl-track")
     expect(tracks).to_have_count(2)
@@ -74,7 +95,7 @@ def scenarios(w):
     ).to_have_attribute("aria-valuetext", re.compile("^512 MiB"))
     w.audit("timeline")
     w.field("Tasks").uncheck()
-    expect(w.button("Collect notes")).to_have_count(0)
+    expect(task).to_have_count(0)
     w.has("plan")
     w.field("Scheduled runs").uncheck()
     expect(w.root.locator(".gl-lane-name")).to_have_count(0)
@@ -138,7 +159,8 @@ def scenarios(w):
     w.field("Stats").uncheck()
     w.contains("Choose another row type")
     w.field("Tasks").check()
-    w.button("Collect notes").wait_for()
+    task.wait_for()
+    expect(task).to_have_attribute("title", re.compile("Token usage unavailable"))
     expect(slots).to_have_count(0)
     expect(w.root.get_by_role("slider")).to_have_count(0)
     w.field("Scheduled runs").check()
@@ -146,8 +168,22 @@ def scenarios(w):
     expect(slots).to_have_count(0)
     w.field("Stats").check()
     w.has("Machine health · shared")
-    home.create(name="Idle")
+    home.finish()  # GitHub Manager
+    home.finish("accept")  # Reviewer
+    deleted = home.service.operator(
+        "card.create", dict(project=project, title="Discarded", links={"task": "work:discarded"})
+    )
+    home.service.operator("card.delete", dict(project=project, card=deleted))
+    idle = home.create(name="Idle")
+    title = "Collect release notes for all projects and verify every delivery link"
+    long_card = home.service.operator(
+        "card.create", dict(project=idle, title=title, links={"task": "work:release"})
+    )
     w.click("Refresh")
+    w.field("Interval").select_option("3600")
+    expect(task).to_have_attribute("title", re.compile("624 token usage"))
+    expect(lane.locator("p")).to_have_text("accept → Delivery decision · Needs approval")
+    w.field("Interval").select_option("900")
     w.field("Scope").select_option("all")
     w.has("Peak 0 · Limit 1")
     w.has("Installation Staff")
@@ -156,7 +192,48 @@ def scenarios(w):
     expect(slots).to_have_count(2)
     expect(slots.locator(".run")).to_have_count(2)
     w.page.set_viewport_size(dict(width=320, height=700))
+    expect(task).to_have_css("white-space", "nowrap")
+    expect(lane.locator("p")).to_have_css("white-space", "nowrap")
+    assert lane.evaluate("e => e.parentElement.offsetHeight") <= 56
+    archived = w.root.locator(".gl-lane-name b")
+    expect(archived).to_have_text("Deleted card")
+    expect(w.button("Copy card ID " + deleted)).to_be_visible()
+    expect(archived).to_have_attribute(
+        "title", f"{deleted} Deleted card\n0s work\n0s wait\nToken usage unavailable"
+    )
+    expect(w.button("Copy card ID " + long_card)).to_be_visible()
+    long_task = w.button(title)
+    expect(long_task).to_have_css("text-overflow", "ellipsis")
+    assert long_task.evaluate("e => e.scrollWidth > e.clientWidth")
+    expect(long_task).to_have_attribute("title", re.compile(title))
     w.audit("all-projects-phone")
+    w.page.set_viewport_size(dict(width=1280, height=860))
+    w.nav("Cards")
+    row = w.root.get_by_role("row").filter(has_text="Collect notes")
+    expect(row).to_contain_text("accept")
+    expect(row).to_contain_text("Delivery decision")
+    copy.click()
+    expect(w.root.get_by_role("dialog")).to_have_count(0)
+    assert w.page.evaluate("getSelection().toString()") == card
+    w.root.get_by_text("Local settings", exact=True).click()
+    expect(w.field("Stalled")).to_be_checked()  # Even statuses with no matching cards are available.
+    w.field("Pipeline phase").check()
+    w.field("Last outcome").uncheck()
+    w.field("Needs approval").uncheck()
+    expect(row).to_have_count(0)
+    w.nav("Stats")
+    w.nav("Cards")
+    expect(w.field("Card status")).to_have_value("Custom")
+    expect(row).to_have_count(0)
+    w.root.get_by_text("Local settings", exact=True).click()
+    w.field("Needs approval").check()
+    expect(row).to_be_visible()
+    expect(w.root.get_by_role("columnheader", name="Last outcome")).to_have_count(0)
+    expect(w.root.get_by_role("columnheader", name="Pipeline phase")).to_be_visible()
+    w.audit("card-settings")
+    w.click("Restore defaults")
+    expect(w.field("Card status")).to_have_value("Current")
+    expect(w.root.get_by_role("columnheader", name="Last outcome")).to_be_visible()
 
 
 if __name__ == "__main__":

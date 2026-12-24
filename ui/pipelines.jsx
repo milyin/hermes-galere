@@ -56,6 +56,13 @@ export function stepTitle(node, catalog) {
   )
 }
 
+export function destinationTitle(row, catalog) {
+  if (row.state === 'closed') return 'Complete'
+  return row.destination ? stepTitle(row.destination, catalog) : 'Missing step'
+}
+
+export const cardRoute = (row) => [row.active_pipeline, row.node].filter(Boolean).join(' / ')
+
 export function Diagram({ pipe, steps, workers, active, past = [], name }) {
   const {
     state: { catalog },
