@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import base64
 import getpass
-import hashlib
 import json
 import os
 import re
@@ -38,9 +37,7 @@ def _rsa(pem):
 def signing_key(app_id, secret):
     """The runtime accepts only credentials from Hermes. Never interpret a secret as a path."""
     try:
-        value = secret.strip()
-        if value.startswith("{"):
-            value = json.loads(value)[str(app_id)].strip()
+        value = json.loads(secret)[str(app_id)].strip()
         return _rsa(base64.b64decode(value, validate=True))
     except (ValueError, KeyError, TypeError, AttributeError, UnsupportedAlgorithm):
         raise Error(
@@ -69,46 +66,22 @@ def _encoded_pem(raw):
     return base64.b64encode(raw).decode("ascii")
 
 
-def legacy_option(value):
-    """Bind the public App ID to this public key, even if the secret changes outside Galère."""
-    try:
-        public = _rsa(base64.b64decode(value, validate=True)).public_key()
-    except (ValueError, TypeError, UnsupportedAlgorithm):
-        return None
-    data = public.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
-    return "legacy-app-id-" + hashlib.sha256(data).hexdigest()
-
-
-def _existing_keys(store, value):
+def _existing_keys(value):
     value = (value or "").strip()
     if not value:
         return {}
-    if value.startswith("{"):
-        try:
-            mapping = json.loads(value)
-            if all(valid_id(k) and isinstance(v, str) for k, v in mapping.items()):
-                return mapping
-        except ValueError:
-            pass
-        raise Error("Check the existing App ID map in Hermes GitHub keys before importing.")
-    # Older single-key installs have no ID in the secret. Preserve the existing
-    # binding for every configured App before adding another identity.
-    option = legacy_option(value)
-    with store.transaction(read=True) as tx:
-        projects = tx.all("SELECT config FROM projects WHERE removed IS NULL")
-        previous = tx.option(option) if option else None
-    known = {str(a["id"]) for p in projects for a in p["config"]["apps"].values()}
-    if previous:
-        known.add(str(previous))
-    return {i: value for i in known}
+    try:
+        mapping = json.loads(value)
+        if isinstance(mapping, dict) and all(valid_id(k) and isinstance(v, str) for k, v in mapping.items()):
+            return mapping
+    except ValueError:
+        pass
+    raise Error("Check the existing App ID map in Hermes GitHub keys before importing.")
 
 
-def app_ids(store, secret):
-    """Only numeric IDs leave the owner scope. Older single keys need an ID to sign with."""
-    ids = _existing_keys(store, secret)
-    if not all(map(valid_id, ids)):
-        raise Error("Check the numeric App IDs in Hermes GitHub keys.")
-    return sorted(map(int, ids))
+def app_ids(secret):
+    """Only numeric IDs leave the owner scope."""
+    return sorted(map(int, _existing_keys(secret)))
 
 
 def import_key(app_id, raw, *, replace=False):
@@ -126,18 +99,7 @@ def import_key(app_id, raw, *, replace=False):
             previous_value = credentials.get(host.KEYS)
         except Exception:
             raise Error("Hermes could not open the default profile's secret store.") from None
-        previous_value = (previous_value or "").strip()
-        keys = _existing_keys(store, previous_value)
-        if not keys and previous_value and not previous_value.startswith("{"):
-            # The incoming App ID tells us nothing about a different, unlabelled key.
-            if not legacy_option(previous_value):
-                # An invalid setting (for example a path) can be explicitly replaced.
-                keys[app_id] = previous_value
-            elif previous_value != value:
-                raise Error(
-                    "A saved key has no App ID. In Prerequisites choose Use existing App, "
-                    "enter the original App ID and choose Check App before importing another key."
-                )
+        keys = _existing_keys(previous_value)
         if app_id in keys and keys[app_id] != value and not replace:
             return False
         for other, previous in keys.items():

@@ -82,14 +82,9 @@ export function Updates() {
         name="Project templates"
         sub="Compare each project with the templates installed on this machine. Merge changes into a draft and review them before choosing Save changes."
       >
-        {!state.projects.length && !state.upgrades.length && <Empty>No projects connected.</Empty>}
+        {!state.projects.length && <Empty>No projects connected.</Empty>}
         {state.projects.map((project) => (
           <ProjectTemplates key={project.id} project={project} />
-        ))}
-        {state.upgrades.map((row) => (
-          <div key={row.id} className="gl-pad gl-rule">
-            <strong>{row.name}</strong> · Comparison unavailable · {row.problem}
-          </div>
         ))}
       </Panel>
     </>

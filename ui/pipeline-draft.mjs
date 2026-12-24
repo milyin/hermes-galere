@@ -25,11 +25,8 @@ export const countSlots = (prompt) => prompt.match(/(?<!\\)\{\{choices\}\}/g)?.l
 export function linkedOperation(p, route) {
   return route?.to && p.states[route.to]?.operation
 }
-export const integrates = (p, node, steps) =>
-  !!node.step &&
-  (Object.values(steps?.[node.step]?.choices || {}).some((c) => c.publish === 'integration') ||
-    Object.values(node.on).some((route) => linkedOperation(p, route) === 'verify_delivery'))
-export const needsWorker = (catalog, node) => catalog.publication_checks.includes(node?.operation)
+export const integrates = (node, steps) =>
+  !!node.step && Object.values(steps[node.step]?.choices || {}).some((c) => c.publish === 'integration')
 // One rule for the diagram, links from Operations and draft validation. Keep
 // incompatible destinations in the draft until the operator chooses a new one.
 export function connects(d, p, node, key, route) {
@@ -44,62 +41,24 @@ export function connects(d, p, node, key, route) {
     const choices = d.steps[next?.step]?.choices || {}
     if (Object.values(choices).some((choice) => publicationDuty(choice.publish) === 'findings')) return false
   }
-  if (route.pipeline) {
-    const target = inputOf(d.pipelines[route.pipeline])
-    return (
-      target === inputOf(p) ||
-      (node.operation === 'check_report' && key === 'verified' && target === 'report')
-    )
-  }
+  if (route.pipeline) return inputOf(d.pipelines[route.pipeline]) === inputOf(p)
   return !output || !route.wait
 }
-export const legacyChecks = (catalog, draft) =>
-  Object.keys(catalog.operations).filter(
-    (op) => !catalog.builtins.includes(op) && references(draft, 'operation', op).length,
-  )
-export function resolve(p, node, steps) {
+export function resolve(node, steps) {
   if (!node?.step || !steps?.[node.step]) return node
-  return {
-    ...steps[node.step],
-    ...node,
-    checks: Object.fromEntries(
-      entries(node.on)
-        .map(([k, route]) => [k, linkedOperation(p, route)])
-        .filter(([, op]) => op),
-    ),
-  }
+  return { ...steps[node.step], ...node }
 }
-export const requirements = (node, key, signals, catalog) => {
+export const requirements = (node, key, catalog) => {
   if (!node.worker) return []
-  const route = node.on[key]
-  const op = own(node.checks, key)
-  const publication = own(catalog.publications, node.choices?.[key]?.publish)
-  const fields = node.choices
-    ? [
-        ...trimmed(node.choices[key]?.require || []),
-        ...(publication?.require || catalog.inputs_required[op] || []),
-      ]
-    : [
-        ...(own(signals, key)?.require || []),
-        ...(route.require || []),
-        ...(own(catalog.required?.[node.assignment], key) || []),
-      ]
-  if (
-    route.wait === 'resolution' &&
-    (!node.choices ||
-      Object.values(node.checks || {}).some(
-        (op) => catalog.publication_checks?.includes(op) || op === 'verify_delivery',
-      ))
-  )
-    fields.push('reason')
-  const external = node.choices
-    ? publication?.external || catalog.external_inputs[op]
-    : own(catalog.external?.[node.assignment], key)
+  const choice = own(node.choices, key)
+  const publication = own(catalog.publications, choice?.publish)
+  const fields = [...trimmed(choice?.require || []), ...(publication?.require || [])]
+  const external = publication?.external
   for (const k of external || []) if (!fields.includes(k)) fields.push(k + ' on GitHub')
   return Array.from(new Set(fields))
 }
-export function conditions(node, key, signals, catalog) {
-  const fields = requirements(node, key, signals, catalog)
+export function conditions(node, key, catalog) {
+  const fields = requirements(node, key, catalog)
   const kind = node.choices?.[key]?.publish
   const label = own(catalog.publications, kind)?.title
   const publication =
@@ -121,7 +80,6 @@ export function draftFor(cfg) {
     pipelines: named(structuredClone(cfg.pipelines), (pipe) => ({ states: named(pipe.states) })),
     steps: named(structuredClone(cfg.steps), (step) => ({ choices: named(step.choices) })),
     loop_limit: cfg.loop_limit,
-    rules: entries(cfg.routes),
     default_pipeline: cfg.default_pipeline,
     umbrella_pipeline: cfg.umbrella_pipeline,
   }
@@ -166,7 +124,6 @@ export const incoming = (pipe, step) =>
 export const uses = (d, key) => [
   ...(d.default_pipeline === key ? ['Default pipeline'] : []),
   ...(d.umbrella_pipeline === key ? ['Umbrella label'] : []),
-  ...d.rules.filter(([, v]) => v === key).map(([label]) => 'Label ' + (label || '…')),
   ...entries(d.pipelines).flatMap(([other, p]) =>
     other === key
       ? []
@@ -267,7 +224,7 @@ export function materialize(d, cfg) {
     states: renamed(p.states, (n) => ({
       ...clean(n),
       ...(n.step ? { step: display(d.steps[n.step]) } : {}),
-      ...(integrates(p, n, d.steps) ? { requires_closed: true } : {}),
+      ...(integrates(n, d.steps) ? { requires_closed: true } : {}),
       on: Object.fromEntries(
         entries(n.on).map(([k, r]) => [
           choiceLabel(d, n, k),
@@ -294,7 +251,6 @@ export function materialize(d, cfg) {
       loop_limit: d.loop_limit,
       default_pipeline: name(d.default_pipeline),
       umbrella_pipeline: name(d.umbrella_pipeline),
-      routes: Object.fromEntries(d.rules.map(([tag, key]) => [tag.trim(), name(key)])),
     },
   }
 }
@@ -336,13 +292,13 @@ export function stepError(d, cfg, id) {
   }
 }
 export const validLimit = (n) => Number.isInteger(n) && n >= 1 && n <= 100
-export function firstError(d, cfg, validLabel) {
+export function firstError(d, cfg) {
   for (const id of Object.keys(d.steps)) {
     const problem = stepError(d, cfg, id)
     if (problem) return { page: 'steps', kind: 'step', id, ...problem }
   }
   if (!validLimit(d.loop_limit))
-    return { page: 'routing', field: 'limit', message: 'Allow 1–100 visits to a Worker step.' }
+    return { page: 'defaults', field: 'limit', message: 'Allow 1–100 visits to a Worker step.' }
   for (const [pipe, p] of entries(d.pipelines)) {
     const error = nameError(d.pipelines, pipe, 'pipeline', cfg.pipelines)
     if (error) return { pipe, editor: 'name', message: error }
@@ -363,19 +319,6 @@ export function firstError(d, cfg, validLabel) {
         }
       }
     }
-  }
-  const seen = new Set()
-  for (const [i, [tag]] of d.rules.entries()) {
-    const k = tag.trim().toLowerCase()
-    const issue = !validLabel(tag)
-      ? 'Use a label of 1–50 characters without a comma.'
-      : k === 'umbrella'
-        ? 'The umbrella label has its own rule above.'
-        : seen.has(k)
-          ? 'This label already has a rule. Remove one or choose a different label.'
-          : ''
-    if (issue) return { page: 'routing', rule: i, message: issue }
-    seen.add(k)
   }
 }
 

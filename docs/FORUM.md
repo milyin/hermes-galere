@@ -70,6 +70,6 @@ When the same job fails with the same error on successive runs, Galère keeps on
 
 ## After an update
 
-Galère moves saved operator questions and repair requests into Forum. Previously handled items appear under **Closed**. Earlier versions could replace an older request with a newer one. Only the data still stored locally can be recovered.
+Open **Forum** to review questions and repair requests. Previously handled items appear under **Closed**.
 
 Topics and delivery records live in the [local plugin database](CONTRACTS.md#ownership-and-persistence). Project Git stores configuration and Worker notes. Keep a database backup to preserve discussions. The usual [log retention limits](SCHEDULES.md#history-and-retention) apply to detailed output from a Staff turn.

@@ -193,9 +193,7 @@ Galère accepts one unencrypted RSA private key per file, up to 64 KiB. It saves
 
 Every project using the same App ID shares the key. To rotate it, generate and import a new key for that ID, confirm **Replace key**, and run **Verify access** before revoking the old key on GitHub. Keys for other Apps stay in place.
 
-Existing single-line base64 keys and JSON maps of App IDs to base64 keys still work. If an older key has no App ID, choose **Use existing App**, enter its original ID and run **Check App** before importing a different key. Once GitHub confirms the match, Galère remembers the ID with a fingerprint of the public key. This lets you add another App without losing the first key.
-
-If you entered a file path in the **GitHub keys** setting in an earlier version, import the file using one of the methods above and confirm replacement.
+The key store requires a JSON map of App IDs to base64 keys. An unsupported setting blocks import. Preserve the original keys securely and restore a valid map before adding an App.
 
 ## 4. Connect an existing repository
 
@@ -258,7 +256,7 @@ Under **Coding tools**, select a CLI for each Worker if both are ready. For exam
 If your provider needs per-profile setup, prepare Staff while the project stays paused. Otherwise you can let Galère create the profiles at startup.
 
 - In **Workflow → Team**, select **Create profile** for the GitHub Manager and Project Manager. In **Service → Installation**, create the shared Technician and Repair Service profiles.
-- The profile names appear beside the roles and in `hermes profile list`. For **My Tools**, Galère creates `galere-gm-my-tools` and `galere-pm-my-tools`. If another project uses the same names, the next pair gets `-2`. When the project name has no usable letters or digits for Hermes, Galère tries the first repository name. Existing profiles keep their names after an upgrade or project rename.
+- The profile names appear beside the roles and in `hermes profile list`. For **My Tools**, Galère creates `galere-gm-my-tools` and `galere-pm-my-tools`. If another project uses the same names, the next pair gets `-2`. When the project name has no usable letters or digits for Hermes, Galère tries the first repository name. Existing profiles keep their names after a project rename.
 - Galère requests new profiles without copying the owner's credentials. Hermes may resolve an existing shared sign-in. If the provider requires an API key in each profile, use Hermes' own model setup for that profile, for example `hermes -p galere-technician setup`. Never put model keys in the project document.
 - Use **Chat** beside each role to confirm the profile can answer in Hermes. For the Project Manager try “Show me the current pipeline and suggest a review checklist. Leave the configuration unchanged.” The GitHub Manager's repository commands are available during a scheduled or manually started Manager pass.
 - Select a strong tool-capable model for the Repair Service and ensure its reasoning setting is supported. All four Staff profiles can run terminal commands under Hermes policy. Trust them with access to the gateway account’s files and network. A repair checkout separates proposed edits from the installation but does not sandbox commands.
@@ -308,7 +306,7 @@ Start with a connected project. You can [define the team and pipelines](PIPELINE
 
 Use **Workflow → Team** for named Workers, their role, harness, model, reasoning level, instructions and memory. Assign Apps in **Project → General**. Scheduled Workers get a new thread each time. The most recent 12,000 characters of their own project memory are included in work prompts. Use **Memory** to review, correct or shorten the notes. Each Worker has a separate file in the project's configuration Git. A Worker can also return a short memory update with a result.
 
-In [**Workflow**](PIPELINES.md), open **Operations** to review each Worker’s prompt, choices and evidence requirements. Open **Pipelines** to follow the routes. `develop` takes a delivery through development, review, your decision and integration. A `report` result transfers the card to `report` for discussion. The `umbrella` label selects the objective pipeline before any other routing rule. The first matching rule wins for ordinary tasks. Use distinct labels for routing and intake. The first dispatch captures the routes, Worker settings and prompts for the whole card. Waiting cards still pick up changes. See [when workflow edits apply](PIPELINES.md#change-a-running-pipeline).
+In [**Workflow**](PIPELINES.md), open **Operations** to review each Worker’s prompt, choices and evidence requirements. Open **Pipelines** to follow the routes. `develop` takes a delivery through development, review, your decision and integration. A `report` result transfers the card to `report` for discussion. The `umbrella` label selects the objective pipeline for goals. Ordinary tasks use the default pipeline. The first dispatch captures the routes, Worker settings and prompts for the whole card. Waiting cards still pick up changes. See [when workflow edits apply](PIPELINES.md#change-a-running-pipeline).
 
 In **Workflow → Schedules**, use a preset or enter five numeric cron fields in UTC. Check the preview of the next three times in your local time zone. For example, `0 8 * * 1-5` runs at 08:00 UTC on weekdays. Customize the Architect’s instructions, choose when to revisit plans or add other Worker jobs. Choose **Apply to draft** and **Save changes**. **Run now** works on disabled schedules when the project is active. Each Worker consumes one project slot. Staff use their own Hermes processes. Read skip reasons under **Runs**. Skipped occurrences create no backlog. Keep the one-minute Hermes scheduler enabled for dispatch, result collection, maintenance and sync.
 
@@ -346,9 +344,9 @@ A repository's per-agent mapping takes precedence over a Worker's App choice and
 
 ### Two installations on the same repository
 
-For example, use the `galere-main` label with target `main` and the `galere-lts` label with target `release/1.x`. In **Project → project.yaml**, set `peers: {galere-lts: release/1.x}` on the first project and `peers: {galere-main: main}` on the second. Use separate backup branches.
+For example, use the `galere-main` intake label with target `main` and `galere-lts` with target `release/1.x`. Use separate backup branches.
 
-Both installations can take the same issue. When both labels are present, the Manager checks for merged PRs referencing the same issue on the other target before closing. Removing a peer label can allow closure earlier. Keep the labels until both deliveries land. Use distinct target branches so the Manager can distinguish their deliveries.
+Each installation can close its own issues independently. Apply only one intake label to each issue. If both branches need work, create a separate issue for each installation.
 
 ## 7. Back up or restore configuration
 
@@ -415,19 +413,11 @@ If `hermes galere-check` itself is unknown, check the installed source and versi
 
 ### Which workflow will my existing cards use?
 
-Version 0.7.0 adds Copilot as a per-Worker choice. Existing Workers still use their saved CLI. You can continue with Codex alone. An existing Galère scheduler updates its managed launcher to forward `COPILOT_HOME` on its next check. A customized launcher stays untouched.
-
-Version 0.6.0 moves saved questions and repair requests to [Forum](FORUM.md#after-an-update). Open **Runs** and **Stats** directly in the main navigation. Keep an offline backup before upgrading. Earlier builds reject the new SQLite schema.
+Review [configuration requirements](CONFIGURATION.md#upgrading) before resuming projects.
 
 Updating the plugin leaves saved project prompts and workflows in place. Return to **Settings → Updates → Project templates** to [review changes for each project](CONFIGURATION.md#merge-a-template-update). Only **Save changes** in a project editor activates that draft. Started cards keep their captured workflows.
 
-To adopt the new Staff and Worker instructions, open **Workflow → workflow.yaml**, choose **Merge**, review the changes and **Save changes**. [Resolve any conflicts](CONFIGURATION.md#merge-a-template-update) before saving. Check custom instructions for references to the retired `scan`, `inspect` and `candidate` actions. Use `gh` for issue discovery and discussions, `cards` for local workflow state and the terminal for repair commands. Replace old token variable instructions with the supplied Git and `gh` configuration. For multiple Apps, use the configuration variable listed for each repository.
-
-If you also adopt the shorter pipelines supplied with 0.5.0, open **Workflow → Pipelines** and verify that the supplied `report` route goes from `propose` straight to `decision`. Open the `propose` operation to see which comment link the Architect must return.
-
-Open a card and look for **Waiting to start** or **Captured pipeline**. Each waiting card takes the latest definition when it [gets its first slot](PIPELINES.md#change-a-running-pipeline). Older releases saved the selected pipeline name without the original issue labels. Those tasks keep their selected name. To follow future changes to the project default, choose **Edit → Pipeline → Project default**. Unstarted umbrellas follow the umbrella rule.
-
-For a card that had already started before 0.4.0, Galère keeps its existing route and fills in any missing Worker settings from the project as it was at upgrade. A later edit to that project has no effect on the saved instructions. Use **Restart card** only when you want to start over with fresh sessions.
+Open a card and look for **Waiting to start** or **Captured pipeline**. Each waiting card takes the latest definition when it [gets its first slot](PIPELINES.md#change-a-running-pipeline). To follow future changes to the project default, choose **Edit → Pipeline → Project default**. Unstarted umbrellas follow the umbrella default.
 
 ### Refresh the HTTP API
 
@@ -506,11 +496,10 @@ The latest reply must still authorize each write. Withdrawing approval stops sub
 | Showing the last available data | Reconnect to Hermes and choose **Try again**. If a submission lost its reply, refresh to check whether it succeeded before repeating it. |
 | Waiting for gateway | Check the gateway, global Hermes pause and `hermes cron list`. The `galere-pulse` job belongs to the default profile. Enable it from **Service → Installation**. Check that Hermes can load plugin CLI commands. |
 | No progress after a group of tasks | Open [Project direction](CARDS.md#umbrella-issues). Check outstanding links, holds and dependencies on the umbrella card. Its assessment runs without a schedule. For a project-wide review inspect the planning log, schedule and optional triggers. |
-| Configuration upgrade paused | Back up the local configuration directory. Inspect the reported file under `projects/<id>/configuration/` (for older projects, `project.json`) in the [plugin data directory](CONTRACTS.md#ownership-and-persistence). Reconcile local changes with the active Git revision or restore that file from the matching backup. Preserve any Worker notes. Reopen Galère, confirm the upgrade notice cleared and review the paused project before starting it. |
 | Waiting for GitHub | Open the card’s run log. Galère keeps the answer and retries verification automatically. Check access and connectivity if it persists. |
 | A Worker keeps returning invalid replies | Open **Stats → Replies**. Inspect the field and the correction in **View log**, then try a sample in [Test reply](PIPELINES.md#test-a-reply). A running card keeps its captured contract. |
 | Manager sees no task | Check open state, exact repository, intake label and external authorization. Read **Runs** and the last Manager run. Test the managed profile's model access. |
-| Waiting for delivery | Check the operator account, current PR heads, signed review comments, outstanding dependencies and peer labels. The issue URL must be present in each PR body. |
+| Waiting for delivery | Check the operator account, current PR heads, signed review comments and outstanding dependencies. The issue URL must be present in each PR body. |
 | A run stalled | Inspect its session and events. Check resource floors, access, model reasoning support, approvals and the checkout. Retry keeps the original workflow. To use edited settings, restart the card after preserving unpublished work or have the Technician repair it. |
 | Project is active but no Worker starts | Check the project slot count and **Stats** for CPU, memory or disk refusal markers. Also check operator holds, missing Workers and the project's next due Manager pass. |
 | Staff have not answered a Forum message | Check the selected recipients and the status beside each mention. [Check delivery](FORUM.md#what-happens-after-a-mention) and open the linked run log. |

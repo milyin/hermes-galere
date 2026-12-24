@@ -344,8 +344,6 @@ pipelines:
 default_pipeline: develop
 umbrella_pipeline: umbrella
 
-# The first matching label wins. The umbrella label is reserved.
-routes: {}
 loop_limit: 3
 
 # Five-field cron expressions use UTC.
@@ -457,7 +455,7 @@ base_prompts:
     - For umbrellas, require independent review of the integrated result and explicit approval to close the whole objective.
     - At `report_decision`, use the operator’s reply on the original issue after the latest proposal. Confirm final plan approval or return feedback to the same Architect, who handles review, application and closure.
 
-    Before `close`, verify landing and include the other participating installations’ PRs for this issue in `peers`.
+    Before `close`, verify that every approved delivery has landed on its target branch.
 
     ## Boundaries
 
@@ -467,7 +465,7 @@ base_prompts:
 
     Check every affected pipeline before editing a shared operation. Keep its Worker, prompt, {{choices}} slot, outcomes and required fields consistent with each pipeline’s destinations. Clone for selective changes. Remove all uses before deleting an operation. Preserve built-in checks. Started cards keep their workflow. Never restart one to pick up edits.
 
-    Apply routing or intake labels only on explicit instruction. They can start automation. Leave reconciliation and approvals to the GitHub Manager. No recurring work or experiments.
+    Apply the intake label only on explicit instruction. It can start automation. Leave reconciliation and approvals to the GitHub Manager. No recurring work or experiments.
   forum: |-
     Use the terminal for ordinary commands and `galere_staff` for Galère state and Forum. Use only the configured App for GitHub. Use this turn’s supplied `gh` commands for reads and role actions for writes. Without authorized access, ask in Forum. Never use a personal login or disclose credentials.
 

@@ -60,7 +60,7 @@ def test_download_can_disappear_immediately_after_interactive_import(tmp_path, m
     keys.import_command(SimpleNamespace(app_id="1", replace=False))
     path.unlink()
     assert json.loads(vault.value) == {"1": base64.b64encode(pem).decode()}
-    assert jwt(1, vault.value, 123) == jwt(1, expected, 123)
+    assert jwt(1, vault.value, 123) == jwt(1, json.dumps({1: expected}), 123)
     output = capsys.readouterr().out
     assert "Imported" in output and path.name not in output and pem.splitlines()[1].decode() not in output
     store, _ = host.installation()
@@ -86,7 +86,7 @@ def test_runtime_never_reads_paths_and_importer_rejects_non_files(tmp_path, vaul
 
 
 def test_reimport_replaces_a_mistyped_path_only_after_confirmation(tmp_path, monkeypatch, capsys, vault):
-    original = "~/Downloads/old location.pem"
+    original = json.dumps({1: "~/Downloads/old location.pem"})
     vault.value = original
     _, value = key()
     path = tmp_path / "new key.pem"
@@ -101,7 +101,7 @@ def test_reimport_replaces_a_mistyped_path_only_after_confirmation(tmp_path, mon
     keys.import_command(options)
     assert vault.writes == 1 and json.loads(vault.value) == {"1": value}
     path.unlink()
-    assert jwt(1, vault.value, 123) == jwt(1, value, 123)
+    assert jwt(1, vault.value, 123) == jwt(1, json.dumps({1: value}), 123)
     output = capsys.readouterr().out
     assert original not in output and path.name not in output and value not in output
 
@@ -130,9 +130,9 @@ def test_piped_import_accepts_only_pem_bytes_and_requires_explicit_replacement(v
     assert "Downloads" not in output and replacement.splitlines()[1].decode() not in output
 
 
-def test_add_and_replace_one_app_preserves_other_and_legacy_keys(vault):
+def test_add_and_replace_one_app_preserves_other_keys(vault):
     first, second, replacement = [key()[1] for _ in range(3)]
-    vault.value = first  # The existing project in Lab uses App 1.
+    vault.value = json.dumps({1: first})
     assert keys.import_key("2", base64.b64decode(second))
     assert json.loads(vault.value) == {"1": first, "2": second}
     assert not keys.import_key(1, base64.b64decode(replacement))
@@ -140,12 +140,12 @@ def test_add_and_replace_one_app_preserves_other_and_legacy_keys(vault):
     assert keys.import_key(1, base64.b64decode(replacement), replace=True)
     assert json.loads(vault.value) == {"1": replacement, "2": second}
     for app, value in [(1, replacement), (2, second)]:
-        assert jwt(app, vault.value, 123) == jwt(app, value, 123)
+        assert jwt(app, vault.value, 123) == jwt(app, json.dumps({app: value}), 123)
 
 
 def test_invalid_input_and_failed_writes_do_not_replace_or_expose_saved_keys(vault, monkeypatch):
     old_key = key()[1]
-    vault.value = old_key
+    vault.value = json.dumps({1: old_key})
     raw = base64.b64decode(old_key)
     encrypted = key()[0].private_bytes(
         serialization.Encoding.PEM,
@@ -173,7 +173,7 @@ def test_invalid_input_and_failed_writes_do_not_replace_or_expose_saved_keys(vau
     with pytest.raises(Error, match="could not save") as failure:
         keys.import_key(1, raw)
     assert "hidden" not in str(failure.value) and old_key not in str(failure.value)
-    assert vault.value == old_key
+    assert vault.value == json.dumps({1: old_key})
     monkeypatch.setattr(vault, "set", lambda *args, **kw: None)
     with pytest.raises(Error, match="Keep the .pem file"):
         keys.import_key(1, raw)

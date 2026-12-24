@@ -183,15 +183,18 @@ def test_late_claim_after_lost_reservation(tmp_path):
     assert claim(store, r["id"], 42, 0) is None
 
 
-def test_v1_store_upgrade_retains_runs(tmp_path):
+@pytest.mark.parametrize("version", [1, 2, 3, 4])
+def test_unsupported_store_is_left_intact(tmp_path, version):
     import sqlite3
 
+    from galere.store import Error
+
     store = Store(tmp_path)
-    r = reserved(store)
+    run = reserved(store)
     with sqlite3.connect(store.path) as conn:
-        conn.execute("ALTER TABLE runs DROP COLUMN owner_key")
-        conn.execute("PRAGMA user_version=1")
-    for _ in range(2):
-        with Store(tmp_path).transaction(read=True) as tx:
-            assert tx.one("PRAGMA user_version")["user_version"] == 5
-            assert tx.run(r["id"]) == r
+        conn.execute(f"PRAGMA user_version={version}")
+    with pytest.raises(Error, match="Unsupported"):
+        Store(tmp_path)
+    with store.transaction(read=True) as tx:
+        assert tx.one("PRAGMA user_version")["user_version"] == version
+        assert tx.run(run["id"]) == run

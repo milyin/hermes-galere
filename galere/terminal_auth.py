@@ -21,7 +21,9 @@ def _launch(address, binary, *args):
         with socket.socket(socket.AF_UNIX) as client:
             client.settimeout(60)
             client.connect(address)
-            selector = os.environ.get("GH_TOKEN") or os.environ.get("GH_CONFIG_DIR", "")
+            if os.environ.get("GH_TOKEN"):
+                raise ValueError
+            selector = os.environ["GH_CONFIG_DIR"]
             client.sendall((selector + "\n").encode())
             with client.makefile("rb") as stream:
                 token = stream.readline()
@@ -30,7 +32,7 @@ def _launch(address, binary, *args):
             # gh can itself start Git. Its helper already has this command's grant.
             os.environ["GIT_CONFIG_VALUE_1"] = "!" + shlex.quote(binary) + " auth git-credential"
             os.execv(binary, [binary, *args])
-    except (OSError, ValueError):
+    except (OSError, ValueError, KeyError):
         pass
     raise SystemExit("GitHub App access unavailable. Check the project and reconnect the Worker terminal.")
 
@@ -92,11 +94,6 @@ def credentials(store, run, apps):
             auth[name] = str(directory)
             choices[str(directory)] = group
             names.update(dict.fromkeys(group[1], name))
-            # Threads opened before the switch to GH_CONFIG_DIR can still use their old prefix.
-            if index > 1:
-                legacy = f"GH_TOKEN_{index}"
-                auth[legacy] = legacy
-                choices[legacy] = group
         auth.update(
             PATH=folder + os.pathsep + os.environ.get("PATH", os.defpath),
             GIT_CONFIG_VALUE_1="!" + shlex.quote(str(launcher)) + " auth git-credential",

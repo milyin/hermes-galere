@@ -35,7 +35,6 @@ PROJECT = (
     "repositories",
     "apps",
     "worker_apps",
-    "peers",
     "backup",
 )
 WORKFLOW = (
@@ -46,7 +45,6 @@ WORKFLOW = (
     "pipelines",
     "default_pipeline",
     "umbrella_pipeline",
-    "routes",
     "loop_limit",
     "schedules",
     "base_prompts",
@@ -339,15 +337,11 @@ def render(cfg, files=None):
     for name in FILES:
         text = files[name]
         wanted, old = values[name], previous[name]
-        if old == wanted and (name != "workflow" or list(old.get("routes", {})) == list(cfg["routes"])):
+        if old == wanted:
             result[name] = text
             continue
         tree = roots[name] if roots else _load(name, text)[0]
         obj = _update(tree, wanted, old)
-        # Rule order changes behavior even when the keys and values match.
-        if name == "workflow":
-            for k in cfg["routes"]:
-                obj["routes"].move_to_end(k)
         out = io.StringIO()
         _yaml().dump(obj, out)
         result[name] = checked(out.getvalue())
@@ -370,7 +364,7 @@ def validate_base(name, text):
     """The project template is intentionally unconfigured and cannot run as a project."""
     try:
         _, values = _load(name, text)
-        if missing := set(GROUPS[name]) - {"base_prompts", "workspace_root"} - values.keys():
+        if missing := set(GROUPS[name]) - {"workspace_root"} - values.keys():
             raise Error("Missing template field " + sorted(missing)[0])
     except Error as exc:
         raise Error(f"Invalid template base in .galere/templates/{file_name(name)}. {exc}") from None
@@ -470,16 +464,6 @@ def _review_edits(ours, result, paths):
 def merge(name, ours, base, template):
     """Git's three-way file merge prints conflicts without touching the live checkout."""
     file_name(name)
-    # Earlier workflows end with schedules. Adding an independent section at
-    # EOF would otherwise conflict with local changes to the last schedule.
-    suffix = ""
-    if (
-        name == "workflow"
-        and next(reversed(_values(name, template))) == "base_prompts"
-        and all("base_prompts" not in _values(name, text) for text in (base, ours))
-    ):
-        template, marker, prompts = template.partition("\nbase_prompts:")
-        suffix = marker + prompts
     with tempfile.TemporaryDirectory(prefix="galere-merge-") as folder:
         paths = []
         for i, body in enumerate((ours, base, template)):
@@ -512,10 +496,7 @@ def merge(name, ours, base, template):
     # error status converted by the shell to 255.
     if not 0 <= proc.returncode <= 127:
         raise Error("Git could not merge the template. Check file size and encoding.")
-    output = proc.stdout.decode()
-    if suffix and not output.endswith("\n"):
-        output += "\n"
-    result = checked(output + suffix)
+    result = checked(proc.stdout.decode())
     if bool(proc.returncode) != bool(MARKER.search(result)):
         raise Error("Unexpected Git conflict markers. Check the YAML files before merging.")
     if name == "workflow" and not proc.returncode and result != ours:
@@ -576,7 +557,7 @@ def edit(store, data):
         cfg = Project.parse(data["config"])
         files = render(cfg, files)
         actual = parse(files)
-        if actual != cfg or list(actual["routes"]) != list(cfg["routes"]):
+        if actual != cfg:
             raise Error("Could not display this configuration as YAML. Review the draft.")
         return {"files": files}
     if op == "validate":

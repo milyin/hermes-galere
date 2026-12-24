@@ -200,78 +200,6 @@ def retire(tx, project):
         _post(tx, row["id"], SYSTEM, "The project was removed.", closing=True)
 
 
-def migrate(tx, version):
-    """Move the last state retained by each legacy channel, under the schema lock."""
-    for stmt in SCHEMA.split(";"):
-        if stmt.strip():
-            tx.execute(stmt)
-    if version >= 4:
-        return
-    for row in tx.all("SELECT * FROM notices WHERE kind IN ('question','repair') ORDER BY created,id"):
-        key, card, project = row["id"], row["card"], row["project"]
-        member = "GitHubManager" if row["kind"] == "question" and project else "RepairService"
-        proposal = key.removeprefix("proposal-") if key.startswith("proposal-") else None
-        # The old Manager and Worker shared a notice key. Only the
-        # question supplied by a blocked Worker follows its block lifecycle.
-        if (
-            card
-            and key == "question-" + card
-            and row["url"]
-            and tx.one(
-                """SELECT 1 FROM cards WHERE id=? AND phase='blocked'
-               AND json_extract(links,'$.question')=?""",
-                card,
-                row["url"],
-            )
-        ):
-            key = "worker-question-" + card
-        topic = automatic(
-            tx,
-            key,
-            row["title"],
-            row["title"],
-            OPERATOR,
-            include=[member],
-            card=card,
-            project=project,
-            repair=proposal,
-            url=row["url"],
-            at=row["created"],
-        )
-        if row["resolved"] is not None:
-            _post(
-                tx,
-                topic,
-                SYSTEM,
-                "Marked as handled before the Forum upgrade.",
-                closing=True,
-                at=row["resolved"],
-            )
-            tx.execute(
-                "UPDATE forum_members SET seen=(SELECT latest FROM forum_topics WHERE id=?) WHERE topic=?",
-                topic,
-                topic,
-            )
-    tx.execute("DELETE FROM notices WHERE kind IN ('question','repair')")
-    for key, target in (("triage-technician", "Technician"), ("triage-repair", "RepairService")):
-        case = tx.option(key)
-        if case:
-            run = tx.one("SELECT id,project,card FROM runs WHERE id=?", case.get("run")) or {}
-            reason = case.get("reason") or "Pending incident before the Forum upgrade."
-            automatic(
-                tx,
-                key,
-                reason,
-                reason,
-                target,
-                at=case.get("at"),
-                project=run.get("project", ""),
-                run=run.get("id"),
-                card=run.get("card"),
-            )
-        tx.execute("DELETE FROM options WHERE name=?", key)
-
-
 def _access(tx, ident, actor, scope):
     if isinstance(ident, str):
         row = tx.one(
@@ -577,22 +505,6 @@ def incident(tx, run, title, *, repair=False, scheduled=False):
     source = [row["worker"], row["job"]] if scheduled else row.get("id")
     key = encode(["health", target, row.get("project"), row.get("card"), source, reason])
     if tx.one("SELECT 1 FROM forum_topics WHERE origin=? AND closed IS NULL", key):
-        return
-    # Earlier releases keyed even scheduled failures by run ID. Match only
-    # automatic reports, never a participant's message with the same title.
-    # Start with open topics so this never scans the project's run history.
-    if scheduled and tx.one(
-        """SELECT 1 FROM forum_topics t CROSS JOIN runs r ON r.id=t.run
-           WHERE t.closed IS NULL AND t.origin IS NOT NULL
-             AND r.project=? AND r.card IS ? AND r.worker=? AND r.job IS ?
-             AND t.origin=json_array('health',?,r.project,r.card,r.id,?)""",
-        row["project"],
-        row["card"],
-        row["worker"],
-        row["job"],
-        target,
-        reason,
-    ):
         return
     automatic(
         tx,

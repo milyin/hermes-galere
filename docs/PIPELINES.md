@@ -26,7 +26,7 @@ Open **Cards** to follow a particular task. **Runs** shows what actually ran.
 
 **Editing an umbrella?** In **Workflow → Operations**, keep **Outstanding subtasks** on the choice that adds work and **Review requesting changes** on the choice that rejects completion. These settings follow a choice when you rename it or insert another step. A rejected review needs a fresh assessment and independent review before the operator can approve closure.
 
-**Upgrading an existing workflow?** Open **Workflow → workflow.yaml → Merge**, review the changes and choose **Save changes**. New projects already have the current routes and publication checks. Your existing workflow stays in project Git until you merge. Started cards keep their captured routes, including any earlier checks.
+See [configuration updates](CONFIGURATION.md#upgrading) before updating an existing project.
 
 The separate [project-wide Architect job](SCHEDULES.md#scheduler-and-schedules) coordinates priorities, dependencies and integration checks. Turning that job off leaves individual umbrella cards running.
 
@@ -59,7 +59,7 @@ In **Workflow → Pipelines**, select a pipeline name. Start at its **Entry step
 | Replace a step | Select its title, choose a different operation and inspect the affected outcomes. **Replace step** keeps matching destinations. Set the destinations for new choices. |
 | Reuse a step twice | Give each use a different **Position name**. The instructions are shared. Destinations, stacking and prerequisite rules belong to each position. |
 | Remove a position | Select the title and **Remove step**. Redirect the incoming routes and choose **Remove from pipeline**. The definition stays available in Operations. |
-| Create a different pipeline | **Copy** duplicates the selected diagram. **New pipeline** starts from the default. Change its name, edit the routes and connect it with a handoff or an [issue rule](#route-issues-by-label). |
+| Create a different pipeline | **Copy** duplicates the selected diagram. **New pipeline** starts from the default. Change its name, edit the routes and connect it with a handoff or select it as the [default](#route-issues-by-label). |
 
 Use **Undo** and **Redo** across all Workflow tabs. Outside text fields, use Ctrl or ⌘ with Z to undo and Shift+Z to redo. Escape closes an inline editor and keeps draft changes. **Save changes** validates the whole draft and commits one revision to project Git. **Discard** drops the unsaved changes. Galère can keep an independent pipeline edit across a refresh that only changed a schedule, model or shared role prompt. If you see a revision warning, copy text you want to keep, choose **Reload** and review the saved version before reapplying your edits.
 
@@ -70,7 +70,7 @@ Use **Undo** and **Redo** across all Workflow tabs. Outside text fields, use Ctr
 | Worker step | The Worker returns a choice. The diagram determines the next action. `blocked` normally waits for a decision, then retries the same position. A finished investigation can return `report`. |
 | Operator decision | The GitHub Manager checks for your decision on a specific delivery, proposal or objective. The card waits without occupying a Worker slot. |
 | Wait for subtasks | Galère checks whether every required task has closed or been deleted. An empty list passes immediately. |
-| Close the source and card | Galère confirms that approval is still current, checks the relevant links, revisions and dependencies and waits for participating installations. |
+| Close the source and card | Galère confirms that approval is still current, checks the relevant links, revisions and dependencies. |
 
 Open **Inputs & outcomes** to inspect a built-in step. Its inputs, identity, behavior and outcomes are fixed. Configure its destinations in the diagram. A pending check waits for a change. Successful closure finishes the card.
 
@@ -143,22 +143,22 @@ The preview checks the draft and the JSON Schema. It runs locally without starti
 
 ## Stop repeated work
 
-In **Workflow → Pipelines → Issue routing & limits**, set **Maximum visits to the same Worker step** (1–100, default 3). If development and review keep sending the card back to one another, Galère pauses it before a fourth development turn and alerts the Technician. Each position has its own count. Changing pipelines or restarting the gateway keeps the counts. A new operator decision or a wait for unfinished subtasks starts a fresh count. Repeated reads of one approval and pauses on a prerequisite keep the count. During umbrella review, a change to the integrated target detected by the Manager starts a new assessment budget. Reply corrections have their own [retry limit](CONFIGURATION.md#installation-settings).
+In **Workflow → Pipelines → Defaults & limits**, set **Maximum visits to the same Worker step** (1–100, default 3). If development and review keep sending the card back to one another, Galère pauses it before a fourth development turn and alerts the Technician. Each position has its own count. Changing pipelines or restarting the gateway keeps the counts. A new operator decision or a wait for unfinished subtasks starts a fresh count. Repeated reads of one approval and pauses on a prerequisite keep the count. During umbrella review, a change to the integrated target detected by the Manager starts a new assessment budget. Reply corrections have their own [retry limit](CONFIGURATION.md#installation-settings).
 
 Open the stalled card. Compare the route in **Runs** with the last replies. **Retry step** starts a fresh count on the captured workflow. If you fixed the workflow itself, use [Restart card](CARDS.md#retry-park-restart-or-delete) to capture the corrected version.
 
 ## Route issues by label
 
-In **Workflow → Pipelines → Issue routing & limits**, select the default task pipeline and the umbrella pipeline. For a separate route for a class of issues, copy an existing task pipeline and name the copy. Open **Issue routing & limits** and choose **Add rule**. Enter a label such as `release`, select that copy and choose **Save changes**. The rule and its pipeline can be saved together.
+In **Workflow → Pipelines → Defaults & limits**, select the default task pipeline and the umbrella pipeline. Choose **Save changes**.
 
-Apply the [intake label](CARDS.md#intake-label) and any routing labels before the Manager scans a new issue. The reserved `umbrella` label takes precedence. Otherwise the first matching rule wins. With no match, Galère uses the default. Removing a label after intake leaves the existing card in its pipeline.
+Apply the [intake label](CARDS.md#intake-label) to an open issue. Add `umbrella` for an objective. Other labels have no effect on pipeline selection. Changing the labels after intake leaves the existing card in its pipeline.
 
 ## Change a running pipeline
 
 **A waiting card follows your edits until its first Worker starts.** Open a card and expand **Preview** to see what would run now. You can still change its route, prompts and models while it waits for a slot, machine resources, a prerequisite or an umbrella’s subtasks. A parked card that has never run stays in this group.
 
-- **Automatic selection** uses the latest routing rules with the labels recorded at intake. A new manual card follows the project default unless you choose a specific pipeline.
-- **Choosing a pipeline by name** keeps that choice and takes the newest definition when work begins. Reassign waiting cards that explicitly name a pipeline before removing it, or rename it in the diagram. Remove incoming rules and transfers before deletion.
+- **Automatic selection** follows the latest project default for the card’s type until work begins.
+- **Choosing a pipeline by name** keeps that choice and takes the newest definition when work begins. Reassign waiting cards that explicitly name a pipeline before removing it, or rename it in the diagram. Remove incoming transfers before deletion.
 
 **The first reservation captures the workflow.** This saved copy is the card’s **snapshot**. For a custom pipeline that starts with your decision, accepting that decision also fixes the workflow. A failed reservation leaves the card waiting.
 

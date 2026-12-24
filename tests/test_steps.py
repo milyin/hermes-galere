@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from galere import cards, loops, prompts, protocol, runtime, steps, workspace
+from galere import loops, prompts, protocol, runtime, steps, workspace
 from galere import pipelines as flow
 from galere.config import InvalidFields, Project
 from galere.github import GitHubResponseError
@@ -12,7 +12,7 @@ from galere.manager import Manager
 from galere.projects import History
 from galere.store import Error, encode
 
-from .fake import ISSUE, PR, Lab, legacy_document, project
+from .fake import ISSUE, PR, Lab, project
 from .test_manager import intake
 from .test_projects import config, git, setup, upstream
 from .test_reports import REPORT, comment, propose, start
@@ -171,7 +171,7 @@ def test_choice_is_local_and_names_do_not_change_instructions_or_route(tmp_path)
     prompt = lab.trace[-1]["prompt"]
     assert "Shared notes." in prompt and "Use the existing test plan." in prompt
     assert "Run only a dry run." in prompt and "return blocked" not in prompt.lower()
-    assert prompts.base("Custom") not in prompt and prompts.base("report_review") not in prompt
+    assert cfg["base_prompts"]["Custom"] not in prompt
     assert "signed report comment" not in prompt
     exact = lab.service.read("preview", dict(config=cfg, pipeline="develop", state="precheck"))
     assert exact["prompt"] in prompt and run["context"]["contract"] == exact["contract"]
@@ -382,37 +382,21 @@ def test_checks_and_proposal_wait_work_without_any_conventional_choice_names(tmp
     ]
 
 
-def test_invalid_report_can_be_routed_to_another_step_without_forwarding_invalid_links(tmp_path):
-    cfg = Project.parse(v2())  # Earlier custom graphs retain their explicit invalid route.
-    pipe = cfg["pipelines"]["develop"]["states"]
-    cfg["workers"]["Investigator"] = {"role": "Custom"}
-    cfg["steps"]["fix"] = {
-        "worker": "Investigator",
-        "prompt": "Check evidence. {{choices}}",
-        "choices": {"repair": {"prompt": "Request correction."}},
-    }
-    pipe["fix"] = {"step": "fix", "on": {"repair": {"to": "develop"}}}
-    pipe["check_report"]["on"]["invalid"] = {"to": "fix"}
-    lab = Lab(tmp_path, **cfg)
+def test_invalid_report_stays_with_its_author_without_forwarding_the_link(tmp_path):
+    lab = Lab(tmp_path)
     card = intake(lab)
     dev = lab.act("Developer", "report", links={"task": ISSUE, "report": REPORT})
-    audit = lab.active("Investigator")
-    assert audit["context"]["links"] == {"task": ISSUE}
-    assert "report" in audit["context"]["reason"]
-    assert transitions(lab, card) == [("develop", "report"), ("check_report", "invalid")]
-    lab.act("Investigator", "repair")
-    assert lab.active("Developer")["session"] == dev["session"]
+    retry = lab.active("Developer")
+    assert retry["session"] == dev["session"] and retry["purpose"] == "resend"
+    assert retry["context"]["links"] == {"task": ISSUE}
+    assert transitions(lab, card) == []
     with lab.store.transaction(read=True) as tx:
-        assert (
-            tx.one("SELECT details FROM events WHERE kind='result.invalid'")["details"]["field"]
-            == "/links/report"
-        )
+        event = tx.one("SELECT details FROM events WHERE kind='result.invalid'")
+        assert event["details"]["field"] == "/links/report"
 
 
-def test_invalid_review_is_configurable_and_outage_keeps_the_same_reply(tmp_path, monkeypatch):
-    cfg = Project.parse(v2())
-    cfg["pipelines"]["develop"]["states"]["check_review"]["on"]["invalid"] = {"to": "develop"}
-    lab = Lab(tmp_path, **cfg)
+def test_review_outage_and_missing_delivery_cannot_advance_to_approval(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
     card = intake(lab)
     lab.forge.publish(lab.active("Developer"))
     lab.act("Developer", links={"task": ISSUE, "delivery": PR})
@@ -420,17 +404,17 @@ def test_invalid_review_is_configurable_and_outage_keeps_the_same_reply(tmp_path
     manager = Manager(lab.store, lab.project, lab.forge, run["context"]["project"])
     raw = encode(dict(request=run["request"], status="accept"))
 
-    def missing(url):
+    def unavailable(url):
         raise GitHubResponseError(503, "GET", "/pull/2")
 
     with monkeypatch.context() as m:
-        m.setattr(lab.forge, "pull", missing)
+        m.setattr(lab.forge, "pull", unavailable)
         with pytest.raises(GitHubResponseError):
             runtime.verify_worker(manager, run, raw)
     del lab.forge.pulls[PR]
     lab.act("Reviewer", "accept")
-    assert lab.active("Developer")["card"] == card
-    assert transitions(lab, card)[-2:] == [("review", "accept"), ("check_review", "invalid")]
+    assert lab.active("Reviewer")["purpose"] == "resend"
+    assert transitions(lab, card) == [("develop", "ready")]
     assert not lab.board()[card]["acceptance"]
 
 
@@ -589,119 +573,10 @@ def test_wait_for_new_subtasks_starts_another_assessment_budget(tmp_path):
     assert lab.active("Architect")["card"] == parent
 
 
-def v2():
-    cfg = defaults()
-    for k in ("steps", "choice_presets", "loop_limit"):
-        del cfg[k]
-    cfg.update(
-        version=2, pipelines=flow.default_pipelines(), signals=flow.vocabulary(), default_pipeline="standard"
-    )
-    return cfg
-
-
-def test_fresh_projects_use_the_step_library_without_legacy_assignment_resolution(monkeypatch):
-    upgraded = Project.parse(v2())
-    monkeypatch.setattr(flow, "legacy", lambda *_: pytest.fail("Legacy assignment lookup in a new project"))
-    assert defaults() == Project.parse(project(version=3))
-    assert "check_report" in upgraded["pipelines"]["develop"]["states"]
-    assert "check_report" not in defaults()["pipelines"]["develop"]["states"]
-
-
-def test_migration_of_step_collisions_preserves_custom_instructions_and_unused_presets():
-    old = v2()
-    old["signals"]["ready"]["description"] = "This is our definition of ready."
-    old["signals"]["perf"] = {"description": "Check the latency.", "require": ["links.sample"]}
-    old["pipelines"]["urgent"] = deepcopy(old["pipelines"]["standard"])
-    old["routes"] = {"priority": "standard", "critical": "urgent"}
-    alt = old["pipelines"]["urgent"]["states"]
-    alt["develop"]["prompt"] = "Retain the custom instructions."
-    alt["develop"]["on"]["ready"]["require"] = ["reason"]
-    cfg = Project.parse(old)
-    assert cfg["default_pipeline"] == "develop"
-    assert list(cfg["routes"].items()) == [("priority", "develop"), ("critical", "urgent")]
-    assert cfg["choice_presets"] == {"perf": {"prompt": "Check the latency.", "require": ["links.sample"]}}
-    normal = cfg["pipelines"]["develop"]["states"]
-    urgent = cfg["pipelines"]["urgent"]["states"]
-    assert (
-        normal["develop"]["step"] != urgent["develop"]["step"]
-        and normal["review"]["step"] == urgent["review"]["step"]
-    )
-    for states in (normal, urgent):
-        assert states["check_report"]["on"]["verified"] == {"pipeline": "report"}
-        defn = cfg["steps"][states["develop"]["step"]]
-        assert "This is our definition of ready." in defn["choices"]["ready"]["prompt"]
-    assert "Retain the custom instructions." in defn["prompt"] and defn["choices"]["ready"]["require"] == [
-        "reason"
-    ]
-    assert "prompt" in alt["develop"] and "check_report" not in alt
-    assert Project.parse(cfg) == cfg
-
-
-def test_existing_custom_pipeline_names_do_not_get_overwritten():
-    old = v2()
-    old["pipelines"]["develop"] = deepcopy(old["pipelines"]["standard"])
-    old["pipelines"]["report"] = deepcopy(old["pipelines"]["Report"])
-    old["pipelines"]["develop"]["states"]["develop"]["prompt"] = "Build the special project."
-    old["pipelines"]["report"]["states"]["propose"]["prompt"] = "Keep this report."
-    old["routes"] = {"urgent": "standard", "custom": "develop"}
-    cfg = Project.parse(old)
-    assert list(cfg["pipelines"]) == list(old["pipelines"])
-    assert cfg["default_pipeline"] == "standard" and cfg["routes"] == old["routes"]
-    assert cfg["pipelines"]["standard"]["states"]["check_report"]["on"]["verified"] == {"pipeline": "Report"}
-    for name, key, phrase in (
-        ("develop", "develop", "special project"),
-        ("report", "propose", "Keep this report"),
-    ):
-        definition = cfg["pipelines"][name]["states"][key]["step"]
-        assert phrase in cfg["steps"][definition]["prompt"]
-
-
-def test_upgrade_v2_while_working_keeps_original_graph_until_restart(tmp_path):
-    lab = Lab(tmp_path)
-    card = lab.create()
-    queued = lab.create(links={"task": "urn:queue"})
-    old = v2()
-    old["routes"] = {"small": "standard"}
-    old["pipelines"]["standard"]["states"]["develop"]["prompt"] = "An older custom instruction."
-    snap = flow.capture(old, "standard")
-    snap.pop("loop_limit")
-    history = History(lab.store, lab.project)
-    rev = legacy_document(history, old)
-    with lab.store.transaction() as tx:
-        tx.execute("UPDATE projects SET config=?,revision=? WHERE id=?", encode(old), rev, lab.project)
-        cards.change(tx, tx.card(card), pipeline="standard", snapshot=snap)
-        cards.change(tx, tx.card(queued), pipeline="standard")
-    lab.engine.tick(timers=False)
-    first = lab.active("Developer")
-    assert "assignment" in first["config"] and "An older custom instruction." in lab.trace[-1]["prompt"]
-    lab.boot()
-    cfg = config(lab)
-    assert cfg["revision"] != rev and cfg["config"]["version"] == 3
-    assert cfg["config"] == history.document()
-    assert cfg["config"]["routes"] == {"small": "develop"}
-    board = lab.board()
-    stored = board[card]["snapshot"]
-    assert all(stored[k] == v for k, v in snap.items() if k != "revision")
-    assert stored["version"] == rev and "Reviewer" in stored["workers"]
-    assert not board[queued]["snapshot"]
-    assert board[card]["pipeline"] == board[queued]["pipeline"] == "develop"
-    assert board[card]["active_pipeline"] == "standard"
-    lab.boot()
-    assert config(lab) == cfg and history.git("rev-parse", "HEAD^") == rev
-    lab.act("Developer")
-    old_review = lab.active("Reviewer")
-    assert old_review["config"]["assignment"] == "review" and "checks" not in old_review["config"]
-    lab.act("Reviewer", "accept")
-    assert lab.board()[card]["phase"] == "approval"
-    second = lab.active("Developer")
-    assert "An older custom instruction." in lab.trace[-1]["prompt"]
-    assert second["config"]["pipeline"] == "develop" and "assignment" not in second["config"]
-    lab.operator("card.restart", card=card)
-    workspace.clean(lab.store)
-    assert lab.board()[card]["snapshot"] is None
-    lab.act("Developer", "blocked")
-    assert lab.board()[card]["snapshot"]["origin"] == "develop"
-    assert lab.board()[card]["snapshot"]["steps"] == lab.board()[queued]["snapshot"]["steps"]
+@pytest.mark.parametrize("version", [1, 2])
+def test_pre_library_projects_require_a_current_workflow(version):
+    with pytest.raises(Error):
+        Project.parse(project(version=version))
 
 
 def test_removed_approval_at_the_last_moment_follows_explicit_stale_route(tmp_path):
@@ -831,30 +706,6 @@ def test_removing_an_open_cards_pipeline_from_git_keeps_the_previous_settings(tm
     assert lab.active("Developer")["config"]["pipeline"] == "priority"
 
 
-def test_v2_literal_choice_examples_survive_migration_and_preview():
-    old = v2()
-    literal = r"Explain {{choices}}, \{{choices}} and {{choices}}."
-    old["pipelines"]["standard"]["states"]["develop"]["prompt"] = literal
-    cfg = Project.parse(old)
-    prompt = cfg["steps"]["develop"]["prompt"]
-    text = steps.render(prompt, {"done": {"description": "Publish {{choices}}."}})
-    assert literal in text and text.count("Choose one result") == 1
-    assert text.endswith("Publish {{choices}}.")
-    assert Project.parse(cfg)["steps"]["develop"]["prompt"] == prompt
-
-
-def test_migration_combines_link_fields_with_a_required_reason():
-    old = v2()
-    all_links = ["links.task", "links.delivery", *(f"links.l{i}" for i in range(62))]
-    old["signals"]["extra"] = {"description": "Publish the evidence.", "require": all_links}
-    old["pipelines"]["standard"]["states"]["develop"]["on"]["extra"] = {
-        "to": "review",
-        "require": ["reason", "links.delivery"],
-    }
-    choice = Project.parse(old)["steps"]["develop"]["choices"]["extra"]
-    assert choice["require"] == all_links + ["reason"]
-
-
 def test_blocked_worker_cannot_supply_a_delivery_signature(tmp_path):
     lab = Lab(tmp_path)
     card = intake(lab)
@@ -920,14 +771,10 @@ def test_delivery_check_validates_every_link_before_review(tmp_path, secondary):
         )
 
 
-@pytest.mark.parametrize(
-    ("legacy", "conflict"),
-    [(False, {"mergeable": False}), (True, {"mergeable": None, "mergeable_state": "dirty"})],
-)
-def test_conflicting_delivery_returns_to_its_author_before_review(tmp_path, legacy, conflict):
-    cfg = Project.parse(v2()) if legacy else defaults()
-    if not legacy:
-        rename_choice(cfg, "develop", "develop", "ready", "publish")
+@pytest.mark.parametrize("conflict", [{"mergeable": False}, {"mergeable": None, "mergeable_state": "dirty"}])
+def test_conflicting_delivery_returns_to_its_author_before_review(tmp_path, conflict):
+    cfg = defaults()
+    rename_choice(cfg, "develop", "develop", "ready", "publish")
     lab = Lab(tmp_path, **cfg)
     card = intake(lab)
     dev = lab.active("Developer")
@@ -942,14 +789,14 @@ def test_conflicting_delivery_returns_to_its_author_before_review(tmp_path, lega
     pull = lab.forge.pulls[stacked]
     pull.update(conflict)
     links = {"task": ISSUE, "delivery": PR, "delivery-2": stacked}
-    status = "ready" if legacy else "publish"
+    status = "publish"
     lab.act("Developer", status, links=links)
     retry = lab.active("Developer")
     assert retry["session"] == dev["session"] and retry["purpose"] == "resend"
     reason = retry["context"]["previous_error"]
     assert "Merge conflicts" in reason and stacked in reason and "retest" in reason
     assert lab.board()[card]["links"] == {"task": ISSUE}
-    assert transitions(lab, card) == ([("develop", "ready"), ("check_delivery", "invalid")] if legacy else [])
+    assert transitions(lab, card) == []
 
     pull.update(mergeable=True, mergeable_state="behind", head={"sha": "2" * 40})
     lab.act("Developer", status, links=links)

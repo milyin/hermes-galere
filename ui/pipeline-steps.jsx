@@ -15,8 +15,6 @@ import {
   insert,
   integrates,
   nameError,
-  needsWorker,
-  legacyChecks,
   placement,
   remove,
   conditions,
@@ -26,7 +24,7 @@ import {
   stepError,
 } from './pipeline-draft.mjs'
 
-const closed = (n) => ['prerequisites', 'verify_delivery', 'verify_objective', 'close'].includes(n.operation)
+const closed = (n) => ['prerequisites', 'close'].includes(n.operation)
 const at = (id) => '[data-node="' + id + '"] '
 const routeAt = (id, k) => at(id) + '[data-route="' + k + '"] '
 const kindOf = (n) => (n.step ? 'step' : n.operation ? 'operation' : 'wait')
@@ -35,7 +33,7 @@ function useStep(id) {
   const all = useDesigner()
   const { pipe, p, view, show, action, d } = all
   const node = p.states[id]
-  const bound = resolve(p, node, d.steps)
+  const bound = resolve(node, d.steps)
   const set = (fields) => action((next) => Object.assign(next.pipelines[pipe].states[id], fields))
   const change = (fn) => action((next) => fn(next.pipelines[pipe].states[id]))
   const editing = view.step === id ? view.editor : ''
@@ -84,20 +82,10 @@ function Choose({ id, result, replace = false }) {
   const current = old && codeOf(old) === value
   const problem = worker && !current && stepError(d, cfg, key)
   const selected = id && p.states[id]
-  const mayCheck = replace
-    ? p.entry !== id && incoming(p, id).every((item) => p.states[item.step].step)
-    : !!selected?.step
-  const beforeCheck = needsWorker(catalog, p.states[previous?.to])
-  const visible = new Set([...catalog.builtins, ...legacyChecks(catalog, d)])
   const builtins = (kind, list) =>
     Object.keys(list)
-      .filter(
-        (op) =>
-          !beforeCheck &&
-          (kind === 'wait' || visible.has(op)) &&
-          (!catalog.kinds[op] || catalog.kinds[op] === inputOf(p)) &&
-          (mayCheck || !catalog.publication_checks.includes(op) || op === old?.operation),
-      )
+      .filter((op) => (kind === 'wait' || catalog.builtins.includes(op)) &&
+        (!catalog.kinds[op] || catalog.kinds[op] === inputOf(p)))
       .map((op) => [kind + '.' + op, catalog.checks[op].title])
   const options = [
     ...(old ? [] : [['', 'Choose a step']]),
@@ -165,7 +153,6 @@ function Choose({ id, result, replace = false }) {
           />
         )}
       </div>
-      {beforeCheck && <small>The next check needs a reply, so only a Worker operation can go here.</small>}
       {problem && (
         <div className="gl-row">
           <Problem>{problem.message}</Problem>
@@ -211,14 +198,13 @@ function Choose({ id, result, replace = false }) {
 }
 
 function RemoveStep({ id }) {
-  const { p, pipe, action, node, d, show, catalog } = useStep(id)
+  const { p, pipe, action, node, d, show } = useStep(id)
   const routes = incoming(p, id)
   const redirects = routes.map(
     ({ step, result }) => display(p.states[step]) + ' · ' + choiceLabel(d, p.states[step], result),
   )
   if (p.entry === id) redirects.unshift('Entry step')
-  const mayCheck = p.entry !== id && routes.every(({ step }) => p.states[step].step)
-  const allowed = (k) => k !== id && (mayCheck || !needsWorker(catalog, p.states[k]))
+  const allowed = (k) => k !== id
   const options = Object.entries(p.states)
     .filter(([k]) => allowed(k))
     .map(([k, n]) => [k, display(n)])
@@ -273,7 +259,7 @@ function StepFields({ id }) {
   )
   const invalid = nameError(p.states, id, 'position')
   const contract = catalog.checks[node.operation || node.wait]
-  const fixed = closed(node) || integrates(p, node, d.steps)
+  const fixed = closed(node) || integrates(node, d.steps)
   return (
     <div className="gl-inline gl-stack gl-step-fields">
       <div className="gl-form">
@@ -333,16 +319,14 @@ function Route({ id, k, sequence }) {
   const key = choiceLabel(d, node, k)
   const label = display(node)
   const selected = view.result === k && editing === 'result'
-  const hint = conditions(bound, k, null, catalog)
+  const hint = conditions(bound, k, catalog)
   const value = routeName(route)
   const loop = route.to && sequence.indexOf(route.to) <= sequence.indexOf(id)
   const fixed = node.operation && (k === 'pending' || k === 'closed')
   const invalid = problem?.pipe === pipe && problem.step === id && problem.result === k
   const publication = bound?.choices?.[k]?.publish
   const allowed = (r) => connects(d, p, node, k, r)
-  const destinations = sequence.filter(
-    (to) => allowed({ to }) && (node.step || to === route.to || !needsWorker(catalog, p.states[to])),
-  )
+  const destinations = sequence.filter((to) => allowed({ to }))
   const transferrable = Object.entries(d.pipelines).filter(([pipeline]) => allowed({ pipeline }))
   const incompatible = value && !allowed(route)
   const redirect = (option) =>
@@ -396,7 +380,7 @@ function Route({ id, k, sequence }) {
                 incompatible
                   ? 'Choose a destination for this publication'
                   : route.to
-                    ? 'Continue to ' + stepTitle(resolve(p, p.states[route.to], d.steps), catalog)
+                    ? 'Continue to ' + stepTitle(resolve(p.states[route.to], d.steps), catalog)
                     : route.wait
                       ? 'Wait for resolution, then retry ' + label
                       : 'Choose a step or transfer this card'
@@ -517,7 +501,7 @@ function Step({ id, sequence }) {
               ? 'Wait for a decision'
               : 'Automatic check'}
           {node.stackable && ' · Stacking allowed'}
-          {(node.requires_closed || closed(node) || integrates(p, node, d.steps)) &&
+          {(node.requires_closed || closed(node) || integrates(node, d.steps)) &&
             ' · Needs closed prerequisites'}
         </small>
         <div className="gl-step-actions">
