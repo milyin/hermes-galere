@@ -224,7 +224,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>detail</code></td>
-<td><code>card</code>. Card status, dependencies, events, sessions, runs, queued message IDs and <code>topics</code> linked to the card. <code>cleanup_pending</code> stays true until the active workspace is released. <code>saved_workspaces</code> lists recovery events (<code>seq</code>, <code>message</code>) newest first, including entries older than the recent activity window. <code>terminal</code> names the Worker in control or is null. A current Codex or Copilot session can include <code>command</code> for the operator to copy. It contains no credentials.</td>
+<td><code>card</code>. Card status, dependencies, events, sessions, runs, queued message IDs and <code>topics</code> linked to the card. <code>cleanup_pending</code> stays true until the active card directory is released. <code>saved_workspaces</code> lists recovery events (<code>seq</code>, <code>message</code>) newest first, including entries older than the recent activity window. <code>terminal</code> names the Worker in control or is null. A current Codex or Copilot session can include <code>command</code> for the operator to copy. It contains no credentials.</td>
 </tr>
 <tr>
 <td><code>session</code></td>
@@ -241,6 +241,10 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <tr>
 <td><code>diagnostics</code></td>
 <td>No fields. Recent operation logs across the installation. Each entry has an ID, action, state, build, start time, update time and steps. Completed operations include a finish time. A manual job can include its run ID. See <a href="/hermes-galere/docs/schedules/#diagnostic-log">Diagnostic log</a>.</td>
+</tr>
+<tr>
+<td><code>check_scratch</code></td>
+<td>Supply <code>workspace_root</code> as an absolute directory or an empty string for Hermes storage. Returns <code>ok</code> or a field <code>error</code> without changing the project.</td>
 </tr>
 <tr>
 <td><code>workspace_usage</code></td>
@@ -394,6 +398,14 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <td><code>project</code>. Pushes backup and merges from the configured base. Empty string means success. On a nonempty message review the warning and backup state.</td>
 </tr>
 <tr>
+<td><code>repair_access</code></td>
+<td>Default profile and current envelope <code>build</code> only. Provide <code>enabled</code>, the current <code>repair_app</code> from overview as <code>expected</code> (initially null) and, when enabling, a numeric <code>app_id</code>. Checks the repository grant before saving.</td>
+</tr>
+<tr>
+<td><code>repair_apply</code>, <code>repair_publish</code></td>
+<td>Default profile and current envelope <code>build</code> only. Send the proposed Galère repair <code>id</code> and its exact <code>revision</code>. Local application requires stopped automation and no outstanding runs. For publication include the verified <code>repair_app</code> as <code>app</code>. <a href="/hermes-galere/docs/maintenance/#review-a-local-repair">Review the patch and publication contents first</a>.</td>
+</tr>
+<tr>
 <td><code>settings</code></td>
 <td>Complete installation <code>settings</code>. Supply <code>expected</code> with the previous settings to prevent overwrites. Changes affect all projects.</td>
 </tr>
@@ -403,7 +415,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>scheduler</code></td>
-<td><code>enabled</code> and optional <code>minutes</code> (1, 2, 5, 10, 15 or 30). Controls the shared Hermes cron job, including backups and maintenance. Preserves project pause flags.</td>
+<td><code>enabled</code> and optional <code>minutes</code> (1, 2, 5, 10, 15 or 30). Controls the shared Hermes cron job, including backups and maintenance. Starting checks prerequisites and unpaused projects. An unavailable configured cards scratch directory pauses the affected project. Stopping preserves individual pause flags.</td>
 </tr>
 <tr>
 <td><code>pause</code>, <code>resume</code></td>
@@ -468,7 +480,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>card.restart</code>, <code>card.delete</code></td>
-<td>Both clear session associations. Restart queues the latest workflow from the beginning and saves the previous nonempty workspace. The <code>workspace.saved</code> event identifies the recovery folder and checkouts. Delete removes active checkouts and releases the issue for fresh intake. Neither undoes a published change.</td>
+<td>Both clear session associations. Restart queues the latest workflow from the beginning and saves the previous nonempty card directory. The <code>workspace.saved</code> event identifies the recovery folder and checkouts. Delete removes active checkouts and releases the issue for fresh intake. Neither undoes a published change.</td>
 </tr>
 </tbody>
 </table></div>
@@ -491,7 +503,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>--take</code></td>
-<td>Place the same hold as <code>card.take</code>, wait for the active turn on this card, then run <code>codex resume</code> or <code>copilot --resume</code> with the saved thread, workspace and Worker access. Requires a terminal.</td>
+<td>Place the same hold as <code>card.take</code>, wait for the active turn on this card, then run <code>codex resume</code> or <code>copilot --resume</code> with the saved thread, local checkouts and Worker access. Requires a terminal.</td>
 </tr>
 <tr>
 <td><code>--release</code></td>
@@ -499,7 +511,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 </tbody>
 </table></div>
-<p>While a terminal controls the card, <code>say</code>, workspace removal, restart and project removal are unavailable. An interactive conversation uses no scheduled slot. It produces no workflow reply. Even an interrupted launch can leave a hold once <code>card.take</code> succeeds. <a href="/hermes-galere/docs/cards/#connect-in-a-terminal">Connect and return a card</a>.</p>
+<p>While a terminal controls the card, <code>say</code>, scratch directory removal, restart and project removal are unavailable. An interactive conversation uses no scheduled slot. It produces no workflow reply. Even an interrupted launch can leave a hold once <code>card.take</code> succeeds. <a href="/hermes-galere/docs/cards/#connect-in-a-terminal">Connect and return a card</a>.</p>
 <h2 id="key-import-and-terminal">Key import and terminal<a class="permalink" href="#key-import-and-terminal" aria-label="Link to Key import and terminal">#</a></h2>
 <p>Use <strong>Import .pem</strong> or <code>hermes galere-import-key --help</code>. Only the interactive terminal accepts a path. For a pipe, give <code>--app-id</code> and send the PEM contents on standard input. <code>--replace</code> explicitly permits replacing that App’s key across all projects. A failed or cancelled import exits with a nonzero status. Declining a replacement leaves the current key unchanged. <code>hermes galere-pulse</code> is an internal scheduler entry point and can launch work.</p>
 <p>The WebApp sends <code>POST /github-key</code> with <code>app_id</code> (decimal ID), <code>pem</code> (one unencrypted RSA PEM up to 64 KiB), <code>replace</code> (boolean) and the optional <code>build</code> as JSON. Use localhost or HTTPS and the default profile. Start with <code>replace: false</code>. <code>ok: true, saved: false</code> requires operator confirmation before replacement. Only <code>saved: true</code> confirms the store read back the imported value. <code>ok: false</code> returns an error. Never persist the request, filename or path. <a href="/hermes-galere/docs/connect/#review-the-connection">Verify access</a> separately.</p>

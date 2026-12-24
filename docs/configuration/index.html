@@ -115,7 +115,7 @@
 </tr>
 <tr>
 <td>The shared scheduler, Technician, Repair Service, limits or log retention</td>
-<td><strong>Service → Installation</strong></td>
+<td><strong>Settings → System</strong> and <strong>Settings → Services</strong></td>
 <td><a href="/hermes-galere/docs/configuration/#installation-settings">Installation settings</a> on this machine</td>
 </tr>
 <tr>
@@ -152,7 +152,7 @@
 <ol>
 <li>Choose <strong>Merge</strong>. Galère runs <code>git merge-file</code> on your current draft, its base and the installed template. You can include unsaved edits. Your running project continues to use the saved files.</li>
 <li>Galère applies clean updates automatically to the draft. Review the result. If both sides changed the same lines, choose <strong>Accept ours</strong> for the project text or <strong>Accept theirs</strong> for the incoming text in each block. When Git combines separate edits to the same prompt, operation or pipeline without a conflict, Galère also offers the combined block for review in standard block-style YAML. You can also edit the lines directly. Remove all three marker lines in each block.</li>
-<li>For assistance, choose <strong>Ask Repair Service</strong> before editing the conflict blocks. Confirm to send the draft, base and installed template with the conflicts to the configured model. This needs the shared scheduler and a managed Repair Service profile in <strong>Service → Installation</strong>. Model charges may apply. <strong>View run log</strong> shows progress. Inspect <strong>Review proposed YAML</strong>, then choose <strong>Use proposal in draft</strong> or <strong>Dismiss proposal</strong>.</li>
+<li>For assistance, choose <strong>Ask Repair Service</strong> before editing the conflict blocks. Confirm to send the draft, base and installed template with the conflicts to the configured model. This needs the shared scheduler and a managed Repair Service profile in <strong>Settings → Services</strong>. Model charges may apply. <strong>View run log</strong> shows progress. Inspect <strong>Review proposed YAML</strong>, then choose <strong>Use proposal in draft</strong> or <strong>Dismiss proposal</strong>.</li>
 <li>Choose <strong>Validate</strong> and <strong>Compare</strong>. <strong>Undo merge</strong> restores the pre-merge draft. <strong>Save changes</strong> commits your chosen text and advances only this file’s template base. Galère blocks saving while markers remain or either file is invalid.</li>
 </ol>
 <p>For example, to keep a project’s two Worker slots after the default increases to three, retain the <code>slots: 2</code> line and remove the rest of this block.</p>
@@ -219,7 +219,7 @@ repositories:
 <tr>
 <td><code>workspace_root</code></td>
 <td>Absolute folder path, empty</td>
-<td>Optional <a href="/hermes-galere/docs/configuration/#card-workspace-folder">card workspace folder</a> on the gateway.</td>
+<td>Optional <a href="/hermes-galere/docs/configuration/#cards-scratch-directory">cards scratch directory</a> on the gateway.</td>
 </tr>
 <tr>
 <td><code>external_issues</code></td>
@@ -253,11 +253,11 @@ repositories:
 </tr>
 </tbody>
 </table></div>
-<h2 id="card-workspace-folder">Card workspace folder<a class="permalink" href="#card-workspace-folder" aria-label="Link to Card workspace folder">#</a></h2>
-<p>To keep large checkouts off the Hermes disk, create a private folder on another volume and give the gateway account write access. In <strong>Project → General → Card workspace folder</strong>, enter its absolute path without symbolic links. Leave the field blank to use Hermes storage. The path is part of <code>project.yaml</code> and its Git backup. Check it after restoring on another machine.</p>
-<p>Galère creates <code>cards/&lt;card&gt;/&lt;Worker&gt;</code> under the folder. Each card keeps the location it used at first start, including after a settings change, parking and unparking, or a terminal resume. New and restarted cards use the latest setting. <a href="/hermes-galere/docs/cards/#retry-park-restart-or-delete">Restart saves the previous workspace</a> on its original disk and starts new sessions. Scheduled jobs, logs, project Git and the database stay in Hermes storage.</p>
-<p>Each card Worker gets a private <code>.tmp</code> folder alongside its checkouts. Galère sets <code>TMPDIR</code>, <code>TMP</code> and <code>TEMP</code> to that folder, including on terminal resume. Park and Close remove it with the card workspace once work stops. Tools that choose their own storage and files left in shared temporary folders by earlier runs are outside this cleanup.</p>
-<p>Keep the volume mounted while cards use it. If the folder becomes inaccessible, check the refused starts in <strong>Stats → Events</strong> and restore access. Cleanup retries on later scheduler checks.</p>
+<h2 id="cards-scratch-directory">Cards scratch directory<a class="permalink" href="#cards-scratch-directory" aria-label="Link to Cards scratch directory">#</a></h2>
+<p>To keep large checkouts off the Hermes disk, create a private folder on another volume and give the gateway account write access. In <strong>Project → General → Cards scratch directory</strong>, enter its absolute path without symbolic links. Leave the field blank to use Hermes storage. The path is part of <code>project.yaml</code> and its Git backup. Check it after restoring on another machine.</p>
+<p>Galère creates <code>cards/&lt;card&gt;/&lt;Worker&gt;</code> under the folder. Each card keeps the location it used at first start, including after a settings change, parking and unparking, or a terminal resume. New and restarted cards use the latest setting. <a href="/hermes-galere/docs/cards/#retry-park-restart-or-delete">Restart saves the previous card directory</a> on its original disk and starts new sessions. Scheduled jobs, logs, project Git and the database stay in Hermes storage.</p>
+<p>Each card Worker gets a private <code>.tmp</code> folder alongside its checkouts. Galère sets <code>TMPDIR</code>, <code>TMP</code> and <code>TEMP</code> to that folder, including on terminal resume. Park and Close remove it with the card directory once work stops. Tools that choose their own storage and files left in shared temporary folders by earlier runs are outside this cleanup.</p>
+<p>The form checks the path as you type. Saving and starting check it again on the gateway. An invalid draft leaves the saved settings unchanged. If the configured directory becomes inaccessible, Galère pauses the project. Restore the mount or correct the directory, then start the project from <strong>Overview</strong>. If only a previous directory is unavailable, the cards still using it wait. Check <strong>Stats → Events</strong> and restore access for those cards. Cleanup retries on later scheduler checks.</p>
 <h2 id="repositories-and-identities">Repositories and identities<a class="permalink" href="#repositories-and-identities" aria-label="Link to Repositories and identities">#</a></h2>
 <p>An App entry requires positive integer <code>id</code> and <code>installation</code> values and a <code>slug</code> string, the part after <code>github.com/apps/</code>. The alias is local to the project. Separate installations under different owners can use the same App key.</p>
 <p>A repository requires <code>name</code> in <code>owner/repository</code> form. Its <code>branch</code> defaults to <code>main</code> and its <code>app</code> alias defaults to <code>default</code>. Optional <code>identities</code> maps agent names to App aliases. Galère tries the repository’s assignment for that agent first, then <code>worker_apps</code> for a Worker, then the repository default. Each referenced alias must exist.</p>
@@ -409,7 +409,7 @@ pipelines:
 <p>For projects with label rules, choose a task default and a separate umbrella default. Remove <code>peers</code> from <code>project.yaml</code> and <code>routes</code> from <code>workflow.yaml</code>, even when empty. Review the installed base prompts for changes to intake and closure guidance. Use separate issues for separate installations.</p>
 <p>When both documents need changes, use the <a href="/hermes-galere/docs/api/#connections-and-configuration">operator API</a>. Open <code>documents</code> at the current revision, compare both templates and edit the two strings in <code>files</code> together. Check the pair with <code>op=validate</code>, then send <code>configure</code> with <code>project</code>, <code>revision</code> and both <code>files</code>. Include the reviewed template IDs from <code>templates.&lt;name&gt;.installed</code> in <code>merged</code> to update the comparison bases. Reopen the saved revision and verify access before resuming.</p>
 <h2 id="installation-settings">Installation settings<a class="permalink" href="#installation-settings" aria-label="Link to Installation settings">#</a></h2>
-<p>These settings apply across projects and stay on this installation. Edit them in <strong>Service → Installation</strong> or use the <a href="/hermes-galere/docs/api/#connections-and-configuration">settings action</a>. Limits use integers. MiB means 1,048,576 bytes.</p>
+<p>These settings apply across projects and stay on this installation. Edit them in <strong>Settings → System</strong> and <strong>Settings → Services</strong> or use the <a href="/hermes-galere/docs/api/#connections-and-configuration">settings action</a>. Limits use integers. MiB means 1,048,576 bytes.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -484,7 +484,7 @@ pipelines:
           <a href="/hermes-galere/docs/troubleshooting/"><span>Previous</span>Troubleshooting</a><a href="/hermes-galere/docs/api/"><span>Next</span>WebApp, CLI and Staff API</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#edit-and-save">Edit and save</a><a class="h2" href="#reuse-a-workflow">Reuse a workflow</a><a class="h2" href="#merge-a-template-update">Merge a template update</a><a class="h2" href="#minimal-project">Minimal project</a><a class="h2" href="#project-fields">Project fields</a><a class="h2" href="#card-workspace-folder">Card workspace folder</a><a class="h2" href="#repositories-and-identities">Repositories and identities</a><a class="h2" href="#workflow-fields">Workflow fields</a><a class="h2" href="#agents-and-jobs">Agents and jobs</a><a class="h3" href="#step-and-placement">Step and placement</a><a class="h3" href="#upgrading">Upgrading</a><a class="h2" href="#installation-settings">Installation settings</a><a class="h2" href="#developer-settings">Developer settings</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#edit-and-save">Edit and save</a><a class="h2" href="#reuse-a-workflow">Reuse a workflow</a><a class="h2" href="#merge-a-template-update">Merge a template update</a><a class="h2" href="#minimal-project">Minimal project</a><a class="h2" href="#project-fields">Project fields</a><a class="h2" href="#cards-scratch-directory">Cards scratch directory</a><a class="h2" href="#repositories-and-identities">Repositories and identities</a><a class="h2" href="#workflow-fields">Workflow fields</a><a class="h2" href="#agents-and-jobs">Agents and jobs</a><a class="h3" href="#step-and-placement">Step and placement</a><a class="h3" href="#upgrading">Upgrading</a><a class="h2" href="#installation-settings">Installation settings</a><a class="h2" href="#developer-settings">Developer settings</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">

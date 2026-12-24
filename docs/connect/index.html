@@ -95,7 +95,7 @@
         <article class=""><h1 id="4-connect-an-existing-repository">Connect an existing repository</h1>
 <p>Complete <a href="/hermes-galere/docs/setup/#prerequisites">Prerequisites</a> first. Connecting creates a paused project. You can inspect the configuration before any agents start.</p>
 <h2 id="enter-repository-details">Enter repository details<a class="permalink" href="#enter-repository-details" aria-label="Link to Enter repository details">#</a></h2>
-<p>Open <strong>Galère → Connect a project</strong>. For additional projects use <strong>Add project</strong> in the header or <strong>Service → Installation → Connect a project</strong>. To recover a previous configuration, choose <a href="/hermes-galere/docs/backup/#7-back-up-or-restore-configuration">Restore backup</a> instead.</p>
+<p>Open <strong>Galère → Connect a project</strong>. For additional projects use <strong>Add project</strong> in the header or <strong>Settings → System → Connect a project</strong>. To recover a previous configuration, choose <a href="/hermes-galere/docs/backup/#7-back-up-or-restore-configuration">Restore backup</a> instead.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -186,7 +186,7 @@ gh api repos/acme/widget/labels -X POST -f name=umbrella -f color=6554C0 -f desc
 <h2 id="give-staff-access-to-models">Give Staff access to models<a class="permalink" href="#give-staff-access-to-models" aria-label="Link to Give Staff access to models">#</a></h2>
 <p>If your provider needs per-profile setup, prepare Staff while the project stays paused. Otherwise you can let Galère create the profiles at startup.</p>
 <ul>
-<li>In <strong>Workflow → Team</strong>, select <strong>Create profile</strong> for the GitHub Manager and Project Manager. In <strong>Service → Installation</strong>, create the shared Technician and Repair Service profiles.</li>
+<li>In <strong>Workflow → Team</strong>, select <strong>Create profile</strong> for the GitHub Manager and Project Manager. In <strong>Settings → Services</strong>, create the shared Technician and Repair Service profiles.</li>
 <li>The profile names appear beside the roles and in <code>hermes profile list</code>. For <strong>My Tools</strong>, Galère creates <code>galere-gm-my-tools</code> and <code>galere-pm-my-tools</code>. If another project uses the same names, the next pair gets <code>-2</code>. When the project name has no usable letters or digits for Hermes, Galère tries the first repository name. Existing profiles keep their names after a project rename.</li>
 <li>Galère requests new profiles without copying the owner's credentials. Hermes may resolve an existing shared sign-in. If the provider requires an API key in each profile, use Hermes' own model setup for that profile, for example <code>hermes -p galere-technician setup</code>. Never put model keys in the project document.</li>
 <li>Use <strong>Chat</strong> beside each role to confirm the profile can answer in Hermes. For the Project Manager try “Show me the current pipeline and suggest a review checklist. Leave the configuration unchanged.” The GitHub Manager's repository commands are available during a scheduled or manually started Manager pass.</li>
@@ -200,7 +200,7 @@ gh api repos/acme/widget/labels -X POST -f name=umbrella -f color=6554C0 -f desc
 <li><strong>Startup stopped</strong> shows the failed step. Follow its link, fix the cause and choose <strong>Retry startup</strong>. A missing or unverified label blocks startup. Prepared profiles remain available. If the scheduler was enabled, it stays on for other projects. Check the project status before retrying after a connection loss.</li>
 <li><strong>Automation started</strong> confirms activation. Choose <strong>View runs</strong> to follow the first run, or <strong>Done</strong> to return to Overview. <strong>Logs</strong> keeps recent checks available after you close the dialog.</li>
 </ul>
-<p><strong>Scheduler active</strong> means the gateway checked in recently. Open <strong>Service → Installation</strong> for the last check and affected projects. <strong>Enable scheduler</strong> alone preserves all project pauses. Unpaused projects can dispatch work when scheduling resumes. Closing your browser leaves automation running.</p>
+<p><strong>Scheduler active</strong> means the gateway checked in recently. Open <strong>Settings → System</strong> for the last check and affected projects. <strong>Start Galère</strong> checks system prerequisites, the optional Repair Service grant and unpaused projects before enabling automation. Paused projects stay paused. If a project fails its checks, correct the settings or pause that project before trying again. Unpaused projects can dispatch work when scheduling resumes. Closing your browser leaves automation running.</p>
 </article>
         <a class="source" href="https://github.com/milyin/hermes-galere/blob/main/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
