@@ -140,7 +140,7 @@
 <p>A Worker rename can also change <code>project.yaml</code> if it updates an identity assignment. The save bar lists both files in that case. Key imports and saved <a href="/hermes-galere/pr-preview/pr-56/docs/pipelines/#worker-memory">Worker notes</a> take effect independently.</p>
 <p><a href="/hermes-galere/pr-preview/pr-56/docs/images/workflow-yaml.png"><img src="/hermes-galere/pr-preview/pr-56/docs/images/workflow-yaml.png" alt="Workflow editor showing the same team, operations and schedules as YAML" width="1280" height="970" loading="lazy"></a></p>
 <h2 id="reuse-a-workflow">Reuse a workflow<a class="permalink" href="#reuse-a-workflow" aria-label="Link to Reuse a workflow">#</a></h2>
-<p>Open <strong>Workflow → workflow.yaml</strong> in the source project and choose <strong>Copy YAML</strong>. You can also start with the <a href="https://github.com/milyin/hermes-galere/blob/b8a6352f83c922d979d5081e8501ccabe4998df4/galere/templates/workflow.yaml">installed workflow template</a>. Only use workflows you trust. The prompts direct agents with access to the project.</p>
+<p>Open <strong>Workflow → workflow.yaml</strong> in the source project and choose <strong>Copy YAML</strong>. You can also start with the <a href="https://github.com/milyin/hermes-galere/blob/bf4baa479340594be2a7c47322ba00dc4f23d425/galere/templates/workflow.yaml">installed workflow template</a>. Only use workflows you trust. The prompts direct agents with access to the project.</p>
 <ul>
 <li><strong>New project</strong>. Connect the repository and <a href="/hermes-galere/pr-preview/pr-56/docs/connect/#review-the-connection">verify access</a>. On the review page, select <strong>Use an existing workflow.yaml</strong>. Paste the text or choose the file. Select <strong>Validate workflow</strong>, check the default pipeline and the number of enabled schedules, then choose <strong>Create project</strong>. Review the team and routes while the project is paused. The chosen file defines the workflow from the first commit.</li>
 <li><strong>Existing project</strong>. Replace the text in <strong>Workflow → workflow.yaml</strong>. Validate the draft, compare it with the saved version, then save. The same <a href="/hermes-galere/pr-preview/pr-56/docs/pipelines/">rules for operations in use</a> apply as in the visual editor. The receiving project keeps its own operator, repositories, credentials, intake label and Worker notes.</li>
@@ -247,11 +247,6 @@ repositories:
 <td>Default identity by Worker across repositories.</td>
 </tr>
 <tr>
-<td><code>peers</code></td>
-<td>Label to target branch map, empty</td>
-<td><a href="/hermes-galere/pr-preview/pr-56/docs/projects/#two-installations-on-the-same-repository">Other installations</a> participating in closure. Use different labels.</td>
-</tr>
-<tr>
 <td><code>backup</code></td>
 <td>Object or <code>null</code></td>
 <td>Optional <a href="/hermes-galere/pr-preview/pr-56/docs/backup/#7-back-up-or-restore-configuration">GitHub configuration backup</a>.</td>
@@ -325,12 +320,7 @@ repositories:
 <tr>
 <td><code>default_pipeline</code></td>
 <td>Name, <code>develop</code></td>
-<td>Used if no route matches.</td>
-</tr>
-<tr>
-<td><code>routes</code></td>
-<td>Label to pipeline map, empty</td>
-<td>The <code>umbrella</code> label selects the objective pipeline first. First matching label wins for ordinary tasks. Keep rule order when editing.</td>
+<td>Selected for ordinary tasks unless a pipeline is chosen explicitly.</td>
 </tr>
 <tr>
 <td><code>schedules</code></td>
@@ -342,7 +332,7 @@ repositories:
 <h2 id="agents-and-jobs">Agents and jobs<a class="permalink" href="#agents-and-jobs" aria-label="Link to Agents and jobs">#</a></h2>
 <p>Use <strong>Workflow → Team → Project base prompts</strong> to choose and edit shared instructions. For example, choose <strong>Staff · Project Manager</strong> to change how the manager helps with configuration in chat and Forum. The extra instructions on the individual Staff profile still apply. The Technician and Repair Service serve the installation and keep their separate settings.</p>
 <p>For Workers, <code>common</code> and <code>github</code> apply across assignments. Role-specific base instructions cover scheduled work and dialogue. For card work, edit the individual Worker's goal in <strong>Team</strong> and the assignment and reply choices in <strong>Operations</strong>. Galère supplies identity, request data, permission checks and the reply protocol separately.</p>
-<p>Older workflows without <code>base_prompts</code> continue using the previous bundled instructions. Merging the workflow template or editing a base prompt puts the full set in project Git. Staff turns and scheduled jobs use the settings at reservation. Started cards keep their captured instructions through retries. Waiting cards take the saved workflow at first dispatch.</p>
+<p>The workflow must include <code>base_prompts</code>. Staff turns and scheduled jobs use the settings at reservation. Started cards keep their captured instructions through retries. Waiting cards take the saved workflow at first dispatch.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -415,9 +405,9 @@ pipelines:
 <p>Use <code>check</code> for a <a href="/hermes-galere/pr-preview/pr-56/docs/contracts/#built-in-operations">built-in check</a> and <code>wait</code> for a built-in wait. Positions can specify <code>stackable</code> and <code>requires_closed</code>. Required fields come from the operation’s choices. Moving the operation keeps its contract.</p>
 <p>You can <a href="/hermes-galere/pr-preview/pr-56/docs/pipelines/#edit-a-worker-step">edit choices on a shared operation</a>. When adding or renaming a choice in YAML, update <code>on</code> at every use. The visual editor keeps renamed destinations and links to missing ones. Remove the last use of an operation before deleting its definition. You can do both in the same save. To rename a pipeline with explicitly assigned waiting cards, use the visual editor so Galère can update their next starting point.</p>
 <h3 id="upgrading">Upgrading<a class="permalink" href="#upgrading" aria-label="Link to Upgrading">#</a></h3>
-<p>On first use after upgrading to Galère 0.4, Galère converts <code>project.json</code> into the two YAML files, records template bases and commits the change. The previous revision stays in Git. If local Git and the active configuration disagree, Galère pauses that project and shows an <a href="/hermes-galere/pr-preview/pr-56/docs/troubleshooting/#9-troubleshooting">upgrade notice</a>. Preserve local edits and reconcile the reported file before restarting automation.</p>
-<p>For older projects, inline instructions become reusable Worker operations. Unused custom results remain choice presets. Publication checks become visible positions. <code>standard</code> becomes <code>develop</code> and <code>Report</code> becomes <code>report</code> unless the destination name is already in use.</p>
-<p>Started cards retain their original routes and positions. During the upgrade, Galère fills in the Worker settings and prompts that earlier versions read from the project at each turn. Existing run records stay unchanged. Cards that have yet to run, including waiting umbrellas, capture the workflow at first dispatch. Older cards without a record of intake labels keep their existing pipeline name. You can change that choice in <strong>Cards → Edit</strong>. Review the <a href="/hermes-galere/pr-preview/pr-56/docs/pipelines/">pipeline guide</a> before restarting a card with existing publications. The <a href="/hermes-galere/pr-preview/pr-56/docs/api/#connections-and-configuration">operator API</a> still accepts its expanded version 3 configuration object.</p>
+<p>Pause automation and keep a matching backup of the installation and its data before changing versions. Finish active cards that use retired workflow positions on their original version. Galère requires SQLite schema 5, current YAML documents and reusable operations. It does not convert earlier storage formats.</p>
+<p>For projects with label rules, choose a task default and a separate umbrella default. Remove <code>peers</code> from <code>project.yaml</code> and <code>routes</code> from <code>workflow.yaml</code>, even when empty. Review the installed base prompts for changes to intake and closure guidance. Use separate issues for separate installations.</p>
+<p>When both documents need changes, use the <a href="/hermes-galere/pr-preview/pr-56/docs/api/#connections-and-configuration">operator API</a>. Open <code>documents</code> at the current revision, compare both templates and edit the two strings in <code>files</code> together. Check the pair with <code>op=validate</code>, then send <code>configure</code> with <code>project</code>, <code>revision</code> and both <code>files</code>. Include the reviewed template IDs from <code>templates.&lt;name&gt;.installed</code> in <code>merged</code> to update the comparison bases. Reopen the saved revision and verify access before resuming.</p>
 <h2 id="installation-settings">Installation settings<a class="permalink" href="#installation-settings" aria-label="Link to Installation settings">#</a></h2>
 <p>These settings apply across projects and stay on this installation. Edit them in <strong>Service → Installation</strong> or use the <a href="/hermes-galere/pr-preview/pr-56/docs/api/#connections-and-configuration">settings action</a>. Limits use integers. MiB means 1,048,576 bytes.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
@@ -489,7 +479,7 @@ pipelines:
 <h2 id="developer-settings">Developer settings<a class="permalink" href="#developer-settings" aria-label="Link to Developer settings">#</a></h2>
 <p><strong>Allow text selection</strong> lets you select and copy text on Galère pages. Open <strong>Galère → Settings → Developer settings</strong> or <strong>Hermes Settings → Plugins → Galère</strong>. To keep an open form, press <strong>Ctrl+K</strong> or <strong>⌘K</strong> in Hermes and choose <strong>Toggle Galère text selection</strong>. The choice applies to Galère projects in this browser. Check selected text for sensitive information before sharing it.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/b8a6352f83c922d979d5081e8501ccabe4998df4/docs/CONFIGURATION.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/bf4baa479340594be2a7c47322ba00dc4f23d425/docs/CONFIGURATION.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-56/docs/troubleshooting/"><span>Previous</span>Troubleshooting</a><a href="/hermes-galere/pr-preview/pr-56/docs/api/"><span>Next</span>WebApp, CLI and Staff API</a>
         </nav>
