@@ -1,13 +1,16 @@
 import React, { useState } from 'react'
+import { cardRoute, destinationTitle } from './pipelines'
 import { tokenUsage } from './token-usage.mjs'
 import {
   Button,
+  CardId,
   Check,
   Doc,
   Empty,
   Heading,
   Input,
   Help,
+  statusLabel,
   skipReason,
   title,
   Pairs,
@@ -397,7 +400,7 @@ function HealthCharts({ stats, projects }) {
 }
 
 function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup }) {
-  const { open, project, select: chooseProject } = useApp()
+  const { open, project, select: chooseProject, state } = useApp()
   const agents = new Set()
   const colors = new Map()
   for (const run of stats.timeline) {
@@ -457,7 +460,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
             </span>
             {events.map((r, i) => {
               const run = r.kind === 'run'
-              const source = slot && (titlesByCard.get(r.card) || r.job || r.card)
+              const source = slot && (titlesByCard.get(r.card) || r.job || 'Previous card')
               const short = Object.hasOwn(compact, r.worker) ? compact[r.worker] : r.worker
               const measured = run && r.metrics?.tokens != null
               const text =
@@ -507,28 +510,44 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
     )
   }
   function lane(events, name, card) {
-    const caption = card ? id(card.id) + ' ' + name : name
-    const hint = card ? taskHint(card, events, stats.disk) : name
+    const hint = card && taskHint(card, events, stats.disk)
+    const progress = card && !card.deleted &&
+      (card.last_outcome || 'No outcome') + ' → ' + destinationTitle(card, state.catalog) +
+      ' · ' + statusLabel(card.state)
     return (
       <div className={card ? 'gl-axis-row gl-task-row' : 'gl-axis-row'} key={card ? card.id : 'job-' + name}>
         <div className="gl-lane-name">
-          {card && !card.deleted ? (
-            <button
-              className="gl-text-btn gl-truncate"
-              title={hint}
-              onClick={() => {
-                if (card.project !== project.id) chooseProject(card.project)
-                open('card', { card: card.id })
-              }}
-            >
-              {caption}
-            </button>
+          {card ? (
+            <>
+              <div className="gl-task-label">
+                <CardId card={card.id} />
+                {card.deleted ? (
+                  <b className="gl-truncate" title={hint}>{name}</b>
+                ) : (
+                  <button
+                    className="gl-text-btn gl-truncate"
+                    title={hint}
+                    onClick={() => {
+                      if (card.project !== project.id) chooseProject(card.project)
+                      open('card', { card: card.id })
+                    }}
+                  >
+                    {name}
+                  </button>
+                )}
+              </div>
+              {progress && (
+                <p className="gl-truncate" title={progress + '\n' + cardRoute(card)}>
+                  {progress}
+                </p>
+              )}
+            </>
           ) : (
-            <b className={card ? 'gl-truncate' : undefined} title={hint}>
-              {caption}
-            </b>
+            <>
+              <b title={name}>{name}</b>
+              <p>Schedule</p>
+            </>
           )}
-          {!card && <p>Schedule</p>}
         </div>
         {track(name, events, { card })}
       </div>
@@ -596,7 +615,8 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
             appear on separate tracks. Hiding a card or job keeps its runs in Stats. Staff use no slots.
           </p>
           <p>
-            Hover over a task name for work and wait times, current disk usage and reported tokens
+            The second line shows the latest outcome, destination and status, even in a past interval.
+            Select the ID to copy it. Hover over the title for work and wait times, disk usage and tokens
             for whole runs overlapping this interval. Card disk shows the latest size of the whole
             card folder across all Workers, even when viewing an earlier run.
           </p>
