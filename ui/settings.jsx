@@ -24,6 +24,7 @@ import {
   Tabs,
   useApp,
   useDirty,
+  useQuery,
   useDismiss,
   validId,
 } from './common'
@@ -50,52 +51,45 @@ const scopes = {
   'GitHub access':
     'Choose the bot that acts for each repository. Private keys are shared by App ID on this installation.',
   Backup: 'Sync this project’s settings and Worker notes with a dedicated GitHub repository.',
-  Installation: 'Shared by all projects on this Hermes installation.',
+  Services: 'Manage the Technician and Repair Service for all projects.',
+  System: 'Shared by all projects on this Hermes installation.',
   Repairs: 'Local reports from the Repair Service across all projects.',
   'Developer settings': 'Applies immediately to all Galère projects in this browser.',
 }
 const numeric = (value) => (validId(String(value)) ? Number(value) : value)
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
-export function Settings() {
-  const { selection } = useApp()
-  const [section, show] = useState('Developer settings')
-  return (
-    <Tabs label="Settings" items={['Developer settings', 'Updates']} selected={section} choose={show}>
-      {section === 'Updates' ? (
-        <Updates />
-      ) : (
-        <>
-          <Heading name="Settings" note={scopes[section]} />
-          <DeveloperSettings selection={selection} />
-        </>
-      )}
-    </Tabs>
-  )
-}
+const globalTabs = ['System', 'Services', 'Repairs', 'Developer settings', 'Updates']
 
-export function Service() {
-  const { state, destination, guard } = useApp()
+export function Settings() {
+  const { state, selection, destination, guard } = useApp()
   const [section, show] = useState(
-    destination === 'Repairs' || destination?.repair ? 'Repairs' : 'Installation',
+    destination?.repair ? 'Repairs' : globalTabs.includes(destination) ? destination : 'System',
   )
   return (
     <Tabs
-      items={['Installation', 'Repairs']}
+      items={globalTabs}
       selected={section}
-      label="Service"
+      label="Settings"
       choose={(tab) => guard(() => show(tab))}
     >
-      <Heading name={section} note={scopes[section] + ' Galère ' + state.version} />
-      {section === 'Installation' && (
+      {section !== 'Updates' && <Heading name={section} note={scopes[section] + ' Galère ' + state.version} />}
+      {section === 'System' && (
         <>
-          <Prerequisites />
           <Scheduler />
-          <Team installation />
+          <Prerequisites />
           <Limits />
         </>
       )}
-      {section === 'Repairs' && <Repairs />}
+      {section === 'Services' && <Team installation />}
+      {section === 'Repairs' && (
+        <>
+          <RepairAccess />
+          <Repairs />
+        </>
+      )}
+      {section === 'Developer settings' && <DeveloperSettings selection={selection} />}
+      {section === 'Updates' && <Updates />}
     </Tabs>
   )
 }
@@ -194,6 +188,12 @@ export function ProjectPage() {
     if (destination === 'project.yaml') editor.changeView(destination, true)
   }, [])
   const cfg = editor.form
+  const scratch = useQuery(
+    section === 'General' && cfg.workspace_root ? 'check_scratch' : null,
+    { workspace_root: cfg.workspace_root },
+    0,
+    350,
+  )
   const patch = (changes) => editor.update({ ...cfg, ...changes })
   const verify = () => {
     const config = normalize(cfg)
@@ -210,7 +210,7 @@ export function ProjectPage() {
   const model = {
     cfg,
     patch,
-    errors,
+    errors: { ...errors, workspace_root: scratch?.error || errors.workspace_root },
     dirty: editor.dirty,
     check,
     verify,
@@ -274,7 +274,10 @@ export function ProjectPage() {
           </>
         )}
       </Tabs>
-      <SaveBar editor={editor} disabled={!!(verified && !projectReady(verified, normalize(cfg)))} />
+      <SaveBar
+        editor={editor}
+        disabled={!!scratch?.error || !!(verified && !projectReady(verified, normalize(cfg)))}
+      />
     </div>
   )
 }
@@ -340,9 +343,9 @@ function Project({ cfg, patch, errors }) {
             </div>
           )}
           <Input
-            label="Card workspace folder"
+            label="Cards scratch directory"
             {...bind('workspace_root')}
-            note="Enter an existing absolute folder on the gateway without symbolic links. Leave blank for Hermes storage. Applies when cards first start or restart. Saved in project Git."
+            note="Use an existing, writable absolute directory on the gateway without symbolic links. Loss of access pauses the project. Leave blank for Hermes storage. Applies when cards first start or restart. Saved in project Git."
           />
           <Input
             label="Project instructions"
@@ -946,10 +949,10 @@ function Scheduler() {
   const effect = unpaused.length
     ? 'Unpaused projects · ' + unpaused.join(', ') + '.'
     : 'No project is currently unpaused.'
-  const job = enabled ? 'Disable scheduler' : 'Enable scheduler'
+  const job = enabled ? 'Stop Galère' : 'Start Galère'
   return (
     <Panel
-      name="Hermes scheduler"
+      name="System automation"
       sub={
         <>
           The <Doc topic="scheduler">scheduler</Doc> checks for work, collects results and syncs backups even
@@ -988,8 +991,8 @@ function Scheduler() {
             ask(
               job,
               enabled
-                ? 'Remove the shared Hermes cron job for every project. Current turns can finish. Results, schedules, maintenance and automatic backups may wait until you enable it again.'
-                : 'Create a shared check every minute. ' +
+                ? 'Stop automation for every project and remove the shared Hermes cron job. Keep individual project settings. Current turns can finish. Results, schedules, maintenance and automatic backups may wait until you enable it again.'
+                : 'Check prerequisites and start the shared scheduler every minute. ' +
                     effect +
                     ' Paused projects stay paused. Configured backups can sync and active jobs can incur model charges.',
               () => act('scheduler', { enabled: !enabled, minutes: 1 }),
@@ -1010,7 +1013,7 @@ const limits = {
     'Free disk minimum (MiB)',
     0,
     null,
-    'Applies to Hermes and card workspace disks. Below this limit, each check can park one waiting card idle for at least 7 days on the affected disk and remove its checkouts, including unpublished changes.',
+    'Applies to Hermes and cards scratch disks. Below this limit, each check can park one waiting card idle for at least 7 days on the affected disk and remove its checkouts, including unpublished changes.',
   ],
   cpu_percent: ['CPU limit (%)', 0, 100, 'Wait when measured use reaches this percentage.'],
   retries: [
@@ -1159,6 +1162,93 @@ function Limits() {
   )
 }
 
+function RepairAccess() {
+  const { state, act } = useApp()
+  const app = state.repair_app
+  const [id, setId] = useState('')
+  const enable = (enabled) =>
+    act('repair_access', { enabled, app_id: enabled ? Number(id) : undefined, expected: app }, () => setId(''))
+  return (
+    <Panel name="Repair Service GitHub access">
+      <div className="gl-pad gl-stack">
+        <p>
+          Publication is optional. The App needs Issues, Contents and Pull requests write access on
+          milyin/hermes-galere. Each publication requires your confirmation.
+        </p>
+        {state.staff ? (
+          <p>Open the default Hermes profile to manage repairs.</p>
+        ) : (
+          <>
+            {app ? (
+              <p>Verified {app.slug}[bot] · App {app.id} · Installation {app.installation}</p>
+            ) : (
+              <Input
+                label="Repair Service App ID"
+                value={id}
+                onChange={setId}
+                inputMode="numeric"
+                note="Use an App imported in System. Select the checkbox to verify access."
+              />
+            )}
+            <Check checked={!!app} disabled={!app && !validId(id)} onChange={enable}>
+              Allow Repair Service to publish issues and pull requests
+            </Check>
+          </>
+        )}
+      </div>
+    </Panel>
+  )
+}
+
+function RepairActions({ record }) {
+  const { state, ask, act } = useApp()
+  const { id, details, status } = record
+  const app = state.repair_app
+  const request = { id, revision: details.revision }
+  const busy = state.cron.enabled || state.active.length > 0
+  if (state.staff || details.repository || status !== 'proposed') return null
+  return (
+    <>
+      {!details.applied_build && busy && <p>Let current runs finish, then stop Galère in System to apply locally.</p>}
+      <div className="gl-row">
+        {!details.applied_build && (
+          <Button
+            disabled={busy}
+            onClick={() =>
+              ask(
+                'Apply local patch',
+                'Replace installed files with the reviewed patch for “' + record.title +
+                  '” at ' + details.revision + '. Verify your backup and rollback plan first. Reload Galère after applying.',
+                () => act('repair_apply', request),
+              )
+            }
+          >
+            Apply local patch
+          </Button>
+        )}
+        {details.issue && <Link url={details.issue}>View issue</Link>}
+        {details.pull_request ? (
+          <Link url={details.pull_request}>View pull request</Link>
+        ) : app && (
+          <Button
+            onClick={() =>
+              ask(
+                'Create issue and PR',
+                'Publish “' + record.title + '” to milyin/hermes-galere as ' + app.slug +
+                  '[bot]. Check the title, diagnosis, test, before and after results and complete patch at ' +
+                  details.revision + ' for private data. This creates a public issue, branch and pull request.',
+                () => act('repair_publish', { ...request, app }),
+              )
+            }
+          >
+            Create issue and PR
+          </Button>
+        )}
+      </div>
+    </>
+  )
+}
+
 function Repairs() {
   const { state, go, destination } = useApp()
   const records = [...state.repairs].sort(
@@ -1208,6 +1298,7 @@ function Repairs() {
                 Ask Repair Service
               </Button>
             </div>
+            <RepairActions record={x} />
             {x.history?.map((row, i) => (
               <p key={i}>
                 {format(row.at, true)} · {row.version} · {row.status} {row.assessment}

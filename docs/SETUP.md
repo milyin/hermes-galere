@@ -39,7 +39,7 @@ For a headless gateway, `hermes webapp --no-open` prints a one-use sign-in link.
 
 ### Prerequisites
 
-Open **Galère** in the sidebar. On your first visit, the [Prerequisites table](images/prerequisites.png) checks the computer running Hermes. For later visits use **Service → Installation → Prerequisites**. The browser can be on a different device.
+Open **Galère** in the sidebar. On your first visit, the [Prerequisites table](images/prerequisites.png) checks the computer running Hermes. For later visits use **Settings → System → Prerequisites**. The browser can be on a different device.
 
 **Availability** shows what Galère found. **Configuration** shows what works and what to fix. Complete both **Required** rows, sign in to at least one coding CLI and set up at least one GitHub App. When one CLI is ready, the other is optional. After a change outside Galère, choose **Check again**.
 
@@ -199,7 +199,7 @@ Complete [Prerequisites](#prerequisites) first. Connecting creates a paused proj
 
 ### Enter repository details
 
-Open **Galère → Connect a project**. For additional projects use **Add project** in the header or **Service → Installation → Connect a project**. To recover a previous configuration, choose [Restore backup](#7-back-up-or-restore-configuration) instead.
+Open **Galère → Connect a project**. For additional projects use **Add project** in the header or **Settings → System → Connect a project**. To recover a previous configuration, choose [Restore backup](#7-back-up-or-restore-configuration) instead.
 
 | Field | Example | How Galère uses it |
 |---|---|---|
@@ -253,7 +253,7 @@ Under **Coding tools**, select a CLI for each Worker if both are ready. For exam
 
 If your provider needs per-profile setup, prepare Staff while the project stays paused. Otherwise you can let Galère create the profiles at startup.
 
-- In **Workflow → Team**, select **Create profile** for the GitHub Manager and Project Manager. In **Service → Installation**, create the shared Technician and Repair Service profiles.
+- In **Workflow → Team**, select **Create profile** for the GitHub Manager and Project Manager. In **Settings → Services**, create the shared Technician and Repair Service profiles.
 - The profile names appear beside the roles and in `hermes profile list`. For **My Tools**, Galère creates `galere-gm-my-tools` and `galere-pm-my-tools`. If another project uses the same names, the next pair gets `-2`. When the project name has no usable letters or digits for Hermes, Galère tries the first repository name. Existing profiles keep their names after a project rename.
 - Galère requests new profiles without copying the owner's credentials. Hermes may resolve an existing shared sign-in. If the provider requires an API key in each profile, use Hermes' own model setup for that profile, for example `hermes -p galere-technician setup`. Never put model keys in the project document.
 - Use **Chat** beside each role to confirm the profile can answer in Hermes. For the Project Manager try “Show me the current pipeline and suggest a review checklist. Leave the configuration unchanged.” The GitHub Manager's repository commands are available during a scheduled or manually started Manager pass.
@@ -270,7 +270,7 @@ The startup checklist shows which step is running. You can open **View diagnosti
 - **Startup stopped** shows the failed step. Follow its link, fix the cause and choose **Retry startup**. A missing or unverified label blocks startup. Prepared profiles remain available. If the scheduler was enabled, it stays on for other projects. Check the project status before retrying after a connection loss.
 - **Automation started** confirms activation. Choose **View runs** to follow the first run, or **Done** to return to Overview. **Logs** keeps recent checks available after you close the dialog.
 
-**Scheduler active** means the gateway checked in recently. Open **Service → Installation** for the last check and affected projects. **Enable scheduler** alone preserves all project pauses. Unpaused projects can dispatch work when scheduling resumes. Closing your browser leaves automation running.
+**Scheduler active** means the gateway checked in recently. Open **Settings → System** for the last check and affected projects. **Start Galère** checks system prerequisites, the optional Repair Service grant and unpaused projects before enabling automation. Paused projects stay paused. If a project fails its checks, correct the settings or pause that project before trying again. Unpaused projects can dispatch work when scheduling resumes. Closing your browser leaves automation running.
 
 ## 5. Follow the first delivery
 
@@ -296,7 +296,7 @@ To [resume the Worker’s own conversation in Codex or Copilot](CARDS.md#connect
 
 To chat in the WebApp, open a card and choose **View log** for a Worker. Reading the log leaves the card in automation. Choose **Take control** to hold it, type your question and select **Queue message**. A message waits for the current turn to finish and a free project slot. The selected CLI reuses the same session when available. The Worker cannot advance a held card. Wait for the reply or discard a queued message, then choose **Return to workflow**. Closing the session alone leaves the card on hold.
 
-**Park** stops the work and removes its checkouts, including uncommitted changes. **Unpark** creates clean checkouts on demand and uses retained CLI history when available. **Restart card** clears session associations, [saves the old workspace for recovery](CARDS.md#retry-park-restart-or-delete) and returns the card to the queue. The next start captures the latest workflow at step one. Existing issues, PRs and comments stay in GitHub. Restarting cannot undo a publication.
+**Park** stops the work and removes its checkouts, including uncommitted changes. **Unpark** creates clean checkouts on demand and uses retained CLI history when available. **Restart card** clears session associations, [saves the old card directory for recovery](CARDS.md#retry-park-restart-or-delete) and returns the card to the queue. The next start captures the latest workflow at step one. Existing issues, PRs and comments stay in GitHub. Restarting cannot undo a publication.
 
 ## 6. Configure a larger project
 
@@ -310,7 +310,7 @@ In **Workflow → Schedules**, use a preset or enter five numeric cron fields in
 
 ### Several repositories or Apps
 
-Add repositories in **Project → General**. A Worker receives a separate checkout for each repository in its workspace. Its prompt lists the target branches, checkout names, identities and environment variable names for Git and `gh`. A single issue can cover coordinated PRs in several repositories. Each PR body must include that issue's full URL. Use separate issues with explicit dependencies for separate tasks.
+Add repositories in **Project → General**. A Worker receives a separate checkout for each repository under the cards scratch directory. Its prompt lists the target branches, checkout names, identities and environment variable names for Git and `gh`. A single issue can cover coordinated PRs in several repositories. Each PR body must include that issue's full URL. Use separate issues with explicit dependencies for separate tasks.
 
 To assign a separate identity to the Reviewer, open **Project → GitHub access → Add App**.
 
@@ -363,7 +363,7 @@ This restores project settings and Worker memory. Local cards, histories, holds,
 
 ## 8. Maintenance and repair
 
-**Overview → Pause project** stops new work on one project and lets active turns finish. Leave the scheduler enabled until outstanding turns have been collected. **Service → Installation → Disable scheduler** removes the installation-wide cron job and managed script. It does not terminate running Workers. **Project → General → Remove project** stops the project's work, removes its checkouts, local configuration Git and managed project profiles and retires its cards. Verify the backup first. Remote code and backups stay in place. The shared Technician and Repair Service remain available on the installation.
+**Overview → Pause project** stops new work on one project and lets active turns finish. Leave the scheduler enabled until outstanding turns have been collected. **Settings → System → Stop Galère** removes the installation-wide cron job and managed script. It does not terminate running Workers. **Project → General → Remove project** stops the project's work, removes its checkouts, local configuration Git and managed project profiles and retires its cards. Verify the backup first. Remote code and backups stay in place. The shared Technician and Repair Service remain available on the installation.
 
 ### Verify an update
 
@@ -372,7 +372,7 @@ Starting in 0.1.2, the next Codex turn in an existing project also gets the [Her
 In the default Hermes profile, open **Settings → Updates**. **Check for updates** asks Hermes to check installed plugins and displays Galère’s recorded and available revisions. These can differ even when the version number stays the same. A pinned installation stays pinned. If the check is unavailable, inspect the source with `hermes plugins doctor galere` and use the terminal option below.
 
 1. Save edits in every tab. Choose **Update Galère** and confirm, or run `hermes plugins update galere` on the gateway machine in the default profile. Both use the installation’s recorded source. If Hermes requires interactive review, use the terminal. If the connection drops, verify the installed revision before trying again. For a local installation, keep the original checkout available and commit changes there first. If you already installed the intended revision with `hermes plugins install milyin/hermes-galere --enable --force`, go to step 2.
-2. Reload the Galère tab. If you have no projects, wait for **Prerequisites**. Otherwise open **Service → Installation**. Choose **Check again**. Each row should show a result. **No key** is expected until you import a GitHub App key.
+2. Reload the Galère tab. If you have no projects, wait for **Prerequisites**. Otherwise open **Settings → System**. Choose **Check again**. Each row should show a result. **No key** is expected until you import a GitHub App key.
 3. Check what Hermes is actually running.
 
 ```sh
@@ -433,15 +433,19 @@ Disable the scheduler first. Removing the plugin code through `hermes plugins re
 
 ### Review a local repair
 
-The Technician can stop unresponsive project invocations. When it cannot restore progress, it describes the problem in [Forum](FORUM.md) and mentions `@RepairService`. Open the topic to follow the investigation or answer a request addressed to you. Review **Service → Repairs** for the diagnosis, candidate path, test command, failing and passing observations and rollback plan. The Repair Service works in its own local Git checkout. Test observations are reported by the model. Review the diff and reproduce its test before adopting it.
+The Technician can stop unresponsive project invocations. When it cannot restore progress, it describes the problem in [Forum](FORUM.md) and mentions `@RepairService`. Open the topic to follow the investigation or answer a request addressed to you. Review **Settings → Repairs** for the diagnosis, candidate path, test command, failing and passing observations and rollback plan. The Repair Service works in its own local Git checkout. Test observations are reported by the model. Review the diff and reproduce its test before adopting it.
 
-For an incorrect local record, Repair Service can instead request a **local state change**. Review the object key, old and new values and reason in the dedicated Forum topic. Check the underlying evidence yourself. In particular, verify approvals, merged targets and issue closure before overriding a card’s phase. Reply exactly `@RepairService apply` in that topic to authorize that change. To decline, close the topic. A newer reply supersedes authorization until application. Review the result in the topic and the `repair.applied` event. To undo a field change, request a fresh repair with the previous value. Closing a card also schedules workspace cleanup, so preserve any unpublished work first.
+For an incorrect local record, Repair Service can instead request a **local state change**. Review the object key, old and new values and reason in the dedicated Forum topic. Check the underlying evidence yourself. In particular, verify approvals, merged targets and issue closure before overriding a card’s phase. Reply exactly `@RepairService apply` in that topic to authorize that change. To decline, close the topic. A newer reply supersedes authorization until application. Review the result in the topic and the `repair.applied` event. To undo a field change, request a fresh repair with the previous value. Closing a card also schedules scratch directory cleanup, so preserve any unpublished work first.
 
 The Repair Service runs ordinary terminal commands in the checkout returned by `prepare`. These commands can access the host and network. Review test commands and reproduce the results independently. GitHub writes require a configured GitHub App bot. For unsupported publications, review the draft in Forum and route it through an authorized bot workflow.
 
 After an update, the Repair Service checks earlier fixes against the installed build. It keeps records for future use and clears review requests for fixes the update covers. A proposed replacement must be based on the installed build. If the plugin changes while a record is being saved, follow [Verify an update](#verify-an-update) to refresh the running profiles before retrying.
 
-For a proposed local replacement, pause the projects and disable the scheduler after outstanding work finishes. Record the original plugin source and exact revision and make an offline copy of the owner's plugin data before switching versions. In particular, keep the data snapshot with its matching plugin if a schema migration is involved. Review the candidate before running anything in it.
+For a proposed Galère patch, first decide whether to share it. In **Settings → Repairs** in the default Hermes profile, enter an imported **Repair Service App ID** and select **Allow Repair Service to publish issues and pull requests**. Galère checks that installation for **Issues**, **Contents** and **Pull requests** write permission on `milyin/hermes-galere`. Clear the checkbox to disable publication. Local application works independently.
+
+Review the title, diagnosis, test, before and after results and the entire patch for private data. If you choose **Create issue and PR** and confirm, Galère checks access again, applies the patch to a clean copy of upstream `main` and publishes an issue, branch and pull request. The record links to the verified issue and PR and shows the head revision. A retry checks earlier publications first. No merge happens here. Publish before installing a build-changing patch, since these actions require the original build.
+
+To install locally, let outstanding work finish and choose **Settings → System → Stop Galère**. Record the original plugin source and exact revision and make an offline copy of the owner's plugin data before switching versions. In particular, keep the data snapshot with its matching plugin if a schema migration is involved. Review the candidate before running anything in it.
 
 ```sh
 candidate=/absolute/path/from/the/repair/notebook/candidate
@@ -450,7 +454,9 @@ git -C "$candidate" diff HEAD~1 HEAD
 hermes plugins validate "$candidate" --install-deps
 ```
 
-Only if you accept the local code, replace the installed component through Hermes. The following commands switch the installation source to the reviewed local Git checkout.
+If you accept the tested code, choose **Apply local patch** and confirm. Galère checks the recorded diff, tests application on a copy, verifies the bundle and manifest, then patches the installed files in place. Runtime changes require the Repair Service to rebuild the candidate before proposing it. Reload and [verify the build](#verify-an-update) before restarting automation. The original source stays configured. Git sees local edits, so a later update may require reinstalling from the original source.
+
+For a manual replacement, you can instead install the reviewed checkout through Hermes. The following commands switch the installation source to the reviewed local Git checkout.
 
 ```sh
 hermes plugins remove galere
@@ -461,9 +467,9 @@ To switch back, disable scheduling, remove the local component in Hermes and rei
 
 ### Publish a Hermes repair
 
-For a bug in Hermes Agent itself, ask Repair Service in Forum to reproduce it against the configured branch of `NousResearch/hermes-agent`. This requires an active Galère project with that repository. The repository’s configured GitHub App needs **Contents** and **Pull requests** write access directly on the upstream repository. Access to a personal fork alone is insufficient. Without permission, keep the proposal local. Galère plugin patches stay local.
+For a bug in Hermes Agent itself, ask Repair Service in Forum to reproduce it against the configured branch of `NousResearch/hermes-agent`. This requires an active Galère project with that repository. The repository’s configured GitHub App needs **Contents** and **Pull requests** write access directly on the upstream repository. Access to a personal fork alone is insufficient. Without permission, keep the proposal local. Use the separate controls above for Galère plugin patches.
 
-Repair Service fetches a separate public checkout, tests there and records its test observations. In **Service → Repairs**, check the baseline, reproduce the test and inspect the complete `repair.patch`, including new files and regression cases. Only ordinary UTF-8 text files outside GitHub workflows are supported. The new contents of changed files together must fit within 2 MB. Never install this checkout as a Galère plugin.
+Repair Service fetches a separate public checkout, tests there and records its test observations. In **Settings → Repairs**, check the baseline, reproduce the test and inspect the complete `repair.patch`, including new files and regression cases. Only ordinary UTF-8 text files outside GitHub workflows are supported. The new contents of changed files together must fit within 2 MB. Never install this checkout as a Galère plugin.
 
 Review the bot, target, patch digest, PR title, problem explanation, fix and tests in the separate **Publish a Hermes repair upstream?** topic. Remove private details from the patch and text before approving. Automated checks cannot identify all private information. Reply exactly `@RepairService publish` there to authorize the public branch and PR. Close the topic to decline. Local review and `@RepairService apply` do not authorize GitHub writes.
 
@@ -492,7 +498,7 @@ The latest reply must still authorize each write. Withdrawing approval stops sub
 | Label missing or unknown | Open the repository’s labels. Create or correct the exact label, confirm Issues access and try **Verify access** again. |
 | A form says settings changed | Keep a copy of your edits. Reload the current project, review the newer values, then reapply only the changes still needed. |
 | Showing the last available data | Reconnect to Hermes and choose **Try again**. If a submission lost its reply, refresh to check whether it succeeded before repeating it. |
-| Waiting for gateway | Check the gateway, global Hermes pause and `hermes cron list`. The `galere-pulse` job belongs to the default profile. Enable it from **Service → Installation**. Check that Hermes can load plugin CLI commands. |
+| Waiting for gateway | Check the gateway, global Hermes pause and `hermes cron list`. The `galere-pulse` job belongs to the default profile. Enable it from **Settings → System**. Check that Hermes can load plugin CLI commands. |
 | No progress after a group of tasks | Open [Project direction](CARDS.md#umbrella-issues). Check outstanding links, holds and dependencies on the umbrella card. Its assessment runs without a schedule. For a project-wide review inspect the planning log, schedule and optional triggers. |
 | Waiting for GitHub | Open the card’s run log. Galère keeps the answer and retries verification automatically. Check access and connectivity if it persists. |
 | A Worker keeps returning invalid replies | Open **Stats → Replies**. Inspect the field and the correction in **View log**, then try a sample in [Test reply](PIPELINES.md#test-a-reply). A running card keeps its captured contract. |

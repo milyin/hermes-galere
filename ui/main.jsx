@@ -21,11 +21,11 @@ import { Runs } from './runs'
 import { Stats } from './stats'
 import { Forum } from './forum'
 import { Workflow } from './pipeline-editor'
-import { DeveloperSettings, ProjectPage, Service, Settings } from './settings'
+import { DeveloperSettings, ProjectPage, Settings } from './settings'
 import { Diagnostics, operationName, traceId } from './diagnostics'
 import styles from './styles.css'
 
-const pages = { Overview, Cards, Runs, Stats, Forum, Workflow, Project: ProjectPage, Service, Settings }
+const pages = { Overview, Cards, Runs, Stats, Forum, Workflow, Project: ProjectPage, Settings }
 
 // GALERE_BUILD is stamped into the installed bundle by build.mjs. Pre-0.1.1
 // routers have no build identity and may not know the new action names.
@@ -334,7 +334,10 @@ function App({ ctx, selection }) {
         say: 'Message queued · the card stays under your control',
         pause: 'Project paused · current work can finish',
         resume: 'Project started',
-        scheduler: data.enabled ? 'Scheduler enabled' : 'Scheduler disabled',
+        scheduler: data.enabled ? 'Galère started' : 'Galère stopped',
+        repair_access: data.enabled ? 'Repair publication access verified' : 'Repair publication disabled',
+        repair_apply: 'Patch applied. Reload Galère and verify the installed build.',
+        repair_publish: 'Verified the issue and pull request',
         memory: 'Memory saved to project Git',
         discard: 'Queued message removed',
         'forum.create': 'Topic opened',
@@ -503,7 +506,7 @@ function App({ ctx, selection }) {
                   className="gl-signal"
                   disabled={pending}
                   title="View scheduling for this installation"
-                  onClick={() => go('Service', 'Installation')}
+                  onClick={() => go('Settings', 'System')}
                 >
                   <i className={live ? 'on' : ''} />
                   <span>{status}</span>
@@ -517,18 +520,15 @@ function App({ ctx, selection }) {
                 />
               </div>
               <nav className="gl-global" aria-label="Galère installation">
-                {['Service', 'Settings'].map((name) => (
-                  <button
-                    type="button"
-                    key={name}
-                    disabled={pending}
-                    onClick={() => go(name)}
-                    aria-current={page === name ? 'page' : undefined}
-                  >
-                    <Icon name={name} />
-                    {name}
-                  </button>
-                ))}
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => go('Settings')}
+                  aria-current={page === 'Settings' ? 'page' : undefined}
+                >
+                  <Icon name="Settings" />
+                  Settings
+                </button>
               </nav>
             </div>
             <nav className="gl-nav" aria-label="Galère">

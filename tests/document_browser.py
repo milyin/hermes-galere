@@ -197,7 +197,14 @@ def merge(w, history):
         expect(w.root.get_by_role("tab")).to_have_text(["General", "GitHub access", "Backup", "project.yaml"])
         w.field("Worker slots").fill("2")
         folder = str(w.home.path)
-        w.field("Card workspace folder").fill(folder)
+        scratch = w.field("Cards scratch directory")
+        scratch.fill("relative")
+        w.contains("Enter an absolute cards scratch directory")
+        expect(w.button("Save changes")).to_be_disabled()
+        scratch.fill(str(w.home.path / "missing"))
+        w.contains("mounted and accessible")
+        scratch.fill(folder)
+        expect(scratch).not_to_have_attribute("aria-invalid", "true")
         w.tab("project.yaml")
         area = textbox(w, "project")
         mine = original["project"].replace("slots: 1", "slots: 2")
@@ -240,7 +247,7 @@ def merge(w, history):
         assert history.files(templates=True)["project"] == old["project"]
         w.tab("General")
         expect(w.field("Worker slots")).to_have_value("4")
-        expect(w.field("Card workspace folder")).to_have_value(folder)
+        expect(w.field("Cards scratch directory")).to_have_value(folder)
         save(w)
         assert history.files() == {"project": expected_project, "workflow": expected}
         assert history.files(templates=True) == templates
@@ -339,7 +346,7 @@ def update_controls(w):
 def scenarios(w):
     home = w.home
     update_controls(w)
-    w.nav("Service")
+    w.nav("Services")
     w.click("Edit Technician")
     w.contains("Shared across every project")
     w.click("Cancel")
@@ -353,7 +360,7 @@ def scenarios(w):
     expect(w.root.locator(".gl-nav button")).to_have_text(
         ["Overview", "Cards", "Runs", "Stats", "Forum", "Workflow", "Project"]
     )
-    expect(w.root.locator(".gl-global button")).to_have_text(["Service", "Settings"])
+    expect(w.root.locator(".gl-global button")).to_have_text(["Settings"])
     workflow(w, history)
     repeat_saves(w, history)
     merge(w, history)

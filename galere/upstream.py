@@ -42,10 +42,14 @@ def _private(text):
     return logs.redact(text) != text or re.search(r"(?:/home/|/Users/|[A-Za-z]:[\\/]Users[\\/])", text)
 
 
-def _patch(store, record):
+def _patch(store, record, *, repository=REPOSITORY):
     details = record["details"]
-    if record["status"] != "proposed" or details.get("repository") != REPOSITORY:
-        raise Error("Propose a tested hermes-agent candidate first")
+    if record["status"] != "proposed" or details.get("repository") != repository:
+        raise Error(
+            "Propose a tested hermes-agent candidate first"
+            if repository
+            else "Choose a proposed Galère repair"
+        )
     if details["build"] != activation.LOADED_BUILD:
         raise Error("Prepare a new repair on this build")
     path = store.root / "repairs" / record["id"] / "candidate"
@@ -54,16 +58,17 @@ def _patch(store, record):
         raise Error("Repair directory changed")
     base, revision = details["baseline"], details["revision"]
     diff = _git(path, "diff", "--no-ext-diff", "--no-textconv", base, revision, raw=True)
-    if not patch.is_file() or diff != patch.read_bytes() or _private(diff.decode()):
+    if not diff or not patch.is_file() or diff != patch.read_bytes() or _private(diff.decode()):
         raise Error("Review the patch for changed or private content")
-    return path, hashlib.sha256(diff).hexdigest()
+    return path, diff
 
 
 def review(store, record, data):
     key, project, details = record["id"], record["project"], record["details"]
     if details.get("pull_request"):
         raise Error("Already published at " + details["pull_request"])
-    path, digest = _patch(store, record)
+    path, diff = _patch(store, record)
+    digest = hashlib.sha256(diff).hexdigest()
     _tree(path, details)  # Reject unsupported changes before requesting approval.
     title = _field(data, "title", 160)
     body = "\n\n".join(f"## {k.title()}\n\n{_field(data, k, 2000)}" for k in ("problem", "fix", "tests"))
@@ -165,16 +170,16 @@ def _tree(path, proposal):
     return dict(base_tree=_git(path, "rev-parse", base + "^{tree}"), tree=entries)
 
 
-def _deliver(call, path, proposal):
+def _deliver(call, path, proposal, *, repository=REPOSITORY):
     head, base = proposal["head"], proposal["base"]
     revision = proposal["revision"]
     tree = _git(path, "rev-parse", revision + "^{tree}")
     baseline = proposal["baseline"]
     title, body = proposal["title"], proposal["body"]
-    owner = REPOSITORY.split("/")[0]
+    owner = repository.split("/")[0]
     pulls = call("GET", f"/pulls?state=all&head={owner}%3A{head}")
     if not isinstance(pulls, list) or len(pulls) > 1:
-        raise Error("Check existing Hermes pull requests before retrying")
+        raise Error("Check existing upstream pull requests before retrying")
     if pulls:
         number = pulls[0]["number"]
     else:
@@ -194,12 +199,12 @@ def _deliver(call, path, proposal):
             raise Error("The upstream branch moved. Check the repair before retrying.")
         number = call("POST", "/pulls", dict(head=head, base=base, title=title, body=body))["number"]
     pull = call("GET", f"/pulls/{number}")
-    url = f"https://github.com/{REPOSITORY}/pull/{number}"
+    url = f"https://github.com/{repository}/pull/{number}"
     if (
         pull["html_url"] != url
         or pull["head"]["ref"] != head
         or pull["base"]["ref"] != base
-        or pull["head"]["repo"]["full_name"] != REPOSITORY
+        or pull["head"]["repo"]["full_name"] != repository
         or pull["title"] != title
         or pull["body"] != body
         or github.actor(pull) != proposal["app"]["slug"].casefold() + "[bot]"
@@ -235,9 +240,9 @@ def publish(store, topic, apps):
             if details.get("pull_request"):
                 return dict(url=details["pull_request"], head=details["upstream_head"])
             authorization = _authorize(tx, topic, record, proposal)
-        path, digest = _patch(store, record)
+        path, diff = _patch(store, record)
         if (
-            digest != proposal["patch"]
+            hashlib.sha256(diff).hexdigest() != proposal["patch"]
             or details["revision"] != proposal["revision"]
             or details["baseline"] != proposal["baseline"]
         ):

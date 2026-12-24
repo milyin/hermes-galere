@@ -82,7 +82,7 @@ Galère rejects missing destinations, unreachable positions, incompatible inputs
 
 ## Choose a model and instructions
 
-Open **Workflow → Team** and choose **Edit** beside a project agent. Choose **Apply to draft** and **Save changes**. Staff and scheduled work use the new settings on their next run. Card work uses the settings saved when the card starts. For the shared Technician and Repair Service, use **Service → Installation → Installation Staff**.
+Open **Workflow → Team** and choose **Edit** beside a project agent. Choose **Apply to draft** and **Save changes**. Staff and scheduled work use the new settings on their next run. Card work uses the settings saved when the card starts. For the shared Technician and Repair Service, use **Settings → Services → Installation Staff**.
 
 - **Role** selects scheduled duties and the default goal. **Role prompt** describes what the Worker should achieve across assignments. Use **Use default role prompt** to restore the supplied goal. The Merger role is reserved for approved integration.
 - **Harness** selects the CLI for this Worker. Choose [Codex](SETUP.md#how-codex-runs) or [GitHub Copilot](SETUP.md#how-copilot-runs) independently for each Worker. For a Staff profile, set its **Hermes provider** to override the profile default.

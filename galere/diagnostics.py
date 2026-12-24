@@ -20,6 +20,9 @@ _current = ContextVar("galere_operation", default=None)
 ACTIONS = {
     "check_update",
     "update_plugin",
+    "repair_access",
+    "repair_apply",
+    "repair_publish",
     "check_prerequisites",
     "check_start",
     "check_tools",

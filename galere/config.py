@@ -262,7 +262,7 @@ class Project(Document):
             or value.startswith("//")
             or any(ord(char) < 32 for char in value)
         ):
-            raise ValueError("Enter an absolute workspace folder without .. or leave it empty.")
+            raise ValueError("Enter an absolute cards scratch directory without .. or leave it empty.")
         return str(path)
 
     @field_validator("base_prompts")

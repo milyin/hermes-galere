@@ -33,10 +33,14 @@ INCLUDE = (
 )
 
 
-def _git(folder, *args, raw=False):
+def _git(folder, *args, raw=False, patch=None):
     env = host.environment(None, worker=True)
     env.update(
-        HOME="/dev/null", GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1", GIT_TERMINAL_PROMPT="0"
+        HOME="/dev/null",
+        GIT_CEILING_DIRECTORIES=str(Path(folder).absolute().parent),
+        GIT_CONFIG_GLOBAL="/dev/null",
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_TERMINAL_PROMPT="0",
     )
     result = subprocess.run(
         [
@@ -52,7 +56,8 @@ def _git(folder, *args, raw=False):
         cwd=folder,
         env=env,
         capture_output=True,
-        stdin=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL if patch is None else None,
+        input=patch,
         timeout=90 if args[0] == "fetch" else 30,
     )
     if result.returncode:

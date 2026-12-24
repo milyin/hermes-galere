@@ -32,7 +32,7 @@ Hermes supports a [launchd gateway](https://github.com/NousResearch/hermes-agent
 
 ## Reconciliation rules to test
 
-Keep a durable record of each invocation with its project, card or schedule, Worker, run ID, workspace, harness session, turn ID when available, process identity, configuration and timestamps. Do not rely on a process ID alone. Keep connection details private. A reconnect attaches to an existing invocation without submitting a second prompt.
+Keep a durable record of each invocation with its project, card or schedule, Worker, run ID, scratch directory, harness session, turn ID when available, process identity, configuration and timestamps. Do not rely on a process ID alone. Keep connection details private. A reconnect attaches to an existing invocation without submitting a second prompt.
 
 | Interruption | Expected result |
 |---|---|
@@ -42,7 +42,7 @@ Keep a durable record of each invocation with its project, card or schedule, Wor
 | While an operator has control | Preserve exclusive control or the frozen card. Avoid automated handoff. |
 | During a scheduled run | Adopt the run and skip overlapping occurrences. Leave missed occurrences skipped. |
 | After a confirmed exit with no reply | Request the latest result from the same Worker under the bounded retry policy. |
-| After Restart Card | Ignore results from the previous attempt. Start the new pipeline in clean workspaces. |
+| After Restart Card | Ignore results from the previous attempt. Start the new pipeline in clean checkouts. |
 
 These rules guard local routing. External effects such as publishing a PR still require checking what the Worker already did. The [gateway restart scenario](scenarios/gateway-restart.yaml) models both reconnecting during a turn and collecting a result after an outage. The [test plan](TESTING.md#where-to-run-the-scenarios) also calls for real process tests on both target platforms.
 

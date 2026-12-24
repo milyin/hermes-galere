@@ -25,9 +25,9 @@ def custom_root(value):
     root = Path(value)
     try:
         if root.resolve(strict=True) != root or not root.is_dir() or (root / "cards").is_symlink():
-            raise Error("Choose a workspace folder without symbolic links.")
+            raise Error("Choose a cards scratch directory without symbolic links.")
     except (OSError, RuntimeError) as exc:
-        raise Error("Check that the card workspace folder is mounted and accessible.") from exc
+        raise Error("Check that the cards scratch directory is mounted and accessible.") from exc
     return root
 
 
@@ -51,10 +51,10 @@ def _git(cwd, env, *args):
             ["git", *args], cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=300
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise Error("Workspace Git process failed. Check Git availability and connectivity.") from exc
+        raise Error("Checkout Git process failed. Check Git availability and connectivity.") from exc
     if result.returncode:
         raise Error(
-            "Workspace Git " + args[0] + " failed. Check the target branch and GitHub App permissions."
+            "Checkout Git " + args[0] + " failed. Check the target branch and GitHub App permissions."
         )
     return result.stdout.decode(errors="replace").strip()
 
@@ -200,7 +200,7 @@ def _directory_exists(path):
     except FileNotFoundError:
         return False
     if not stat.S_ISDIR(mode):
-        raise Error("Unexpected restart workspace")
+        raise Error("Unexpected restart directory")
     return True
 
 
@@ -212,7 +212,7 @@ def _preserve(path, restart):
             path.rmdir()
         else:
             if _directory_exists(saved):
-                raise Error("Restart workspace already exists")
+                raise Error("Restart directory already exists")
             path.rename(saved)
     # A previous attempt may have completed the rename before SQLite committed.
     if not _directory_exists(saved):
@@ -235,7 +235,7 @@ def _preserve(path, restart):
             and entry.is_dir()
         ]
         workers.append(worker.name + (" (" + ", ".join(repos) + ")" if repos else ""))
-    location = f"Review cards/{saved.name} in the previous workspace folder."
+    location = f"Review cards/{saved.name} in the previous cards scratch directory."
     return location + " " + ", ".join(workers) if workers else location
 
 
@@ -264,7 +264,7 @@ def clean(store):
                     or work.is_symlink()
                     or path.parent.is_symlink()
                 ):
-                    raise Error("Unexpected workspace path")
+                    raise Error("Unexpected scratch directory")
                 recovery = None
                 if record["restart"]:
                     recovery = _preserve(path, record["restart"])
@@ -283,7 +283,7 @@ def clean(store):
                 except FileNotFoundError:
                     pass
                 else:
-                    raise Error("Workspace still exists after cleanup")
+                    raise Error("Scratch directory still exists after cleanup")
             except (OSError, Error) as exc:
                 with store.transaction() as tx:
                     if not tx.option(notice):
@@ -295,7 +295,7 @@ def clean(store):
                             workspace=record["id"],
                             reason=type(exc).__name__,
                         )
-                        incident(tx, None, "Could not release workspace " + record["id"])
+                        incident(tx, None, "Could not release scratch directory " + record["id"])
                 continue
             with store.transaction() as tx:
                 tx.execute("DELETE FROM cleanup WHERE id=?", record["id"])

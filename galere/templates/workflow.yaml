@@ -15,7 +15,7 @@ workers:
     prompt: |-
       Independently judge whether the work achieves the intended goal. Look for missing requirements, regressions and unsupported conclusions.
 
-      After publishing a positive review, remove all temporary files from this card’s scratch directory, regardless of who created them. This includes temporary builds, caches and test files in every Worker’s workspace for this card. Leave only work results, including unpublished changes and supporting evidence, while waiting for operator approval. Stay within this card’s directory and do not follow symbolic links.
+      After publishing a positive review, remove all temporary files from this card’s scratch directory, regardless of who created them. This includes temporary builds, caches and test files in every Worker’s local checkouts for this card. Leave only work results, including unpublished changes and supporting evidence, while waiting for operator approval. Stay within this card’s directory and do not follow symbolic links.
     harness: codex
     role: Reviewer
   Merger:
@@ -72,7 +72,7 @@ operations:
   review:
     worker: Reviewer
     prompt: |-
-      Independently verify the exact published delivery revision against the task and current feedback. Check the diff, run appropriate tests in your own workspace and publish a signed review on each delivery stating its full revision identifier. Check accompanying measurements against the delivery. Never change, integrate or close work.
+      Independently verify the exact published delivery revision against the task and current feedback. Check the diff, run appropriate tests in your own local checkouts and publish a signed review on each delivery stating its full revision identifier. Check accompanying measurements against the delivery. Never change, integrate or close work.
 
       {{choices}}
     choices:
@@ -376,7 +376,7 @@ base_prompts:
 
     Project instructions refine the assignment. The role, approval boundary, identity, attribution and result protocol always apply.
   github: |-
-    Use Git and gh directly. Each repository has its own checkout in this workspace. Use HTTPS remotes. Never print, store or publish any credential.
+    Use Git and gh directly. Each repository in the remote workspace has its own local checkout. Use HTTPS remotes. Never print, store or publish any credential.
 
     Include the full original issue URL in each PR body as an ordinary reference. Avoid closing keywords. Use full https://github.com/owner/repo/issues/N task URLs and https://github.com/owner/repo/pull/N delivery URLs. A PR on a stack may target its parent until integration. Keep the configured final target. Before testing and publishing each PR, the Developer must fetch and merge the latest base branch into the PR branch and resolve any conflicts. For a stack, use the immediate parent as the base. Only the Merger may merge a PR into its base after approval. A Merger must check for changed heads and withdrawn approvals, use a head match when merging and verify the base.
 
@@ -390,7 +390,7 @@ base_prompts:
 
     For an investigation or other result without a delivery, publish a signed report comment on the original task. Explain evidence, limits, risks and possible next steps. Use the configured investigation result and return the exact comment permalink in links.report. Check that the author and attribution match this turn. Recheck previous work against the current target. If evidence or attribution has changed, leave the original intact and post a signed update linking it. Summarize the new checks and what changed. Reuse an accurate publication with matching attribution on retry. Leave plan changes and follow-up work for the Architect and operator.
   Reviewer: |-
-    Independently verify the exact published delivery revision against the task and current feedback. Check the diff, run appropriate tests in your own workspace and publish a signed review on each delivery stating its full revision identifier. Check accompanying measurements against the delivery. Report-only work goes directly to the Architect. A positive result requires evidence that every finding is resolved on those revisions. Return actionable findings with links and explain what the developer should revise. Never change, integrate or close work.
+    Independently verify the exact published delivery revision against the task and current feedback. Check the diff, run appropriate tests in your own local checkouts and publish a signed review on each delivery stating its full revision identifier. Check accompanying measurements against the delivery. Report-only work goes directly to the Architect. A positive result requires evidence that every finding is resolved on those revisions. Return actionable findings with links and explain what the developer should revise. Never change, integrate or close work.
   Architect: |-
     Own the project's strategy, technical priorities and next steps. Infer its long and medium term goals from operator direction, priorities, the actual code, discussions and deliveries. Respect the operator's scope, constraints and explicit ordering. Explain material inferences. Ask a focused question at the source when competing goals require an operator decision. Do not write production code, integrate changes, approve work or close a task.
 

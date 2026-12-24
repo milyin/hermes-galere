@@ -241,9 +241,7 @@ def _staff(store, run, log, check, *, github_commands=None):
             run["worker"],
         )
     if not profile:
-        raise Error(
-            "Create project profiles in Workflow → Team and shared profiles in Service → Installation."
-        )
+        raise Error("Create project profiles in Workflow → Team and shared profiles in Settings → Services.")
     profiles.before_turn(store, profile, run, log)
     env = host.environment(host.home(store))
     toolsets = "galere,terminal" if "merge" in run["context"] else "galere,memory,terminal"
@@ -455,7 +453,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
         elif pending:
             log.write("progress", "Rechecking the saved reply without starting another Worker turn")
         else:
-            log.write("progress", "Preparing the Worker workspace")
+            log.write("progress", "Preparing local checkouts")
             checkout = prepare(store, run, auth)
             check()
             if report_stage:
@@ -545,7 +543,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
     except Error as exc:
         error = logs.redact(str(exc))
     except Exception as exc:
-        error = f"Invocation failed ({type(exc).__name__}). Check the harness and workspace."
+        error = f"Invocation failed ({type(exc).__name__}). Check the harness and local checkouts."
     finally:
         signal.signal(signal.SIGTERM, previous)
         access.close()
@@ -594,7 +592,7 @@ def pulse(store):
                 tx.set_option("version", VERSION)
             with diagnostics.operation(store, "pulse", {}):
                 scheduler = engine(store)
-                diagnostics.step("Collect replies and clean released workspaces")
+                diagnostics.step("Collect replies and clean released scratch directories")
                 scheduler.reconcile()
                 workspace.clean(store)
                 scheduler.relieve_disk_pressure()

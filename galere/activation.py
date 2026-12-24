@@ -235,7 +235,7 @@ def _refresh_http(attachment):
             return plugin, http
     except Exception:
         raise SystemExit(
-            "Could not confirm the HTTP API update. See Service → Installation → Verify a Galère update "
+            "Could not confirm the HTTP API update. See Settings → Updates → Verify a Galère update "
             "→ View API reloads. If necessary, run hermes gateway restart when safe."
         ) from None
 

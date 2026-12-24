@@ -46,7 +46,7 @@ const titles = {
   ceiling: 'CPU ceiling (%)',
   cpu_percent: 'CPU usage (%)',
   disk_mib: 'Hermes free disk (MiB)',
-  workspace_mib: 'Workspace free disk (MiB)',
+  workspace_mib: 'Scratch disk free space (MiB)',
   available_mib: 'Available memory (MiB)',
 }
 const hours = [
@@ -350,7 +350,7 @@ function HealthCharts({ stats, projects }) {
       <div className="gl-group">Machine health · shared</div>
       {!stats.samples.length && (
         <p>
-          No measurements in this interval. Look at Service → Installation for the scheduler and
+          No measurements in this interval. Look at Settings → System for the scheduler and
           retention limits.
         </p>
       )}
@@ -373,7 +373,7 @@ function HealthCharts({ stats, projects }) {
           key={device}
           stats={stats}
           points={points}
-          caption={'Workspace free disk · ' + [...names].join(', ') + (disks.size > 1 ? ' · ' + device : '')}
+          caption={'Scratch disk free space · ' + [...names].join(', ') + (disks.size > 1 ? ' · ' + device : '')}
           unit="MiB"
           color="var(--gl-teal)"
           max={Math.max(1, ...points.map((x) => x[1]))}
@@ -700,7 +700,7 @@ function Timeline({ stats: data, projects, list, filters, setFilters, project })
             <div className="gl-advice">
               {skipReason(selected.reason)}{' '}
               {selected.kind === 'refusal'
-                ? 'Review machine limits in Service → Installation.'
+                ? 'Review machine limits in Settings → System.'
                 : 'There is no backlog. Check Schedules to request a new run.'}
             </div>
           )}

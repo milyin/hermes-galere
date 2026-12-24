@@ -1249,7 +1249,7 @@ export function Activation({ project, created = false, restore = false }) {
       const trace = traceId()
       const task = (action, data) => write(action, { project, ...data }, trace)
       const tasks = [
-        ['Checking local tools', 'Installation', () => task('check_tools')],
+        ['Checking local tools', 'System', () => task('check_tools')],
         [
           'Checking repository access',
           'GitHub access',
@@ -1262,7 +1262,7 @@ export function Activation({ project, created = false, restore = false }) {
         ],
         ...staffRoles.map((role) => [
           'Preparing ' + label(role),
-          ['RepairService', 'Technician'].includes(role) ? 'Installation' : 'Team',
+          ['RepairService', 'Technician'].includes(role) ? 'Services' : 'Team',
           () => task('profile', { role }),
         ]),
         [
@@ -1279,7 +1279,7 @@ export function Activation({ project, created = false, restore = false }) {
           ? [
               [
                 'Enabling the shared scheduler',
-                'Installation',
+                'System',
                 () => task('scheduler', { enabled: true, minutes: 1 }),
               ],
             ]
@@ -1358,8 +1358,8 @@ export function Activation({ project, created = false, restore = false }) {
                 go(
                   attempt.target === 'Team'
                     ? 'Workflow'
-                    : attempt.target === 'Installation'
-                      ? 'Service'
+                    : ['System', 'Services'].includes(attempt.target)
+                      ? 'Settings'
                       : 'Project',
                   attempt.target,
                 )

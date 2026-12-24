@@ -148,9 +148,9 @@ For a **manual card without a GitHub issue**, choose **Authorize delivery** for 
 
 ## Sessions and workspaces
 
-A **session** is one Worker’s conversation in Codex or Copilot. A **turn** is one request and response. The **workspace** contains that Worker’s local checkouts for this card. A Developer and a Reviewer have separate sessions and workspaces. Repeated turns normally reuse each Worker’s own session. Closing the WebApp leaves active runs alone.
+A **session** is one Worker’s conversation in Codex or Copilot. A **turn** is one request and response. The project **workspace** is remote. It includes repositories, issues, pull requests and linked sources such as wikis. On the gateway, each Worker has separate local checkouts under the [cards scratch directory](CONFIGURATION.md#cards-scratch-directory). A Developer and a Reviewer have separate sessions and checkouts. Repeated turns normally reuse each Worker’s own session. Closing the WebApp leaves active runs alone.
 
-**Cards** shows the disk space used by each card folder, including checkouts and temporary files from all its Workers. Open a card to check its size after **Park**. Galère waits for active work to stop, removes the entire folder and checks that it is gone. **Cleanup pending** means removal is still queued. If removal fails, Galère retries on the next scheduler check. Check the workspace disk and permissions if the message persists.
+**Cards** shows the disk space used by each card folder, including checkouts and temporary files from all its Workers. Open a card to check its size after **Park**. Galère waits for active work to stop, removes the entire folder and checks that it is gone. **Cleanup pending** means removal is still queued. If removal fails, Galère retries on the next scheduler check. Check the scratch disk and permissions if the message persists.
 
 The reading uses allocated space, skips symbolic link targets and counts hard links within the folder once. A missing folder shows **0 B**. **Unavailable** means Galère could not measure it. Free space can increase by less than the reading if other programs still have files open or other folders share the same data.
 
@@ -173,7 +173,7 @@ Galère shows the CLI beside each Worker. Use the same command format for both p
    hermes galere-session Developer abc1234 --take
    ```
 
-3. Galère holds the entire card immediately. If a turn is running, it finishes first. Then the selected CLI opens the Developer’s existing conversation in its workspace. Ask your question directly. This uses the Worker’s GitHub App access and full permissions on the host. Model calls may cost money.
+3. Galère holds the entire card immediately. If a turn is running, it finishes first. Then the selected CLI opens the Developer’s existing conversation in its local checkouts. Ask your question directly. This uses the Worker’s GitHub App access and full permissions on the host. Model calls may cost money.
 4. Exit the CLI when you finish. **The card stays on hold**, even if you disconnect or cancel while waiting. Run the same command to reconnect. To let automation continue, choose **Return to workflow** on the card or run this command.
 
    ```sh
@@ -184,7 +184,7 @@ Galère shows the CLI beside each Worker. Use the same command format for both p
 
 For the latest Galère run log only, use `hermes galere-session Developer abc1234`. It follows an active run until it finishes. Ctrl+C stops viewing. Direct conversations stay in the CLI’s own history. Galère records the connection and disconnection in card history without copying your discussion into a run.
 
-**If you can’t connect**, check that you have a current saved session for that Worker. Unpark a parked card first. A restart clears the old session link. If the ID matches several cards, copy the full command again. If WebApp messages are queued, let them finish or discard them. Only one terminal can control a card at a time. Exit it before using WebApp chat, returning the card or removing its workspace. If Codex cannot find the saved conversation, check `codex login status` and `CODEX_HOME` as the gateway user. For Copilot, check the account used with `copilot login` and the `COPILOT_HOME` directory. You can still return a held card after an unsuccessful connection.
+**If you can’t connect**, check that you have a current saved session for that Worker. Unpark a parked card first. A restart clears the old session link. If the ID matches several cards, copy the full command again. If WebApp messages are queued, let them finish or discard them. Only one terminal can control a card at a time. Exit it before using WebApp chat, returning the card or removing its local checkouts. If Codex cannot find the saved conversation, check `codex login status` and `CODEX_HOME` as the gateway user. For Copilot, check the account used with `copilot login` and the `COPILOT_HOME` directory. You can still return a held card after an unsuccessful connection.
 
 ### Send a message from the WebApp
 
@@ -202,13 +202,13 @@ For the latest Galère run log only, use `hermes galere-session Developer abc123
 | Repeat an interrupted step | **Retry step** | Clears the failure count and tries the saved step and Worker settings again. Fix the cause first. |
 | Ask for another pass | **Return to step** | Goes to the selected step in the captured pipeline and clears approval. |
 | Free disk space and keep the issue reserved | **Park** | Stops work, drops queued messages and removes the entire card folder, including unpublished files. **Unpark** rebuilds clean checkouts on demand and can reuse retained CLI history. |
-| Start the card from step one | **Restart card** | Returns to the queue. Captures the [latest workflow](PIPELINES.md#change-a-running-pipeline) when work starts. Clears approval, holds, messages and session associations. Saves the old workspace and starts with fresh checkouts. Keeps the source, prerequisites and history. |
+| Start the card from step one | **Restart card** | Returns to the queue. Captures the [latest workflow](PIPELINES.md#change-a-running-pipeline) when work starts. Clears approval, holds, messages and session associations. Saves the old card directory and starts with fresh checkouts. Keeps the source, prerequisites and history. |
 | Release the issue entirely | **Delete** | Removes the card from use, clears dependency links and releases its issue. An open eligible issue may immediately get a new card. Historical statistics retain a deletion marker. |
 
 **Recover work after a restart.** Once the Worker stops, Galère renames the entire nonempty card folder on the same disk. This keeps local branches, reflogs, staged and unstaged edits, untracked files and temporary files even if GitHub is unreachable. Restart never pushes changes. If Galère cannot save the folder, the card stays in **Cleanup pending** and no new Worker starts. Check access to the disk and whether the destination already exists. Move any conflicting folder somewhere safe before the next retry.
 
-1. Open the card and expand **Workspaces saved on restart**. Find the Worker and repository in the relevant entry.
-2. On the gateway, look under the [workspace folder](CONFIGURATION.md#card-workspace-folder) in use before restart. The default is `work` in Galère’s plugin data. Open `cards/<card>.restart-<generation>/<Worker>/<owner>--<repository>` there.
+1. Open the card and expand **Scratch directories saved on restart**. Find the Worker and repository in the relevant entry.
+2. On the gateway, look under the [cards scratch directory](CONFIGURATION.md#cards-scratch-directory) in use before restart. The default is `work` in Galère’s plugin data. Open `cards/<card>.restart-<generation>/<Worker>/<owner>--<repository>` there.
 3. Check `git status`, `git branch -vv` and `git reflog`. Compare local commits with the current remote before discarding anything. A clean working tree can still contain unpushed commits.
 4. Copy out anything you need, then remove the saved folder manually when safe. Galère keeps even fully published checkouts until you remove them. Saved folders consume disk space separately from **Card disk now**. The event remains in history after removal.
 
@@ -216,6 +216,6 @@ For a project-wide break, [pause the project](SETUP.md#8-maintenance-and-repair)
 
 ### Automatic parking when disk space is low
 
-After routine cleanup, if Hermes storage or a card workspace disk falls below the [free space minimum](CONFIGURATION.md#installation-settings), Galère parks at most one card per scheduler check across all running projects. It considers cards unchanged for at least seven days, oldest change first. The card must be blocked or waiting for approval, a proposal decision, prerequisites or subtasks. Its saved workspace must be nonempty and on an affected disk, even if the project now uses a different folder. Galère skips cards with a hold, an active run, queued messages or pending cleanup.
+After routine cleanup, if free space on the Hermes or scratch disk falls below the [free space minimum](CONFIGURATION.md#installation-settings), Galère parks at most one card per scheduler check across all running projects. It considers cards unchanged for at least seven days, oldest change first. The card must be blocked or waiting for approval, a proposal decision, prerequisites or subtasks. Its saved directory must be nonempty and on an affected disk, even if the project now uses a different folder. Galère skips cards with a hold, an active run, queued messages or pending cleanup.
 
 **Parking removes all of the card’s checkouts, including unpublished changes.** The issue stays reserved. Check **Overview → Needs your decision** for the low disk space notice. Choose **View card → Unpark** to resume from the saved step. Recovering disk space alone leaves the card parked.

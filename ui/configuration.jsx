@@ -601,7 +601,7 @@ export function Team({ workflow, installation = false }) {
             <Button
               tone="small"
               icon="Forum"
-              aria-label={'New Forum topic for ' + label(name)}
+              aria-label={'New topic for ' + label(name)}
               onClick={() => go('Forum', { create: true, to: name, project: global ? '' : project.id })}
             >
               New topic
@@ -679,7 +679,7 @@ export function Team({ workflow, installation = false }) {
         name="Workers"
         sub={
           <>
-            A Worker keeps one <Doc topic="workspace">workspace</Doc> per card.{' '}
+            Each Worker has separate checkouts in the <Doc topic="workspace">cards scratch directory</Doc>.{' '}
             <Doc topic="memory">Memory</Doc> changes take effect next turn. Worker settings apply to new
             starts and scheduled runs.
           </>
@@ -857,7 +857,7 @@ export function Schedules({ workflow }) {
       : project.paused
         ? 'Start the project in Overview to run jobs.'
         : !state.cron.enabled
-          ? 'Enable the scheduler in Service → Installation to run jobs.'
+          ? 'Enable the scheduler in Settings → System to run jobs.'
           : ''
   return (
     <>
@@ -895,7 +895,7 @@ export function Schedules({ workflow }) {
           {workflow.dirty ? null : project.paused && !state.hermes_paused ? (
             <Button onClick={() => go('Overview')}>Open Overview</Button>
           ) : (
-            <Button onClick={() => go('Service', 'Installation')}>View installation</Button>
+            <Button onClick={() => go('Settings', 'System')}>View system settings</Button>
           )}
         </div>
       )}

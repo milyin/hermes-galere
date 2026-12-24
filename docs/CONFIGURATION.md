@@ -6,7 +6,7 @@ Galère stores two files in each project’s private Git history. The visual edi
 | --- | --- | --- |
 | The people and agents assigned to work, instructions, replies, routing or timers | **Workflow** → Team, Operations, Pipelines or Schedules | [workflow.yaml](#workflow-fields) |
 | The project name, repositories, operator, intake label, capacity, identity assignments or backup | **Project** → General, GitHub access or Backup | [project.yaml](#project-fields) |
-| The shared scheduler, Technician, Repair Service, limits or log retention | **Service → Installation** | [Installation settings](#installation-settings) on this machine |
+| The shared scheduler, Technician, Repair Service, limits or log retention | **Settings → System** and **Settings → Services** | [Installation settings](#installation-settings) on this machine |
 | The installed plugin and the templates available to projects | **Settings → Updates** | [Update Galère](SETUP.md#verify-an-update) and [review each project](#merge-a-template-update) |
 | Text selection on all Galère pages | **Settings** | [Developer settings](#developer-settings) in this browser |
 
@@ -38,7 +38,7 @@ You can also open **Workflow** from a project. A notice lists the supplied promp
 
 1. Choose **Merge**. Galère runs `git merge-file` on your current draft, its base and the installed template. You can include unsaved edits. Your running project continues to use the saved files.
 2. Galère applies clean updates automatically to the draft. Review the result. If both sides changed the same lines, choose **Accept ours** for the project text or **Accept theirs** for the incoming text in each block. When Git combines separate edits to the same prompt, operation or pipeline without a conflict, Galère also offers the combined block for review in standard block-style YAML. You can also edit the lines directly. Remove all three marker lines in each block.
-3. For assistance, choose **Ask Repair Service** before editing the conflict blocks. Confirm to send the draft, base and installed template with the conflicts to the configured model. This needs the shared scheduler and a managed Repair Service profile in **Service → Installation**. Model charges may apply. **View run log** shows progress. Inspect **Review proposed YAML**, then choose **Use proposal in draft** or **Dismiss proposal**.
+3. For assistance, choose **Ask Repair Service** before editing the conflict blocks. Confirm to send the draft, base and installed template with the conflicts to the configured model. This needs the shared scheduler and a managed Repair Service profile in **Settings → Services**. Model charges may apply. **View run log** shows progress. Inspect **Review proposed YAML**, then choose **Use proposal in draft** or **Dismiss proposal**.
 4. Choose **Validate** and **Compare**. **Undo merge** restores the pre-merge draft. **Save changes** commits your chosen text and advances only this file’s template base. Galère blocks saving while markers remain or either file is invalid.
 
 For example, to keep a project’s two Worker slots after the default increases to three, retain the `slots: 2` line and remove the rest of this block.
@@ -86,7 +86,7 @@ A name for an agent, App, operation, choice, pipeline, position or schedule star
 | `operator` | Required string | Personal GitHub username without `@`. |
 | `label` | Label, `galere` | [Intake label](CARDS.md#intake-label) on open issues. |
 | `slots` | Integer, `1` | 1–128 simultaneous Worker invocations in this project. |
-| `workspace_root` | Absolute folder path, empty | Optional [card workspace folder](#card-workspace-folder) on the gateway. |
+| `workspace_root` | Absolute folder path, empty | Optional [cards scratch directory](#cards-scratch-directory) on the gateway. |
 | `external_issues` | `authorize` or `allow` | Defaults to requiring operator authorization for outside issues. |
 | `instructions` | Prompt, empty | Guidance shared by Workers in this project. |
 | `apps` | Required map | 1–100 named App registrations and installations. |
@@ -94,15 +94,15 @@ A name for an agent, App, operation, choice, pipeline, position or schedule star
 | `worker_apps` | Name to App alias map, empty | Default identity by Worker across repositories. |
 | `backup` | Object or `null` | Optional [GitHub configuration backup](SETUP.md#7-back-up-or-restore-configuration). |
 
-## Card workspace folder
+## Cards scratch directory
 
-To keep large checkouts off the Hermes disk, create a private folder on another volume and give the gateway account write access. In **Project → General → Card workspace folder**, enter its absolute path without symbolic links. Leave the field blank to use Hermes storage. The path is part of `project.yaml` and its Git backup. Check it after restoring on another machine.
+To keep large checkouts off the Hermes disk, create a private folder on another volume and give the gateway account write access. In **Project → General → Cards scratch directory**, enter its absolute path without symbolic links. Leave the field blank to use Hermes storage. The path is part of `project.yaml` and its Git backup. Check it after restoring on another machine.
 
-Galère creates `cards/<card>/<Worker>` under the folder. Each card keeps the location it used at first start, including after a settings change, parking and unparking, or a terminal resume. New and restarted cards use the latest setting. [Restart saves the previous workspace](CARDS.md#retry-park-restart-or-delete) on its original disk and starts new sessions. Scheduled jobs, logs, project Git and the database stay in Hermes storage.
+Galère creates `cards/<card>/<Worker>` under the folder. Each card keeps the location it used at first start, including after a settings change, parking and unparking, or a terminal resume. New and restarted cards use the latest setting. [Restart saves the previous card directory](CARDS.md#retry-park-restart-or-delete) on its original disk and starts new sessions. Scheduled jobs, logs, project Git and the database stay in Hermes storage.
 
-Each card Worker gets a private `.tmp` folder alongside its checkouts. Galère sets `TMPDIR`, `TMP` and `TEMP` to that folder, including on terminal resume. Park and Close remove it with the card workspace once work stops. Tools that choose their own storage and files left in shared temporary folders by earlier runs are outside this cleanup.
+Each card Worker gets a private `.tmp` folder alongside its checkouts. Galère sets `TMPDIR`, `TMP` and `TEMP` to that folder, including on terminal resume. Park and Close remove it with the card directory once work stops. Tools that choose their own storage and files left in shared temporary folders by earlier runs are outside this cleanup.
 
-Keep the volume mounted while cards use it. If the folder becomes inaccessible, check the refused starts in **Stats → Events** and restore access. Cleanup retries on later scheduler checks.
+The form checks the path as you type. Saving and starting check it again on the gateway. An invalid draft leaves the saved settings unchanged. If the configured directory becomes inaccessible, Galère pauses the project. Restore the mount or correct the directory, then start the project from **Overview**. If only a previous directory is unavailable, the cards still using it wait. Check **Stats → Events** and restore access for those cards. Cleanup retries on later scheduler checks.
 
 ## Repositories and identities
 
@@ -206,7 +206,7 @@ When both documents need changes, use the [operator API](API.md#connections-and-
 
 ## Installation settings
 
-These settings apply across projects and stay on this installation. Edit them in **Service → Installation** or use the [settings action](API.md#connections-and-configuration). Limits use integers. MiB means 1,048,576 bytes.
+These settings apply across projects and stay on this installation. Edit them in **Settings → System** and **Settings → Services** or use the [settings action](API.md#connections-and-configuration). Limits use integers. MiB means 1,048,576 bytes.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
