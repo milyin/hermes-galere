@@ -1013,6 +1013,13 @@ def command(tx, project, card, action, data=None, *, intake_labels=None):
             raise Error("Select an existing pipeline before restarting")
         if cfg["pipelines"][name].get("input") == "report":
             raise Error("Choose an original entry pipeline before restarting a report.")
+        # Cleanup runs after cancellation. Repeated restarts before it runs
+        # still refer to the same original workspace.
+        if not tx.option("restart-" + card):
+            tx.set_option(
+                "restart-" + card,
+                dict(generation=row["generation"], repositories=[r["name"] for r in cfg["repositories"]]),
+            )
         _reset(tx, row, queued(cfg, name, labels=labels, manual=manual))
         tx.execute("UPDATE notices SET resolved=? WHERE card=? AND resolved IS NULL", tx.at, card)
         if "wait" in current(row):

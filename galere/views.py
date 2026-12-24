@@ -138,6 +138,12 @@ def detail(tx, card):
         "cleanup_pending": bool(tx.one("SELECT 1 FROM cleanup WHERE card=?", card)),
         "topics": forum.listing(tx, {"card": card, "status": "all", "limit": 5}),
         "events": activity(tx, row["project"], card, limit=500),
+        # Recovery locations must outlive the recent activity window.
+        "saved_workspaces": tx.all(
+            """SELECT seq, json_extract(details,'$.message') AS message FROM events
+               WHERE card=? AND kind='workspace.saved' ORDER BY seq DESC""",
+            card,
+        ),
         "sessions": sessions,
         "terminal": connected,
         "runs": [

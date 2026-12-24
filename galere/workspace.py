@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -193,6 +194,51 @@ def _remove(path):
         shutil.rmtree(path)
 
 
+def _directory_exists(path):
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISDIR(mode):
+        raise Error("Unexpected restart workspace")
+    return True
+
+
+def _preserve(path, restart):
+    """Move the entire workspace on the same filesystem, including local Git history."""
+    saved = path.with_name(f"{path.name}.restart-{restart['generation']}")
+    if _directory_exists(path):
+        if not any(path.iterdir()):
+            path.rmdir()
+        else:
+            if _directory_exists(saved):
+                raise Error("Restart workspace already exists")
+            path.rename(saved)
+    # A previous attempt may have completed the rename before SQLite committed.
+    if not _directory_exists(saved):
+        return None
+
+    names = {name.replace("/", "--"): name for name in restart["repositories"]}
+    workers = []
+    for worker in sorted(saved.iterdir()):
+        if (
+            not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,47}", worker.name)
+            or worker.is_symlink()
+            or not worker.is_dir()
+        ):
+            continue
+        repos = [
+            names.get(entry.name, entry.name)
+            for entry in sorted(worker.iterdir())
+            if re.fullmatch(r"[A-Za-z0-9-]+--[A-Za-z0-9_.-]+", entry.name)
+            and not entry.is_symlink()
+            and entry.is_dir()
+        ]
+        workers.append(worker.name + (" (" + ", ".join(repos) + ")" if repos else ""))
+    location = f"Review cards/{saved.name} in the previous workspace folder."
+    return location + " " + ", ".join(workers) if workers else location
+
+
 def clean(store):
     """Keep failed cleanups pending without stopping unrelated projects."""
     from .scheduler import incident
@@ -203,6 +249,7 @@ def clean(store):
                 (SELECT 1 FROM runs r WHERE r.card=c.card AND r.handled=0)""")
             for record in pending:
                 record["root"] = card_root(tx, record["card"]) if record["card"] else ""
+                record["restart"] = tx.option("restart-" + record["card"]) if record["card"] else None
         for record in pending:
             notice = "cleanup-" + record["id"]
             try:
@@ -218,13 +265,17 @@ def clean(store):
                     or path.parent.is_symlink()
                 ):
                     raise Error("Unexpected workspace path")
-                try:
-                    if path.is_symlink():
-                        path.unlink()
-                    else:
-                        _remove(path)
-                except FileNotFoundError:
-                    pass
+                recovery = None
+                if record["restart"]:
+                    recovery = _preserve(path, record["restart"])
+                else:
+                    try:
+                        if path.is_symlink():
+                            path.unlink()
+                        else:
+                            _remove(path)
+                    except FileNotFoundError:
+                        pass
                 # A child may have disappeared during removal, or a late
                 # writer may have recreated the folder. Only confirm absence.
                 try:
@@ -256,4 +307,9 @@ def clean(store):
                     record["card"],
                 ):
                     tx.execute("DELETE FROM options WHERE name=?", "workspace-" + record["card"])
-                tx.event("workspace.cleaned", record["project"], card=record["card"])
+                if record["restart"]:
+                    tx.execute("DELETE FROM options WHERE name=?", "restart-" + record["card"])
+                if recovery:
+                    tx.event("workspace.saved", record["project"], card=record["card"], message=recovery)
+                else:
+                    tx.event("workspace.cleaned", record["project"], card=record["card"])
