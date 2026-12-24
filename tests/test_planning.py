@@ -17,7 +17,7 @@ SECOND = ISSUE + "2"
 PLAN = ISSUE + "#issuecomment-1"
 REVIEW = ISSUE + "#issuecomment-2"
 DECISION = ISSUE + "#issuecomment-3"
-PLAN_JOB = {"plan": {"agent": "Architect", "cron": "0 8 * * *"}}
+PLAN_JOB = {"plan": {"agent": "Architect", "assignment": "plan", "cron": "0 8 * * *"}}
 
 
 def objective(lab, url=ISSUE):
@@ -102,22 +102,17 @@ def test_new_project_daily_plan_and_reserving_separate_label():
     assert list(parsed["pipelines"]) == ["develop", "report", "umbrella"]
     assert parsed["steps"]["verify_goal"]["worker"] == "Reviewer"
     assert "QA" not in parsed["workers"] and "qa" not in parsed["schedules"]
-    for fields in (
-        {"label": "Umbrella"},
-        {"routes": {"UMBRELLA": "standard"}},
-        {"peers": {"umbrella": "dev"}},
-    ):
-        with pytest.raises(Error, match="Reserve umbrella"):
-            Project.parse(config | fields)
-    # Loading a legacy project preserves any user-defined pipeline and schedule.
-    old = project(pipelines={"standard": {}, "planning": {}, "planning2": {}})
-    restored = Project.parse(old)
-    assert not restored["schedules"] and restored["pipelines"]["umbrella"]["input"] == "objective"
-    assert Project.parse(restored) == restored
+    with pytest.raises(Error, match="Reserve umbrella"):
+        Project.parse(config | {"label": "Umbrella"})
+    for retired in ("routes", "peers"):
+        assert retired not in parsed
+        with pytest.raises(Error, match="unrecognized field"):
+            Project.parse(config | {retired: {}})
+    assert Project.parse(parsed) == parsed
 
 
 def test_batch_ordering_survives_restart_and_targets_are_never_blocking_edges(tmp_path):
-    lab = Lab(tmp_path, schedules=PLAN_JOB, routes={"urgent": "standard"})
+    lab = Lab(tmp_path, schedules=PLAN_JOB)
     first = objective(lab)
     other = objective(lab, ISSUE + "5")
     lab.forge.label(ISSUE, "urgent")
@@ -237,7 +232,7 @@ def test_manager_sees_planned_work_in_dispatch_order_before_intake(tmp_path):
     assert set(row["parents"]) == {other}
 
 
-def test_convert_old_approved_breakdown_without_losing_history(tmp_path):
+def test_convert_reviewed_card_to_umbrella_without_losing_history(tmp_path):
     lab = Lab(tmp_path, schedules=PLAN_JOB)
     lab.forge.open()
     parent = lab.tool("intake", issue=ISSUE)
@@ -247,7 +242,6 @@ def test_convert_old_approved_breakdown_without_losing_history(tmp_path):
     lab.act("Developer", links={"task": ISSUE, "delivery": delivery})
     lab.forge.report(lab.active("Reviewer"), delivery)
     lab.act("Reviewer", "accept")
-    # Simulate the legacy card saved before report routing existed.
     lab.operator("card.edit", card=parent, links={"task": ISSUE, "report": PLAN})
     with pytest.raises(Error, match="umbrella"):
         lab.operator("card.track", card=parent)

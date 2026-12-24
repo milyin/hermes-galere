@@ -92,7 +92,6 @@ A name for an agent, App, operation, choice, pipeline, position or schedule star
 | `apps` | Required map | 1–100 named App registrations and installations. |
 | `repositories` | Required list | 1–50 distinct work repositories. |
 | `worker_apps` | Name to App alias map, empty | Default identity by Worker across repositories. |
-| `peers` | Label to target branch map, empty | [Other installations](SETUP.md#two-installations-on-the-same-repository) participating in closure. Use different labels. |
 | `backup` | Object or `null` | Optional [GitHub configuration backup](SETUP.md#7-back-up-or-restore-configuration). |
 
 ## Card workspace folder
@@ -126,8 +125,7 @@ A backup uses the same fields. Its `branch` is the base to merge from. Its addit
 | `pipelines` | Map of 1–64 pipelines | The defaults are `develop`, `report` and `umbrella`. See [Pipelines](PIPELINES.md). |
 | `loop_limit` | Integer, `3` | Allow 1–100 visits to the same position before [pausing a loop](PIPELINES.md#stop-repeated-work). |
 | `umbrella_pipeline` | Name, `umbrella` | Pipeline for [umbrella issues](CARDS.md#umbrella-issues). |
-| `default_pipeline` | Name, `develop` | Used if no route matches. |
-| `routes` | Label to pipeline map, empty | The `umbrella` label selects the objective pipeline first. First matching label wins for ordinary tasks. Keep rule order when editing. |
+| `default_pipeline` | Name, `develop` | Selected for ordinary tasks unless a pipeline is chosen explicitly. |
 | `schedules` | Name to job map | The template enables `intake` and `plan`. Use `{}` to remove all project jobs. |
 
 ## Agents and jobs
@@ -136,7 +134,7 @@ Use **Workflow → Team → Project base prompts** to choose and edit shared ins
 
 For Workers, `common` and `github` apply across assignments. Role-specific base instructions cover scheduled work and dialogue. For card work, edit the individual Worker's goal in **Team** and the assignment and reply choices in **Operations**. Galère supplies identity, request data, permission checks and the reply protocol separately.
 
-Older workflows without `base_prompts` continue using the previous bundled instructions. Merging the workflow template or editing a base prompt puts the full set in project Git. Staff turns and scheduled jobs use the settings at reservation. Started cards keep their captured instructions through retries. Waiting cards take the saved workflow at first dispatch.
+The workflow must include `base_prompts`. Staff turns and scheduled jobs use the settings at reservation. Started cards keep their captured instructions through retries. Waiting cards take the saved workflow at first dispatch.
 
 | Object | Fields |
 | --- | --- |
@@ -200,11 +198,11 @@ You can [edit choices on a shared operation](PIPELINES.md#edit-a-worker-step). W
 
 ### Upgrading
 
-On first use after upgrading to Galère 0.4, Galère converts `project.json` into the two YAML files, records template bases and commits the change. The previous revision stays in Git. If local Git and the active configuration disagree, Galère pauses that project and shows an [upgrade notice](SETUP.md#9-troubleshooting). Preserve local edits and reconcile the reported file before restarting automation.
+Pause automation and keep a matching backup of the installation and its data before changing versions. Finish active cards that use retired workflow positions on their original version. Galère requires SQLite schema 5, current YAML documents and reusable operations. It does not convert earlier storage formats.
 
-For older projects, inline instructions become reusable Worker operations. Unused custom results remain choice presets. Publication checks become visible positions. `standard` becomes `develop` and `Report` becomes `report` unless the destination name is already in use.
+For projects with label rules, choose a task default and a separate umbrella default. Remove `peers` from `project.yaml` and `routes` from `workflow.yaml`, even when empty. Review the installed base prompts for changes to intake and closure guidance. Use separate issues for separate installations.
 
-Started cards retain their original routes and positions. During the upgrade, Galère fills in the Worker settings and prompts that earlier versions read from the project at each turn. Existing run records stay unchanged. Cards that have yet to run, including waiting umbrellas, capture the workflow at first dispatch. Older cards without a record of intake labels keep their existing pipeline name. You can change that choice in **Cards → Edit**. Review the [pipeline guide](PIPELINES.md) before restarting a card with existing publications. The [operator API](API.md#connections-and-configuration) still accepts its expanded version 3 configuration object.
+When both documents need changes, use the [operator API](API.md#connections-and-configuration). Open `documents` at the current revision, compare both templates and edit the two strings in `files` together. Check the pair with `op=validate`, then send `configure` with `project`, `revision` and both `files`. Include the reviewed template IDs from `templates.<name>.installed` in `merged` to update the comparison bases. Reopen the saved revision and verify access before resuming.
 
 ## Installation settings
 

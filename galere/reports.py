@@ -7,9 +7,7 @@ import re
 from . import cards, roadmap, steps
 from .config import UMBRELLA
 from .github import (
-    GitHubResponseError,
     InvalidAgreement,
-    Unavailable,
     actor,
     canonical,
     digest,
@@ -36,22 +34,16 @@ def check_developer(gh, run, raw):
     result = cards.decode(raw, run)
     cfg = run["config"]
     operation = steps.publication(cfg, result["status"])
-    report_result = operation == "report" or (not steps.structured(cfg) and result["status"] == "report")
-    if (
-        operation != "delivery"
-        and not report_result
-        and (steps.structured(cfg) or result["status"] != "ready")
-    ):
+    if operation not in {"delivery", "report"}:
         return
+    report_result = operation == "report"
     refs = result.get("links", run["context"]["links"])
     if any(pull_links(refs)):
         if report_result:
             raise Error("The report result cannot include PR deliveries.")
         return
-    if not report_result and "contract" in run["context"]:
-        if steps.structured(cfg):
-            raise Error("Return the pull request in links.delivery.")
-        raise Error("Return a delivery for ready, or report for an investigation.")
+    if not report_result:
+        raise Error("Return the pull request in links.delivery.")
     if not refs.get("report"):
         raise Error("Return the full PR link or the signed issue comment permalink named report.")
     source = run["context"]["source"]
@@ -100,9 +92,7 @@ def _attribution(run, repo, note):
 def current(manager, row, issue):
     with manager.store.transaction(read=True) as tx:
         saved = tx.option("proposal-" + row["id"])
-    # A decision recorded by an earlier release may also contain a list
-    # parsed from the proposal. Preserve the receipt without parsing prose.
-    if not saved or any(saved.get(key) != value for key, value in _publication(manager, row, issue).items()):
+    if not saved or saved != _publication(manager, row, issue):
         raise InvalidAgreement("The report or proposal changed. The Architect must ask for a new decision.")
     return saved
 
@@ -250,18 +240,10 @@ def _check_plans(manager, row, run, refs):
 def verify_reply(manager, run, raw, *, original=None, check=lambda: None):
     """The Architect's supervisor validates external evidence using that Worker's App."""
     result = cards.decode(raw, run)
-    if (
-        steps.structured(run["config"])
-        and steps.publication(run["config"], result["status"]) not in {"proposal", "plan"}
-    ) or (not steps.structured(run["config"]) and result["status"] != "ready"):
+    if steps.publication(run["config"], result["status"]) not in {"proposal", "plan"}:
         return None
     refs = result["links"]
-    try:
-        row, issue = preflight(manager, run)
-    except InvalidAgreement as exc:
-        if run["config"]["report_stage"] == "apply" and "publications" not in run["config"]:
-            return {"plans": {}, "check": "stale", "reason": str(exc)}
-        raise
+    row, issue = preflight(manager, run)
     if not report_only(refs):
         raise Error("Keep PR deliveries separate from a report discussion.")
     if run["config"]["report_stage"] == "review":
@@ -282,36 +264,11 @@ def verify_reply(manager, run, raw, *, original=None, check=lambda: None):
                 raise Error("Publish a new proposal after the last exchange on the issue.")
         return proof
 
-    direct = "publications" in run["config"]
-    if not direct:
-        path = run["context"].get("operations", {}).get(result["status"], [])
-        if not path or path[0] != "verify_plans":
-            return {"plans": {}, "closed": False}
-    try:
-        plans, lists = _check_plans(manager, row, run, refs)
-    except GitHubResponseError as exc:
-        if direct or exc.status != 404 or not steps.structured(run["config"]):
-            raise
-        return {"plans": {}, "check": "incomplete", "reason": str(exc)}
-    except Unavailable:
-        raise
-    except Error as exc:
-        if direct:
-            raise
-        return {"plans": {}, "check": "incomplete", "reason": str(exc)}
-    if not direct and path[1:] != ["close"]:
-        return {"plans": plans, "closed": False, "published_lists": lists}
-    if not manager._peers_landed(issue, []):
-        raise Unavailable("Waiting for other participating installations to land.")
+    plans, lists = _check_plans(manager, row, run, refs)
     check()
     # Re-read after the potentially slow cross-repository checks. Only the
     # Architect's own grant may perform this close, including lost-ack retries.
-    try:
-        row, _ = preflight(manager, run)
-    except InvalidAgreement as exc:
-        if direct:
-            raise
-        return {"plans": plans, "closure": "stale", "reason": str(exc)}
+    row, _ = preflight(manager, run)
     _active(manager, run)
     manager.gh.close(row["source"])
     return {"plans": plans, "published_lists": lists}

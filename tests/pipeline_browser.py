@@ -130,7 +130,7 @@ def scenarios(w):
     w.click("Discard")
     w.click("Discard changes")
     pipelines(w)
-    w.click("Issue routing & limits")
+    w.click("Defaults & limits")
     expect(w.field("Umbrella pipeline")).to_be_in_viewport()
     w.field("Maximum visits to the same Worker step").fill("0")
     w.click("Save changes")
@@ -148,7 +148,7 @@ def scenarios(w):
     expect(w.field("Destination for report on develop").locator("option:checked")).to_have_text(
         "Pipeline analysis"
     )
-    w.click("Issue routing & limits")
+    w.click("Defaults & limits")
     expect(w.field("Umbrella pipeline").locator("option:checked")).to_have_text("objective")
     expect(w.field("Default pipeline").locator("option:checked")).to_have_text("ship")
     library(w)
@@ -377,7 +377,7 @@ def scenarios(w):
     expect(w.button("Rename pipeline ship")).to_be_visible()
     w.click("Copy pipeline ship")
     w.field("Pipeline name").fill("future")
-    w.click("Issue routing & limits")
+    w.click("Defaults & limits")
     w.field("Default pipeline").select_option(label="future")
     w.click("ship")
     expect(w.button("Delete pipeline ship")).to_be_enabled()
@@ -454,7 +454,7 @@ def repeat_review(w):
     """A real saved limit stops two Workers before an extra turn is reserved."""
     home = w.home
     pipelines(w)
-    w.click("Issue routing & limits")
+    w.click("Defaults & limits")
     w.field("Maximum visits to the same Worker step").fill("2")
     w.click("Save changes")
     expect(w.button("Save changes")).to_have_count(0)

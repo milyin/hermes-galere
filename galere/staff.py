@@ -59,7 +59,7 @@ def restrict_tools(tool_name="", **kwargs):
 def context(**kwargs):
     """Keep interactive profile chats aligned with the managed team."""
     from .config import settings
-    from .prompts import instructions
+    from .prompts import installation_instructions, instructions
 
     try:
         store, profile = host.installation()
@@ -68,7 +68,7 @@ def context(**kwargs):
         role, project = profile["role"], profile["project"]
         with store.transaction(read=True) as tx:
             config = tx.project(project)["config"] if project else settings(tx)
-        texts = instructions(config, (role, "forum"))
+        texts = instructions(config, (role, "forum")) if project else installation_instructions(role)
         role_text = texts[role]
         if role_text in str(kwargs.get("user_message", "")):
             return None
@@ -144,11 +144,11 @@ COMMANDS = {
         "priority": "card and priority integer.",
         "feedback": "card, evidence (operator feedback permalink), optional worker in snapshot. For report_decision send corrections, rejection or questions to the Architect.",
         "confirm": "card. Check current operator PR reviews. For PRs opened by the operator, supply comment with the permalink of their clear free-form approval after the latest push (an array for several PRs). Alternatively supply an operator issue comment permalink agreeing to close. For report_decision supply the new comment approving the latest Architect proposal.",
-        "close": "card and peers (array of ALL same-issue PR URLs for other participating installation labels). Verify landing first.",
+        "close": "card. Verify landing first.",
     },
     "ProjectManager": {
         "configure": "Complete config object and revision from configuration. Confirm scope with the operator.",
-        "label": "issue URL and label. Add a configured route or intake label at the operator's request.",
+        "label": "issue URL and label. Add the project's intake label at the operator's request.",
     },
     "Technician": {
         "health": "Inspect problems including blocked Worker reasons, incidents, current runs and samples.",

@@ -18,7 +18,6 @@
         "steps": { "type": "object" },
         "loop_limit": { "type": "integer", "minimum": 1, "maximum": 100 },
         "workers": { "type": "object" },
-        "routes": { "type": "object" },
         "default_pipeline": { "type": "string" },
         "umbrella_pipeline": { "type": "string" }
       }

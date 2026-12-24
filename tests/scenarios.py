@@ -236,14 +236,16 @@ class Scenario:
         self.bindings = {"case": params}
         settings = {}
         if data["fixture"] == "scheduled":
-            settings = dict(slots=2, schedules=dict(plan=dict(agent="Architect", cron="* * * * *")))
+            settings = dict(
+                slots=2, schedules=dict(plan=dict(agent="Architect", assignment="plan", cron="* * * * *"))
+            )
         if data["fixture"] in ("github", "forum"):
             settings = dict(schedules=dict(intake=dict(agent="GitHubManager", cron="* * * * *")))
         if data["fixture"] == "planning":
             settings = dict(
                 schedules=dict(
                     intake=dict(agent="GitHubManager", cron="*/10 * * * *"),
-                    plan=dict(agent="Architect", cron="0 8 * * *"),
+                    plan=dict(agent="Architect", assignment="plan", cron="0 8 * * *"),
                 )
             )
         if data["fixture"] == "polled-intake":

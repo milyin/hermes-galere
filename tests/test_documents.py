@@ -7,9 +7,9 @@ import pytest
 from galere import documents
 from galere.config import Project
 from galere.projects import History
-from galere.store import Error, encode
+from galere.store import Error
 
-from .fake import Lab, legacy_document, project
+from .fake import Lab, project
 from .test_projects import config, setup
 
 
@@ -45,6 +45,36 @@ def test_choose_portable_workflow_before_first_commit(tmp_path):
     with lab.store.transaction(read=True) as tx:
         assert tx.project(created)["paused"]
         assert len(tx.all("SELECT id FROM projects")) == 2
+
+
+def test_replace_unsupported_settings_in_both_files_and_template_bases(tmp_path):
+    lab = Lab(tmp_path)
+    history = History(lab.store, lab.project)
+    current = history.files()
+    cfg = config(lab)["config"]
+    for name, key in (("project", "peers"), ("workflow", "routes")):
+        cfg[key] = {}
+        for template in (True, False):
+            path = history._file(name, template)
+            path.write_text(path.read_text() + f"\n{key}: {{}}\n")
+    history.git("commit", "-qam", "Settings from an earlier installation")
+    previous = history.git("rev-parse", "HEAD")
+    with lab.store.transaction() as tx:
+        tx.execute(
+            "UPDATE projects SET config=?,revision=? WHERE id=?", json.dumps(cfg), previous, lab.project
+        )
+
+    opened = edit(lab)
+    assert opened["revision"] == previous
+    with pytest.raises(Error, match="Unknown setting"):
+        edit(lab, "validate", files=opened["files"])
+    accepted = {k: v["installed"] for k, v in opened["templates"].items()}
+    validated = edit(lab, "validate", files=current)
+    save(lab, current, merged=accepted)
+    assert history.git("rev-parse", "HEAD^") == previous
+    assert history.revision() == config(lab)["revision"]
+    assert history.document() == validated["config"] == config(lab)["config"]
+    assert edit(lab, "status")["pending"] == []
 
 
 def test_same_workflow_independent_installations_and_exact_yaml(tmp_path):
@@ -254,72 +284,12 @@ def test_invalid_proposal_preserves_draft(tmp_path, monkeypatch):
     assert config(lab)["config"]["slots"] == 1
 
 
-def test_v3_json_to_yaml_preserves_running_work_and_worker_notes(tmp_path):
-    lab = Lab(tmp_path)
-    card = lab.create()
-    lab.engine.tick()
-    before = lab.service.read("detail", {"card": card})
-    row = config(lab)
-    h = History(lab.store, lab.project)
-    old = row["config"]
-    old["workers"]["Developer"]["prompt"] = ""
-    old["workers"]["Reviewer"]["prompt"] = "Keep my instructions."
-    old["workers"]["Developer"]["app"] = "default"
-    rev = legacy_document(h, old)
-    with lab.store.transaction() as tx:
-        tx.execute("UPDATE projects SET config=?,revision=? WHERE id=?", encode(old), rev, lab.project)
-        tx.execute("DELETE FROM options WHERE name=?", "yaml-" + lab.project)
-    lab.service.projects.remember(lab.project, "Developer", "Keep this.")
-    lab.boot()
-    new = config(lab)
-    assert not new["paused"] and new["revision"] != rev and h.document() == new["config"]
-    assert new["config"]["workers"]["Developer"]["prompt"]
-    assert new["config"]["workers"]["Reviewer"]["prompt"] == "Keep my instructions."
-    assert "Developer: default" in h.files()["project"]
-    assert h.memory("Developer") == "Keep this.\n"
-    assert lab.service.read("detail", {"card": card}) == before
-    assert not (h.path / "project.json").exists()
-    lab.boot()
-    assert config(lab) == new
-    lab.act("Developer")
-    assert lab.active("Reviewer")["card"] == card
-
-
-def test_v3_json_local_changes_hold_automation_until_reconciled(tmp_path):
-    lab = Lab(tmp_path)
-    h = History(lab.store, lab.project)
-    old = config(lab)["config"]
-    rev = legacy_document(h, old)
-    with lab.store.transaction() as tx:
-        tx.execute("UPDATE projects SET revision=? WHERE id=?", rev, lab.project)
-        tx.execute("DELETE FROM options WHERE name=?", "yaml-" + lab.project)
-    path = h.path / "project.json"
-    original = path.read_text()
-    path.write_text(original.replace('"name": "Test"', '"name": "Local edit"'))
-    lab.boot()
-    view = lab.service.read("overview", {})
-    assert not view["project"] and len(view["upgrades"]) == 1
-    assert "differ" in view["upgrades"][0]["problem"]
-    assert config(lab)["paused"]
-    for fn in (
-        lambda: lab.service.projects.pause(lab.project, False),
-        lambda: lab.service.projects.save(lab.project, old, rev),
-    ):
-        with pytest.raises(Error, match="upgrade"):
-            fn()
-    assert "Local edit" in path.read_text()
-    path.write_text(original)
-    lab.boot()
-    assert config(lab)["paused"] and h.document() == config(lab)["config"]
-    assert not lab.service.read("overview", {})["upgrades"]
-
-
 @pytest.mark.parametrize("target", ["workflow", "project"])
 def test_visual_edit_does_not_expand_other_file_or_omitted_defaults(tmp_path, target):
     lab = Lab(tmp_path)
     files = edit(lab)["files"]
     files["workflow"] = "# local defaults\n" + files["workflow"].replace("    model: ''\n", "").replace(
-        "routes: {}\n", ""
+        "loop_limit: 3\n", ""
     )
     files["project"] = "# local branch\n" + files["project"].replace("slots: 1\n", "").replace(
         "    branch: main\n", ""
@@ -347,13 +317,10 @@ def test_reject_older_yaml_directive(tmp_path):
 
 
 def test_simpler_template_only_reaches_cards_that_have_not_started(tmp_path, monkeypatch):
-    old = Project.parse(project(version=2))
-    # The 0.4 template already had role prompts and explicit publication checks.
-    stock = Project.parse({k: v for k, v in project().items() if k != "schedules"})
-    old["workers"] = stock["workers"]
-    old["base_prompts"] = stock["base_prompts"]
-    template = documents.render({**old, "schedules": stock["schedules"]})["workflow"]
-    assert "check: check_proposal" in template
+    old = Project.parse(project())
+    old["steps"]["develop"]["prompt"] = "Earlier instructions. {{choices}}"
+    old["pipelines"]["develop"]["states"]["develop"]["stackable"] = False
+    template = documents.render({**old, "schedules": documents.seed()["schedules"]})["workflow"]
     with monkeypatch.context() as m:
         new_templates(m, {"workflow": template})
         lab = Lab(tmp_path, **old)
@@ -365,7 +332,7 @@ def test_simpler_template_only_reaches_cards_that_have_not_started(tmp_path, mon
         lab.engine.tick()
         pinned = lab.board()[first]["snapshot"]
         assert pinned and not lab.board()[second]["snapshot"]
-        assert "checks" in lab.active("Developer")["config"]
+        assert "Earlier instructions." in lab.active("Developer")["context"]["step_prompt"]
     before = config(lab)["config"]
     merged = edit(lab, "merge", file="workflow", files=pair)
     assert not merged["conflicts"] and merged["text"].startswith("# Our instructions\n")
@@ -377,7 +344,7 @@ def test_simpler_template_only_reaches_cards_that_have_not_started(tmp_path, mon
     assert edit(lab, "merge", file="workflow", files=saved)["text"] == saved["workflow"]
     assert lab.board()[first]["snapshot"] == pinned
     lab.act("Developer")
-    assert "checks" in lab.active("Reviewer")["config"]
+    assert lab.active("Reviewer")["card"] == first
     lab.act("Reviewer", "accept")
     new = lab.active("Developer")
     assert new["card"] == second and "checks" not in new["config"]
@@ -449,31 +416,12 @@ def test_edited_prompt_gets_review_even_for_disjoint_lines(tmp_path, monkeypatch
     assert edit(lab)["files"]["workflow"] == ours
 
 
-def test_workflow_without_project_prompts_stays_readable(tmp_path, monkeypatch):
-    old = documents.installed("workflow").split("\nbase_prompts:")[0]
-    with monkeypatch.context() as m:
-        new_templates(m, {"workflow": old})
-        files = documents.render(Project.parse(project()))
-        files["workflow"] = old
-        cfg = documents.parse(files)
-        lab = Lab(tmp_path)
-        project_id = lab.service.projects.create(cfg, files=files)
-    h = History(lab.store, project_id)
-    assert h.document() == cfg and cfg["base_prompts"]["common"]
-    assert h.normalized_revision(cfg) == h.git("rev-parse", "HEAD")
-    result = lab.service.read("documents", dict(project=project_id, op="merge", file="workflow"))
-    assert not result["conflicts"] and result["text"] == documents.installed("workflow")
-    assert h.files()["workflow"] == old
-    # A first visual edit before accepting the template must materialize the full mapping.
-    cfg["base_prompts"]["common"] = "Read local policy."
-    assert documents.parse(documents.render(cfg, files)) == cfg
-    custom = old.split("schedules:")[0] + "schedules: {}\n"
-    upgraded = documents.merge("workflow", custom, old, documents.installed("workflow"))
-    assert not documents.MARKER.search(upgraded)
-    active = documents.parse({**files, "workflow": upgraded})
-    assert (
-        not active["schedules"] and active["base_prompts"] == documents.defaults("workflow")["base_prompts"]
-    )
+def test_workflow_requires_its_own_complete_base_prompts():
+    cfg = Project.parse(project())
+    files = documents.render(cfg)
+    files["workflow"] = files["workflow"].split("\nbase_prompts:")[0]
+    with pytest.raises(Error, match="Base prompts"):
+        documents.parse(files)
     for invalid in ("", " " * 12, "a" * 32001):
         with pytest.raises(Error):
             Project.parse({**cfg, "base_prompts": {**cfg["base_prompts"], "common": invalid}})
@@ -512,7 +460,7 @@ def test_saved_project_before_workspace_setting(tmp_path, monkeypatch):
     history = History(lab.store, key)
     cfg = history.document()
     assert cfg["workspace_root"] == ""
-    assert history.normalized_revision(cfg) == history.git("rev-parse", "HEAD")
+    assert history.revision() == history.git("rev-parse", "HEAD")
     assert documents.render(cfg, files) == files
     cfg["workspace_root"] = str(tmp_path)
     assert documents.parse(documents.render(cfg, files)) == cfg

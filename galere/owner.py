@@ -33,8 +33,8 @@ def label(store, data, github=None):
         cfg = tx.project(project)["config"]
     url = canonical(cfg, data.get("issue"), "issues")
     name = data.get("label")
-    if name not in [cfg["label"], *cfg["routes"]]:
-        raise Error("Choose this project's intake label or a configured routing label")
+    if name != cfg["label"]:
+        raise Error("Choose this project's intake label")
     if github is None:
         repo = reference(cfg, url)[0]
         app = selected_app(cfg, repo, "ProjectManager")

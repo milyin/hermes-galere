@@ -28,22 +28,7 @@ class InvalidReply(Error):
 
 
 def contract(snap, *, external=False):
-    state = flow.step(snap)
-    if "choices" in state:
-        return step_contract(state, external=external)
-    # Keep the original reply language for already-started cards.
-    result = {}
-    for name, route in state["on"].items():
-        signal = snap["signals"][name]
-        required = [*signal.get("require", []), *route.get("require", [])]
-        assignment = state.get("assignment")
-        required.extend(flow.REQUIRED.get(assignment, {}).get(name, []))
-        if external:
-            required.extend(flow.EXTERNAL.get(assignment, {}).get(name, []))
-        if route.get("wait") == "resolution":
-            required.append("reason")
-        result[name] = {"description": signal["description"], "require": sorted(set(required))}
-    return result
+    return step_contract(flow.step(snap), external=external)
 
 
 def step_contract(state, *, external=False):
@@ -54,8 +39,10 @@ def step_contract(state, *, external=False):
 
 
 def schedule():
-    signals = flow.vocabulary()
-    return {k: signals[k] for k in ("ready", "blocked")}
+    return {
+        "ready": {"description": "The assignment is complete."},
+        "blocked": {"description": "Cannot proceed. Explain what is missing.", "require": ["reason"]},
+    }
 
 
 class ReplySchema(GenerateJsonSchema):
@@ -77,7 +64,7 @@ class ReplySchema(GenerateJsonSchema):
 def _links(run, status, fields):
     cfg = run["config"]
     existing = run["context"]["links"]
-    report = steps.publication(cfg, status) == "report" or (not steps.structured(cfg) and status == "report")
+    report = steps.publication(cfg, status) == "report"
     keep = {"task"}
     if steps.has(cfg, "proposal", "plan"):
         keep.add("report")
@@ -243,7 +230,7 @@ def preview(cfg, data):
         except ValueError as exc:
             raise Error(str(exc)) from None
         node = {**state, "publications": steps.outputs(state)}
-        return _example(cfg, node, step_contract(node, external=True), [], data)
+        return _example(cfg, node, step_contract(node, external=True), data)
     name, key = data.get("pipeline"), data.get("state")
     if not isinstance(name, str) or name not in cfg["pipelines"] or not isinstance(key, str):
         raise Error("Choose a pipeline and a Worker step.")
@@ -252,10 +239,10 @@ def preview(cfg, data):
     state = flow.definition(snap)["states"].get(key)
     if not state or "worker" not in state:
         raise Error("Choose a Worker step.")
-    return _example(cfg, state, contract(snap, external=True), flow.report_results(snap), data)
+    return _example(cfg, state, contract(snap, external=True), data)
 
 
-def _example(cfg, state, choices, reports, data):
+def _example(cfg, state, choices, data):
     existing = data.get("links", {"task": "work:example"})
     if "links" not in data:
         seeds = {
@@ -285,7 +272,7 @@ def _example(cfg, state, choices, reports, data):
     run = {
         "request": "preview",
         "card": "preview",
-        "config": {**state, "report_results": reports},
+        "config": state,
         "context": {
             "contract": choices,
             "links": existing,

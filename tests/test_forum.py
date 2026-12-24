@@ -5,9 +5,9 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from galere import api, forum, host, prompts, staff
+from galere import api, documents, forum, host, prompts, staff
 from galere.scheduler import complete, slots
-from galere.store import Error, Store
+from galere.store import Error
 
 from .fake import ISSUE, Lab, project
 
@@ -115,21 +115,6 @@ def test_staff_reads_record_only_returned_posts_once_per_member(tmp_path):
     lab.boot()
     assert [p["reads"] for p in thread(lab, key)["posts"]] == [[later], [earlier, later], [first]]
     assert thread(lab, other)["posts"][0]["reads"] == []
-
-
-def test_v4_upgrade_preserves_seen_without_inventing_receipts(tmp_path):
-    lab = Lab(tmp_path)
-    key = lab.operator("forum.create", body="@GitHubManager Any progress?")
-    lab.tool("forum.read", topic=key)
-    with lab.store.transaction() as tx:
-        tx.execute("DROP TABLE forum_reads")
-        tx.execute("PRAGMA user_version=4")
-    lab.boot()
-    assert not lab.tool("forum.list", unread=True)["rows"]
-    assert thread(lab, key)["posts"][0]["reads"] == []
-    lab.t += 20
-    lab.tool("forum.read", topic=key)
-    assert thread(lab, key)["posts"][0]["reads"] == [{"member": "GitHubManager", "at": lab.now()}]
 
 
 def test_operator_browse_and_join_are_distinct_from_staff_visibility(tmp_path, monkeypatch):
@@ -283,46 +268,6 @@ def test_coalescing_busy_pressure_and_pause_with_no_input_loss(tmp_path):
     assert len(replies) == 2 and len(set(replies)) == 1
 
 
-def test_migration_of_open_closed_and_queued_messages_is_atomic_and_idempotent(tmp_path):
-    lab = Lab(tmp_path)
-    card = lab.create()
-    lab.engine.tick()
-    run = lab.active("Developer")["id"]
-    tech = member(lab, "Technician")
-    repair = member(lab, "RepairService")
-    with lab.store.transaction() as tx:
-        tx.notice("question-" + card, "question", "Which branch?", card=card, project=lab.project, url=ISSUE)
-        tx.notice("repair-service", "repair", "Please prepare a model")
-        tx.clear("repair-service")
-        tx.notice("proposal-fix", "repair", "Review a fix")
-        tx.notice("approval-" + card, "approval", "Approval", project=lab.project, card=card)
-        tx.set_option("triage-technician", {"at": tx.at, "reason": "Slow turn", "run": run})
-        tx.set_option("triage-repair", {"at": tx.at, "reason": "Reassess the previous version", "run": None})
-        for table in ("forum_reads", "forum_deliveries", "forum_members", "forum_posts", "forum_topics"):
-            tx.execute("DROP TABLE " + table)
-        tx.execute("PRAGMA user_version=3")
-    with ThreadPoolExecutor(max_workers=4) as executor:
-        list(executor.map(lambda _: Store(lab.path), range(4)))
-    for _ in range(2):
-        lab.boot()
-        with lab.store.transaction(read=True) as tx:
-            assert tx.one("pragma user_version")["user_version"] == 5
-            assert not tx.all("pragma foreign_key_check")
-            assert tx.all("SELECT kind FROM notices") == [{"kind": "approval"}]
-            assert not tx.all("SELECT * FROM options WHERE name LIKE 'triage-%'")
-            assert not tx.run(run)["handled"]
-        assert len(inbox(lab, status="all")) == 5
-        (question,) = lab.tool("forum.list")["rows"]
-        assert question["card"] == card
-        assert thread(lab, question["id"])["url"] == ISSUE
-        assert inbox(lab, repair="fix")[0]["title"] == "Review a fix"
-        assert {r["title"] for r in repair("list", status="closed")["rows"]} == {"Please prepare a model"}
-        assert lab.service.read("overview", {})["forum"]["unread"] == 2
-        assert tech("list")["rows"][0]["run"] == run
-    lab.engine.deliver_forum()
-    assert lab.active("Technician") and lab.active("RepairService")
-
-
 def test_closed_topic_keeps_last_message_unread_until_seen_and_cannot_swallow_a_reply(tmp_path):
     lab = Lab(tmp_path)
     key = lab.tool("forum.create", title="Waiting for help", body="@Operator What now?")
@@ -381,8 +326,7 @@ def test_automatic_reports_do_not_parse_untrusted_handles_or_silence_a_different
     assert [r["worker"] for r in lab.pending.values()] == ["Technician"]
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_recurring_failure_keeps_one_open_discussion_and_all_run_records(tmp_path, legacy):
+def test_recurring_failure_keeps_one_open_discussion_and_all_run_records(tmp_path):
     job = dict(agent="GitHubManager", cron="*/10 * * * *")
     lab = Lab(tmp_path, schedules={"intake": job})
     tech = member(lab, "Technician")
@@ -406,11 +350,6 @@ def test_recurring_failure_keeps_one_open_discussion_and_all_run_records(tmp_pat
     lab.act("Technician")
     previous = thread(lab, key)
     lab.operator("forum.seen", topic=key, through=previous["latest"])
-    if legacy:
-        # Simulate upgrading with the earlier run-specific incident still open.
-        with lab.store.transaction() as tx:
-            origin = forum.encode(["health", "Technician", lab.project, None, first, reason])
-            tx.execute("UPDATE forum_topics SET origin=? WHERE id=?", origin, key)
     lab.boot()
     runs = [first, fail_intake(), fail_intake()]
     assert [row["id"] for row in inbox(lab)] == [key]
@@ -644,28 +583,6 @@ def test_malformed_filters_and_references_are_refused_in_both_interfaces(tmp_pat
     assert len(thread(lab, topic)["posts"]) == 1
 
 
-def test_only_the_migrated_worker_question_closes_when_the_block_clears(tmp_path):
-    lab = Lab(tmp_path)
-    lab.forge.open()
-    key = lab.tool("intake", issue=ISSUE)
-    lab.engine.tick()
-    question = ISSUE + "#issuecomment-6"
-    lab.act("Developer", "blocked", links={"task": ISSUE, "question": question}, reason="Choose a version")
-    with lab.store.transaction() as tx:
-        for table in ("forum_reads", "forum_deliveries", "forum_members", "forum_posts", "forum_topics"):
-            tx.execute("DROP TABLE " + table)
-        tx.notice(
-            "question-" + key, "question", "Choose a version", card=key, project=lab.project, url=question
-        )
-        tx.execute("PRAGMA user_version=3")
-    lab.boot()
-    (worker,) = lab.tool("forum.list", card=key)["rows"]
-    local = lab.tool("forum.create", title="Separate matter", body="@Operator Please advise", card=key)
-    lab.tool("retry", card=key)
-    assert thread(lab, worker["id"])["closed"] is not None
-    assert thread(lab, local)["closed"] is None
-
-
 def test_project_staff_prompts_match_chat_and_forum_and_keep_extra_guidance(tmp_path, monkeypatch):
     from .test_cards import change
 
@@ -685,7 +602,7 @@ def test_project_staff_prompts_match_chat_and_forum_and_keep_extra_guidance(tmp_
     chat = staff.context()["context"]
     for text in (prompt, chat):
         assert "Manager policy" in text and "Extra guidance" in text and "Forum policy" in text
-        assert prompts.base("ProjectManager") not in text
+        assert documents.defaults("workflow")["base_prompts"]["ProjectManager"] not in text
     assert staff.context(user_message=prompt) is None
     tech = member(lab, "Technician")
     monkeypatch.setattr(host, "installation", lambda: (lab.store, tech.profile))

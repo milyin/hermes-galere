@@ -119,7 +119,7 @@ def _check_data(action, data):
             if name == "card" and data[name] is None and action in ("activity", "card.create"):
                 continue
             raise InvalidFields({name: f"Supply {name} as text. Use full IDs from overview or detail."})
-    for name in ("delivery", "enabled", "check_label", "require_scheduler"):
+    for name in ("delivery", "enabled", "require_scheduler"):
         if name in data and type(data[name]) is not bool:
             raise InvalidFields({name: f"Use true or false without quotes for {name}."})
     if action == "stats":

@@ -73,8 +73,6 @@ def _explain(item):
     if field in specific:
         return specific[field]
     if field == "[key]" or kind == "string_pattern_mismatch":
-        if group in {"routes", "peers"}:
-            return "Use a label of 1–50 characters without a comma or line break."
         return "Start the name with a letter. Use up to 48 letters, digits, underscores or hyphens."
     name = str(field or "Configuration").replace("_", " ").capitalize()
     return f"{name} · {item['msg']}"
@@ -225,24 +223,6 @@ def schedule_preview(expression, now):
     return [timer.get_next(float) for _ in range(3)]
 
 
-def default_workers():
-    return {name: Worker(role=name) for name in ("Developer", "Reviewer", "Merger", "Architect")}
-
-
-def default_jobs():
-    return {
-        "intake": Job(agent="GitHubManager", cron="*/10 * * * *"),
-        "plan": Job(agent="Architect", cron="0 8 * * *", assignment="plan"),
-    }
-
-
-def legacy_prompts():
-    """Pre-project prompt files remain the fallback for older YAML and saved runs."""
-    from .prompts import base
-
-    return {key: base(key) for key in BASE_KEYS}
-
-
 BASE_KEYS = tuple(documents.defaults("workflow")["base_prompts"])
 
 
@@ -256,19 +236,15 @@ class Project(Document):
     loop_limit: int = Field(default=3, ge=1, le=100)
     repositories: list[Repository] = Field(min_length=1, max_length=50)
     apps: dict[Name, App] = Field(min_length=1, max_length=100)
-    workers: dict[Name, Worker] = Field(default_factory=default_workers, min_length=1, max_length=100)
-    staff: dict[Name, Staff] = Field(
-        default_factory=lambda: {"GitHubManager": Staff(), "ProjectManager": Staff()}
-    )
+    workers: dict[Name, Worker] = Field(min_length=1, max_length=100)
+    staff: dict[Name, Staff]
     steps: dict[Name, dict] = Field(max_length=4096)
     choice_presets: dict[Name, dict] = Field(default_factory=dict, max_length=128)
     pipelines: dict[Name, dict] = Field(min_length=1, max_length=64)
     umbrella_pipeline: Name = "umbrella"
     default_pipeline: Name = "develop"
-    routes: dict[Label, Name] = Field(default_factory=dict)
-    schedules: dict[Name, Job] = Field(default_factory=default_jobs)
-    peers: dict[Label, str] = Field(default_factory=dict)
-    base_prompts: dict[Name, Prompt] = Field(default_factory=legacy_prompts)
+    schedules: dict[Name, Job]
+    base_prompts: dict[Name, Prompt]
     instructions: Prompt = ""
     external_issues: Literal["authorize", "allow"] = "authorize"
     backup: Backup | None = None
@@ -301,8 +277,10 @@ class Project(Document):
 
     @model_validator(mode="before")
     @classmethod
-    def migrate(cls, value):
-        return flow.project_graph(value)
+    def seed_workflow(cls, value):
+        if isinstance(value, dict) and not {"pipelines", "steps"}.intersection(value):
+            return {**documents.seed(), **value}
+        return value
 
     @model_validator(mode="after")
     def cross_check(self):
@@ -320,20 +298,13 @@ class Project(Document):
         for worker in self.workers.values():
             if worker.app and worker.app not in self.apps:
                 raise ValueError("Worker references an unknown App")
-        if self.label.strip().casefold() == UMBRELLA or any(
-            tag.strip().casefold() == UMBRELLA for tag in (*self.routes, *self.peers)
-        ):
-            raise ValueError(
-                "Reserve umbrella for project plans. Use a separate intake label and route labels."
-            )
-        if self.default_pipeline not in self.pipelines or set(self.routes.values()) - self.pipelines.keys():
-            raise ValueError("Check the default pipeline and label routes")
+        if self.label.strip().casefold() == UMBRELLA:
+            raise ValueError("Reserve umbrella for project plans. Use a separate intake label.")
+        if self.default_pipeline not in self.pipelines:
+            raise ValueError("Check the default pipeline")
         if self.pipelines.get(self.umbrella_pipeline, {}).get("input") != "objective":
             raise ValueError("Choose an objective pipeline for the umbrella label.")
-        if any(
-            self.pipelines[key].get("input", "task") != "task"
-            for key in (self.default_pipeline, *self.routes.values())
-        ):
+        if self.pipelines[self.default_pipeline].get("input", "task") != "task":
             raise ValueError("Choose task pipelines for ordinary intake.")
         for name, preset in self.choice_presets.items():
             library.check_choice(preset, "Preset " + name)
@@ -343,21 +314,10 @@ class Project(Document):
         for job in self.schedules.values():
             if job.agent != "GitHubManager" and job.agent not in self.workers:
                 raise ValueError("Schedules can run project Workers and the GitHub Manager")
-            if (
-                "assignment" not in job.model_fields_set
-                and job.agent in self.workers
-                and self.workers[job.agent].role == "Architect"
-            ):
-                # Projects saved before the schedule had a distinct assignment.
-                job.assignment = "plan"
             if job.assignment == "plan" and job.agent not in self.workers:
                 raise ValueError("Choose a Worker to assess project plans.")
             if job.agent in self.workers and self.workers[job.agent].role == "Merger":
                 raise ValueError("A Merger needs an approved card")
-        for label, branch in self.peers.items():
-            Repository.valid_branch(branch)
-            if label.casefold() == self.label.casefold():
-                raise ValueError("Each participating installation needs a distinct label")
         return self
 
 

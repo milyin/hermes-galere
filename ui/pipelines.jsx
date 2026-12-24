@@ -7,40 +7,24 @@ export function boundPipe(p, steps) {
   if (!p || !steps) return p
   return {
     ...p,
-    states: Object.fromEntries(Object.entries(p.states).map(([k, node]) => [k, resolve(p, node, steps)])),
+    states: Object.fromEntries(Object.entries(p.states).map(([k, node]) => [k, resolve(node, steps)])),
   }
 }
 export const definition = (row, cfg) =>
   row.snapshot
     ? boundPipe(row.snapshot.pipelines?.[row.snapshot.active], row.snapshot.steps)
     : boundPipe(cfg.pipelines[row.active_pipeline || row.pipeline], cfg.steps)
-const previousOutputs = {
-  propose: 'proposal',
-  check_proposal: 'proposal',
-  apply: 'plan',
-  verify_plans: 'plan',
-  merge: 'integration',
-  verify_delivery: 'integration',
-  verify_goal: 'findings',
-  check_goal: 'findings',
-  check_findings: 'findings',
-  assess: 'assessment',
-  targets: 'assessment',
-  check_tasks: 'assessment',
-}
 export const publishes = (node, ...kinds) =>
-  Object.values(node?.choices || {}).some(({ publish }) => kinds.includes(publicationDuty(publish))) ||
-  [node?.assignment, ...Object.values(node?.checks || {})].some((op) => kinds.includes(previousOutputs[op]))
+  Object.values(node?.choices || {}).some(({ publish }) => kinds.includes(publicationDuty(publish)))
 export const currentNode = (row, cfg) => {
   const p = definition(row, cfg)
   return p?.states?.[row.node || p.entry]
 }
 export const isGoal = (row) =>
   (!row?.snapshot && row?.selection?.input === 'objective') ||
-  row?.snapshot?.tracking ||
   inputOf(row?.snapshot?.pipelines?.[row.snapshot.active]) === 'objective'
 export const isReport = (row) =>
-  !!row?.snapshot?.report_worker || inputOf(row?.snapshot?.pipelines?.[row.snapshot.active]) === 'report'
+  inputOf(row?.snapshot?.pipelines?.[row.snapshot.active]) === 'report'
 
 const rekey = (map, original, name) =>
   Object.fromEntries(Object.entries(map).map(([k, v]) => [k === original ? name : k, v]))
@@ -72,7 +56,7 @@ export function stepTitle(node, catalog) {
   )
 }
 
-export function Diagram({ pipe, steps, workers, signals, active, past = [], name }) {
+export function Diagram({ pipe, steps, workers, active, past = [], name }) {
   const {
     state: { catalog },
   } = useApp()
@@ -80,7 +64,7 @@ export function Diagram({ pipe, steps, workers, signals, active, past = [], name
   return (
     <ol className="gl-map" aria-label={name + ' steps'}>
       {sequence.map((id, i) => {
-        const s = resolve(pipe, pipe.states[id], steps)
+        const s = resolve(pipe.states[id], steps)
         const agent = workers?.[s.worker]
         const done = past.filter((e) => e.step === id)
         const now = active === id
@@ -155,7 +139,7 @@ export function Diagram({ pipe, steps, workers, signals, active, past = [], name
             </div>
             <div className="gl-map-links">
               {Object.entries(s.on).map(([signal, r]) => {
-                const hint = conditions(s, signal, signals, catalog)
+                const hint = conditions(s, signal, catalog)
                 const loop = r.to && sequence.indexOf(r.to) <= i
                 const used = done.some((x) => x.result === signal)
                 return (

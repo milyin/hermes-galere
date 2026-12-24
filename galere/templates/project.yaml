@@ -22,6 +22,4 @@ apps: {}
 # Default App alias by Worker. Repository assignments take precedence.
 worker_apps: {}
 
-# Other installations participating in closure, keyed by their intake labels.
-peers: {}
 backup:
