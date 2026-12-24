@@ -110,13 +110,20 @@
 <p>Galère accepts one unencrypted RSA private key per file, up to 64 KiB. It saves the key under its App ID in the default Hermes profile's <code>GALERE_GITHUB_KEYS</code> secret. The standard local Hermes store uses the profile's <code>.env</code> file. Base64 is reversible. Protect the profile and its backups as carefully as the original download. The project Git history, card database and managed Staff profiles receive no copy from the importer.</p>
 <p>Every project using the same App ID shares the key. To rotate it, generate and import a new key for that ID, confirm <strong>Replace key</strong>, and run <strong>Verify access</strong> before revoking the old key on GitHub. Keys for other Apps stay in place.</p>
 <p>The key store requires a JSON map of App IDs to base64 keys. An unsupported setting blocks import. Preserve the original keys securely and restore a valid map before adding an App.</p>
+<h2 id="assign-apps-to-profiles">Assign Apps to profiles<a class="permalink" href="#assign-apps-to-profiles" aria-label="Link to Assign Apps to profiles">#</a></h2>
+<p>Open <a href="/hermes-galere/pr-preview/pr-66/docs/images/github-settings.png"><strong>Settings → GitHub</strong></a> in the default Hermes profile. <strong>Add App</strong> opens the setup guide. The list includes keys imported from the command line and from project setup. Each row shows the App ID, the bot name when known and the services and projects that use the key.</p>
+<ul>
+<li><strong>Service profiles</strong> apply across projects. Choose an App for the Repair Service before <a href="/hermes-galere/pr-preview/pr-66/docs/maintenance/#review-a-local-repair">enabling publication</a>. The Technician can have an App assigned but has no GitHub actions.</li>
+<li><strong>Project profiles</strong> apply to the selected project. Choose a GitHub Manager or Project Manager App for each repository. Galère looks up the installation, reuses a matching alias or adds one, and saves the assignment to project Git. Choose <strong>Repository default</strong> to clear an override. <a href="/hermes-galere/pr-preview/pr-66/docs/projects/#several-repositories-or-apps">Worker assignments</a> stay in <strong>Project → General</strong>.</li>
+</ul>
+<p>To remove a key, clear or change its assignments first, including any backup. Choose <strong>Remove</strong> and confirm. Keep a secure backup if you plan to use the key again. Removing it from Hermes leaves the GitHub App, its installations and unused project aliases in place.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/0bbdbf915cf6d1b6b93bcf975ef7cdb1535a6616/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/39f7e0d17c91aec6e3d829e94f4462a99a10c6ac/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-66/docs/github-app/"><span>Previous</span>Create a GitHub App</a><a href="/hermes-galere/pr-preview/pr-66/docs/connect/"><span>Next</span>Connect a project</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#import-from-a-terminal-instead">Import from a terminal instead</a><a class="h2" href="#storage-and-rotation">Storage and rotation</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#import-from-a-terminal-instead">Import from a terminal instead</a><a class="h2" href="#storage-and-rotation">Storage and rotation</a><a class="h2" href="#assign-apps-to-profiles">Assign Apps to profiles</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">
