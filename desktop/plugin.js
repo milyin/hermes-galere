@@ -1,4 +1,4 @@
-const GALERE_BUILD = "3234ee23b6ab3a03";
+const GALERE_BUILD = "d54f3b38823752c6";
 // main.jsx
 import React19, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState18, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -6484,7 +6484,7 @@ function Workflow() {
       onClick: () => open({ pipe: k })
     },
     display(row)
-  )), /* @__PURE__ */ React16.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React16.createElement(Button, { "aria-pressed": page === "defaults", onClick: () => open({ page: "defaults" }) }, "Defaults & limits")), /* @__PURE__ */ React16.createElement("div", { className: "gl-design-section", tabIndex: -1, ref: section }, problem && !problem.step && !problem.id && problem.field !== "limit" && problem.editor !== "name" && /* @__PURE__ */ React16.createElement("div", { className: "gl-design-error", tabIndex: -1 }, /* @__PURE__ */ React16.createElement(Problem, null, problem.message)), library ? /* @__PURE__ */ React16.createElement(Library, null) : page === "defaults" ? /* @__PURE__ */ React16.createElement(Defaults, { ...model }) : /* @__PURE__ */ React16.createElement("section", { className: "gl-panel gl-pipeline", "aria-label": "Pipeline " + display(p) }, /* @__PURE__ */ React16.createElement("div", { className: "gl-pipe-head" }, /* @__PURE__ */ React16.createElement("div", { className: "gl-pipe-title" }, view.editor === "name" ? /* @__PURE__ */ React16.createElement("div", { className: "gl-rename" }, /* @__PURE__ */ React16.createElement(
+  )), /* @__PURE__ */ React16.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React16.createElement(Button, { "aria-pressed": page === "defaults", onClick: () => open({ page: "defaults" }) }, "Defaults & limits")), /* @__PURE__ */ React16.createElement("div", { className: "gl-design-section", tabIndex: -1, ref: section }, problem && !problem.step && !problem.id && problem.field !== "limit" && problem.editor !== "name" && /* @__PURE__ */ React16.createElement("div", { className: "gl-design-error", tabIndex: -1 }, /* @__PURE__ */ React16.createElement(Problem, null, problem.message)), library ? /* @__PURE__ */ React16.createElement(Library, null) : page === "defaults" ? /* @__PURE__ */ React16.createElement(Defaults, { ...model, saving }) : /* @__PURE__ */ React16.createElement("section", { className: "gl-panel gl-pipeline", "aria-label": "Pipeline " + display(p) }, /* @__PURE__ */ React16.createElement("div", { className: "gl-pipe-head" }, /* @__PURE__ */ React16.createElement("div", { className: "gl-pipe-title" }, view.editor === "name" ? /* @__PURE__ */ React16.createElement("div", { className: "gl-rename" }, /* @__PURE__ */ React16.createElement(
     Input,
     {
       label: "Pipeline name",
@@ -6560,7 +6560,7 @@ function Workflow() {
     "Remove pipeline"
   )), view.editor === "name" && /* @__PURE__ */ React16.createElement("p", { className: "gl-name-note" }, stored ? "Intake, handoffs and future restarts follow a new name. Started cards keep their captured steps." : "Copy of " + (view.copyOf || "an existing pipeline") + ". Choose this pipeline on a card or set a handoff.", " ", nameHelp), /* @__PURE__ */ React16.createElement(StepList, null))), /* @__PURE__ */ React16.createElement("p", null, "Waiting cards use the latest saved workflow when they start. Started cards keep their", " ", /* @__PURE__ */ React16.createElement(Doc, { topic: "snapshot" }, "captured workflow"), "."))), /* @__PURE__ */ React16.createElement(SaveBar, { editor, alsoProject: identities(cfg) !== identities(project.config) })));
 }
-function Defaults({ d, cfg, action }) {
+function Defaults({ d, cfg, action, saving }) {
   const options = (kind) => Object.entries(d.pipelines).filter(([, p]) => inputOf(p) === kind).map(([id2, p]) => [id2, display(p)]);
   return /* @__PURE__ */ React16.createElement(React16.Fragment, null, /* @__PURE__ */ React16.createElement(
     Panel,
@@ -6572,6 +6572,7 @@ function Defaults({ d, cfg, action }) {
       Input,
       {
         label: "Umbrella pipeline",
+        disabled: saving,
         options: options("objective"),
         value: d.umbrella_pipeline,
         onChange: (v) => action((x) => {
@@ -6582,6 +6583,7 @@ function Defaults({ d, cfg, action }) {
       Input,
       {
         label: "Default pipeline",
+        disabled: saving,
         note: "Also used for manual cards unless you choose another pipeline.",
         options: options("task"),
         value: d.default_pipeline,
@@ -6600,6 +6602,7 @@ function Defaults({ d, cfg, action }) {
       Input,
       {
         label: "Maximum visits to the same Worker step",
+        disabled: saving,
         type: "number",
         value: d.loop_limit,
         min: 1,

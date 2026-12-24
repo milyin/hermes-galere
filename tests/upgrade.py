@@ -19,10 +19,9 @@ from .local_model import codex_home, endpoint
 from .native import Native, isolated
 from .native_browser import open_galere, webapp_context
 
-# Last build before check_prerequisites existed. Its mounted API reproduced
-# "Unknown operator command" after a successful install and Plugin Doctor.
-BASE = "605920f797f2bbe7768b947444b62e46698add0d"
-PREREQUISITES = "37de479ae503e458d2d1195cbda765bdc6698d18"
+# Galère 0.8.0 uses the supported SQLite schema 5. Exercise a live code
+# replacement on an empty installation without requiring a data migration.
+BASE = "bc16a403c4c4bcbbe9c25275f5b5313433068122"
 REPO = "milyin/hermes-galere"
 CASES = ("fresh", "force", "update", "unopened", "repair")
 
@@ -145,17 +144,7 @@ def check_page(native, page, build, label, shots, *, reload=False):
         try:
             with page.expect_response(request_for("view", "overview"), timeout=60000) as initial:
                 app = open_galere(native, page, reload=reload)
-            response = initial.value
-            if response.status == 200 and response.json() == {
-                "ok": False,
-                "error": "This data needs a newer Galère. Restore the matching plugin version.",
-            }:
-                # The stale mount cannot open the migrated SQLite database.
-                # Require the verified gateway to serve the overview and both checks.
-                mounted = {}
-                print("Observed the old HTTP reader after the database upgrade", flush=True)
-            else:
-                mounted = value(response)
+            mounted = value(initial.value)
             return verify_setup(native, app, page, build, label, shots, mounted, http, rpc)
         finally:
             page.remove_listener("response", collect)
@@ -219,26 +208,6 @@ def verify_setup(native, app, page, build, label, shots, mounted, http, rpc):
     return direct
 
 
-def previous_release(native, page, shots):
-    """Observe the original failed response, then repair this same live installation."""
-    with document_requests(page) as request_for:
-        with page.expect_response(request_for("action", "check_prerequisites"), timeout=95000) as first:
-            app = open_galere(native, page, reload=True)
-    response = first.value
-    assert response.status == 200
-    body = response.json()
-    if body.get("ok") is True:
-        # A future host may remount these older releases on its own.
-        expect(app.get_by_text("No key", exact=True)).to_be_visible()
-        print("Hermes refreshed the earlier API itself", flush=True)
-    else:
-        assert body.get("ok") is False and "Unknown operator command" in body["error"]
-        expect(app.get_by_role("alert")).to_contain_text("Unknown operator command")
-        expect(app.get_by_role("table", name="Prerequisites")).to_contain_text("—")
-        print("Reproduced HTTP 200 with 'Unknown operator command' on 37de479", flush=True)
-    capture(app, shots, "repair-before")
-
-
 def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, published=False):
     agent, home = isolated(root, hermes, systemd)
     os.environ.update(
@@ -275,8 +244,6 @@ def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, pub
         return json.loads((package / "dashboard/manifest.json").read_text())["build"]
 
     if case != "fresh":
-        if case == "repair":
-            base = BASE
         old = git(remote, "rev-parse", "--verify", "--end-of-options", base + "^{commit}")
         assert old != target, "Use a different base for a live upgrade"
         install("--yes-deps", commit=old)
@@ -296,12 +263,8 @@ def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, pub
                         app = open_galere(native, page)
                 value(before.value)
                 expect(app.get_by_role("heading", name="Connect your first repository")).to_be_visible()
-                if app.get_by_role("table", name="Prerequisites").count():
-                    expect(app.get_by_text("No key", exact=True)).to_be_visible(timeout=90000)
-            if case == "repair":
-                install("--force", commit=PREREQUISITES)
-                native.command("plugins", "doctor", "galere", "--ci")
-                previous_release(native, page, shots)
+                expect(app.get_by_text("No key", exact=True)).to_be_visible(timeout=90000)
+                capture(app, shots, case + "-before")
             if case == "update":
                 git(remote, "update-ref", "refs/heads/main", target)
                 native.command("plugins", "update", "galere", timeout=180)
@@ -320,7 +283,6 @@ def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, pub
                 assert verify_disk() == build
                 check_page(native, page, build, "fresh-reinstalled", shots, reload=True)
             page.context.close()
-            # A fresh browser alone did not repair the original failure.
             page = webapp_context(native, browser).new_page()
             direct = check_page(native, page, build, case + "-new-browser", shots)
             page.context.close()

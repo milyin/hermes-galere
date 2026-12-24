@@ -148,7 +148,7 @@ COMMANDS = {
     },
     "ProjectManager": {
         "configure": "Complete config object and revision from configuration. Confirm scope with the operator.",
-        "label": "issue URL and label. Add a configured route or intake label at the operator's request.",
+        "label": "issue URL and label. Add the project's intake label at the operator's request.",
     },
     "Technician": {
         "health": "Inspect problems including blocked Worker reasons, incidents, current runs and samples.",

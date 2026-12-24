@@ -336,7 +336,7 @@ export function Workflow() {
                 {library ? (
                   <Library />
                 ) : page === 'defaults' ? (
-                  <Defaults {...model} />
+                  <Defaults {...model} saving={saving} />
                 ) : (
                   <section className="gl-panel gl-pipeline" aria-label={'Pipeline ' + display(p)}>
                     <div className="gl-pipe-head">
@@ -469,7 +469,7 @@ export function Workflow() {
   )
 }
 
-function Defaults({ d, cfg, action }) {
+function Defaults({ d, cfg, action, saving }) {
   const options = (kind) =>
     Object.entries(d.pipelines)
       .filter(([, p]) => inputOf(p) === kind)
@@ -488,12 +488,14 @@ function Defaults({ d, cfg, action }) {
         <div className="gl-pad">
           <Input
             label="Umbrella pipeline"
+            disabled={saving}
             options={options('objective')}
             value={d.umbrella_pipeline}
             onChange={(v) => action((x) => { x.umbrella_pipeline = v })}
           />
           <Input
             label="Default pipeline"
+            disabled={saving}
             note="Also used for manual cards unless you choose another pipeline."
             options={options('task')}
             value={d.default_pipeline}
@@ -508,6 +510,7 @@ function Defaults({ d, cfg, action }) {
         <div className="gl-pad">
           <Input
             label="Maximum visits to the same Worker step"
+            disabled={saving}
             type="number"
             value={d.loop_limit}
             min={1}

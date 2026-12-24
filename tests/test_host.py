@@ -165,6 +165,8 @@ def test_registered_project_staff_scope(tmp_path):
     with lab.store.transaction() as tx:
         tx.execute("INSERT INTO profiles VALUES('manager','ProjectManager',?,1)", lab.project)
         pm = tx.one("SELECT * FROM profiles WHERE name='manager'")
+    label_help = lab.service.staff(pm, "help", {})["actions"]["label"]
+    assert "intake label" in label_help and "route" not in label_help
     doc = lab.service.staff(pm, "configuration", {})
     doc["config"]["slots"] = 2
     lab.service.staff(pm, "configure", doc)
