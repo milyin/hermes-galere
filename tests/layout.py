@@ -154,6 +154,7 @@ def layout(w):
         "Stats",
         "Settings",
         "Services",
+        "GitHub",
         "Repairs",
         "Project",
         "Runs",

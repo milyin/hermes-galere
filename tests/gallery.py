@@ -166,6 +166,16 @@ def gallery(w, folder):
     w.nav("workflow.yaml")
     w.has("Current template")
     capture("workflow-yaml", 970)
+    w.nav("Repairs")
+    capture("repairs", 640)
+    w.home.secret = '{"1":"fixture","24":"fixture","36":"fixture"}'
+    w.home.service.operator("assign_app", dict(role="RepairService", app_id=24, expected=None))
+    w.click("Refresh")
+    w.tab("GitHub")
+    w.has("Used by Repair Service")
+    capture("github-settings")
+    w.home.secret = ""
+    w.home.service.operator("assign_app", dict(role="RepairService", app_id=None, expected=24))
     pipeline_guide(w, folder)
     assert not w.failures
 

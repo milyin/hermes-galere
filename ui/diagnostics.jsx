@@ -8,6 +8,8 @@ const names = {
   'card.track': 'Checking and tracking an umbrella issue',
   check_update: 'Checking for Galère updates',
   update_plugin: 'Updating Galère',
+  assign_app: 'Updating the profile’s GitHub App',
+  remove_app: 'Removing a GitHub App key',
   repair_access: 'Checking Repair Service publication access',
   repair_apply: 'Applying a local Galère patch',
   repair_publish: 'Publishing a Galère issue and pull request',

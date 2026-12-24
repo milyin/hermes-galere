@@ -53,19 +53,26 @@ const scopes = {
   Backup: 'Sync this project’s settings and Worker notes with a dedicated GitHub repository.',
   Services: 'Manage the Technician and Repair Service for all projects.',
   System: 'Shared by all projects on this Hermes installation.',
+  GitHub: 'Manage GitHub Apps and assign them to Staff profiles.',
   Repairs: 'Local reports from the Repair Service across all projects.',
   'Developer settings': 'Applies immediately to all Galère projects in this browser.',
 }
 const numeric = (value) => (validId(String(value)) ? Number(value) : value)
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
-const globalTabs = ['System', 'Services', 'Repairs', 'Updates', 'Developer settings']
+const globalTabs = ['System', 'Services', 'GitHub', 'Repairs', 'Updates', 'Developer settings']
 
 export function Settings() {
-  const { state, selection, destination, guard } = useApp()
+  const { state, selection, destination, guard, defaultProfile } = useApp()
   const [section, show] = useState(
     destination?.repair ? 'Repairs' : globalTabs.includes(destination) ? destination : 'System',
   )
+  const scope =
+    section === 'Repairs' && !defaultProfile
+      ? 'Open the default Hermes profile to manage repairs.'
+      : section === 'Repairs' && !state.service_apps.RepairService
+        ? 'Assign the Repair Service App in Settings → GitHub before enabling publication.'
+        : scopes[section]
   return (
     <Tabs
       items={globalTabs}
@@ -73,7 +80,7 @@ export function Settings() {
       label="Settings"
       choose={(tab) => guard(() => show(tab))}
     >
-      {section !== 'Updates' && <Heading name={section} note={scopes[section] + ' Galère ' + state.version} />}
+      {section !== 'Updates' && <Heading name={section} note={scope + ' Galère ' + state.version} />}
       {section === 'System' && (
         <>
           <Scheduler />
@@ -82,6 +89,7 @@ export function Settings() {
         </>
       )}
       {section === 'Services' && <Team installation />}
+      {section === 'GitHub' && <GitHubSettings />}
       {section === 'Repairs' && (
         <>
           <RepairAccess />
@@ -1162,39 +1170,121 @@ function Limits() {
   )
 }
 
+function GitHubSettings() {
+  const { state, project, act, ask, open, defaultProfile, setup } = useApp()
+  const apps = useQuery(defaultProfile ? 'github_apps' : null, {})
+  if (!defaultProfile) return <p>Open the default Hermes profile to manage GitHub Apps.</p>
+  if (!apps) return <p role="status">Loading GitHub Apps…</p>
+
+  const cfg = project?.config
+  const choices = apps.map(({ id, slug }) => {
+    const name = slug || setup.report?.apps.find((a) => a.id === id)?.slug
+    return [id, name ? name + '[bot] · App ' + id : 'App ' + id]
+  })
+  const select = (role, repo) => {
+    const app = repo ? cfg.apps[repo.identities[role] || '']?.id : state.service_apps[role]
+    const fallback = repo ? 'Repository default · App ' + cfg.apps[repo.app].id : 'Unassigned'
+    const options = [['', fallback], ...choices]
+    if (app && !apps.some((a) => a.id === app)) options.push([app, 'App ' + app + ' · missing key'])
+    return (
+      <Input
+        key={role}
+        label={repo && cfg.repositories.length > 1 ? label(role) + ' · ' + repo.name : label(role)}
+        value={app || ''}
+        options={options}
+        onChange={(v) =>
+          act('assign_app', {
+            role,
+            app_id: v ? Number(v) : null,
+            ...(repo ? { repository: repo.name, revision: project.revision } : { expected: app ?? null }),
+          })
+        }
+      />
+    )
+  }
+  return (
+    <>
+      <Panel
+        name="GitHub Apps"
+        sub="Keys are shared across projects. Reassign an App before removing its key from Hermes."
+        action={
+          <Button icon="plus" onClick={() => open('appSetup', { allowBackup: true })}>
+            Add App
+          </Button>
+        }
+      >
+        {!apps.length && <Empty>No GitHub Apps saved.</Empty>}
+        {apps.map(({ id, used_by: uses }, i) => (
+          <div className="gl-line" key={id}>
+            <strong>{choices[i][1]}</strong>
+            <small>{uses.length ? 'Used by ' + uses.join(', ') : 'Unassigned'}</small>
+            <span className="gl-spacer" />
+            <Button
+              tone="dangerText small"
+              aria-label={'Remove App ' + id}
+              disabled={!!uses.length}
+              onClick={() =>
+                ask(
+                  'Remove App',
+                  'Delete the private key for App ' + id +
+                    ' from Hermes? Keep a backup if you plan to use it again. The GitHub registration and installations stay in place.',
+                  () => act('remove_app', { app_id: id }, setup.invalidate),
+                )
+              }
+            >
+              Remove
+            </Button>
+          </div>
+        ))}
+      </Panel>
+      <Panel
+        name="Service profiles"
+        sub="Changes apply immediately across projects. Changing the Repair Service App turns off publication. Enable it separately in Settings → Repairs."
+      >
+        <div className="gl-pad gl-stack">
+          <div className="gl-form">
+            {select('RepairService')}
+            {select('Technician')}
+          </div>
+          <small>
+            For Galère repairs, the App needs write access to issues, contents and pull requests on
+            milyin/hermes-galere. Each publication requires confirmation. The Technician has no GitHub actions.
+          </small>
+        </div>
+      </Panel>
+      {project && (
+        <Panel
+          name={'Project profiles · ' + cfg.name}
+          sub="Each choice saves a repository assignment to project Git. Manage Worker and repository defaults in Project → General."
+        >
+          {cfg.repositories.map((repo) => (
+            <div className="gl-pad gl-rule gl-stack" key={repo.name}>
+              <strong>{repo.name}</strong>
+              <div className="gl-form">
+                {select('GitHubManager', repo)}
+                {select('ProjectManager', repo)}
+              </div>
+            </div>
+          ))}
+        </Panel>
+      )}
+    </>
+  )
+}
+
 function RepairAccess() {
   const { state, act, defaultProfile } = useApp()
-  const app = state.repair_app
-  const [id, setId] = useState('')
-  const enable = (enabled) =>
-    act('repair_access', { enabled, app_id: enabled ? Number(id) : undefined, expected: app }, () => setId(''))
+  const id = state.service_apps.RepairService
   return (
     <Panel name="Repair Service GitHub access">
-      <div className="gl-pad gl-stack">
-        <p>
-          Publication is optional. The App needs Issues, Contents and Pull requests write access on
-          milyin/hermes-galere. Each publication requires your confirmation.
-        </p>
-        {!defaultProfile ? (
-          <p>Open the default Hermes profile to manage repairs.</p>
-        ) : (
-          <>
-            {app ? (
-              <p>Verified {app.slug}[bot] · App {app.id} · Installation {app.installation}</p>
-            ) : (
-              <Input
-                label="Repair Service App ID"
-                value={id}
-                onChange={setId}
-                inputMode="numeric"
-                note="Use an App imported in System. Select the checkbox to verify access."
-              />
-            )}
-            <Check checked={!!app} disabled={!app && !validId(id)} onChange={enable}>
-              Allow Repair Service to publish issues and pull requests
-            </Check>
-          </>
-        )}
+      <div className="gl-pad gl-repair-access">
+        <Check
+          checked={!!state.repair_app}
+          disabled={!defaultProfile || !id}
+          onChange={(enabled) => act('repair_access', { enabled, app_id: id, expected: state.repair_app })}
+        >
+          Allow Repair Service to publish issues and pull requests
+        </Check>
       </div>
     </Panel>
   )
