@@ -60,13 +60,10 @@ const activityNames = {
   'pipeline.transition': 'Pipeline advanced',
   'pipeline.loop': 'Repeated route paused',
   'pipeline.preflight': 'Evidence changed before a turn',
-  'pipeline.migrated': 'Pipeline upgraded',
   'pipeline.renamed': 'Pipeline renamed for future starts',
-  'config.migrated': 'Project configuration upgraded',
   'template.requested': 'Requested template merge help',
   'template.proposed': 'Repair Service proposal ready',
   'template.failed': 'Template proposal failed',
-  'config.migration_failed': 'Project upgrade paused',
   'verification.pending': 'Reply saved for another GitHub check',
   'verification.resumed': 'Rechecking the saved reply',
   'result.invalid': 'Worker reply rejected',
@@ -129,7 +126,6 @@ function EventList({ events }) {
                 {x.details.job ? ' · ' + x.details.job : ''}
                 {x.details.pipeline &&
                   ' · ' + x.details.pipeline + (x.details.step ? ' / ' + x.details.step : '')}
-                {x.kind === 'pipeline.migrated' && ' · Previously ' + x.details.previous}
                 {x.kind === 'result.invalid' &&
                   ' · ' + x.details.category + ' · ' + x.details.field + ' · Attempt ' + x.details.attempt}
                 {x.card && !row ? ' · Previous card ' + id(x.card) : ''}
@@ -763,8 +759,8 @@ function Captured({ row, events }) {
           when this card starts.
           {row.selection?.manual
             ? ' This card uses the selected pipeline.'
-            : row.selection?.labels?.length
-              ? ' Routing follows the current rules for the original intake labels.'
+            : isGoal(row)
+              ? ' This card follows the umbrella pipeline.'
               : ' This card follows the project default.'}
         </p>
         <details className="gl-graph-details">
@@ -778,16 +774,6 @@ function Captured({ row, events }) {
           />
         </details>
       </div>
-    )
-  if (!snapshot.pipelines)
-    return (
-      <p>
-        Earlier workflow · {row.pipeline} ·{' '}
-        {snapshot.report_worker
-          ? 'Report handled by ' + snapshot.report_worker
-          : (snapshot.steps || []).join(' → ')}{' '}
-        · execution {row.generation}
-      </p>
     )
   const path = events
     .filter((e) => e.kind === 'pipeline.transition' && e.details.generation === row.generation)
@@ -838,7 +824,6 @@ function Captured({ row, events }) {
             pipe={snapshot.pipelines[name]}
             steps={snapshot.steps}
             workers={snapshot.workers}
-            signals={snapshot.signals}
             active={name === current && !row.closed ? row.node : undefined}
             past={path.filter((e) => e.pipeline === name)}
           />
@@ -1199,11 +1184,7 @@ export function CardEditor({ row }) {
     (key) => inputOf(project.config.pipelines[key]) === (isGoal(row) ? 'objective' : 'task'),
   )
   const automatic = latest?.automatic_pipeline || project.config.default_pipeline
-  const method = isGoal(row)
-    ? 'Umbrella rule'
-    : row?.selection?.labels?.length
-      ? 'Intake rules'
-      : 'Project default'
+  const method = isGoal(row) ? 'Umbrella pipeline' : 'Project default'
   return (
     <Sheet
       name={row ? 'Edit card' : 'New card'}
@@ -1236,7 +1217,7 @@ export function CardEditor({ row }) {
           label="Pipeline"
           note={
             <>
-              {data.pipeline ? 'Keep this pipeline name. ' : 'Follow current routing rules. '}
+              {data.pipeline ? 'Keep this pipeline name. ' : 'Use the current default. '}
               {row?.snapshot ? (
                 <>
                   Changes apply on <Doc topic="snapshot">restart</Doc>.
@@ -1624,7 +1605,7 @@ export function CardSheet({ card }) {
                 'Restart card',
                 'Stop work and return this card to the queue. ' +
                   (row.selection?.manual === false
-                    ? 'Current routing selects ' + row.automatic_pipeline + '. '
+                    ? 'The current default is ' + row.automatic_pipeline + '. '
                     : 'The card will use ' + row.pipeline + '. ') +
                   'Restart clears approval, queued messages, operator control and sessions. ' +
                   'Galère saves the entire workspace on disk, including clean checkouts. Review the saved folder on the card and remove it when safe. ' +

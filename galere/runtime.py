@@ -118,9 +118,6 @@ class Processes:
                 if owner_key(proc.pid) != run["owner_key"]:
                     return None
             elif proc.create_time() != run["started_pid"]:
-                # Pre-migration turns can still be running during an upgrade.
-                if sys.platform.startswith("linux") and run["id"] in proc.cmdline():
-                    raise psutil.AccessDenied(proc.pid)
                 return None
             if proc.status() == psutil.STATUS_ZOMBIE:
                 return None
@@ -356,57 +353,17 @@ def _publication(manager, run, result, raw, output, original, check):
 def verify_worker(manager, run, raw, *, original=None, check=lambda: None):
     """A Worker owns its conclusions. A valid reply follows one configured edge."""
     result = protocol.decode(raw, run)
-    ctx = run["context"]
-    cfg = run["config"]
-    if steps.structured(cfg):
-        output = steps.publication(cfg, result["status"])
-        if not output or output == "integration":
-            # The close operation checks landed revisions against the approval.
-            return {}
-        op = cfg.get("checks", {}).get(result["status"])
+    output = steps.publication(run["config"], result["status"])
+    if output and output != "integration":
         try:
             extra = _publication(manager, run, result, raw, output, original, check)
-        except (Unavailable, harness.Interrupted):
+        except (Unavailable, harness.Interrupted, InvalidAgreement, roadmap.Reassess):
             raise
-        except (InvalidAgreement, roadmap.Reassess) as exc:
-            if op not in steps.STALE | {"targets", "verify_plans"}:
-                raise
-            return {"checked": dict(operation=op, outcome="stale", reason=str(exc)[:1000])}
         except Error as exc:
             if isinstance(exc, GitHubResponseError) and exc.status != 404:
                 raise
-            if not op:
-                raise protocol.InvalidReply(steps.field_path(output), str(exc), "evidence") from exc
-            if op == "verify_plans":
-                raise
-            return {"checked": dict(operation=op, outcome="invalid", reason=str(exc)[:1000])}
-        if not op:
-            return {"published": output, **extra}
-
-        # An earlier saved route has its own visible check and outcomes.
-        info = {"operation": op, "outcome": "verified"}
-        proof = extra.get("report_proof") or {}
-        assessment = extra.get("assessment") or {}
-        if proof.get("check"):
-            info.update(outcome=proof["check"], reason=proof.get("reason", ""))
-        if assessment.get("target_result"):
-            info.update(outcome=assessment["target_result"], reason=assessment.get("target_reason", ""))
-        return {"checked": info, **extra}
-
-    # An already-started inline graph keeps its original evidence rules.
-    assignment = cfg.get("assignment")
-    if ctx.get("source") and (
-        assignment == "develop"
-        or result["status"] == "report"
-        or result["status"] in run["config"].get("report_results", [])
-    ):
-        reports.check_developer(manager.gh, run, raw)
-    if run["config"].get("report_stage"):
-        return {"report_proof": reports.verify_reply(manager, run, raw, original=original, check=check)}
-    if "assessment" in ctx:
-        return {"assessment": roadmap.assessment(manager, run, result)}
-    if "verification" in ctx:
-        return {"review": roadmap.verify_reply(manager, run, raw)}
+            raise protocol.InvalidReply(steps.field_path(output), str(exc), "evidence") from exc
+        return {"published": output, **extra}
     if result.get("updates"):
         return _updates(manager, run, result)
     return {}
@@ -511,7 +468,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                 manager = Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg)
                 original = reports.before_turn(manager, run)
                 check()
-            if "assessment" in run["context"] and "publications" in run["config"]:
+            if "assessment" in run["context"]:
                 log.write(
                     "progress", "Recording the objective and integrated revisions for independent review"
                 )
@@ -641,8 +598,6 @@ def pulse(store):
                 scheduler.reconcile()
                 workspace.clean(store)
                 scheduler.relieve_disk_pressure()
-                if host.refresh_script(store):
-                    diagnostics.step("Updated the scheduler to forward COPILOT_HOME")
                 profiles.refresh_idle(store)
                 diagnostics.step("Check machine limits, schedules and health")
                 scheduler.timers(checked_at=checked_at)

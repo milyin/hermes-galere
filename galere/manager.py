@@ -143,7 +143,7 @@ class Manager:
             ):
                 raise Error("Intake settings changed during this turn. Retry with a fresh Manager run.")
             prerequisites = dependency_fields(tx, self.project, data)
-            pipeline = cards.route(cfg, tags, "objective" if UMBRELLA in tags else "task")
+            kind = "objective" if UMBRELLA in tags else "task"
             if prev:
                 # The issue was reopened and selected for intake again. Keep one
                 # card, but never reuse a closed generation's sessions or approval.
@@ -158,12 +158,12 @@ class Manager:
                     "edit",
                     {
                         "title": issue["title"][:250],
-                        "pipeline": pipeline,
+                        "pipeline": cards.default_pipeline(cfg, kind),
                         "priority": data.get("priority", row["priority"]),
                         **prerequisites,
                     },
                 )
-                return cards.command(tx, self.project, card, "restart", intake_labels=tags)
+                return cards.command(tx, self.project, card, "restart", reopened=True)
             created = cards.create(
                 tx,
                 self.store.ident,
@@ -171,12 +171,11 @@ class Manager:
                 {
                     "title": issue["title"][:250],
                     "links": {"task": url},
-                    "pipeline": pipeline,
                     "priority": data.get("priority", 0),
                     **prerequisites,
                 },
                 source=url,
-                labels=tags,
+                kind=kind,
             )
         if UMBRELLA in tags:
             roadmap._sync(self, self.card(created), issue, {})
@@ -236,12 +235,8 @@ class Manager:
     def _authors(self, row, role):
         with self.store.transaction(read=True) as tx:
             runs = tx.all(
-                """SELECT config,result,json_extract(metrics,'$.published_delivery') AS published_delivery
-                         FROM runs WHERE card=? AND generation=? AND
-                         state='finished' AND purpose!='dialogue' AND
-                         coalesce(json_extract(metrics,'$.checked.outcome'),'verified')='verified'
-                         AND (json_type(config,'$.checks')='object' OR json_type(config,'$.publications')='object' OR result NOT IN
-                         ('decline','changes_requested','blocked','stale','held','reassess','approval_invalidated'))
+                """SELECT config,result FROM runs WHERE card=? AND generation=?
+                         AND state='finished' AND purpose!='dialogue'
                          ORDER BY start DESC,rowid DESC""",
                 row["id"],
                 row["generation"],
@@ -249,18 +244,7 @@ class Manager:
         authors = []
         for r in runs:
             cfg = r["config"]
-            if steps.structured(cfg):
-                author = steps.role_for(steps.publication(cfg, r["result"]))
-                if not author and r["published_delivery"]:
-                    # Another choice may send a published delivery through a
-                    # Tester before the review. Retain the actual producer.
-                    author = "Developer"
-            elif r["result"] in cfg.get("report_results", []):
-                author = "Developer"
-            elif "assignment" in cfg:
-                author = flow.ASSIGNMENT_ROLES.get(cfg["assignment"])
-            else:
-                author = "Reviewer" if cfg["role"] == "QA" else cfg["role"]
+            author = steps.role_for(steps.publication(cfg, r["result"]))
             if author == role:
                 authors.append(cfg)
         return authors
@@ -299,9 +283,6 @@ class Manager:
                     conflicts.append(url)
                 elif pull.get("mergeable") is None:
                     pending.append(url)
-            # Earlier explicit checks leave attribution to the approval step.
-            if "publications" not in run["config"]:
-                continue
             repo = reference(self.cfg, url, "pull")[0]["name"]
             if not linked(pull["body"], run["context"]["source"]):
                 raise Error("Link the original task from each pull request.")
@@ -447,10 +428,7 @@ class Manager:
                 raise InvalidAgreement("Obtain a fresh independent review and explicit operator agreement.")
             with self.store.transaction(read=True) as tx:
                 actual = tx.option("review-" + row["id"])
-            if actual not in (
-                {**proof, "candidate": plan["candidate"]},
-                {"legacy": True, "url": url, "candidate": plan["candidate"]},
-            ):
+            if actual != {**proof, "candidate": plan["candidate"]}:
                 raise InvalidAgreement("The independent review changed. Request another review.")
             if any(
                 actor(c) == self.operator and edited(c) >= edited(decision)
@@ -591,24 +569,6 @@ class Manager:
             if not proof.items() <= record.items():
                 raise InvalidAgreement("Approval changed while waiting for integration")
 
-    def _peers_landed(self, issue, peer_links):
-        needed = {branch for label, branch in self.cfg["peers"].items() if label.casefold() in labels(issue)}
-        if not needed:
-            return True
-        landed = set()
-        for url in dict.fromkeys([*self.gh.references(issue["html_url"]), *peer_links]):
-            pr = self.gh.pull(url)
-            base = pr["base"]["ref"]
-            if not linked(pr["body"], issue["html_url"]):
-                if url in peer_links:
-                    raise Error("Only PRs referencing the same issue count")
-                continue
-            if base in needed and not pr["merged"] and pr["state"] == "open":
-                return False
-            if pr["merged"]:
-                landed.add(base)
-        return needed <= landed
-
     def close(self, data):
         card = data["card"]
         with self.store.transaction(read=True) as tx:
@@ -623,12 +583,12 @@ class Manager:
             ):
                 raise Error("Finish the approved pipeline and its prerequisites first")
         operation = cards.current(row).get("operation")
-        if operation not in {"verify_delivery", "verify_objective", "close"}:
+        if operation != "close":
             raise Error("Wait for the configured close operation.")
         if row["unfinished"]:
             self._outcome(
                 row,
-                "incomplete" if operation == "verify_objective" else "stale",
+                "stale",
                 "A required task is still outstanding.",
             )
             raise Error("Wait for outstanding work before closing this objective.")
@@ -640,13 +600,6 @@ class Manager:
         if not issue:
             self._outcome(row, "pending", "Every accepted PR must land on its configured target.")
             raise Error("Every accepted PR must land on its configured target")
-        if operation != "close":
-            row = self._outcome(row, "verified")
-            if cards.current(row).get("operation") != "close":
-                return card
-        if not self._peers_landed(issue, data.get("peers", [])):
-            self._outcome(row, "pending", "Waiting for other participating installations to land.")
-            raise Error("Waiting for other participating installations to land")
         # No network access under a SQLite write lock. Check the same cursor
         # on both sides of the idempotent close.
         with self.store.transaction(read=True) as tx:

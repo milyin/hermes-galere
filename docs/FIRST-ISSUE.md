@@ -52,4 +52,4 @@ Check the link on `main`, the merged PR, the closed issue and the closed card. I
 
 Choose **Overview → Pause project** to stop new work. Let any active runs finish. Closing the browser alone leaves the project active. If you want to undo the example, use the repository’s normal revert process. Restarting a card cannot undo a merge.
 
-Next, [ask a Worker about its work](CARDS.md#talk-to-a-worker) or [choose another pipeline for some issues](PIPELINES.md#route-issues-by-label).
+Next, [ask a Worker about its work](CARDS.md#talk-to-a-worker) or [choose the default task and umbrella pipelines](PIPELINES.md#route-issues-by-label).

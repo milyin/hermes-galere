@@ -117,6 +117,7 @@ def test_app_exchange_repository_scope_and_short_lived_grants():
 
 def test_wrong_git_app_rejected_before_use():
     _, private = key()
+    private = json.dumps({1: private})
     assert unpack(jwt(1, private, 1234567))[1]
     for secret in ("", '{"3":true}', "bad-key", "not-base-64", '{"1":null}'):
         with pytest.raises(Error, match=r"Import a \.pem for GitHub App 1"):
@@ -157,7 +158,7 @@ def test_head_push_time_requires_latest_activity_on_exact_branch_and_commit():
     assert gh.head_pushed_at(dict(head=head)) is None
 
 
-def test_manager_rest_paging_review_threads_peer_discovery_and_lost_write():
+def test_manager_rest_paging_review_threads_and_lost_write():
     writes = []
     issue = dict(state="open")
     seen = []
@@ -176,24 +177,6 @@ def test_manager_rest_paging_review_threads_peer_discovery_and_lost_write():
             return httpx.Response(200, json=issue)
         if path == "pulls/2":
             return httpx.Response(200, json={"number": 2})
-        if path == "issues/1/timeline":
-            assert req.url.params["per_page"] == "100"
-            if req.url.params["page"] == "1":
-                return httpx.Response(200, json=[{"event": "labeled"}] * 100)
-
-            def ref(url):
-                return {"event": "cross-referenced", "source": {"issue": {"pull_request": {"html_url": url}}}}
-
-            return httpx.Response(
-                200,
-                json=[
-                    {"event": "labeled"},
-                    ref(PR),
-                    ref(PR),
-                    ref(ISSUE),
-                    ref(PR.replace("demo", "external")),
-                ],
-            )
         if path in ("issues/1/comments", "pulls/2/reviews", "issues/2/comments", "pulls/2/comments"):
             return httpx.Response(200, json=[dict(body=path)])
         raise AssertionError(path)
@@ -201,8 +184,9 @@ def test_manager_rest_paging_review_threads_peer_discovery_and_lost_write():
     config = Project.parse(project(label="Needs work"))
     client = httpx.Client(transport=httpx.MockTransport(api))
     gh = GitHub(config, {"demo/project": "fixture"}, client)
-    assert gh.references(ISSUE) == [PR] and seen == ["issues/1/timeline"] * 2
+    assert not seen
     assert len(gh.pull(PR)["comments_log"]) == 2
+    assert "issues/1/timeline" not in seen
     assert gh.issue(ISSUE)["state"] == "open"
     gh.close(ISSUE)
     gh.close(ISSUE)
@@ -235,7 +219,7 @@ def test_scoped_app_on_local_https_origin(tmp_path, monkeypatch):
         monkeypatch.setattr(github, "API", api.base)
         ctx = ssl.create_default_context(cafile=api.env["SSL_CERT_FILE"])
         with httpx.Client(verify=ctx, trust_env=False) as http:
-            apps = Apps(api.app_secret, http)
+            apps = Apps(lambda: json.dumps({1: api.app_secret()}), http)
             cfg = Project.parse(project())
             (group,) = apps.verify(cfg)
             assert (
@@ -244,7 +228,7 @@ def test_scoped_app_on_local_https_origin(tmp_path, monkeypatch):
             assert apps.grants(cfg, "GitHubManager") == {"demo/project": "fixture-grant"}
             assert api.issued == 1 and not api.unexpected
             api.permissions = dict(contents="read", issues="write", pull_requests="read")
-            check = Apps(api.app_secret, http).verify(cfg)
+            check = Apps(lambda: json.dumps({1: api.app_secret()}), http).verify(cfg)
             assert check[0]["warning"] == "Check permissions for contents (write), pull requests (write)"
             assert "fixture-grant" not in json.dumps(check)
 

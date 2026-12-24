@@ -140,14 +140,14 @@ def repeat_saves(w, history):
     assert saved.endswith("# Changed after the rename\n")
     # Discard a form change by reverting the raw text to the saved revision.
     w.tab("Pipelines")
-    w.click("Issue routing & limits")
+    w.click("Defaults & limits")
     w.field("Maximum visits to the same Worker step").fill("9")
     w.tab("workflow.yaml")
     assert "loop_limit: 9" in area.input_value()
     area.fill(saved)
     expect(w.button("Save changes")).to_be_disabled()
     w.tab("Pipelines")
-    w.click("Issue routing & limits")
+    w.click("Defaults & limits")
     expect(w.field("Maximum visits to the same Worker step")).to_have_value("3")
     assert history.files()["workflow"] == saved
 
@@ -187,7 +187,7 @@ def merge(w, history):
         expect(area).to_have_value(original["workflow"])
         w.click("Merge")
         w.tab("Pipelines")
-        w.click("Issue routing & limits")
+        w.click("Defaults & limits")
         expect(w.field("Maximum visits to the same Worker step")).to_have_value("6")
         save(w)
         assert history.files(templates=True) == {**old, "workflow": templates["workflow"]}

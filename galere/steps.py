@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 
 from . import documents
-from .step_templates import SLOT
+
+SLOT = "{{choices}}"
 
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,47}")
 FIELD = re.compile(r"reason|links\.[A-Za-z][A-Za-z0-9_-]{0,63}")
@@ -49,7 +50,8 @@ def fields(required, path):
 def bind(placement, definitions):
     if "step" not in placement:
         return placement
-    return {**placement, **definitions[placement["step"]]}
+    definition = definitions[placement["step"]]
+    return {**placement, **definition, "publications": outputs(definition)}
 
 
 def check_definition(name, definition, workers):
@@ -163,89 +165,12 @@ OUTPUTS = {
 }
 
 
-# Earlier project configurations and captured cards can still contain these
-# explicit operations. New workflows never create them.
-PUBLICATIONS = {
-    "check_delivery": (
-        "Check delivery links",
-        "Publishing Worker",
-        "For GitHub tasks, check links.delivery and related PR links. Local tasks can continue without a PR.",
-    ),
-    "check_review": (
-        "Check delivery review",
-        "Reviewing Worker",
-        "Check the independent signature on every reviewed revision or a review citing the original report. Local tasks require no GitHub publication.",
-    ),
-    "check_report": (
-        "Check investigation report",
-        "Reporting Worker",
-        "Check links.report on the original issue, its signature and the absence of pull request deliveries.",
-    ),
-    "check_proposal": (
-        "Check proposal",
-        "Proposing Worker",
-        "Check the latest signed proposal and original report. The proposal must postdate the discussion.",
-    ),
-    "check_tasks": (
-        "Check remaining tasks",
-        "Assessing Worker",
-        "Read the signed plan in links.plan and update the required task list.",
-    ),
-    "check_goal": (
-        "Check whole goal review",
-        "Reviewing Worker",
-        "Verify the independent signed acceptance in links.report against the assessment and every integrated revision.",
-    ),
-    "check_findings": (
-        "Check goal findings",
-        "Reviewing Worker",
-        "Verify the independent signed findings in links.report against the current assessment and targets.",
-    ),
-}
-STALE = {"check_proposal", "check_goal", "check_findings"}
-REPLY_CHECKS = {*PUBLICATIONS, "targets", "verify_plans"}
-PRIOR_OUTPUT = {
-    "check_delivery": "delivery",
-    "check_review": "review",
-    "check_report": "report",
-    "check_proposal": "proposal",
-    "targets": "assessment",
-    "check_tasks": "assessment",
-    "check_goal": "findings",
-    "check_findings": "findings",
-    "verify_delivery": "integration",
-    "verify_plans": "plan",
-}
-REQUIRED = {k: OUTPUTS[o]["require"] for k, o in PRIOR_OUTPUT.items() if OUTPUTS[o]["require"]}
-EXTERNAL = {k: OUTPUTS[o]["external"] for k, o in PRIOR_OUTPUT.items() if OUTPUTS[o]["external"]}
-KINDS = {k: OUTPUTS[o]["input"] for k, o in PRIOR_OUTPUT.items()}
-# Only v1/v2 conversion and historical runs use these names.
-LEGACY = {
-    "develop": {"ready": "check_delivery", "report": "check_report"},
-    "review": {"accept": "check_review"},
-    "merge": {"ready": "verify_delivery"},
-    "propose": {"ready": "check_proposal"},
-    "apply": {"ready": "verify_plans"},
-    "assess": {"ready": "targets", "more_work": "check_tasks"},
-    "verify_goal": {"accept": "check_goal", "decline": "check_findings"},
-}
-
-
 def outputs(definition):
     return {k: v["publish"] for k, v in definition["choices"].items() if "publish" in v}
 
 
-def structured(node):
-    return "publications" in node or "checks" in node
-
-
 def publications(node):
-    if "publications" in node:
-        return node["publications"]
-    if "choices" in node and "checks" not in node:
-        return outputs(node)
-    old = node.get("checks", LEGACY.get(node.get("assignment"), {}))
-    return {key: PRIOR_OUTPUT[value] for key, value in old.items()}
+    return node.get("publications", {})
 
 
 def duty(output):
@@ -258,8 +183,6 @@ def has(node, *kinds):
 
 
 def publication(node, result):
-    if result in node.get("report_results", []):
-        return "report"
     return publications(node).get(result)
 
 
@@ -275,37 +198,7 @@ def required(step, key, *, external=False):
     fields += spec.get("require", [])
     if external:
         fields += spec.get("external", [])
-    if "checks" in step and step.get("on", {}).get(key, {}).get("wait") == "resolution":
-        fields.append("reason")
     return sorted(set(fields))
-
-
-def linked_checks(pipes, name, state):
-    """Compatibility for cards that already had explicit publication checks."""
-    found = {}
-    if "step" not in state:
-        return found
-    for status, route in state["on"].items():
-        if "to" in route:
-            target = pipes[name]["states"][route["to"]]
-        elif "pipeline" in route:
-            pipe = pipes[route["pipeline"]]
-            target = pipe["states"][pipe["entry"]]
-        else:
-            continue
-        op = target.get("operation")
-        if op in REPLY_CHECKS | {"verify_delivery"}:
-            found[status] = op
-    return found
-
-
-def placement(pipes, name, state, registry):
-    if "step" not in state:
-        return state
-    node = bind(state, registry)
-    if legacy := linked_checks(pipes, name, state):
-        return {**node, "checks": legacy}
-    return {**node, "publications": outputs(node)}
 
 
 def role_for(output):

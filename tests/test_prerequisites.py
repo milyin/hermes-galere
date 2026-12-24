@@ -119,7 +119,7 @@ def test_preflight_is_read_only_and_one_good_app_is_enough(gateway):
     result = gateway.inspect()
     assert result["ready"] and result["can_restore"]
     assert result["checks"]["github"] == dict(requirement="at_least_one", available=True, configured=True)
-    assert result["checks"]["approval"] == dict(requirement="optional", available=True, configured=True)
+    assert "approval" not in result["checks"]
     assert result["apps"][1] == dict(id=2, slug="example", backup=True)
     assert result["apps"][2] == {"id": 3}
     assert [m for m, _ in gateway.calls] == ["GET"] * 4
@@ -127,7 +127,7 @@ def test_preflight_is_read_only_and_one_good_app_is_enough(gateway):
         assert secret not in json.dumps(result)
     gateway.calls.clear()
     result = gateway.inspect(app_id=2)
-    assert result["checks"]["approval"]["configured"]
+    assert result["checks"]["codex"]["configured"]
     assert len(gateway.calls) == 3
     assert not gateway.service.read("overview", {})["projects"]
 
@@ -142,22 +142,6 @@ def test_bad_ids_never_select_a_key(gateway, bad_id):
     assert not gateway.calls
 
 
-def test_legacy_key_requires_matching_id_and_keeps_only_public_identifiers(gateway):
-    gateway.secret = key()[1]
-    assert "without an App ID" in gateway.inspect()["checks"]["github"]["error"]
-    assert not gateway.inspect(app_id=2)["ready"]
-    assert not gateway.inspect()["apps"]
-    gateway.installs[1] = [install()]
-    assert gateway.inspect(app_id=1)["ready"]
-    assert gateway.inspect()["ready"]
-    store = gateway.service.store
-    assert keys.app_ids(store, gateway.secret) == [1]
-    with store.transaction(read=True) as tx:
-        assert tx.option(keys.legacy_option(gateway.secret)) == 1
-    assert gateway.secret.encode() not in (store.root / "galere.sqlite3").read_bytes()
-    assert keys.app_ids(store, key()[1]) == []
-
-
 def test_unlabelled_key_cannot_be_overwritten_by_an_unrelated_import(gateway, monkeypatch):
     private = gateway.secret = key()[1]
     new = key()[1]
@@ -169,14 +153,11 @@ def test_unlabelled_key_cannot_be_overwritten_by_an_unrelated_import(gateway, mo
     credentials = SimpleNamespace(get=lambda name: gateway.secret, set=save)
     monkeypatch.setattr(host, "credential_store", lambda: credentials)
     for replace in (False, True):
-        with pytest.raises(Error, match="original App ID"):
+        with pytest.raises(Error, match="App ID map"):
             keys.import_key("2", base64.b64decode(new), replace=replace)
         assert gateway.secret == private
-    # Even a suspended App can authenticate its key. It cannot unlock connection.
-    gateway.installs[1] = [install(suspended_at="yesterday")]
     assert not gateway.inspect(app_id=1)["ready"]
-    assert keys.import_key("2", base64.b64decode(new))
-    assert json.loads(gateway.secret) == {"1": private, "2": new}
+    assert not gateway.calls
 
 
 def test_read_failure_hides_the_provider_error_and_keeps_other_checks(gateway):
@@ -221,7 +202,6 @@ def test_installed_is_distinct_from_configured_and_optional(gateway, monkeypatch
     assert checks["git"]["available"] and not checks["git"]["configured"]
     assert not checks["gh"]["available"] and not checks["gh"]["configured"]
     assert checks["codex"]["error"] == "Storage is full."
-    assert not checks["approval"]["available"]
     assert not checks["github"]["available"]
     assert "hermes" not in checks
     with pytest.raises(Error, match="Storage is full"):

@@ -58,7 +58,7 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 | I want to… | Open |
 | --- | --- |
 | Ask the Project Manager for help or edit a model | **Workflow → Team** for [profiles, Workers and prompts](PIPELINES.md#choose-a-model-and-instructions) |
-| Change who works on certain issues | **Workflow → Pipelines** for [steps and label rules](PIPELINES.md#route-issues-by-label) |
+| Change who works on certain issues | **Workflow → Pipelines** for [steps and pipeline defaults](PIPELINES.md#route-issues-by-label) |
 | Change what happens after a Worker returns a result | **Workflow → Pipelines** → choose a pipeline and change the [destination beside that result](PIPELINES.md#results-and-destinations). |
 | Change a Worker’s instructions or available replies | **Workflow → Operations** for [prompts, choices and required fields](PIPELINES.md#edit-a-worker-step) |
 | Use an updated template | **Workflow → workflow.yaml** or **Project → project.yaml** for [three-way merge and conflict help](CONFIGURATION.md#merge-a-template-update) |

@@ -2,20 +2,18 @@
 
 import pytest
 
-from galere import cards, prompts, reports
-from galere.config import default_workers
+from galere import cards, documents, prompts, reports
 from galere.manager import Manager
-from galere.projects import History
 from galere.store import Error, encode
 
-from .fake import ISSUE, PR, Lab, item, legacy_document
+from .fake import ISSUE, PR, Lab, item
 
 ROOT = ISSUE + "1"
 OTHER = ISSUE + "2"
 REPORT = ISSUE + "#issuecomment-1"
 PROPOSAL = ISSUE + "#issuecomment-2"
 PLAN = ROOT + "#issuecomment-81"
-PLAN_JOB = {"plan": {"agent": "Architect", "cron": "0 8 * * *"}}
+PLAN_JOB = {"plan": {"agent": "Architect", "assignment": "plan", "cron": "0 8 * * *"}}
 
 
 def comment(lab, url, author, text, n, *, source=ISSUE):
@@ -25,7 +23,7 @@ def comment(lab, url, author, text, n, *, source=ISSUE):
     return result
 
 
-def start(lab, *, legacy=False):
+def start(lab):
     lab.forge.open()
     lab.forge.open(ROOT)
     lab.forge.label(ROOT, "umbrella")
@@ -33,36 +31,7 @@ def start(lab, *, legacy=False):
     lab.engine.dispatch()
     developer = lab.active("Developer")
     comment(lab, REPORT, "example[bot]", "Evidence\n" + prompts.signature(developer), 1)
-    if legacy:
-        lab.forge.publish(developer)
-        lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
-        lab.forge.report(lab.active("Reviewer"))
-        lab.act("Reviewer", "accept")
-        history = History(lab.store, lab.project)
-        with lab.store.transaction() as tx:
-            row = tx.card(card)
-            snapshot = {"steps": ["Developer", "Reviewer"], "delivery": "Merger", "tracking": False}
-            config = tx.project(lab.project)["config"]
-            for key in ("steps", "choice_presets", "loop_limit"):
-                config.pop(key)
-            config["default_pipeline"] = "standard"
-            config.pop("umbrella_pipeline")
-            config.update(
-                version=1,
-                pipelines={
-                    "standard": snapshot,
-                    "planning": {"steps": ["Architect", "QA"], "delivery": "Merger", "tracking": True},
-                },
-            )
-            config["workers"]["QA"] = {**config["workers"]["Reviewer"], "role": "QA"}
-            rev = legacy_document(history, config)
-            tx.execute("UPDATE projects SET config=?,revision=? WHERE id=?", encode(config), rev, lab.project)
-            cards.change(
-                tx, row, pipeline="standard", links=dict(task=ISSUE, report=REPORT), snapshot=snapshot
-            )
-            cards.ask_approval(tx, row)
-    else:
-        lab.act("Developer", "report", links=dict(task=ISSUE, report=REPORT))
+    lab.act("Developer", "report", links=dict(task=ISSUE, report=REPORT))
     return card
 
 
@@ -199,29 +168,6 @@ def test_revise_then_apply_and_close_as_architect(tmp_path):
     assert lab.board()[parent]["plan"]["priority"] == 876
     assert lab.board()[parent]["phase"] == "tracking"
     assert not any(e.get("worker") in {"Reviewer", "Merger"} for e in lab.trace)
-
-
-def test_upgrade_keeps_held_card_sessions_and_release(tmp_path):
-    lab = Lab(tmp_path)
-    card = start(lab, legacy=True)
-    lab.operator("card.take", card=card)
-    previous = lab.board()[card]
-    lab.boot()
-    lab.engine.tick()
-    row = lab.board()[card]
-    assert row["state"] == "controlled" and row["phase"] == "report_review"
-    assert row["generation"] == previous["generation"] and row["links"] == previous["links"]
-    assert not lab.pending and not lab.service.read("overview", {})["notices"]
-    with lab.store.transaction(read=True) as tx:
-        assert len(tx.all("SELECT 1 FROM sessions WHERE card=?", card)) == 2
-    lab.operator("card.release", card=card)
-    lab.engine.tick()
-    assert lab.active("Architect")["context"]["links"]["report"] == REPORT
-    propose(lab)
-    lab.operator("card.restart", card=card)
-    assert lab.board()[card]["links"] == {"task": ISSUE}
-    assert lab.board()[card]["generation"] == previous["generation"] + 1
-    assert not lab.service.read("overview", {})["notices"]
 
 
 @pytest.mark.parametrize("reset", ["restart", "recreate"])
@@ -362,9 +308,13 @@ def test_local_card_unchanged(tmp_path):
 
 
 def test_named_planner_is_the_assigned_architect(tmp_path):
-    workers = {k: v.model_dump() for k, v in default_workers().items()}
-    workers["Strategist"] = workers.pop("Architect")
-    lab = Lab(tmp_path, workers=workers)
+    cfg = documents.seed()
+    cfg.update(label="build", schedules={})
+    cfg["workers"]["Strategist"] = cfg["workers"].pop("Architect")
+    for step in cfg["steps"].values():
+        if step["worker"] == "Architect":
+            step["worker"] = "Strategist"
+    lab = Lab(tmp_path, **cfg)
     card = start(lab)
     assert lab.active("Strategist")["card"] == card
     propose(lab, worker="Strategist")
@@ -534,7 +484,6 @@ def test_blocked_stage_and_park_resume_the_same_session(tmp_path, stage):
 
 
 def test_developer_must_return_verifiable_publication(tmp_path):
-    from galere.store import encode
 
     lab = Lab(tmp_path)
     lab.forge.open()

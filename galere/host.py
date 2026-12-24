@@ -7,7 +7,6 @@ import os
 import re
 import shutil
 import subprocess
-import tempfile
 import unicodedata
 from contextlib import contextmanager
 from pathlib import Path
@@ -29,8 +28,6 @@ env["HERMES_HOME"] = str(home)
 subprocess.run(["hermes", "-p", "default", "galere-pulse"], env=env,
                stdin=subprocess.DEVNULL, check=True, timeout=100)
 """
-_PREVIOUS_CRON = CRON.replace('"COPILOT_HOME",', "")
-_EARLY_CRON = _PREVIOUS_CRON.replace(',"HERMES_DISABLE_LAZY_INSTALLS"', "")
 
 
 def installation():
@@ -146,32 +143,6 @@ def lock(path, *, wait=True):
             fcntl.flock(stream, fcntl.LOCK_UN)
 
 
-def _upgrade_script(path):
-    # Do not replace a customized script or follow links. Atomic replacement
-    # lets an already running Hermes cron process finish on the old version.
-    if (
-        path.is_symlink()
-        or not path.is_file()
-        or path.read_bytes() not in (_PREVIOUS_CRON.encode(), _EARLY_CRON.encode())
-    ):
-        return False
-    with tempfile.TemporaryDirectory(dir=path.parent) as temp:
-        temporary = Path(temp) / path.name
-        temporary.write_bytes(CRON.encode())
-        temporary.replace(path)
-    return True
-
-
-def refresh_script(store):
-    """Update an existing scheduler on the first pulse after upgrading Galère."""
-    try:
-        with lock(store.root / "host.lock", wait=False):
-            return _upgrade_script(home(store) / "scripts" / (PULSE + ".py"))
-    except OSError:
-        # A concurrent edit or read-only host must not stop unrelated jobs.
-        return False
-
-
 def scheduler(store, enabled, minutes=1):
     if type(enabled) is not bool:
         raise Error("Choose whether the Hermes scheduler should be enabled")
@@ -181,7 +152,6 @@ def scheduler(store, enabled, minutes=1):
     with lock(store.root / "host.lock"):
         with store.transaction(read=True) as tx:
             state = tx.option("cron", {})
-        _upgrade_script(script)
         if script.is_symlink() or (
             script.exists() and (not script.is_file() or script.read_bytes() != CRON.encode())
         ):
@@ -297,10 +267,7 @@ def _project_suffix(tx, project):
 
 def owns_profile_name(tx, row):
     role, project, name = row["role"], row["project"], row["name"]
-    # A project may already have one or both managers from an older installation.
-    if name == profile_name(role, project[:12]):
-        return True
-    suffix = _saved_suffix(tx, project) if project else None
+    suffix = _saved_suffix(tx, project) if project else ""
     return suffix is not None and name == profile_name(role, suffix)
 
 

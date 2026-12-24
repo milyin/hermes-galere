@@ -254,8 +254,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
     package = agent / "plugins/galere"
     assert (package / "plugin.yaml").is_file()
     sys.path.insert(0, str(package))
-    from galere import documents, host, logs, prompts, runtime, workspace
-    from galere.config import default_workers
+    from galere import documents, host, logs, runtime, workspace
     from galere.projects import History
     from galere.scheduler import slots
     from galere.service import Service
@@ -275,7 +274,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
     app.operator("settings", dict(settings=dict(cpu_percent=0)))
     # Seed the first project before the local GitHub and model servers start.
     # The browser connects a second one through the public creation endpoint.
-    workers = {key: worker.model_dump() for key, worker in default_workers().items()}
+    workers = documents.seed()["workers"]
     if copilot:
         workers["Reviewer"]["harness"] = "copilot"
     project_id = app.projects.create(
@@ -284,7 +283,9 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             workers=workers,
             schedules={
                 "intake": dict(agent="GitHubManager", cron="*/10 * * * *", enabled=False),
-                "plan": dict(agent="Architect", cron="0 9 * * *", enabled=False, prompt="Plan test"),
+                "plan": dict(
+                    agent="Architect", assignment="plan", cron="0 9 * * *", enabled=False, prompt="Plan test"
+                ),
                 "quality": dict(agent="Reviewer", cron="0 21 * * *", enabled=False, prompt="Reviewer test"),
             },
         )
@@ -452,7 +453,9 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
                 message=f"Add this project instruction to the configuration and check its history. {instruction}",
             )
             assert not tools and not errors, (tools, errors)
-            assert prompts.base("ProjectManager").splitlines()[0][:64] in str(dialogs[0]["messages"])
+            assert documents.defaults("workflow")["base_prompts"]["ProjectManager"].splitlines()[0][
+                :64
+            ] in str(dialogs[0]["messages"])
             assert "Assigned project Port test" in str(dialogs[0]["messages"])
             changed = state("SELECT config,revision FROM projects WHERE id=?", project_id)
             assert changed["revision"] != current["revision"]

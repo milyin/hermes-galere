@@ -266,7 +266,7 @@ def scenarios(w):
     # should lead to the right record and keep the original discussion.
     repair = profiles["RepairService"]
     candidate = app.staff(repair, "prepare", {"title": "Missing test instruction", "project": project})
-    prompt = Path(candidate["path"]) / "galere/prompts/Reviewer.md"
+    prompt = Path(candidate["path"]) / "galere/prompts/Technician.md"
     prompt.write_text(prompt.read_text() + "\nRun the fixture tests.\n")
     app.staff(
         repair,

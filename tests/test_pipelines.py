@@ -5,14 +5,14 @@ from copy import deepcopy
 import pytest
 from jsonschema import Draft202012Validator
 
-from galere import cards, migration, prompts, protocol, runtime, workspace
 from galere import pipelines as flow
+from galere import prompts, protocol, runtime, workspace
 from galere.config import Project
 from galere.github import GitHubResponseError, Unavailable
 from galere.projects import History
 from galere.store import Error, encode
 
-from .fake import HEAD, ISSUE, PR, Lab, legacy_document, project
+from .fake import HEAD, ISSUE, PR, Lab, project
 from .test_manager import deliver, intake
 from .test_planning import CHILD, SECOND, approve, assessment, candidate, objective
 from .test_projects import config
@@ -48,10 +48,10 @@ def named():
             "blocked": {"prompt": "Explain what is missing."},
         },
     }
-    s["develop"]["on"]["needs_benchmark"] = flow.to("benchmark")
+    s["develop"]["on"]["needs_benchmark"] = {"to": "benchmark"}
     s["benchmark"] = {
         "step": "benchmark",
-        "on": {"ready": flow.to("audit"), "decline": flow.to("develop"), "blocked": {"wait": "resolution"}},
+        "on": {"ready": {"to": "audit"}, "decline": {"to": "develop"}, "blocked": {"wait": "resolution"}},
     }
     s["develop"]["on"]["ready"]["to"] = "audit"
     s["audit"] = s.pop("review")
@@ -259,8 +259,11 @@ def test_graph_rejects_automatic_cycles_and_non_independent_review():
     with pytest.raises(Error, match="without reviewed"):
         Project.parse(cfg)
     states["assess"]["on"]["more_work"]["to"] = "tasks"
-    states["tasks"]["on"]["done"] = flow.to("worklist")
-    states["worklist"] = flow.operation("subtasks", done="tasks")
+    states["tasks"]["on"]["done"] = {"to": "worklist"}
+    states["worklist"] = {
+        "operation": "subtasks",
+        "on": {"done": {"to": "tasks"}, "pending": {"wait": "event"}},
+    }
     cfg["pipelines"]["release"]["entry"] = "assess"
     with pytest.raises(Error, match="automatic loop|directly after"):
         Project.parse(cfg)
@@ -511,207 +514,6 @@ def test_nested_release_requires_a_fresh_global_review_with_no_schedule(tmp_path
     assert all(r["operation"] != "worker.request" or r["session"] for r in lab.trace)
 
 
-def legacy_config(lab, card, *, snapshot=None):
-    """Use a real v1 project document in both durable stores before reboot."""
-    cfg = config(lab)["config"]
-    cfg["default_pipeline"] = "standard"
-    for field in ("steps", "choice_presets", "loop_limit", "umbrella_pipeline"):
-        cfg.pop(field)
-    old = {"steps": ["Developer", "Reviewer"], "delivery": "Merger", "tracking": False}
-    cfg.update(
-        version=1,
-        pipelines={
-            "standard": old,
-            "planning": {"steps": ["Architect", "QA"], "delivery": "Merger", "tracking": True},
-        },
-    )
-    cfg["workers"]["QA"] = {**cfg["workers"]["Reviewer"], "role": "QA"}
-    cfg["schedules"] = {
-        "plan": dict(agent="Architect", cron="0 8 * * *", enabled=False),
-        "qa": dict(agent="QA", cron="0 6 * * *", enabled=True),
-    }
-    rev = legacy_document(History(lab.store, lab.project), cfg)
-    with lab.store.transaction() as tx:
-        tx.execute("UPDATE projects SET config=?,revision=? WHERE id=?", encode(cfg), rev, lab.project)
-        cards.change(tx, tx.card(card), pipeline="standard", snapshot=snapshot or old)
-    return rev
-
-
-def test_migration_preserves_operator_review_and_disabled_schedule_once(tmp_path):
-    lab = Lab(tmp_path)
-    card = deliver(lab)
-    prior = lab.service.read("detail", {"card": card})
-    with lab.store.transaction(read=True) as tx:
-        notices = tx.all("SELECT * FROM notices ORDER BY id")
-    old_rev = legacy_config(lab, card)
-    lab.boot()
-    new = config(lab)
-    assert new["revision"] != old_rev and new["config"]["version"] == 3
-    assert "QA" not in new["config"]["workers"]
-    assert not new["config"]["schedules"]["plan"]["enabled"] and "qa" not in new["config"]["schedules"]
-    current = lab.service.read("detail", {"card": card})
-    assert current["sessions"] == prior["sessions"] and current["card"]["node"] == "decision"
-    assert current["card"]["generation"] == prior["card"]["generation"]
-    with lab.store.transaction(read=True) as tx:
-        assert all(n in tx.all("SELECT * FROM notices") for n in notices)
-    lab.boot()
-    assert config(lab) == new
-    lab.forge.approve()
-    lab.tool("confirm", card=card)
-    lab.engine.dispatch()
-    assert lab.active("Merger")["card"] == card
-
-
-def test_finished_v1_reply_collected_after_upgrade_only_once(tmp_path):
-    from galere.scheduler import complete
-
-    lab = Lab(tmp_path)
-    card = intake(lab)
-    lab.forge.publish(lab.active("Developer"))
-    lab.act("Developer", links={"task": ISSUE, "delivery": PR})
-    run = lab.active("Reviewer")
-    lab.forge.report(run)
-    legacy_config(lab, card)
-    ctx = deepcopy(run["context"])
-    ctx.pop("contract")
-    cfg = {
-        key: value
-        for key, value in run["config"].items()
-        if key not in {"checks", "publications", "definition"}
-    }
-    with lab.store.transaction() as tx:
-        tx.execute("UPDATE runs SET context=?,config=? WHERE id=?", encode(ctx), encode(cfg), run["id"])
-    complete(lab.store, run["request"], encode({"request": run["request"], "status": "approved"}))
-    lab.boot()
-    assert lab.engine.collect(run["request"]) and not lab.engine.collect(run["request"])
-    assert lab.board()[card]["node"] == "decision"
-    bad = {"request": run["request"], "status": "approved", "links": {"task": "wrong"}}
-    with pytest.raises(Error, match="original"):
-        migration.old_reply(encode(bad), {**run, "context": ctx})
-
-
-def test_migration_does_not_replace_custom_names_or_routing_order():
-    old = project(
-        routes={"urgent": "umbrella", "minor": "Report"},
-        pipelines={
-            "standard": {},
-            "planning": {"steps": ["Architect", "QA"], "tracking": True},
-            "umbrella": {"steps": ["Reviewer"]},
-            "Report": {"steps": ["Developer"]},
-        },
-    )
-    cfg = Project.parse(old)
-    assert cfg["umbrella_pipeline"] == "umbrella2"
-    assert list(cfg["routes"].items()) == [("urgent", "umbrella"), ("minor", "Report")]
-    assert cfg["pipelines"]["umbrella"]["entry"] == "review"
-    assert cfg["pipelines"]["Report"]["entry"] == "develop"
-    assert cfg["pipelines"]["develop"]["states"]["check_report"]["on"]["verified"] == {"pipeline": "Report2"}
-    assert Project.parse(cfg) == cfg
-
-
-def test_unused_custom_signals_remain_available_as_presets():
-    cfg = Project.parse(
-        project(signals={"measure": {"description": "Measure throughput.", "require": ["links.delivery"]}})
-    )
-    assert cfg["choice_presets"] == {
-        "measure": {"prompt": "Measure throughput.", "require": ["links.delivery"]}
-    }
-
-
-def test_upgrading_a_team_without_delivery_reviewer_preserves_verification_settings():
-    cfg = project(
-        workers={
-            "Reviewer": {"role": "Custom"},
-            "Developer": {"role": "Developer"},
-            "Architect": {"role": "Architect"},
-            "Checker": {"role": "QA", "model": "special", "prompt": "Retired"},
-            "Merger": {"role": "Merger"},
-        },
-        pipelines={
-            "standard": {"steps": ["Developer", "Checker"]},
-            "planning": {"steps": ["Architect", "Checker"], "tracking": True},
-        },
-        repositories=[{"name": "demo/project", "identities": {"Checker": "default"}}],
-    )
-    migrated = Project.parse(cfg)
-    assert migrated["steps"]["verify_goal"]["worker"] == "Reviewer2"
-    assert migrated["steps"]["review"]["worker"] == "Reviewer2"
-    assert migrated["workers"]["Reviewer2"]["model"] == "special"
-    assert migrated["workers"]["Reviewer2"]["prompt"] == ""
-    assert migrated["repositories"][0]["identities"] == {"Reviewer2": "default"}
-    assert "Checker" not in migrated["workers"]
-
-
-def test_migration_quarantines_only_the_drifted_project_and_recovers_once(tmp_path):
-    lab = Lab(tmp_path)
-    card = lab.create()
-    other = lab.service.projects.create(project(name="Another project"), paused=False)
-    before = legacy_config(lab, card)
-    path = History(lab.store, lab.project).path / "project.json"
-    original = path.read_text()
-    path.write_text(original.replace('"name": "Test"', '"name": "Local edit"'))
-    lab.boot()
-    lab.boot()
-    old = config(lab)
-    assert old["paused"] and old["revision"] == before and old["config"]["version"] == 1
-    assert "Local edit" in path.read_text()
-    view = lab.service.read("overview", {})
-    assert view["project"]["id"] == other and len(view["upgrades"]) == 1
-    assert "differ" in view["upgrades"][0]["problem"]
-    assert len([e for e in lab.service.read("activity", {}) if e["kind"] == "config.migration_failed"]) == 1
-    with pytest.raises(Error, match="upgrade"):
-        lab.service.projects.pause(lab.project, False)
-    lab.service.operator("card.create", dict(project=other, title="Other work", links={"task": "other"}))
-    lab.engine.tick()
-    assert lab.active("Developer")["project"] == other
-    path.write_text(original)
-    lab.boot()
-    assert config(lab)["config"]["version"] == 3 and config(lab)["paused"]
-    assert lab.service.read("overview", {})["upgrades"] == []
-    assert lab.board()[card]["node"] == "develop"
-
-
-@pytest.mark.parametrize(
-    ("phase", "step", "expected"),
-    [
-        ("tracking", 0, "tasks"),
-        ("work", 0, "assess"),
-        ("work", 1, "review"),
-        ("stalled", 0, "assess"),
-        ("stalled", 1, "review"),
-        ("blocked", 0, "assess"),
-    ],
-)
-def test_migration_of_legacy_umbrella_cursors(tmp_path, phase, step, expected):
-    lab = Lab(tmp_path)
-    card = objective(lab)
-    old = {"steps": ["Architect", "QA"], "delivery": "Merger", "tracking": True}
-    legacy_config(lab, card, snapshot=old)
-    with lab.store.transaction() as tx:
-        cards.change(tx, tx.card(card), pipeline="planning", phase=phase, step=step, hold="parked")
-    lab.boot()
-    row = lab.board()[card]
-    assert (row["pipeline"], row["node"], row["hold"], row["phase"]) == (
-        "umbrella",
-        expected,
-        "parked",
-        phase,
-    )
-
-
-def test_pinned_custom_legacy_step_replaced_even_if_removed_from_current_configuration(tmp_path):
-    lab = Lab(tmp_path)
-    card = lab.create()
-    legacy_config(lab, card, snapshot={"steps": ["Developer", "QA"], "delivery": "Merger"})
-    with lab.store.transaction() as tx:
-        cards.change(tx, tx.card(card), phase="work", step=1)
-    lab.boot()
-    lab.engine.dispatch()
-    assert lab.active("Reviewer")["config"]["assignment"] == "review"
-    lab.act("Reviewer", "accept")
-    assert lab.board()[card]["node"] == "decision"
-
-
 @pytest.mark.parametrize("interrupt", ["recover", "lost", "launch", "take", "terminate", "restart"])
 def test_supervised_reply_survives_provider_outage_and_gateway_restart(tmp_path, monkeypatch, interrupt):
     from galere.scheduler import slots
@@ -846,7 +648,7 @@ def test_save_related_diagrams_in_one_revision_with_multiple_renames_and_a_copy(
         pipes[new] = pipes.pop(old)
     pipes["build"]["states"]["develop"]["on"]["report"] = {"pipeline": "investigate"}
     pipes["extra"] = deepcopy(pipes["build"])
-    cfg.update(default_pipeline="build", umbrella_pipeline="goal", routes={"optional": "extra"})
+    cfg.update(default_pipeline="build", umbrella_pipeline="goal")
     for malformed in (
         ["build"],
         {"develop": ["build"]},
@@ -908,15 +710,12 @@ def test_rejected_pipeline_save_preserves_previous_git_head_and_memory(tmp_path,
     assert history.git("status", "--porcelain") == "A  README.md"
 
 
-def test_programmable_verification_outcomes(tmp_path):
-    from . import test_reports
+def test_programmable_stale_closure_destination(tmp_path):
     from .test_manager import land
 
-    cfg = Project.parse(project(version=2))
-    dev = cfg["pipelines"]["develop"]["states"]
-    dev["verify"]["on"]["stale"] = flow.to("develop")
-    cfg["pipelines"]["report"]["states"]["verify"]["on"]["incomplete"] = flow.to("propose")
-    lab = Lab(tmp_path / "delivery", **cfg)
+    cfg = Project.parse(project())
+    cfg["pipelines"]["develop"]["states"]["close"]["on"]["stale"] = {"to": "develop"}
+    lab = Lab(tmp_path, **cfg)
     card = deliver(lab)
     land(lab, card)
     lab.forge.pulls[PR]["reviews"][-1]["state"] = "DISMISSED"
@@ -924,16 +723,6 @@ def test_programmable_verification_outcomes(tmp_path):
         lab.tool("close", card=card)
     assert lab.board()[card]["node"] == "develop"
     assert not lab.board()[card]["acceptance"] and lab.forge.issues[ISSUE]["state"] == "open"
-
-    lab = Lab(tmp_path / "report", **cfg)
-    card = test_reports.start(lab)
-    propose(lab)
-    test_reports.approve(lab, card)
-    test_reports.apply(lab)
-    assert lab.board()[card]["node"] == "propose"
-    assert lab.active("Architect")["config"]["definition"] == "propose"
-    assert not lab.board()[card]["acceptance"] and lab.forge.issues[ISSUE]["state"] == "open"
-    assert any(e["details"].get("result") == "incomplete" for e in lab.service.read("activity", {}))
 
 
 def test_custom_planning_job_and_overlapping_individual_assessments(tmp_path):
@@ -979,7 +768,7 @@ def test_bad_unexpected_link_key_is_not_kept_in_the_validation_field():
 
 def test_approval_without_delivery_cannot_authorize_integration():
     cfg = named()
-    cfg["pipelines"]["ship"]["states"]["decision"]["on"]["approve_local"] = flow.to("merge")
+    cfg["pipelines"]["ship"]["states"]["decision"]["on"]["approve_local"] = {"to": "merge"}
     with pytest.raises(Error, match="without delivery evidence"):
         Project.parse(cfg)
 
@@ -1010,8 +799,14 @@ def test_new_operation_entry_uses_no_slot_and_does_not_invalidate_a_queued_card(
     queued = lab.create()
     edit = lab.tool("configuration")
     pipe = edit["config"]["pipelines"]["ship"]
-    pipe["states"]["checkOne"] = flow.operation("prerequisites", satisfied="checkTwo")
-    pipe["states"]["checkTwo"] = flow.operation("prerequisites", satisfied="develop")
+    pipe["states"]["checkOne"] = {
+        "operation": "prerequisites",
+        "on": {"satisfied": {"to": "checkTwo"}, "pending": {"wait": "event"}},
+    }
+    pipe["states"]["checkTwo"] = {
+        "operation": "prerequisites",
+        "on": {"satisfied": {"to": "develop"}, "pending": {"wait": "event"}},
+    }
     pipe["entry"] = "checkOne"
     lab.operator("configure", **edit)
     lab.engine.tick()
@@ -1036,94 +831,6 @@ def test_stale_manager_cannot_admit_an_issue_against_changed_authentication_sett
     assert not lab.board()
 
 
-@pytest.mark.parametrize("stage", ["in_flight", "awaiting_operator", "approved", "declined"])
-def test_migration_preserves_signed_legacy_goal_review(tmp_path, stage):
-    from galere.scheduler import complete
-
-    from .fake import item
-    from .test_planning import DECISION, PLAN, REVIEW
-
-    lab, card, _, report = candidate(tmp_path)
-    run = lab.active("Reviewer")
-    if stage in ("awaiting_operator", "approved"):
-        approve(lab, card)
-        if stage == "approved":
-            lab.tool("confirm", card=card, comment=DECISION)
-    else:
-        lab.pending.pop(run["request"])
-    old = {"steps": ["Architect", "QA"], "delivery": "Merger", "tracking": True}
-    legacy_config(lab, card, snapshot=old)
-    with lab.store.transaction() as tx:
-        current = tx.run(run["id"])
-        cfg, ctx = current["config"], current["context"]
-        cfg.pop("checks", None)
-        cfg.pop("publications", None)
-        cfg.pop("definition", None)
-        cfg["role"] = "QA"
-        ctx.pop("contract", None)
-        if stage in ("in_flight", "declined"):
-            previous = cfg["signature"]
-            cfg["signature"] = previous.replace("Reviewer ", "QA ", 1)
-            report["body"] = report["body"].replace(previous, cfg["signature"])
-        tx.execute(
-            "UPDATE runs SET worker='QA',config=?,context=? WHERE id=?", encode(cfg), encode(ctx), run["id"]
-        )
-        tx.execute("DELETE FROM options WHERE name=?", "review-" + card)
-        cards.change(tx, tx.card(card), pipeline="planning", step=1)
-    lab.boot()
-    if stage in ("in_flight", "declined"):
-        complete(
-            lab.store,
-            run["request"],
-            encode(
-                {
-                    "request": run["request"],
-                    "status": "ready" if stage == "in_flight" else "changes_requested",
-                    "links": dict(task=ISSUE, plan=PLAN, report=REVIEW),
-                }
-            ),
-        )
-        assert lab.engine.collect(run["request"])
-        if stage == "declined":
-            assert lab.board()[card]["node"] == "assess" and not lab.board()[card]["acceptance"]
-            assert lab.forge.issues[ISSUE]["state"] == "open"
-            return
-        lab.forge.issues[ISSUE]["comments_log"].append(
-            item("operator", DECISION, "Close this objective", updated_at="2026-01-01T05:00:00Z")
-        )
-    if stage != "approved":
-        assert lab.board()[card]["node"] == "decision"
-        lab.tool("confirm", card=card, comment=DECISION)
-    assert lab.board()[card]["node"] == "verify"
-    lab.tool("close", card=card)
-    assert lab.board()[card]["closed"] and lab.forge.issues[ISSUE]["state"] == "closed"
-
-
-def test_rework_from_active_pre_upgrade_developer_resumes_same_session(tmp_path):
-    from galere.scheduler import complete
-
-    lab = Lab(tmp_path)
-    card = intake(lab)
-    dev = lab.active("Developer")
-    lab.pending.pop(dev["request"])
-    legacy_config(lab, card)
-    ctx = deepcopy(dev["context"])
-    ctx.pop("contract")
-    with lab.store.transaction() as tx:
-        tx.execute("UPDATE runs SET context=? WHERE id=?", encode(ctx), dev["id"])
-    lab.boot()
-    complete(
-        lab.store,
-        dev["request"],
-        encode({"request": dev["request"], "status": "changes_requested", "reason": "Rebuild the library."}),
-    )
-    lab.engine.tick(timers=False)
-    again = lab.active("Developer")
-    assert again["session"] == dev["session"]
-    assert again["purpose"] == "task" and again["context"]["reason"] == "Rebuild the library."
-    assert not lab.board()[card]["failures"]
-
-
 def test_json_schema_agrees_with_runtime_on_every_worker_step_and_schedule():
     """Compare the exported draft to a separate validator over valid and invalid envelopes."""
 
@@ -1132,11 +839,9 @@ def test_json_schema_agrees_with_runtime_on_every_worker_step_and_schedule():
         for key, state in flow.definition(flow.capture(cfg, graph))["states"].items():
             if not state.get("worker"):
                 continue
-            snap = flow.capture(cfg, graph)
-            snap["state"] = key
             sample = protocol.preview(cfg, {"pipeline": graph, "state": key})
             run = {
-                "config": {**state, "report_results": flow.report_results(snap)},
+                "config": state,
                 "context": {"contract": sample["contract"], "links": sample["links"]},
                 "card": "preview",
                 "request": "preview",
@@ -1213,7 +918,7 @@ def check_form_consistency(run, schema):
             ]:
                 verify({**body, "links": {**body["links"], k: v}}, False)
             verify({**body, "links": {**body["links"], **{f"key-{i}": "x" for i in range(65)}}}, False)
-            if result == "report" or result in run["config"]["report_results"]:
+            if run["config"]["publications"].get(result) == "report":
                 for k in ("delivery", "delivery-2"):
                     verify({**body, "links": {**body["links"], k: "work:pr"}}, False)
             verify({**body, "updates": []}, False)

@@ -17,7 +17,7 @@ import httpx
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 
-from . import diagnostics, host, pipelines, steps
+from . import diagnostics, host, steps
 from .config import UMBRELLA, App, InvalidFields, Repository, selected_app
 from .keys import signing_key
 from .store import Error, encode
@@ -416,18 +416,14 @@ class Apps:
 
 
 def _workflow_duties(cfg, duties):
-    for key, pipeline in cfg.get("pipelines", {}).items():
+    for pipeline in cfg.get("pipelines", {}).values():
         for state in pipeline.get("states", {}).values():
             if "step" in state:
                 record = cfg["steps"][state["step"]]
-                phases = steps.publications(steps.placement(cfg["pipelines"], key, state, cfg["steps"]))
+                phases = steps.outputs(record)
                 duties.setdefault(record["worker"], set()).update(
                     steps.role_for(op) for op in phases.values()
                 )
-                continue
-            role = pipelines.ASSIGNMENT_ROLES.get(state.get("assignment"))
-            if role:
-                duties.setdefault(state["worker"], set()).add(role)
 
 
 def assignments(cfg, repo, *, captured=()):
@@ -655,23 +651,6 @@ class GitHub:
         if events and events[0].get("ref") == ref and events[0].get("after") == head["sha"]:
             return events[0].get("timestamp")
         return None
-
-    def references(self, url):
-        """Find PRs in project repositories referencing this issue, including other installations."""
-        repo, _, number = reference(self.cfg, url, "issues")
-        result = []
-        for event in self.pages(repo["name"], f"issues/{number}/timeline"):
-            if event.get("event") != "cross-referenced":
-                continue
-            source = (event.get("source") or {}).get("issue") or {}
-            candidate = (source.get("pull_request") or {}).get("html_url") or source.get("html_url")
-            try:
-                ref = canonical(self.cfg, candidate, "pull")
-            except Error:
-                continue
-            if ref not in result:
-                result.append(ref)
-        return result
 
     def close(self, url):
         repo, _, number = reference(self.cfg, url, "issues")

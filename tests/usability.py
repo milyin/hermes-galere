@@ -8,7 +8,7 @@ import base64
 import json
 import re
 import subprocess
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -1029,24 +1029,16 @@ def team_and_routes(w):
     expect(w.field("Destination for ready on test")).to_have_value("to.review")
     expect(w.field("Destination for ready on develop").locator("option:checked")).to_have_text("test")
     w.audit("pipeline")
-    w.click("Issue routing & limits")
-    w.click("Add rule")
-    w.field("Issue label 1").fill("testing")
-    w.field("Pipeline 1").select_option(label="checked")
-    w.click("Add rule")
-    w.field("Issue label 2").fill("Testing")
-    w.click("Save changes")
-    w.contains("This label already has a rule")
-    expect(w.field("Issue label 2")).to_be_focused()
-    w.field("Issue label 2").fill("urgent")
-    w.click("Move up · rule 2")
-    w.audit("rules")
+    w.click("Defaults & limits")
+    w.field("Default pipeline").select_option(label="checked")
+    w.audit("defaults")
     w.click("Save changes")
     w.has("Saved to project Git")
-    assert list(w.home.overview()["project"]["config"]["routes"].items()) == [
-        ("urgent", "develop"),
-        ("testing", "checked"),
-    ]
+    assert w.home.overview()["project"]["config"]["default_pipeline"] == "checked"
+    w.field("Default pipeline").select_option(label="develop")
+    w.click("Save changes")
+    w.has("Saved to project Git")
+    assert w.home.overview()["project"]["config"]["default_pipeline"] == "develop"
 
 
 def schedules(w):
@@ -1562,7 +1554,7 @@ def recovery(w):
 def backup_and_restore(w, folder):
     with (
         local_git(folder) as remote,
-        patch.object(w.home.service.projects, "remote", lambda cfg, backup: (remote.url, {})),
+        patch.object(w.home.service.projects, "remote", lambda cfg, backup: nullcontext((remote.url, {}))),
     ):
         old = w.home.overview()["project"]
         w.tab("Backup")

@@ -61,29 +61,16 @@ def test_native_heartbeat_updates_replaces_and_removes(tmp_path, monkeypatch):
     assert path.read_text() == "# Unrelated script\n"
 
 
-@pytest.mark.parametrize("old_script", [host._EARLY_CRON, host._PREVIOUS_CRON])
-def test_upgrade_only_known_cron_script(tmp_path, old_script):
-    s = Store(tmp_path / "plugin-data/galere")
+def test_scheduler_never_replaces_a_link(tmp_path):
+    store = Store(tmp_path / "plugin-data/galere")
     path = tmp_path / "scripts/galere-pulse.py"
-    assert not host.refresh_script(s) and not path.exists()
     path.parent.mkdir()
     target = tmp_path / "target"
-    target.write_text(old_script)
+    target.write_text(host.CRON)
     path.symlink_to(target)
-    assert not host.refresh_script(s) and path.is_symlink()
-    assert target.read_text() == old_script and "COPILOT_HOME" not in target.read_text()
-    path.unlink()
-    path.write_text(old_script + "# customized")
-    assert not host.refresh_script(s) and "customized" in path.read_text()
-    path.write_text(old_script)
-    with host.lock(s.root / "host.lock"):
-        assert not host.refresh_script(s)
-    assert host.refresh_script(s)
-    assert path.read_text() == host.CRON and "COPILOT_HOME" in path.read_text()
-    assert not host.refresh_script(s)
-    path.write_text(old_script)
-    host.scheduler(s, False)
-    assert not path.exists()
+    with pytest.raises(Error, match="unrelated"):
+        host.scheduler(store, False)
+    assert path.is_symlink() and target.read_text() == host.CRON
 
 
 def test_incompatible_plugin_mode_refuses_activation(tmp_path, monkeypatch):
@@ -137,7 +124,10 @@ def test_native_profile_waits_for_default_plugins_and_reports_a_real_timeout(tmp
 
 
 def test_asynchronous_supervision_respects_owner_stop(tmp_path):
-    lab = Lab(tmp_path / "plugin-data/galere", schedules={"job": dict(agent="Architect", cron="* * * * *")})
+    lab = Lab(
+        tmp_path / "plugin-data/galere",
+        schedules={"job": dict(agent="Architect", assignment="plan", cron="* * * * *")},
+    )
     (tmp_path / "ESTOP").touch()
     with pytest.raises(Error, match="paused"):
         lab.operator("run", job="job")
@@ -229,7 +219,12 @@ def test_staff_terminal_toolset(tmp_path, monkeypatch, role):
     run = dict(
         worker=role,
         project=project,
-        context={},
+        context={
+            "project": lab.tool("configuration")["config"],
+            "base_prompts": lab.tool("configuration")["config"]["base_prompts"],
+        }
+        if project
+        else {},
         config=dict(role=role, prompt="", cron_prompt="", model="", provider="", effort="high"),
     )
     monkeypatch.setattr(runtime.profiles, "before_turn", Mock())

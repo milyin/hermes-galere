@@ -26,12 +26,14 @@ def managed(tmp_path, monkeypatch):
     monkeypatch.setattr(profiles, "_reload", reload)
     roles = {}
     for role, project in (("RepairService", ""), ("GitHubManager", "a" * 20)):
-        name = "galere-gm-aaaaaaaaaaaa" if project else "galere-repair"
+        name = "galere-gm-example" if project else "galere-repair"
         directory = tmp_path / "profiles" / name
         (directory / "plugins").mkdir(parents=True)
         (directory / "plugins/galere").symlink_to(host.PACKAGE, target_is_directory=True)
         with store.transaction() as tx:
             tx.execute("INSERT INTO profiles VALUES(?,?,?,1)", name, role, project)
+            if project:
+                tx.set_option("profile-suffix-" + project, "example")
             tx.set_option("profile-build-" + name, OLD)
             roles[role] = tx.one("SELECT * FROM profiles WHERE name=?", name)
     return store, reload, roles["RepairService"], roles["GitHubManager"]
@@ -112,7 +114,7 @@ def test_changed_manager_registration_blocks_reuse_and_removal(setup_profiles):
     host.hermes.assert_not_called()
 
 
-def test_legacy_manager_is_reused_and_removed(managed, monkeypatch):
+def test_registered_manager_is_reused_and_removed(managed, monkeypatch):
     store, _, _, gm = managed
     monkeypatch.setattr(host, "hermes", Mock())
     monkeypatch.setattr(host, "configure_profile", Mock())

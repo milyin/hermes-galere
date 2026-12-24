@@ -3,7 +3,6 @@ import { Button, Doc, Heading, Icon, Input, Panel, Problem, copy, useApp, Tabs }
 import { useDocument, SaveBar } from './document-draft'
 import { YamlEditor } from './yaml-editor'
 import { Team, Schedules } from './configuration'
-import { validLabel } from './setup'
 import {
   compatibleRevision,
   display,
@@ -16,7 +15,6 @@ import {
   materialize,
   nameError,
   nameHelp,
-  needsWorker,
   uses,
   validLimit,
 } from './pipeline-draft.mjs'
@@ -180,7 +178,7 @@ export function Workflow() {
     return reject(issue)
   }
   const prepare = () => {
-    const error = firstError(d, cfg, validLabel)
+    const error = firstError(d, cfg)
     if (error) {
       reject(error)
       return
@@ -308,7 +306,7 @@ export function Workflow() {
                 )}
               </Heading>
               {!library && (
-                <div className="gl-design-tabs" role="group" aria-label="Pipelines and rules">
+                <div className="gl-design-tabs" role="group" aria-label="Pipelines and defaults">
                   {Object.entries(d.pipelines).map(([k, row]) => (
                     <Button
                       key={k}
@@ -320,15 +318,14 @@ export function Workflow() {
                   ))}
                   <span className="gl-spacer" />
 
-                  <Button aria-pressed={page === 'routing'} onClick={() => open({ page: 'routing' })}>
-                    Issue routing &amp; limits
+                  <Button aria-pressed={page === 'defaults'} onClick={() => open({ page: 'defaults' })}>
+                    Defaults &amp; limits
                   </Button>
                 </div>
               )}
               <div className="gl-design-section" tabIndex={-1} ref={section}>
                 {problem &&
                   !problem.step &&
-                  problem.rule == null &&
                   !problem.id &&
                   problem.field !== 'limit' &&
                   problem.editor !== 'name' && (
@@ -338,8 +335,8 @@ export function Workflow() {
                   )}
                 {library ? (
                   <Library />
-                ) : page === 'routing' ? (
-                  <Routing {...model} />
+                ) : page === 'defaults' ? (
+                  <Defaults {...model} />
                 ) : (
                   <section className="gl-panel gl-pipeline" aria-label={'Pipeline ' + display(p)}>
                     <div className="gl-pipe-head">
@@ -380,7 +377,7 @@ export function Workflow() {
                           </h3>
                         )}
                         <p>
-                          {catalog.inputs[inputOf(p)]} · {refs.join(' · ') || 'No incoming rule yet'}
+                          {catalog.inputs[inputOf(p)]} · {refs.join(' · ') || 'No incoming routes'}
                         </p>
                         {!!openCount && (
                           <small>
@@ -394,7 +391,6 @@ export function Workflow() {
                           label="Entry step"
                           value={p.entry}
                           options={Object.entries(p.states)
-                            .filter(([id, node]) => id === p.entry || !needsWorker(catalog, node))
                             .map(([id, node]) => [id, display(node)])}
                           onChange={(id) =>
                             action((x) => {
@@ -452,7 +448,7 @@ export function Workflow() {
                           ? 'Intake, handoffs and future restarts follow a new name. Started cards keep their captured steps.'
                           : 'Copy of ' +
                             (view.copyOf || 'an existing pipeline') +
-                            '. Set a handoff or an issue rule to start cards here.'}{' '}
+                            '. Choose this pipeline on a card or set a handoff.'}{' '}
                         {nameHelp}
                       </p>
                     )}
@@ -473,95 +469,36 @@ export function Workflow() {
   )
 }
 
-function Routing({ d, cfg, action, problem }) {
+function Defaults({ d, cfg, action }) {
   const options = (kind) =>
     Object.entries(d.pipelines)
       .filter(([, p]) => inputOf(p) === kind)
       .map(([id, p]) => [id, display(p)])
-  const normal = options('task'),
-    objectives = options('objective')
-  const { rules: routes, default_pipeline: fallback, umbrella_pipeline: umbrella } = d
-  const update = (rules, choice = fallback, plan = umbrella) =>
-    action((x) => {
-      x.rules = rules
-      x.default_pipeline = choice
-      x.umbrella_pipeline = plan
-    })
-  const edit = (index, column, value) =>
-    action((x) => {
-      x.rules[index][column] = value
-    })
   return (
     <>
       <Panel
-        name="Issue routing"
+        name="Pipeline defaults"
         sub={
           <>
-            The <Doc topic="intake">intake label</Doc> <b>{cfg.label}</b> brings issues into this project. The
-            additional <Doc topic="planning">umbrella label</Doc> takes precedence. For other issues the first
-            matching <Doc topic="routing">routing rule</Doc> below chooses the pipeline.
+            Issues with the <Doc topic="intake">intake label</Doc> <b>{cfg.label}</b> use the default pipeline.
+            Add the <Doc topic="planning">umbrella label</Doc> to track an objective instead.
           </>
         }
       >
         <div className="gl-pad">
           <Input
             label="Umbrella pipeline"
-            note={cfg.label + ' + umbrella · Checked before all other labels.'}
-            options={objectives}
-            value={umbrella}
-            onChange={(v) => update(routes, fallback, v)}
+            options={options('objective')}
+            value={d.umbrella_pipeline}
+            onChange={(v) => action((x) => { x.umbrella_pipeline = v })}
           />
-          {routes.map(([tag, v], i) => (
-            <div key={i} className="gl-row gl-filters">
-              <Input
-                label={'Issue label ' + (i + 1)}
-                value={tag}
-                placeholder="performance"
-                error={problem?.rule === i ? problem.message : null}
-                onChange={(v) => edit(i, 0, v)}
-              />
-              <Input
-                label={'Pipeline ' + (i + 1)}
-                options={normal}
-                value={v}
-                onChange={(x) => edit(i, 1, x)}
-              />
-              {routes.length > 1 &&
-                [-1, 1].map((delta) => (
-                  <Button
-                    key={delta}
-                    aria-label={(delta < 0 ? 'Move up' : 'Move down') + ' · rule ' + (i + 1)}
-                    disabled={!routes[i + delta]}
-                    onClick={() => {
-                      const next = [...routes]
-                      next.splice(i + delta, 0, ...next.splice(i, 1))
-                      update(next)
-                    }}
-                  >
-                    {delta < 0 ? 'Move up' : 'Move down'}
-                  </Button>
-                ))}
-              <Button
-                aria-label={'Remove rule ' + (i + 1)}
-                tone="ghost"
-                onClick={() => update(routes.filter((_, k) => k !== i))}
-              >
-                Remove
-              </Button>
-            </div>
-          ))}
           <Input
             label="Default pipeline"
-            note="Used when no rule matches. It’s also the initial choice for manually created cards."
-            options={normal}
-            value={fallback}
-            onChange={(x) => update(routes, x)}
+            note="Also used for manual cards unless you choose another pipeline."
+            options={options('task')}
+            value={d.default_pipeline}
+            onChange={(v) => action((x) => { x.default_pipeline = v })}
           />
-          <div className="gl-row">
-            <Button icon="plus" onClick={() => update([...routes, ['', fallback]])}>
-              Add rule
-            </Button>
-          </div>
         </div>
       </Panel>
       <Panel

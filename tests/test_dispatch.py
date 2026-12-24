@@ -6,13 +6,11 @@ import pytest
 
 from galere import cards, prompts, workspace
 from galere import pipelines as flow
-from galere.projects import History
 from galere.store import Error, encode
 
-from .fake import ISSUE, Lab, legacy_document
+from .fake import ISSUE, Lab
 from .test_cards import change
 from .test_planning import objective
-from .test_projects import config
 
 
 def snapshots(lab):
@@ -139,12 +137,12 @@ def test_only_the_card_waiting_for_a_slot_receives_the_edited_review_contract(tm
     assert lab.board()[second]["phase"] == "approval"
 
 
-def test_new_label_rules_apply_until_admission_and_respect_explicit_pipeline(tmp_path):
+def test_new_defaults_apply_until_admission_and_respect_explicit_pipeline(tmp_path):
     lab = Lab(tmp_path)
     lab.forge.open()
     lab.forge.label(ISSUE, "Priority")
     automatic = lab.tool("intake", issue=ISSUE)
-    fixed = lab.create(pipeline="develop")
+    fixed = lab.create(pipeline="develop", links={"task": ISSUE + "2"})
     default = lab.create()
     lab.operator("card.park", card=automatic)
     lab.forge.issues[ISSUE]["labels"] = []  # intake is still valid
@@ -153,20 +151,19 @@ def test_new_label_rules_apply_until_admission_and_respect_explicit_pipeline(tmp
         for name in ("urgent", "normal"):
             cfg["pipelines"][name] = deepcopy(cfg["pipelines"]["develop"])
         cfg["default_pipeline"] = "normal"
-        cfg["routes"] = {"priority": "urgent"}
 
     change(lab, update)
     table = lab.board()
-    assert [table[i]["pipeline"] for i in [automatic, fixed, default]] == ["urgent", "develop", "normal"]
+    assert [table[i]["pipeline"] for i in [automatic, fixed, default]] == ["normal", "develop", "normal"]
     assert all(not row["snapshot"] for row in table.values())
     lab.operator("card.unpark", card=automatic)
     workspace.clean(lab.store)
     lab.engine.tick()
-    assert lab.active("Developer")["config"]["pipeline"] == "urgent"
-    change(lab, lambda cfg: cfg["routes"].clear())
-    assert lab.board()[automatic]["snapshot"]["origin"] == "urgent"
+    assert lab.active("Developer")["config"]["pipeline"] == "normal"
+    change(lab, lambda cfg: cfg.update(default_pipeline="urgent"))
+    assert lab.board()[automatic]["snapshot"]["origin"] == "normal"
     lab.operator("card.restart", card=automatic)
-    assert lab.board()[automatic]["pipeline"] == "normal" and not lab.board()[automatic]["snapshot"]
+    assert lab.board()[automatic]["pipeline"] == "urgent" and not lab.board()[automatic]["snapshot"]
 
 
 def test_unfinished_umbrella_and_local_checks_do_not_freeze_a_waiting_card(tmp_path):
@@ -232,6 +229,7 @@ def test_retired_pipeline_and_workers_remain_available_for_dialogue_retries_and_
         cfg["workers"]["Coder"] = cfg["workers"].pop("Developer")
         cfg["steps"]["develop"]["worker"] = "Coder"
         cfg["instructions"] = "Unrelated project instructions."
+        cfg["base_prompts"]["github"] = "Unrelated GitHub instructions."
 
     change(lab, replace)
     lab.operator("card.take", card=card)
@@ -245,7 +243,6 @@ def test_retired_pipeline_and_workers_remain_available_for_dialogue_retries_and_
     lab.operator("card.release", card=card)
     lab.boot()
     original_signature = prompts.signature(original)
-    monkeypatch.setattr(prompts, "base", lambda role: "Unrelated package update.")
     monkeypatch.setattr(prompts, "VERSION", "42.0")
     lab.engine.tick()
     resumed = lab.active("Developer")
@@ -287,47 +284,6 @@ def test_access_and_memory_follow_current_project_while_worker_instructions_do_n
     assert "Operator @pat" in prompt and "Recent note for the review." in prompt
     assert "Ignore for this card." not in prompt
     assert "reviews" not in lab.board()[card]["snapshot"]["workers"]["Reviewer"]
-
-
-def test_rehearse_upgrade_with_mixed_generations_and_archived_edges(tmp_path):
-    lab = Lab(tmp_path)
-    current = lab.create(priority=9)
-    lab.engine.tick()
-    active = lab.active("Developer")
-    goal = objective(lab)
-    archived = lab.create()
-    other = lab.create()
-    record = config(lab)
-    old = record["config"]
-    rev = legacy_document(History(lab.store, lab.project), old)
-    with lab.store.transaction() as tx:
-        # Simulate the last release. Old checkouts included active V3 graphs,
-        # eagerly captured goals and closed pre-graph cards with old edges.
-        tx.execute("UPDATE projects SET revision=? WHERE id=?", rev, lab.project)
-        tx.execute("DELETE FROM options WHERE name=?", "yaml-" + lab.project)
-        tx.execute("UPDATE cards SET selection=NULL")
-        cards.change(tx, tx.card(current), snapshot=flow.capture(old, "develop"))
-        cards.change(tx, tx.card(goal), snapshot=flow.capture(old, "umbrella"))
-        cards.change(
-            tx, tx.card(archived), phase="closed", snapshot={"steps": ["Developer"], "delivery": "Merger"}
-        )
-        tx.execute("INSERT INTO dependencies VALUES(?,?)", archived, other)
-        tx.execute("DELETE FROM workflows")
-        tx.execute("ALTER TABLE cards DROP COLUMN selection")
-        tx.execute("DROP TABLE workflows")
-        tx.execute("PRAGMA user_version=2")
-    lab.boot()
-    rows = lab.board()
-    assert rows[goal]["phase"] == "tracking" and not rows[goal]["snapshot"]
-    assert rows[archived]["closed"] and rows[archived]["dependencies"] == [other]
-    assert not rows[other]["snapshot"]
-    assert rows[current]["snapshot"]["version"] == rev
-    assert rows[current]["run"] == active["id"]
-    assert len(snapshots(lab)) == 1
-    lab.boot()
-    assert lab.board() == rows
-    lab.act("Developer")
-    assert lab.active("Reviewer")["card"] == current
 
 
 def test_unstarted_operator_route_survives_edits_without_pin(tmp_path):
@@ -374,7 +330,7 @@ def test_waiting_card_readdresses_a_first_operator_gate(tmp_path):
     assert lab.board()[card]["closed"]
 
 
-def test_explicit_choice_of_current_route_and_return_to_intake_rules(tmp_path):
+def test_explicit_choice_of_current_pipeline_and_return_to_default(tmp_path):
     lab = Lab(tmp_path)
     lab.forge.open()
     lab.forge.label(ISSUE, "Fast")
@@ -383,7 +339,7 @@ def test_explicit_choice_of_current_route_and_return_to_intake_rules(tmp_path):
 
     def add(cfg):
         cfg["pipelines"]["urgent"] = deepcopy(cfg["pipelines"]["develop"])
-        cfg["routes"]["fast"] = "urgent"
+        cfg["default_pipeline"] = "urgent"
 
     change(lab, add)
     selected = lab.board()[card]
@@ -426,7 +382,10 @@ def test_new_dependency_after_initial_gate_still_requires_closure(tmp_path):
 
     def add_gate(cfg):
         pipe = cfg["pipelines"]["develop"]
-        pipe["states"]["precheck"] = flow.operation("prerequisites", satisfied="develop")
+        pipe["states"]["precheck"] = {
+            "operation": "prerequisites",
+            "on": {"satisfied": {"to": "develop"}, "pending": {"wait": "event"}},
+        }
         pipe["entry"] = "precheck"
 
     change(lab, add_gate)
@@ -445,7 +404,7 @@ def test_new_dependency_after_initial_gate_still_requires_closure(tmp_path):
 
 
 def test_scheduled_prompts_use_the_project_at_reservation(tmp_path):
-    lab = Lab(tmp_path, schedules={"plan": {"agent": "Architect", "cron": "0 9 * * *"}})
+    lab = Lab(tmp_path, schedules={"plan": {"agent": "Architect", "assignment": "plan", "cron": "0 9 * * *"}})
     change(
         lab,
         lambda cfg: cfg["base_prompts"].update(
