@@ -267,6 +267,15 @@ def _project_suffix(tx, project):
 
 def owns_profile_name(tx, row):
     role, project, name = row["role"], row["project"], row["name"]
+    # Existing managed managers may predate the saved project slug. Do not
+    # adopt an unregistered profile or rename an existing Hermes home.
+    if (
+        row["managed"] == 1
+        and role in ("GitHubManager", "ProjectManager")
+        and re.fullmatch(r"[a-f0-9]{20}", project)
+        and name == profile_name(role, project[:12])
+    ):
+        return True
     suffix = _saved_suffix(tx, project) if project else ""
     return suffix is not None and name == profile_name(role, suffix)
 
