@@ -1,4 +1,4 @@
-const GALERE_BUILD = "bb52acc5287252c2";
+const GALERE_BUILD = "e2b8cdbe9b80dcd1";
 // main.jsx
 import React19, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState18, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
