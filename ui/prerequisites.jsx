@@ -109,7 +109,7 @@ function Row({ name, item, requirement, available, missing, children, ready, act
 }
 
 export function Prerequisites({ inWizard = false, restore = false }) {
-  const { setup, open, state } = useApp()
+  const { setup, open, defaultProfile } = useApp()
   const { report, checking, failure, retry, stale } = setup
   const statusId = useId()
   useEffect(() => {
@@ -229,7 +229,7 @@ export function Prerequisites({ inWizard = false, restore = false }) {
           <Problem>{failure}</Problem>
         </div>
       )}
-      {state.staff && (
+      {!defaultProfile && (
         <div className="gl-line">
           <p>To import a new App key, switch to the default Hermes profile.</p>
         </div>
