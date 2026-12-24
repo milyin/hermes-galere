@@ -203,6 +203,10 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <td>Optional <code>project</code>. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, operational notices, a <code>forum</code> summary, resource sample and installation state. <code>catalog.builtins</code> lists available checks. <code>catalog.waits</code> lists decisions. <code>catalog.publications</code> describes publication types, their required fields and the fields for external tasks. Without a selection the first available project opens. The <code>prerequisites</code> flags cover executable discovery only. Use <code>check_prerequisites</code> to test configuration. <code>background</code> lists active installation operations. <code>awaiting_collection</code> on a run means a reply awaits reconciliation.</td>
 </tr>
 <tr>
+<td><code>github_apps</code></td>
+<td>Default profile only. Lists locally saved App IDs with <code>used_by</code> and a <code>slug</code> when known. No GitHub requests. The <code>overview</code> response includes <code>service_apps</code> keyed by assigned service role and <code>repair_app</code> for enabled publication only.</td>
+</tr>
+<tr>
 <td><code>template</code></td>
 <td><code>config</code> and optional <code>workflow</code> text. Validate and expand project defaults in memory. Use the complete result as an editable draft.</td>
 </tr>
@@ -398,8 +402,16 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <td><code>project</code>. Pushes backup and merges from the configured base. Empty string means success. On a nonempty message review the warning and backup state.</td>
 </tr>
 <tr>
+<td><code>assign_app</code></td>
+<td>Default profile and current envelope <code>build</code> only. Send <code>role</code> and a saved numeric <code>app_id</code> or null to clear. For <code>Technician</code> and <code>RepairService</code>, include the previous ID as <code>expected</code> (initially null). Changing the Repair Service assignment disables publication. For <code>GitHubManager</code> and <code>ProjectManager</code>, include <code>project</code>, <code>revision</code> and <code>repository</code> to save a repository override in project Git.</td>
+</tr>
+<tr>
+<td><code>remove_app</code></td>
+<td>Default profile and current envelope <code>build</code> only. Send a numeric <code>app_id</code> after confirming removal. Deletes the saved key from Hermes only if no project or service uses it.</td>
+</tr>
+<tr>
 <td><code>repair_access</code></td>
-<td>Default profile and current envelope <code>build</code> only. Provide <code>enabled</code>, the current <code>repair_app</code> from overview as <code>expected</code> (initially null) and, when enabling, a numeric <code>app_id</code>. Checks the repository grant before saving.</td>
+<td>Default profile and current envelope <code>build</code> only. Provide <code>enabled</code>, the current <code>repair_app</code> from overview as <code>expected</code> (initially null) and, when enabling, the assigned numeric <code>service_apps.RepairService</code> as <code>app_id</code>. Checks the repository grant before enabling. Disabling retains the assignment.</td>
 </tr>
 <tr>
 <td><code>repair_apply</code>, <code>repair_publish</code></td>
