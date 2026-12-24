@@ -854,6 +854,10 @@
   min-height: 26px;
   align-items: center;
 }
+.gl-repair-access .gl-check:has(input:disabled) {
+  color: var(--dim);
+  cursor: default;
+}
 .gl-prerequisite-rule {
   margin-inline-start: 26px;
 }

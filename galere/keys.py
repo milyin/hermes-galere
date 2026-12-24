@@ -84,6 +84,47 @@ def app_ids(secret):
     return sorted(map(int, _existing_keys(secret)))
 
 
+def _load():
+    try:
+        credentials = host.credential_store()
+        previous_value = credentials.get(host.KEYS)
+    except Exception:
+        raise Error("Hermes could not open the default profile's secret store.") from None
+    keys = _existing_keys(previous_value)
+    return credentials, keys
+
+
+def _save(credentials, keys):
+    # Never carry paths or malformed secrets into a new map.
+    for number, value in keys.items():
+        try:
+            _rsa(base64.b64decode(value, validate=True))
+        except (ValueError, TypeError, UnsupportedAlgorithm):
+            raise Error(f"Repair the existing GitHub key for App {number} first.") from None
+    encoded = encode(keys)
+    try:
+        credentials.set(host.KEYS, encoded, level="agent")
+        # Verify the complete map, including the other App bindings.
+        confirmed = credentials.get(host.KEYS) == encoded
+    except Exception:
+        # Hermes or an external provider can include input in an exception.
+        confirmed = False
+    if not confirmed:
+        raise Error(
+            "Hermes could not save and verify GitHub keys. Keep the .pem file and check "
+            "the default profile's secret settings."
+        )
+
+
+def remove_key(app_id):
+    """Called under the same lock as import, after checking active assignments."""
+    credentials, keys = _load()
+    if str(app_id) not in keys:
+        raise Error("App no longer saved. Refresh the list.")
+    del keys[str(app_id)]
+    _save(credentials, keys)
+
+
 def import_key(app_id, raw, *, replace=False):
     """Return False if replacing an existing secret needs the operator's consent."""
     store, staff = host.installation()
@@ -94,36 +135,11 @@ def import_key(app_id, raw, *, replace=False):
         raise Error("Enter the numeric GitHub App ID before importing the key.")
     value = _encoded_pem(raw)
     with host.lock(store.root / "github-keys.lock"):
-        try:
-            credentials = host.credential_store()
-            previous_value = credentials.get(host.KEYS)
-        except Exception:
-            raise Error("Hermes could not open the default profile's secret store.") from None
-        keys = _existing_keys(previous_value)
+        credentials, keys = _load()
         if app_id in keys and keys[app_id] != value and not replace:
             return False
-        for other, previous in keys.items():
-            if other != app_id:
-                # A path or malformed secret must never be copied into a new map.
-                try:
-                    _rsa(base64.b64decode(previous, validate=True))
-                except (ValueError, TypeError, UnsupportedAlgorithm):
-                    raise Error(f"Repair the existing GitHub key for App {other} before importing.") from None
         keys[app_id] = value
-        encoded = encode(keys)
-        try:
-            credentials.set(host.KEYS, encoded, level="agent")
-            # Only tell the operator they can discard the download once Hermes
-            # resolves the saved key and all the other App bindings.
-            confirmed = credentials.get(host.KEYS) == encoded
-        except Exception:
-            # Hermes or an external provider can include input in an exception.
-            confirmed = False
-        if not confirmed:
-            raise Error(
-                "Hermes could not save and verify GitHub keys. Keep the .pem file and check "
-                "the default profile's secret settings."
-            )
+        _save(credentials, keys)
     return True
 
 

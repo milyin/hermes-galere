@@ -292,6 +292,7 @@ class Walk:
             "Updates": "Settings",
             "System": "Settings",
             "Services": "Settings",
+            "GitHub": "Settings",
             "Developer settings": "Settings",
             "Repairs": "Settings",
         }.get(name)

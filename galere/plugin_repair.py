@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from . import activation, diagnostics, github, host, upstream
+from .app_settings import service_apps
 from .repairs import INCLUDE, _git, _installed, _require_current
 from .store import Error, encode
 
@@ -26,11 +27,19 @@ def access(store, apps, data):
         raise Error("Choose whether to allow repair publication.")
     app = None
     if data["enabled"]:
-        app = apps.discover(data.get("app_id"), REPOSITORY)
+        with store.transaction(read=True) as tx:
+            number = service_apps(tx).get("RepairService")
+        if type(data.get("app_id")) is not int or number != data["app_id"]:
+            raise Error("Assign the Repair Service App in Settings → GitHub first.")
+        app = apps.discover(number, REPOSITORY)
         grant(apps, app)
     with store.transaction("operator") as tx:
-        if data.get("expected") != tx.option("repair_app"):
+        assigned = service_apps(tx)
+        if data.get("expected") != tx.option("repair_app") or (
+            app and assigned.get("RepairService") != app["id"]
+        ):
             raise Error("Repair settings changed. Refresh and review the App.")
+        tx.set_option("service_apps", assigned)
         tx.set_option("repair_app", app)
         tx.event("repair.access", app=app)
     return app

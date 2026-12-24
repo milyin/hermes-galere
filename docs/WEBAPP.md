@@ -68,6 +68,7 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 | Keep a remote copy of settings and Worker notes | **Project → Backup** for [Git sync](SETUP.md#7-back-up-or-restore-configuration) |
 | Change where new cards store their local checkouts | **Project → General** for the [cards scratch directory](CONFIGURATION.md#cards-scratch-directory) |
 | Start or stop automation across projects | [**Settings → System**](images/system.png) for the [shared scheduler](SETUP.md#8-maintenance-and-repair) |
+| Add or remove a GitHub App or assign a bot to a profile | [**Settings → GitHub**](images/github-settings.png) for [profile assignments](SETUP.md#assign-apps-to-profiles) |
 | Change the shared Technician or Repair Service profile | **Settings → Services** for [installation Staff](TEAM.md#staff) |
 | Check tools and GitHub Apps or change shared limits | **Settings → System** for [Prerequisites](SETUP.md#prerequisites) and [machine limits](SCHEDULES.md#machine-limits) |
 | Review, apply or publish a fix | [**Settings → Repairs**](images/repairs.png) for the [repair record](SETUP.md#review-a-local-repair) |

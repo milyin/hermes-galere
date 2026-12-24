@@ -107,7 +107,7 @@ def test_local_patch_requires_review_and_idle_build(candidate, monkeypatch):
         lab.operator("repair_apply", **request)
     assert not target.exists()
     monkeypatch.setattr(host, "installation", lambda: (lab.store, lab.profile))
-    for action in ("repair_apply", "repair_publish", "repair_access"):
+    for action in ("repair_apply", "repair_publish", "repair_access", "assign_app", "remove_app"):
         result = api.action(dict(action=action, data=request, build=activation.LOADED_BUILD))
         assert not result["ok"] and "default" in result["error"]
     patch = Path(details["patch"])
@@ -144,6 +144,13 @@ def test_publication_requires_verified_app_and_recovers_lost_response(candidate,
 
     with pytest.raises(Error, match="Enable publication"):
         publish()
+    with pytest.raises(Error, match="Assign"):
+        lab.operator("repair_access", enabled=True, app_id=1)
+    monkeypatch.setattr(lab.service.apps, "credentials", lambda: '{"1":"fixture"}')
+    lab.operator("assign_app", role="RepairService", app_id=1, expected=None)
+    for invalid in (2, True, 1.0, "1", None):
+        with pytest.raises(Error, match="Assign"):
+            lab.operator("repair_access", enabled=True, app_id=invalid)
     for name in permissions:
         permissions[name] = "read"
         with pytest.raises(Error, match="write access"):
@@ -218,6 +225,7 @@ def test_publication_requires_verified_app_and_recovers_lost_response(candidate,
     assert lab.service.read("overview", {})["repairs"][0]["details"]["upstream_head"] == sha
     lab.operator("repair_access", enabled=False, expected=app)
     assert lab.service.read("overview", {})["repair_app"] is None
+    assert lab.service.read("overview", {})["service_apps"] == {"RepairService": 1}
 
 
 def test_install_requires_matching_runtime_fingerprint(candidate):
@@ -286,3 +294,72 @@ def test_lost_previous_directory_only_blocks_its_own_card(tmp_path):
         r.get("reason") == "workspace_unavailable"
         for r in lab.service.read("stats", dict(project=lab.project))["timeline"]
     )
+
+
+def test_existing_repair_app_survives_disable_and_reassignment_revokes_access(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    verified = dict(id=1, installation=3, slug="example")
+    with lab.store.transaction() as tx:
+        tx.set_option("repair_app", verified)
+    monkeypatch.setattr(lab.service.apps, "credentials", lambda: '{"1":"a","2":"b"}')
+    assert lab.service.read("overview", {})["service_apps"] == {"RepairService": 1}
+    lab.operator("repair_access", enabled=False, expected=verified)
+    assert lab.service.read("overview", {})["service_apps"] == {"RepairService": 1}
+    with lab.store.transaction() as tx:
+        tx.set_option("repair_app", verified)
+    lab.operator("assign_app", role="Technician", app_id=2, expected=None)
+    assert lab.service.read("overview", {})["repair_app"] == verified
+    lab.operator("assign_app", role="RepairService", app_id=2, expected=1)
+    assert not lab.service.read("overview", {})["repair_app"]
+    with pytest.raises(Error, match="changed"):
+        lab.operator("assign_app", role="RepairService", app_id=None, expected=1)
+    with pytest.raises(Error, match="saved"):
+        lab.operator("assign_app", role="RepairService", app_id=3, expected=2)
+
+    def switch_during_check(*args):
+        lab.operator("assign_app", role="RepairService", app_id=None, expected=2)
+
+    monkeypatch.setattr(lab.service.apps, "discover", lambda *args: dict(verified, id=2))
+    monkeypatch.setattr(plugin_repair, "grant", switch_during_check)
+    with pytest.raises(Error, match="changed"):
+        lab.operator("repair_access", enabled=True, app_id=2)
+    overview = lab.service.read("overview", {})
+    assert overview["service_apps"] == {"Technician": 2} and not overview["repair_app"]
+
+
+def test_manager_choices_use_verified_project_assignments(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    app = dict(id=2, installation=3, slug="manager")
+    monkeypatch.setattr(lab.service.apps, "credentials", lambda: '{"2":"fixture"}')
+    discover = Mock(return_value=app)
+    monkeypatch.setattr(lab.service.apps, "discover", discover)
+    verify = Mock(side_effect=Error("No access"))
+    monkeypatch.setattr(lab.service, "verify_project", verify)
+
+    def project_state():
+        return lab.service.read("overview", {})["project"]
+
+    def assign(role, number, revision):
+        return lab.operator(
+            "assign_app", role=role, app_id=number, revision=revision, repository="demo/project"
+        )
+
+    before = project_state()
+    rev = before["revision"]
+    with pytest.raises(Error, match="No access"):
+        assign("GitHubManager", 2, rev)
+    assert project_state()["revision"] == rev
+    discover.assert_called_once_with(2, "demo/project")
+    verify.side_effect = None
+    monkeypatch.setattr("galere.service.require_access", Mock())
+    updated = assign("GitHubManager", 2, rev)
+    with pytest.raises(Error, match="changed"):
+        assign("ProjectManager", 2, rev)
+    updated = assign("ProjectManager", 2, updated)
+    cfg = project_state()["config"]
+    repo = cfg["repositories"][0]
+    assert len(cfg["apps"]) == 2 and repo["app"] == "default"
+    for role in ("GitHubManager", "ProjectManager"):
+        assert github.selected_app(cfg, repo, role) == app
+    assign("GitHubManager", None, updated)
+    assert project_state()["config"]["repositories"][0]["identities"] == {"ProjectManager": "app-2"}

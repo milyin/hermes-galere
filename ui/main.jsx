@@ -51,7 +51,16 @@ function recoveryFor(overview) {
 async function ownerRequest(route, body, timeoutMs) {
   if (
     route === 'github-key' ||
-    ['check_update', 'update_plugin', 'repair_access', 'repair_apply', 'repair_publish'].includes(body.action)
+    [
+      'check_update',
+      'update_plugin',
+      'assign_app',
+      'remove_app',
+      'github_apps',
+      'repair_access',
+      'repair_apply',
+      'repair_publish',
+    ].includes(body.action)
   )
     return { ok: false, error: 'Switch to the default Hermes profile to do this.' }
   const connection = host.state.focusedSessionOwner.get()?.connectionId || host.state.connectionId.get()
@@ -351,6 +360,8 @@ function App({ ctx, selection }) {
         pause: 'Project paused · current work can finish',
         resume: 'Project started',
         scheduler: data.enabled ? 'Galère started' : 'Galère stopped',
+        remove_app: 'App key removed from Hermes',
+        assign_app: data.repository ? 'Profile assignment saved to project Git' : 'Service assignment saved',
         repair_access: data.enabled ? 'Repair publication access verified' : 'Repair publication disabled',
         repair_apply: 'Patch applied. Reload Galère and verify the installed build.',
         repair_publish: 'Verified the issue and pull request',

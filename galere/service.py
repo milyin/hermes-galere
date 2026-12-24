@@ -5,12 +5,14 @@ from __future__ import annotations
 import shutil
 
 from . import (
+    app_settings,
     cards,
     channel,
     diagnostics,
     documents,
     forum,
     host,
+    keys,
     merge_help,
     prerequisites,
     staff,
@@ -156,6 +158,12 @@ class Service:
     def read(self, action, data, profile=None):
         from . import history
 
+        if action == "github_apps":
+            if profile:
+                raise Error("Open the default Hermes profile to manage GitHub Apps.")
+            ids = keys.app_ids(self.apps.credentials())
+            with self.store.transaction(read=True) as tx:
+                return app_settings.catalog(tx, ids)
         if action == "check_scratch":
             try:
                 check_scratch(data.get("workspace_root"))
@@ -269,6 +277,10 @@ class Service:
 
     def operator(self, action, data):
         p = data.get("project", "")
+        if action == "remove_app":
+            return app_settings.remove(self.store, data["app_id"])
+        if action == "assign_app":
+            return app_settings.assign(self, data)
         if action in ("repair_access", "repair_apply", "repair_publish"):
             from . import plugin_repair
 

@@ -215,3 +215,53 @@ def test_browser_import_is_scoped_and_never_echoes_credentials(vault, monkeypatc
     monkeypatch.setattr(host, "installation", lambda: (store, {"role": "ProjectManager"}))
     assert "default Hermes profile" in asyncio.run(post(dict(data, replace=True)))["error"]
     assert vault.writes == 2
+
+
+def test_catalog_and_key_removal_are_owner_only_and_preserve_other_apps(vault, monkeypatch):
+    from galere.service import Service
+
+    store, _ = host.installation()
+    service = Service(store)
+    monkeypatch.setattr(service.apps, "credentials", lambda: vault.value)
+    first, second = key()[1], key()[1]
+    vault.value = json.dumps({1: first, 2: second})
+    with pytest.raises(Error, match="default"):
+        service.read("github_apps", {}, {"role": "Technician"})
+    assert service.read("github_apps", {}) == [
+        dict(id=1, slug="example", used_by=["Test"]),
+        dict(id=2, used_by=[]),
+    ]
+    with pytest.raises(Error, match="Test"):
+        service.operator("remove_app", {"app_id": 1})
+    service.operator("assign_app", dict(role="Technician", app_id=2, expected=None))
+    with pytest.raises(Error, match="Technician"):
+        service.operator("remove_app", {"app_id": 2})
+    assert not vault.writes
+    service.operator("assign_app", dict(role="Technician", app_id=None, expected=2))
+    service.operator("remove_app", {"app_id": 2})
+    assert json.loads(vault.value) == {"1": first}
+    with pytest.raises(Error, match="no longer"):
+        service.operator("remove_app", {"app_id": 2})
+    assert vault.writes == 1
+
+
+def test_removal_checks_assignments_across_paused_projects(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    cfg = lab.service.read("overview", {})["project"]["config"]
+    cfg["name"] = "Second"
+    for number, name in enumerate(("worker", "manager", "backup", "unused"), 2):
+        cfg["apps"][name] = dict(id=number, slug=name, installation=number)
+    cfg["workers"]["Developer"]["app"] = "worker"
+    cfg["repositories"][0]["identities"]["ProjectManager"] = "manager"
+    cfg["backup"] = dict(name="demo/config", app="backup")
+    lab.service.projects.create(cfg)
+    monkeypatch.setattr(lab.service.apps, "credentials", lambda: '{"2":"a","3":"b","4":"c","5":"d"}')
+    assert [app["used_by"] for app in lab.service.read("github_apps", {})] == [
+        ["Second"],
+        ["Second"],
+        ["Second"],
+        [],
+    ]
+    for number in (2, 3, 4):
+        with pytest.raises(Error, match="Second"):
+            lab.operator("remove_app", app_id=number)
