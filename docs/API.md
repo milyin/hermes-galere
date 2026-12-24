@@ -1,6 +1,6 @@
 # Galère interfaces
 
-Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.7.0.
+Use [the WebApp](SETUP.md) for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.8.0.
 
 | Goal | Start here |
 |---|---|
