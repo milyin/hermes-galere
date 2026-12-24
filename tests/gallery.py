@@ -149,6 +149,7 @@ def gallery(w, folder):
     w.click("Discard changes")
     w.nav("Cards")
     w.page.emulate_media(color_scheme="dark")
+    w.root.get_by_text("Local settings", exact=True).click()
     capture("cards")
     w.page.emulate_media(color_scheme="light")
     w.nav("Stats")

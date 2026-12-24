@@ -83,7 +83,7 @@ def scenarios(w):
     w.has("Your Forum topics")
     w.has(title)
     w.audit("overview")
-    w.click("Card " + card[:7])
+    w.click("Open card " + card[:7])
     w.dialog("Card " + card[:7]).wait_for()
     w.click(title)
     w.has("Close topic")

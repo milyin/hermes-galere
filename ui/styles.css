@@ -1047,6 +1047,34 @@
   min-width: 0;
   padding: 7px 12px 7px 0;
 }
+.gl-root button.gl-card-id {
+  display: inline-block;
+  vertical-align: middle;
+  width: 7ch;
+  flex: none;
+  min-height: 24px;
+  overflow: clip;
+  white-space: nowrap;
+  font: 12px/1.5 ui-monospace, monospace;
+  letter-spacing: normal;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: copy;
+}
+.gl-card-id:hover {
+  text-decoration: underline;
+}
+.gl-task-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.gl-task-label > .gl-truncate {
+  flex: 1;
+}
+.gl-task-row > div:first-child {
+  padding-block: 3px;
+}
 .gl-axis-row b,
 .gl-axis-row .gl-text-btn {
   font-size: 12px;
@@ -3226,4 +3254,23 @@
     padding: 0;
     border: none;
   }
+}
+
+.gl-card-settings summary {
+  color: var(--accent);
+  font-weight: 550;
+}
+.gl-card-settings[open] {
+  background: var(--paper);
+  padding: 14px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+}
+.gl-card-settings[open] > * + * {
+  margin-top: 8px;
+}
+.gl-status-options {
+  display: grid;
+  gap: 4px 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr));
 }

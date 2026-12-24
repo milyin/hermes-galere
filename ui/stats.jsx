@@ -1,13 +1,16 @@
 import React, { useState } from 'react'
+import { cardRoute, destinationTitle } from './pipelines'
 import { tokenUsage } from './token-usage.mjs'
 import {
   Button,
+  CardId,
   Check,
   Doc,
   Empty,
   Heading,
   Input,
   Help,
+  statusLabel,
   skipReason,
   title,
   Pairs,
@@ -66,6 +69,19 @@ const readings = [
 function runUsage(run, disk) {
   const usage = run.metrics?.tokens == null ? 'Tokens unavailable' : count(run.metrics.tokens) + ' tokens'
   return run.card ? usage + ' · Card disk now ' + cardDisk(disk, run.card) : usage
+}
+
+function taskHint(card, events, disk) {
+  let tokens = null
+  for (const event of events) {
+    if (event.kind === 'run' && event.metrics?.tokens != null) {
+      tokens = (tokens ?? 0) + event.metrics.tokens
+    }
+  }
+  const lines = [card.id + ' ' + card.title, age(card.working) + ' work', age(card.waiting) + ' wait']
+  if (!card.deleted) lines.push(cardDisk(disk, card.id) + ' disk usage')
+  lines.push(tokens == null ? 'Token usage unavailable' : count(tokens) + ' token usage')
+  return lines.join('\n')
 }
 
 function Chart({ stats, points, max, caption, unit, color, areas, describe }) {
@@ -384,7 +400,7 @@ function HealthCharts({ stats, projects }) {
 }
 
 function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup }) {
-  const { open, project, select: chooseProject } = useApp()
+  const { open, project, select: chooseProject, state } = useApp()
   const agents = new Set()
   const colors = new Map()
   for (const run of stats.timeline) {
@@ -444,7 +460,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
             </span>
             {events.map((r, i) => {
               const run = r.kind === 'run'
-              const source = slot && (titlesByCard.get(r.card) || r.job || r.card)
+              const source = slot && (titlesByCard.get(r.card) || r.job || 'Previous card')
               const short = Object.hasOwn(compact, r.worker) ? compact[r.worker] : r.worker
               const measured = run && r.metrics?.tokens != null
               const text =
@@ -494,25 +510,44 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
     )
   }
   function lane(events, name, card) {
+    const hint = card && taskHint(card, events, stats.disk)
+    const progress = card && !card.deleted &&
+      (card.last_outcome || 'No outcome') + ' → ' + destinationTitle(card, state.catalog) +
+      ' · ' + statusLabel(card.state)
     return (
-      <div className="gl-axis-row" key={card ? card.id : 'job-' + name}>
-        <div className="gl-lane-name" title={name}>
-          {card && !card.deleted ? (
-            <button
-              className="gl-text-btn gl-truncate"
-              onClick={() => {
-                if (card.project !== project.id) chooseProject(card.project)
-                open('card', { card: card.id })
-              }}
-            >
-              {name}
-            </button>
+      <div className={card ? 'gl-axis-row gl-task-row' : 'gl-axis-row'} key={card ? card.id : 'job-' + name}>
+        <div className="gl-lane-name">
+          {card ? (
+            <>
+              <div className="gl-task-label">
+                <CardId card={card.id} />
+                {card.deleted ? (
+                  <b className="gl-truncate" title={hint}>{name}</b>
+                ) : (
+                  <button
+                    className="gl-text-btn gl-truncate"
+                    title={hint}
+                    onClick={() => {
+                      if (card.project !== project.id) chooseProject(card.project)
+                      open('card', { card: card.id })
+                    }}
+                  >
+                    {name}
+                  </button>
+                )}
+              </div>
+              {progress && (
+                <p className="gl-truncate" title={progress + '\n' + cardRoute(card)}>
+                  {progress}
+                </p>
+              )}
+            </>
           ) : (
-            <b>{name}</b>
+            <>
+              <b title={name}>{name}</b>
+              <p>Schedule</p>
+            </>
           )}
-          {card && <p title={card.id}>{id(card.id)}</p>}
-          <p>{card ? age(card.working) + ' work · ' + age(card.waiting) + ' wait' : 'Schedule'}</p>
-          {card && !card.deleted && <p>Disk now · {cardDisk(stats.disk, card.id)}</p>}
         </div>
         {track(name, events, { card })}
       </div>
@@ -580,11 +615,15 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
             appear on separate tracks. Hiding a card or job keeps its runs in Stats. Staff use no slots.
           </p>
           <p>
-            Card disk shows the latest size of the whole card folder across all Workers, even when
-            viewing an earlier run. Token areas estimate consumption by spreading each reported
-            total evenly over its run.
-            Colors stack when agents overlap. Runs without reports are omitted. Codex percentages show
-            the quota left in each account window.
+            The second line shows the latest outcome, destination and status, even in a past interval.
+            Select the ID to copy it. Hover over the title for work and wait times, disk usage and tokens
+            for whole runs overlapping this interval. Card disk shows the latest size of the whole
+            card folder across all Workers, even when viewing an earlier run.
+          </p>
+          <p>
+            Token areas estimate consumption by spreading each reported total evenly over its run.
+            Colors stack when agents overlap. Runs without reports are omitted. Codex percentages
+            show the quota left in each account window.
           </p>
           <p>
             Machine charts show the latest value in the interval. Point, tap or focus a chart and use

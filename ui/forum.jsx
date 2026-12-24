@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from 'react'
 import {
   Button,
+  CardId,
   Check,
   Doc,
   Empty,
@@ -70,17 +71,21 @@ export function Topics({ rows, compact = false, choose }) {
       {compact ? (
         r.has_card &&
         state.projects.some((p) => p.id === r.project) && (
-          <Button
-            tone="small"
-            onClick={() =>
-              guard(() => {
-                if (project?.id !== r.project) select(r.project)
-                open('card', { card: r.card })
-              })
-            }
-          >
-            Card {id(r.card)}
-          </Button>
+          <div className="gl-row">
+            <CardId card={r.card} />
+            <Button
+              tone="small"
+              aria-label={'Open card ' + id(r.card)}
+              onClick={() =>
+                guard(() => {
+                  if (project?.id !== r.project) select(r.project)
+                  open('card', { card: r.card })
+                })
+              }
+            >
+              Open card
+            </Button>
+          </div>
         )
       ) : (
         <>
@@ -110,7 +115,7 @@ function Inbox({ params, change, choose, create, pages, page }) {
     page([])
     change({ ...params, ...changes })
   }
-  const link = params.card ? 'Card ' + id(params.card) : params.repair ? 'Repair ' + id(params.repair) : ''
+  const link = params.card || params.repair
   const audience = params.unread ? 'unread' : params.mine ? 'mine' : 'all'
   const filtered =
     link || params.project !== undefined || params.query || params.status !== 'open' || audience !== 'all'
@@ -176,7 +181,8 @@ function Inbox({ params, change, choose, create, pages, page }) {
       </div>
       {(filtered || before) && (
         <div className="gl-row">
-          {link && <Tag>{link}</Tag>}
+          {params.card && <Tag>Card <CardId card={params.card} /></Tag>}
+          {params.repair && <Tag>Repair {id(params.repair)}</Tag>}
           {filtered && (
             <Button
               tone="ghost small"
@@ -465,6 +471,7 @@ function Composer({ thread, context = {}, back, show }) {
                   <OtherProjectCards scope={scope} card={card} locked={!!context.card} choose={setCard} />
                 ))}
             </div>
+            {card && <CardId card={card} />}
             {context.repair && <strong>Repair · {attach?.title || id(context.repair)}</strong>}
             {context.run && <strong>Run · {id(context.run)}</strong>}
             <Input
@@ -735,6 +742,7 @@ function Conversation({ topic }) {
           </div>
           {(t.card || t.url || t.run || t.repair) && (
             <div className="gl-row">
+              {t.card && <CardId card={t.card} />}
               {t.linked_card ? (
                 <Button
                   tone="small"
@@ -747,10 +755,10 @@ function Conversation({ topic }) {
                     else show()
                   }}
                 >
-                  Card {id(t.card)} · {t.linked_card.title}
+                  Card · {t.linked_card.title}
                 </Button>
               ) : (
-                t.card && <small>Former card {id(t.card)}</small>
+                t.card && <small>Former card</small>
               )}
               {t.url && <Link url={t.url}>Open source</Link>}
               {t.run && <RunLink run={t.run}>Original run log</RunLink>}

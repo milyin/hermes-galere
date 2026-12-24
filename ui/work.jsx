@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
   Button,
+  CardId,
   Check,
   Doc,
   Empty,
@@ -29,7 +30,8 @@ import {
   label,
   paint,
   projectName,
-  states,
+  cardStatuses,
+  statusLabel,
   skipReason,
   title,
   useApp,
@@ -46,7 +48,8 @@ import {
   inputOf,
   isGoal,
   isReport,
-  stepTitle,
+  cardRoute,
+  destinationTitle,
 } from './pipelines'
 
 const activityNames = {
@@ -128,7 +131,7 @@ function EventList({ events }) {
                   ' · ' + x.details.pipeline + (x.details.step ? ' / ' + x.details.step : '')}
                 {x.kind === 'result.invalid' &&
                   ' · ' + x.details.category + ' · ' + x.details.field + ' · Attempt ' + x.details.attempt}
-                {x.card && !row ? ' · Previous card ' + id(x.card) : ''}
+                {x.card && !row && <> · Previous card <CardId card={x.card} /></>}
                 {x.details.reason ? ' · ' + eventReason(x) : ''}
                 {x.details.result ? ' · ' + x.details.result : ''}
                 {x.kind === 'pipeline.loop' &&
@@ -353,7 +356,7 @@ function Runs({ runs }) {
               Forum topic · {id(r.config.topic)}
             </button>
           ) : (
-            card?.title || r.job || id(r.card)
+            card?.title || r.job || (r.card && <CardId card={r.card} />)
           )}
           <p>
             {format(r.start)} · {age((r.finish || state.now) - r.start)} ·{' '}
@@ -371,9 +374,11 @@ function Runs({ runs }) {
     )
   })
 }
-const currentCard = (r) => !r.closed && r.hold !== 'parked'
+const openStatus = (key) => !['closed', 'parked'].includes(key)
+const decisionStatuses = ['approval', 'report_decision']
+const currentCard = (r) => openStatus(r.state)
 const blockedCard = (r) => currentCard(r) && (r.blocked || r.checking) && !r.hold
-const needsApproval = (r) => ['approval', 'report_decision'].includes(r.state)
+const needsApproval = (r) => decisionStatuses.includes(r.state)
 function Intake() {
   const { state, project, go, live } = useApp()
   const p = project.config
@@ -591,7 +596,7 @@ export function Overview() {
   const metrics = [
     ['Open cards', cards.filter(currentCard).length, 'Cards', 'Current'],
     ['Worker slots', project.used + ' / ' + p.slots, 'Stats'],
-    ['Awaiting approval', cards.filter(needsApproval).length, 'Cards', 'approval'],
+    ['Awaiting approval', cards.filter(needsApproval).length, 'Cards', 'Decisions'],
     ['Blocked or waiting', cards.filter(blockedCard).length, 'Cards', 'Blocked or waiting'],
   ]
   return (
@@ -727,23 +732,15 @@ export function Overview() {
 }
 
 function Pipeline({ row }) {
-  const {
-    project,
-    state: { catalog },
-  } = useApp()
-  const step = currentNode(row, project.config)
-  const name = row.active_pipeline || row.pipeline
-  const label = row.closed ? 'Complete' : step ? stepTitle(step, catalog) : 'Missing step'
+  const { state } = useApp()
+  const label = destinationTitle(row, state.catalog)
   return (
     <div className="gl-current-step">
       <span>
-        <i className="gl-dot" style={{ background: paint(step?.worker) }} />
+        <i className="gl-dot" style={{ background: paint(row.destination?.worker) }} />
         {label}
       </span>
-      <small>
-        {name}
-        {row.node ? ' / ' + row.node : ''}
-      </small>
+      <small>{cardRoute(row)}</small>
     </div>
   )
 }
@@ -833,21 +830,77 @@ function Captured({ row, events }) {
   )
 }
 
+const cardColumns = {
+  status: 'Status',
+  outcome: 'Last outcome',
+  destination: 'Current step',
+  phase: 'Pipeline phase',
+}
+const defaultView = { hidden: ['phase'], statuses: null }
+
+function CardViewSettings({ view, update, statuses, selected }) {
+  return (
+    <details className="gl-card-settings">
+      <summary>Local settings</summary>
+      <p>Saved for this project on this device. Choose which columns and card statuses to show.</p>
+      <h4>Columns</h4>
+      <div className="gl-row">
+        {Object.entries(cardColumns).map(([key, name]) => (
+          <Check
+            key={key}
+            checked={!view.hidden.includes(key)}
+            onChange={(on) => update({ hidden: on ? view.hidden.filter((k) => k !== key) : [...view.hidden, key] })}
+          >
+            {name}
+          </Check>
+        ))}
+      </div>
+      <h4>Show cards by status</h4>
+      <div className="gl-status-options">
+        {statuses.map((key) => (
+          <Check
+            key={key}
+            checked={selected.includes(key)}
+            onChange={(on) => update({ statuses: on ? [...selected, key] : selected.filter((k) => k !== key) })}
+          >
+            {statusLabel(key)}
+          </Check>
+        ))}
+      </div>
+      <Button tone="small" onClick={() => update(defaultView)}>
+        Restore defaults
+      </Button>
+    </details>
+  )
+}
+
 export function Cards() {
-  const { state, open, destination } = useApp()
+  const { state, open, destination, ctx } = useApp()
   const disk = useQuery('workspace_usage', { project: state.project.id }, 60000)
   const [query, search] = useState('')
-  const [filter, choose] = useState(destination || 'Current')
+  const storageKey = 'cardView.' + state.project.id
+  const [view, setView] = useState(() => ctx.storage.get(storageKey, defaultView))
+  const [filter, choose] = useState(destination || (view.statuses ? 'Custom' : 'Current'))
+  const statuses = [...new Set([...cardStatuses, ...state.cards.map((r) => r.state)])]
+  const groups = {
+    Current: statuses.filter(openStatus),
+    All: statuses,
+    Decisions: decisionStatuses,
+    'Blocked or waiting': ['blocked', 'waiting', 'verifying'],
+    Custom: view.statuses,
+  }
+  const selected = groups[filter] || [filter]
+  const columns = Object.keys(cardColumns).filter((key) => !view.hidden.includes(key))
+  function update(patch) {
+    const next = { ...view, ...patch }
+    setView(next)
+    ctx.storage.set(storageKey, next)
+    if ('statuses' in patch) choose(next.statuses ? 'Custom' : 'Current')
+  }
   const rows = state.cards
     .filter(
       (r) =>
-        (filter === 'Current'
-          ? currentCard(r)
-          : filter === 'Blocked or waiting'
-            ? blockedCard(r)
-            : filter === 'approval'
-              ? needsApproval(r)
-              : filter === 'All' || r.state === filter) &&
+        (filter === 'Blocked or waiting' ? blockedCard(r) : selected.includes(r.state)) &&
         (r.title + ' ' + r.id + ' ' + Object.values(r.links).join(' '))
           .toLowerCase()
           .includes(query.toLowerCase()),
@@ -881,20 +934,13 @@ export function Cards() {
           value={filter}
           onChange={choose}
           options={[
-            ...new Set([
-              'Current',
-              'All',
-              'approval',
-              'Blocked or waiting',
-              ...state.cards.map((x) => x.state),
-              'parked',
-              'closed',
-              filter,
-            ]),
-          ].map((k) => [
-            k,
-            k === 'Current' ? 'Open cards' : k === 'All' ? 'All cards' : states[k] || title(k),
-          ])}
+            ['Current', 'Open cards'],
+            ['All', 'All cards'],
+            ['Decisions', 'Awaiting approval'],
+            'Blocked or waiting',
+            ...(view.statuses ? [['Custom', 'Custom statuses']] : []),
+            ...statuses.map((key) => [key, statusLabel(key)]),
+          ]}
         />
         {(query || filter !== 'Current') && (
           <Button
@@ -910,6 +956,7 @@ export function Cards() {
           {rows.length} of {state.cards.length} cards
         </small>
       </div>
+      <CardViewSettings view={view} update={update} statuses={statuses} selected={selected} />
       <Panel>
         {rows.length ? (
           <div className="gl-scroll" tabIndex={0} role="region" aria-label="Cards by priority">
@@ -917,8 +964,7 @@ export function Cards() {
               <thead>
                 <tr>
                   <th>Card</th>
-                  <th>Status</th>
-                  <th>Current step</th>
+                  {columns.map((key) => <th key={key}>{cardColumns[key]}</th>)}
                   <th>Priority</th>
                   <th>Updated</th>
                 </tr>
@@ -931,7 +977,7 @@ export function Cards() {
                         {row.title}
                       </button>
                       <p>
-                        {id(row.id)} · Disk {cardDisk(disk, row.id)}
+                        <CardId card={row.id} /> · Disk {cardDisk(disk, row.id)}
                         {isGoal(row) ? ' · Umbrella' : row.position ? ' · Plan item ' + row.position : ''}
                         {row.dependencies.length
                           ? ' · ' +
@@ -940,12 +986,15 @@ export function Cards() {
                           : ''}
                       </p>
                     </td>
-                    <td>
-                      <Tag value={row.state} />
-                    </td>
-                    <td>
-                      <Pipeline row={row} />
-                    </td>
+                    {columns.map((key) => (
+                      <td key={key}>
+                        <small className="gl-narrow-only">{cardColumns[key]} </small>
+                        {key === 'status' && <Tag value={row.state} />}
+                        {key === 'outcome' && (row.last_outcome || '—')}
+                        {key === 'destination' && <Pipeline row={row} />}
+                        {key === 'phase' && <Tag value={row.phase} />}
+                      </td>
+                    ))}
                     <td>
                       <small className="gl-narrow-only">Priority </small>
                       <Button
@@ -1343,7 +1392,7 @@ export function CardEditor({ row }) {
                 })
               }
             >
-              {c.title} · {blocked.has(c.id) ? 'Would create a cycle' : states[c.state] || title(c.state)}
+              {c.title} · {blocked.has(c.id) ? 'Would create a cycle' : statusLabel(c.state)}
             </Check>
             {data.dependencies.includes(c.id) && (
               <div className="gl-prerequisite-rule">
@@ -1560,6 +1609,7 @@ export function CardSheet({ card }) {
   return (
     <Sheet
       name={'Card ' + id(card)}
+      heading={<>Card <CardId card={card} /></>}
       close={close}
       wide
       footer={
@@ -1664,6 +1714,7 @@ export function CardSheet({ card }) {
           </p>
         </details>
       )}
+      <p>Last outcome · {row.last_outcome || '—'}</p>
       <Pipeline row={row} />
       <Captured row={row} events={data.events} />
       <NextAction row={row} queued={data.queued.length} terminal={data.terminal} />
@@ -1701,24 +1752,30 @@ export function CardSheet({ card }) {
         </div>
       )}
       {row.parents?.map((key) => (
-        <button key={key} className="gl-text-btn" onClick={() => open('card', { card: key })}>
-          Umbrella · {state.cards.find((r) => r.id === key)?.title || id(key)}
-        </button>
+        <div key={key} className="gl-row">
+          <CardId card={key} />
+          <button className="gl-text-btn" onClick={() => open('card', { card: key })}>
+            Umbrella · {state.cards.find((r) => r.id === key)?.title || 'Open umbrella'}
+          </button>
+        </div>
       ))}
       {row.dependencies.length > 0 && (
         <div className="gl-stack">
           <h3>Prerequisites</h3>
           {row.dependencies.map((d) => (
-            <button key={d} className="gl-text-btn" onClick={() => open('card', { card: d })}>
-              {state.cards.find((c) => c.id === d)?.title || d}
-              {row.require_closed.includes(d)
-                ? row.waiting.includes(d)
-                  ? ' · waiting for closure'
-                  : ' · closed'
-                : row.waiting.includes(d)
-                  ? ' · waiting'
-                  : ''}
-            </button>
+            <div key={d} className="gl-row">
+              <CardId card={d} />
+              <button className="gl-text-btn" onClick={() => open('card', { card: d })}>
+                {state.cards.find((c) => c.id === d)?.title || 'Open prerequisite'}
+                {row.require_closed.includes(d)
+                  ? row.waiting.includes(d)
+                    ? ' · waiting for closure'
+                    : ' · closed'
+                  : row.waiting.includes(d)
+                    ? ' · waiting'
+                    : ''}
+              </button>
+            </div>
           ))}
         </div>
       )}

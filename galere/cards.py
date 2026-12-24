@@ -661,6 +661,7 @@ def advance(tx, row, result, *, links=None, reason="", run=None):
             tx.event(
                 "pipeline.wait",
                 row["project"],
+                generation=row["generation"],
                 card=row["id"],
                 run=run,
                 pipeline=snap["active"],

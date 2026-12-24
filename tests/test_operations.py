@@ -144,6 +144,36 @@ def test_technician_preserves_requirements_and_rolls_back_unsafe_handoffs(tmp_pa
     assert row["require_closed"] == [first] and set(row["waiting"]) == {first, second}
 
 
+def test_card_progress_stays_current_outside_the_timeline_window(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+
+    def check(outcome, destination, status):
+        overview = lab.service.read("overview", {})["cards"][0]
+        detail = lab.service.read("detail", {"card": card})["card"]
+        stats = lab.service.read("stats", dict(start=lab.epoch, end=lab.epoch + 1))
+        assert not stats["timeline"]
+        for row in (overview, detail, stats["lanes"][0]):
+            assert row["id"] == card
+            assert row["last_outcome"] == outcome
+            assert row["destination"] == destination
+            assert row["state"] == status
+
+    lab.t = 10
+    check(None, {"worker": "Developer"}, "work")
+    lab.engine.tick()
+    lab.act("Developer")
+    check("ready", {"worker": "Reviewer"}, "running")
+    lab.act("Reviewer", "accept")
+    check("accept", {"wait": "delivery"}, "approval")
+    lab.operator("card.accept", card=card)
+    check("approve_local", {"operation": "close"}, "verify")
+    lab.operator("card.close", card=card)
+    check("closed", None, "closed")
+    lab.operator("card.restart", card=card)
+    check(None, {"worker": "Developer"}, "work")
+
+
 def test_combined_stats_with_skips_pressure_and_no_charge_for_waiting(tmp_path):
     lab = Lab(tmp_path, schedules={"plan": {"agent": "Architect", "assignment": "plan", "cron": "* * * * *"}})
     p = lab.service.projects.create(project(name="Second"), paused=False)
