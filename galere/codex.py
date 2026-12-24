@@ -336,6 +336,9 @@ def resume_arguments(cwd, config, thread):
         "codex",
         "resume",
         "--no-daemon",
+        # Keep the terminal's gh launcher ahead of login profile PATH changes.
+        "-c",
+        "allow_login_shell=false",
         "-C",
         str(cwd),
         "--sandbox",
