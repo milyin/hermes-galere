@@ -12,7 +12,7 @@ from croniter import croniter
 from . import cards, forum, logs, loops, merge_help, prompts, protocol, runs, workspace
 from . import pipelines as flow
 from . import steps as library
-from .config import STAFF, can_assign, selected_app, settings
+from .config import STAFF, InvalidFields, Project, can_assign, selected_app, settings
 from .forum import incident
 from .store import Error, encode
 
@@ -165,8 +165,45 @@ def workspace_device(value):
     cards_dir = root / "cards"
     path = cards_dir if cards_dir.exists() else root
     if not path.is_dir() or not os.access(path, os.W_OK | os.X_OK):
-        raise Error("Check write access to the card workspace folder.")
+        raise Error("Check write access to the cards scratch directory.")
     return path, path.stat().st_dev
+
+
+def check_scratch(value):
+    if not isinstance(value, str) or len(value) > 4096:
+        raise InvalidFields({"workspace_root": "Enter a cards scratch directory or leave it empty."})
+    try:
+        root = Project.validate_workspace_root(value)
+        if root:
+            workspace_device(root)
+    except (ValueError, OSError) as exc:
+        reason = str(exc) if isinstance(exc, ValueError) else "Check access to the cards scratch directory."
+        raise InvalidFields({"workspace_root": reason}) from None
+
+
+def pause_invalid_scratch(store, project=""):
+    """Check current settings outside the write lock. Old card bindings are independent."""
+    with store.transaction(read=True) as tx:
+        rows = tx.all(
+            """SELECT id, revision, json_extract(config,'$.workspace_root') AS root
+            FROM projects WHERE removed IS NULL AND paused=0 AND (?='' OR id=?)""",
+            project,
+            project,
+        )
+    for row in rows:
+        try:
+            check_scratch(row["root"] or "")
+        except InvalidFields as exc:
+            key = row["id"]
+            with store.transaction() as tx:
+                if tx.execute(
+                    """UPDATE projects SET paused=1 WHERE id=? AND revision=?
+                              AND removed IS NULL AND paused=0""",
+                    key,
+                    row["revision"],
+                ).rowcount:
+                    tx.notice("scratch-" + key, "configuration", "Project paused. " + str(exc), project=key)
+                    tx.event("project.paused", key, reason="workspace_unavailable")
 
 
 def workspace_readings(store, project=""):
@@ -491,7 +528,7 @@ class Scheduler:
         with self.store.transaction() as tx:
             proj = tx.project(project)
             cfg = proj["config"]
-            if proj["paused"]:
+            if proj["paused"] or tx.option("cron", {}).get("enabled") is False:
                 return None
             cards.settle(tx, project, updating_plans=planning_busy(tx, project, "assess"))
             if slots(tx, project) >= cfg["slots"]:
@@ -562,7 +599,7 @@ class Scheduler:
                     readings = dict(metrics, workspace_mib=capacity.get(root))
                 reason = self._admit(tx, proj, readings, card=card)
                 if reason in {"workspace_disk", "workspace_unavailable"}:
-                    # Other cards may still be using an earlier workspace folder.
+                    # Other cards may still be using an earlier scratch directory.
                     refused.add(root)
                     continue
                 if reason:
@@ -579,7 +616,7 @@ class Scheduler:
         agent = job["agent"]
         proj = tx.project(project) if project else None
         planning = job.get("assignment") == "plan"
-        if proj and proj["paused"]:
+        if tx.option("cron", {}).get("enabled") is False or (proj and proj["paused"]):
             reason = "paused"
         if not reason and planning and planning_busy(tx, project):
             reason = "running"
@@ -653,6 +690,7 @@ class Scheduler:
         workspace.clean(self.store)
 
     def timers(self, *, checked_at=None):
+        pause_invalid_scratch(self.store)
         with self.store.transaction(read=True) as tx:
             # Hermes can tick just before a minute boundary. Allow one poll
             # interval and a little CLI startup time, measured at pulse entry.
@@ -771,6 +809,7 @@ class Scheduler:
                 self.launch(run)
 
     def now(self, project, name):
+        pause_invalid_scratch(self.store, project)
         metrics = self.probe()
         with self.store.transaction("operator") as tx:
             job = tx.project(project)["config"]["schedules"].get(name)
@@ -1056,6 +1095,8 @@ class Scheduler:
         metrics = self.probe()
         launches = []
         with self.store.transaction() as tx:
+            if tx.option("cron", {}).get("enabled") is False:
+                return
             selected = set()
             for case in forum.pending(tx, topic):
                 project, role = case["project"], case["member"]
@@ -1082,6 +1123,7 @@ class Scheduler:
             self.launch(run)
 
     def dispatch(self):
+        pause_invalid_scratch(self.store)
         with self.store.transaction(read=True) as tx:
             projects = tx.all(
                 "SELECT id FROM projects WHERE removed IS NULL AND paused=0 ORDER BY created,id"

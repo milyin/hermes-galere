@@ -15,6 +15,7 @@ from .store import Error, encode
 OPERATOR = {
     "check_prerequisites",
     "check_tools",
+    "scheduler",
     "create",
     "resume",
     "configure",

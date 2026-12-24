@@ -38,15 +38,15 @@ def request(service, data):
     diagnostics.step("Reserve a Repair Service turn")
     with service.store.transaction("operator") as tx:
         if not tx.option("cron", {}).get("enabled"):
-            raise Error("Enable the scheduler in Service → Installation to collect the proposal.")
+            raise Error("Enable the scheduler in Settings → System to collect the proposal.")
         if not tx.one("SELECT name FROM profiles WHERE role=? AND project='' AND managed=1", ROLE):
-            raise Error("Create the Repair Service profile in Service → Installation first.")
+            raise Error("Create the Repair Service profile in Settings → Services first.")
         if tx.one("SELECT id FROM runs WHERE worker=? AND handled=0", ROLE):
             raise Error("Repair Service is busy. Check Runs and try again after it finishes.")
         if tx.project(data["project"])["revision"] != current["revision"]:
             raise Error("Configuration changed. Merge the new revision first.")
         if engine._admit(tx, None, metrics, job="template-merge", staff=True):
-            raise Error("Machine limits prevent starting Repair Service. Check Service → Installation.")
+            raise Error("Machine limits prevent starting Repair Service. Check Settings → System.")
         run = engine._reserve(
             tx,
             "",

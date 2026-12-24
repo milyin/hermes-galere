@@ -135,6 +135,7 @@ def summary(tx, project="", staff=None, *, compact=False):
         ),
         "events": activity(tx, selected, limit=60),
         "sample": tx.one("SELECT * FROM samples ORDER BY at DESC LIMIT 1"),
+        "repair_app": tx.option("repair_app"),
         "repairs": tx.all("SELECT * FROM repairs ORDER BY created DESC LIMIT 50"),
     }
 

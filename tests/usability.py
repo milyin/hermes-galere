@@ -172,6 +172,15 @@ class BrowserHome:
             value = [dict(id=2, app_id=1, suspended_at=self.suspended or None, permissions=self.permissions)]
         elif path in {"/repos/demo/project/installation", "/repos/demo/config/installation"}:
             value = dict(id=2, app_id=1)
+        elif path == "/repos/milyin/hermes-galere/installation":
+            value = dict(id=3, app_id=1)
+        elif path == "/app/installations/3/access_tokens":
+            assert json.loads(request.content) == {"repositories": ["hermes-galere"]}
+            value = dict(
+                token="fixture",
+                repositories=[dict(full_name="milyin/hermes-galere")],
+                permissions=self.permissions,
+            )
         elif path == "/app/installations/2/access_tokens":
             assert json.loads(request.content) == {"repositories": ["project"]}
             value = dict(
@@ -281,8 +290,10 @@ class Walk:
             "Backup": "Project",
             "project.yaml": "Project",
             "Updates": "Settings",
-            "Installation": "Service",
-            "Repairs": "Service",
+            "System": "Settings",
+            "Services": "Settings",
+            "Developer settings": "Settings",
+            "Repairs": "Settings",
         }.get(name)
         if parent:
             self.nav(parent)
@@ -447,11 +458,16 @@ def secondary_chat(w):
         tab.contains("switch to the default Hermes profile")
         assert requests[:2] == [("/owner/view", "overview"), ("/owner/action", "check_prerequisites")]
         assert not tab.page.evaluate("window.lastChat")
-        tab.page.evaluate("window.routes.pop()")
+        tab.page.evaluate("window.owner = window.routes.pop()")
         tab.click("Check again")
         tab.has("Open Galère in the default Hermes profile on this connection.")
         assert all(route.startswith("/owner/") for route, _ in requests)
         assert [action for _, action in requests if action != "overview"] == ["check_prerequisites"]
+
+        tab.page.evaluate("window.routes.push(window.owner)")
+        tab.nav("Repairs")
+        tab.has("Open the default Hermes profile to manage repairs.")
+        expect(tab.field("Repair Service App ID")).to_have_count(0)
     finally:
         tab.page.close()
 
@@ -486,7 +502,7 @@ def migrated_reader(w):
 def text_selection(w):
     title = w.root.get_by_role("heading", name="Connect your first repository")
     assert not drag_text(title, "your first")
-    w.nav("Settings")
+    w.nav("Developer settings")
     toggle = w.field("Allow text selection")
     expect(toggle).not_to_be_checked()
     toggle.check()
@@ -530,7 +546,7 @@ def text_selection(w):
         expect(w.field("Repository")).to_have_value("demo/project")
     w.click("Cancel")
     w.click("Discard changes")
-    w.nav("Settings")
+    w.nav("Developer settings")
     toggle.uncheck()
     w.nav("Overview")
     assert not drag_text(title, "your first")
@@ -578,7 +594,7 @@ def prerequisites(w):
     w.page.set_viewport_size(dict(width=320, height=670))
     w.audit("prerequisites-phone")
     w.page.set_viewport_size(dict(width=1280, height=860))
-    w.nav("Service")
+    w.nav("System")
     w.has("No key")
     blocked()
     w.home.failure = "check_prerequisites"
@@ -668,7 +684,7 @@ def prerequisites(w):
     w.audit("prerequisites-ready")
     assert set(w.home.actions) == {"check_prerequisites"}
     # A slow successful result from the old page cannot unlock the form over a
-    # later failed check. Hold the reply while switching to the Installation tab.
+    # later failed check. Hold the reply while switching to the System tab.
     w.page.evaluate("""() => {
         const call = window.galereCall
         let resume
@@ -690,7 +706,7 @@ def prerequisites(w):
     expect(w.button("Restore backup")).to_be_disabled()
     w.audit("checking-prerequisites")
     w.home.login = False
-    w.nav("Service")
+    w.nav("System")
     w.contains("codex login")
     w.page.evaluate("window.resumeCheck()")
     w.audit("prerequisites-after-navigation")
@@ -892,7 +908,7 @@ def settings(w):
     w.contains("Verify both builds on the same running gateway")
     w.audit("http-reload-log")
     w.click("Close log")
-    w.nav("Service")
+    w.nav("System")
     w.audit("installation")
     w.field("CPU limit (%)").fill("101")
     w.click("Save installation settings")
@@ -904,18 +920,44 @@ def settings(w):
     w.root.locator(".gl-message").get_by_role("button", name="View diagnostic log").click()
     expect(w.dialog("Diagnostic log")).to_contain_text("Saving installation settings")
     w.click("Close log")
-    w.click("Enable scheduler")
-    w.dialog("Enable scheduler").wait_for()
+    w.click("Start Galère")
+    w.dialog("Start Galère").wait_for()
     w.audit("shared-cron")
-    w.click("Enable scheduler")
+    w.click("Start Galère")
     w.has("Scheduler active")
     assert w.home.overview()["project"]["paused"]
     assert "resume" not in w.home.actions
     w.tab("Repairs")
     w.audit("repairs")
+    w.field("Repair Service App ID").fill("1")
+    allow = w.field("Allow Repair Service to publish issues and pull requests")
+    w.home.permissions["issues"] = "read"
+    allow.click()
+    w.contains("Grant Issues, Contents and Pull requests write access")
+    expect(allow).not_to_be_checked()
+    w.home.permissions["issues"] = "write"
+    allow.click()
+    w.contains("Verified example[bot]")
+    expect(allow).to_be_checked()
+    allow.click()
+    w.has("Repair publication disabled")
+    w.tab("System")
+    w.click("Stop Galère")
+    w.dialog("Stop Galère").get_by_role("button", name="Stop Galère").click()
+    w.has("Galère stopped")
+    w.home.tools["gh"] = False
+    w.click("Start Galère")
+    w.dialog("Start Galère").get_by_role("button", name="Start Galère").click()
+    w.contains("Complete the prerequisites")
+    assert not w.home.overview()["cron"]["enabled"]
+    w.home.tools["gh"] = True
+    w.click("Start Galère")
+    w.dialog("Start Galère").get_by_role("button", name="Start Galère").click()
+    w.has("Scheduler active")
 
 
 def activation(w):
+    scheduler_changes = w.home.actions.count("scheduler")
     w.nav("Overview")
     w.click("Start automation")
     w.home.permissions["contents"] = "read"
@@ -980,7 +1022,7 @@ def activation(w):
     w.has("Active")
     assert not w.home.overview()["project"]["paused"]
     assert len(w.home.overview()["profiles"]) == 4
-    assert w.home.actions.count("scheduler") == 1
+    assert w.home.actions.count("scheduler") == scheduler_changes
     w.audit("active")
 
 
@@ -1015,7 +1057,7 @@ def team_and_routes(w):
     expect(w.field("Model")).to_be_focused()
     w.click("Cancel")
     w.click("Discard changes")
-    w.nav("Service")
+    w.nav("Services")
     w.click("Edit Technician")
     w.contains("Shared across every project")
     w.audit("technician")
@@ -1460,7 +1502,7 @@ def narrow(w):
         if section == "Project":
             w.nav("GitHub access")
             w.audit("github-phone")
-            w.nav("Installation")
+            w.nav("System")
             w.audit("installation-phone")
         if section == "Team":
             w.click("Add Worker")
@@ -1543,7 +1585,7 @@ def recovery(w):
     w.contains("Switch to the default Hermes profile to import private keys")
     expect(w.button("Import .pem")).not_to_be_visible()
     w.audit("staff")
-    w.nav("Installation")
+    w.nav("System")
     w.has("Install GitHub CLI (gh)")
     expect(w.button("Connect a project")).to_be_disabled()
     w.click("Add project")

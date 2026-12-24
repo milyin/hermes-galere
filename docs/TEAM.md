@@ -9,7 +9,7 @@ You give Galère work through GitHub issues. Two kinds of agent take it from the
 | Give instructions and approve work | Your personal GitHub account, the **operator** | Compare your GitHub username with **Project → General → Operator account**. |
 | Publish issues, commits, reviews and pull requests as a bot | A **GitHub App** you install on selected repositories | Choose **Check App** during setup and **Verify access** for the selected repository. Check the returned bot name. |
 | Run Staff | Model access for the managed Hermes profiles | Check chat in the default Hermes profile, then [test the Staff profiles](SETUP.md#give-staff-access-to-models). |
-| Run Workers | A sign-in for each coding CLI your team uses | As the user running Hermes, sign in with `codex login`, `copilot login` or both. In **Service → Installation → [Prerequisites](SETUP.md#prerequisites)** choose **Check again**. |
+| Run Workers | A sign-in for each coding CLI your team uses | As the user running Hermes, sign in with `codex login`, `copilot login` or both. In **Settings → System → [Prerequisites](SETUP.md#prerequisites)** choose **Check again**. |
 
 Hermes chat, the coding tools and the GitHub App have separate credentials. For example, signing in to Copilot lets a Worker call a model. The App identifies its pull requests on GitHub.
 
@@ -33,7 +33,7 @@ The **App ID** identifies the bot registration. An **installation** grants it pe
 
 ## Staff
 
-Staff are Hermes profiles with access to the terminal and Galère’s administrative tools. Galère creates them when you start automation, or you can create project profiles in **Workflow → Team** and shared profiles in **Service → Installation**. Use **New topic** beside a profile to start a shared [Forum discussion](FORUM.md). Use **Chat** for a direct Hermes conversation, including checking model access before enabling automation.
+Staff are Hermes profiles with access to the terminal and Galère’s administrative tools. Galère creates them when you start automation, or you can create project profiles in **Workflow → Team** and shared profiles in **Settings → Services**. Use **New topic** beside a profile to start a shared [Forum discussion](FORUM.md). Use **Chat** for a direct Hermes conversation, including checking model access before enabling automation.
 
 ### GitHub Manager
 
@@ -45,7 +45,7 @@ One per project. Helps you adjust the team, prompts, schedules and pipelines thr
 
 ### Technician
 
-Shared by all projects. Investigates stalled work and broken pipelines. The Technician can add prerequisites reported by a blocked Worker so the same step resumes when they are satisfied. It can stop an unresponsive run, repair an invalid pipeline and mention `@RepairService` in Forum with a description of a problem it cannot resolve. You can also enable periodic checks in **Service → Installation**.
+Shared by all projects. Investigates stalled work and broken pipelines. The Technician can add prerequisites reported by a blocked Worker so the same step resumes when they are satisfied. It can stop an unresponsive run, repair an invalid pipeline and mention `@RepairService` in Forum with a description of a problem it cannot resolve. You can also enable periodic checks in **Settings → System**.
 
 ### Repair Service
 
@@ -58,13 +58,13 @@ Workers are named coding agents. Galère starts the Worker’s chosen CLI and pa
 | Worker | What it does | When it runs by default |
 | --- | --- | --- |
 | Developer | Implements and tests the requested change. Opens a pull request (PR) or publishes a report. | First step of `develop` |
-| Reviewer | Checks a proposed delivery in its own workspace. After a positive review, the default prompt asks the Reviewer to clear temporary files left by any Worker in this card’s scratch directory and keep only work results and evidence. On an umbrella, independently tests the integrated goal and challenges the Architect’s decision, including for a whole release. | After proposed code or an Architect’s completion assessment |
+| Reviewer | Checks a proposed delivery in its own local checkout. After a positive review, the default prompt asks the Reviewer to clear temporary files left by any Worker in this card’s scratch directory and keep only work results and evidence. On an umbrella, independently tests the integrated goal and challenges the Architect’s decision, including for a whole release. | After proposed code or an Architect’s completion assessment |
 | Merger | Checks prerequisites, prepares integration locally and merges approved PRs. | After your approval, for code changes |
 | Architect | Maintains [umbrella issues](CARDS.md#umbrella-issues), ranks goals, checks for regressions and partial merges, assesses completed task lists and [discusses reports with you](CARDS.md#decide-what-to-do-with-a-report). | On reports, on individual goals and in a daily project-wide review with optional earlier checks |
 
 A **harness** is the program Galère uses to start and resume a Worker. In [Workflow → Team](PIPELINES.md#choose-a-model-and-instructions), you could choose Codex CLI for Developer and GitHub Copilot CLI for Reviewer. Each keeps a separate conversation on the same card. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.
 
-A Worker keeps a [session and workspace](CARDS.md#sessions-and-workspaces) for each active card. A scheduled Worker starts a new session each time. [Worker memory](PIPELINES.md#worker-memory) carries notes between tasks in the same project.
+A Worker keeps a [session and local checkouts](CARDS.md#sessions-and-workspaces) for each active card. A scheduled Worker starts a new session each time. [Worker memory](PIPELINES.md#worker-memory) carries notes between tasks in the same project.
 
 ## What runs with your permissions
 

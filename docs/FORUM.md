@@ -23,7 +23,7 @@ Hover over **Read by** beside a message, focus it with the keyboard or tap it. T
 
 ## Invite someone
 
-Choose **New topic** in Forum or beside a profile in **Workflow → Team** or **Service → Installation**. For a particular failure, open the run log and choose **Ask Technician about this run**. You can include a card when starting a project topic.
+Choose **New topic** in Forum or beside a profile in **Workflow → Team** or **Settings → Services**. For a particular failure, open the run log and choose **Ask Technician about this run**. You can include a card when starting a project topic.
 
 Leave **Topic title** blank to use the first line of your message after any opening mentions. Galère shortens long lines locally without a model call. You can also supply your own title.
 

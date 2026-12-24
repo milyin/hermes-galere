@@ -23,8 +23,15 @@ from .config import STAFF, InvalidFields, Project, Settings, Worker, schedule_pr
 from .github import LINK, Apps, GitHub, access_scope, canonical, require_access
 from .manager import Manager
 from .projects import History, Projects, document_text
-from .scheduler import set_jobs
+from .scheduler import check_scratch, pause_invalid_scratch, set_jobs
 from .store import Error
+
+
+def check_technician(tx, cfg):
+    if cfg["technician"]["enabled"] and not tx.one(
+        "SELECT 1 FROM profiles WHERE role='Technician' AND project='' AND managed=1"
+    ):
+        raise Error("Create the Technician profile in Settings → Services before scheduling checks.")
 
 
 class Service:
@@ -86,6 +93,8 @@ class Service:
         return self.apps.verify(cfg)
 
     def verify_changes(self, project, old, cfg, actor):
+        check_scratch(cfg.get("workspace_root", ""))
+
         # A running project can dispatch immediately after this commit, without
         # another start check. Only probe newly selected tools/model settings.
         def selection(worker):
@@ -147,6 +156,12 @@ class Service:
     def read(self, action, data, profile=None):
         from . import history
 
+        if action == "check_scratch":
+            try:
+                check_scratch(data.get("workspace_root"))
+            except InvalidFields as exc:
+                return {"error": str(exc)}
+            return {"ok": True}
         if action == "workspace_usage":
             return workspace.usage(self.store, data.get("project", ""), data.get("card", ""))
         if action == "documents":
@@ -210,11 +225,54 @@ class Service:
             if action == "template":
                 return documents.initial(data["config"], data.get("workflow"))[0]
         raise Error(
-            "Unknown view. Try overview, detail, workspace_usage, session, forum.list, activity, runs, diagnostics, stats, memory, documents, template, preview or schedule_preview."
+            "Unknown view. Try overview, detail, check_scratch, workspace_usage, session, forum.list, activity, runs, diagnostics, stats, memory, documents, template, preview or schedule_preview."
         )
+
+    def check_project(self, project, cfg):
+        check_scratch(cfg.get("workspace_root", ""))
+        prerequisites.require_tools(self.store, cfg, captured=self.captured(project))
+        require_access(cfg, self.verify_project(project, cfg))
+
+    def check_system(self):
+        if host.paused(self.store):
+            raise Error("Resume Hermes before starting Galère.")
+        pause_invalid_scratch(self.store)
+        with self.store.transaction(read=True) as tx:
+            shared = Settings.parse(settings(tx))
+            check_technician(tx, shared)
+            active = tx.all("SELECT id,config,revision FROM projects WHERE removed IS NULL AND paused=0")
+            repair_app = tx.option("repair_app")
+        if repair_app:
+            from .plugin_repair import grant
+
+            grant(self.apps, repair_app)
+        if not active and not prerequisites.inspect(self.store, self.apps)["ready"]:
+            raise Error("Complete the prerequisites in Settings → System before starting Galère.")
+        for row in active:
+            try:
+                self.check_project(row["id"], row["config"])
+            except Error as exc:
+                raise Error(
+                    f"Check {row['config']['name']} or pause it before starting Galère. {exc}"
+                ) from exc
+        with self.store.transaction(read=True) as tx:
+            if (
+                {r["id"]: r["revision"] for r in active}
+                != {
+                    r["id"]: r["revision"]
+                    for r in tx.all("SELECT id,revision FROM projects WHERE removed IS NULL AND paused=0")
+                }
+                or repair_app != tx.option("repair_app")
+                or shared != Settings.parse(settings(tx))
+            ):
+                raise Error("Settings changed during startup. Review and try again.")
 
     def operator(self, action, data):
         p = data.get("project", "")
+        if action in ("repair_access", "repair_apply", "repair_publish"):
+            from . import plugin_repair
+
+            return plugin_repair.operator(self.store, self.apps, action, data)
         if action == "check_update":
             return updates.check(self.store)
         if action == "update_plugin":
@@ -227,6 +285,7 @@ class Service:
         if action == "create":
             cfg, files = documents.initial(data["config"], data.get("workflow"))
             document_text(cfg)
+            check_scratch(cfg.get("workspace_root", ""))
             starter = data.get("workflow") is None and "workers" not in data["config"]
             available = prerequisites.require_tools(self.store, None if starter else cfg)
             if starter:
@@ -276,6 +335,7 @@ class Service:
                 project = tx.project(p)
                 enabled = bool(tx.option("cron", {}).get("enabled"))
                 active = tx.all("SELECT id FROM projects WHERE removed IS NULL AND paused=0")
+            check_scratch(project["config"].get("workspace_root", ""))
             affected = data.get("affected", [])
             if (
                 not project["paused"]
@@ -305,6 +365,8 @@ class Service:
             diagnostics.step("Prepare the managed Hermes profile")
             return host.provision(self.store, role, p)
         if action == "scheduler":
+            if data["enabled"] is True:
+                self.check_system()
             diagnostics.step("Register the scheduler change with Hermes")
             return host.scheduler(self.store, data["enabled"], data.get("minutes", 1))
         if action == "settings":
@@ -314,6 +376,8 @@ class Service:
                     raise Error(
                         "Installation settings changed while you were editing. Review your draft and reload current settings before saving."
                     )
+                if tx.option("cron", {}).get("enabled"):
+                    check_technician(tx, cfg)
                 tx.set_option("settings", cfg)
                 set_jobs(tx, "", {"technician": cfg["technician"]})
                 tx.event("settings.updated")
@@ -325,8 +389,7 @@ class Service:
             revision = data.get("revision", saved["revision"])
             if revision != saved["revision"]:
                 raise Error("Project settings changed. Review them before starting.")
-            prerequisites.require_tools(self.store, saved["config"], captured=self.captured(p))
-            require_access(saved["config"], self.verify_project(p, saved["config"]))
+            self.check_project(p, saved["config"])
             if host.paused(self.store):
                 raise Error("Hermes is paused. Resume it before starting new work.")
             diagnostics.step("Activate the verified revision and its schedules")
@@ -338,6 +401,9 @@ class Service:
         if action == "remove":
             return self.remove(p)
         if action == "run":
+            with self.store.transaction(read=True) as tx:
+                if tx.option("cron", {}).get("enabled") is False:
+                    raise Error("Start Galère in Settings → System before running a job.")
             if host.paused(self.store):
                 raise Error("Hermes is paused. Resume it before starting new work.")
             return self.engine().now(p, data["job"])

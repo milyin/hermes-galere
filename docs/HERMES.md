@@ -32,7 +32,7 @@ Hermes supports a [launchd gateway](https://github.com/NousResearch/hermes-agent
 
 ## Reconciliation rules to test
 
-Keep a durable record of each invocation with its project, card or schedule, Worker, run ID, workspace, harness session, turn ID when available, process identity, configuration and timestamps. Do not rely on a process ID alone. Keep connection details private. A reconnect attaches to an existing invocation without submitting a second prompt.
+Keep a durable record of each invocation with its project, card or schedule, Worker, run ID, scratch directory, harness session, turn ID when available, process identity, configuration and timestamps. Do not rely on a process ID alone. Keep connection details private. A reconnect attaches to an existing invocation without submitting a second prompt.
 
 | Interruption | Expected result |
 |---|---|
@@ -42,7 +42,7 @@ Keep a durable record of each invocation with its project, card or schedule, Wor
 | While an operator has control | Preserve exclusive control or the frozen card. Avoid automated handoff. |
 | During a scheduled run | Adopt the run and skip overlapping occurrences. Leave missed occurrences skipped. |
 | After a confirmed exit with no reply | Request the latest result from the same Worker under the bounded retry policy. |
-| After Restart Card | Ignore results from the previous attempt. Start the new pipeline in clean workspaces. |
+| After Restart Card | Ignore results from the previous attempt. Start the new pipeline in clean checkouts. |
 
 These rules guard local routing. External effects such as publishing a PR still require checking what the Worker already did. The [gateway restart scenario](scenarios/gateway-restart.yaml) models both reconnecting during a turn and collecting a result after an outage. The [test plan](TESTING.md#where-to-run-the-scenarios) also calls for real process tests on both target platforms.
 
@@ -80,7 +80,7 @@ python -m pytest -q \
 
 Hermes can reload a plugin in the gateway while an older WebApp API is still serving requests. On Hermes 1.0.7 we reproduced this after both CLI update paths. The old API returned HTTP 200 and rejected the newly introduced `check_prerequisites` command. Reopening the browser did not replace those routes.
 
-[Hermes scopes plugin REST calls to the focused chat](https://github.com/NousResearch/hermes-agent/blob/064c0c9df2d1df27a813b5978bcd11fd757dcb2d/apps/desktop/src/store/focused-agent.ts). A different profile may have no Galère routes. For a non-default chat, the WebApp uses `host.profileRoutes` to find the default backend on the chat’s connection and calls `plugin.galere.webapp` through `host.requestProfile`. This leaves the chat selected. A missing route prompts the operator to open Default. Key import and plugin updates still require the default profile.
+[Hermes scopes plugin REST calls to the focused chat](https://github.com/NousResearch/hermes-agent/blob/064c0c9df2d1df27a813b5978bcd11fd757dcb2d/apps/desktop/src/store/focused-agent.ts). A different profile may have no Galère routes. For a non-default chat, the WebApp uses `host.profileRoutes` to find the default backend on the chat’s connection and calls `plugin.galere.webapp` through `host.requestProfile`. This leaves the chat selected. A missing route prompts the operator to open Default. Key import, plugin updates and repair controls still require the default profile.
 
 With Default selected, the WebApp reads `overview` using the [Desktop SDK](https://hermesagent.com/docs/developer-guide/desktop-plugin-sdk) helper `ctx.rest`. If this succeeds but identifies an older dashboard, the WebApp checks the same read using `host.request` and the [plugin RPC](https://hermesagent.com/docs/developer-guide/plugins) registered as `plugin.galere.webapp`. A tab can use this connection when the running plugin matches the installed build. Both paths use [the same Python handlers](../galere/api.py), validation and profile rules. The WebApp never changes connections on a permission or network error, or retries a write automatically.
 

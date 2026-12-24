@@ -63,7 +63,7 @@ The Manager and operator have equal authority to edit cards. The external source
 
 ### Sessions and operator controls
 
-Each card and Worker pair has a dedicated workspace and a persistent session during the task. Every new scheduled invocation starts a fresh session with the Worker's project memory. Reconnecting to an existing invocation continues its current session. Operators can follow a session and, where supported, take exclusive control to converse with the Worker. A conversation freezes automatic progression until the operator explicitly returns the card to the workflow.
+Each Worker has separate local checkouts under the cards scratch directory and a persistent session for each card. Every new scheduled invocation starts a fresh session with the Worker's project memory. Reconnecting to an existing invocation continues its current session. Operators can follow a session and, where supported, take exclusive control to converse with the Worker. A conversation freezes automatic progression until the operator explicitly returns the card to the workflow.
 
 | WebApp action | Effect |
 |---|---|
@@ -74,11 +74,11 @@ Each card and Worker pair has a dedicated workspace and a persistent session dur
 | Park | Retain the card to prevent duplicate intake. Release resources and clean up its directories. |
 | Unpark | Recreate clean directories and resume retained harness history when available. |
 | Delete | Remove the card. A still-eligible source can produce a new card with fresh context. |
-| Restart Card | Stop active runs, clear session associations and save the old workspace for recovery. Clear progress, intermediate results and retries. Requeue step one. Capture current definitions when the new generation starts. |
+| Restart Card | Stop active runs, clear session associations and save the old local checkouts for recovery. Clear progress, intermediate results and retries. Requeue step one. Capture current definitions when the new generation starts. |
 
 **Restart Card** preserves card identity, external links, dependencies, execution history, statistics and project memory. Old harness transcripts may remain under harness retention rules. Galère never resumes those sessions after this action. External work stays in place. There is no separate per-Worker reset.
 
-Apply prompt, model, effort and identity changes on the next invocation. Reuse the session where supported. Changing harness requires a fresh session and can retain the workspace.
+Apply prompt, model, effort and identity changes on the next invocation. Reuse the session where supported. Changing harness requires a fresh session and can retain the local checkouts.
 
 ## GitHub project conventions
 
@@ -101,7 +101,7 @@ Skip a scheduled occurrence if its previous run is active or the new run cannot 
 
 **Workflow** combines Team, Operations, Pipelines and Schedules in `workflow.yaml`. **Project** keeps repositories, identity mappings, limits, labels, project guidance and backup in `project.yaml`. Each set of forms shares a draft with its exact YAML tab. Each file has an independent installed template and a last accepted base in project Git. A local three-way merge can be reviewed or discarded. Conflict markers prevent saving. Repair Service can suggest replacements for conflict blocks. Only an explicit save activates them.
 
-Apply project instructions over the base prompts. Keep GitHub conventions in the project layer. Each invocation records its prompt version, harness, model, effort and identity. **Runs** lists actual turns and skipped occurrences, with detailed events in the journal. **Stats** summarizes time windows. **Service** controls installation and repairs. **Settings** holds shared browser preferences, plugin updates and links to review each project’s templates.
+Apply project instructions over the base prompts. Keep GitHub conventions in the project layer. Each invocation records its prompt version, harness, model, effort and identity. **Runs** lists actual turns and skipped occurrences, with detailed events in the journal. **Stats** summarizes time windows. **Settings** groups system automation, shared Staff profiles, repair decisions, browser preferences, plugin updates and links to review each project’s templates.
 
 | Location | Contents |
 |---|---|

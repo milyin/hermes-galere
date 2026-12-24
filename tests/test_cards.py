@@ -699,7 +699,7 @@ def test_workspace_aliases_must_be_unique():
 
 @pytest.mark.parametrize("value", ["relative", "~/work", "/", "/folder/../other", "/bad\x00name"])
 def test_workspace_requires_absolute_folder(value):
-    with pytest.raises(Error, match="absolute workspace"):
+    with pytest.raises(Error, match="absolute cards scratch"):
         Project.parse(project(workspace_root=value))
 
 
@@ -753,8 +753,11 @@ def test_workspace_unavailable_or_redirected(tmp_path):
     lab.engine.tick()
     assert not lab.pending and not root.exists()
     stats = lab.service.read("stats", dict(project=lab.project))
-    assert stats["timeline"][0]["reason"] == "workspace_unavailable"
+    assert not stats["timeline"]
+    overview = lab.service.read("overview", {})
+    assert overview["project"]["paused"] and "mounted" in overview["notices"][0]["title"]
     root.mkdir()
+    lab.service.projects.pause(lab.project, False)
     lab.engine.tick()
     run = lab.active("Developer")
     folder = workspace.directory(lab.store, run)

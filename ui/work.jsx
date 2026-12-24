@@ -80,7 +80,7 @@ const activityNames = {
   'card.park': 'Card parked',
   'card.unpark': 'Card unparked',
   'card.restart': 'Card restarted',
-  'workspace.saved': 'Workspace saved on restart',
+  'workspace.saved': 'Scratch directory saved on restart',
   'card.delete': 'Card deleted',
   'card.terminate': 'Stop requested',
   'card.retry': 'Retry requested',
@@ -324,7 +324,7 @@ function WorkerTerminal({ detail, selected }) {
         <>
           <p>
             Run the command in a terminal on the <Doc topic="gateway">computer running Hermes</Doc>. It holds
-            this card, waits for its current turn to finish and opens the same conversation and workspace. The
+            this card, waits for its current turn to finish and opens the same conversation and local checkouts. The
             CLI can change files and use the Worker’s GitHub App.
           </p>
           {sessions.map((s) => (
@@ -451,7 +451,7 @@ function ProjectStatus() {
             <p>{message}</p>
           </div>
           {state.hermes_paused || (!project.paused && !live) ? (
-            <Button onClick={() => go('Service', 'Installation')}>View installation</Button>
+            <Button onClick={() => go('Settings', 'System')}>View system settings</Button>
           ) : (
             <Button onClick={() => go('Workflow', 'Team')}>Review team</Button>
           )}
@@ -1467,7 +1467,7 @@ function NextAction({ row, queued, terminal }) {
       'Work will continue when the last prerequisite closes.',
     targets: 'The integrated revisions are being checked against the assessment.',
     parked:
-      'The card keeps its issue and available harness history. Unpark to rebuild clean workspaces when work resumes.',
+      'The card keeps its issue and available harness history. Unpark to rebuild clean checkouts when work resumes.',
     controlled: terminal
       ? label(terminal) + ' has a terminal open. Exit the CLI before choosing Return to workflow.'
       : row.run || queued
@@ -1581,7 +1581,7 @@ function NextAction({ row, queued, terminal }) {
         <p>
           {owner?.paused
             ? 'Start this project from Overview to run new work.'
-            : 'Check the shared scheduler in Service → Installation.'}
+            : 'Check the shared scheduler in Settings → System.'}
         </p>
       )}
       {row.reason && (
@@ -1620,7 +1620,7 @@ export function CardSheet({ card }) {
             onClick={() =>
               confirm(
                 'Delete card',
-                'Stop any work and remove this card, its dependencies, local sessions and workspaces. A labeled open issue may return as a new card. To prevent that, park the card instead.',
+                'Stop any work and remove this card, its dependencies, local sessions and local checkouts. A labeled open issue may return as a new card. To prevent that, park the card instead.',
                 'delete',
               )
             }
@@ -1656,7 +1656,7 @@ export function CardSheet({ card }) {
                     ? 'The current default is ' + row.automatic_pipeline + '. '
                     : 'The card will use ' + row.pipeline + '. ') +
                   'Restart clears approval, queued messages, operator control and sessions. ' +
-                  'Galère saves the entire workspace on disk, including clean checkouts. Review the saved folder on the card and remove it when safe. ' +
+                  'Galère saves the entire card directory on disk, including clean checkouts. Review the saved folder on the card and remove it when safe. ' +
                   (row.source
                     ? 'Only the task link stays on the card. GitHub history is preserved.'
                     : 'The card keeps its links.'),
@@ -1704,7 +1704,7 @@ export function CardSheet({ card }) {
       </p>
       {saved.length > 0 && (
         <details>
-          <summary>Workspaces saved on restart ({saved.length})</summary>
+          <summary>Scratch directories saved on restart ({saved.length})</summary>
           {saved.map((event) => (
             <p key={event.seq}>{event.message}</p>
           ))}
@@ -2185,7 +2185,7 @@ export function Session({ run, card, info }) {
             <p>
               <Doc topic="conversation">Operator control</Doc> freezes automatic progression.{' '}
               {!live
-                ? 'Check Service → Installation. An active scheduler delivers queued messages.'
+                ? 'Check Settings → System. An active scheduler delivers queued messages.'
                 : state.projects.find((p) => p.id === row.project)?.paused
                   ? 'Resume the project to deliver messages.'
                   : 'Messages run in this session after the active turn finishes and a slot is available.'}
@@ -2215,7 +2215,7 @@ export function Session({ run, card, info }) {
             <Input
               rows={3}
               label="Message this Worker"
-              note="The Worker uses the same workspace and can make changes. Keep credentials out of messages."
+              note="The Worker uses the same local checkouts and can make changes. Keep credentials out of messages."
               maxLength={32000}
               value={text}
               onChange={set}

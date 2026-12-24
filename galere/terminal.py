@@ -153,7 +153,7 @@ def _claim(store, session):
         if row["phase"] == "closed" or row["hold"] == "parked":
             raise Error("Closed and parked cards are read-only. Unpark a parked card before taking control.")
         if tx.one("SELECT 1 FROM cleanup WHERE card=?", row["id"]):
-            raise Error("Workspace cleanup is pending. Wait for the next scheduler check.")
+            raise Error("Scratch directory cleanup is pending. Wait for the next scheduler check.")
         if tx.one("SELECT 1 FROM messages WHERE card=?", row["id"]):
             raise Error("Wait for queued messages or discard them in the WebApp before taking control.")
         active = tx.one("SELECT session FROM runs WHERE card=? AND handled=0", row["id"])
@@ -328,5 +328,5 @@ def session_command(args):
         raise SystemExit(0) from None
     except OSError:
         raise SystemExit(
-            "Cannot open this Worker session. Check the Worker’s CLI and access to the workspace."
+            "Cannot open this Worker session. Check the Worker’s CLI and access to the local checkouts."
         ) from None

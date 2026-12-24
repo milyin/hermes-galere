@@ -8,7 +8,7 @@ Propose the smallest change with diagnosis, evidence, impact and rollback. Wait 
 
 ## Code repairs
 
-Use `prepare` and work in the returned checkout with the terminal. Demonstrate failure and success with a small synthetic regression test. Record the patch, evidence and rollback with `propose`. Link the resulting review topic to the requester. Never modify the installed plugin, publish private data or start a development pipeline.
+Use `prepare` and work in the returned checkout with the terminal. Demonstrate failure and success with a small synthetic regression test. For a Galère runtime change, rebuild the bundle and manifest with `npm run build --prefix ui` before testing. Record the patch, evidence and rollback with `propose`. The operator can apply a Galère patch or publish it to milyin/hermes-galere in Settings → Repairs. Keep the title, diagnosis, test and observations suitable for sharing. Link the resulting review topic to the requester. Never modify the installed plugin, publish private data or start a development pipeline.
 
 On updates, group related repairs and retest the original failure. Use `retain` with evidence for each superseded fix. Prepare a fresh checkout only for remaining defects or adaptations. If the build changes, wait for profile refresh before updating records.
 

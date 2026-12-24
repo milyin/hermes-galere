@@ -247,7 +247,7 @@ Use the production entry points and a fresh instance of the production store in 
 | Staff tool registration, identity checks and handling of card commands | Scripted Hermes model responses, including tool calls from the assigned profile |
 | Prompt assembly, Worker dispatch, result decoding and session recovery | A harness double that accepts requests, reports progress, holds a session open, returns bytes or exits |
 | Project integration, credentials selection and external effect checks | Synthetic App identities and a local simulation of the GitHub operations used by the scenario |
-| Durable run records, restart reconciliation, workspace cleanup and configuration updates | Disposable directories, local Git repositories, disconnects and process failures |
+| Durable run records, restart reconciliation, scratch directory cleanup and configuration updates | Disposable directories, local Git repositories, disconnects and process failures |
 | Runs, Forum, health, Stats and WebApp data | A reader of the real views plus a separate test log at the boundaries |
 
 Keep the role boundaries intact. A scripted Worker sees the instructions and links Galère sends. It cannot change a card. A scripted Staff member proposes a tool call through the same interface as a real profile. The test must observe the tool's actual response. A rejected call cannot make the requested change. The fake GitHub service knows about users, issues, reviews, commits and PRs. The card engine sees only its usual links and administrative data.

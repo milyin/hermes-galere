@@ -239,9 +239,9 @@ function delayReason(state, project, member) {
   const local = member.endsWith('Manager')
   const owner = local ? project : ''
   if (!state.profiles.some((p) => p.managed && p.role === member && p.project === owner))
-    return 'Create this profile in ' + (local ? 'Workflow → Team.' : 'Service → Installation.')
+    return 'Create this profile in ' + (local ? 'Workflow → Team.' : 'Settings → Services.')
   if (state.hermes_paused) return 'Hermes is paused.'
-  if (!state.cron.enabled) return 'Enable scheduling in Service → Installation.'
+  if (!state.cron.enabled) return 'Enable scheduling in Settings → System.'
   if (local && state.projects.find((p) => p.id === project)?.paused)
     return 'Start automation for this project.'
   if (state.active.some((r) => r.worker === member && r.project === owner))
@@ -763,7 +763,7 @@ function Conversation({ topic }) {
               {t.url && <Link url={t.url}>Open source</Link>}
               {t.run && <RunLink run={t.run}>Original run log</RunLink>}
               {t.repair && (
-                <Button tone="small" onClick={() => go('Service', { repair: t.repair })}>
+                <Button tone="small" onClick={() => go('Settings', { repair: t.repair })}>
                   View repair record
                 </Button>
               )}

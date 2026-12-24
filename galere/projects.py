@@ -378,6 +378,7 @@ class Projects:
             cfg = saved["config"]
             tx.execute("UPDATE projects SET paused=? WHERE id=?", int(paused), project)
             if not paused:
+                tx.clear("scratch-" + project)
                 # Do not charge a paused project with missed runs or catch it up.
                 tx.execute("DELETE FROM schedules WHERE project=?", project)
                 set_jobs(tx, project, cfg["schedules"])

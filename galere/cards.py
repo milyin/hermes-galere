@@ -955,7 +955,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         change(tx, row, hold="")
     elif action == "park":
         if row["phase"] == "closed":
-            raise Error("A closed card already released its workspace")
+            raise Error("A closed card already released its local checkouts")
         tx.execute("DELETE FROM messages WHERE card=?", card)
         change(tx, row, hold="parked")
         cleanup(tx, row)

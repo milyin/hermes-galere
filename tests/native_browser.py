@@ -145,6 +145,8 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
 
             def nav(name):
                 parent = {
+                    "System": "Settings",
+                    "Services": "Settings",
                     "Team": "Workflow",
                     "Pipelines": "Workflow",
                     "Schedules": "Workflow",
@@ -312,7 +314,7 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             button("Close")
             nav("Settings")
             has("Developer settings")
-            nav("Service")
+            nav("System")
             has("Prerequisites")
             app.get_by_text("Ready to connect.", exact=False).first.wait_for()
             button("Check again")
@@ -492,7 +494,7 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             has("Paused")
             nav("Team")
             assert app.get_by_role("button", name="Chat with ").count() == 2
-            nav("Service")
+            nav("Services")
             assert app.get_by_role("button", name="Chat with ").count() == 2
             nav("Project")
             button("Remove project")
@@ -520,7 +522,7 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             page.set_viewport_size(dict(width=320, height=870))
             for tab in (
                 "Settings",
-                "Service",
+                "Services",
                 "Project",
                 "project.yaml",
                 "Team",
