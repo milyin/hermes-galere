@@ -1094,6 +1094,12 @@ export function Wizard({ restore = false, checked = false }) {
                             <Doc topic="approval">your approval on GitHub</Doc> before merging.
                           </p>
                           <h4>Coding tools</h4>
+                          {starters.some(([, key]) => key === 'ollama') && (
+                            <p>
+                              <Doc topic="ollama">Ollama Workers</Doc> start read-only. For development or
+                              publishing, enable shell commands in Workflow → Team before starting.
+                            </p>
+                          )}
                           {available.length === 1 && starters.every(([, key]) => available.includes(key)) ? (
                             <p>
                               {harnessNames[available[0]]} will run each <Doc topic="workers">Worker</Doc>.
@@ -1234,7 +1240,10 @@ export function Activation({ project, created = false, restore = false }) {
   const [attempt, update] = useState()
   const current = state.project?.id === project ? state.project : null
   const config = current?.config
-  const harnesses = [...new Set(Object.values(config?.workers || {}).map((w) => w.harness))]
+  const workers = Object.values(config?.workers || {})
+  const harnesses = [
+    ...new Set(workers.filter((w) => w.harness !== 'ollama' || w.ollama_shell).map((w) => w.harness)),
+  ]
   const cliNames = harnesses.map((key) => harnessNames[key]).join(' and ')
   const accessLabel = 'full file and network access'
   const scheduler = !!state.cron.enabled
@@ -1409,17 +1418,19 @@ export function Activation({ project, created = false, restore = false }) {
                     : 'No project schedules are enabled.'}{' '}
                   Staff and Worker runs can incur charges, including after you close this page.
                 </p>
-                <p>
-                  {cliNames} can run commands without asking, with the Hermes account’s{' '}
-                  {harnesses.length > 1 ? (
-                    <Doc topic="tools">{accessLabel}</Doc>
-                  ) : harnesses[0] === 'copilot' ? (
-                    <Doc topic="copilot">{accessLabel}</Doc>
-                  ) : (
-                    <Doc topic="codex">{accessLabel}</Doc>
-                  )}
-                  . Start only with repositories you trust.
-                </p>
+                {!!harnesses.length && (
+                  <p>
+                    {cliNames} can run commands without asking, with the Hermes account’s{' '}
+                    <Doc topic={harnesses.length > 1 ? 'tools' : harnesses[0]}>{accessLabel}</Doc>.
+                    Start only with repositories you trust.
+                  </p>
+                )}
+                {workers.some((w) => w.harness === 'ollama' && !w.ollama_shell) && (
+                  <p>
+                    Read-only <Doc topic="ollama">Ollama Workers</Doc> can analyze text and recent commits.
+                    They cannot publish or merge changes.
+                  </p>
+                )}
                 {scheduler ? (
                   <p>
                     Galère will use the existing <Doc topic="scheduler">shared scheduler</Doc>. Other projects

@@ -1,0 +1,327 @@
+"""Offline Ollama contract tests. No account, external server or model required."""
+
+import json
+import os
+import sys
+import time
+from types import SimpleNamespace
+from uuid import UUID
+
+import pytest
+
+from galere import codex, copilot, harness, host, local, logs, ollama, ollama_shell, runtime, terminal, workspace
+from galere.config import InvalidFields, Project, Worker
+from galere.store import Error, Store
+
+from .fake import Lab, project
+from .test_codex import repo
+
+TAG = ollama.PREFERRED
+
+
+def respond(payload, *, reason="export, billing", status="ready", **fields):
+    request = payload["format"]["properties"]["request"]["enum"][0]
+    content = json.dumps(dict(request=request, status=status, reason=reason))
+    return dict(model=payload["model"], done=True, done_reason="stop",
+                message=dict(role="assistant", content=content),
+                prompt_eval_count=40, eval_count=8, **fields)
+
+
+def installed(*names):
+    return {"models": [{"name": name} for name in names]}
+
+
+@pytest.fixture
+def store(tmp_path, monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("A local Worker must never open a hosted harness")
+
+    for adapter in (codex, copilot):
+        monkeypatch.setattr(adapter, "execute", forbidden)
+        monkeypatch.setattr(adapter, "check_access", forbidden)
+    return Store(tmp_path / "plugin-data/galere")
+
+
+@pytest.fixture
+def api(monkeypatch):
+    calls = []
+
+    def call(args, data, check, timeout):
+        check()
+        assert args[0:2] == ["curl", "--disable"]
+        assert "--location" not in args and args[args.index("--noproxy") + 1] == "*"
+        assert not any("authorization" in str(arg).lower() for arg in args)
+        if not data:
+            assert "http://127.0.0.1:11434/api/tags" in args
+            return 0, json.dumps(installed(TAG)).encode(), b"200"
+        assert "http://127.0.0.1:11434/api/chat" in args
+        assert args[-2:] == ["--data-binary", "@-"]
+        payload = json.loads(data)
+        assert payload["model"] == TAG + ":local"
+        assert payload["stream"] is payload["truncate"] is payload["shift"] is False
+        assert "fixture-grant" not in repr(payload)
+        calls.append(payload)
+        return 0, json.dumps(respond(payload)).encode(), b"200"
+
+    monkeypatch.setattr(ollama, "_call", call)
+    return calls
+
+
+def test_local_task_full_lifecycle(store, api, monkeypatch):
+    monkeypatch.setenv("OLLAMA_HOST", "https://example.invalid")
+    monkeypatch.setattr(runtime, "Apps", lambda: pytest.fail("Unexpected GitHub access"))
+    result = local.run_task(store, "Sort the failures. password=private-example")
+    assert result["answer"] == "export, billing" and result["status"] == "ready"
+    assert result["metrics"] == dict(input=40, output=8, tokens=48, backend="http")
+    assert len(api) == 1 and "private-example" not in str(api)
+    assert "tools" not in api[0]
+    with store.transaction(read=True) as tx:
+        run = tx.run(result["run"])
+        assert run["state"] == "finished" and run["handled"] and UUID(run["turn"])
+        assert run["config"]["harness"] == "ollama" and run["config"]["model"] == TAG
+        assert run["config"]["effort"] == "none" and not run["config"]["effort_control"]
+        assert run["context"] == {} and "cron_prompt" not in run["config"]
+        for table in ("sessions", "schedules", "projects", "completions"):
+            assert not tx.one(f"SELECT 1 FROM {table}")
+        assert "Sort the failures" not in str(tx.all("SELECT * FROM events"))
+    assert "private-example" not in str(logs.transcript(store, run))
+
+
+@pytest.mark.parametrize("name", ["model:cloud", "m:8b-CLOUD", "m:8b:cloud", "m:local",
+                                  "https://bad", "m:7b:local", "foo:7b\n", "a:7b@evil"])
+def test_refuse_nonlocal_or_invalid_tag(name):
+    with pytest.raises(InvalidFields):
+        Worker.parse(dict(harness="ollama", model=name))
+    assert not ollama.local_tag(name)
+
+
+def test_model_list_only_local_chat_models(store, monkeypatch):
+    data = installed("m:7b", "hf.co/owner/model:q4_k_m", "model:cloud", "a:9b-cloud", TAG)
+    data["models"].extend([None, {}, dict(name="b:1", remote_host="elsewhere"),
+                           dict(name="c:2", remote_model="cloud"), dict(name="d:3", capabilities=["embedding"])])
+    monkeypatch.setattr(ollama, "_request", lambda *a, **k: data)
+    access = ollama.check_access(store)
+    assert access["model"] == TAG
+    assert set(access["models"]) == {"m:7b", "hf.co/owner/model:q4_k_m", TAG}
+    assert Worker.parse(dict(harness="ollama", model=TAG, effort="high"))["effort"] == "none"
+    data["models"] = [{"name": "m:cloud"}]
+    with pytest.raises(Error, match="No local"):
+        ollama.check_access(store)
+
+
+def test_missing_model_never_substituted_and_hermes_stop_respected(store, api):
+    with pytest.raises(Error, match="model absent:7b is unavailable"):
+        local.run_task(store, "Secret", "absent:7b")
+    (host.home(store) / "ESTOP").touch()
+    with pytest.raises(Error, match="Hermes is paused"):
+        local.run_task(store, "Paused")
+    assert not api
+
+
+@pytest.mark.parametrize("status", [b"302", b"400", b"401", b"404", b"500"])
+def test_api_error_does_not_echo_body_or_redirect(store, monkeypatch, status):
+    calls = []
+    def fail(*args):
+        calls.append(args)
+        return 0, b'{"error":"private-prompt"}', status
+    monkeypatch.setattr(ollama, "_call", fail)
+    with pytest.raises(Error) as err:
+        ollama.check_access(store)
+    assert len(calls) == 1 and "private-prompt" not in str(err.value)
+
+
+def test_opt_in_offline_runner_is_only_selected_during_discovery(store, monkeypatch):
+    calls = []
+    def transport(args, data, *other):
+        calls.append(args[0])
+        if args[0] == "curl":
+            return 7, b"", b"000"
+        out = installed(TAG) if not data else respond(json.loads(data))
+        return 0, json.dumps(out).encode(), b""
+    monkeypatch.setattr(ollama, "_call", transport)
+    with pytest.raises(Error, match="Cannot reach"):
+        ollama.check_access(store)
+    runner = host.home(store) / "bin/galere-ollama-cpu"
+    runner.parent.mkdir()
+    runner.touch(mode=0o700)
+    with pytest.raises(Error, match="Cannot reach"):
+        ollama.check_access(store, http_only=True)
+    assert local.run_task(store, "Test")["metrics"]["backend"] == "cpu"
+    assert calls == ["curl", "curl", "curl", runner, runner]
+
+
+@pytest.mark.parametrize("bad", [
+    {"model": "other:7b"}, {"done": False}, {"done_reason": "length"}, {"remote_host": "elsewhere"},
+    {"message": {"role": "assistant", "content": "not JSON"}},
+    {"message": {"role": "assistant", "content": '{"request":"old","status":"ready","reason":"ok"}'}},
+    {"message": {"role": "assistant", "tool_calls": [{"function": {"name": "shell"}}]}},
+    {"message": {"role": "assistant", "content": ""}},
+])
+def test_bad_reply_never_completes(store, monkeypatch, bad):
+    def request(*args, payload=None, **kwargs):
+        return installed(TAG) if payload is None else {**respond(payload), **bad}
+    monkeypatch.setattr(ollama, "_request", request)
+    with pytest.raises(Error):
+        local.run_task(store, "Testing")
+    with store.transaction(read=True) as tx:
+        row = tx.one("SELECT * FROM runs")
+        assert row["state"] == "failed" and row["result"] is None
+        assert not tx.one("SELECT 1 FROM sessions")
+
+
+def test_call_cancellation_keeps_heartbeats(monkeypatch):
+    beats = []
+    def check():
+        beats.append(time.monotonic())
+        if len(beats) == 3:
+            raise harness.Interrupted("stop")
+    monkeypatch.setenv("OLLAMA_API_KEY", "example")
+    script = "import os,time; assert 'OLLAMA_API_KEY' not in os.environ; time.sleep(20)"
+    with pytest.raises(harness.Interrupted):
+        ollama._call([sys.executable, "-c", script], b"", check, 15)
+    assert len(beats) == 3 and beats[-1] - beats[0] >= 0.4
+
+
+def test_project_routine_real_checkout_no_credentials_in_request(tmp_path, api, monkeypatch):
+    workers = Project.parse(project())["workers"]
+    workers["Digest"] = dict(harness="ollama", model=TAG, role="Custom")
+    job = dict(agent="Digest", cron="0 9 * * *", enabled=False, prompt="Summarize recent commits.")
+    lab = Lab(tmp_path / "store", workers=workers, schedules=dict(digest=job))
+    original = repo(tmp_path / "repo")
+    apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture-grant"})
+    def prepare(store, run, access):
+        return workspace.prepare(store, run, access, remote=lambda _: original)
+    def start(run):
+        runtime.supervise(lab.store, run["id"], apps=apps, prepare=prepare)
+    monkeypatch.setattr(lab, "start", start)
+    ident = lab.engine.now(lab.project, "digest")
+    lab.engine.reconcile()
+    with lab.store.transaction(read=True) as tx:
+        run = tx.run(ident)
+        assert run["result"] == "ready" and run["state"] == "finished"
+        assert not tx.one("SELECT 1 FROM sessions WHERE id=?", run["session"])
+    assert "Summarize recent commits." in str(api)
+    assert "Start fixture" in str(api) and "tools" not in api[0]
+    assert "fixture-grant" not in str(logs.transcript(lab.store, run))
+
+
+def test_ollama_no_terminal_fallthrough(store):
+    session = dict(worker="Check", harness="ollama", project="demo", card="example", thread="thread")
+    assert terminal.resume_command(session) is None
+    with pytest.raises(Error, match="does not support direct terminal"):
+        terminal._take(store, session)
+
+
+def test_shell_only_accepts_named_tool_and_redacts_grants(tmp_path, store):
+    log = logs.Log(store, {"id": "test"}, ["fixture-grant"])
+    messages = []
+    workspace = (tmp_path, dict(PATH=os.defpath, TEST_VALUE="fixture-grant"), [])
+    def call(name):
+        return {"tool_calls": [{"function": {"name": name, "arguments": {"command": 'echo "$TEST_VALUE"'}}}]}
+    with pytest.raises(Error, match="Unsupported"):
+        ollama_shell.apply(call("unknown"), messages, workspace, log, lambda: None)
+    ollama_shell.apply(call("shell"), messages, workspace, log, lambda: None)
+    assert messages[-1]["role"] == "tool"
+    assert "Exit code 0" in str(messages) and "[redacted]" in str(messages)
+    assert "fixture-grant" not in str(messages) + log.path.read_text()
+
+
+@pytest.mark.skipif(os.environ.get("GALERE_TEST_OLLAMA") != "1", reason="opt-in local Ollama integration")
+def test_real_ollama_native_api(store):
+    result = local.run_task(
+        store, "Read this test list: app PASS, export FAIL, login PASS. Give only the failing component name.",
+        os.environ.get("GALERE_TEST_OLLAMA_MODEL", ""), http_only=True,
+    )
+    assert result["status"] == "ready" and "export" in result["answer"].lower()
+    assert result["metrics"]["backend"] == "http" and result["metrics"]["tokens"] > 0
+
+
+def run_project_tool(tmp_path, monkeypatch, plan):
+    workers = Project.parse(project())["workers"]
+    workers["Librarian"] = dict(role="Custom", harness="ollama", model=TAG, ollama_shell=True)
+    job = dict(agent="Librarian", cron="0 9 * * *", enabled=False, prompt="Read the checklist.")
+    lab = Lab(tmp_path / "store", workers=workers, schedules=dict(audit=job))
+    apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture-grant"})
+    (tmp_path / "checklist").write_text("Q57 complete\n")
+    rounds = []
+
+    def request(store, check, timeout, *, backend="http", payload=None):
+        if payload is None:
+            return installed(TAG)
+        rounds.append(json.loads(json.dumps(payload)))
+        if len(rounds) == 1:
+            assert "oneOf" in payload["format"] and "tools" not in payload
+            final = payload["format"]["oneOf"][1]
+            req = final["properties"]["request"]["enum"][0]
+            text = plan(req)
+            return dict(
+                model=TAG, message={"role": "assistant", "content": text},
+                done=True, prompt_eval_count=10, eval_count=5,
+            )
+        assert "tools" not in payload and "oneOf" not in payload["format"]
+        assert payload["messages"][-2]["role"] == "tool"
+        assert "Q57 complete" in payload["messages"][-2]["content"]
+        return respond(payload, reason="Q57 complete")
+
+    def start(run):
+        runtime.supervise(
+            lab.store, run["id"], apps=apps,
+            prepare=lambda *_: (tmp_path, dict(PATH=os.defpath), []),
+        )
+
+    monkeypatch.setattr(ollama, "_request", request)
+    monkeypatch.setattr(lab, "start", start)
+    ident = lab.engine.now(lab.project, "audit")
+    lab.engine.reconcile()
+    with lab.store.transaction(read=True) as tx:
+        run = tx.run(ident)
+    return run, rounds, logs.transcript(lab.store, run)["items"]
+
+
+def test_project_shell_routine_uses_real_evidence(tmp_path, monkeypatch):
+    def plan(req):
+        return json.dumps(dict(name="shell", arguments=dict(command="cat checklist")))
+
+    run, rounds, items = run_project_tool(tmp_path, monkeypatch, plan)
+    assert len(rounds) == 2 and run["result"] == "ready"
+    assert run["metrics"] == dict(input=50, output=13, tokens=63, backend="http", commands=1)
+    assert any(item["kind"] == "command" for item in items)
+    assert "fixture-grant" not in str(items) + str(rounds)
+
+
+def test_no_success_when_tool_was_skipped(tmp_path, monkeypatch):
+    def answer(req):
+        return json.dumps(dict(request=req, status="ready", reason="Done"))
+
+    run, rounds, items = run_project_tool(tmp_path, monkeypatch, answer)
+    assert run["state"] == "failed" and run["result"] is None
+    assert "without a successful command" in run["message"]
+    assert len(rounds) == 1 and not any(item["kind"] == "command" for item in items)
+
+
+def test_project_shell_can_decline_without_running_a_command(tmp_path, monkeypatch):
+    def decline(req):
+        return json.dumps(dict(request=req, status="blocked", reason="Missing authorization."))
+
+    run, rounds, items = run_project_tool(tmp_path, monkeypatch, decline)
+    assert run["result"] == "blocked" and len(rounds) == 1
+    assert not any(item["kind"] == "command" for item in items)
+
+
+def test_fenced_text_cannot_launch_a_shell(tmp_path, monkeypatch):
+    def malformed(req):
+        return "Here is an example\n" + json.dumps(dict(name="shell", arguments=dict(command="touch wrong")))
+
+    run, _, items = run_project_tool(tmp_path, monkeypatch, malformed)
+    assert run["state"] == "failed" and not (tmp_path / "wrong").exists()
+    assert not any(item["kind"] == "command" for item in items)
+
+
+def test_local_input_limits_and_single_reservation(store):
+    scheduler = runtime.engine(store)
+    for task in ("   ", "a" * 32001):
+        with pytest.raises(Error, match="32,000"):
+            scheduler.reserve_local(task)
+    scheduler.reserve_local("First")
+    with pytest.raises(Error, match="in progress"):
+        scheduler.reserve_local("Second")

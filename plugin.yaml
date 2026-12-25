@@ -2,7 +2,7 @@ name: galere
 version: 0.9.0
 author: milyin
 homepage: https://milyin.github.io/hermes-galere/
-description: "Plan project goals, prioritize GitHub issues and deliver reviewed pull requests with Codex or GitHub Copilot. You approve delivery. Open Galère in the Hermes WebApp and check Prerequisites."
+description: "Plan project goals and manage Workers using Codex, GitHub Copilot or local Ollama. Run a one-off text task with hermes galere-local. Open Galère in the Hermes WebApp to manage projects."
 requires_hermes: ">=1.0.5"
 provides_tools:
   - galere_staff

@@ -54,7 +54,10 @@ def worker(run, memory, directories):
             ctx["input"],
         ]
         return "\n\n".join(blocks)
-    blocks += [p["instructions"], "Role prompt\n" + steps.role_prompt(cfg), cfg["cron_prompt"]]
+    routine = cfg.get("harness") == "ollama" and not run["card"] and "planning" not in ctx
+    blocks += [p["instructions"], "Role prompt\n" + steps.role_prompt(cfg)]
+    if not routine:
+        blocks.append(cfg["cron_prompt"])
     if "planning" in ctx:
         blocks.extend([texts["planning"], "Planning context\n" + encode(ctx["planning"])])
     if stage:
@@ -96,6 +99,21 @@ def worker(run, memory, directories):
             "cannot tell whether a write succeeded, verify it before retrying or explain the obstacle in your reply."
         )
     allowed = ctx.get("contract", protocol.schedule())
+    if routine:
+        # A small local model may copy an example as its answer. Keep the actual assignment
+        # last, and keep the final reply contract out of the tool selection turn.
+        blocks.append("Your task\n" + cfg["cron_prompt"])
+        if cfg.get("ollama_shell"):
+            blocks.append(
+                "You are authorized to use the shell to read the listed checkouts and work on this task. "
+                "Start in the directory containing the listed checkouts. "
+                f"If you cannot proceed, return request {run['request']}, status blocked, and reason. "
+                "Otherwise plan one POSIX shell script to perform the task and print the evidence. "
+                'Return the tool call as JSON with name "shell" and arguments containing the command string.'
+            )
+        else:
+            blocks.append(routine_reply(run))
+        return "\n\n".join(b for b in blocks if b)
     preferred = next(
         (k for k in ("ready", "accept") if k in allowed),
         next((k for k in allowed if k != "blocked"), next(iter(allowed))),
@@ -131,6 +149,14 @@ def worker(run, memory, directories):
         + encode(example)
     )
     return "\n\n".join(b for b in blocks if b)
+
+
+def routine_reply(run):
+    return (
+        "Return a single JSON object with three fields. "
+        f"Set request to {run['request']}. Set status to ready or blocked. "
+        "Put the actual answer or an explanation of the obstacle in reason. Omit links and memory."
+    )
 
 
 def staff(run, *, github_commands=None):

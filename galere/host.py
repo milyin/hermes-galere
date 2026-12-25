@@ -402,4 +402,4 @@ def unregister(store, project):
 
 def prerequisites():
     """Cheap presence hints for overview polling. Run configuration probes separately."""
-    return {name: bool(shutil.which(name)) for name in ("git", "gh", "codex", "copilot")}
+    return {name: bool(shutil.which(name)) for name in ("git", "gh", "codex", "copilot", "ollama")}

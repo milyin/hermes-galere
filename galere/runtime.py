@@ -26,6 +26,7 @@ from . import (
     harness,
     host,
     logs,
+    ollama,
     profiles,
     prompts,
     protocol,
@@ -56,7 +57,7 @@ from .store import Error
 
 def worker_turn(store, run, checkout, log, check, duration):
     name = run["config"]["harness"]
-    adapter = {"codex": codex, "copilot": copilot}.get(name)
+    adapter = {"codex": codex, "copilot": copilot, "ollama": ollama}.get(name)
     if not adapter:
         raise Error("Unsupported Worker CLI. Check Workflow → Team.")
     log.write("progress", f"Opening the {harness.NAMES[name]} session")
@@ -400,7 +401,9 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
     )
     if not run:
         return
-    apps = apps or Apps()
+    local = run["kind"] == "worker" and not run["project"] and run["config"]["harness"] == "ollama"
+    if not local:
+        apps = apps or Apps()
     report_stage = run["config"].get("report_stage")
     pending = run["context"].get("pending_check", {})
     raw, metrics, error = pending.get("raw"), pending.get("metrics", {}), ""
@@ -436,7 +439,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
         check()
         log.write("progress", f"Starting {run['worker']} · Galère {VERSION}")
         grants = {}
-        if run["kind"] == "worker" or run["worker"] == "GitHubManager":
+        if (run["kind"] == "worker" and not local) or run["worker"] == "GitHubManager":
             log.write("progress", "Requesting GitHub repository access")
             grants = apps.grants(run["context"]["project"], run["worker"])
             log = logs.Log(store, run, grants.values())
@@ -453,6 +456,9 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             raw, metrics = _staff(store, run, log, check)
         elif pending:
             log.write("progress", "Rechecking the saved reply without starting another Worker turn")
+        elif local:
+            checkout = (None, {}, [])
+            raw, metrics = worker_turn(store, run, checkout, log, check, duration)
         else:
             log.write("progress", "Preparing local checkouts")
             checkout = prepare(store, run, auth)
@@ -485,7 +491,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             raw, metrics = worker_turn(store, run, checkout, log, check, duration)
         raw = logs.redact(raw, grants.values())
         if run["kind"] == "worker" and run["purpose"] != "dialogue":
-            cfg = run["context"]["project"]
+            cfg = run["context"].get("project")
             manager = (
                 Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg)
                 if run["context"].get("source") or "planning" in run["context"]
@@ -526,6 +532,9 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                             metrics.get(key, 0) + value if isinstance(value, (int, float)) else value
                         )
         log.write("progress", "Reply received for scheduler processing.")
+    except KeyboardInterrupt:
+        error = "Interrupted by operator"
+        raise
     except roadmap.Reassess as exc:
         metrics["reassess"] = True
         error = str(exc)
@@ -557,6 +566,8 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log.write("error", error)
         if not deferred:
             complete(store, run["request"], raw, error=error, metrics=metrics)
+    if local and not error:
+        return raw
 
 
 def _quotas(store):

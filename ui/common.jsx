@@ -3,7 +3,7 @@ import { documentation, topics } from './docs.mjs'
 
 export const Context = createContext(null)
 export const useApp = () => useContext(Context)
-export const harnessNames = { codex: 'Codex', copilot: 'Copilot' }
+export const harnessNames = { codex: 'Codex', copilot: 'Copilot', ollama: 'Ollama' }
 export const roles = {
   GitHubManager: 'GitHub Manager',
   ProjectManager: 'Project Manager',
