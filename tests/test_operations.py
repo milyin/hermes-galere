@@ -1116,7 +1116,9 @@ def test_workspace_on_another_filesystem(tmp_path, second_volume):
     assert sample["disk_mib"] == lab.metrics["disk_mib"]
     disk = sample["workspace_disks"][device]
     assert disk["projects"] == [lab.project]
-    assert 0 <= disk["free_mib"] <= shutil.disk_usage(second_volume).total / 1048576
+    # On an empty volume the free space can round up to the nearest 0.01 MiB.
+    total_mib = round(shutil.disk_usage(second_volume).total / 1048576, 2)
+    assert 0 <= disk["free_mib"] <= total_mib
     lab.operator("card.delete", card=card)
     lab.engine.reconcile()
     workspace.clean(lab.store)
