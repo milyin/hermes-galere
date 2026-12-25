@@ -90,6 +90,24 @@ An explicit `--refresh-http` asks Hermes to [activate Galère](https://github.co
 
 Hermes watches Python code and manifests inside `dashboard/`. To include edits to the sibling `galere/` package, prompts and frontend, [the build](../ui/build.mjs) stamps the same content identifier into the dashboard manifest and the browser bundle. Rebuild both after changing runtime files. [Installation checks](API.md#installation-checks) detect mixed versions, including an old browser tab. [Replay the upgrade](TESTING.md#live-installs-and-upgrades) before release.
 
+## Local repairs and Hermes updates
+
+The [Updates page](SETUP.md#verify-an-update) rechecks the exact offer with `hermes plugins check-updates --json`, delegates to `hermes plugins update galere` in Default and verifies the installed revision and bundle. The [Hermes transaction](https://github.com/NousResearch/hermes-agent/blob/064c0c9df2d1df27a813b5978bcd11fd757dcb2d/hermes_cli/plugins_transaction.py) owns staging, source and policy checks, activation and the installation record. Hermes can update independently of Galère's WebApp.
+
+A [repair](../galere/patches.py) belongs to one upstream commit. The notebook and candidate Git repositories live in the owner's plugin data, outside the installed checkout. Galère verifies the saved diff, builds the candidate tree in a temporary Git index and checks the stamped bundle and Python sources. It records an intent before switching trees. On interruption the next check restores the last confirmed index and ref only if they match that intent. The switch shares the owner's [Hermes plugin update lock](https://github.com/NousResearch/hermes-agent/blob/064c0c9df2d1df27a813b5978bcd11fd757dcb2d/hermes_cli/plugins_auto_update.py). Galère releases that lock before calling the native installer.
+
+Git shows the active local commit through `refs/replace/<upstream commit>`. Its parents follow the upstream history, including a shallow boundary. Stacked repairs replace the same ref and each keeps its own diff. The branch and Hermes revision still identify upstream. A fast-forward checks out the new tree, including upstream versions of repaired files and deletion of local additions. No stash, Git hook or merge is needed. To inspect an installation, run these read-only commands inside its plugin directory.
+
+```sh
+git status --short --branch
+git log -1 --oneline --decorate
+git replace -l
+git --no-replace-objects log -1 --oneline
+git --no-replace-objects diff HEAD
+```
+
+The [release check](../galere/reassessment.py) runs on the first owner overview and on scheduler checks. It compares revision and build, removes only the recorded obsolete ref and checks saved source hunks without generated build IDs or tests. A closed PR alone does not establish that the fix is present. An uncertain active fix becomes a durable Repair Service task. New local builds on the same base leave the remaining queue intact. A new upstream release invalidates decisions still in progress. Existing job supervisors keep their turns, and busy profiles reload after collection. A disabled scheduler or Hermes emergency stop prevents new review turns.
+
 ## Host limits and reproducers
 
 1. **Plugin isolation.** In an isolated Hermes 1.0.5 home set `plugins.isolation` to `host`, enable the plugin and run `hermes galere-pulse --help`. The external host mode omits `ctx.register_cli_command`, as also reported by `hermes plugins validate`. Galère checks command availability before enabling cron. Use Hermes' default in-process plugin mode for automation.

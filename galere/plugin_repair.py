@@ -1,4 +1,4 @@
-"""Operator actions on tested Galère patches. No Staff action grants these rights."""
+"""Install tested Galère patches locally. Publication is a separate operator action."""
 
 from __future__ import annotations
 
@@ -6,9 +6,9 @@ import tempfile
 from pathlib import Path
 from urllib.parse import quote
 
-from . import activation, diagnostics, github, host, upstream
+from . import diagnostics, github, host, patches, profiles, repairs, upstream
 from .app_settings import service_apps
-from .repairs import INCLUDE, _git, _installed, _require_current
+from .repairs import INCLUDE, _git, _require_current
 from .store import Error, encode
 
 REPOSITORY = "milyin/hermes-galere"
@@ -56,14 +56,13 @@ def operator(store, apps, action, data):
         if not record or not data.get("revision") or record["details"].get("revision") != data["revision"]:
             raise Error("Review the current repair revision before continuing.")
         details = record["details"]
-        path, patch = upstream._patch(store, record, repository=None)
-        changes = upstream._tree(path, details)["tree"]
-        if any(Path(change["path"]).parts[0] not in INCLUDE for change in changes):
-            raise Error("Only Galère plugin files can be changed.")
         if action == "repair_apply":
-            return apply_local(store, record, patch)
+            return apply_local(store, record)
         if action != "repair_publish" or not app or app != data.get("app"):
             raise Error("Enable publication and confirm the current Repair Service App.")
+        if record["status"] not in ("proposed", "applied"):
+            raise Error("Choose a proposed or active Galère repair.")
+        patch = _checked_patch(store, record, publication=True)
         if details.get("pull_request"):
             return details["pull_request"]
         try:
@@ -80,38 +79,59 @@ def _save(tx, record, event, **values):
     tx.event("repair." + event, record["project"], repair=record["id"], **values)
 
 
-def _idle(tx):
-    if tx.option("cron", {}).get("enabled") or tx.one("SELECT 1 FROM runs WHERE handled=0"):
-        raise Error("Let outstanding runs finish and stop Galère before applying the patch.")
+def _checked_patch(store, record, *, publication=False):
+    if publication:
+        if record["details"].get("repository"):
+            raise Error("Choose a Galère repair.")
+        path, patch = upstream.reviewed_patch(store, record)
+    else:
+        path, patch = upstream._patch(store, record, repository=None)
+    changes = upstream._tree(path, record["details"])["tree"]
+    if any(Path(change["path"]).parts[0] not in INCLUDE for change in changes):
+        raise Error("Only Galère plugin files can be changed.")
+    return patch
 
 
-def apply_local(store, record, patch):
-    if record["details"].get("applied_build"):
+def apply_local(store, record, *, automatic=False):
+    details = record["details"]
+    if details.get("applied_build"):
         raise Error("This repair has already been applied.")
-    diagnostics.step("Check the patch on a copy of the installed plugin")
+    diagnostics.step("Verify the recorded patch and rebuild its tree in isolation")
+    patch = _checked_patch(store, record)
     try:
-        with host.lock(store.root / "update.lock", wait=False), tempfile.TemporaryDirectory() as folder:
+        with host.lock(store.root / "update.lock", wait=False), patches.installer_lock(store):
+            if "base_revision" in details and details["base_revision"] != patches.head():
+                raise Error("Galère changed since the investigation. Prepare a new candidate.")
             with store.transaction(read=True) as tx:
-                _idle(tx)
-            staged = Path(folder)
-            _installed(staged)
-            _git(staged, "apply", "--index", patch=patch)
-            if _git(staged, "diff", "--cached", "--no-ext-diff", "--no-textconv", raw=True) != patch:
-                raise Error("The installed files differ from the tested baseline.")
-            build = activation.file_build(staged)[1]
-            if not activation._verify_files(build, staged):
-                raise Error("Rebuild the candidate with npm run build --prefix ui and propose it again.")
-            diagnostics.step("Apply and verify the installed files")
-            with store.transaction("operator") as tx:
-                _idle(tx)
-                _require_current(host.PACKAGE)
-                _git(host.PACKAGE, "apply", "--check", patch=patch)
-                _git(host.PACKAGE, "apply", patch=patch)
-                if not activation._verify_files(build, host.PACKAGE):
-                    _git(host.PACKAGE, "apply", "--reverse", patch=patch)
-                    raise Error("The installed build did not verify. Reversed the patch.")
-                _save(tx, record, "installed", applied_build=build)
-            return build
+                if not automatic and (
+                    tx.option("cron", {}).get("enabled") or tx.one("SELECT 1 FROM runs WHERE handled=0")
+                ):
+                    raise Error("Let outstanding runs finish and stop Galère before applying a manual patch.")
+            diagnostics.step("Activate the repair for this upstream revision only")
+            actor = "RepairService" if automatic else "operator"
+            with patches.install(store, record["id"], patch, actor) as (tx, active):
+                if details.get("replaces"):
+                    old = repairs.predecessor(tx, details["replaces"], details.get("incident"))
+                    repairs.transition(
+                        tx,
+                        old,
+                        "superseded",
+                        "Retested and replaced by " + record["id"],
+                        replaced_by=record["id"],
+                    )
+                tx.set_option("reload-owner", active["build"])
+                repairs.transition(
+                    tx,
+                    record,
+                    "applied",
+                    "Installed locally on " + active["base"][:12],
+                    applied_build=active["build"],
+                    local_revision=active["revision"],
+                    base_revision=active["base"],
+                    build=active["build"],
+                )
+        profiles.reload_owner(store, active["build"])
+        return active["build"]
     except BlockingIOError:
         raise Error("Wait for the current plugin update to finish.") from None
 

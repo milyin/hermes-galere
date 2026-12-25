@@ -6,7 +6,7 @@ import subprocess
 from urllib.parse import quote
 
 from . import activation, forum, github, host, logs
-from .repairs import _field, _git, _record, _require_current
+from .repairs import _field, _git, _record, _require_current, saved_patch
 from .store import Error, encode
 
 REPOSITORY = "NousResearch/hermes-agent"
@@ -52,13 +52,13 @@ def _patch(store, record, *, repository=REPOSITORY):
         )
     if details["build"] != activation.LOADED_BUILD:
         raise Error("Prepare a new repair on this build")
-    path = store.root / "repairs" / record["id"] / "candidate"
-    patch = path.parent / "repair.patch"
-    if path.resolve() != path.absolute() or (path / ".git").is_symlink() or patch.is_symlink():
-        raise Error("Repair directory changed")
-    base, revision = details["baseline"], details["revision"]
-    diff = _git(path, "diff", "--no-ext-diff", "--no-textconv", base, revision, raw=True)
-    if not diff or not patch.is_file() or diff != patch.read_bytes() or _private(diff.decode()):
+    return reviewed_patch(store, record)
+
+
+def reviewed_patch(store, record):
+    """Recheck the original bytes even when a local fix has changed the running build."""
+    path, diff = saved_patch(store, record)
+    if _private(diff.decode()):
         raise Error("Review the patch for changed or private content")
     return path, diff
 

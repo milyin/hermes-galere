@@ -171,6 +171,10 @@ class Native:
             print("Gateway stopped", self.gateway.pid)
 
 
+def git(path, *args):
+    return subprocess.check_output(["git", "-C", str(path), *args], text=True, timeout=60).strip()
+
+
 def commit_fixture(work, message):
     """Give each instrumented build its own identity without importing it into this process."""
     digest = subprocess.check_output(
@@ -191,7 +195,7 @@ def commit_fixture(work, message):
         cwd=work,
         check=True,
     )
-    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=work, text=True).strip()
+    return git(work, "rev-parse", "HEAD")
 
 
 def fixture_clone(root, source, live_upgrade):
@@ -241,13 +245,57 @@ def fixture_clone(root, source, live_upgrade):
     return local, first
 
 
+def update_during_turn(native, store, package, local, entry):
+    """Use the managed Repair Service's investigation while a real Worker waits on its model."""
+    from galere import repairs
+
+    candidate = Path(entry["details"]["path"])
+    upstream = native.root / "fixture-build"
+    for path in (candidate, upstream):
+        with (path / "galere/prompts/Technician.md").open("a") as out:
+            out.write("\nLocal test instruction.\n")
+    commit_fixture(candidate, "Restore Technician instruction")
+    with (upstream / "__init__.py").open("a") as out:
+        out.write("\n# Additional upstream change\n")
+    target = commit_fixture(upstream, "Include the repair and another change")
+    before = git(package, "rev-parse", "HEAD")
+    repair = repairs.repair(
+        store,
+        "propose",
+        dict(
+            id=entry["id"],
+            diagnosis="Missing instruction",
+            test="Read the Technician prompt",
+            before="Missing",
+            after="Present",
+            rollback="Restore the prompt",
+            install=True,
+        ),
+    )
+    assert repair["applied_build"] and git(package, "rev-parse", "HEAD") == before
+    assert not git(package, "status", "--porcelain")
+    git(local, "fetch", "--quiet", str(upstream), "HEAD:refs/heads/main")
+    native.command("plugins", "update", "galere", timeout=180)
+    assert git(package, "rev-parse", "HEAD") == target != before
+    assert not git(package, "--no-replace-objects", "status", "--porcelain")
+    native.command("galere-pulse")
+    with store.transaction(read=True) as tx:
+        assert tx.one("SELECT status FROM repairs WHERE id=?", entry["id"])["status"] == "closed"
+        assert tx.option("release")["revision"] == target and not tx.option("local-patch")
+
+
 def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgrade=False, copilot=False):
     agent, home = isolated(root, hermes, systemd)
     if dist:
         os.environ["HERMES_WEBAPP_DIST"] = str(dist)
-    local, first = fixture_clone(root, source, live_upgrade)
+    during_turn = live_upgrade and not browser
+    local, first = fixture_clone(root, source, live_upgrade and not during_turn)
+    if during_turn:
+        # A detached test checkout still needs a moving, unpinned installation source.
+        git(local, "update-ref", "refs/heads/main", first)
+        git(local, "symbolic-ref", "HEAD", "refs/heads/main")
     native = Native(root, hermes, systemd)
-    pin = ["--ref", first] if live_upgrade else []
+    pin = ["--ref", first] if live_upgrade and not during_turn else []
     native.command("plugins", "install", local.as_uri(), "--enable", "--yes-deps", *pin)
     if browser:
         native.command("config", "set", "webapp.enabled", "true")
@@ -305,7 +353,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
     def worker(request):
         if not entered.is_set():
             entered.set()
-            assert release.wait(140)
+            assert release.wait(240 if during_turn else 140)
         live = state("SELECT * FROM runs WHERE handled=0 AND kind='worker'")
         if live is None:
             from .native_session import interactive_reply
@@ -368,6 +416,17 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
 
     def pulse():
         native.command("-p", "default", host.PULSE)
+
+    def owner(action, **data):
+        # This process predates the key import. Both startup checks need the same
+        # isolated profile scope as a new Hermes request.
+        from agent.secret_scope import build_profile_secret_scope, reset_secret_scope, set_secret_scope
+
+        scope = set_secret_scope(build_profile_secret_scope(agent))
+        try:
+            return app.operator(action, data)
+        finally:
+            reset_secret_scope(scope)
 
     def manager(action, data):
         tools.extend([dict(action="help"), dict(action="cards"), dict(action=action, data=data)])
@@ -499,12 +558,12 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             assert thread["posts"][-1]["author"] == "RepairService"
             assert thread["posts"][0]["deliveries"][0]["state"] == "finished"
             app.operator("forum.close", dict(topic=topic))
-            entry = state("SELECT details FROM repairs WHERE title='Fixture investigation'")
+            entry = state("SELECT id,details FROM repairs WHERE title='Fixture investigation'")
             candidate = Path(entry["details"]["path"])
             assert candidate.is_relative_to(store.root / "repairs")
             assert (candidate / "plugin.yaml").read_bytes() == (package / "plugin.yaml").read_bytes()
             print("PASS Technician escalated to Repair Service and prepared an isolated local checkout")
-            app.operator("scheduler", dict(enabled=True))
+            owner("scheduler", enabled=True)
             # An installed template changes the same field as our local draft.
             # Only the installation-side template is substituted. Run a real managed
             # Hermes profile against the isolated provider and collect its text.
@@ -524,15 +583,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             assert proposal["status"] == "ready" and proposal["text"] == ours
             assert history.files() == pair and history.git("rev-parse", "HEAD") == changed["revision"]
             print("PASS Repair Service proposed a YAML conflict resolution without writing either file")
-            # Unlike the subprocesses, this test process predates the CLI key import.
-            # Bind the same isolated profile scope that Hermes uses for a new request.
-            from agent.secret_scope import build_profile_secret_scope, reset_secret_scope, set_secret_scope
-
-            scope = set_secret_scope(build_profile_secret_scope(agent))
-            try:
-                app.operator("resume", dict(project=project_id))
-            finally:
-                reset_secret_scope(scope)
+            owner("resume", project=project_id)
             manager("intake", dict(issue=ISSUE))
             # The real gateway cron drives the initial dispatch. No open browser or manual pulse.
             # Registration can fall just after a tick. The first due minute can in
@@ -566,6 +617,10 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
                 cgroup = Path(f"/proc/{dev['owner']}/cgroup").read_text()
                 assert "galere-" + dev["id"] + ".scope" in cgroup, cgroup
                 print("Verified independent systemd user scope")
+            if during_turn:
+                update_during_turn(native, store, package, local, entry)
+                assert runtime.Processes(store).owner(dev) and not saved(dev)
+                print("PASS local repair, native update and automatic closure during the Developer turn")
             native.stop()
             native.start()
             pulse()
@@ -699,7 +754,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
 
                 def upgrade():
                     native.command("galere-check", "--expect", first, "--require-http")
-                    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=local, text=True).strip()
+                    head = git(local, "rev-parse", "HEAD")
                     assert head != first
                     # A successful forced reinstall of a pinned source can keep
                     # the original commit. A consistency check alone cannot tell.
@@ -752,9 +807,9 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             assert state("SELECT phase FROM cards WHERE id=?", card)["phase"] == "closed"
             assert state("SELECT count(*) AS n FROM profiles WHERE managed=1")["n"] == 4
             assert history.memory("Architect").strip() == memory
-            assert api.app_secret() in (agent / ".env").read_text()
+            assert json.loads(host.credential_store().get(host.KEYS)) == {"1": api.app_secret()}
             settings = native.command("plugins", "config", "galere")
-            assert ": set" in settings and api.app_secret() not in settings
+            assert host.KEYS not in settings and api.app_secret() not in settings
             if browser:
                 native.command("galere-check")
             print(
@@ -784,7 +839,9 @@ def main():
     add_browser_options(parser, required=False)
     parser.add_argument("--webapp-dist", type=Path)
     parser.add_argument(
-        "--live-upgrade", action="store_true", help="Replace the plugin before the browser and key tests"
+        "--live-upgrade",
+        action="store_true",
+        help="Exercise a native update during a Worker turn or a pinned reinstall with a browser",
     )
     parser.add_argument(
         "--systemd", action="store_true", help="Use a disposable systemd user service with KillMode=mixed"
@@ -801,8 +858,6 @@ def main():
     if not args.hermes:
         parser.error("Add hermes to PATH or use --hermes")
     target = browser_target(parser, args)
-    if args.live_upgrade and not target:
-        parser.error("--live-upgrade requires a browser")
     source = Path(__file__).resolve().parents[1]
     root = Path(tempfile.mkdtemp(prefix="galere-native-")).resolve()
     print("Test root", root)

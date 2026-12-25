@@ -75,7 +75,8 @@ def recent(tx):
     rows = tx.all("SELECT settings FROM options WHERE name GLOB 'diagnostic-*' ORDER BY rowid DESC")
     for row in rows:
         item = row["settings"]
-        if item["state"] == "running" and tx.at - item["updated"] > 180:
+        timeout = 240 if item["action"] == "update_plugin" else 180
+        if item["state"] == "running" and tx.at - item["updated"] > timeout:
             item["state"] = "unconfirmed"
     return [row["settings"] for row in rows]
 
@@ -84,8 +85,9 @@ def active(tx):
     rows = tx.all(
         """SELECT settings FROM options WHERE name GLOB 'diagnostic-*'
         AND json_extract(settings,'$.state')='running' AND json_extract(settings,'$.updated')>=?
+            - CASE json_extract(settings,'$.action') WHEN 'update_plugin' THEN 240 ELSE 180 END
         ORDER BY rowid DESC""",
-        tx.at - 180,
+        tx.at,
     )
     return [row["settings"] for row in rows]
 
@@ -165,6 +167,13 @@ def step(name):
         op.save()
 
 
+def update_failure(reason):
+    """Only for fixed, locally defined update messages. Never record CLI output."""
+    op = _current.get()
+    if op and op.item["action"] in ("check_update", "update_plugin"):
+        op.item["reason"] = reason
+
+
 @contextmanager
 def operation(store, action, data, *, trace=None):
     if action not in ACTIONS:
@@ -181,6 +190,11 @@ def operation(store, action, data, *, trace=None):
     except (Exception, SystemExit) as exc:
         op.item["state"] = "failed"
         op.item["error"] = type(exc).__name__
+        if action == "update_plugin" and "reason" not in op.item:
+            op.item["reason"] = (
+                "Galère could not confirm installation. Run hermes galere-check to verify the installed "
+                "revision before retrying."
+            )
         if isinstance(exc, InvalidFields) and exc.checks:
             op.checks(exc.checks)
         raise

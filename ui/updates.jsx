@@ -2,8 +2,11 @@ import React, { useEffect, useState } from 'react'
 import { Button, Doc, Empty, Help, LogLink, Panel, Problem, Tag, projectName, useApp } from './common'
 
 export function Updates() {
-  const { state, defaultProfile, perform, write, ask } = useApp()
+  const { state, defaultProfile, perform, write, ask, go } = useApp()
   const [offer, show] = useState()
+  const local = state.local_patch?.build === state.build ? state.local_patch : null
+  const upstream = local?.base || (state.release?.build === state.build && state.release.revision)
+  const active = local?.repairs.length || 0
   const check = () =>
     perform(async () => {
       show()
@@ -13,7 +16,8 @@ export function Updates() {
     const { current, latest } = offer
     ask(
       'Update Galère',
-      'Hermes will update Galère from the recorded source for this installation. Save edits in other tabs first. Reload after installation to review project templates. Saved project files stay in place.',
+      'Hermes will install revision ' + latest.slice(0, 12) +
+        ' for this installation. Active turns can finish. Repair Service will check local fixes against the new release. Save edits in other tabs before continuing.',
       () =>
         perform(async () => {
           show()
@@ -32,6 +36,11 @@ export function Updates() {
             <span>
               Build <code>{state.build}</code>
             </span>
+            {upstream && (
+              <span>
+                Upstream <code>{upstream.slice(0, 12)}</code>
+              </span>
+            )}
             <span className="gl-spacer" />
             {defaultProfile && <Button onClick={check}>Check for updates</Button>}
           </div>
@@ -41,7 +50,7 @@ export function Updates() {
               {offer.status === 'pinned' ? (
                 <span>Revision pinned. Review the pin in Hermes before changing versions.</span>
               ) : (
-                <span>
+                offer.current !== upstream && <span>
                   Installed revision <code>{offer.current.slice(0, 12)}</code>
                 </span>
               )}
@@ -58,6 +67,25 @@ export function Updates() {
                 </>
               )}
             </div>
+          )}
+          <div className="gl-row">
+            <LogLink action="update_plugin">View installations</LogLink>
+            <LogLink action="check_update">View update checks</LogLink>
+          </div>
+          <div className="gl-row">
+            <strong>Local repairs</strong>
+            <Tag tone={active ? 'blue' : 'dim'}>{active} active</Tag>
+            {!!state.pending_reviews && <Tag tone="amber">{state.pending_reviews} awaiting review</Tag>}
+            <span className="gl-spacer" />
+            <Button tone="small" onClick={() => go('Settings', 'Repairs')}>Open repair notebook</Button>
+          </div>
+          <p>
+            Update Galère runs <code>hermes plugins update galere</code>. Running turns
+            can finish. Repair Service checks the new release, closes fixes already included and retests the
+            rest. It installs verified corrections and postpones uncertain fixes until the problem returns.
+          </p>
+          {!!state.pending_reviews && (!state.cron.enabled || state.hermes_paused) && (
+            <p>Repair reviews resume automatically when scheduling resumes.</p>
           )}
           <Help title="Verify a Galère update">
             <p>

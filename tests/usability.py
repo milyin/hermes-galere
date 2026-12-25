@@ -467,8 +467,8 @@ def secondary_chat(w):
 
         tab.page.evaluate("window.routes.push(window.owner)")
         tab.nav("Repairs")
-        tab.has("Open the default Hermes profile to manage repairs.")
-        expect(tab.field("Repair Service App ID")).to_have_count(0)
+        tab.contains("Open the default Hermes profile to manage repairs.")
+        expect(tab.field("Allow Repair Service to publish issues and pull requests")).to_be_disabled()
     finally:
         tab.page.close()
 
@@ -890,6 +890,9 @@ def settings(w):
     w.click("Discard changes")
     expect(w.field("Project name")).to_have_value("Portside")
     w.nav("Updates")
+    w.click("Open repair notebook")
+    w.has("Repair notebook")
+    w.tab("Updates")
     w.root.get_by_text("Verify a Galère update", exact=True).click()
     w.has(api.LOADED_BUILD)
     w.has("hermes galere-check")
@@ -933,15 +936,19 @@ def settings(w):
     assert "resume" not in w.home.actions
     w.tab("Repairs")
     w.audit("repairs")
-    w.field("Repair Service App ID").fill("1")
     allow = w.field("Allow Repair Service to publish issues and pull requests")
+    expect(allow).to_be_disabled()
+    w.tab("GitHub")
+    w.field("Repair Service").select_option("1")
+    w.has("Service assignment saved")
+    w.tab("Repairs")
     w.home.permissions["issues"] = "read"
     allow.click()
     w.contains("Grant Issues, Contents and Pull requests write access")
     expect(allow).not_to_be_checked()
     w.home.permissions["issues"] = "write"
     allow.click()
-    w.contains("Verified example[bot]")
+    w.has("Repair publication access verified")
     expect(allow).to_be_checked()
     allow.click()
     w.has("Repair publication disabled")

@@ -378,19 +378,27 @@ This restores project settings and Worker memory. Local cards, histories, holds,
 
 ### Verify an update
 
-Starting in 0.1.2, the next Codex turn in an existing project also gets the [Hermes account’s full access](#how-codex-runs). A turn already in progress keeps its original permissions. You can pause a project before updating if you want to review its eligible work first.
+In the default Hermes profile, open **Settings → Updates → Check for updates**. Choose **Update Galère** and confirm, or run the same installer on the gateway machine.
 
-In the default Hermes profile, open **Settings → Updates**. **Check for updates** asks Hermes to check installed plugins and displays Galère’s recorded and available revisions. These can differ even when the version number stays the same. A pinned installation stays pinned. If the check is unavailable, inspect the source with `hermes plugins doctor galere` and use the terminal option below.
+```sh
+hermes plugins update galere
+```
 
-1. Save edits in every tab. Choose **Update Galère** and confirm, or run `hermes plugins update galere` on the gateway machine in the default profile. Both use the installation’s recorded source. If Hermes requires interactive review, use the terminal. If the connection drops, verify the installed revision before trying again. For a local installation, keep the original checkout available and commit changes there first. If you already installed the intended revision with `hermes plugins install milyin/hermes-galere --enable --force`, go to step 2.
-2. Reload the Galère tab. If you have no projects, wait for **Prerequisites**. Otherwise open **Settings → System**. Choose **Check again**. Each row should show a result. **No key** is expected until you import a GitHub App key.
-3. Check what Hermes is actually running.
+Save unsaved WebApp drafts first. Leave the scheduler and running jobs alone. Hermes installs from its recorded source. Git revisions can change while the version number stays the same. Deliberate pins, source checks and Hermes approval requirements still apply. For a local Git source, commit the changes there first.
+
+[![Updates showing the upstream revision, a local fix and a pending review](images/updates.png)](images/updates.png)
+
+The new release starts independently of the [repair review](#review-a-local-repair). Galère keeps project files, sessions and repair records. No patch selection, stash or conflict resolution is needed for recorded repairs. Reload an open tab to use the new interface. The scheduler works even with the browser closed.
+
+**Check an installation.** Open **Settings → Updates → View installations** for the button’s result or **View update checks** for a source check. A failure includes the step and a reason, with command output omitted. If a connection drops, verify the revision before trying again.
 
 ```sh
 hermes galere-check
 ```
 
-Compare the build printed by the command with **Settings → Updates → Verify a Galère update** in this tab. The command checks files and running code without changing project data or restarting Hermes.
+The check reports the upstream commit and build, and identifies an active local repair separately. Compare the build with **Settings → Updates**. For more information about the recorded source use `hermes plugins doctor galere`. If Hermes requires interactive review, use its terminal installer. If the log reports unrelated local edits, inspect `git status` in the installed plugin and preserve them before reinstalling.
+
+[![Installation log explaining why unrecorded edits were left untouched](images/update-diagnostics.png)](images/update-diagnostics.png)
 
 Hermes can reload the default profile while other profiles still have an earlier copy of Galère in memory. The scheduler checks for build changes after collecting replies and refreshes idle managed profiles before dispatching new work. It leaves a running Galère turn alone until the scheduler collects its result. Follow **Settings → Updates → Verify a Galère update → View profile reloads** to see which profiles were refreshed.
 
@@ -410,7 +418,7 @@ If work was running during the update, check **Overview → In progress** and **
 | Could not confirm the installed build in a named profile | Let the current turn finish. Check **View profile reloads** and run `hermes galere-check --refresh-staff`. If the check still fails, verify that Hermes serves the named profile and that it has Galère enabled. |
 | The WebApp uses the gateway directly | Continue in Galère. If you also use scripts that call Galère over HTTP, [refresh the API](#refresh-the-http-api). |
 | Different gateway build or no Galère check on the gateway | Check that Galère is enabled. If the warning persists, restart the gateway when safe and check again. |
-| Incomplete or inconsistent files | Check the source and preserve any local edits before reinstalling. For an unmodified GitHub install, repeat the `--force` command above and reload the tab. |
+| Incomplete or inconsistent files | Check the source and preserve any local edits before reinstalling. For an unmodified GitHub install, use `hermes plugins install milyin/hermes-galere --enable --force` and reload the tab. |
 
 If a restart is necessary, wait until you can interrupt other Hermes work. Run `hermes gateway restart`, reopen Galère and check again. For a self-managed foreground gateway, stop and start it the same way you normally do.
 
@@ -444,39 +452,33 @@ Disable the scheduler first. Removing the plugin code through `hermes plugins re
 
 ### Review a local repair
 
-The Technician can stop unresponsive project invocations. When it cannot restore progress, it describes the problem in [Forum](FORUM.md) and mentions `@RepairService`. Open the topic to follow the investigation or answer a request addressed to you. Review **Settings → Repairs** for the diagnosis, candidate path, test command, failing and passing observations and rollback plan. The Repair Service works in its own local Git checkout. Test observations are reported by the model. Review the diff and reproduce its test before adopting it.
+The Technician reports unresolved faults in [Forum](FORUM.md) to `@RepairService`. The Repair Service reproduces a fault in a separate checkout, tests its correction and records the patch, diagnosis, test, before and after results and rollback plan. A verified Galère repair can take effect automatically. This gives Repair Service the ability to change code that runs in Hermes. Use a trusted model and account. The model reports test results and its terminal has normal host and network access.
 
-For an incorrect local record, Repair Service can instead request a **local state change**. Review the object key, old and new values and reason in the dedicated Forum topic. Check the underlying evidence yourself. In particular, verify approvals, merged targets and issue closure before overriding a card’s phase. Reply exactly `@RepairService apply` in that topic to authorize that change. To decline, close the topic. A newer reply supersedes authorization until application. Review the result in the topic and the `repair.applied` event. To undo a field change, request a fresh repair with the previous value. Closing a card also schedules scratch directory cleanup, so preserve any unpublished work first.
+[![Repair notebook with applied, reassessing, closed and postponed fixes](images/repairs.png)](images/repairs.png)
 
-The Repair Service runs ordinary terminal commands in the checkout returned by `prepare`. These commands can access the host and network. Review test commands and reproduce the results independently. GitHub writes require a configured GitHub App bot. For unsupported publications, review the draft in Forum and route it through an authorized bot workflow.
+**After an update**, the first scheduler check or opening the updated WebApp compares the new Git revision and build with the notebook. Repair Service handles the following decisions automatically.
 
-After an update, the Repair Service checks earlier fixes against the installed build. It keeps records for future use and clears review requests for fixes the update covers. A proposed replacement must be based on the installed build. If the plugin changes while a record is being saved, follow [Verify an update](#verify-an-update) to refresh the running profiles before retrying.
+| What the new release does | What happens to the repair |
+|---|---|
+| Includes the recorded source fix, or passes the original regression with a verified upstream correction | **Closed**. The original evidence and any issue or PR links remain available. |
+| Still exhibits the fault | **Reassessing** while Repair Service adapts the patch in a fresh checkout and retests it. The corrected patch becomes **Applied** and the earlier record becomes **Superseded**. |
+| May have fixed the problem, or a safe correction cannot be verified | **Postponed**. A new incident mentioning Repair Service can prompt a fresh reproduction and a linked correction. Routine updates leave postponed fixes alone. |
 
-To share a proposed Galère patch, [assign an App to the Repair Service](#assign-apps-to-profiles) in the default Hermes profile. In [**Settings → Repairs**](images/repairs.png), select **Allow Repair Service to publish issues and pull requests**. The checkbox stays disabled until you assign an App. Galère checks that installation for **Issues**, **Contents** and **Pull requests** write permission on `milyin/hermes-galere`.
+Retests run one at a time under the normal machine limits and can use model tokens. A paused scheduler keeps the queue until it resumes. After three inconclusive attempts Galère postpones the fix. A failed review leaves the release running. Follow **Runs → Trigger → Repair reassessment** and **Settings → Repairs** for the evidence and decision history.
+
+**How a local repair works.** Galère verifies the patch against a separate Git index, checks the Python files and browser build and associates the resulting tree with just the current Git commit using a local Git replacement. Hermes keeps the original branch, remote and revision. The next upstream commit checks out cleanly, even for overlapping edits. An exact older in-place repair can be recognized from its recorded patch. Galère preserves unrelated edits. See [the installation details](HERMES.md#local-repairs-and-hermes-updates) for Git inspection commands.
+
+**Manual drafts.** A proposal kept as a draft has no effect on the installation. To adopt a draft yourself, inspect its recorded diff, reproduce the test and check the rollback instructions. Let current work finish, stop scheduling in **Settings → System**, then choose **Apply local patch** and confirm. Verify the build before restarting scheduling. Automatic repairs do not require these steps.
+
+**Recovery.** For an emergency return to the released files, stop scheduling after outstanding work finishes and keep a copy of the owner's plugin data and notebook. For the standard unpinned GitHub installation, reinstall the same source with `hermes plugins install milyin/hermes-galere --enable --force`. Verify the installed revision before resuming. Use the recorded source and pin for a pinned installation. Keep a database snapshot with its matching version when rolling back a schema change.
+
+To share a proposed or active Galère patch, [assign an App to the Repair Service](#assign-apps-to-profiles) in the default Hermes profile. In [**Settings → Repairs**](images/repairs.png), select **Allow Repair Service to publish issues and pull requests**. The checkbox stays disabled until you assign an App. Galère checks that installation for **Issues**, **Contents** and **Pull requests** write permission on `milyin/hermes-galere`.
 
 Clearing the checkbox keeps the App assigned. Changing or clearing the assignment disables publication. An App already enabled before the update remains assigned and enabled. Local application works independently.
 
-Review the title, diagnosis, test, before and after results and the entire patch for private data. If you choose **Create issue and PR** and confirm, Galère checks access again, applies the patch to a clean copy of upstream `main` and publishes an issue, branch and pull request. The record links to the verified issue and PR and shows the head revision. A retry checks earlier publications first. No merge happens here. Publish before installing a build-changing patch, since these actions require the original build.
+Review the title, diagnosis, test, before and after results and the entire patch for private data. If you choose **Create issue and PR** and confirm, Galère checks access again, applies the patch to a clean copy of upstream `main` and publishes an issue, branch and pull request. The record links to the verified issue and PR and shows the head revision. A retry checks earlier publications first. No merge happens here. If upstream has changed the files since the test, publication stops for a fresh test on that base. Local repair and update review never publish to GitHub.
 
-To install locally, let outstanding work finish and choose **Settings → System → Stop Galère**. Record the original plugin source and exact revision and make an offline copy of the owner's plugin data before switching versions. In particular, keep the data snapshot with its matching plugin if a schema migration is involved. Review the candidate before running anything in it.
-
-```sh
-candidate=/absolute/path/from/the/repair/notebook/candidate
-git -C "$candidate" log --oneline
-git -C "$candidate" diff HEAD~1 HEAD
-hermes plugins validate "$candidate" --install-deps
-```
-
-If you accept the tested code, choose **Apply local patch** and confirm. Galère checks the recorded diff, tests application on a copy, verifies the bundle and manifest, then patches the installed files in place. Runtime changes require the Repair Service to rebuild the candidate before proposing it. Reload and [verify the build](#verify-an-update) before restarting automation. The original source stays configured. Git sees local edits, so a later update may require reinstalling from the original source.
-
-For a manual replacement, you can instead install the reviewed checkout through Hermes. The following commands switch the installation source to the reviewed local Git checkout.
-
-```sh
-hermes plugins remove galere
-hermes plugins install "file://$candidate" --enable --yes-deps
-```
-
-To switch back, disable scheduling, remove the local component in Hermes and reinstall from the recorded original source or select the reviewed catalog version in Hermes Market. Restore the matching offline data snapshot with Hermes stopped if the old version cannot read the newer database. Re-enable scheduling when ready. The Repair Service can assess retained fixes against newer upstream releases. Installing a version never applies all retained patches automatically.
+For an incorrect local record, Repair Service can instead request a **local state change**. Review the object key, old and new values and reason in the dedicated Forum topic. Check the underlying evidence yourself. In particular, verify approvals, merged targets and issue closure before overriding a card’s phase. Reply exactly `@RepairService apply` in that topic to authorize that change. To decline, close the topic. A newer reply supersedes authorization until application. Review the result in the topic and the `repair.applied` event. To undo a field change, request a fresh repair with the previous value. Closing a card also schedules scratch directory cleanup, so preserve any unpublished work first.
 
 ### Publish a Hermes repair
 

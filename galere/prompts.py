@@ -142,7 +142,9 @@ def staff(run, *, github_commands=None):
     project = ctx.get("project")
     role = cfg["role"]
     texts = ctx["base_prompts"] if project else installation_instructions(role)
-    blocks = [texts[role], cfg["prompt"], cfg["cron_prompt"], texts["forum"]]
+    blocks = [texts[role], cfg["prompt"], cfg["cron_prompt"]]
+    if not cfg.get("review"):
+        blocks.append(texts["forum"])
     if github_commands:
         blocks.append(
             "Use these command prefixes for GitHub reads in this turn. They select each repository’s App. "
@@ -157,6 +159,8 @@ def staff(run, *, github_commands=None):
                 "--jq '.[] | select(.pull_request == null) | .html_url'"
             )
     if case := ctx.get("forum"):
+        if role == "RepairService":
+            blocks.append("For a new fault, check postponed repairs for this symptom before preparing a fix.")
         blocks.append(
             f"You were mentioned on Forum topic {case['topic']}. "
             "This turn is for this discussion only. After help, call forum.read with this topic ID. "

@@ -3,7 +3,6 @@
 import hashlib
 import json
 import logging
-import os
 import re
 import subprocess
 import time
@@ -48,42 +47,64 @@ def file_build(root=None):
     return header, digest.hexdigest()[:16]
 
 
-def _verify_files(build, root=None):
+def _verify_files(build, root=None, *, version=VERSION):
     root = root or ROOT
     try:
         manifest = json.loads((root / "dashboard/manifest.json").read_bytes())
-        if manifest["version"] != VERSION or manifest["build"] != build:
+        if manifest["version"] != version or manifest["build"] != build:
             return False
         return file_build(root) == (f'const GALERE_BUILD = "{build}";'.encode(), build)
     except (OSError, KeyError, TypeError, ValueError):
         return False
 
 
+def verified_version(build, root=None):
+    """The installer may still be running the previous release's Python."""
+    from ruamel.yaml import YAML
+    from ruamel.yaml.error import YAMLError
+
+    try:
+        manifest = YAML(typ="safe").load(((root or ROOT) / "plugin.yaml").read_bytes())
+        version = manifest["version"]
+        if (
+            manifest["name"] == "galere"
+            and isinstance(version, str)
+            and _verify_files(build, root, version=version)
+        ):
+            return version
+    except (OSError, KeyError, TypeError, ValueError, YAMLError):
+        pass
+    return None
+
+
 def _commit():
     if not (ROOT / ".git").exists():
         return ""
-    options = dict(
-        cwd=ROOT,
-        timeout=5,
-        text=True,
-        stderr=subprocess.DEVNULL,
-        env={k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
-    )
+    from . import host, patches
+    from .repairs import _git
+
     try:
-        revision = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"], **options).strip()
-        # A matching HEAD alone cannot rule out a partial file replacement.
-        files = ("plugin.yaml", "__init__.py", "dashboard", "desktop", "galere")
-        delta = subprocess.run(
-            ["git", "diff", "--no-ext-diff", "--no-textconv", "--quiet", revision, "--", *files],
-            **options,
-        )
-        if delta.returncode == 1:
+        revision = _git(ROOT, "--no-replace-objects", "rev-parse", "--verify", "HEAD")
+        # A managed local build is explicitly distinct from its upstream base.
+        # Compare with the recorded local object with replacement disabled.
+        target = revision
+        if ROOT == host.PACKAGE and patches.replacement(revision):
+            try:
+                active = patches.managed(host.installation()[0], revision)
+                if active.get("build") != installed_build():
+                    raise Error("The running repair differs from the recorded local build.")
+                target = active["revision"]
+            except Error as exc:
+                raise SystemExit(str(exc)) from None
+        if _git(ROOT, "status", "--porcelain") or _git(
+            ROOT, "--no-replace-objects", "diff", "--no-ext-diff", "--no-textconv", "--name-only", target
+        ):
             raise SystemExit(
                 "Installed Galère files differ from their Git commit. "
                 "Review local changes before reinstalling."
             )
-        return revision if not delta.returncode else ""
-    except (OSError, subprocess.SubprocessError):
+        return revision
+    except (OSError, subprocess.SubprocessError, Error):
         return ""
 
 
@@ -284,7 +305,12 @@ def check_command(args):
             "Galère files are incomplete or inconsistent. Check the installation source and reinstall."
         )
     commit = _commit()
-    print(f"Galère {VERSION} · build {disk}" + (f" · commit {commit[:12]}" if commit else ""))
+    print(f"Galère {VERSION} · build {disk}" + (f" · upstream commit {commit[:12]}" if commit else ""))
+    if commit:
+        from . import patches
+
+        if local := patches.replacement(commit):
+            print(f"Local Galère repair active · Git replacement {local[:12]} for {commit[:12]}")
     if expected and not commit.lower().startswith(expected.lower()):
         raise SystemExit(
             "The expected commit could not be verified. Check the source and any pinned revision."

@@ -1296,19 +1296,20 @@ function RepairActions({ record }) {
   const app = state.repair_app
   const request = { id, revision: details.revision }
   const busy = state.cron.enabled || state.active.length > 0
-  if (!defaultProfile || details.repository || status !== 'proposed') return null
+  const canAct = defaultProfile && !details.repository && ['proposed', 'applied'].includes(status)
+  const draft = canAct && status === 'proposed' && !details.applied_build
   return (
     <>
-      {!details.applied_build && busy && <p>Let current runs finish, then stop Galère in System to apply locally.</p>}
+      {draft && busy && <p>For a manual draft, let current runs finish and stop Galère in System.</p>}
       <div className="gl-row">
-        {!details.applied_build && (
+        {draft && (
           <Button
             disabled={busy}
             onClick={() =>
               ask(
                 'Apply local patch',
-                'Replace installed files with the reviewed patch for “' + record.title +
-                  '” at ' + details.revision + '. Verify your backup and rollback plan first. Reload Galère after applying.',
+                'Activate “' + record.title + '” at ' + details.revision +
+                  ' for this upstream revision. The next update will reassess it. Reload Galère after applying.',
                 () => act('repair_apply', request),
               )
             }
@@ -1319,7 +1320,7 @@ function RepairActions({ record }) {
         {details.issue && <Link url={details.issue}>View issue</Link>}
         {details.pull_request ? (
           <Link url={details.pull_request}>View pull request</Link>
-        ) : app && (
+        ) : canAct && app && (
           <Button
             onClick={() =>
               ask(
@@ -1347,35 +1348,48 @@ function Repairs() {
   return (
     <Panel
       name="Repair notebook"
-      sub="Proposals are local. Only the operator can choose to replace the installed plugin."
+      sub="Repair Service records each patch, its tests and every decision after an update."
     >
       <div className="gl-pad">
         <p>
-          The <Doc topic="technician">Technician</Doc> can stop stalled work and call the Repair Service.
-          Review the diagnosis and patch, repeat the reported test and check the rollback instructions before
-          installing any change.
+          The <Doc topic="technician">Technician</Doc> reports faults to Repair Service. Verified fixes
+          apply locally. Each update starts with the upstream release. Repair Service retests earlier fixes
+          automatically. Publishing to GitHub always requires your confirmation.
         </p>
         <div>
           <Doc topic="repair" standalone>
-            Review, install or roll back a repair
+            How local repairs and updates work
           </Doc>
         </div>
       </div>
       {!state.repairs.length && <Empty>No local repairs recorded.</Empty>}
       {records.map((x) => (
-        <div key={x.id} className="gl-pad gl-rule">
+        <div key={x.id} className="gl-pad gl-rule gl-stack">
           <Help
             expanded={x.id === destination?.repair}
-            title={x.title + ' · ' + title(x.status) + ' · ' + format(x.created, true)}
+            title={x.title + ' · ' + title(x.status) + ' · ' + id(x.id)}
           >
             <p>
               {state.projects.find((p) => p.id === x.project)?.name || 'Installation'} · Galère {x.version}
+              {' · '}{format(x.created, true)} · <code>{x.id}</code>
             </p>
+            <RepairActions record={x} />
+            {!!x.history?.length && (
+              <>
+                <strong>History</strong>
+                {x.history.map((row, i) => (
+                  <div key={i} className="gl-row">
+                    <small>{format(row.at, true)} · {row.version}</small>
+                    <Tag tone={repairTones[row.status]}>{title(row.status)}</Tag>
+                    <span>{row.assessment}</span>
+                  </div>
+                ))}
+              </>
+            )}
             <Pairs
-              items={Object.entries(x.details).map(([k, v]) => [
-                k === 'path' ? 'Local candidate' : title(k),
-                String(v),
-              ])}
+              items={Object.entries(x.details)
+                .filter(([k, v]) => v && !['assessment', 'review_after', 'issue', 'pull_request'].includes(k))
+                .map(([k, v]) => [k === 'path' ? 'Local candidate' : title(k), String(v)])}
             />
             <div className="gl-row">
               <Button tone="small" onClick={() => go('Forum', { repair: x.id })}>
@@ -1388,15 +1402,12 @@ function Repairs() {
                 Ask Repair Service
               </Button>
             </div>
-            <RepairActions record={x} />
-            {x.history?.map((row, i) => (
-              <p key={i}>
-                {format(row.at, true)} · {row.version} · {row.status} {row.assessment}
-              </p>
-            ))}
           </Help>
+          {x.details.assessment && <p>{x.details.assessment}</p>}
         </div>
       ))}
     </Panel>
   )
 }
+
+const repairTones = { applied: 'good', closed: 'good', reassessing: 'blue', postponed: 'amber' }

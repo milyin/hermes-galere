@@ -159,14 +159,15 @@ COMMANDS = {
     },
     "RepairService": {
         "health": "Inspect incidents, failed cards, current runs and samples.",
-        "repairs": "Read the local repair notebook including earlier versions.",
+        "repairs": "Read the local repair notebook. Supply id for one repair or status (e.g. postponed) to see all matches.",
         "state.inspect": "No data for object types and fields. Supply kind and key object to read state and revision.",
         "state.propose": "kind, key, revision from inspection, changes object and reason with evidence. Returns an operator review topic ID.",
         "state.apply": "Only topic ID. Apply the exact state proposal after the operator replies @RepairService apply.",
-        "prepare": "title, optional project. Return the checkout path and repair id for local testing. Default is installed Galère. For a Hermes fix supply source hermes-agent and its configured project.",
+        "prepare": "title, optional project. Get a fresh checkout. For an update correction supply replaces (old repair id). For a postponed fix also supply the new incident topic. For Hermes supply source hermes-agent and its configured project.",
         "upstream.review": "Proposed Hermes repair id and public title, problem, fix and tests. Request separate Forum approval for that patch and PR.",
         "upstream.publish": "Only topic ID. Publish the approved Hermes PR after the operator replies @RepairService publish.",
-        "propose": "id, diagnosis, test, before, after and rollback. Record verified evidence and propose the local patch.",
+        "propose": "id, diagnosis, test, before, after and rollback. For a reproduced Galère fault set install to true to activate locally. A replacement activates automatically. Never publishes.",
+        "assess": "id, assessment (test evidence), decision (closed or postponed). For a pending update review only. For a reproduced fault prepare with replaces instead.",
         "retain": "id and assessment of an earlier fix for this version.",
     },
 }
@@ -177,7 +178,10 @@ def execute(service, staff, action, data):
     from .manager import dependency_fields
 
     role = staff["role"]
+    review = None
     if role == "RepairService":
+        from . import reassessment
+
         with service.store.transaction(role, read=action not in {"state.propose", "state.apply"}) as tx:
             if not tx.one(
                 "SELECT 1 FROM profiles WHERE name=? AND role=? AND project='' AND managed=1",
@@ -188,6 +192,7 @@ def execute(service, staff, action, data):
             if tx.one("""SELECT 1 FROM runs WHERE worker='RepairService' AND handled=0
                          AND json_extract(config,'$.template_project') IS NOT NULL"""):
                 raise Error("Return the merge proposal directly. No Staff actions are needed for this turn.")
+            review = reassessment.scope(tx, action, data)
             if action in COMMANDS[role] and action.startswith("state."):
                 from . import state_repair
                 from .repairs import _require_current
@@ -204,6 +209,13 @@ def execute(service, staff, action, data):
     if staff["project"] and data.get("project", project) != project:
         raise Error("This profile is assigned to another project")
     if action == "help":
+        if review:
+            return {
+                "role": role,
+                "project": "",
+                "actions": {k: v for k, v in allowed.items() if k in reassessment.REVIEW_ACTIONS},
+                "first_read": {"action": "repairs", "data": {"id": review}},
+            }
         # A mention is a targeted request, even for roles that normally start
         # with a card list or a review of installation health.
         with service.store.transaction(read=True) as tx:
@@ -261,6 +273,10 @@ def execute(service, staff, action, data):
             events = views.activity(tx, project, data.get("card"), 50)
             return [r for r in events if not project or r["project"] == project]
         if action == "repairs":
+            if data.get("id"):
+                return tx.one("SELECT * FROM repairs WHERE id=?", data["id"])
+            if data.get("status"):
+                return tx.all("SELECT * FROM repairs WHERE status=? ORDER BY created DESC", data["status"])
             return tx.all("SELECT * FROM repairs ORDER BY created DESC LIMIT 50")
         if role == "GitHubManager" and tx.project(project)["paused"]:
             raise Error("This project is paused")
@@ -281,7 +297,7 @@ def execute(service, staff, action, data):
         if set(data) != {"topic"} or not isinstance(data["topic"], str):
             raise Error("Supply only the upstream review topic ID")
         return owner.request(service.store, action, data)
-    if action in ("prepare", "propose", "retain", "upstream.review"):
+    if action in ("prepare", "propose", "retain", "assess", "upstream.review"):
         from .repairs import repair
 
         return repair(service.store, action, data)

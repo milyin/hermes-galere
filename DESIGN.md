@@ -119,7 +119,7 @@ Start with simple, inspectable Worker memory in project Git. Keep the mechanism 
 - **Remove** releases local resources and unregisters the project's managed profiles. External repositories remain untouched.
 - **Reinstall** restores backed-up configuration and memory from GitHub. Normal intake reconstructs cards from eligible sources. Local history, statistics and holds such as parking cannot be reconstructed this way. There is no dedicated import or export.
 
-A routine plugin update preserves local data. The Repair Service owns each repair from diagnosis through verification. It can prepare a tested local alternative for the operator, keep a record of each fix and propose a fix upstream. On a newer upstream release it reassesses the fixes, keeps useful ones available and reapplies or adapts them only when needed. Preserve a route back to a known working version. The catalog installation stays pinned until the operator changes it through Hermes.
+A routine plugin update preserves local data. The Repair Service owns each repair from diagnosis through verification. It can install a tested local patch for one upstream revision and records its evidence outside the checkout. The WebApp and native updates use the Hermes installer. Each new revision runs independently of previous repairs. Repair Service closes verified upstream fixes, retests and adapts reproducible regressions and postpones uncertain fixes until another incident. Only explicit confirmation can publish an issue and PR. Preserve a route back to a known working version. The catalog installation stays pinned until the operator changes it through Hermes.
 
 ## WebApp
 
