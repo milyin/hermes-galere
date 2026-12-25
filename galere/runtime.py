@@ -134,6 +134,13 @@ class Processes:
             return "starting"
         try:
             if not self.owner(run):
+                if run.get("kind") == "worker" and run.get("project") == "":
+                    # A different PID namespace may hide a healthy foreground CLI.
+                    try:
+                        with host.local_worker_lock(self.store, wait=False):
+                            return "lost"
+                    except BlockingIOError:
+                        return "active"
                 return "lost"
         except (psutil.AccessDenied, OSError):
             return "uncertain"

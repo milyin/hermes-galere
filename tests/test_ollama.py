@@ -22,6 +22,7 @@ from galere import (
     ollama_shell,
     runs,
     runtime,
+    scheduler,
     terminal,
     workspace,
 )
@@ -54,7 +55,7 @@ def installed(*names):
 
 
 @pytest.fixture
-def store(tmp_path, monkeypatch):
+def guarded_store(tmp_path, monkeypatch):
     def forbidden(*args, **kwargs):
         pytest.fail("A local Worker must never open a hosted harness")
 
@@ -62,6 +63,16 @@ def store(tmp_path, monkeypatch):
         monkeypatch.setattr(adapter, "execute", forbidden)
         monkeypatch.setattr(adapter, "check_access", forbidden)
     return Store(tmp_path / "plugin-data/galere")
+
+
+@pytest.fixture
+def store(guarded_store, monkeypatch):
+    # Keep unit tests reproducible while the host is running other Workers.
+    # The opt-in model test uses the real capacity probe.
+    monkeypatch.setattr(
+        scheduler, "measure", lambda _: dict(available_mib=8192, disk_mib=32768, cpu_percent=1)
+    )
+    return guarded_store
 
 
 @pytest.fixture
@@ -318,7 +329,8 @@ def test_shell_only_accepts_named_tool_and_redacts_grants(tmp_path, store):
 
 
 @pytest.mark.skipif(os.environ.get("GALERE_TEST_OLLAMA") not in {"1", "local"}, reason="opt-in Ollama test")
-def test_real_ollama(store):
+def test_real_ollama(guarded_store):
+    store = guarded_store
     http_only = os.environ["GALERE_TEST_OLLAMA"] == "1"
     if not http_only:
         runner = host.home(store) / "bin" / "galere-ollama-cpu"
@@ -429,6 +441,41 @@ def test_local_input_limits_and_single_reservation(store):
     scheduler.reserve_local("First")
     with pytest.raises(Error, match="in progress"):
         scheduler.reserve_local("Second")
+
+
+def test_local_task_honors_cpu_pressure(store, api, monkeypatch):
+    monkeypatch.setattr(
+        scheduler, "measure", lambda _: dict(available_mib=8192, disk_mib=32768, cpu_percent=100)
+    )
+    with pytest.raises(Error, match="cpu limit"):
+        local.run_task(store, "Too busy")
+    assert local.status(store) == dict(state="idle") and not api
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_other_terminal_cannot_see_owner_pid(store, api, monkeypatch, cancel):
+    monkeypatch.setattr(runtime.Processes, "owner", lambda *_: None)
+    original = ollama._call
+
+    def observe(*args, **kwargs):
+        assert local.status(store)["state"] == "running"
+        with pytest.raises(Error, match="in progress"):
+            runtime.engine(store).reserve_local("Second")
+        if cancel:
+            assert local.status(store, cancel=True)["state"] == "cancelling"
+            raise harness.Interrupted("Cancelled")
+        return original(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ollama, "_call", observe)
+        if cancel:
+            with pytest.raises(Error, match="Local task cancelled"):
+                local.run_task(store, "Cancel this")
+            assert local.status(store)["state"] == "cancelled"
+        else:
+            assert local.run_task(store, "Finish this")["status"] == "ready"
+            assert local.status(store)["state"] == "finished"
+    assert local.run_task(store, "Next")["status"] == "ready"
 
 
 def test_local_status_and_stopping_before_claim(store, api):

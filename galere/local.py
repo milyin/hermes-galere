@@ -34,7 +34,10 @@ def run_task(store, task, model="", *, http_only=False):
     scheduler = runtime.engine(store)
     run = scheduler.reserve_local(task, model, http_only=http_only)
     try:
-        raw = runtime.supervise(store, run["id"])
+        # Acquire before the claim and keep it through the durable completion.
+        # An abrupt process exit releases the lock without further cleanup.
+        with host.local_worker_lock(store):
+            raw = runtime.supervise(store, run["id"])
     finally:
         if not scheduler.collect(run["request"]):
             scheduler.reconcile(local_only=True)

@@ -143,6 +143,11 @@ def lock(path, *, wait=True):
             fcntl.flock(stream, fcntl.LOCK_UN)
 
 
+def local_worker_lock(store, *, wait=True):
+    """The foreground CLI and other terminals may see different process IDs."""
+    return lock(store.root / "local-worker.lock", wait=wait)
+
+
 def scheduler(store, enabled, minutes=1):
     if type(enabled) is not bool:
         raise Error("Choose whether the Hermes scheduler should be enabled")
