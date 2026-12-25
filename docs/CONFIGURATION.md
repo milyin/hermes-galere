@@ -144,7 +144,7 @@ The workflow must include `base_prompts`. Staff turns and scheduled jobs use the
 | Pipeline | `input` is `task` by default, `objective` for an umbrella, or `report` for a handoff. `entry` names the first step. `states` holds 1–64 named positions with outcomes in `on`. |
 | Project job | Required `agent` identifies a Worker other than a Merger, or `GitHubManager`. Required `cron` uses [five numeric UTC fields](SCHEDULES.md#set-a-schedule). `prompt` defaults to empty. `enabled` defaults to `true`. `assignment` selects `routine` or `plan`. If omitted on an Architect job it defaults to `plan`. For `plan`, `on_idle` and `on_evidence` enable additional triggers. Both default to true. |
 
-To mix tools, edit the existing `workers` entries in `workflow.yaml`. This fragment shows two coding Workers and one local assistant. Keep the remaining Workers, role prompts and other workflow fields.
+To mix tools, edit `Developer` and `Reviewer` under `workers` in `workflow.yaml`. Add `Librarian` as a new Worker for local text tasks. Keep the remaining Workers, role prompts and other workflow fields.
 
 ```yaml
 workers:

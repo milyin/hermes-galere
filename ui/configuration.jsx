@@ -5,6 +5,7 @@ import {
   Check,
   Doc,
   Empty,
+  HarnessGuide,
   Heading,
   Help,
   Icon,
@@ -345,7 +346,7 @@ function AgentForm({ model }) {
                     ? 'Check models again'
                     : 'Load ' + cli + ' models'}
               </Button>
-              <Doc topic={harness}>{cli} setup</Doc>
+              <HarnessGuide harness={harness}>{cli} setup</HarnessGuide>
               {catalog && <LogLink action="check_tools" />}
             </div>
             {catalog?.error ? (

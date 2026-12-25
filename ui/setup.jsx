@@ -3,6 +3,7 @@ import {
   Button,
   Check,
   Doc,
+  HarnessGuide,
   Help,
   Icon,
   ImportKey,
@@ -1421,7 +1422,9 @@ export function Activation({ project, created = false, restore = false }) {
                 {!!harnesses.length && (
                   <p>
                     {cliNames} can run commands without asking, with the Hermes account’s{' '}
-                    <Doc topic={harnesses.length > 1 ? 'tools' : harnesses[0]}>{accessLabel}</Doc>.
+                    <HarnessGuide harness={harnesses.length === 1 ? harnesses[0] : null}>
+                      {accessLabel}
+                    </HarnessGuide>.
                     Start only with repositories you trust.
                   </p>
                 )}

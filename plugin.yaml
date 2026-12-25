@@ -2,7 +2,7 @@ name: galere
 version: 0.9.0
 author: milyin
 homepage: https://milyin.github.io/hermes-galere/
-description: "Plan project goals and manage Workers using Codex, GitHub Copilot or local Ollama. Run a one-off text task with hermes galere-local. Open Galère in the Hermes WebApp to manage projects."
+description: "Manage project Workers using Codex, GitHub Copilot or local Ollama. Run a text task with hermes galere-local. For projects, open Galère in the Hermes WebApp and check Prerequisites."
 requires_hermes: ">=1.0.5"
 provides_tools:
   - galere_staff
