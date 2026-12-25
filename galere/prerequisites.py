@@ -67,7 +67,10 @@ def tools(store, required=None):
     present = host.prerequisites()
     checks, access = {}, {}
     probes = {
-        "git": _git, "gh": _gh, "codex": codex.check_access, "copilot": copilot.check_access,
+        "git": _git,
+        "gh": _gh,
+        "codex": codex.check_access,
+        "copilot": copilot.check_access,
         "ollama": ollama.check_access,
     }
     for name, probe in probes.items():

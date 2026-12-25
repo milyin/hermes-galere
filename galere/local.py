@@ -14,7 +14,12 @@ def local_parser(parser):
         "Pass a task as one quoted argument or pipe it on stdin. Galère keeps a redacted local log."
     )
     parser.add_argument("task", nargs="?", help="Task text. Omit or use - to read standard input.")
-    parser.add_argument("--list", action="store_true", help="List installed local model tags without inference")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument(
+        "--list", action="store_true", help="List installed local model tags without inference"
+    )
+    action.add_argument("--status", action="store_true", help="Show the last standalone run without its text")
+    action.add_argument("--cancel", action="store_true", help="Ask the current standalone Worker to stop")
     parser.add_argument("--model", default="", help="Exact local tag, for example qwen2.5-coder:7b")
     parser.add_argument("--json", action="store_true", help="Include the run ID, model and token counts")
     parser.add_argument("--http-only", action="store_true", help="Require the native API on 127.0.0.1:11434")
@@ -31,15 +36,47 @@ def run_task(store, task, model="", *, http_only=False):
     try:
         raw = runtime.supervise(store, run["id"])
     finally:
-        scheduler.collect(run["request"])
+        if not scheduler.collect(run["request"]):
+            scheduler.reconcile(local_only=True)
     with store.transaction(read=True) as tx:
         saved = tx.run(run["id"])
+    if saved["state"] == "cancelled":
+        raise Error("Local task cancelled.")
     if saved["state"] != "finished" or raw is None:
         raise Error(saved["message"] or "Local task did not finish. Check Galère’s run log.")
     result = protocol.decode(raw, run)
     return dict(
-        run=run["id"], model=saved["config"]["model"], status=saved["result"],
-        answer=result["reason"], metrics=saved["metrics"],
+        run=run["id"],
+        model=saved["config"]["model"],
+        status=saved["result"],
+        answer=result["reason"],
+        metrics=saved["metrics"],
+    )
+
+
+def status(store, *, cancel=False):
+    """Control only foreground local tasks. Leave Staff and project Workers alone."""
+    from . import runtime
+
+    scheduler = runtime.engine(store)
+    scheduler.reconcile(local_only=True)
+    with store.transaction("operator", read=not cancel) as tx:
+        run = tx.one("SELECT * FROM runs WHERE project='' AND kind='worker' ORDER BY rowid DESC LIMIT 1")
+        if not run:
+            return dict(state="idle")
+        if cancel and not run["handled"] and not run["cancel"]:
+            tx.execute("UPDATE runs SET cancel='terminate' WHERE id=?", run["id"])
+            tx.event("run.cancel_requested", "", run=run["id"], worker=run["worker"])
+    if cancel:
+        scheduler.reconcile(local_only=True)
+        with store.transaction(read=True) as tx:
+            run = tx.run(run["id"])
+    return dict(
+        run=run["id"],
+        state="cancelling" if run["cancel"] and not run["handled"] else run["state"],
+        model=run["config"]["model"],
+        status=run["result"],
+        metrics=run["metrics"],
     )
 
 
@@ -48,6 +85,15 @@ def local_command(args):
         store, staff = host.installation()
         if staff:
             raise Error("Use the default Hermes profile to run a local Worker.")
+        if args.status or args.cancel:
+            if args.task is not None or args.model or args.http_only:
+                raise Error("Use --status or --cancel on its own or with --json.")
+            info = status(store, cancel=args.cancel)
+            if args.json:
+                print(encode(info))
+            else:
+                print(" · ".join(info[key] for key in ("run", "model", "state", "status") if info.get(key)))
+            return
         if args.list:
             if args.task is not None or args.model:
                 raise Error("Use --list on its own or with --json and --http-only.")
@@ -71,6 +117,8 @@ def local_command(args):
             print("".join(c for c in result["answer"] if c.isprintable() or c in "\n\t"))
         if result["status"] != "ready":
             raise SystemExit(2)
+    except KeyboardInterrupt:
+        raise SystemExit(130) from None
     except Error as exc:
         if args.json:
             print(encode(dict(status="error", error=str(exc))))

@@ -10,7 +10,7 @@ Install Galère first. Then [import your GitHub App key](#3-import-the-private-k
 
 ## 1. Install Galère and open the WebApp
 
-Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère 0.9.0 uses GitHub.com and runs each Worker in Codex CLI or GitHub Copilot CLI. You can use either CLI alone or mix both in one project. It targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
+Run the following in the default Hermes profile on the [gateway machine](TEAM.md#gateway), the computer that runs Hermes. The WebApp and your GitHub browser can be on another device. Galère projects use GitHub.com and can mix Workers using Codex CLI, GitHub Copilot CLI and local Ollama. For a text task without GitHub, see [How Ollama runs](#how-ollama-runs). Galère targets Linux and macOS. See [verified environments and limits](VERIFICATION.md).
 
 Use [Hermes Agent](https://github.com/NousResearch/hermes-agent) 1.0.5 or later. Check that you can chat in the default profile. Review the source and permissions when Hermes asks. If Galère is already installed, use the second command to open it. For a newer release, follow [Verify an update](#verify-an-update).
 
@@ -43,7 +43,7 @@ For a headless gateway, `hermes webapp --no-open` prints a one-use sign-in link.
 
 Open **Galère** in the sidebar. On your first visit, the [Prerequisites table](images/prerequisites.png) checks the computer running Hermes. For later visits use **Settings → System → Prerequisites**. The browser can be on a different device.
 
-**Availability** shows what Galère found. **Configuration** shows what works and what to fix. Complete both **Required** rows, sign in to at least one coding CLI and set up at least one GitHub App. When one CLI is ready, the other is optional. After a change outside Galère, choose **Check again**.
+**Availability** shows what Galère found. **Configuration** shows what works and what to fix. Complete both **Required** rows, configure at least one Worker harness and set up at least one GitHub App. When one harness is ready, the others are optional. A [one-off local task](#how-ollama-runs) only needs Galère, curl and an installed local model. After a change outside Galère, choose **Check again**.
 
 | Item | What Galère checks | What to do if it needs attention |
 |---|---|---|
@@ -51,6 +51,7 @@ Open **Galère** in the sidebar. On your first visit, the [Prerequisites table](
 | GitHub CLI (`gh`) | Checks whether the Git credential helper accepts a local test token. | [Install or update GitHub CLI](https://cli.github.com/). Galère supplies [App credentials](https://cli.github.com/manual/gh_help_environment) at runtime. You can skip personal `gh auth login`. |
 | Codex CLI | Opens a temporary session to check the account, model list and [access Galère requests](#how-codex-runs). No model turn is sent. | [Install Codex](https://developers.openai.com/codex/cli/). If sign-in is required, run `codex login` as the user running Hermes. |
 | GitHub Copilot CLI | Checks the [Copilot sign-in and model list](#how-copilot-runs) without sending a prompt. | [Install GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) and run `copilot login` as the user running Hermes. |
+| Ollama | Lists installed local model tags without sending a prompt. | [Install Ollama](https://ollama.com/download) and curl, run the service and [choose a model](#how-ollama-runs). |
 | GitHub App | Checks a saved key with GitHub and looks for an active [installation](https://docs.github.com/en/rest/apps/apps#list-installations-for-the-authenticated-app) with the required permissions. | Choose **Set up GitHub App**. [Register a bot](#register-the-bot) or [use an existing App](#use-an-existing-app), install it and [import the private key](#3-import-the-private-key). |
 
 **Connect a project** becomes available when the tools and one App are ready. If several keys are saved, the check stops after the first suitable App. Choose **Add or check App** to test a specific ID. Each repository still needs [its own access check](#review-the-connection). An App with only Contents read and write access can unlock [Restore backup](#7-back-up-or-restore-configuration).
@@ -101,6 +102,33 @@ Galère starts the standalone **GitHub Copilot CLI** with [`--allow-all`](https:
 The [Copilot login](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli) pays for model calls. The [GitHub App](TEAM.md#github-app) identifies the Worker on GitHub. Galère keeps these separate. Git and `gh` use the Worker’s short-lived App credentials. Galère turns off Copilot’s bundled GitHub MCP servers in these sessions so they cannot publish as your personal account. Your GitHub approval is still required for delivery.
 
 To try Copilot for review, leave the Developer on Codex. Open **Workflow → Team → Edit Reviewer**, set **Harness** to **Copilot** and choose **Load Copilot models**. Select a model and reasoning level, then **Apply to draft → Save changes**. The check lists available models without starting a conversation or spending model credits. [See how the default model is chosen](PIPELINES.md#choose-a-model-and-instructions).
+
+### How Ollama runs
+
+Install [Ollama](https://ollama.com/download) and curl on the computer running Hermes. Start Ollama if the service is stopped. In the default profile, list installed tags and pull a model only if you need one.
+
+```sh
+ollama list
+# First-time setup if this model is missing
+ollama pull qwen2.5-coder:7b
+hermes galere-local --list
+hermes galere-local --model qwen2.5-coder:7b "Return only the failing test name. Login PASS, Export FAIL."
+printf '%s\n' 'Summarize in one sentence. The build passed. Packaging is still pending.' | hermes galere-local --json
+```
+
+**One-off tasks** use a single text-only Worker. No GitHub App, project, running gateway, schedule or subscription is needed. This command never starts Staff, opens files for the model or enables shell access. Supply up to 32,000 characters. Short messages use a 4,096-token context. Galère requests 8,192 tokens for longer inputs and limits replies to 1,024 tokens. Shorten the input if it exceeds the model's context. Use standard input for text that should stay out of the process list. Galère keeps a redacted local log and administrative run history. Avoid supplying secrets.
+
+The command exits with 0 for a completed task, 2 for a blocked assignment and 1 for an execution error. Use `--json` to see the run ID, model, answer, status and local token counts. A count measures work done on the machine. Check the answer against the input, especially for names, dates and numbers.
+
+Check the last task with `hermes galere-local --status` or `--status --json`. Its prompt and answer stay out of the status report. To stop the current standalone task, use Ctrl+C in its terminal or `hermes galere-local --cancel` in another terminal. Allow a few seconds for the Worker to stop. These commands leave project Workers and Staff alone.
+
+**Model selection** uses Ollama's [local model list](https://docs.ollama.com/api/tags) and [chat API](https://docs.ollama.com/api/chat) at `http://127.0.0.1:11434`. Galère ignores proxy settings and `OLLAMA_HOST`, rejects cloud tags and remote aliases, and appends `:local` to the inference request. Use a current Ollama release that accepts this suffix. Enter the ordinary tag shown by `ollama list` in Galère, without the extra suffix. The default is `qwen2.5-coder:7b` if available, then the first eligible tag alphabetically. Set a specific model to pin the choice. An unavailable selection stops the turn. Galère never pulls a model or retries the task through a different provider.
+
+`hermes galere-local --list --http-only` verifies that the local service answers. An [optional Linux CPU runner](../contrib/ollama-cpu/README.md) can use the installed Qwen weights directly when loopback is unavailable. It is installed separately, stays local and reports `backend: cpu`. Use `--http-only` to exclude it. A failure during generation never triggers a second backend.
+
+**Project Workers** use the normal GitHub App, checkouts, slots and validation rules. [Select Ollama in Team](PIPELINES.md#choose-a-model-and-instructions). Read-only Workers can analyze the supplied instructions, links and recent commit subjects. They cannot follow links or publish. Enable **Allow shell commands** only for trusted projects and tools. A shell-enabled routine can run one script and report what it observed. Card sessions can make up to 12 tool turns. Commands run under the gateway account with its file and network access and the Worker's scoped App identity. A command can incur external charges, as can other Workers and Staff. Leave shell access off for text processing.
+
+For a small machine, start with one Worker slot. Watch `ollama ps` during a run to see CPU and GPU placement. Shorten long assignments if the model reaches its context limit.
 
 ### Choose a repository
 
@@ -505,7 +533,7 @@ The latest reply must still authorize each write. Withdrawing approval stops sub
 | Invalid private key | Choose the original `.pem` downloaded under the App's **Credentials → Key pairs**. Use one unencrypted RSA key per file. A manually entered base64 value must encode the whole file exactly once. |
 | App verification fails | Match the App ID, slug and installation ID. Check that the key belongs to that App. Check repository selection, the target branch, human login and gateway clock. Review any pending organization approval. |
 | Copilot unavailable | Check that the **gateway user** can run `copilot --version`. Run `copilot login` as that user, then **Check again**. If the CLI cannot report its settings, update the standalone CLI. See [Copilot setup](#how-copilot-runs). |
-| Model or reasoning level unavailable | In **Workflow → Team**, edit the Worker and choose **Load Codex models** or **Load Copilot models**. Choose an available model and level. If a started card still uses an old setting, [review the effects of restarting](CARDS.md#retry-park-restart-or-delete) before replacing its saved workflow. |
+| Model or reasoning level unavailable | In **Workflow → Team**, edit the Worker and choose **Load Codex models**, **Load Copilot models** or **Load Ollama models**. Choose an available model and level. If a started card still uses an old setting, [review the effects of restarting](CARDS.md#retry-park-restart-or-delete) before replacing its saved workflow. |
 | Codex unavailable | Check the service’s `PATH` and `HOME`, then run `codex login status` as the user running Hermes. Codex needs working model access even if Hermes chat already works. |
 | Codex could not open a session or grant full access | Check that Codex starts under the Hermes account. If an organization manages that account, ask its administrator whether it allows [unattended sessions with full access](#how-codex-runs). |
 | Codex needs interactive attention | Open the session log. If a tool needs you to sign in or answer a question, resolve it and retry the step. Galère never invents an answer. |

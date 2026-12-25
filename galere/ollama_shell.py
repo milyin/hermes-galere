@@ -46,7 +46,7 @@ def routine_schema(final):
 
 def routine_call(message):
     """Only parse an explicitly requested tool plan. Never extract commands from prose."""
-    value = protocol._parse(message.get("content"))
+    value = protocol.parse_json(message.get("content"))
     if isinstance(value, dict) and set(value) == {"name", "arguments"}:
         return dict(role="assistant", content="", tool_calls=[dict(function=value)])
     return message
@@ -61,8 +61,12 @@ def _command(command, workspace, check):
         script.write(command.encode())
         script.seek(0)
         with subprocess.Popen(
-            ["/bin/sh", "-s"], cwd=cwd, env=env, stdin=script,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            ["/bin/sh", "-s"],
+            cwd=cwd,
+            env=env,
+            stdin=script,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
         ) as child:
             try:
                 selector.register(child.stdout, selectors.EVENT_READ)

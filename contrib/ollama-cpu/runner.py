@@ -58,7 +58,8 @@ def chatml(request):
             )
         elif role == "assistant" and msg.get("tool_calls"):
             text = "\n".join(
-                "<tool_call>\n" + json.dumps(call["function"]) + "\n</tool_call>" for call in msg["tool_calls"]
+                "<tool_call>\n" + json.dumps(call["function"]) + "\n</tool_call>"
+                for call in msg["tool_calls"]
             )
         elif role == "tool":
             role, text = "user", "<tool_response>\n" + text + "\n</tool_response>"
@@ -72,7 +73,9 @@ def infer(model, request):
     schema = json.dumps(request["format"]) if request.get("format") else ""
     prompt = schema + "\n" + chatml(request)
     result = subprocess.run(
-        [Path(__file__).resolve().with_name("infer"), model], input=prompt.encode(), capture_output=True
+        [Path(__file__).resolve().with_name("infer"), model, str(request["options"]["num_ctx"])],
+        input=prompt.encode(),
+        capture_output=True,
     )
     if result.returncode:
         raise SystemExit(result.returncode)
@@ -90,7 +93,11 @@ def infer(model, request):
 def main():
     model = weights()
     if sys.argv[1:] == ["/api/tags"]:
-        return {"models": [dict(name=TAG, model=TAG, size=model.stat().st_size, capabilities=["completion", "tools"])]}
+        return {
+            "models": [
+                dict(name=TAG, model=TAG, size=model.stat().st_size, capabilities=["completion", "tools"])
+            ]
+        }
     if sys.argv[1:] == ["/api/chat"]:
         return infer(model, json.load(sys.stdin))
     raise ValueError

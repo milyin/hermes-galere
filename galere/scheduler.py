@@ -341,6 +341,9 @@ class Scheduler:
             raise Error("Supply a local task of 1–32,000 characters.")
         worker = Worker.parse(dict(harness="ollama", model=model))
         worker.update(trigger="manual", assignment="routine", http_only=http_only)
+        # A standalone CLI can outlive a paused gateway, or be killed before
+        # collecting its reply. Reclaim only its own slot before starting.
+        self.reconcile(local_only=True)
         metrics = self.probe()
         with self.store.transaction("operator") as tx:
             if slots(tx, ""):
@@ -1043,11 +1046,23 @@ class Scheduler:
                     incident(tx, run, "Worker memory could not be committed")
         return True
 
-    def reconcile(self):
+    def reconcile(self, *, local_only=False):
         with self.store.transaction(read=True) as tx:
-            active = tx.all("SELECT * FROM runs WHERE handled=0 ORDER BY start,rowid")
+            active = (
+                tx.all("SELECT * FROM runs WHERE handled=0 AND project='' AND kind='worker'")
+                if local_only
+                else tx.all("SELECT * FROM runs WHERE handled=0 ORDER BY start,rowid")
+            )
         for run in active:
             if self.collect(run["request"]):
+                continue
+            standalone = not run["project"] and run["kind"] == "worker"
+            if standalone:
+                # The operator's foreground CLI owns this turn. It watches
+                # the cancellation flag itself and never needs provider checks.
+                if self.transport.observe(run) == "lost":
+                    complete(self.store, run["request"], error="Local Worker process exited.", observed=run)
+                    self.collect(run["request"])
                 continue
             if run["state"] == "verifying":
                 with self.store.transaction() as tx:

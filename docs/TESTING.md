@@ -29,6 +29,20 @@ Git is needed even for the deterministic tests. Put `codex`, `copilot` and `gh` 
 GALERE_TEST_SYSTEMD=1 python -m pytest -q tests/test_recovery.py
 ```
 
+### Local Ollama Workers
+
+`python -m pytest -q tests/test_ollama.py` exercises the HTTP contract, model selection, scheduling, checkout, cancellation, credential redaction and opt-in shell access. Most cases run offline. The integration case uses real local inference and expects the model to identify a failing test.
+
+```sh
+# Require the native Ollama service on 127.0.0.1:11434
+GALERE_TEST_OLLAMA=1 python -m pytest -q tests/test_ollama.py -k real_ollama
+
+# Also allow the optional CPU runner if the service cannot be reached
+GALERE_TEST_OLLAMA=local python -m pytest -q tests/test_ollama.py -k real_ollama
+```
+
+Set `GALERE_TEST_OLLAMA_MODEL` to an installed tag to pin a model. Neither command pulls a model. The real inference case uses a temporary Galère store, disables hosted harnesses and checks the answer, run status, backend and token count. For a check through the installed plugin, run the [one-off task examples](SETUP.md#how-ollama-runs).
+
 ### Pipelines and project planning
 
 Run `python -m tests.replay docs/scenarios/workflow-at-dispatch.yaml` to change the Reviewer from Codex to Copilot and add a new result while a second card waits for the same slot. The [dispatch tests](../tests/test_dispatch.py) change pipeline defaults, instructions and Worker names before and after the first reservation. They check shared definitions, rollback after an interrupted start, old dependency records, current permissions and operator conversations with a retired Worker. The [pipeline tests](../tests/test_pipelines.py) rename pipelines and Workers, change the route after a declined review, capture a project revision and replay a custom testing step. They check malformed replies, outage recovery and retry limits. The [conditional testing replay](scenarios/conditional-testing.yaml) is a short example of how to exercise a project-specific result.

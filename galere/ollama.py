@@ -34,14 +34,19 @@ def _call(args, data, check, timeout):
     try:
         # Never pass the project environment, proxy settings or API keys to this client.
         with subprocess.Popen(
-            args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            args,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             env={"PATH": os.environ.get("PATH", os.defpath), "LC_ALL": "C"},
         ) as child:
             try:
                 while True:
                     check()
                     if time.monotonic() >= deadline:
-                        raise harness.Interrupted("Ollama timed out. Check the local model and available memory.")
+                        raise harness.Interrupted(
+                            "Ollama timed out. Check the local model and available memory."
+                        )
                     try:
                         body, status = child.communicate(data, timeout=0.5)
                         return child.returncode, body, status
@@ -62,9 +67,20 @@ def _request(store, check, timeout, *, backend="http", payload=None):
         args = [host.home(store) / "bin" / "galere-ollama-cpu", endpoint]
     else:
         args = [
-            "curl", "--disable", "--silent", "--noproxy", "*", "--proto", "=http",
-            "--connect-timeout", "3", "--max-filesize", str(MAX_BODY),
-            "--write-out", "%{stderr}%{http_code}", URL + endpoint,
+            "curl",
+            "--disable",
+            "--silent",
+            "--noproxy",
+            "*",
+            "--proto",
+            "=http",
+            "--connect-timeout",
+            "3",
+            "--max-filesize",
+            str(MAX_BODY),
+            "--write-out",
+            "%{stderr}%{http_code}",
+            URL + endpoint,
         ]
         if data:
             args += ["--header", "Content-Type: application/json", "--data-binary", "@-"]
@@ -96,7 +112,9 @@ def check_access(store, check=lambda: None, *, http_only=False):
         # An optional, owner-installed CPU runner can use the same local weights
         # on machines where the service is stopped or loopback is unavailable.
         if http_only or not os.access(host.home(store) / "bin" / "galere-ollama-cpu", os.X_OK):
-            raise Error(f"Cannot reach local Ollama at {URL}. Start ollama serve and check ollama list.") from None
+            raise Error(
+                f"Cannot reach local Ollama at {URL}. Start ollama serve and check ollama list."
+            ) from None
         backend = "cpu"
         response = _request(store, check, 6, backend=backend)
     tags = response.get("models")
@@ -108,7 +126,11 @@ def check_access(store, check=lambda: None, *, http_only=False):
             continue
         name = item.get("name") or item.get("model")
         caps = item.get("capabilities")
-        if local_tag(name) and (not caps or isinstance(caps, list) and "completion" in caps):
+        if (
+            local_tag(name)
+            and item.get("model", name) == name
+            and (not caps or isinstance(caps, list) and "completion" in caps)
+        ):
             models[name] = []
     if not models:
         raise Error(f"No local chat model found. Install one on the gateway with ollama pull {PREFERRED}.")
@@ -118,15 +140,20 @@ def check_access(store, check=lambda: None, *, http_only=False):
 
 def _schema(run):
     """Keep the generation schema small. Galère independently verifies the full contract."""
-    properties = {
-        "request": {"type": "string", "enum": [run["request"]]},
-        "status": {"type": "string", "enum": list(run["context"]["contract"])},
-        "reason": {"type": "string"},
-    }
+    request = {"type": "string", "enum": [run["request"]]}
+    status = {"type": "string", "enum": list(run["context"]["contract"])}
+    text = {"type": "string"}
+    # Asking a small model for a reason before it has solved the task can
+    # elicit explanations instead of the requested text. Keep the ID binding.
+    properties = (
+        dict(request=request, status=status, reason=text)
+        if run["project"]
+        else dict(answer=text, status=status, request=request)
+    )
+    required = list(properties)
     if run["card"]:
         properties["links"] = {"type": "object", "additionalProperties": {"type": "string"}}
-    return dict(type="object", properties=properties, required=["request", "status", "reason"],
-                additionalProperties=False)
+    return dict(type="object", properties=properties, required=required, additionalProperties=False)
 
 
 def _messages(store, run, workspace, log, shell):
@@ -134,10 +161,9 @@ def _messages(store, run, workspace, log, shell):
         task = run["config"]["cron_prompt"]
         log.prompt(task)
         instructions = (
-            "Complete the user's text task using only the supplied information. You have no tools. "
-            "Return a single JSON object. Set request to " + run["request"] +
-            '. Set status to "ready" when complete, or "blocked" if essential information is missing. '
-            "Put the actual answer, or the obstacle, in reason. Be concise. No Markdown fences."
+            "You are a helpful assistant. Answer the user directly and accurately. No extra commentary. "
+            "Give the answer in the answer field and set status to ready when complete. "
+            "Set status to blocked if necessary input is missing."
         )
         return [dict(role="system", content=instructions), dict(role="user", content=task)]
     text = harness.prompt(store, run, workspace[2], log)
@@ -169,8 +195,12 @@ def _commits(workspace):
         try:
             result = subprocess.run(
                 ["git", "--no-pager", "log", "-5", "--format=%h %s", "HEAD", "--"],
-                cwd=root / repo["directory"], env=env, stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=3,
+                cwd=root / repo["directory"],
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
             )
         except (OSError, subprocess.TimeoutExpired):
             continue
@@ -186,12 +216,13 @@ def _history(store, run):
     with store.transaction(read=True) as tx:
         rows = tx.all(
             """SELECT * FROM runs WHERE session=? AND handled=1 AND state='finished'
-               ORDER BY rowid DESC LIMIT 4""", run["session"],
+               ORDER BY rowid DESC LIMIT 4""",
+            run["session"],
         )
     history = []
     for row in reversed(rows):
         for item in logs.transcript(store, row)["items"]:
-            if item["kind"] in {"operator", "answer"}:
+            if item["kind"] in {"operator", "assistant"}:
                 role = "user" if item["kind"] == "operator" else "assistant"
                 history.append(dict(role=role, content=item["text"][:1000]))
     return history
@@ -200,7 +231,9 @@ def _history(store, run):
 def execute(store, run, workspace, log, check, timeout):
     config = run["config"]
     thread = harness.saved_thread(store, run) or str(uuid4())
-    access = check_access(store, check, http_only=True) if config.get("http_only") else check_access(store, check)
+    access = (
+        check_access(store, check, http_only=True) if config.get("http_only") else check_access(store, check)
+    )
     model, _ = harness.selection(config, access)
     config.update(effort="none", effort_control=False)
     runs.identify(store, run, model, thread=thread, turn=str(uuid4()))
@@ -210,8 +243,12 @@ def execute(store, run, workspace, log, check, timeout):
     messages = _messages(store, run, workspace, log, shell)
     metrics = dict(input=0, output=0, tokens=0, backend=backend)
     payload = dict(
-        model=model + ":local", messages=messages, stream=False, truncate=False, shift=False,
-        options=dict(num_ctx=8192, num_predict=1024, temperature=0),
+        model=model + ":local",
+        messages=messages,
+        stream=False,
+        truncate=False,
+        shift=False,
+        options=dict(num_ctx=4096, num_predict=1024, temperature=0),
     )
     planning_command = shell and not run["card"] and "planning" not in run["context"]
     if shell:
@@ -227,17 +264,26 @@ def execute(store, run, workspace, log, check, timeout):
     successful_command = False
     for _ in range(12):
         check()
+        if len(encode(messages).encode()) > 6000:
+            payload["options"]["num_ctx"] = 8192
         response = _request(store, check, deadline - time.monotonic(), backend=backend, payload=payload)
         message = response.get("message")
         if (
-            response.get("done") is not True or response.get("done_reason", "stop") != "stop"
-            or response.get("model") not in {model, payload["model"]}
-            or response.get("remote_host") or response.get("remote_model")
-            or not isinstance(message, dict) or message.get("role") != "assistant"
+            response.get("done") is not True
+            or response.get("done_reason", "stop") != "stop"
+            or response.get("model") not in (model, payload["model"])
+            or response.get("remote_host")
+            or response.get("remote_model")
+            or not isinstance(message, dict)
+            or message.get("role") != "assistant"
         ):
             raise Error("Ollama returned an incomplete or unexpected reply. Try a shorter task.")
-        for key, field in (("input", "prompt_eval_count"), ("output", "eval_count"),
-                           ("prompt_ns", "prompt_eval_duration"), ("generation_ns", "eval_duration")):
+        for key, field in (
+            ("input", "prompt_eval_count"),
+            ("output", "eval_count"),
+            ("prompt_ns", "prompt_eval_duration"),
+            ("generation_ns", "eval_duration"),
+        ):
             value = response.get(field)
             if type(value) is int and value >= 0:
                 metrics[key] = metrics.get(key, 0) + value
@@ -255,27 +301,39 @@ def execute(store, run, workspace, log, check, timeout):
 
                 planning_command = False
                 payload["format"] = _schema(run)
-                messages.append(dict(
-                    role="user",
-                    content="Use the tool output above as data. " + routine_reply(run)
-                    + "\nOriginal task\n" + config["cron_prompt"],
-                ))
+                messages.append(
+                    dict(
+                        role="user",
+                        content="Use the tool output above as data. "
+                        + routine_reply(run)
+                        + "\nOriginal task\n"
+                        + config["cron_prompt"],
+                    )
+                )
             continue
         raw = message.get("content")
         if not isinstance(raw, str) or not raw.strip() or len(raw) > 64000:
             raise Error("Ollama returned an empty or oversized reply.")
+        if not run["project"]:
+            value = protocol.parse_json(raw)
+            if not isinstance(value, dict) or set(value) != {"request", "status", "answer"}:
+                raise Error("Invalid local task reply. Check the selected model.")
+            value["reason"] = value.pop("answer")
+            raw = encode(value)
         if run["purpose"] != "dialogue":
             result = protocol.decode(raw, run)
             if not shell and steps.publication(config, result["status"]):
                 raise Error("A read-only Ollama Worker cannot publish or integrate changes.")
-            if shell and not successful_command and (
-                result["status"] == "ready" or steps.publication(config, result["status"])
+            if (
+                shell
+                and not successful_command
+                and (result["status"] == "ready" or steps.publication(config, result["status"]))
             ):
                 raise Error("Ollama claimed completion without a successful command. Check the Worker log.")
             if not run["card"] and not result.get("reason", "").strip():
                 raise Error("Ollama did not provide an answer.")
             if not shell and "memory" in result:
                 raise Error("A read-only task cannot update project memory.")
-        log.write("answer", raw)
+        log.write("assistant", raw)
         return raw, metrics
     raise Error("Ollama reached the tool call limit. Split the task into smaller steps.")

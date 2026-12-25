@@ -15,7 +15,8 @@ static void silent(ggml_log_level level, const char* text, void*) {
     if (level == GGML_LOG_LEVEL_ERROR) std::cerr << text;
 }
 int main(int argc, char **argv) {
-    if (argc != 2) return 2;
+    if (argc != 3) return 2;
+    const int context = std::string(argv[2]) == "4096" ? 4096 : 8192;
     std::string schema;
     if (!std::getline(std::cin, schema)) return 3;
     std::string prompt{std::istreambuf_iterator<char>(std::cin), {}};
@@ -30,9 +31,9 @@ int main(int argc, char **argv) {
     const auto *vocab = llama_model_get_vocab(m);
     std::vector<llama_token> ids(prompt.size() + 16);
     int input = llama_tokenize(vocab, prompt.c_str(), prompt.size(), ids.data(), ids.size(), true, true);
-    if (input < 1 || input > 7168) return 5;
+    if (input < 1 || input > context - 1024) return 5;
     auto params = llama_context_default_params();
-    params.n_ctx = 8192;
+    params.n_ctx = context;
     params.n_threads = params.n_threads_batch = 4;
     params.n_batch = 512;
     auto *ctx = llama_init_from_model(m, params);

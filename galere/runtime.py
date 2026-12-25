@@ -490,7 +490,10 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                     check()
             raw, metrics = worker_turn(store, run, checkout, log, check, duration)
         raw = logs.redact(raw, grants.values())
-        if run["kind"] == "worker" and run["purpose"] != "dialogue":
+        if local:
+            check()
+            verify_worker(None, run, raw)
+        elif run["kind"] == "worker" and run["purpose"] != "dialogue":
             cfg = run["context"].get("project")
             manager = (
                 Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg)
