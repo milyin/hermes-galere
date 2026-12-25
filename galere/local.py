@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sys
 
-from . import host, ollama, protocol
+from . import host, ollama, protocol, runs
 from .store import Error, encode
 
 
@@ -64,9 +64,8 @@ def status(store, *, cancel=False):
         run = tx.one("SELECT * FROM runs WHERE project='' AND kind='worker' ORDER BY rowid DESC LIMIT 1")
         if not run:
             return dict(state="idle")
-        if cancel and not run["handled"] and not run["cancel"]:
-            tx.execute("UPDATE runs SET cancel='terminate' WHERE id=?", run["id"])
-            tx.event("run.cancel_requested", "", run=run["id"], worker=run["worker"])
+        if cancel:
+            runs.cancel_local(tx, run)
     if cancel:
         scheduler.reconcile(local_only=True)
         with store.transaction(read=True) as tx:

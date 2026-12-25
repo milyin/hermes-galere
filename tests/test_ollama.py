@@ -458,6 +458,26 @@ def test_active_local_cancellation_is_cooperative(store, monkeypatch):
     assert not runs.heartbeat(store, run["id"])
 
 
+@pytest.mark.parametrize("already_cancelled", [False, True])
+def test_keyboard_interrupt_cancels_only_the_current_local_run(store, api, monkeypatch, already_cancelled):
+    def interrupt(*args, **kwargs):
+        if already_cancelled:
+            assert local.status(store, cancel=True)["state"] == "cancelling"
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ollama, "execute", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            local.run_task(store, "Stop this task")
+    saved = local.status(store)
+    assert saved["state"] == "cancelled" and saved["status"] is None
+    with store.transaction(read=True) as tx:
+        assert tx.run(saved["run"])["handled"]
+        assert len(tx.all("SELECT 1 FROM events WHERE kind='run.cancel_requested'")) == 1
+        assert not tx.one("SELECT 1 FROM sessions")
+    assert local.run_task(store, "New task")["status"] == "ready"
+
+
 def test_reclaim_interrupted_local_worker_without_gateway(store, api):
     scheduler = runtime.engine(store)
     task = scheduler.reserve_local("Lost process")

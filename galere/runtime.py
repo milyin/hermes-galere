@@ -537,6 +537,9 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
         log.write("progress", "Reply received for scheduler processing.")
     except KeyboardInterrupt:
         error = "Interrupted by operator"
+        if local:
+            with store.transaction("operator") as tx:
+                runs.cancel_local(tx, run)
         raise
     except roadmap.Reassess as exc:
         metrics["reassess"] = True
