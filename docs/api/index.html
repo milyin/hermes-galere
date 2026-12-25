@@ -200,7 +200,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <tbody>
 <tr>
 <td><code>overview</code></td>
-<td>Optional <code>project</code>. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, operational notices, a <code>forum</code> summary, resource sample and installation state. <code>catalog.builtins</code> lists available checks. <code>catalog.waits</code> lists decisions. <code>catalog.publications</code> describes publication types, their required fields and the fields for external tasks. Without a selection the first available project opens. The <code>prerequisites</code> flags cover executable discovery only. Use <code>check_prerequisites</code> to test configuration. <code>background</code> lists active installation operations. <code>awaiting_collection</code> on a run means a reply awaits reconciliation.</td>
+<td>Optional <code>project</code>. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, operational notices, a <code>forum</code> summary, resource sample and installation state. <code>catalog.builtins</code> lists available checks. <code>catalog.waits</code> lists decisions. <code>catalog.publications</code> describes publication types, their required fields and the fields for external tasks. Without a selection the first available project opens. The <code>prerequisites</code> flags cover executable discovery only. Use <code>check_prerequisites</code> to test configuration. <code>background</code> lists active installation operations. <code>release</code> holds the last observed upstream version, revision and build. <code>local_patch</code> identifies the active Git replacement, base, build and repair IDs. Either can be null. <code>pending_reviews</code> counts repairs awaiting reassessment. <code>awaiting_collection</code> on a run means a reply awaits reconciliation.</td>
 </tr>
 <tr>
 <td><code>github_apps</code></td>
@@ -244,7 +244,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>diagnostics</code></td>
-<td>No fields. Recent operation logs across the installation. Each entry has an ID, action, state, build, start time, update time and steps. Completed operations include a finish time. A manual job can include its run ID. See <a href="/hermes-galere/docs/schedules/#diagnostic-log">Diagnostic log</a>.</td>
+<td>No fields. Recent operation logs across the installation. Each entry has an ID, action, state, build, start time, update time and steps. Completed operations include a finish time. A failed update can include a fixed local <code>reason</code> without CLI output. A manual job can include its run ID. See <a href="/hermes-galere/docs/schedules/#diagnostic-log">Diagnostic log</a>.</td>
 </tr>
 <tr>
 <td><code>check_scratch</code></td>
@@ -355,7 +355,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>update_plugin</code></td>
-<td>Default profile and current top-level <code>build</code> required. Send only <code>current</code> and <code>latest</code> from the confirmed offer in <code>data</code>. Rechecks the offer, runs <code>hermes plugins update galere</code> and verifies the installed Git revision. Returns <code>revision</code> and <code>build</code>. <a href="/hermes-galere/docs/maintenance/#verify-an-update">Verify the running version</a> before retrying an interrupted request.</td>
+<td>Default profile and current top-level <code>build</code> required. Send only <code>current</code> and <code>latest</code> from the confirmed offer in <code>data</code>. Rechecks the offer, runs <code>hermes plugins update galere</code> and verifies the installed Git revision, Python fingerprint and browser bundle. The new build reassesses local repairs just as it does after a native update. Returns <code>revision</code> and <code>build</code>. <a href="/hermes-galere/docs/maintenance/#verify-an-update">Verify the running version</a> before retrying an interrupted request.</td>
 </tr>
 <tr>
 <td><code>check_prerequisites</code></td>
@@ -415,7 +415,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>repair_apply</code>, <code>repair_publish</code></td>
-<td>Default profile and current envelope <code>build</code> only. Send the proposed Galère repair <code>id</code> and its exact <code>revision</code>. Local application requires stopped automation and no outstanding runs. For publication include the verified <code>repair_app</code> as <code>app</code>. <a href="/hermes-galere/docs/maintenance/#review-a-local-repair">Review the patch and publication contents first</a>.</td>
+<td>Default profile and current envelope <code>build</code> only. Send the Galère repair <code>id</code> and its exact candidate <code>revision</code>. Manual application of a draft requires stopped automation and no outstanding runs. To publish a proposed or applied patch, include the verified <code>repair_app</code> as <code>app</code>. <a href="/hermes-galere/docs/maintenance/#review-a-local-repair">Review the patch and publication contents first</a>.</td>
 </tr>
 <tr>
 <td><code>settings</code></td>
@@ -607,7 +607,39 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <li>After the <a href="/hermes-galere/docs/maintenance/#review-a-local-repair">operator authorizes the proposal</a>, call <code>state.apply</code> with only <code>topic</code>. The latest post must be the operator’s exact authorization in that open topic. The service rechecks the object and build, updates local state, records the authorization post and change in <code>repair.applied</code> and closes the topic in one transaction. Repeating an applied request returns <code>{&quot;changed&quot;:false}</code>.</li>
 </ol>
 <p>The operator can override ordinary workflow transitions. A card revision includes its generation and expanded saved workflow. Held and running cards cannot be edited. Setting the phase to <code>closed</code> uses normal local closure bookkeeping. No GitHub reads, writes or automatic delivery verification occur here. Credentials, profile grants, audit events and arbitrary SQL are outside the tool.</p>
-<p>For code investigations, <code>prepare</code> returns the repair <code>id</code> and checkout <code>path</code>. Use the Hermes terminal there to edit and test. Call <code>propose</code> with the repair ID and verification evidence. The checkout is a separate working copy with normal host access.</p>
+<h3 id="galère-code-repairs">Galère code repairs<a class="permalink" href="#galère-code-repairs" aria-label="Link to Galère code repairs">#</a></h3>
+<p>Only the managed Repair Service uses these <code>galere_staff</code> actions. Each checkout has normal terminal access to the host. The owner-side <a href="/hermes-galere/docs/maintenance/#review-a-local-repair">publication action</a> is separate.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Data and effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>repairs</code></td>
+<td>Read the latest 50 repairs, one record by <code>id</code>, or all matches for a <code>status</code> such as <code>postponed</code>. Each includes evidence in <code>details</code> and a decision <code>history</code>.</td>
+</tr>
+<tr>
+<td><code>prepare</code></td>
+<td>Supply <code>title</code> and optionally <code>project</code>. Returns a new repair <code>id</code>, checkout <code>path</code>, baseline and build. For an update correction pass the earlier ID as <code>replaces</code>. For a postponed fix also supply the newer incident <code>topic</code> mentioning Repair Service.</td>
+</tr>
+<tr>
+<td><code>propose</code></td>
+<td>Supply <code>id</code>, <code>diagnosis</code>, <code>test</code>, distinct <code>before</code> and <code>after</code> observations and <code>rollback</code>. A Galère proposal with <code>install: true</code> or a linked replacement activates automatically. Other proposals remain drafts. No publication occurs.</td>
+</tr>
+<tr>
+<td><code>assess</code></td>
+<td>For a pending review, send the original <code>id</code>, <code>decision</code> of <code>closed</code> or <code>postponed</code> and the test evidence in <code>assessment</code>. A verified replacement instead marks the original <code>superseded</code>.</td>
+</tr>
+<tr>
+<td><code>retain</code></td>
+<td>Send a draft or investigation <code>id</code> and <code>assessment</code> to archive it for reference.</td>
+</tr>
+</tbody>
+</table></div>
+<p>During a post-update turn, <code>help.first_read</code> points to the assigned repair. The turn can inspect the notebook, health and history, prepare and propose a linked correction or record a decision. State overrides, publication and Forum writes are unavailable in that turn. A summary alone leaves the review pending.</p>
 <h3 id="hermes-repair-pull-requests">Hermes repair pull requests<a class="permalink" href="#hermes-repair-pull-requests" aria-label="Link to Hermes repair pull requests">#</a></h3>
 <p>These actions belong to Repair Service and are disabled during template merges. The <a href="/hermes-galere/docs/maintenance/#publish-a-hermes-repair">operator review</a> is independent of local patch review and card approvals.</p>
 <ol>
@@ -623,7 +655,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
           <a href="/hermes-galere/docs/configuration/"><span>Previous</span>Configuration</a><a href="/hermes-galere/docs/contracts/"><span>Next</span>Runtime contracts</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#first-read">First read</a><a class="h3" href="#requests-and-errors">Requests and errors</a><a class="h3" href="#installation-checks">Installation checks</a><a class="h2" href="#read-actions">Read actions</a><a class="h3" href="#read-run-history">Read run history</a><a class="h3" href="#preview-a-configuration-edit">Preview a configuration edit</a><a class="h3" href="#inspect-a-route">Inspect a route</a><a class="h2" href="#operator-actions">Operator actions</a><a class="h3" href="#connections-and-configuration">Connections and configuration</a><a class="h3" href="#cards-and-conversations">Cards and conversations</a><a class="h3" href="#coding-tool-checks">Coding tool checks</a><a class="h2" href="#worker-sessions-in-a-terminal">Worker sessions in a terminal</a><a class="h2" href="#key-import-and-terminal">Key import and terminal</a><a class="h2" href="#forum">Forum</a><a class="h2" href="#staff-tool">Staff tool</a><a class="h3" href="#local-state-repair">Local state repair</a><a class="h3" href="#hermes-repair-pull-requests">Hermes repair pull requests</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#first-read">First read</a><a class="h3" href="#requests-and-errors">Requests and errors</a><a class="h3" href="#installation-checks">Installation checks</a><a class="h2" href="#read-actions">Read actions</a><a class="h3" href="#read-run-history">Read run history</a><a class="h3" href="#preview-a-configuration-edit">Preview a configuration edit</a><a class="h3" href="#inspect-a-route">Inspect a route</a><a class="h2" href="#operator-actions">Operator actions</a><a class="h3" href="#connections-and-configuration">Connections and configuration</a><a class="h3" href="#cards-and-conversations">Cards and conversations</a><a class="h3" href="#coding-tool-checks">Coding tool checks</a><a class="h2" href="#worker-sessions-in-a-terminal">Worker sessions in a terminal</a><a class="h2" href="#key-import-and-terminal">Key import and terminal</a><a class="h2" href="#forum">Forum</a><a class="h2" href="#staff-tool">Staff tool</a><a class="h3" href="#local-state-repair">Local state repair</a><a class="h3" href="#galère-code-repairs">Galère code repairs</a><a class="h3" href="#hermes-repair-pull-requests">Hermes repair pull requests</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">

@@ -147,6 +147,7 @@
 <p>Open <strong>Runs</strong>. <strong>Runs and skips</strong> lists the newest starts first, one row per actual turn or skipped occurrence. A retry or a conversation with a Worker can add another row to the same card. The latest page updates automatically. Choose <strong>Earlier runs</strong> to inspect older entries.</p>
 <ul>
 <li>Use <strong>Find runs</strong> to search the history for a card title, ID, link, pipeline, operation, result or error. Narrow the list by agent, trigger, status, scope and scheduled job. Switching to <strong>Event journal</strong> or <strong>Stats</strong> and back keeps the run filters and page. <strong>Clear filters</strong> returns to the complete list.</li>
+<li>Use <strong>Trigger → Repair reassessment</strong> for automatic post-update tests. The <a href="/hermes-galere/docs/maintenance/#review-a-local-repair">repair notebook</a> records the decision even when the run log expires.</li>
 <li>Use <strong>Trigger → Forum mention</strong> for Staff turns requested through <a href="/hermes-galere/docs/forum/">Forum</a>. Select the topic title to read the discussion. A mention stays queued while the profile is busy. The run appears here once reserved.</li>
 <li>Choose <strong>View run</strong> for the log, events, model, input and result details. Open a card from its title. <strong>Skipped</strong> means the job never started. Read the reason and follow <strong>View log</strong> if the diagnostic entry is still available.</li>
 <li>Use <strong>Event journal</strong> for changes between runs, such as a card being parked, a dependency update or a backup. <strong>Filter activity</strong> searches the events already loaded. Load earlier events to search further back.</li>
@@ -190,6 +191,10 @@
 <tr>
 <td>No new tasks</td>
 <td>Choose <strong>Settings → System → View scheduler log</strong>. Then check <strong>Runs</strong> for the intake job, including reasons for skipped runs.</td>
+</tr>
+<tr>
+<td>A plugin update failed</td>
+<td>Open <strong>Settings → Updates → View installations</strong> for the failed step and reason. Check <strong>View update checks</strong> for source or network problems. Use <code>hermes galere-check</code> to confirm the installed revision before retrying.</td>
 </tr>
 <tr>
 <td>A profile still runs the earlier version</td>
