@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -259,7 +260,38 @@ def test_project_routine_real_checkout_no_credentials_in_request(tmp_path, api, 
         assert not tx.one("SELECT 1 FROM sessions WHERE id=?", run["session"])
     assert "Summarize recent commits." in str(api)
     assert "Start fixture" in str(api) and "tools" not in api[0]
+    system, task = api[0]["messages"]
+    assert "Start fixture" not in system["content"]
+    assert task["content"].index("newest_commit") < task["content"].index("Summarize recent commits.")
     assert "fixture-grant" not in str(logs.transcript(lab.store, run))
+
+
+def test_read_only_history_identifies_head_and_bounds_older_subjects(tmp_path):
+    root = Path(repo(tmp_path / "source"))
+    env = {"PATH": os.defpath, "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
+    for title in ["Old", "One", "Two", "Three", "Four", 'Report "done" password=private-example']:
+        subprocess.run(
+            [
+                "git",
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=t@example.org",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                title,
+            ],
+            cwd=root,
+            env=env,
+            check=True,
+        )
+    head = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=root, env=env, text=True)
+    (history,) = ollama._commits((tmp_path, env, [dict(name="org/repo", directory="source")]))
+    assert history["repository"] == "org/repo" and history["newest_commit"]["hash"] == head.strip()
+    assert history["newest_commit"]["subject"] == 'Report "done" [redacted]'
+    assert [item["subject"] for item in history["older_commits"]] == ["Four", "Three", "Two", "One"]
 
 
 def test_ollama_no_terminal_fallthrough(store):

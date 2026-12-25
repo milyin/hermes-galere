@@ -45,12 +45,12 @@ def saved_thread(store, run):
     return record["thread"]
 
 
-def prompt(store, run, directories, log):
+def prompt(store, run, directories, log, *, git_history=None):
     from . import prompts
     from .projects import History
 
     memory = History(store, run["project"]).memory(run["worker"])
-    text = prompts.worker(run, memory, directories)
+    text = prompts.worker(run, memory, directories, git_history=git_history)
     if run["purpose"] == "dialogue":
         log.write("operator", run["context"]["input"])
     else:
