@@ -50,7 +50,7 @@ jobs:
         run: |
           codex --version
           copilot --version
-          python -m pytest -q tests/test_activation.py tests/test_operations.py tests/test_forum.py \
+          python -m pytest -q tests/test_activation.py tests/test_patch_updates.py tests/test_operations.py tests/test_forum.py \
             tests/test_prerequisites.py tests/test_codex.py tests/test_copilot.py tests/test_terminal.py tests/test_documents.py \
             tests/test_history.py tests/test_projects.py tests/test_guidance.py tests/test_host.py
       - name: Replay report decisions, planning and delivery through the GitHub simulator
@@ -76,7 +76,7 @@ jobs:
       - name: Check first use and replay the failed upgrade on a running gateway
         working-directory: plugin
         run: |
-          for scenario in fresh repair; do
+          for scenario in fresh repair patched patched-cli; do
             python -m tests.upgrade --case "$scenario" --chrome "$(command -v google-chrome)" \
               --hermes "$GITHUB_WORKSPACE/hermes-agent/.venv/bin/hermes" \
               --webapp-dist "$GITHUB_WORKSPACE/hermes-agent/apps/desktop/dist-webapp"

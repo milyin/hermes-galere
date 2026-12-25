@@ -33,6 +33,22 @@ def _reload(home, directory, deadline):
     return bool(reply and reply.get("reloaded") and "galere" in reply.get("plugins", ()))
 
 
+def reload_owner(store, build):
+    """Local repairs have no installer to nudge the default gateway."""
+    try:
+        from gateway.control_socket import reload_gateway_plugins
+
+        reply = reload_gateway_plugins(host.home(store), timeout=6)
+        if reply and reply.get("reloaded") and "galere" in reply.get("plugins", ()):
+            with store.transaction() as tx:
+                if tx.option("reload-owner") == build:
+                    tx.execute("DELETE FROM options WHERE name='reload-owner'")
+                    tx.event("plugin.reloaded", build=build)
+    except Exception:
+        # A committed repair is still installed. A later pulse can retry.
+        diagnostics.step("Default gateway reload pending until the next scheduler check")
+
+
 def _refresh(store, row, deadline, *, force=False, launching=""):
     """Never rewire a profile mid-turn or label an unconfirmed reload as successful."""
     name, project, role = row["name"], row["project"], row["role"]
@@ -79,11 +95,14 @@ def _refresh(store, row, deadline, *, force=False, launching=""):
 def refresh_idle(store):
     """Run after collecting replies and before scheduling new Staff turns."""
     with store.transaction(read=True) as tx:
+        owner = tx.option("reload-owner")
         pending = [
             row
             for row in tx.all("SELECT * FROM profiles WHERE managed=1")
             if tx.option("profile-build-" + row["name"]) != activation.LOADED_BUILD
         ]
+    if owner == activation.LOADED_BUILD and owner:
+        reload_owner(store, owner)
     if not pending:
         return
     deadline = time.monotonic() + 15

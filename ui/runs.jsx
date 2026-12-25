@@ -65,6 +65,7 @@ const causes = {
   evidence: 'New evidence',
   incident: 'Incident',
   forum: 'Forum mention',
+  repair: 'Repair reassessment',
   template: 'Template merge',
   job: 'Earlier job',
 }

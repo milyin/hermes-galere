@@ -8,10 +8,13 @@ import re
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright
 
-from galere import diagnostics
+from galere import VERSION, activation, diagnostics, host, updates
+from galere.store import Error, encode
 
 from .browser_engine import add_browser_options, browser_target
 from .fake import Forge
@@ -115,6 +118,90 @@ def example(home, *, extra_repositories=(), label="ready"):
     assert len(home.pending) == 2
 
 
+def repair_gallery(w, capture):
+    """Render a moving Git source and a private notebook using only fictional data."""
+    home = w.home
+    revision, latest = "27e9b1793e" * 4, "58bded59d1" * 4
+    report = {
+        "name": "galere",
+        "class": "git",
+        "current": revision,
+        "latest": latest,
+        "update_available": True,
+    }
+    rows = [
+        ("applied", "Refresh idle profiles", "Retested and installed on " + revision[:12] + "."),
+        (
+            "reassessing",
+            "Retry a delayed GitHub response",
+            "Repair Service will retest the original failure.",
+        ),
+        (
+            "closed",
+            "Restore the selected project",
+            "The installed release contains the recorded source changes.",
+        ),
+        (
+            "postponed",
+            "Handle an interrupted checkout",
+            "The test now passes. Wait for another failed checkout.",
+        ),
+    ]
+    with home.store.transaction() as tx:
+        tx.set_option("release", dict(version=VERSION, build="650afa1e675be817", revision=revision))
+        for i, (status, title, reason) in enumerate(rows):
+            key = home.store.ident()
+            at = home.now - 3600 * (i + 1)
+            if not i:
+                tx.set_option(
+                    "local-patch",
+                    dict(
+                        base=revision, revision="53def9c810" * 4, build=activation.LOADED_BUILD, repairs=[key]
+                    ),
+                )
+            details = dict(assessment=reason)
+            history = [dict(at=at, version=VERSION, status=status, assessment=reason)]
+            tx.execute(
+                "INSERT INTO repairs VALUES(?,?,?,?,?,?,?,?)",
+                key,
+                "",
+                at,
+                title,
+                status,
+                VERSION,
+                encode(details),
+                encode(history),
+            )
+    w.click("Refresh")
+    w.nav("Updates")
+    with patch.object(
+        host, "hermes", return_value=SimpleNamespace(returncode=0, stdout=json.dumps([report]))
+    ):
+        w.click("Check for updates")
+        w.button("Update Galère").wait_for()
+    w.has("1 active")
+    w.has("1 awaiting review")
+    capture("updates", 670)
+    w.click("Open repair notebook")
+    w.contains("Refresh idle profiles")
+    capture("repairs", 760)
+    w.tab("Updates")
+    with (
+        patch.object(host, "hermes", return_value=SimpleNamespace(returncode=0, stdout=json.dumps([report]))),
+        patch.object(activation, "_commit", side_effect=SystemExit),
+        patch("galere.patches.adopt_legacy", return_value=False),
+    ):
+        try:
+            with diagnostics.operation(home.store, "update_plugin", {}):
+                updates.install(home.store, dict(current=revision, latest=latest))
+        except Error as exc:
+            assert str(exc) == updates.DIRTY
+    w.click("View installations")
+    w.has(updates.DIRTY)
+    capture("update-diagnostics", 700)
+    w.click("Close log")
+
+
 def gallery(w, folder):
     def capture(name, height=900):
         w.page.mouse.move(1, 1)
@@ -166,8 +253,7 @@ def gallery(w, folder):
     w.nav("workflow.yaml")
     w.has("Current template")
     capture("workflow-yaml", 970)
-    w.nav("Repairs")
-    capture("repairs", 640)
+    repair_gallery(w, capture)
     w.home.secret = '{"1":"fixture","24":"fixture","36":"fixture"}'
     w.home.service.operator("assign_app", dict(role="RepairService", app_id=24, expected=None))
     w.click("Refresh")

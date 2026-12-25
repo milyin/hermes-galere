@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 import psutil
 from croniter import croniter
 
-from . import cards, forum, logs, loops, merge_help, prompts, protocol, runs, workspace
+from . import cards, forum, logs, loops, merge_help, prompts, protocol, reassessment, runs, workspace
 from . import pipelines as flow
 from . import steps as library
 from .config import STAFF, InvalidFields, Project, can_assign, selected_app, settings
@@ -349,6 +349,7 @@ class Scheduler:
         trigger="schedule",
         merge=None,
         conversation=None,
+        review=None,
     ):
         ident = self.store.ident
         cfg = tx.project(project)["config"] if project else settings(tx)
@@ -377,6 +378,8 @@ class Scheduler:
         if conversation:
             context["forum"] = conversation
             agent["topic"] = conversation["topic"]
+        if review:
+            agent["review"] = review
         if merge:
             agent["template_project"] = merge["project"]
             agent["template_file"] = merge["case"]["file"]
@@ -854,7 +857,9 @@ class Scheduler:
                         merge_help.record(tx, run, reply["raw"])
                     except Error as exc:
                         reason = str(exc)
-                if "forum" in run["context"]:
+                if run["config"].get("review") and run["worker"] == "RepairService":
+                    reason = reassessment.finish(tx, run, reason)
+                elif "forum" in run["context"]:
                     reason = forum.finish_turn(tx, run, reason)
                 elif reason and "merge" in run["context"]:
                     tx.event("template.failed", run["context"]["merge"]["project"], run=key, reason=reason)
@@ -1122,6 +1127,9 @@ class Scheduler:
         for run in launches:
             self.launch(run)
 
+    def review_repairs(self):
+        reassessment.schedule(self)
+
     def dispatch(self):
         pause_invalid_scratch(self.store)
         with self.store.transaction(read=True) as tx:
@@ -1139,4 +1147,5 @@ class Scheduler:
             self.timers()
             self.health()
             self.deliver_forum()
+            self.review_repairs()
         self.dispatch()

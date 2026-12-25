@@ -136,7 +136,7 @@ function App({ ctx, selection }) {
     async (route, payload) => {
       const body = { ...payload, build: GALERE_BUILD }
       // A fresh profile can spend up to two minutes installing Hermes defaults.
-      const timeoutMs = payload.action === 'profile' ? 210000 : 120000
+      const timeoutMs = { profile: 210000, update_plugin: 240000 }[payload.action] || 120000
       if (host.state.profile.get() !== 'default') return ownerRequest(route, body, timeoutMs)
       const gateway = () => host.request('plugin.galere.webapp', { route, body }, timeoutMs)
       if (direct.current) return gateway()

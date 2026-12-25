@@ -29,6 +29,7 @@ from . import (
     profiles,
     prompts,
     protocol,
+    reassessment,
     reports,
     roadmap,
     runs,
@@ -49,7 +50,7 @@ from .github import (
 )
 from .manager import InvalidAgreement, Manager
 from .projects import Projects
-from .scheduler import Scheduler, complete, incident
+from .scheduler import Scheduler, complete
 from .store import Error
 
 
@@ -585,23 +586,23 @@ def pulse(store):
                     return
                 checked_at = tx.at
                 tx.set_option("pulse", checked_at)
-                if tx.option("version", VERSION) != VERSION:
-                    tx.event("plugin.changed", version=VERSION)
-                    if tx.one("SELECT id FROM repairs LIMIT 1"):
-                        incident(tx, None, "Reassess stored repairs for " + VERSION, repair=True)
-                tx.set_option("version", VERSION)
             with diagnostics.operation(store, "pulse", {}):
                 scheduler = engine(store)
                 diagnostics.step("Collect replies and clean released scratch directories")
                 scheduler.reconcile()
                 workspace.clean(store)
                 scheduler.relieve_disk_pressure()
+                diagnostics.step("Check local repairs against the installed Galère revision")
+                if reassessment.observe(store) is False:
+                    diagnostics.step("Installation in progress. Resume dispatch on the next check")
+                    return
                 profiles.refresh_idle(store)
                 diagnostics.step("Check machine limits, schedules and health")
                 scheduler.timers(checked_at=checked_at)
                 scheduler.health()
                 diagnostics.step("Deliver outstanding Forum mentions")
                 scheduler.deliver_forum()
+                scheduler.review_repairs()
                 diagnostics.step("Dispatch eligible work and prune old logs")
                 scheduler.dispatch()
                 # Account polling may need the network. Start eligible work first.

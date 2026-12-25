@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from . import VERSION, activation, forum, host
-from .projects import public
+from .safe_text import public
 from .store import Error, encode
 
 INCLUDE = (
@@ -33,7 +34,7 @@ INCLUDE = (
 )
 
 
-def _git(folder, *args, raw=False, patch=None):
+def _git(folder, *args, raw=False, patch=None, index=None):
     env = host.environment(None, worker=True)
     env.update(
         HOME="/dev/null",
@@ -42,6 +43,8 @@ def _git(folder, *args, raw=False, patch=None):
         GIT_CONFIG_NOSYSTEM="1",
         GIT_TERMINAL_PROMPT="0",
     )
+    if index is not None:
+        env["GIT_INDEX_FILE"] = str(index)
     result = subprocess.run(
         [
             "git",
@@ -130,6 +133,90 @@ def _installed(candidate):
     return _commit(candidate, "Installed Galère " + VERSION)
 
 
+def saved_patch(store, record):
+    """Reconstruct exactly the recorded text, ignoring later candidate edits."""
+    path = store.root / "repairs" / record["id"] / "candidate"
+    patch = path.parent / "repair.patch"
+    if (
+        path.resolve() != path.absolute()
+        or not (path / ".git").is_dir()
+        or (path / ".git").is_symlink()
+        or patch.is_symlink()
+    ):
+        raise Error("Repair directory changed")
+    details = record["details"]
+    base, revision = details["baseline"], details["revision"]
+    if not all(isinstance(v, str) and re.fullmatch("[0-9a-f]{40}", v) for v in (base, revision)):
+        raise Error("Invalid repair revision")
+    diff = _git(
+        path, "--no-replace-objects", "diff", "--no-ext-diff", "--no-textconv", base, revision, raw=True
+    )
+    if not diff or not patch.is_file() or diff != patch.read_bytes():
+        raise Error("Review the patch for changed or private content")
+    public(diff.decode())
+    return path, diff
+
+
+def transition(tx, record, status, assessment=None, *, build=None, **fields):
+    """Keep the original patch, evidence and publication links through every decision."""
+    key, details = record["id"], record["details"]
+    details.update(fields)
+    if assessment:
+        details["assessment"] = assessment
+    record["status"] = status
+    entry = dict(
+        at=tx.at,
+        version=VERSION,
+        build=build or activation.LOADED_BUILD,
+        revision=details.get("review_revision") or details.get("base_revision"),
+        status=status,
+        assessment=assessment,
+    )
+    record["history"].append(entry)
+    tx.execute(
+        "UPDATE repairs SET status=?,details=?,history=? WHERE id=?",
+        status,
+        encode(details),
+        encode(record["history"]),
+        key,
+    )
+    if status != "proposed":
+        forum.resolved(tx, "proposal-" + key, assessment)
+    tx.event("repair." + status, record["project"], repair=key, build=entry["build"], version=VERSION)
+    if status in ("closed", "postponed", "superseded"):
+        for draft in tx.all(
+            """SELECT * FROM repairs WHERE status='investigating'
+            AND json_extract(details,'$.replaces')=? AND id<>?""",
+            key,
+            fields.get("replaced_by", ""),
+        ):
+            transition(tx, draft, "retained", "Test checkout for " + key + ". " + assessment)
+
+
+def predecessor(tx, key, topic=None):
+    row = tx.one("SELECT * FROM repairs WHERE id=?", key)
+    if not row or row["details"].get("repository"):
+        raise Error("Choose a Galère repair from the notebook.")
+    if row["status"] == "reassessing":
+        return row
+    if (
+        row["status"] == "postponed"
+        and topic
+        and tx.one(
+            """SELECT 1 FROM forum_posts p JOIN forum_topics t ON t.id=p.topic
+        JOIN forum_deliveries d ON d.post=p.seq WHERE t.id=? AND t.closed IS NULL
+        AND d.member='RepairService' AND p.author<>'RepairService' AND p.at>?
+        AND (t.project='' OR ?='' OR t.project=?)""",
+            topic,
+            row["history"][-1]["at"],
+            row["project"],
+            row["project"],
+        )
+    ):
+        return row
+    raise Error("Choose a pending reassessment or a newer open incident that mentions Repair Service.")
+
+
 def prepare(store, data):
     _require_current(host.PACKAGE)
     key, title = store.ident(), _field(data, "title", 200)
@@ -145,10 +232,23 @@ def prepare(store, data):
 
             details.update(upstream.checkout(store, project, candidate))
         elif source == "galere":
+            from .patches import head
+
+            details["base_revision"] = head()
             details["baseline"] = _installed(candidate)
         else:
             raise Error("Choose galere or hermes-agent as the repair source")
         with _record(store) as tx:
+            if "replaces" in data:
+                if source != "galere":
+                    raise Error("Only Galère repairs can replace an earlier local patch.")
+                old = predecessor(tx, data["replaces"], data.get("topic"))
+                if project and old["project"] and project != old["project"]:
+                    raise Error("Use the original repair's project.")
+                project = project or old["project"]
+                details["replaces"] = old["id"]
+                if old["status"] == "postponed":
+                    details["incident"] = data["topic"]
             if project:
                 tx.project(project)
             tx.execute(
@@ -185,10 +285,24 @@ def repair(store, action, data):
 
             return upstream.review(store, record, data)
         if action == "propose":
+            from . import patches
+
             if record["status"] != "investigating":
                 raise Error("Prepare a new candidate for an adaptation")
-            if details.get("build") != activation.LOADED_BUILD or record["version"] != VERSION:
+            if (
+                details.get("build") != activation.LOADED_BUILD
+                or record["version"] != VERSION
+                or ("base_revision" in details and details["base_revision"] != patches.head())
+            ):
                 raise Error("Galère changed since this investigation. Prepare a new candidate on this build.")
+            if type(data.get("install", False)) is not bool:
+                raise Error("Use true or false for install.")
+            automatic = bool(details.get("replaces") or data.get("install"))
+            if automatic and details.get("repository"):
+                raise Error("A Hermes Agent patch cannot be installed by Galère.")
+            if details.get("replaces"):
+                with store.transaction(read=True) as tx:
+                    predecessor(tx, details["replaces"], details.get("incident"))
             path = store.root / "repairs" / key / "candidate"
             if (
                 path.resolve() != path.absolute()
@@ -211,29 +325,32 @@ def repair(store, action, data):
             publication = (proposal, patch + "\n")
             details["patch"] = str(proposal)
             status = "proposed"
+        elif action == "assess":
+            from . import patches
+
+            decision = data.get("decision")
+            if (
+                record["status"] != "reassessing"
+                or details.get("repository")
+                or details.get("review_revision") != patches.head()
+                or decision not in ("closed", "postponed")
+            ):
+                raise Error("Choose a pending Galère repair and a decision of closed or postponed.")
+            with _record(store) as tx:
+                transition(tx, record, decision, _field(data, "assessment"))
+            return details
         elif action == "retain":
+            if record["status"] not in ("investigating", "proposed", "retained") or details.get(
+                "applied_build"
+            ):
+                raise Error("Use assess for a pending reassessment.")
             details["assessment"] = _field(data, "assessment")
             status = "retained"
         else:
             raise Error("Unknown repair action")
         with _record(store, publication) as tx:
-            history = record["history"] + [
-                dict(
-                    at=tx.at,
-                    version=VERSION,
-                    build=activation.LOADED_BUILD,
-                    status=status,
-                    assessment=details.get("assessment"),
-                )
-            ]
-            tx.execute(
-                "UPDATE repairs SET status=?,details=?,history=? WHERE id=?",
-                status,
-                encode(details),
-                encode(history),
-                key,
-            )
-            if status == "proposed":
+            transition(tx, record, status, details.get("assessment"))
+            if status == "proposed" and not automatic:
                 forum.automatic(
                     tx,
                     "proposal-" + key,
@@ -245,10 +362,19 @@ def repair(store, action, data):
                     project=record["project"],
                     repair=key,
                 )
-            else:
+            elif status == "retained":
                 forum.resolved(tx, "upstream-" + key, "The patch was retained. Publication cancelled.")
-                forum.resolved(
-                    tx, "proposal-" + key, "The patch was retained for reference. See the repair record."
-                )
-            tx.event("repair." + status, record["project"], repair=key, version=VERSION)
+        if status == "proposed" and automatic:
+            from .plugin_repair import apply_local
+
+            try:
+                apply_local(store, record, automatic=True)
+            except (Error, OSError, subprocess.SubprocessError):
+                with store.transaction("RepairService") as tx:
+                    saved = tx.one("SELECT * FROM repairs WHERE id=? AND status='proposed'", key)
+                    if saved:
+                        transition(
+                            tx, saved, "retained", "Automatic installation failed. Saved for reference."
+                        )
+                raise
         return details

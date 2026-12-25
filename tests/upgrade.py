@@ -16,18 +16,15 @@ from playwright.sync_api import expect, sync_playwright
 
 from .browser_engine import add_browser_options, browser_target, launch
 from .local_model import codex_home, endpoint
-from .native import Native, isolated
+from .native import Native, commit_fixture, git, isolated, until
 from .native_browser import open_galere, webapp_context
 
 # Galère 0.8.0 uses the supported SQLite schema 5. Exercise a live code
 # replacement on an empty installation without requiring a data migration.
 BASE = "bc16a403c4c4bcbbe9c25275f5b5313433068122"
 REPO = "milyin/hermes-galere"
-CASES = ("fresh", "force", "update", "unopened", "repair")
-
-
-def git(path, *args):
-    return subprocess.check_output(["git", "-C", str(path), *args], text=True, timeout=60).strip()
+PATCHED = ("patched", "patched-cli")
+CASES = ("fresh", "force", "update", "unopened", "repair", *PATCHED)
 
 
 @contextmanager
@@ -208,6 +205,122 @@ def verify_setup(native, app, page, build, label, shots, mounted, http, rpc):
     return direct
 
 
+def install_local_patch(agent, package):
+    """Activate a repair before opening a fresh gateway on this disposable install."""
+    from galere import activation, host, profiles, repairs
+    from galere.store import Store
+
+    store = Store(agent / "plugin-data/galere")
+    with (
+        patch.object(host, "PACKAGE", package),
+        patch.object(activation, "ROOT", package),
+        patch.object(profiles, "reload_owner"),
+    ):
+        item = repairs.prepare(store, dict(title="Check technician instructions"))
+        candidate = Path(item["path"])
+        with (candidate / "galere/prompts/Technician.md").open("a") as out:
+            out.write("\nLocal test instruction.\n")
+        commit_fixture(candidate, "Local instruction")
+        repairs.repair(
+            store,
+            "propose",
+            dict(
+                id=item["id"],
+                diagnosis="Missing instruction",
+                test="Read the technician prompt",
+                before="Missing",
+                after="Present",
+                rollback="Restore the prompt",
+                install=True,
+            ),
+        )
+    assert not git(package, "status", "--porcelain")
+    return store, item["id"]
+
+
+def retest_local_patch(native, store, package, key):
+    """Run the actual scheduler and managed Repair Service against a loopback model."""
+    import yaml
+
+    from galere import host
+    from galere.config import Settings
+
+    from .staff_provider import provider
+
+    # Do not import the owner's model settings. Configure just the test provider.
+    with patch.object(host, "PACKAGE", package), patch.object(host, "configure_profile"):
+        name = host.provision(store, "RepairService")
+    config = host.home(store) / "profiles" / name / "config.yaml"
+    calls = [
+        dict(action="help"),
+        dict(action="repairs", data=dict(id=key)),
+        dict(action="prepare", data=dict(title="Restore the instruction", replaces=key)),
+    ]
+    errors = []
+
+    def staff(request):
+        last = request["messages"][-1]
+        if last["role"] == "tool":
+            result = json.loads(last["content"])
+            if not result["ok"]:
+                errors.append(result["error"])
+                return "Stopped after tool error."
+            value = result["result"]
+            if "path" in value and "id" in value:
+                # The fixture stands in for the model's terminal editing its own checkout.
+                path = Path(value["path"])
+                assert path.resolve() == store.root / "repairs" / value["id"] / "candidate"
+                prompt = path / "galere/prompts/Technician.md"
+                original = prompt.read_text()
+                assert "Overlapping upstream instruction." in original
+                assert "Local test instruction." not in original
+                prompt.write_text(original + "\nLocal test instruction.\n")
+                assert "Local test instruction." in prompt.read_text()
+                commit_fixture(path, "Keep upstream and restore the local instruction")
+                return dict(
+                    action="propose",
+                    data=dict(
+                        id=value["id"],
+                        diagnosis="Local instruction is still required",
+                        test="Check both prompt lines",
+                        before="Only the upstream line",
+                        after="Both instructions are present",
+                        rollback="Restore the upstream prompt",
+                    ),
+                )
+        return calls.pop(0) if calls else "Finished the correction."
+
+    def completed():
+        with store.transaction(read=True) as tx:
+            return tx.one(
+                """SELECT c.error FROM runs r JOIN completions c USING(request)
+                WHERE r.worker='RepairService' AND json_extract(r.config,'$.review')=?""",
+                key,
+            )
+
+    with provider(staff) as (model, dialogs):
+        cfg = yaml.safe_load(config.read_text())
+        cfg.update(model=model, model_catalog={"enabled": False})
+        config.write_text(yaml.safe_dump(cfg))
+        with store.transaction() as tx:
+            tx.set_option("settings", Settings(cpu_percent=0, memory_mib=0).model_dump())
+            tx.set_option("cron", dict(enabled=True))
+        # Invoke two checks directly. Never install a persistent cron job.
+        native.command("galere-pulse")
+        result = until(completed, seconds=150)
+        assert not result["error"] and not errors and not calls, (result, errors, calls)
+        assert key in str(dialogs[0]["messages"])
+        native.command("galere-pulse")
+    with store.transaction(read=True) as tx:
+        old = tx.one("SELECT * FROM repairs WHERE id=?", key)
+        assert old["status"] == "superseded"
+        assert tx.option("local-patch")["repairs"] == [old["details"]["replaced_by"]]
+        assert not tx.one("SELECT 1 FROM runs WHERE handled=0")
+    assert not git(package, "status", "--porcelain")
+    assert "Local test instruction." in (package / "galere/prompts/Technician.md").read_text()
+    print("PASS automatic reassessment installed a tested correction through the managed profile", flush=True)
+
+
 def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, published=False):
     agent, home = isolated(root, hermes, systemd)
     os.environ.update(
@@ -216,6 +329,14 @@ def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, pub
         GIT_TERMINAL_PROMPT="0",
     )
     native = Native(root, hermes, systemd)
+    if case in PATCHED:
+        work = root / "next"
+        git(root, "clone", "--no-hardlinks", "--quiet", str(source), str(work))
+        base = git(work, "rev-parse", "HEAD")
+        with (work / "galere/prompts/Technician.md").open("a") as out:
+            out.write("\nOverlapping upstream instruction.\n")
+        commit_fixture(work, "Change the repaired file on the same version")
+        source = work
     # Both CLI paths consume the same moving main branch. A pinned --ref would
     # silently keep the old revision, and a public repository would change over time.
     remote = root / "hermes-galere.git"
@@ -247,6 +368,17 @@ def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, pub
         old = git(remote, "rev-parse", "--verify", "--end-of-options", base + "^{commit}")
         assert old != target, "Use a different base for a live upgrade"
         install("--yes-deps", commit=old)
+        if case in PATCHED:
+            store, key = install_local_patch(agent, package)
+        if case == "patched-cli":
+            # A blanket Hermes update can also visit an already-current plugin.
+            ref = "refs/replace/" + old
+            active = git(package, "rev-parse", ref)
+            native.command("plugins", "update", "galere", timeout=180)
+            assert git(package, "rev-parse", "HEAD") == old
+            assert git(package, "rev-parse", ref) == active
+            assert not git(package, "status", "--porcelain")
+            print("PASS same-revision update kept the repair active", flush=True)
     native.command("config", "set", "webapp.enabled", "true")
     with endpoint(lambda _: "unexpected turn") as (port, calls), sync_playwright() as pw:
         codex_home(home / ".codex", port)
@@ -255,7 +387,7 @@ def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, pub
             native.start()
             gateway = live_process(native)
             page = webapp_context(native, browser).new_page()
-            opened = case in ("force", "update", "repair")
+            opened = case in ("force", "update", "repair", *PATCHED)
             if opened:
                 # The old service must have processed a request before the files change.
                 with document_requests(page) as request_for:
@@ -265,7 +397,25 @@ def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, pub
                 expect(app.get_by_role("heading", name="Connect your first repository")).to_be_visible()
                 expect(app.get_by_text("No key", exact=True)).to_be_visible(timeout=90000)
                 capture(app, shots, case + "-before")
-            if case == "update":
+            if case == "patched":
+                git(remote, "update-ref", "refs/heads/main", target)
+                app.get_by_role("button", name="Settings", exact=True).click()
+                app.get_by_role("tab", name="Updates", exact=True).click()
+                expect(app.get_by_text("1 active", exact=True)).to_be_visible()
+                app.get_by_role("button", name="Check for updates").click()
+                app.get_by_role("button", name="Update Galère").click(timeout=60000)
+                with page.expect_response(
+                    lambda r: (
+                        urlsplit(r.url).path.endswith("/api/plugins/galere/action")
+                        and r.request.post_data_json.get("action") == "update_plugin"
+                    ),
+                    timeout=250000,
+                ) as response:
+                    app.get_by_role("dialog", name="Update Galère").get_by_role(
+                        "button", name="Update Galère"
+                    ).click()
+                assert value(response.value)["revision"] == target
+            elif case in ("update", "patched-cli"):
                 git(remote, "update-ref", "refs/heads/main", target)
                 native.command("plugins", "update", "galere", timeout=180)
             elif case == "fresh":
@@ -278,6 +428,14 @@ def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, pub
                 # before a browser has loaded the new build.
                 assert "match the installed build" in native.command("galere-check", "--require-http")
             check_page(native, page, build, case + "-live", shots, reload=opened)
+            if case in PATCHED:
+                assert not git(package, "--no-replace-objects", "status", "--porcelain")
+                assert not git(package, "replace", "-l")
+                with store.transaction(read=True) as tx:
+                    assert not tx.option("local-patch")
+                    assert tx.one("SELECT status FROM repairs WHERE id=?", key)["status"] == "reassessing"
+                    assert tx.option("release")["revision"] == target
+                print("PASS clean upstream release and durable automatic review", flush=True)
             if case == "fresh":
                 install("--force")
                 assert verify_disk() == build
@@ -314,6 +472,8 @@ def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, pub
             page = webapp_context(native, browser).new_page()
             check_page(native, page, build, case + "-restarted", shots)
             assert "match the installed build" in native.command("galere-check", "--require-http")
+            if case == "patched-cli":
+                retest_local_patch(native, store, package, key)
             assert not calls, "Checking setup must not submit any model turns"
         finally:
             try:
@@ -326,7 +486,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--hermes", type=Path, default=shutil.which("hermes"))
     parser.add_argument("--webapp-dist", type=Path, required=True)
-    parser.add_argument("--case", choices=CASES, help="Run only this scenario (default: all five)")
+    parser.add_argument("--case", choices=CASES, help="Run only this scenario (default: all)")
     parser.add_argument("--base", default=BASE, help="Local Git revision to replace")
     parser.add_argument(
         "--published",

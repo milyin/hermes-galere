@@ -51,6 +51,7 @@ Galère counts scheduled failures and skips across services, excluding skips due
 Open **Runs**. **Runs and skips** lists the newest starts first, one row per actual turn or skipped occurrence. A retry or a conversation with a Worker can add another row to the same card. The latest page updates automatically. Choose **Earlier runs** to inspect older entries.
 
 - Use **Find runs** to search the history for a card title, ID, link, pipeline, operation, result or error. Narrow the list by agent, trigger, status, scope and scheduled job. Switching to **Event journal** or **Stats** and back keeps the run filters and page. **Clear filters** returns to the complete list.
+- Use **Trigger → Repair reassessment** for automatic post-update tests. The [repair notebook](SETUP.md#review-a-local-repair) records the decision even when the run log expires.
 - Use **Trigger → Forum mention** for Staff turns requested through [Forum](FORUM.md). Select the topic title to read the discussion. A mention stays queued while the profile is busy. The run appears here once reserved.
 - Choose **View run** for the log, events, model, input and result details. Open a card from its title. **Skipped** means the job never started. Read the reason and follow **View log** if the diagnostic entry is still available.
 - Use **Event journal** for changes between runs, such as a card being parked, a dependency update or a backup. **Filter activity** searches the events already loaded. Load earlier events to search further back.
@@ -85,6 +86,7 @@ Choose **Logs** in the header to see recent operations across the installation. 
 |---|---|
 | Startup stopped | Open the log in **Start automation**. Find the first failed step in the checklist. Check its time, build and result. Follow the fix beside the failed item. |
 | No new tasks | Choose **Settings → System → View scheduler log**. Then check **Runs** for the intake job, including reasons for skipped runs. |
+| A plugin update failed | Open **Settings → Updates → View installations** for the failed step and reason. Check **View update checks** for source or network problems. Use `hermes galere-check` to confirm the installed revision before retrying. |
 | A profile still runs the earlier version | Open **Settings → Updates → Verify a Galère update → View profile reloads**. Wait for any active turn to finish and [verify the update](SETUP.md#verify-an-update). |
 | An agent is busy or failed | Choose **View log** on the run in Overview or on the card. In **Runs**, choose **View run**. **History** in Schedules filters the list for that job. |
 | Reply received | The supervisor has saved the result. Wait for the next scheduler check to apply it and release the slot. |

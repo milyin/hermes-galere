@@ -87,7 +87,13 @@ function LogRow({ row }) {
         </ol>
       )}
       {row.issues?.length > 0 && <p>Check {row.issues.join(', ')}.</p>}
-      {row.error && <p>{row.error} · Review the failed step and its instructions before trying again.</p>}
+      {row.reason ? (
+        <p className="gl-problem">{row.reason}</p>
+      ) : row.error && ['check_update', 'update_plugin'].includes(row.action) ? (
+        <p>The log has no further details. Check the installed revision with <code>hermes galere-check</code> and the source with <code>hermes plugins doctor galere</code>.</p>
+      ) : row.error && (
+        <p>{row.error} · Review the failed step and its instructions before trying again.</p>
+      )}
       {row.state === 'unconfirmed' && <p>Check the project’s current state before repeating the action.</p>}
       {row.build && row.build !== state.build && <small>Earlier build · {row.build}</small>}
       {row.run && (

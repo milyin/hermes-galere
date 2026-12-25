@@ -191,6 +191,10 @@ def _call(envelope, *, write):
                     diagnostics.step("Reconcile runs and dispatch eligible work")
                     _wake(app)
         else:
+            if action == "overview" and not staff:
+                from . import reassessment
+
+                reassessment.on_open(store)
             result = app.read(action, data, staff)
             if action == "overview":
                 result.update(build=LOADED_BUILD, installed_build=installed_build())

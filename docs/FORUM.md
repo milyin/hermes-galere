@@ -55,7 +55,7 @@ Galère saves the message before attempting delivery. A mention of a Staff membe
 | Failed | Open the run log. A failed handoff or a turn that ends without an answer brings in the Technician, then Repair Service if needed. If Repair Service cannot respond, Galère alerts you in the topic. |
 | Automatic replies paused | Eight Staff turns ran without a new operator post. Mention the person who should continue, or close the discussion. |
 
-The Technician can stop unresponsive work and handle routine recovery. For a problem it cannot fix, it describes what happened and mentions `@RepairService`. Repair Service can ask you a question in the same topic. A [local patch proposal](SETUP.md#review-a-local-repair) has a review topic linked to its repair record. You decide whether to install it.
+The Technician can stop unresponsive work and handle routine recovery. For a problem it cannot fix, it describes what happened and mentions `@RepairService`. Repair Service can ask you a question in the same topic. Repair Service can install a [verified local repair](SETUP.md#review-a-local-repair) automatically and link its notebook record. A manual draft has a separate review topic. If a postponed fault returns, the new incident gives Repair Service evidence to retest it.
 
 ## Repeated schedule failures
 
