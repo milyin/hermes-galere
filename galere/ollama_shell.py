@@ -46,6 +46,8 @@ def routine_schema(final):
 
 def routine_call(message):
     """Only parse an explicitly requested tool plan. Never extract commands from prose."""
+    if message.get("tool_calls"):
+        raise Error("Expected one structured command plan without additional tools.")
     value = protocol.parse_json(message.get("content"))
     if isinstance(value, dict) and set(value) == {"name", "arguments"}:
         return dict(role="assistant", content="", tool_calls=[dict(function=value)])

@@ -436,3 +436,66 @@ def test_reclaim_interrupted_local_worker_without_gateway(store, api):
         failed = tx.run(task["id"])
         assert failed["handled"] and failed["state"] == "failed"
         assert not tx.one("SELECT 1 FROM sessions")
+
+
+def test_read_only_card_and_dialogue_share_bounded_context(tmp_path, monkeypatch):
+    workers = Project.parse(project())["workers"]
+    workers["Developer"].update(harness="ollama", model=TAG)
+    lab = Lab(tmp_path / "store", workers=workers)
+    card = lab.create()
+    apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture-grant"})
+    messages = []
+
+    def request(store, check, timeout, *, backend="http", payload=None):
+        if payload is None:
+            return installed(TAG)
+        assert "tools" not in payload
+        messages.append(payload["messages"])
+        assert "format" not in payload
+        return dict(model=TAG, done=True, message=dict(role="assistant", content="The CSV fix needs review."))
+
+    def invoke():
+        turn = lab.engine.reserve_next(lab.project)
+        runtime.supervise(
+            lab.store, turn["id"], apps=apps, prepare=lambda *_: (tmp_path, dict(PATH=os.defpath), [])
+        )
+        lab.engine.reconcile()
+        with lab.store.transaction(read=True) as tx:
+            run = tx.run(turn["id"])
+            assert run["state"] == "finished", run["message"]
+            return run, tx.one("SELECT * FROM sessions WHERE id=?", run["session"])
+
+    monkeypatch.setattr(ollama, "_request", request)
+    first, session = invoke()
+    assert first["result"] == "blocked" and session["thread"]
+    first_reason = lab.board()[card]["reason"]
+    assert first["metrics"]["tokens"] == 0 and not messages
+    assert "write access" in first_reason and "https://" not in first_reason
+    lab.operator("card.take", card=card)
+    lab.operator("say", card=card, session=session["id"], text="Which change? password=private-example")
+    second, same = invoke()
+    assert second["result"] == "dialogue" and same["thread"] == session["thread"]
+    assert lab.board()[card]["hold"] == "controlled"
+    assert first_reason in str(messages[-1]) and first["request"] not in str(messages[-1])
+    assert "plain language" in messages[-1][0]["content"] and "answer in reason" not in str(messages[-1])
+    lab.operator("say", card=card, session=session["id"], text="What did I ask?")
+    third, _ = invoke()
+    assert "Which change?" in str(messages[-1]) and "The CSV fix needs review." in str(messages[-1])
+    assert "private-example" not in str(messages) and "fixture-grant" not in str(messages)
+    assert third["result"] == "dialogue"
+    lab.operator("card.release", card=card)
+    lab.operator("card.restart", card=card)
+    workspace.clean(lab.store)
+    _, fresh = invoke()
+    assert fresh["thread"] != session["thread"]
+    lab.operator("card.take", card=card)
+    lab.operator("say", card=card, session=fresh["id"], text="New question")
+    invoke()
+    assert "Which change?" not in str(messages[-1]) and "New question" in str(messages[-1])
+
+
+def test_routine_rejects_mixed_plan_and_native_tool():
+    with pytest.raises(Error, match="without additional tools"):
+        ollama_shell.routine_call(
+            dict(content='{"status":"blocked"}', tool_calls=[{"function": {"name": "shell"}}])
+        )
