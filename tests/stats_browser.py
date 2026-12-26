@@ -431,6 +431,20 @@ def scenarios(w):
     card_tree(w, idle, long_card, title)
 
 
+def check_branch(parent, child):
+    elbow = child.locator(".gl-tree-elbow")
+    border = child.evaluate("row => getComputedStyle(row).borderLeftColor")
+    expect(elbow).to_have_css("border-left-style", "solid")
+    expect(elbow).to_have_css("border-left-color", border)
+    expect(elbow).to_have_css("border-bottom-color", border)
+    expect(elbow).to_have_css("pointer-events", "none")
+    start, line, end = parent.bounding_box(), elbow.bounding_box(), child.bounding_box()
+    assert start["x"] < line["x"] < end["x"]
+    assert abs(line["y"] - (start["y"] + start["height"])) <= 1
+    assert abs(line["x"] + line["width"] - end["x"]) <= 1
+    assert abs(line["y"] + line["height"] - (end["y"] + end["height"] / 2)) <= 1
+
+
 def card_tree(w, project, manual, manual_title):
     def issue(number, title, *needs, priority=0):
         return w.home.service.operator(
@@ -462,6 +476,9 @@ def card_tree(w, project, manual, manual_title):
     left = [row.bounding_box()["x"] for row in rows.all()]
     assert left[0] == left[3] < left[1] < left[2]
     assert rows.first.bounding_box()["width"] > rows.nth(1).bounding_box()["width"]
+    check_branch(rows.first, rows.nth(1))
+    check_branch(rows.nth(1), rows.nth(2))
+    check_branch(rows.last, references.first)
     w.audit("card-tree")
     w.nav("Overview")
     w.nav("Cards")
@@ -482,6 +499,8 @@ def card_tree(w, project, manual, manual_title):
     assert rows.first.bounding_box()["x"] == rows.last.bounding_box()["x"]
     assert references.first.bounding_box()["x"] > rows.first.bounding_box()["x"]
     assert references.first.bounding_box()["height"] < rows.first.bounding_box()["height"]
+    check_branch(rows.first, references.first)
+    expect(references.last.locator(".gl-tree-elbow")).to_have_count(0)
     references.first.get_by_role("button", name="Open #49 · Check the draft").press("Enter")
     expect(w.dialog(f"Card {review[:7]}")).to_contain_text("Check the draft")
     w.close()
@@ -490,10 +509,13 @@ def card_tree(w, project, manual, manual_title):
     w.click("Restore defaults")
     w.click("Done")
     assert rows.first.bounding_box()["x"] < rows.nth(1).bounding_box()["x"]
+    w.page.emulate_media(color_scheme="dark")
+    check_branch(rows.first, rows.nth(1))
     w.audit("card-tree-phone")
     assert w.root.locator(".gl-card-table").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
     w.click("List")
     expect(references).to_have_count(0)
+    expect(w.root.locator(".gl-tree-lines")).to_have_count(0)
     expect(rows.locator(".gl-name")).to_have_text(
         ["Draft updates", manual_title, "Check the draft", "Publish updates"]
     )
@@ -507,6 +529,17 @@ def card_tree(w, project, manual, manual_title):
     left = [row.bounding_box()["x"] for row in rows.all()]
     assert all(a < b for a, b in zip(left, left[1:-1]))
     assert w.root.locator(".gl-card-table").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+
+    # The next sibling's line must cross the entire nested branch.
+    issue(57, "Another draft task", draft, priority=-5)
+    w.click("Refresh")
+    expect(rows).to_have_count(11)
+    join = rows.nth(1).locator(".gl-tree-join").bounding_box()
+    guide = rows.nth(2).locator(".gl-tree-lines > span").first.bounding_box()
+    last = rows.nth(9).locator(".gl-tree-elbow").bounding_box()
+    assert abs(join["x"] - guide["x"]) <= 1
+    assert abs(guide["x"] - last["x"]) <= 1
+    expect(rows.last.locator(".gl-tree-lines")).to_have_count(0)
 
 
 if __name__ == "__main__":

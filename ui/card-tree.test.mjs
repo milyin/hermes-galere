@@ -40,3 +40,13 @@ test('qualify duplicate issue numbers even when the other repository is filtered
   assert.equal(tree[0].filtered[0].label, 'acme/api#42')
   assert.equal(tree[1].label, '#43')
 })
+
+test('continue lines across nested subtrees only while a sibling remains visible', () => {
+  const cards = [
+    card('root'), card('a', 'root'), card('b', 'a'), card('c', 'b'),
+    card('d', 'a'), card('e', 'root'), card('other'),
+  ]
+  const guides = (visible) => cardTree(cards, visible).map((entry) => entry.guides)
+  assert.deepEqual(guides(cards), [[], [1], [1, 2], [1, 2], [1], [], []])
+  assert.deepEqual(guides(cards.filter((row) => row.id !== 'e')), [[], [], [2], [2], [], []])
+})

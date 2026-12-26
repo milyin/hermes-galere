@@ -872,30 +872,55 @@ function CardChoices({ options, selected, change }) {
   )
 }
 
-function CardReferences({ name, refs, depth, span }) {
-  const { open } = useApp()
-  if (!refs.length) return null
+function TreeLines({ depth, guides, branch = true }) {
+  if (!depth) return null
   return (
-    <tr className="gl-card-references" style={{ '--depth': depth }}>
-      <td colSpan={span}>
-        <p>
-          {name}{' '}
-          {refs.map(({ row, label }, i) => (
-            <React.Fragment key={row.id}>
-              {i > 0 && ', '}
-              <button
-                className="gl-text-btn"
-                title={row.title}
-                aria-label={'Open ' + (label || id(row.id)) + ' · ' + row.title}
-                onClick={() => open('card', { card: row.id })}
-              >
-                {label || id(row.id)}
-              </button>
-            </React.Fragment>
-          ))}
-        </p>
-      </td>
-    </tr>
+    <span aria-hidden="true" className="gl-tree-lines">
+      {guides.map((level) => <span key={level} style={{ '--level': level }} />)}
+      {branch && (
+        <span className={guides.at(-1) === depth ? 'gl-tree-join' : 'gl-tree-elbow'} />
+      )}
+    </span>
+  )
+}
+
+function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, span }) {
+  const { open } = useApp()
+  // Hidden prerequisites belong to this card. Dependent links are branches
+  // before the visible children, so their lines may need to continue below.
+  function line(name, refs, { dependent = false, more = false } = {}) {
+    if (!refs.length) return null
+    const level = dependent ? depth + 1 : depth
+    return (
+      <tr className="gl-card-references" style={{ '--depth': level }}>
+        <td colSpan={span}>
+          <TreeLines depth={level} guides={more ? [...guides, level] : guides} branch={dependent} />
+          <p>
+            {name}{' '}
+            {refs.map(({ row, label }, i) => (
+              <React.Fragment key={row.id}>
+                {i > 0 && ', '}
+                <button
+                  className="gl-text-btn"
+                  title={row.title}
+                  aria-label={'Open ' + (label || id(row.id)) + ' · ' + row.title}
+                  onClick={() => open('card', { card: row.id })}
+                >
+                  {label || id(row.id)}
+                </button>
+              </React.Fragment>
+            ))}
+          </p>
+        </td>
+      </tr>
+    )
+  }
+  return (
+    <>
+      {line('Filtered prerequisites', needs.filter((ref) => ref.hidden))}
+      {line('Also needed by', shared, { dependent: true, more: filtered.length > 0 || hasChildren })}
+      {line('Filtered dependents', filtered, { dependent: true, more: hasChildren })}
+    </>
   )
 }
 
@@ -1124,13 +1149,14 @@ export function Cards() {
                 </tr>
               </thead>
               <tbody>
-                {entries.map(({ row, label, depth, needs, shared, filtered }) => (
+                {entries.map(({ row, label, depth, needs, guides, shared, filtered, children }) => (
                   <React.Fragment key={row.id}>
                     <tr
                       style={tree ? { '--depth': depth } : undefined}
                       onClick={() => open('card', { card: row.id })}
                     >
                       <td>
+                        {tree && <TreeLines depth={depth} guides={guides} />}
                         <button
                           className="gl-name"
                           aria-label={'Open card ' + (label ? label + ' ' : '') + row.title}
@@ -1202,16 +1228,10 @@ export function Cards() {
                       </td>
                     </tr>
                     {tree && (
-                      <>
-                        <CardReferences
-                          name="Filtered prerequisites"
-                          refs={needs.filter((ref) => ref.hidden)}
-                          depth={depth}
-                          span={span}
-                        />
-                        <CardReferences name="Also needed by" refs={shared} depth={depth + 1} span={span} />
-                        <CardReferences name="Filtered dependents" refs={filtered} depth={depth + 1} span={span} />
-                      </>
+                      <CardReferences
+                        {...{ depth, guides, needs, shared, filtered, span }}
+                        hasChildren={children.length > 0}
+                      />
                     )}
                   </React.Fragment>
                 ))}

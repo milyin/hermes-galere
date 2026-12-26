@@ -64,7 +64,7 @@ Manual changes to GitHub cards can be reconciled on the next Manager check. Keep
 
 ## Priority and dependencies
 
-Choose **Cards → Tree** to see which tasks need each other. Each dependent card sits one level to the right of its prerequisite. In the example below, #49 needs #46, which needs #42. Choose **List** to return to priority order. Galère remembers the view for this project on this device.
+Choose **Cards → Tree** to see which tasks need each other. Follow the branches on the left from a prerequisite to its indented dependents. In the example below, #49 needs #46, which needs #42. Choose **List** to return to priority order. Galère remembers the view for this project on this device.
 
 ![A search for rotation shows two branches under #42 and lists two filtered dependents](images/card-tree.png)
 

@@ -34,6 +34,7 @@ export function cardTree(cards, visible) {
       shared: [],
       filtered: [],
       depth: 0,
+      guides: [],
     })
   }
 
@@ -60,6 +61,8 @@ export function cardTree(cards, visible) {
     for (let i = node.children.length - 1; i >= 0; i--) {
       const child = node.children[i]
       child.depth = node.depth + 1
+      // Continue each vertical line through the subtree until its last sibling.
+      child.guides = i === node.children.length - 1 ? node.guides : [...node.guides, child.depth]
       stack.push(child)
     }
   }

@@ -621,11 +621,36 @@
 }
 .gl-card-tree tbody tr {
   --indent: min(28px, 18cqw / var(--levels));
+  --row-gap: 6px;
+  position: relative;
   margin-inline-start: calc(var(--depth) * var(--indent));
-  margin-bottom: 6px;
+  margin-bottom: var(--row-gap);
   background: var(--paper);
   border: 1px solid var(--edge);
   border-radius: 9px;
+}
+/* Draw in the gutter, spanning the gap and the row's 1px border. */
+.gl-tree-lines {
+  position: absolute;
+  inset: calc(-1px - var(--row-gap)) 0 -1px -1px;
+  pointer-events: none;
+}
+.gl-tree-lines > span {
+  --level: var(--depth);
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc((var(--level) - var(--depth) - 0.5) * var(--indent));
+  border-inline-start: 1px solid var(--edge);
+}
+.gl-tree-lines > :is(.gl-tree-join, .gl-tree-elbow) {
+  width: calc(var(--indent) / 2);
+  bottom: calc((100% - var(--row-gap)) / 2);
+  border-bottom: 1px solid var(--edge);
+  border-end-start-radius: 5px;
+}
+.gl-tree-lines > .gl-tree-join {
+  border-inline-start: 0;
+  border-radius: 0;
 }
 .gl-root .gl-card-tree :is(td, th) {
   border-bottom: 0;
