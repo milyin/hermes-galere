@@ -305,7 +305,7 @@ def execute(service, staff, action, data):
             run = tx.run(data["run"])
             if run["handled"] or run["worker"] in ("Technician", "RepairService"):
                 raise Error("Choose an active project invocation")
-            runs.terminate(tx, run)
+            runs.cancel(tx, run, action)
             tx.event("run.terminate", run["project"], card=run["card"], run=run["id"])
         else:
             if action == "dependencies":

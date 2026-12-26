@@ -6,7 +6,7 @@ import pytest
 
 from galere import runtime, workspace
 from galere.scheduler import complete
-from galere.store import encode
+from galere.store import Error, encode
 
 from .fake import ISSUE, PR, Lab
 from .test_cards import change
@@ -294,7 +294,7 @@ def test_saved_clean_receipt_does_not_survive_new_files(tmp_path):
     assert "outside the card checkouts" in lab.board()[card]["reason"]
 
 
-def test_restart_during_scratch_check_supersedes_review(tmp_path, monkeypatch):
+def test_restart_during_scratch_check_waits_for_collection(tmp_path, monkeypatch):
     lab = Lab(tmp_path)
     card = lab.create()
     lab.engine.tick()
@@ -302,13 +302,23 @@ def test_restart_during_scratch_check_supersedes_review(tmp_path, monkeypatch):
     run = lab.active("Reviewer")
     lab.reply(run["request"], "accept")
 
+    verify = workspace.verify_review
+
     def restart(*args):
-        # A separate writer can restart the card while the origin check runs.
+        # The origin check runs outside SQLite, but the reply is already saved.
+        with pytest.raises(Error, match="already saved"):
+            lab.operator("card.restart", card=card)
+
+        # A second collector finishes before the first check returns.
+        monkeypatch.setattr(workspace, "verify_review", verify)
+        assert lab.engine.collect(run["request"])
+        assert lab.board()[card]["phase"] == "approval"
         lab.operator("card.restart", card=card)
 
     monkeypatch.setattr(workspace, "verify_review", restart)
-    assert lab.engine.collect(run["request"])
+    assert not lab.engine.collect(run["request"])
     row = lab.board()[card]
     assert row["generation"] == 2 and row["phase"] != "approval"
     with lab.store.transaction(read=True) as tx:
-        assert tx.run(run["id"])["state"] == "cancelled"
+        assert tx.run(run["id"])["result"] == "accept"
+        assert len(tx.all("SELECT 1 FROM events WHERE run=? AND kind='result.applied'", run["id"])) == 1
