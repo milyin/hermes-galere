@@ -171,8 +171,13 @@
 <p>The card shows <strong>waiting for closure</strong> and uses no Worker slot. Work resumes automatically after the prerequisite closes and the other dependencies are ready. If a Worker already reported this blocker, the Manager records the dependency and retries the step once to put it in this wait. Resolve any separate questions first.</p>
 <p>A Developer who discovers a prerequisite includes its URL and any merge requirement in the blocked result as well as the issue comment. During a health check the Technician can use this reason to add the missing prerequisites and put the card into the same wait. If a link is ambiguous or has no card, the Technician can ask the GitHub Manager to check the source and intake eligibility.</p>
 <h2 id="understand-a-cards-status">Understand a card’s status<a class="permalink" href="#understand-a-cards-status" aria-label="Link to Understand a card’s status">#</a></h2>
-<p>Open <strong>Cards → Local settings</strong> to choose which statuses to include, even when no card currently has that status. The selection appears as <strong>Custom statuses</strong> under <strong>Card status</strong>. Choose <strong>All cards</strong> to check the whole board or <strong>Restore defaults</strong> to return to the original view. Galère saves your choices for this project on this device. They have no effect on scheduling.</p>
-<p>You can also turn these columns on or off independently.</p>
+<p>In <strong>Cards</strong>, choose <strong>Filter</strong> or <strong>Columns</strong> beside <strong>New card</strong>. The list changes immediately. <strong>Done</strong>, the close button and Escape all keep your changes. A dot marks a custom view. Galère remembers status and column selections for this project on this device. These choices have no effect on scheduling.</p>
+<ul>
+<li><strong>Filter</strong> searches titles, card IDs and links. <strong>Select all</strong> includes closed and parked work while keeping the search text. To find just one status, choose <strong>Clear</strong> and check that status. You can select a status even when it has no cards. <strong>Restore defaults</strong> clears the search and shows open cards. Search text and the shortcuts from Overview are temporary.</li>
+<li><strong>Columns</strong> controls the optional columns. <strong>Clear</strong> leaves just the card, priority and update time. <strong>Select all</strong> shows every column. <strong>Restore defaults</strong> hides only the pipeline phase and leaves the filter alone.</li>
+</ul>
+<p><a href="/hermes-galere/docs/images/card-filter.png">View the Filter dialog</a> · <a href="/hermes-galere/docs/images/card-columns.png">View the Columns dialog</a></p>
+<p>The optional columns describe different stages of the work.</p>
 <ul>
 <li><strong>Status</strong> shows what is happening now. Operator control and parking take precedence over a running turn, a wait or the pipeline phase.</li>
 <li><strong>Last outcome</strong> shows the most recent operation result in this execution, including decisions and automatic checks. A dash means no result yet. Restarting a card starts a new execution.</li>
