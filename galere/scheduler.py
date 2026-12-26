@@ -378,7 +378,8 @@ def complete(
     """Durably publish a terminal result, even if the gateway is down."""
     with store.transaction("supervisor", at=at, check_wait=check_wait) as tx:
         run = tx.one(
-            "SELECT state,owner,heartbeat,cancel,project FROM runs WHERE request=? AND handled=0", request
+            "SELECT state,owner,heartbeat,cancel,project,card FROM runs WHERE request=? AND handled=0",
+            request,
         )
         if not run or (unless_cancelled and run["cancel"]):
             return False
@@ -394,7 +395,7 @@ def complete(
             encode(metrics or {}),
         ).rowcount
         if saved and shell_groups:
-            ollama_shell.remember_groups(tx, run["project"], shell_groups)
+            ollama_shell.remember_groups(tx, run["project"], run["card"], shell_groups)
         return bool(saved)
 
 
@@ -902,7 +903,10 @@ class Scheduler:
                 free = low.get(workspace.reclaimable_device(tx, card))
                 if free is None:
                     continue
-                cards.command(tx, row["project"], card, "park")
+                try:
+                    cards.command(tx, row["project"], card, "park")
+                except ollama_shell.BackgroundCommand:
+                    continue
                 tx.notice(
                     "disk-" + card,
                     "parked",

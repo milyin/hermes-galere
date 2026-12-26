@@ -219,6 +219,8 @@ Supply `project` and, except when creating, `card`. Use IDs from `overview` and 
 | `card.restart` | Clear sessions and approval, save the previous nonempty card scratch directory and queue the latest workflow. Omit `step` to use the entry. To select a starting step, use a key from `detail` → `restart.steps`. Pass `restart.pipeline` as `pipeline` alongside `step` to reject a changed pipeline name. The `workspace.saved` event identifies the recovery folder and checkouts. |
 | `card.delete` | Clear session associations, remove active checkouts and release the issue for fresh intake. Neither restart nor deletion undoes a published change. |
 
+If `card.park`, `card.restart` or `card.delete` reports a saved result or a running Ollama background command, the action did not take effect. Retry after the scheduler collects the reply and the card’s commands exit.
+
 ### Coding tool checks
 
 A single-tool `check_tools` result includes `model`, `approval: "never"` and `access` (`dangerFullAccess` for [Codex](SETUP.md#how-codex-runs), `allow-all` for [Copilot](SETUP.md#how-copilot-runs)). Both CLIs return `models`, a map from available model IDs to effort levels supported by Galère. A custom Codex provider can supply a default outside this map. In that case leave the Worker’s model blank to use the provider default. An empty list means the model manages its own reasoning. For a mixed project the result is `{"harnesses":{"codex":{…},"copilot":{…}}}`.

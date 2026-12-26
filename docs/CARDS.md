@@ -236,6 +236,8 @@ For the latest Galère run log only, use `hermes galere-session Developer abc123
 
 **Before parking or deleting**, preserve unpublished work you need. Park, restart and delete can stop an active run. None undoes GitHub changes.
 
+If Galère reports a saved reply, let the scheduler collect it and check the new step before retrying. An Ollama command can keep running after a successful turn. If **Park**, **Restart card** or **Delete** reports a background command, let it finish or stop it on the host, then retry. Galère leaves the card and its files in place while you wait.
+
 | Your goal | Action | Result |
 | --- | --- | --- |
 | Repeat an interrupted step | **Retry step** | Clears the failure count and tries the saved step and Worker settings again. Fix the cause first. |
@@ -262,6 +264,6 @@ For a project-wide break, [pause the project](SETUP.md#8-maintenance-and-repair)
 
 ### Automatic parking when disk space is low
 
-After routine cleanup, if free space on the Hermes or scratch disk falls below the [free space minimum](CONFIGURATION.md#installation-settings), Galère parks at most one card per scheduler check across all running projects. It considers cards unchanged for at least seven days, oldest change first. The card must be blocked or waiting for approval, a proposal decision, prerequisites or subtasks. Its saved directory must be nonempty and on an affected disk, even if the project now uses a different folder. Galère skips cards with a hold, an active run, queued messages or pending cleanup.
+After routine cleanup, if free space on the Hermes or scratch disk falls below the [free space minimum](CONFIGURATION.md#installation-settings), Galère parks at most one card per scheduler check across all running projects. It considers cards unchanged for at least seven days, oldest change first. The card must be blocked or waiting for approval, a proposal decision, prerequisites or subtasks. Its saved directory must be nonempty and on an affected disk, even if the project now uses a different folder. Galère skips cards with a hold, an active run, a tracked Ollama background command, queued messages or pending cleanup.
 
 **Parking removes all of the card’s checkouts, including unpublished changes.** The issue stays reserved. Check **Overview → Needs your decision** for the low disk space notice. Choose **View card → Unpark** to resume from the saved step. Recovering disk space alone leaves the card parked.
