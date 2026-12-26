@@ -25,6 +25,14 @@ BASE = "bc16a403c4c4bcbbe9c25275f5b5313433068122"
 REPO = "milyin/hermes-galere"
 PATCHED = ("patched", "patched-cli")
 CASES = ("fresh", "force", "update", "unopened", "repair", *PATCHED)
+PREREQUISITES = {
+    "git": "Git",
+    "gh": "GitHub CLI (gh)",
+    "codex": "Codex CLI",
+    "copilot": "Copilot CLI",
+    "ollama": "Ollama",
+    "github": "GitHub App",
+}
 
 
 @contextmanager
@@ -106,7 +114,7 @@ def observe_gateway(page):
 
 def check_response(result):
     checks = result["checks"]
-    assert {"git", "gh", "codex", "copilot", "github"} <= checks.keys()
+    assert PREREQUISITES.keys() <= checks.keys()
     assert all(checks[k]["configured"] for k in ("git", "gh", "codex"))
     assert not checks["github"]["available"] and not result["ready"] and not result["can_restore"]
 
@@ -179,9 +187,7 @@ def verify_setup(native, app, page, build, label, shots, mounted, http, rpc):
     def verify_table():
         table = app.get_by_role("table", name="Prerequisites")
         expect(table).to_have_attribute("aria-busy", "false")
-        expect(table.get_by_role("rowheader")).to_have_text(
-            ["Git", "GitHub CLI (gh)", "Codex CLI", "Copilot CLI", "GitHub App"]
-        )
+        expect(table.get_by_role("rowheader")).to_have_text(list(PREREQUISITES.values()))
         expect(table).not_to_contain_text("—")
         expect(table.get_by_role("link", name="full access", exact=True)).to_be_visible()
         expect(table.get_by_text("No key", exact=True)).to_be_visible()
@@ -199,7 +205,8 @@ def verify_setup(native, app, page, build, label, shots, mounted, http, rpc):
     capture(app, shots, label)
     path = "gateway RPC" if direct else "HTTP"
     print(
-        f"PASS {label} · PID {live_process(native)[0]} · {build} · {path} · five rows, Codex ready",
+        f"PASS {label} · PID {live_process(native)[0]} · {build} · {path} · "
+        f"{len(PREREQUISITES)} rows, Codex ready",
         flush=True,
     )
     return direct

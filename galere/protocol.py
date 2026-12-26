@@ -129,7 +129,8 @@ def _unique(items):
     return result
 
 
-def _parse(raw):
+def parse_json(raw):
+    """Parse bounded Worker JSON, rejecting duplicates and non-finite numbers."""
     if not isinstance(raw, (str, bytes)) or len(raw) > 64000:
         raise InvalidReply("/", "Missing or oversized response.", "json")
     try:
@@ -203,7 +204,7 @@ def _violation(err, run, result):
 
 
 def decode(raw, run):
-    result = _parse(raw)
+    result = parse_json(raw)
     try:
         SchemaValidator(_envelope(run)).validate_python(result, strict=True)
     except ValidationError as exc:

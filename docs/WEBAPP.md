@@ -39,16 +39,16 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 ## Where is my task?
 
 1. In **Overview**, select **Open cards** for current work, **Awaiting approval** for results or plans awaiting your decision, or **Blocked or waiting** for tasks with an obstacle. **Worker slots** opens **Stats**.
-2. On **Cards**, search for a title, card ID or issue URL. If the task is missing, choose **All cards** under **Card status** to include closed and parked work. **Reset filters** returns to open cards.
+2. Open **Cards → Filter** and search for a title, card ID or issue URL. Choose **Select all** to include closed and parked work in the search. **Restore defaults** clears the search and returns to open cards.
 3. Open a card. Check its [status](CARDS.md#understand-a-cards-status), links and prerequisites. While a card waits to start, **Preview** shows what it would run now. Once work begins, expand **Current route** to see the [captured pipeline](PIPELINES.md#change-a-running-pipeline), the current step and each result. Expand **Instructions** to check the saved Worker, model and prompts. A transferred card also shows its original route. Under **Sessions and runs**, choose **View log** to read an agent’s work. [Take control](CARDS.md#talk-to-a-worker) only if you intend to hold the card and send a message.
-4. If there is no card, check the [issue’s label and author](CARDS.md#intake-label). Open **Runs** and choose `intake` in **Scheduled job**. A new check can take several minutes.
+4. If there is no card, check the [issue’s label and author](CARDS.md#intake-label). Open **Runs → Filter** and choose `intake` in **Scheduled job**. A new check can take several minutes.
 
 [![Cards in a simulated project, including a task waiting on a prerequisite](images/cards.png)](images/cards.png)
 
 ## Why did work stop?
 
-- In **Runs**, filter by **Status**, **Agent** or **Scheduled job**. Choose **View run** to inspect the result, session and log. Skips explain why no run began. Open **View log** beside a skip for the scheduling decision if it is still available.
-- Switch to **Event journal** to see card transitions, human decisions and service actions. **Filter activity** searches the loaded events. Try the card name or agent. Choose **Show earlier events** when available. Choose **Log** beside an event to inspect the operation that produced it.
+- In **Runs → Filter**, narrow the list by **Status**, **Agent** or **Scheduled job**. Choose **View run** to inspect the result, session and log. Skips explain why no run began. Open **View log** beside a skip for the scheduling decision if it is still available.
+- Switch to **Event journal** to see card transitions, human decisions and service actions. Choose **Filter** to search the loaded events. Try the card name or agent. Choose **Show earlier events** when available. Choose **Log** beside an event to inspect the operation that produced it.
 - **Workflow → Schedules** shows the next run time for each job. **History** opens Runs for that job. **Run now** can use model credits and publish to GitHub.
 - **Stats** shows the [timeline, events and usage](SCHEDULES.md#activity-and-stats). Select **All projects** to compare busy periods. Machine readings cover the gateway and the selected projects’ scratch disks.
 - **Stats → Replies** lists invalid replies by Worker, model, step, field and attempt, including ones corrected on retry. Open the log for details. Use [Test reply](PIPELINES.md#test-a-reply) on a sample to reproduce a validation problem without running an agent.
@@ -64,7 +64,7 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 | Use an updated template | **Workflow → workflow.yaml** or **Project → project.yaml** for [three-way merge and conflict help](CONFIGURATION.md#merge-a-template-update) |
 | Change how often GitHub is checked | **Workflow → Schedules** for the [`intake` schedule](SCHEDULES.md#set-a-schedule) |
 | Change the operator, branch, label or project Worker slots | **Project → General** for the [project configuration](CONFIGURATION.md) |
-| Limit concurrent Workers across all projects | [**Settings → System → Global Worker slots**](images/machine-limits.png) for the [shared limit](SCHEDULES.md#worker-slots) |
+| Limit concurrent Workers across projects and one-off local tasks | [**Settings → System → Global Worker slots**](images/machine-limits.png) for the [shared limit](SCHEDULES.md#worker-slots) |
 | Verify repository access or replace a key | **Project → GitHub access** for [App identities](SETUP.md#several-repositories-or-apps) and [key rotation](SETUP.md#storage-and-rotation) |
 | Keep a remote copy of settings and Worker notes | **Project → Backup** for [Git sync](SETUP.md#7-back-up-or-restore-configuration) |
 | Change where new cards store their local checkouts | **Project → General** for the [cards scratch directory](CONFIGURATION.md#cards-scratch-directory) |

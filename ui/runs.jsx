@@ -6,6 +6,7 @@ import {
   Empty,
   Heading,
   Input,
+  ListDialog,
   LogLink,
   Panel,
   Tag,
@@ -102,75 +103,66 @@ function RunHistory({ search: [filters, set], pagination: [pages, page] }) {
         name="Runs"
         note={
           <>
-            One row per turn or skipped start. Times are local. <Doc topic="runs">Find a run</Doc> ·{' '}
+            Local times. The latest page updates automatically. <Doc topic="runs">Find a run</Doc> ·{' '}
             <Doc topic="retention">Log retention</Doc>
           </>
         }
       >
+        <ListDialog
+          active={filtering}
+          summary={
+            !result
+              ? 'Loading runs…'
+              : result.rows.length +
+                (result.rows.length === 1 ? ' entry · ' : ' entries · ') +
+                (before ? 'earlier history' : 'latest first')
+          }
+          clear={() => update({})}
+        >
+          <Input
+            type="search"
+            maxLength={200}
+            label="Find runs"
+            placeholder="Card, result, job or reason"
+            {...bind('query')}
+          />
+          <Input
+            label="Agent"
+            options={[['', 'All agents'], ...agents.map((k) => [k, label(k)])]}
+            {...bind('worker')}
+          />
+          <Input
+            label="Trigger"
+            options={[['', 'All triggers'], ...Object.entries(causes)]}
+            {...bind('cause')}
+          />
+          <Input
+            label="Status"
+            options={[
+              ['', 'All statuses'],
+              ['active', 'Active'],
+              ['finished', 'Finished'],
+              ['failed', 'Failed'],
+              ['cancelled', 'Cancelled'],
+              ['skipped', 'Skipped'],
+            ]}
+            {...bind('state')}
+          />
+          <Input
+            label="Scope"
+            options={[
+              ['', 'All scopes'],
+              ['project', 'This project'],
+              ['installation', 'Installation jobs'],
+            ]}
+            {...bind('scope')}
+          />
+          <Input label="Scheduled job" options={[['', 'All work'], ...jobs]} {...bind('job')} />
+        </ListDialog>
+        {before && <Button onClick={() => move([])}>Latest</Button>}
         <LogLink action="pulse">View scheduler log</LogLink>
         <Button onClick={() => go('Workflow', 'Schedules')}>Check schedules</Button>
       </Heading>
-      <div className="gl-run-filters">
-        <Input
-          type="search"
-          maxLength={200}
-          label="Find runs"
-          placeholder="Card, result, job or reason"
-          {...bind('query')}
-        />
-        <Input
-          label="Agent"
-          options={[['', 'All agents'], ...agents.map((k) => [k, label(k)])]}
-          {...bind('worker')}
-        />
-        <Input
-          label="Trigger"
-          options={[['', 'All triggers'], ...Object.entries(causes)]}
-          {...bind('cause')}
-        />
-        <Input
-          label="Status"
-          options={[
-            ['', 'All statuses'],
-            ['active', 'Active'],
-            ['finished', 'Finished'],
-            ['failed', 'Failed'],
-            ['cancelled', 'Cancelled'],
-            ['skipped', 'Skipped'],
-          ]}
-          {...bind('state')}
-        />
-        <Input
-          label="Scope"
-          options={[
-            ['', 'All scopes'],
-            ['project', 'This project'],
-            ['installation', 'Installation jobs'],
-          ]}
-          {...bind('scope')}
-        />
-        <Input label="Scheduled job" options={[['', 'All work'], ...jobs]} {...bind('job')} />
-      </div>
-      <div className="gl-row">
-        <small role="status">
-          {!result
-            ? 'Loading runs…'
-            : result.rows.length +
-              (result.rows.length === 1 ? ' entry · ' : ' entries · ') +
-              (before ? 'earlier history' : 'latest first · updates automatically')}
-        </small>
-        {filtering && (
-          <Button tone="small ghost" onClick={() => update({})}>
-            Clear filters
-          </Button>
-        )}
-        <span className="gl-spacer" />
-        {before && (
-          <Button tone="small" onClick={() => move([])}>
-            Latest
-          </Button>
-        )}
-      </div>
       <Panel>
         {result?.rows.length > 0 ? (
           <div role="region" aria-label="Run history" className="gl-scroll" tabIndex={0}>
@@ -277,7 +269,7 @@ function RunHistory({ search: [filters, set], pagination: [pages, page] }) {
           </Empty>
         )}
       </Panel>
-      <div className="gl-row">
+      <div className="gl-row gl-list-pages">
         {before && <Button onClick={() => move(pages.slice(0, -1))}>Newer runs</Button>}
         {result?.before && <Button onClick={() => move([...pages, result.before])}>Earlier runs</Button>}
       </div>

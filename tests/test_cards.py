@@ -166,6 +166,35 @@ def test_global_slots_upgrade_and_live_changes(tmp_path):
     assert len(lab.pending) == 2 and second in lab.pending
 
 
+@pytest.mark.parametrize("local_first", [False, True])
+def test_global_slots_include_standalone_worker(tmp_path, local_first):
+    lab = Lab(tmp_path)
+    lab.operator("settings", settings={"global_slots": 1})
+    lab.create()
+    # The foreground CLI owns local reservations outside the Lab launch queue.
+    cli = Scheduler(lab.store, runtime.Processes(lab.store), probe=lambda: lab.metrics)
+    if local_first:
+        cli.reserve_local("First")
+        assert lab.engine.reserve_next(lab.project) is None
+    else:
+        assert lab.engine.reserve_next(lab.project)
+        with pytest.raises(Error, match="global Worker slots"):
+            cli.reserve_local("Second")
+    view = lab.service.read("overview", {})
+    assert view["global_used"] == 1
+    assert view["project"]["used"] == (0 if local_first else 1)
+
+    lab.operator("settings", settings={"global_slots": 0})
+    if local_first:
+        assert lab.engine.reserve_next(lab.project)
+    else:
+        cli.reserve_local("Second")
+    with pytest.raises(Error, match="in progress"):
+        cli.reserve_local("Third")
+    view = lab.service.read("overview", {})
+    assert view["global_used"] == 2 and view["project"]["used"] == 1
+
+
 def test_global_slots_shared_by_jobs_and_cards_across_projects(tmp_path):
     jobs = {"check": dict(agent="Reviewer", cron="* * * * *")}
     lab = Lab(tmp_path)

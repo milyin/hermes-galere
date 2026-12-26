@@ -408,6 +408,7 @@
   gap: 11px;
 }
 .gl-panel-title + .gl-line,
+.gl-timeline-events > .gl-line:first-child,
 .gl-line + .gl-line,
 .gl-panel-title + .gl-pad,
 .gl-panel-title + .gl-flow,
@@ -1040,6 +1041,12 @@
   width: 10px;
   height: 10px;
 }
+.gl-legend.gl-sensors {
+  grid-column: 1 / -1;
+  gap: 4px 16px;
+  padding: 4px 0 8px;
+  font-variant-numeric: tabular-nums;
+}
 .gl-axis-row {
   display: grid;
   grid-template-columns: clamp(150px, 23cqw, 340px) minmax(0, 1fr);
@@ -1127,6 +1134,9 @@
   width: 100%;
   height: 100%;
   position: absolute;
+}
+.gl-sensor-track {
+  min-height: 84px;
 }
 .gl-track .gl-wait,
 .gl-legend .gl-stripe {
@@ -1436,9 +1446,6 @@
 .gl-filters .gl-field:first-child {
   flex: 1.75 1 220px;
 }
-.gl-filters small[role='status'] {
-  padding: 7px 0;
-}
 .gl-references .gl-field:first-child {
   flex: 1 1 125px;
 }
@@ -1621,10 +1628,6 @@
   border: 0;
 }
 
-.gl-root .gl-activity-filters .gl-field {
-  flex: 1 1 270px;
-  max-width: 460px;
-}
 .gl-root .gl-setup-progress li > span:first-child {
   display: inline-flex;
   justify-content: center;
@@ -2732,19 +2735,6 @@
 .gl-switch[aria-label='Run history view'] {
   align-self: flex-start;
 }
-.gl-run-filters {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) repeat(3, minmax(0, 1fr)) minmax(0, 1.3fr) minmax(0, 1fr);
-  gap: 10px;
-  align-items: end;
-}
-.gl-run-filters .gl-field {
-  min-width: 0;
-}
-.gl-run-filters .gl-field select {
-  width: 100%;
-  text-overflow: ellipsis;
-}
 .gl-run-feed .gl-history-table {
   min-width: 720px;
 }
@@ -2871,9 +2861,6 @@
   outline: none;
 }
 @container (max-width:1100px) {
-  .gl-run-filters {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
   .gl-head-tools,
   .gl-root .gl-global {
     gap: 7px;
@@ -2890,9 +2877,6 @@
   }
 }
 @container (max-width:680px) {
-  .gl-run-filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .gl-subtabs {
     gap: 0 12px;
   }
@@ -3023,17 +3007,12 @@
 .gl-forum .gl-heading > div:first-child {
   flex: 1 1 420px;
 }
-.gl-forum-filters,
 .gl-forum-scope {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 0.7fr);
   gap: 12px;
-}
-.gl-forum-scope {
   grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
 }
-.gl-forum-scope select,
-.gl-forum-filters select {
+.gl-forum-scope select {
   max-width: 100%;
   text-overflow: ellipsis;
 }
@@ -3207,9 +3186,6 @@
   }
 }
 @container (max-width:730px) {
-  .gl-forum-filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .gl-topic-head {
     display: none;
   }
@@ -3251,30 +3227,40 @@
   .gl-forum-post time {
     margin-left: 0;
   }
-  .gl-forum-filters .gl-field:nth-child(-n + 2) {
-    grid-column: 1/-1;
-  }
   .gl-topic-meta span + span {
     padding: 0;
     border: none;
   }
 }
 
-.gl-card-settings summary {
+.gl-root .gl-btn.gl-list-custom,
+.gl-root .gl-list-shortcuts .gl-btn[aria-pressed='true'] {
+  background: var(--tint);
+  border-color: var(--accent);
   color: var(--accent);
-  font-weight: 550;
 }
-.gl-card-settings[open] {
-  background: var(--paper);
-  padding: 14px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
+.gl-root .gl-btn.gl-list-custom::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
 }
-.gl-card-settings[open] > * + * {
-  margin-top: 8px;
+/* Keep pagination mounted so new controls inherit inert while Filter is open. */
+.gl-root .gl-list-pages:empty {
+  display: none;
 }
-.gl-status-options {
+.gl-list-options {
   display: grid;
   gap: 4px 12px;
   grid-template-columns: repeat(auto-fit, minmax(min(204px, 100%), 1fr));
+}
+
+@container (max-width:420px) {
+  .gl-heading .gl-list-count {
+    flex-basis: 100%;
+  }
+  .gl-heading .gl-row:has(> .gl-list-count) > .gl-btn {
+    padding-inline: 7px;
+  }
 }
