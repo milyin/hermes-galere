@@ -214,7 +214,7 @@ repositories:
 <tr>
 <td><code>slots</code></td>
 <td>Integer, <code>1</code></td>
-<td>1–128 simultaneous Worker invocations in this project.</td>
+<td>1–128 simultaneous Worker invocations in this project, subject to the <a href="/hermes-galere/docs/configuration/#installation-settings">installation limit</a>.</td>
 </tr>
 <tr>
 <td><code>workspace_root</code></td>
@@ -425,6 +425,11 @@ pipelines:
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>global_slots</code></td>
+<td>0</td>
+<td>Maximum simultaneous <a href="/hermes-galere/docs/schedules/#worker-slots">Workers on this installation</a>, including one-off Ollama tasks. Zero disables the shared limit.</td>
+</tr>
 <tr>
 <td><code>memory_mib</code></td>
 <td>1024</td>
