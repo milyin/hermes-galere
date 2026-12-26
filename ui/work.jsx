@@ -601,7 +601,15 @@ export function Overview() {
   ]
   return (
     <>
-      <Heading name={p.name} note={p.repositories.map((x) => x.name + ' · ' + x.branch).join('   /   ')}>
+      <Heading
+        name={p.name}
+        note={p.repositories.map((repo, index) => (
+          <React.Fragment key={repo.name}>
+            {index > 0 && ' / '}
+            <Link url={'https://github.com/' + repo.name}>{repo.name}</Link> · {repo.branch}
+          </React.Fragment>
+        ))}
+      >
         <Tag tone={project.paused || !live ? 'amber' : 'good'}>
           {project.paused ? 'Paused' : live ? 'Active' : 'Waiting for scheduler'}
         </Tag>
