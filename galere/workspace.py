@@ -12,7 +12,7 @@ import time
 from functools import lru_cache
 from pathlib import Path
 
-from . import host
+from . import host, ollama_shell
 from .config import selected_app
 from .github import cli_environment
 from .store import Error
@@ -390,6 +390,11 @@ def clean(store):
         for record in pending:
             notice = "cleanup-" + record["id"]
             try:
+                # Normal closure queues cleanup without cancelling the card.
+                # A collected turn may still have writers in its shell group.
+                if record["card"]:
+                    with store.transaction() as tx:
+                        ollama_shell.check_cleanup(tx, record["project"], record["card"])
                 work = custom_root(record["root"]) if record["root"] else store.root / "work"
                 path = work / record["path"]
                 expected = ("cards/" if record["card"] else "jobs/") + record["id"]
@@ -421,6 +426,8 @@ def clean(store):
                     pass
                 else:
                     raise Error("Scratch directory still exists after cleanup")
+            except ollama_shell.BackgroundCommand:
+                continue  # Keep the queued cleanup for the next pulse.
             except (OSError, Error) as exc:
                 with store.transaction() as tx:
                     if not tx.option(notice):
