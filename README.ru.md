@@ -10,9 +10,11 @@
 
 За организацию работы отвечают профили Hermes ([Staff](docs/TEAM.md#staff)). [Исполнители](docs/TEAM.md#workers) пишут и проверяют код с помощью Codex или GitHub Copilot. Вы одобряете изменения со своей личной учётной записи GitHub.
 
+После включения плагина команда `hermes galere-local --list` покажет локальные модели Ollama. Попробуйте `hermes galere-local "Назови только упавшие тесты. Экспорт упал. Вход прошёл."`. В **Workflow → Team** можно выбрать **Ollama** для отдельного исполнителя. Остальные агенты сохраняют свои настройки провайдера.
+
 ## Установка
 
-Версия 0.9.0 устанавливается штатным менеджером плагинов Hermes и работает в его веб-интерфейсе. Потребуются Hermes версии 1.0.5 или новее, Git, GitHub CLI (`gh`) и хотя бы один из двух инструментов, Codex CLI или GitHub Copilot CLI. Проверки проводились в Linux под WSL2. Проверка на macOS ещё предстоит. Для публикации в каталоге Nous Research нужен отдельный процесс рецензирования.
+Версия 0.9.0 устанавливается штатным менеджером плагинов Hermes и работает в его веб-интерфейсе. Потребуются Hermes версии 1.0.5 или новее, Git, GitHub CLI (`gh`) и хотя бы один инструмент из списка Codex CLI, GitHub Copilot CLI и [локальный Ollama](docs/SETUP.md#how-ollama-runs). Проверки проводились в Linux под WSL2. Проверка на macOS ещё предстоит. Для публикации в каталоге Nous Research нужен отдельный процесс рецензирования.
 
 В основном профиле Hermes установите Galère напрямую с GitHub и откройте веб-интерфейс.
 
@@ -25,7 +27,7 @@ hermes webapp
 
 **Galère уже установлена?** В профиле по умолчанию выполните `hermes plugins update galere`, перезагрузите страницу Galère и выполните `hermes galere-check`. Если таблица осталась пустой или Hermes сообщает о неизвестной команде, см. [проверку обновления](docs/SETUP.md#verify-an-update).
 
-1. Проверьте таблицу [Prerequisites](docs/SETUP.md#prerequisites). Проверьте Git и `gh`. Под учётной записью, от имени которой работает Hermes, войдите в [Codex](docs/SETUP.md#how-codex-runs), [Copilot](docs/SETUP.md#how-copilot-runs) или в оба сервиса. Нажмите **Check again**.
+1. Проверьте таблицу [Prerequisites](docs/SETUP.md#prerequisites). Проверьте Git и `gh`. Под учётной записью, от имени которой работает Hermes, настройте [Ollama](docs/SETUP.md#how-ollama-runs) или войдите в [Codex](docs/SETUP.md#how-codex-runs), [Copilot](docs/SETUP.md#how-copilot-runs) или в оба сервиса. Нажмите **Check again**.
 2. Выберите **Set up GitHub App**. Приложение публикует изменения от имени бота, а вы одобряете их со своего аккаунта. Используйте [форму GitHub с готовыми настройками](docs/SETUP.md#register-the-bot) или уже созданное приложение. Введите числовой **App ID** и установите приложение в нужный репозиторий.
 3. Нажмите **Import .pem**, чтобы сохранить закрытый ключ в Hermes, затем **Check App**. Ключ можно также [импортировать из терминала](docs/SETUP.md#import-from-a-terminal-instead). Если приложение уже готово, переходите к следующему шагу.
 4. Подготовьте в каждом репозитории GitHub две метки, одну для отбора задач, например `galere`, и обязательную метку `umbrella`. Нажмите **Connect a project**. Укажите адрес репозитория, свой логин GitHub, целевую ветку и метку для отбора задач. Выберите приложение, затем **Verify access → Create project → Keep paused**.

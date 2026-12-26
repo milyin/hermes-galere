@@ -563,10 +563,11 @@ def test_setup_either_cli_and_explicit_team_choices(both, monkeypatch):
     assert {key for key, row in report["checks"].items() if row.get("group") == "coding"} == {
         "codex",
         "copilot",
+        "ollama",
     }
     assert set(report["starter_workers"]) == set(mixed())
     assert do("check_tools", {"harness": "copilot"}) == ACCESS
-    with pytest.raises(Error, match="codex or copilot"):
+    with pytest.raises(Error, match="codex, copilot or ollama"):
         do("check_tools", {"harness": "custom"})
     first = do("create", {"config": project()})
     with both.service.store.transaction(read=True) as tx:
@@ -590,7 +591,7 @@ def test_setup_either_cli_and_explicit_team_choices(both, monkeypatch):
         do("create", {"config": project(name="No fallback", workers=mixed())})
     monkeypatch.setattr(copilot, "check_access", unavailable)
     assert not both.inspect()["ready"] and not both.inspect()["can_restore"]
-    with pytest.raises(InvalidFields, match="Set up Codex or Copilot"):
+    with pytest.raises(InvalidFields, match="Set up Codex, Copilot or Ollama"):
         do("create", {"config": project()})
 
 
@@ -703,4 +704,25 @@ def test_codex_model_edits_checked_when_active_or_at_start(both):
     service.projects.pause(pid, True)
     do("configure", update)
     with pytest.raises(InvalidFields, match="Codex model fast supports"):
+        do("resume", {"project": pid})
+
+
+def test_ollama_only_team_and_explicit_check_without_sign_in(both, monkeypatch):
+    from galere import ollama
+
+    access = dict(model="local:7b", models={"local:7b": []}, access="local", approval="never", backend="http")
+    monkeypatch.setattr(ollama, "check_access", lambda _: access)
+    both.tools.update(codex=False, copilot=False, ollama=True)
+    report = both.inspect()
+    assert report["ready"] and report["checks"]["ollama"]["model"] == "local:7b"
+    do = both.service.operator
+    assert do("check_tools", {"harness": "ollama"}) == access
+    pid = do("create", {"config": project(name="Local")})
+    assert do("check_tools", {"project": pid}) == access
+    with both.service.store.transaction(read=True) as tx:
+        team = tx.project(pid)["config"]["workers"]
+        assert all(w["harness"] == "ollama" and w["effort"] == "none" for w in team.values())
+        assert not any(w.get("ollama_shell") for w in team.values())
+    both.tools["ollama"] = False
+    with pytest.raises(InvalidFields, match="Ollama CLI"):
         do("resume", {"project": pid})

@@ -159,7 +159,7 @@ For a **manual card without a GitHub issue**, choose **Authorize delivery** for 
 
 ## Sessions and workspaces
 
-A **session** is one Worker’s conversation in Codex or Copilot. A **turn** is one request and response. The project **workspace** is remote. It includes repositories, issues, pull requests and linked sources such as wikis. On the gateway, each Worker has separate local checkouts under the [cards scratch directory](CONFIGURATION.md#cards-scratch-directory). A Developer and a Reviewer have separate sessions and checkouts. Repeated turns normally reuse each Worker’s own session. Closing the WebApp leaves active runs alone.
+A **session** is one Worker’s conversation in Codex, Copilot or [local Ollama](SETUP.md#how-ollama-runs). A **turn** is one request and response. The project **workspace** is remote. It includes repositories, issues, pull requests and linked sources such as wikis. On the gateway, each Worker has separate local checkouts under the [cards scratch directory](CONFIGURATION.md#cards-scratch-directory). A Developer and a Reviewer have separate sessions and checkouts. Repeated turns normally reuse each Worker’s own session. Closing the WebApp leaves active runs alone.
 
 **Cards** shows the disk space used by each card folder, including checkouts and temporary files from all its Workers. Open a card to check its size after **Park**. Galère waits for active work to stop, removes the entire folder and checks that it is gone. **Cleanup pending** means removal is still queued. If removal fails, Galère retries on the next scheduler check. Check the scratch disk and permissions if the message persists.
 
@@ -171,11 +171,13 @@ A scheduled run starts a fresh session. Previous sessions and scheduled runs can
 
 Use **Cards → open a card → Sessions and runs ↓**. Choose the Worker that did the work you want to discuss. Reading a log or copying a command leaves the card running. A private conversation can change files and GitHub, but it never counts as delivery approval. Keep lasting decisions on the issue.
 
+For an Ollama session, use WebApp chat. Galère supplies up to four previous finished turns from the same session, including redacted questions, answers and short summaries of earlier outcomes. A restart starts a new conversation. Expired logs cannot be recalled. Read-only Workers can discuss a change and identify missing access. A step requiring publication needs a Worker with write access.
+
 <span id="connect-with-codex-in-a-terminal"></span>
 
 ### Connect in a terminal
 
-Galère shows the CLI beside each Worker. Use the same command format for both programs. If the Developer used Codex and the Reviewer used Copilot, `hermes galere-session Reviewer abc1234 --take` opens Copilot.
+For Codex and Copilot, Galère shows the CLI beside the Worker. Use the same command format for both programs. If the Developer used Codex and the Reviewer used Copilot, `hermes galere-session Reviewer abc1234 --take` opens Copilot.
 
 1. Choose **Copy command** next to the Worker. You can also find the command above that Worker’s log. If your browser blocks clipboard access, the command is selected so you can press Ctrl+C or ⌘C.
 2. On the [computer running Hermes](TEAM.md#gateway), open a terminal as the gateway user with the default Hermes profile and the same CLI home as the gateway. Paste the command. Here `abc1234` is an example of a unique card ID prefix. The button copies the full ID.
