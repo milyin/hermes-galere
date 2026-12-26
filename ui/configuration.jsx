@@ -161,7 +161,7 @@ function assignments(cfg, name) {
     ...Object.entries(cfg.schedules)
       .filter(([, j]) => j.agent === name)
       .map(([k, j]) => 'Schedule ' + k + (j.enabled ? '' : ' (off)')),
-    ...cfg.repositories.filter((r) => Object.hasOwn(r.identities, name)).map((r) => 'Identity on ' + r.name),
+    ...cfg.resources.filter((r) => Object.hasOwn(r.identities, name)).map((r) => 'Identity on ' + r.name),
   ]
 }
 function usedBy(d) {
@@ -755,7 +755,7 @@ export function Team({ workflow, installation = false }) {
         name="Workers"
         sub={
           <>
-            Each Worker has separate checkouts in the <Doc topic="workspace">cards scratch directory</Doc>.{' '}
+            Each Worker has separate checkouts in the <Doc topic="scratch">card scratch directory</Doc>.{' '}
             <Doc topic="memory">Memory</Doc> changes take effect next turn. Worker settings apply to new
             starts and scheduled runs.
           </>

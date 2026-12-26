@@ -47,7 +47,7 @@ import {
 
 const tabs = ['General', 'GitHub access', 'Backup', 'project.yaml']
 const scopes = {
-  General: 'Repository, operator and issue selection for this project.',
+  General: 'Project resources, operator and issue selection for this project.',
   'GitHub access':
     'Choose the bot that acts for each repository. Private keys are shared by App ID on this installation.',
   Backup: 'Sync this project’s settings and Worker notes with a dedicated GitHub repository.',
@@ -141,7 +141,7 @@ function normalize(cfg) {
   next.name = next.name.trim()
   next.operator = next.operator.trim().replace(/^@/, '')
   next.label = next.label.trim()
-  for (const repo of [...next.repositories, ...(next.backup ? [next.backup] : [])]) {
+  for (const repo of [...next.resources, ...(next.backup ? [next.backup] : [])]) {
     repo.name = repoName(repo.name)
     repo.branch = repo.branch.trim()
   }
@@ -197,8 +197,8 @@ export function ProjectPage() {
   }, [])
   const cfg = editor.form
   const scratch = useQuery(
-    section === 'General' && cfg.workspace_root ? 'check_scratch' : null,
-    { workspace_root: cfg.workspace_root },
+    section === 'General' && cfg.project_scratch_directory ? 'check_scratch' : null,
+    { project_scratch_directory: cfg.project_scratch_directory },
     0,
     350,
   )
@@ -218,7 +218,7 @@ export function ProjectPage() {
   const model = {
     cfg,
     patch,
-    errors: { ...errors, workspace_root: scratch?.error || errors.workspace_root },
+    errors: { ...errors, project_scratch_directory: scratch?.error || errors.project_scratch_directory },
     dirty: editor.dirty,
     check,
     verify,
@@ -377,9 +377,9 @@ function Project({ cfg, patch, errors }) {
             />
           </div>
           <Input
-            label="Cards scratch directory"
-            {...bind('workspace_root')}
-            note="Use an existing, writable absolute directory on the gateway without symbolic links. Loss of access pauses the project. Leave blank for Hermes storage. Applies when cards first start or restart. Saved in project Git."
+            label="Project scratch directory"
+            {...bind('project_scratch_directory')}
+            note="Local root for all card scratch directories. Use an existing, writable absolute directory on the gateway without symbolic links. Loss of access pauses the project. Leave blank for Hermes storage. Applies when cards first start or restart. Saved in project Git."
           />
           <Input
             label="Project instructions"
@@ -396,35 +396,35 @@ function Project({ cfg, patch, errors }) {
         </div>
       </Panel>
       <Panel
-        name="Repositories"
+        name="Project resources"
         sub={
           <>
-            The <Doc topic="manager">GitHub Manager</Doc> checks all repositories here. Choose a target branch
+            The <Doc topic="manager">GitHub Manager</Doc> checks each remote repository. Choose a destination branch
             and a <Doc topic="repositories">default bot</Doc> for each.
           </>
         }
       >
-        {cfg.repositories.map((repo, i) => {
+        {cfg.resources.map((repo, i) => {
           const change = (key, value) =>
-            patch({ repositories: cfg.repositories.map((r, j) => (i === j ? { ...repo, [key]: value } : r)) })
+            patch({ resources: cfg.resources.map((r, j) => (i === j ? { ...repo, [key]: value } : r)) })
           const field = (key) => ({
             value: repo[key],
             onChange: (v) => change(key, v),
-            error: errors['repositories.' + i + '.' + key],
+            error: errors['resources.' + i + '.' + key],
           })
           const assignment = repo.identities || {}
-          const suffix = cfg.repositories.length === 1 ? '' : ' ' + (i + 1)
+          const suffix = cfg.resources.length === 1 ? '' : ' ' + (i + 1)
           return (
             <div key={i} className="gl-pad gl-rule">
               <div className="gl-form">
                 <Input
-                  label={'Repository' + suffix}
+                  label={'GitHub repository' + suffix}
                   placeholder="octocat/widgets"
-                  note="GitHub URL or owner/repository"
+                  note="GitHub URL or owner/repo"
                   {...field('name')}
                 />
                 <Input
-                  label={'Target branch' + suffix}
+                  label={'Destination branch' + suffix}
                   note="Existing branch for delivery"
                   {...field('branch')}
                 />
@@ -442,11 +442,11 @@ function Project({ cfg, patch, errors }) {
                   </Link>
                 )}
                 <span className="gl-spacer" />
-                {cfg.repositories.length > 1 && (
+                {cfg.resources.length > 1 && (
                   <Button
                     tone="dangerText small"
                     aria-label={'Remove repository ' + (i + 1)}
-                    onClick={() => patch({ repositories: cfg.repositories.filter((_, k) => k !== i) })}
+                    onClick={() => patch({ resources: cfg.resources.filter((_, k) => k !== i) })}
                   >
                     Remove repository
                   </Button>
@@ -482,17 +482,17 @@ function Project({ cfg, patch, errors }) {
         <div className="gl-line">
           <Button
             icon="plus"
-            disabled={cfg.repositories.length >= 50}
+            disabled={cfg.resources.length >= 50}
             onClick={() =>
               patch({
-                repositories: [
-                  ...cfg.repositories,
-                  { name: '', branch: 'main', app: aliases[0], identities: {} },
+                resources: [
+                  ...cfg.resources,
+                  { type: 'github_repository', name: '', branch: 'main', app: aliases[0], identities: {} },
                 ],
               })
             }
           >
-            Add repository
+            Add GitHub repository
           </Button>
           <small>Verify access in GitHub access before starting new work.</small>
         </div>
@@ -520,7 +520,7 @@ function Project({ cfg, patch, errors }) {
 function AddApp({ cfg, patch, close }) {
   const { focusInvalid } = useApp()
   const [alias, set] = useState('')
-  const repos = [...cfg.repositories, cfg.backup]
+  const repos = [...cfg.resources, cfg.backup]
     .filter(Boolean)
     .map((r) => repoName(r.name))
     .filter(validRepo)
@@ -532,7 +532,7 @@ function AddApp({ cfg, patch, close }) {
   const backupOnly =
     cfg.backup &&
     repo === repoName(cfg.backup.name) &&
-    !cfg.repositories.some((r) => repoName(r.name) === repo)
+    !cfg.resources.some((r) => repoName(r.name) === repo)
   const [id, enter] = useState('')
   const [error, warn] = useState({})
   const dismiss = useDismiss(!!alias || !!id, close)
@@ -624,13 +624,13 @@ function AppIdentity({ model, name, added, initialRepo }) {
   const app = cfg.apps[name]
   const choices = [
     ...new Set(
-      [...cfg.repositories, cfg.backup]
+      [...cfg.resources, cfg.backup]
         .filter(Boolean)
         .map((r) => repoName(r.name))
         .filter(validRepo),
     ),
   ]
-  const uses = cfg.repositories.filter(
+  const uses = cfg.resources.filter(
     (r) => r.app === name || Object.values(r.identities || {}).includes(name),
   )
   const backup = cfg.backup?.app === name
@@ -1053,7 +1053,7 @@ const limits = {
     'Free disk minimum (MiB)',
     0,
     null,
-    'Applies to Hermes and cards scratch disks. Below this limit, each check can park one waiting card idle for at least 7 days on the affected disk and remove its checkouts, including unpublished changes.',
+    'Applies to Hermes and project scratch disks. Below this limit, each check can park one waiting card idle for at least 7 days on the affected disk and remove its checkouts, including unpublished changes.',
   ],
   cpu_percent: ['CPU limit (%)', 0, 100, 'Wait when measured use reaches this percentage.'],
   cpu_temperature_c: [
@@ -1227,7 +1227,7 @@ function GitHubSettings() {
     return (
       <Input
         key={role}
-        label={repo && cfg.repositories.length > 1 ? label(role) + ' · ' + repo.name : label(role)}
+        label={repo && cfg.resources.length > 1 ? label(role) + ' · ' + repo.name : label(role)}
         value={app || ''}
         options={options}
         onChange={(v) =>
@@ -1295,7 +1295,7 @@ function GitHubSettings() {
           name={'Project profiles · ' + cfg.name}
           sub="Each choice saves a repository assignment to project Git. Manage Worker and repository defaults in Project → General."
         >
-          {cfg.repositories.map((repo) => (
+          {cfg.resources.map((repo) => (
             <div className="gl-pad gl-rule gl-stack" key={repo.name}>
               <strong>{repo.name}</strong>
               <div className="gl-form">

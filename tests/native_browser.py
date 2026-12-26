@@ -267,7 +267,7 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             nav("workflow.yaml")
             workflow = app.get_by_role("textbox", name="workflow.yaml", exact=True)
             text = workflow.input_value()
-            assert "operations:" in text and "repositories:" not in text
+            assert "operations:" in text and "resources:" not in text
             workflow.fill("# Keep my instructions\n" + text)
             button("Validate")
             has("Both files are valid. No changes were saved.")
@@ -275,7 +275,7 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             has("Saved to project Git")
             nav("project.yaml")
             settings = app.get_by_role("textbox", name="project.yaml", exact=True)
-            assert "repositories:" in settings.input_value() and "operations:" not in settings.input_value()
+            assert "resources:" in settings.input_value() and "operations:" not in settings.input_value()
             button("Merge")
             has("This draft already includes the installed template.")
             nav("workflow.yaml")

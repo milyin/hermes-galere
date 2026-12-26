@@ -76,11 +76,12 @@ Manual changes to GitHub cards can be reconciled on the next Manager check. Keep
 
 Choose **Cards → Tree** to see which tasks need each other. Follow the branches on the left from a prerequisite to its indented dependents. In the example below, #49 needs #46, which needs #42. Choose **List** to return to priority order. Galère remembers the view for this project on this device.
 
-![A search for rotation shows two branches under #42 and lists two filtered dependents](images/card-tree.png)
+![The rotation guide in #49 has a branch listing two filtered prerequisites, open PORT-53 and closed PORT-51](images/card-tree.png)
 
 - When several prerequisites are visible, the card appears once under the first in priority order. The other prerequisites link to it in a slim **Also needed by** row.
-- A slim **Filtered dependents** row lists direct dependents hidden by your search or workflow filters. **Filtered prerequisites** lists hidden prerequisites. A card with no visible prerequisite starts its own branch.
-- Select a card name in a slim row to open that card without changing the filter. Matching issue numbers from different repositories include the repository name.
+- A card with no visible prerequisite starts its own branch. A search or filter can hide direct prerequisites and dependents. They appear in separate **Filtered** rows one level below the card. Hover over a row to see which relationship it shows.
+- Each filtered row lists open cards first. In the example, **Filtered open PORT-53, closed PORT-51** lists two prerequisites of #49.
+- Select a card name in a slim row to open that card without changing the filter.
 
 In **Cards**, select the number in the **Priority** column, or open a card and choose **Edit priority**. Enter the new base priority and choose **Save priority**. This changes only the card’s priority. The list shows the effective priority used for scheduling, so a higher inherited priority or a plan can keep the card in the same position. Editing the base priority leaves the Architect’s plan unchanged.
 
@@ -112,15 +113,19 @@ In **Cards**, read across a row to see where work is, what is running and what m
 
 | Column | What it tells you |
 | --- | --- |
-| Current step | The assigned Worker, decision or automatic check, with the pipeline and step names underneath. A step that needs intervention also shows **Blocked**, **Stalled** or **Invalid pipeline**. |
+| Current step | The assigned Worker, decision or automatic check, followed by its route and step. A step that needs intervention also shows **Blocked**, **Stalled** or **Invalid pipeline**. |
 | Run | The Worker on the active run and whether the slot is reserved, the turn is running or Galère is verifying the reply. A chat may involve a different Worker from the step assignment. |
-| Last outcome | The last recorded result in this execution, including decisions and automatic checks. A dash means no result yet. Restarting starts a new execution. |
+| Last outcome | The Worker, decision or automatic check that produced the latest result in this execution, followed by its route and step and a badge with the result. A dash means no result yet. Restarting starts a new execution. |
 | Hold | **Operator control** freezes automation while you talk to a Worker. **Parked** keeps history and releases the checkouts. |
 | Unmet prerequisites | Each prerequisite that still prevents progress. Select a title to open that card. Open the dependent card to see all prerequisites and closure requirements. |
 
-For example, after you approve two stacked PRs, both cards can show `develop / merge` and the outcome `approve`. One row shows **Merger · Running**. The other shows **No active run** and names the first card under **Unmet prerequisites**. The Merger can start the second task once the first closes and capacity is available.
+In both columns, **Route / step** shows the pipeline name first and the step name second. Select the link to open that step in the card’s captured workflow, even if the card has moved to another route. While a card waits for a Worker slot, the links open previews from the current project settings.
 
-[View both approved cards at the merge step](images/merge-cards.png)
+An automatic check can move a queued card to another route. For example, if `gate / check` returns `satisfied` and sends the card to `develop / develop`, **Last outcome** opens the check on `gate` and **Current step** opens the Developer step on `develop`. [View both route previews](images/queued-route.png)
+
+For example, after you approve two stacked PRs, both cards can show **Merger** at `develop / merge`. Under **Last outcome**, **Delivery decision** at `develop / decision` shows `approve`. One row shows **Merger · Running**. The other shows **No active run** and names the first card under **Unmet prerequisites**. The Merger can start the second task once the first closes and capacity is available.
+
+[View both approved cards at the merge step](images/merge-cards.png) · [Open the decision that produced the outcome](images/outcome-route.png)
 
 ### Find cards by workflow details
 
@@ -178,11 +183,17 @@ The Manager checks evidence on subsequent passes. The Merger prepares related ch
 
 For a **manual card without a GitHub issue**, choose **Authorize delivery** for code or **Approve without delivery** for a result that needs no merge. Check the delivered result and use **Close card** after the prerequisites close.
 
-## Sessions and workspaces
+<a id="sessions-and-workspaces"></a>
 
-A **session** is one Worker’s conversation in Codex, Copilot or [local Ollama](SETUP.md#how-ollama-runs). A **turn** is one request and response. The project **workspace** is remote. It includes repositories, issues, pull requests and linked sources such as wikis. On the gateway, each Worker has separate local checkouts under the [cards scratch directory](CONFIGURATION.md#cards-scratch-directory). A Developer and a Reviewer have separate sessions and checkouts. Repeated turns normally reuse each Worker’s own session. Closing the WebApp leaves active runs alone.
+## Sessions and card scratch directories
 
-**Cards** shows the disk space used by each card folder, including checkouts and temporary files from all its Workers. Open a card to check its size after **Park**. Galère waits for active work to stop, removes the entire folder and checks that it is gone. **Cleanup pending** means removal is still queued. If removal fails, Galère retries on the next scheduler check. Check the scratch disk and permissions if the message persists.
+A **session** is one Worker’s conversation in Codex, Copilot or [local Ollama](SETUP.md#how-ollama-runs). A **turn** is one request and response. Repeated turns normally reuse each Worker’s own session. Closing the WebApp leaves active runs alone.
+
+**Project resources** are remote. A project can use [several GitHub repositories](SETUP.md#several-repositories-or-apps), each with its own destination branch. Issues and PRs stay on GitHub.
+
+On the gateway, the [project scratch directory](CONFIGURATION.md#project-scratch-directory) is the local root for the project’s cards. Each **card scratch directory** holds all the local files for one card. The Developer and Reviewer each have their own checkouts and temporary files inside it.
+
+**Cards** shows the disk space used by each card scratch directory, including checkouts and temporary files from all its Workers. Open a card to check its size after **Park**. Galère waits for active work to stop, removes the entire folder and checks that it is gone. **Cleanup pending** means removal is still queued. If removal fails, Galère retries on the next scheduler check. Check the scratch disk and permissions if the message persists.
 
 The reading uses allocated space, skips symbolic link targets and counts hard links within the folder once. A missing folder shows **0 B**. **Unavailable** means Galère could not measure it. Free space can increase by less than the reading if other programs still have files open or other folders share the same data.
 
@@ -234,8 +245,8 @@ For the latest Galère run log only, use `hermes galere-session Developer PORT-4
 | Your goal | Action | Result |
 | --- | --- | --- |
 | Repeat an interrupted step | **Retry step** | Clears the failure count and tries the saved step and Worker settings again. Fix the cause first. |
-| Free disk space and keep the issue reserved | **Park** | Stops work, drops queued messages and removes the entire card folder, including unpublished files. **Unpark** rebuilds clean checkouts on demand and can reuse retained CLI history. |
-| Start with an updated workflow | **Restart card** | Returns to the queue at the pipeline entry or the selected **Starting step**. Captures the [latest workflow](PIPELINES.md#change-a-running-pipeline) when work starts. Clears approval, holds, messages and session associations. Saves the old card directory and starts with fresh checkouts. Keeps the source, prerequisites and history. |
+| Free disk space and keep the issue reserved | **Park** | Stops work, drops queued messages and removes the entire card scratch directory, including unpublished files. **Unpark** rebuilds clean checkouts on demand and can reuse retained CLI history. |
+| Start with an updated workflow | **Restart card** | Returns to the queue at the pipeline entry or the selected **Starting step**. Captures the [latest workflow](PIPELINES.md#change-a-running-pipeline) when work starts. Clears approval, holds, messages and session associations. Saves the old card scratch directory and starts with fresh checkouts. Keeps the source, prerequisites and history. |
 | Release the issue entirely | **Delete** | Removes the card from use, clears dependency links and releases its issue. An open eligible issue may immediately get a new card. Historical statistics retain a deletion marker. |
 
 **Choose where to restart.** Open **Restart card** and check the pipeline name. If you need a different pipeline, cancel and change it under **Edit** first. Leave **Starting step** at its default to start from the beginning. To skip earlier steps, choose a step from the latest saved pipeline and confirm **Restart card**. The choice applies to this restart only. Steps that need prior evidence, such as a merge after approval, are unavailable.
@@ -246,14 +257,14 @@ On a GitHub card, only the task link stays on the card. To review an existing de
 
 After a restart, wait for a fresh review of each current PR head and give new approval. This also applies when the Developer republishes the same revision or you request changes at a decision step. If a PR needs to be added or removed, request a revision so the Developer can publish the complete set for a new review.
 
-**Recover work after a restart.** Once the Worker stops, Galère renames the entire nonempty card folder on the same disk. This keeps local branches, reflogs, staged and unstaged edits, untracked files and temporary files even if GitHub is unreachable. Restart never pushes changes. If Galère cannot save the folder, the card stays in **Cleanup pending** and no new Worker starts. Check access to the disk and whether the destination already exists. Move any conflicting folder somewhere safe before the next retry.
+**Recover work after a restart.** Once the Worker stops, Galère renames the entire nonempty card scratch directory on the same disk. This keeps local branches, reflogs, staged and unstaged edits, untracked files and temporary files even if GitHub is unreachable. Restart never pushes changes. If Galère cannot save the folder, the card stays in **Cleanup pending** and no new Worker starts. Check access to the disk and whether the destination already exists. Move any conflicting folder somewhere safe before the next retry.
 
-In **Runs → Event journal**, find **Scratch directory saved on restart**. Select the card name and title to open its details.
+In **Runs → Event journal**, find **Card scratch directory saved on restart**. Select the card name and title to open its details.
 
 ![Event journal showing the saved directory notice and the link to PROJ-local-1](images/restart-journal.png)
 
-1. Expand **Scratch directories saved on restart**. Find the Worker and repository in the relevant entry.
-2. On the gateway, look under the [cards scratch directory](CONFIGURATION.md#cards-scratch-directory) in use before restart. The default is `work` in Galère’s plugin data. Open `cards/<card>.restart-<generation>/<Worker>/<owner>--<repository>` there.
+1. Expand **Card scratch directories saved on restart**. Find the Worker and repository in the relevant entry.
+2. On the gateway, look under the [project scratch directory](CONFIGURATION.md#project-scratch-directory) in use before restart. The default is `work` in Galère’s plugin data. Open `cards/<card>.restart-<generation>/<Worker>/<owner>--<repository>` there.
 3. Check `git status`, `git branch -vv` and `git reflog`. Compare local commits with the current remote before discarding anything. A clean working tree can still contain unpushed commits.
 4. Copy out anything you need, then remove the saved folder manually when safe. Galère keeps even fully published checkouts until you remove them. Saved folders consume disk space separately from **Card disk now**. The event remains in history after removal.
 

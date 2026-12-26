@@ -16,14 +16,14 @@ external_issues: authorize
 # Relative weight when choosing a project for each card start (1–9999).
 priority: 1
 
-# Cards scratch directory. Use an existing writable absolute directory. Leave empty to use Hermes storage.
-workspace_root: ''
+# Project scratch directory. Use an existing writable absolute directory. Leave empty to use Hermes storage.
+project_scratch_directory: ''
 
 # Guidance for every Worker in this project.
 instructions: ''
 
-# Work repositories, registered App aliases and per-Worker defaults. Keep keys in Hermes.
-repositories: []
+# Project resources. Example entry: {type: github_repository, name: owner/repo, branch: main}
+resources: []
 apps: {}
 
 # Default App alias by Worker. Repository assignments take precedence.

@@ -21,6 +21,7 @@ from pydantic import (
 from . import documents
 from . import pipelines as flow
 from . import steps as library
+from .resources import project_fields
 from .store import Error
 
 Name = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z][a-zA-Z0-9_-]{0,47}$")]
@@ -53,8 +54,10 @@ def _explain(item):
         return item["msg"].removeprefix("Value error, ")
     if kind == "extra_forbidden":
         return "Remove the unrecognized field. Check the project document format."
-    if field == "name" and (group in ("repositories", "backup") or kind == "string_pattern_mismatch"):
+    if field == "name" and (group in ("resources", "backup") or kind == "string_pattern_mismatch"):
         return "Use owner/repository, for example octocat/widgets. Omit the URL and .git suffix."
+    if group == "resources" and field == "type":
+        return "Choose the GitHub repository resource type (github_repository)."
     specific = {
         "name": "Enter a project name of up to 100 characters.",
         "card_prefix": "Use up to eight letters or digits for the card prefix.",
@@ -138,6 +141,10 @@ class Repository(Document):
         if value.split("/")[1] in (".", "..") or value.lower().endswith(".git"):
             raise ValueError("Use owner/repository without a .git suffix")
         return value
+
+
+class GitHubRepository(Repository):
+    type: Literal["github_repository"]
 
 
 class BackupSource(Repository):
@@ -268,9 +275,9 @@ class Project(Document):
     github_card_name: Literal["issue", "repository-issue"] = "issue"
     slots: int = Field(default=1, ge=1, le=128)
     priority: int = Field(default=1, ge=1, le=9999)
-    workspace_root: str = Field(default="", max_length=4096)
+    project_scratch_directory: str = Field(default="", max_length=4096)
     loop_limit: int = Field(default=3, ge=1, le=100)
-    repositories: list[Repository] = Field(min_length=1, max_length=50)
+    resources: list[GitHubRepository] = Field(min_length=1, max_length=50)
     apps: dict[Name, App] = Field(min_length=1, max_length=100)
     workers: dict[Name, Worker] = Field(min_length=1, max_length=100)
     staff: dict[Name, Staff]
@@ -285,9 +292,9 @@ class Project(Document):
     external_issues: Literal["authorize", "allow"] = "authorize"
     backup: Backup | None = None
 
-    @field_validator("workspace_root")
+    @field_validator("project_scratch_directory")
     @classmethod
-    def validate_workspace_root(cls, value):
+    def validate_project_scratch_directory(cls, value):
         if not value:
             return ""
         path = Path(value)
@@ -298,7 +305,7 @@ class Project(Document):
             or value.startswith("//")
             or any(ord(char) < 32 for char in value)
         ):
-            raise ValueError("Enter an absolute cards scratch directory without .. or leave it empty.")
+            raise ValueError("Enter an absolute project scratch directory without .. or leave it empty.")
         return str(path)
 
     @field_validator("base_prompts")
@@ -314,7 +321,10 @@ class Project(Document):
     @model_validator(mode="before")
     @classmethod
     def seed_workflow(cls, value):
-        if isinstance(value, dict) and not {"pipelines", "steps"}.intersection(value):
+        if not isinstance(value, dict):
+            return value
+        value = project_fields(value)
+        if not {"pipelines", "steps"}.intersection(value):
             return {**documents.seed(), **value}
         return value
 
@@ -322,11 +332,11 @@ class Project(Document):
     def cross_check(self):
         if set(self.staff) != {"GitHubManager", "ProjectManager"} or set(self.workers) & STAFF:
             raise ValueError("Reserve Staff names and configure both project profiles")
-        if len({r.name.lower() for r in self.repositories}) != len(self.repositories):
+        if len({r.name.lower() for r in self.resources}) != len(self.resources):
             raise ValueError("Repository names must be distinct")
-        if len({r.name.lower().replace("/", "--") for r in self.repositories}) != len(self.repositories):
+        if len({r.name.lower().replace("/", "--") for r in self.resources}) != len(self.resources):
             raise ValueError("Repository names map to the same checkout directory")
-        for r in self.repositories + ([self.backup] if self.backup else []):
+        for r in self.resources + ([self.backup] if self.backup else []):
             if r.app not in self.apps or set(r.identities.values()) - self.apps.keys():
                 raise ValueError(f"{r.name} references an unknown App")
             if r.identities.keys() - self.workers.keys() - self.staff.keys():

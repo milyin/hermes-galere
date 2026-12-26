@@ -113,8 +113,8 @@ export function skipReason(reason) {
     global_slots: 'All global Worker slots were in use. Review the limit in Settings → System.',
     memory: 'Available memory was below the installation minimum.',
     disk: 'Free disk space was below the installation minimum.',
-    workspace_disk: 'Free space on the cards scratch disk was below the installation minimum.',
-    workspace_unavailable: 'Check the cards scratch directory, mount and write permissions on the gateway.',
+    workspace_disk: 'Free space on the project scratch disk was below the installation minimum.',
+    workspace_unavailable: 'Check the project scratch directory, mount and write permissions on the gateway.',
     cpu: 'CPU usage reached the installation limit.',
     cpu_temperature: 'CPU temperature reached the installation limit.',
   }

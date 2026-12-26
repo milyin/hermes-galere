@@ -35,7 +35,7 @@ def reference(cfg, link, kind=None):
     match = LINK.fullmatch(link) if isinstance(link, str) else None
     if not match or (kind and kind != match[2]):
         raise Error("Expected a GitHub link to a configured repository")
-    repo = next((r for r in cfg["repositories"] if r["name"].lower() == match[1].lower()), None)
+    repo = next((r for r in cfg["resources"] if r["name"].lower() == match[1].lower()), None)
     if not repo:
         raise Error("Repository is outside this project")
     return repo, match[2], int(match[3])
@@ -332,8 +332,8 @@ class Apps:
         """One complete report. A bad installation must not hide an independent fault."""
         results = []
         deadline = time.monotonic() + 75
-        for index, repo in enumerate(cfg["repositories"], 1):
-            diagnostics.step(f"Check access to repository {index} of {len(cfg['repositories'])}")
+        for index, repo in enumerate(cfg["resources"], 1):
+            diagnostics.step(f"Check access to repository {index} of {len(cfg['resources'])}")
             for app, roles in assignments(cfg, repo, captured=captured):
                 name = repo["name"]
                 checks = {}
@@ -453,7 +453,7 @@ def access_scope(cfg):
         cfg["label"],
         [
             (r["name"], r["branch"], app, "GitHubManager" in roles, permission_gaps(roles, {}))
-            for r in cfg["repositories"]
+            for r in cfg["resources"]
             for app, roles in assignments(cfg, r)
         ],
     )
@@ -463,7 +463,7 @@ def require_access(cfg, report):
     """Refuse incomplete results as well as missing permissions, even on a direct API write."""
     expected = [
         (i, repo["name"], app["slug"] + "[bot]", "GitHubManager" in roles)
-        for i, repo in enumerate(cfg["repositories"])
+        for i, repo in enumerate(cfg["resources"])
         for app, roles in assignments(cfg, repo)
     ]
     incomplete = "Some repository checks are missing. Verify access again."
@@ -478,7 +478,7 @@ def require_access(cfg, report):
             if row.get("status") != "ready":
                 field = {
                     "operator": "operator",
-                    "branch": f"repositories.{index}.branch",
+                    "branch": f"resources.{index}.branch",
                     "label": "label",
                     "umbrella": "umbrella",
                 }.get(key, "prerequisites")
@@ -506,7 +506,7 @@ def permission_gaps(roles, grants):
 def grant_groups(cfg, worker):
     """Keep the repository scope of each Worker installation stable across renewals."""
     groups = {}
-    for repo in cfg["repositories"]:
+    for repo in cfg["resources"]:
         app = selected_app(cfg, repo, worker)
         key = app["id"], app["installation"], app["slug"]
         groups.setdefault(key, (app, []))[1].append(repo["name"])
@@ -615,7 +615,7 @@ class GitHub:
         """Read the exact integrated target in each repository."""
         return {
             r["name"]: self.api(r["name"], "branches/" + quote(r["branch"], safe=""))["commit"]["sha"]
-            for r in self.cfg["repositories"]
+            for r in self.cfg["resources"]
         }
 
     def issue_record(self, url):

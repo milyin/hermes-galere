@@ -610,6 +610,14 @@
   font-weight: 560;
   overflow-wrap: anywhere;
 }
+.gl-card-table .gl-route-label {
+  display: block;
+  font-weight: 400;
+}
+.gl-card-table td:has(.gl-current-step) {
+  vertical-align: top;
+  align-self: start;
+}
 .gl-card-table tbody tr:hover {
   --dim: var(--ink);
 }
@@ -1934,6 +1942,10 @@
   grid-template-columns: minmax(190px, 30%) minmax(0, 1fr);
   overflow-wrap: anywhere;
 }
+.gl-map > li:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .gl-map > li::before {
   content: '';
   position: absolute;
@@ -2063,11 +2075,15 @@
   white-space: pre-wrap;
 }
 @container (min-width:681px) {
+  .gl-card-table .gl-current-step {
+    min-width: 124px;
+  }
   .gl-root .gl-card-table :is(td, th) {
     padding-inline: 10px;
   }
 }
-.gl-root .gl-card-table .gl-tag {
+.gl-root .gl-card-table .gl-tag,
+.gl-root .gl-current-step .gl-tag {
   white-space: normal;
   overflow-wrap: anywhere;
 }

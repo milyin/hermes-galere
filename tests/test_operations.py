@@ -149,7 +149,7 @@ def test_card_progress_stays_current_outside_the_timeline_window(tmp_path):
     lab = Lab(tmp_path)
     card = lab.create()
 
-    def check(outcome, destination, run_state=None):
+    def check(outcome, source, destination, run_state=None):
         overview = lab.service.read("overview", {})["cards"][0]
         data = lab.service.read("detail", {"card": card})
         assert all("phase" not in event["details"] for event in data["events"])
@@ -159,6 +159,8 @@ def test_card_progress_stays_current_outside_the_timeline_window(tmp_path):
         for row in (overview, detail, stats["lanes"][0], lab.tool("cards")[0]):
             assert row["id"] == card
             assert row["last_outcome"] == outcome
+            assert row["last_outcome_step"] == source
+            assert row["last_outcome_pipeline"] == ("develop" if source else None)
             assert row["destination"] == destination
             assert not {"state", "phase", "blocked", "checking"}.intersection(row)
             assert row["closed"] == (outcome == "closed")
@@ -166,18 +168,20 @@ def test_card_progress_stays_current_outside_the_timeline_window(tmp_path):
             assert row["run_worker"] == ("Reviewer" if run_state else None)
 
     lab.t = 10
-    check(None, {"worker": "Developer"})
+    check(None, None, {"worker": "Developer"})
     lab.engine.tick()
     lab.act("Developer")
-    check("ready", {"worker": "Reviewer"}, "running")
+    check("ready", "develop", {"worker": "Reviewer"}, "running")
+    lab.act("Reviewer", raw="bad")
+    check("failed", "review", {"worker": "Reviewer"}, "running")
     lab.act("Reviewer", "accept")
-    check("accept", {"wait": "delivery"})
+    check("accept", "review", {"wait": "delivery"})
     lab.operator("card.accept", card=card)
-    check("approve_local", {"operation": "close"})
+    check("approve_local", "decision", {"operation": "close"})
     lab.operator("card.close", card=card)
-    check("closed", None)
+    check("closed", "close", None)
     lab.operator("card.restart", card=card)
-    check(None, {"worker": "Developer"})
+    check(None, None, {"worker": "Developer"})
 
 
 def test_chat_hold_and_new_prerequisite_preserve_the_pipeline_position(tmp_path):
@@ -1076,10 +1080,10 @@ def test_workspace_devices_and_card_admission(tmp_path, monkeypatch):
     volume.mkdir()
     lab = Lab(
         tmp_path / "data",
-        workspace_root=str(volume),
+        project_scratch_directory=str(volume),
         schedules={"job": {"agent": "Reviewer", "cron": "* * * * *"}},
     )
-    other = lab.service.projects.create(project(name="Other", workspace_root=str(volume)))
+    other = lab.service.projects.create(project(name="Other", project_scratch_directory=str(volume)))
     assert "workspace_disks" not in lab.engine.sample()
     device = lab.store.root.stat().st_dev + 1
     monkeypatch.setattr(scheduler, "workspace_device", lambda root: (volume, device))
@@ -1111,7 +1115,7 @@ def test_park_action_releases_measured_card_folder(tmp_path, monkeypatch, custom
 
     volume = tmp_path / "volume"
     volume.mkdir()
-    lab = Lab(tmp_path / "data", workspace_root=str(volume) if custom else "")
+    lab = Lab(tmp_path / "data", project_scratch_directory=str(volume) if custom else "")
     monkeypatch.setattr(host, "installation", lambda: (lab.store, None))
     monkeypatch.setattr("galere.service.Service", lambda store: lab.service)
     card = lab.create()
@@ -1131,7 +1135,7 @@ def test_park_action_releases_measured_card_folder(tmp_path, monkeypatch, custom
     (outside / "data").write_bytes(os.urandom(2 * 1024 * 1024))
     link = reviewer / "link"
     link.symlink_to(outside, target_is_directory=True)
-    change(lab, lambda cfg: cfg.update(workspace_root=str(outside)))
+    change(lab, lambda cfg: cfg.update(project_scratch_directory=str(outside)))
     queued = lab.create()
 
     def usage(**data):
@@ -1186,10 +1190,10 @@ def test_disk_pressure_only_parks_cards_on_the_affected_volume(tmp_path, second_
     lab = Lab(tmp_path)
     older, healthy = waiting_workspace(lab)
     lab.t += 60
-    change(lab, lambda cfg: cfg.update(workspace_root=second_volume))
+    change(lab, lambda cfg: cfg.update(project_scratch_directory=second_volume))
     monkeypatch.setattr(scheduler, "disk_free", lambda path: 8192)
     newer, affected = waiting_workspace(lab)
-    change(lab, lambda cfg: cfg.update(workspace_root=""))
+    change(lab, lambda cfg: cfg.update(project_scratch_directory=""))
     lab.boot()
     lab.t += 7 * 86400
     monkeypatch.setattr(scheduler, "disk_free", lambda path: 100)
@@ -1205,7 +1209,7 @@ def test_workspace_on_another_filesystem(tmp_path, second_volume):
 
     from .test_cards import change
 
-    lab = Lab(tmp_path, workspace_root=second_volume)
+    lab = Lab(tmp_path, project_scratch_directory=second_volume)
     with lab.store.transaction() as tx:
         tx.set_option("settings", Settings(disk_mib=0).model_dump())
     card = lab.create()
@@ -1213,7 +1217,7 @@ def test_workspace_on_another_filesystem(tmp_path, second_volume):
     folder = workspace.directory(lab.store, lab.active("Developer"))
     folder.mkdir(parents=True)
     device = str(folder.stat().st_dev)
-    change(lab, lambda cfg: cfg.update(workspace_root=""))
+    change(lab, lambda cfg: cfg.update(project_scratch_directory=""))
     sample = lab.engine.sample()
     assert sample["disk_mib"] == lab.metrics["disk_mib"]
     disk = sample["workspace_disks"][device]

@@ -50,7 +50,11 @@ def test_review_checks_whole_card_and_preserves_work(tmp_path, monkeypatch, case
     names = ["demo/one", "demo/two"]
     origins = {name: repo(tmp_path / name.split("/")[1]) for name in names}
     monkeypatch.setattr(workspace, "repository", origins.__getitem__)
-    lab = Lab(tmp_path / "store", workspace_root=str(volume), repositories=[dict(name=n) for n in names])
+    lab = Lab(
+        tmp_path / "store",
+        project_scratch_directory=str(volume),
+        resources=[dict(type="github_repository", name=name) for name in names],
+    )
     card = lab.create()
     # Use the supervisor with real Git and two installation grants, but no external service.
     apps = SimpleNamespace(grants=lambda *_: {name: "fixture-" + name for name in names})
@@ -76,7 +80,7 @@ def test_review_checks_whole_card_and_preserves_work(tmp_path, monkeypatch, case
     monkeypatch.setattr(runtime, "worker_turn", turn)
     dev = invoke()
     folder = workspace.directory(lab.store, dev)
-    change(lab, lambda c: c.update(workspace_root=""))
+    change(lab, lambda c: c.update(project_scratch_directory=""))
     assert folder.parent == volume / "cards" / card
     work = folder / "demo--two"
     git(work, "switch", "-c", "feature")

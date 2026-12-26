@@ -232,7 +232,7 @@ def test_edited_steps_and_worker_settings_apply_only_at_first_dispatch(tmp_path)
     assert "Prioritize backwards compatibility." not in lab.trace[-1]["prompt"]
     assert steps.ROLE_PROMPTS["Reviewer"] in lab.trace[-1]["prompt"]
     prompt = lab.trace[-1]["prompt"]
-    assert "clean this card’s entire scratch directory across all Workers" in prompt
+    assert "clean the entire card scratch directory across all Workers" in prompt
     assert "tracked and match origin" in prompt and "unpushed commits" in prompt
     assert "Preserve unpublished work and evidence" in prompt
     assert old["config"]["effort"] == pinned["workers"]["Reviewer"]["effort"] == "high"
@@ -746,7 +746,7 @@ def test_verification_uses_old_step_duties_and_current_identities_for_open_cards
 
     def verify(cfg, **kwargs):
         captured.append(kwargs.get("captured", ()))
-        return {app["slug"]: roles for app, roles in assignments(cfg, cfg["repositories"][0], **kwargs)}
+        return {app["slug"]: roles for app, roles in assignments(cfg, cfg["resources"][0], **kwargs)}
 
     monkeypatch.setattr(lab.service.apps, "verify", verify)
     assert "Developer" in lab.operator("verify", config=edited)["current-code"]

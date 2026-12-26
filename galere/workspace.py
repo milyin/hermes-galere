@@ -1,4 +1,4 @@
-"""A disposable scheduled workspace or one persistent workspace per card and Worker."""
+"""Disposable scheduled directories and each Worker’s checkouts in the card scratch directory."""
 
 from __future__ import annotations
 
@@ -27,9 +27,9 @@ def custom_root(value):
     root = Path(value)
     try:
         if root.resolve(strict=True) != root or not root.is_dir() or (root / "cards").is_symlink():
-            raise Error("Choose a cards scratch directory without symbolic links.")
+            raise Error("Choose a project scratch directory without symbolic links.")
     except (OSError, RuntimeError) as exc:
-        raise Error("Check that the cards scratch directory is mounted and accessible.") from exc
+        raise Error("Check that the project scratch directory is mounted and accessible.") from exc
     return root
 
 
@@ -92,7 +92,7 @@ def prepare(store, run, access, *, remote=repository, refresh=True):
     auth, names = access
     env.update(auth)
     directories = []
-    for repo in run["context"]["project"]["repositories"]:
+    for repo in run["context"]["project"]["resources"]:
         name = repo["name"]
         identity = run["config"]["identity"][name]
         dest = folder / name.replace("/", "--")
@@ -115,6 +115,7 @@ def prepare(store, run, access, *, remote=repository, refresh=True):
             _git(dest, auth_env, "config", "--local", "user.email", identity + "@users.noreply.github.com")
         directories.append(
             dict(
+                type=repo["type"],
                 name=name,
                 branch=repo["branch"],
                 directory=dest.name,
@@ -217,17 +218,17 @@ def _checkouts(root, repos):
 def verify_review(store, run, cfg, apps):
     """Check the current card at handoff, outside the scheduler's write transaction."""
     root = directory(store, run).parent
-    repos = {r["name"].replace("/", "--"): r["name"] for r in cfg["repositories"]}
+    repos = {r["name"].replace("/", "--"): r["name"] for r in cfg["resources"]}
     env = _environment(store, root)
     env.update(GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1")
     try:
         if root.parent.parent.is_symlink():
-            raise Error("Cannot verify a symbolic link as the cards scratch directory.")
+            raise Error("Cannot verify a symbolic link as the project scratch directory.")
         repositories = {name for _, name in _checkouts(root, repos)}
         if not repositories:
             return
         identities = {
-            r["name"]: selected_app(cfg, r, run["worker"])["slug"] + "[bot]" for r in cfg["repositories"]
+            r["name"]: selected_app(cfg, r, run["worker"])["slug"] + "[bot]" for r in cfg["resources"]
         }
         # App access is confined to live origin queries outside Worker-controlled Git config.
         origins = {}
@@ -341,7 +342,7 @@ def _directory_exists(path):
 
 
 def _preserve(path, restart):
-    """Move the entire workspace on the same filesystem, including local Git history."""
+    """Move the entire card scratch directory on the same filesystem, including local Git history."""
     saved = path.with_name(f"{path.name}.restart-{restart['generation']}")
     if _directory_exists(path):
         if not any(path.iterdir()):
@@ -371,7 +372,7 @@ def _preserve(path, restart):
             and entry.is_dir()
         ]
         workers.append(worker.name + (" (" + ", ".join(repos) + ")" if repos else ""))
-    location = f"Review cards/{saved.name} in the previous cards scratch directory."
+    location = f"Review cards/{saved.name} in the previous project scratch directory."
     return location + " " + ", ".join(workers) if workers else location
 
 

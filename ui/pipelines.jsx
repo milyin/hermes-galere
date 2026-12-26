@@ -33,7 +33,7 @@ export function refactorWorker(cfg, old, name, agent) {
   cfg.workers[name] = agent
   for (const node of Object.values(cfg.steps)) if (node.worker === old) node.worker = name
   for (const job of Object.values(cfg.schedules)) if (job.agent === old) job.agent = name
-  for (const repo of [...cfg.repositories, cfg.backup].filter(Boolean)) {
+  for (const repo of [...cfg.resources, cfg.backup].filter(Boolean)) {
     if (!Object.hasOwn(repo.identities, old)) continue
     repo.identities = rekey(repo.identities, old, name)
   }
@@ -61,7 +61,20 @@ export function destinationTitle(row, catalog) {
   return row.destination ? stepTitle(row.destination, catalog) : 'Missing step'
 }
 
-export const cardRoute = (row) => [row.active_pipeline, row.node].filter(Boolean).join(' / ')
+export function routeStep(row, cfg, pipeline, step) {
+  // A queued check can finish on a different route before the workflow is captured.
+  const workflow = row.snapshot || (row.closed ? null : cfg)
+  return workflow && resolve(workflow.pipelines?.[pipeline]?.states[step], workflow.steps)
+}
+
+const cardRoute = (row) => [row.active_pipeline, row.node].filter(Boolean).join(' / ')
+
+function outcomeTitle(row) {
+  const { last_outcome: result, last_outcome_pipeline: pipeline, last_outcome_step: step } = row
+  if (!result || !step) return result
+  const source = pipeline && pipeline !== row.active_pipeline ? pipeline + ' / ' + step : step
+  return result + ' from ' + source
+}
 
 export function runTitle(row) {
   if (!row.run_state) return 'No active run'
@@ -71,7 +84,7 @@ export function runTitle(row) {
 
 export function cardSummary(row, catalog) {
   return [
-    (row.last_outcome || 'No outcome') + ' → ' + destinationTitle(row, catalog),
+    (outcomeTitle(row) || 'No outcome') + ' → ' + destinationTitle(row, catalog),
     row.run_worker && row.run_worker === row.destination?.worker && row.run_purpose !== 'dialogue'
       ? tagLabel(row.run_state)
       : !row.closed && runTitle(row),
@@ -82,7 +95,17 @@ export function cardSummary(row, catalog) {
   ].filter(Boolean).join(' · ')
 }
 
-export function Diagram({ pipe, steps, workers, active, past = [], name }) {
+export function Diagram({ pipe, steps, workers, active, past = [], name, target }) {
+  const selected = React.useRef()
+  React.useEffect(() => {
+    const item = selected.current
+    if (!item) return
+    item.closest('details').open = true
+    const instructions = item.querySelector('details')
+    if (instructions) instructions.open = true
+    item.focus({ preventScroll: true })
+    item.scrollIntoView({ block: 'start', behavior: 'instant' })
+  }, [target])
   const {
     state: { catalog },
   } = useApp()
@@ -94,6 +117,7 @@ export function Diagram({ pipe, steps, workers, active, past = [], name }) {
         const agent = workers?.[s.worker]
         const done = past.filter((e) => e.step === id)
         const now = active === id
+        const linked = target?.pipeline === name && target.step === id
         const info = catalog.checks[s.wait || s.operation]
         const heading = (
           <>
@@ -103,6 +127,8 @@ export function Diagram({ pipe, steps, workers, active, past = [], name }) {
         return (
           <li
             key={id}
+            ref={linked ? selected : undefined}
+            tabIndex={linked ? -1 : undefined}
             className={
               (now ? 'current' : done.length ? 'visited' : '') +
               (s.worker ? ' worker' : s.wait ? ' decision' : ' check')

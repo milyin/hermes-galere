@@ -631,17 +631,27 @@ def test_shell_stops_writer_during_blocked_pr_read(tmp_path, monkeypatch, interr
     assert not (tmp_path / "marker").exists()
 
 
-@pytest.mark.parametrize("phase", ["reply", "commit", "contention"])
-def test_technician_termination_before_shell_completion(tmp_path, monkeypatch, phase):
+@pytest.fixture(params=["technician", "operator"])
+def shell_termination(tmp_path, request):
     workers = Project.parse(project())["workers"]
     workers["Developer"].update(harness="ollama", model=TAG, ollama_shell=True)
     lab = Lab(tmp_path / "store", workers=workers)
     card = lab.create()
     turn = lab.engine.reserve_next(lab.project)
-    with lab.store.transaction() as tx:
-        tx.execute("INSERT INTO profiles VALUES('tech','Technician','',1)")
-        tech = tx.one("SELECT * FROM profiles WHERE name='tech'")
+    if request.param == "operator":
+        terminate = partial(lab.operator, "card.terminate", card=card)
+    else:
+        with lab.store.transaction() as tx:
+            tx.execute("INSERT INTO profiles VALUES('tech','Technician','',1)")
+            tech = tx.one("SELECT * FROM profiles WHERE name='tech'")
+        terminate = partial(lab.service.staff, tech, "terminate", {"run": turn["id"]})
+    return lab, turn, terminate
 
+
+@pytest.mark.parametrize("phase", ["reply", "commit", "contention"])
+def test_termination_before_shell_completion(tmp_path, monkeypatch, shell_termination, phase):
+    lab, turn, terminate = shell_termination
+    card = turn["card"]
     args = [sys.executable, "-m", "tests.ollama_fixture", str(tmp_path), turn["id"], phase]
     with subprocess.Popen(args) as owner:
         try:
@@ -651,7 +661,7 @@ def test_technician_termination_before_shell_completion(tmp_path, monkeypatch, p
             writer = int((tmp_path / "pid").read_text())
             assert not psutil.pid_exists(parent)
             assert os.getpgid(writer) == parent and writer in live_commands(tmp_path)
-            lab.service.staff(tech, "terminate", {"run": turn["id"]})
+            terminate()
             with lab.store.transaction(read=True) as tx:
                 assert tx.run(turn["id"])["cancel"] == "terminate"
                 assert not tx.one("SELECT 1 FROM completions WHERE request=?", turn["request"])
@@ -736,6 +746,44 @@ def run_twelve_commands(lab, tmp_path, monkeypatch, run, label):
         result = tx.run(run["id"])
         assert result["result"] == ("dialogue" if label == "dialogue" else "ready"), result["message"]
         assert result["metrics"]["commands"] == 12
+
+
+def test_termination_after_shell_completion(tmp_path, shell_termination):
+    lab, turn, terminate = shell_termination
+    args = [sys.executable, "-m", "tests.ollama_fixture", str(tmp_path), turn["id"], "commit"]
+    (tmp_path / "resume").touch()
+    try:
+        subprocess.run(args, check=True, timeout=10)
+        writer = int((tmp_path / "pid").read_text())
+        assert writer in live_commands(tmp_path)
+        with lab.store.transaction(read=True) as tx:
+            saved = tx.one("SELECT * FROM completions WHERE request=?", turn["request"])
+            assert not saved["error"]
+            assert json.loads(saved["raw"]) == dict(request=turn["request"], status="ready")
+            assert not tx.run(turn["id"])["handled"]
+
+        with pytest.raises(Error, match="already saved"):
+            terminate()
+        with lab.store.transaction(read=True) as tx:
+            assert not tx.run(turn["id"])["cancel"]
+            assert tx.one("SELECT * FROM completions WHERE request=?", turn["request"]) == saved
+            assert not tx.one("SELECT 1 FROM events WHERE kind IN ('run.terminate','card.terminate')")
+
+        lab.engine.reconcile()
+        lab.engine.reconcile()
+        with lab.store.transaction(read=True) as tx:
+            run = tx.run(turn["id"])
+            assert run["handled"] and run["state"] == "finished" and run["result"] == "ready"
+            assert not tx.one("SELECT 1 FROM completions WHERE request=?", turn["request"])
+            assert len(tx.all("SELECT 1 FROM events WHERE run=? AND kind='result.applied'", turn["id"])) == 1
+        with pytest.raises(Error, match="not waiting for a retry"):
+            lab.operator("card.retry", card=turn["card"])
+        following = lab.engine.reserve_next(lab.project)
+        assert following["card"] == turn["card"] and following["worker"] == "Reviewer"
+        assert writer in live_commands(tmp_path)
+    finally:
+        (tmp_path / "release").touch()
+    until(lambda: (tmp_path / "marker").exists() and (tmp_path / "marker").read_text() == "late\n")
 
 
 def test_shell_preserves_background_work_after_save_contention(tmp_path):

@@ -124,6 +124,8 @@ class Script:
             signature = prompts.signature(run)
             assert signature in str(body["input"]) and request in str(body["input"])
             if "planning" in run["context"]:
+                assert str(body["input"]).count("github_repository") >= 2
+                assert "release/2" in str(body["input"])
                 assert "partial deliveries" in str(body["input"]) and "open or reuse" in str(body["input"])
             command = (
                 self.plan_command(signature)
@@ -229,7 +231,7 @@ def worker_origin(tmp_path, monkeypatch, **config):
                         if (script.discussion or hasattr(script, "plan_command")) and worker == "Architect"
                         else "fixture-grant"
                     )
-                    return {repo["name"]: token for repo in cfg["repositories"]}
+                    return {repo["name"]: token for repo in cfg["resources"]}
 
             def checkout(store, run, access):
                 directory, env, names = workspace.prepare(
@@ -445,7 +447,10 @@ def test_scheduled_architect_reproduces_a_partial_merge_and_reuses_one_repair(tm
 
     cfg = Project.parse(
         project(
-            repositories=[dict(name="demo/project"), dict(name="demo/consumer")],
+            resources=[
+                dict(type="github_repository", name="demo/project", branch="main"),
+                dict(type="github_repository", name="demo/consumer", branch="release/2"),
+            ],
             schedules={"check": {"agent": "Architect", "assignment": "plan", "cron": "* * * * *"}},
         )
     )
@@ -476,10 +481,10 @@ def test_scheduled_architect_reproduces_a_partial_merge_and_reuses_one_repair(tm
             repo.git("-C", "seed", "push", str(repo.home / repo.name), "HEAD:" + branch)
 
         publish(api.git, "v1", "main")
-        publish(consumer, "v1", "main")
+        publish(consumer, "v1", "release/2")
         publish(api.git, "v2", "main")
         publish(consumer, "v2", "proposed")
-        heads = [r.head("main") for r in (api.git, consumer)]
+        heads = [api.git.head("main"), consumer.head("release/2")]
         assert heads[0] != heads[1] and consumer.head("proposed") != heads[1]
 
         def plan(signature):
@@ -487,6 +492,8 @@ def test_scheduled_architect_reproduces_a_partial_merge_and_reuses_one_repair(tm
             # Its first action reproduces the failure using the actual target checkouts.
             return (
                 "set -eu\n"
+                'test "$(git -C demo--project branch --show-current)" = main\n'
+                'test "$(git -C demo--consumer branch --show-current)" = release/2\n'
                 "test -s demo--project/API && test -s demo--consumer/API\n"
                 "if cmp -s demo--project/API demo--consumer/API; then exit 1; fi\n"
                 'title="Coordinated API mismatch"\n'
@@ -533,7 +540,7 @@ def test_scheduled_architect_reproduces_a_partial_merge_and_reuses_one_repair(tm
             "POST",
             "GET",
         ]
-        assert [r.head("main") for r in (api.git, consumer)] == heads
+        assert [api.git.head("main"), consumer.head("release/2")] == heads
         assert not api.unexpected
 
 
@@ -559,6 +566,7 @@ def test_manager_lists_only_open_labeled_issues_across_pages(tmp_path):
             api.forge.open(url, label=label)
         commands = github.manager_commands(*access)
         prompt = prompts.staff(run, github_commands=commands)
+        assert '"resources":[' in prompt and '"type":"github_repository"' in prompt
         suffix = next(line for line in prompt.splitlines() if line.startswith("api --paginate"))
         command = commands[repo].replace("github.com", api.host) + " " + suffix
         result = subprocess.run(

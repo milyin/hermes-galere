@@ -146,8 +146,7 @@ class Manager:
             # the same lock as creation, while respecting the original grants.
             cfg = tx.project(self.project)["config"]
             if any(
-                self.cfg[k] != cfg[k]
-                for k in ("operator", "label", "external_issues", "apps", "repositories")
+                self.cfg[k] != cfg[k] for k in ("operator", "label", "external_issues", "apps", "resources")
             ):
                 raise Error("Intake settings changed during this turn. Retry with a fresh Manager run.")
             prerequisites = dependency_fields(tx, self.project, data)
