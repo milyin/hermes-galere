@@ -126,8 +126,8 @@ def cancel_local(tx, run):
         tx.event("run.cancel_requested", "", run=run["id"], worker=run["worker"])
 
 
-def heartbeat(store, run):
-    with store.transaction("supervisor") as tx:
+def heartbeat(store, run, *, check_wait=None):
+    with store.transaction("supervisor", check_wait=check_wait) as tx:
         status = tx.run(run)
         if status["handled"] or status["cancel"]:
             return False
