@@ -211,13 +211,12 @@ def seed():
 
 
 def separate(cfg):
+    from .config import Worker
+
     project = {"version": 1, **{k: cfg[k] for k in PROJECT if k != "worker_apps"}}
     workflow = {"version": 1, **{k: cfg[k] for k in WORKFLOW if k != "operations"}}
     project["worker_apps"] = {name: w["app"] for name, w in cfg["workers"].items() if w.get("app")}
-    workflow["workers"] = {
-        name: {k: v for k, v in w.items() if k != "app" and (k != "ollama_shell" or v)}
-        for name, w in cfg["workers"].items()
-    }
+    workflow["workers"] = {name: Worker.workflow_settings(w) for name, w in cfg["workers"].items()}
     workflow["operations"] = cfg["steps"]
     workflow["pipelines"] = deepcopy(workflow["pipelines"])
     _positions(workflow["pipelines"], {"step": "operation", "operation": "check"})

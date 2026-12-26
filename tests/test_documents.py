@@ -4,8 +4,8 @@ import json
 
 import pytest
 
-from galere import documents
-from galere.config import Project
+from galere import documents, pipelines, steps
+from galere.config import Project, Worker
 from galere.projects import History
 from galere.store import Error
 
@@ -21,6 +21,28 @@ def edit(lab, op="open", **kw):
 
 def save(lab, files, **kw):
     return lab.operator("configure", files=files, revision=config(lab)["revision"], **kw)
+
+
+def test_every_worker_field_has_an_explicit_source():
+    assert Worker.field_sources.keys() == Worker.model_fields.keys()
+    assert set(Worker.field_sources.values()) == {"workflow", "project"}
+
+
+def test_worker_workflow_settings_resolve_prompt_only_on_capture():
+    cfg = Project.parse(project())
+    worker = cfg["workers"]["Developer"]
+    worker.update(harness="ollama", model="qwen2.5-coder:7b", ollama_shell=True, prompt="", app="default")
+    cfg = Project.parse(cfg)
+    pair = documents.separate(cfg)
+    assert pair["project"]["worker_apps"] == {"Developer": "default"}
+    portable = pair["workflow"]["workers"]["Developer"]
+    assert portable == {k: v for k, v in cfg["workers"]["Developer"].items() if k != "app"}
+    assert portable["prompt"] == ""
+    assert "ollama_shell" not in pair["workflow"]["workers"]["Reviewer"]
+
+    graph = pipelines.capture(cfg, cfg["default_pipeline"])
+    snapshot = pipelines.prepare(cfg, graph, "demo", "v1")
+    assert snapshot["workers"]["Developer"] == {**portable, "prompt": steps.ROLE_PROMPTS["Developer"]}
 
 
 def test_choose_portable_workflow_before_first_commit(tmp_path):
