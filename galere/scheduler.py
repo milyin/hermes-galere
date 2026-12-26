@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import math
 import os
+import re
 import shutil
 from datetime import datetime, timezone
+from random import choices
 
 import psutil
 from croniter import croniter
@@ -12,7 +15,7 @@ from croniter import croniter
 from . import cards, forum, logs, loops, merge_help, prompts, protocol, reassessment, runs, workspace
 from . import pipelines as flow
 from . import steps as library
-from .config import STAFF, InvalidFields, Project, can_assign, selected_app, settings
+from .config import STAFF, InvalidFields, Project, Worker, can_assign, selected_app, settings
 from .forum import incident
 from .store import Error, encode
 
@@ -35,12 +38,21 @@ def set_jobs(tx, project, jobs):
         )
 
 
-def slots(tx, project):
-    return tx.one(
-        """SELECT count(*) AS used FROM runs WHERE project=? AND kind='worker' AND handled=0
-           AND json_type(context,'$.pending_check') IS NULL""",
-        project,
-    )["used"]
+def slots(tx, project=None):
+    """Count occupied Worker slots in one project or across this installation."""
+    query = """SELECT count(*) AS used FROM runs WHERE kind='worker' AND handled=0
+               AND json_type(context,'$.pending_check') IS NULL"""
+    if project is None:
+        return tx.one(query)["used"]
+    return tx.one(query + " AND project=?", project)["used"]
+
+
+def slot_refusal(tx, proj, limits, *, keep_free=0):
+    if proj is not None and slots(tx, proj["id"]) + keep_free >= proj["config"]["slots"]:
+        return "slots"
+    if limits["global_slots"] and slots(tx) + keep_free >= limits["global_slots"]:
+        return "global_slots"
+    return ""
 
 
 def planning_evidence(tx, project):
@@ -243,12 +255,47 @@ def workspace_disks(store):
     return disks
 
 
+CPU_CHIPS = {"coretemp", "k8temp", "k10temp", "zenpower", "x86_pkg_temp"}
+CPU_CHANNEL = re.compile(
+    r"cpu[ _-]*\d*[ _-]*(?:thermal|temp(?:erature)?|tin|package|die|core|socket)?|peci agent \d+", re.I
+)
+
+
+def cpu_temperatures():
+    """Keep CPU channels only. Generic thermal zones may belong to other devices."""
+    try:
+        groups = psutil.sensors_temperatures()
+    except (AttributeError, NotImplementedError, OSError, ValueError, psutil.Error):
+        return {}
+    readings = {}
+    for chip, sensors in groups.items():
+        cpu = chip.lower() in CPU_CHIPS or CPU_CHANNEL.fullmatch(chip)
+        seen = {}
+        for index, sensor in enumerate(sensors, 1):
+            label = (sensor.label or "").strip()
+            if not cpu and not CPU_CHANNEL.fullmatch(label):
+                continue
+            # Multiple packages can have the same core labels. Count unreadable
+            # channels too so a bad value doesn't rename the other package.
+            name = f"{chip} · {label or f'Sensor {index}'}"
+            seen[name] = seen.get(name, 0) + 1
+            if seen[name] > 1:
+                name += f" #{seen[name]}"
+            value = sensor.current
+            if isinstance(value, (int, float)) and math.isfinite(value):
+                readings[name] = value
+    return readings
+
+
 def measure(path):
-    return {
+    metrics = {
         "available_mib": round(psutil.virtual_memory().available / 1048576, 2),
         "disk_mib": disk_free(path),
         "cpu_percent": psutil.cpu_percent(interval=0.1),
     }
+    if temperatures := cpu_temperatures():
+        metrics["cpu_temperatures_c"] = temperatures
+    return metrics
 
 
 def refusal(metrics, limits):
@@ -260,6 +307,9 @@ def refusal(metrics, limits):
             return reason
     if limits["cpu_percent"] and metrics["cpu_percent"] >= limits["cpu_percent"]:
         return "cpu"
+    limit = limits["cpu_temperature_c"]
+    if limit and max(metrics.get("cpu_temperatures_c", {}).values(), default=0) >= limit:
+        return "cpu_temperature"
     if "workspace_mib" in metrics:
         if metrics["workspace_mib"] is None:
             return "workspace_unavailable"
@@ -335,6 +385,26 @@ class Scheduler:
             tx.execute("INSERT OR REPLACE INTO samples VALUES(?,?)", tx.at, encode(value))
         return value
 
+    def reserve_local(self, prompt, model="", *, http_only=False):
+        """One installation-local text turn. No project, job, timer, Staff or App identity."""
+        if not prompt.strip() or len(prompt) > 32000:
+            raise Error("Supply a local task of 1–32,000 characters.")
+        worker = Worker.parse(dict(harness="ollama", model=model))
+        worker.update(trigger="manual", assignment="routine", http_only=http_only)
+        # A standalone CLI can outlive a paused gateway, or be killed before
+        # collecting its reply. Reclaim only its own slot before starting.
+        self.reconcile(local_only=True)
+        metrics = self.probe()
+        with self.store.transaction("operator") as tx:
+            if slots(tx, ""):
+                raise Error("Another local task is in progress.")
+            limits = settings(tx)
+            if slot_refusal(tx, None, limits):
+                raise Error("All global Worker slots are in use. Try again when a slot is free.")
+            if why := refusal(metrics, limits):
+                raise Error(f"Local task paused by Galère’s {why} limit.")
+            return self._reserve(tx, "", "Local", prompt=logs.redact(prompt), local=worker)
+
     def _reserve(
         self,
         tx,
@@ -350,6 +420,7 @@ class Scheduler:
         merge=None,
         conversation=None,
         review=None,
+        local=None,
     ):
         ident = self.store.ident
         cfg = tx.project(project)["config"] if project else settings(tx)
@@ -357,7 +428,7 @@ class Scheduler:
         kind = "staff" if staff else "worker"
         snap = (card and card["snapshot"]) or {}
         workers = snap.get("workers", cfg.get("workers", {}))
-        agent = (cfg["staff"] if staff else workers)[name].copy()
+        agent = (local or (cfg["staff"] if staff else workers)[name]).copy()
         agent.setdefault("role", name)
         agent.setdefault("harness", "hermes")
         agent["cron_prompt"] = prompt
@@ -438,7 +509,7 @@ class Scheduler:
                         project,
                     )
                 ]
-        elif not staff and job:
+        elif not staff and (job or local):
             context["contract"] = protocol.schedule()
         if card:
             context["source"] = card["source"]
@@ -504,13 +575,20 @@ class Scheduler:
         )
         return tx.run(run)
 
-    def _admit(self, tx, proj, metrics, *, card=None, job=None, staff=False):
-        project = proj["id"] if proj else ""
-        if not staff and slots(tx, project) >= proj["config"]["slots"]:
-            return "slots"
+    def _admit(self, tx, proj, metrics, *, job, staff=False):
         limits = settings(tx)
+        if not staff and (reason := slot_refusal(tx, proj, limits)):
+            return reason
+        return self._resources(tx, proj["id"] if proj else "", metrics, limits, job=job)
+
+    def _resources(self, tx, project, metrics, limits, *, card=None, job=None):
         why = refusal(metrics, limits)
         if why:
+            # Keep full sensor histories in samples and just the peak in the event.
+            metrics = metrics.copy()
+            if temperatures := metrics.pop("cpu_temperatures_c", None):
+                metrics["hottest_cpu_c"] = max(temperatures.values())
+                metrics["temperature_limit_c"] = limits["cpu_temperature_c"]
             tx.event(
                 "admission.refused",
                 project,
@@ -534,7 +612,8 @@ class Scheduler:
             if proj["paused"] or tx.option("cron", {}).get("enabled") is False:
                 return None
             cards.settle(tx, project, updating_plans=planning_busy(tx, project, "assess"))
-            if slots(tx, project) >= cfg["slots"]:
+            limits = settings(tx)
+            if slot_refusal(tx, proj, limits):
                 return None
             rows = cards.board(tx, project)
             candidates = [(r, None, None) for r in rows.values() if r["eligible"]]
@@ -600,7 +679,7 @@ class Scheduler:
                 readings = metrics
                 if root and (root not in capacity or capacity[root] is not None):
                     readings = dict(metrics, workspace_mib=capacity.get(root))
-                reason = self._admit(tx, proj, readings, card=card)
+                reason = self._resources(tx, project, readings, limits, card=card)
                 if reason in {"workspace_disk", "workspace_unavailable"}:
                     # Other cards may still be using an earlier scratch directory.
                     refused.add(root)
@@ -762,7 +841,8 @@ class Scheduler:
                     ),
                     None,
                 )
-                if not job or slots(tx, key) >= cfg["slots"] or refusal(metrics, settings(tx)):
+                limits = settings(tx)
+                if not job or slot_refusal(tx, proj, limits) or refusal(metrics, limits):
                     continue
                 name, spec = job
                 if planning_busy(tx, key):
@@ -781,7 +861,7 @@ class Scheduler:
                     JOIN sessions s ON s.id=m.session WHERE s.project=?""",
                     key,
                 )["total"]
-                if urgent + slots(tx, key) >= cfg["slots"]:
+                if urgent and slot_refusal(tx, proj, limits, keep_free=urgent):
                     continue
                 if not any(
                     r["source"] and not r["hold"] and (not r["closed"] or latest["kind"] == "card.close")
@@ -942,7 +1022,7 @@ class Scheduler:
                         fault,
                         reason,
                     )
-                    if not card:
+                    if not card and project:
                         incident(tx, run, "Repeated invalid responses on a scheduled run", scheduled=True)
                 if result:
                     outcome = result["status"]
@@ -962,7 +1042,7 @@ class Scheduler:
                                 ],
                             ),
                         )
-                    if not run["config"].get("report_stage"):
+                    if project and not run["config"].get("report_stage"):
                         memory = result.get("memory")
                     tx.event(
                         "result.applied",
@@ -1002,6 +1082,8 @@ class Scheduler:
                 key,
             )
             tx.execute("DELETE FROM completions WHERE request=?", request)
+            if not project and run["kind"] == "worker":
+                tx.execute("DELETE FROM sessions WHERE id=?", run["session"])
             if run["job"]:
                 tx.execute("UPDATE occurrences SET outcome=?,reason=? WHERE run=?", state, reason or "", key)
                 if run["kind"] == "worker":
@@ -1026,11 +1108,23 @@ class Scheduler:
                     incident(tx, run, "Worker memory could not be committed")
         return True
 
-    def reconcile(self):
+    def reconcile(self, *, local_only=False):
         with self.store.transaction(read=True) as tx:
-            active = tx.all("SELECT * FROM runs WHERE handled=0 ORDER BY start,rowid")
+            active = (
+                tx.all("SELECT * FROM runs WHERE handled=0 AND project='' AND kind='worker'")
+                if local_only
+                else tx.all("SELECT * FROM runs WHERE handled=0 ORDER BY start,rowid")
+            )
         for run in active:
             if self.collect(run["request"]):
+                continue
+            standalone = not run["project"] and run["kind"] == "worker"
+            if standalone:
+                # The operator's foreground CLI owns this turn. It watches
+                # the cancellation flag itself and never needs provider checks.
+                if self.transport.observe(run) == "lost":
+                    complete(self.store, run["request"], error="Local Worker process exited.", observed=run)
+                    self.collect(run["request"])
                 continue
             if run["state"] == "verifying":
                 with self.store.transaction() as tx:
@@ -1134,11 +1228,17 @@ class Scheduler:
         pause_invalid_scratch(self.store)
         with self.store.transaction(read=True) as tx:
             projects = tx.all(
-                "SELECT id FROM projects WHERE removed IS NULL AND paused=0 ORDER BY created,id"
+                """SELECT id, coalesce(json_extract(config, '$.priority'), 1) AS weight
+                   FROM projects WHERE removed IS NULL AND paused=0 ORDER BY created,id"""
             )
-        for project in projects:
-            while run := self.reserve_next(project["id"]):
+        while projects:
+            # Redraw for each slot. Discard failed candidates for this pulse so
+            # their weight cannot cost another project a start.
+            project = choices(projects, weights=[p["weight"] for p in projects])[0]
+            if run := self.reserve_next(project["id"]):
                 self.launch(run)
+            else:
+                projects.remove(project)
 
     def tick(self, *, timers=True):
         self.reconcile()

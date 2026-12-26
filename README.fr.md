@@ -10,9 +10,11 @@ Vous fixez les objectifs du projet. Galère planifie le travail, répartit les t
 
 Les profils Hermes appelés [Staff](docs/TEAM.md#staff) organisent le travail. Les [Workers](docs/TEAM.md#workers) utilisent Codex ou GitHub Copilot pour modifier le code et vérifier les changements. Vous donnez votre accord avec votre compte GitHub personnel.
 
+Pour une tâche ponctuelle, `hermes galere-local --list` affiche les modèles Ollama installés. Après avoir activé Galère, essayez `hermes galere-local "Liste les tests en échec. Export a échoué. Connexion a réussi."`. Choisissez **Ollama** dans **Workflow → Team** pour un Worker de projet. Les autres agents gardent leur propre fournisseur.
+
 ## Installation
 
-La version 0.9.0 utilise le gestionnaire de plugins et l’interface web d’Hermes. Prévoyez Hermes 1.0.5 ou une version ultérieure, Git, GitHub CLI (`gh`) et au moins un des deux outils, Codex CLI ou GitHub Copilot CLI. Les essais ont été effectués sous Linux avec WSL2. La vérification sous macOS reste à faire. La publication au catalogue de Nous Research dépend d’une revue distincte.
+La version 0.9.0 utilise le gestionnaire de plugins et l’interface web d’Hermes. Prévoyez Hermes 1.0.5 ou une version ultérieure, Git, GitHub CLI (`gh`) et au moins un outil parmi Codex CLI, GitHub Copilot CLI et [Ollama en local](docs/SETUP.md#how-ollama-runs). Les essais ont été effectués sous Linux avec WSL2. La vérification sous macOS reste à faire. La publication au catalogue de Nous Research dépend d’une revue distincte.
 
 Avec le profil par défaut d’Hermes, installez Galère directement depuis GitHub et ouvrez l’interface web.
 
@@ -25,7 +27,7 @@ Ouvrez **Galère** dans l’interface web. Si Galère n’apparaît pas dans la 
 
 **Galère est déjà installée ?** Dans le profil par défaut, lancez `hermes plugins update galere`, rechargez la page de Galère puis lancez `hermes galere-check`. Si le tableau reste vide ou si Hermes signale une commande inconnue, consultez le [guide de vérification des mises à jour](docs/SETUP.md#verify-an-update).
 
-1. Consultez le tableau [Prerequisites](docs/SETUP.md#prerequisites). Vérifiez Git et `gh`, puis connectez-vous à [Codex](docs/SETUP.md#how-codex-runs), à [Copilot](docs/SETUP.md#how-copilot-runs) ou aux deux avec le compte qui exécute Hermes. Relancez la vérification avec **Check again**.
+1. Consultez le tableau [Prerequisites](docs/SETUP.md#prerequisites). Vérifiez Git et `gh`. Installez un modèle avec [Ollama](docs/SETUP.md#how-ollama-runs) ou connectez-vous à [Codex](docs/SETUP.md#how-codex-runs), à [Copilot](docs/SETUP.md#how-copilot-runs) ou aux deux avec le compte qui exécute Hermes. Relancez la vérification avec **Check again**.
 2. Choisissez **Set up GitHub App**. L’application publie au nom du robot et vous approuvez avec votre compte personnel. Utilisez le [formulaire GitHub prérempli](docs/SETUP.md#register-the-bot) ou une application existante. Saisissez son numéro **App ID** et installez-la sur le dépôt.
 3. Cliquez sur **Import .pem** pour enregistrer la clé privée dans Hermes, puis sur **Check App**. Vous pouvez aussi [importer la clé depuis un terminal](docs/SETUP.md#import-from-a-terminal-instead). Si une application est déjà prête, passez à l’étape suivante.
 4. Préparez deux étiquettes dans chaque dépôt GitHub, une pour la sélection des tickets, par exemple `galere`, et l’étiquette obligatoire `umbrella`. Choisissez **Connect a project**. Indiquez l’URL du dépôt, votre identifiant GitHub, la branche cible et l’étiquette des tickets à traiter. Sélectionnez l’application, puis **Verify access → Create project → Keep paused**.

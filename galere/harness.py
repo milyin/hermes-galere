@@ -1,4 +1,4 @@
-"""Shared Worker session lifecycle. Each CLI owns its native protocol and history."""
+"""Shared Worker session lifecycle. Each harness owns its native protocol and history."""
 
 from __future__ import annotations
 
@@ -8,7 +8,8 @@ import psutil
 
 from .store import Error
 
-NAMES = {"codex": "Codex", "copilot": "Copilot"}
+NAMES = {"codex": "Codex", "copilot": "Copilot", "ollama": "Ollama"}
+INTERACTIVE = {"codex", "copilot"}
 
 
 class Interrupted(Error):
@@ -44,12 +45,12 @@ def saved_thread(store, run):
     return record["thread"]
 
 
-def prompt(store, run, directories, log):
+def prompt(store, run, directories, log, *, git_history=None):
     from . import prompts
     from .projects import History
 
     memory = History(store, run["project"]).memory(run["worker"])
-    text = prompts.worker(run, memory, directories)
+    text = prompts.worker(run, memory, directories, git_history=git_history)
     if run["purpose"] == "dialogue":
         log.write("operator", run["context"]["input"])
     else:

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { Button, Doc, Link, LogLink, Panel, Problem, Tag, useApp } from './common'
+import { Button, Doc, Link, LogLink, Panel, Problem, Tag, harnessNames, useApp } from './common'
 
 // A check may finish after another check or a key replacement. Only the newest
 // response can open the form. Ordinary five-second overview polls never run probes.
@@ -23,7 +23,7 @@ export function usePrerequisites(call) {
           !report.starter_workers.length ||
           typeof report.ready !== 'boolean' ||
           typeof report.can_restore !== 'boolean' ||
-          ['git', 'gh', 'codex', 'copilot', 'github'].some((key) => {
+          ['git', 'gh', ...Object.keys(harnessNames), 'github'].some((key) => {
             const row = report.checks?.[key]
             return typeof row?.available !== 'boolean' || typeof row.configured !== 'boolean'
           })
@@ -64,6 +64,15 @@ const tools = {
     </>,
     <Doc topic="copilot">Sign-in help</Doc>,
   ],
+  ollama: [
+    'Ollama',
+    'https://curl.se/download.html',
+    <>
+      Runs a <Doc topic="ollama">local model</Doc> on the gateway. Shell access starts off.
+    </>,
+    <Doc topic="ollama">Local setup</Doc>,
+    'curl',
+  ],
 }
 
 function Row({ name, item, requirement, available, missing, children, ready, action }) {
@@ -73,7 +82,7 @@ function Row({ name, item, requirement, available, missing, children, ready, act
       <th scope="row">{name}</th>
       <td data-label="Requirement">
         {level === 'coding' || (item?.group === 'coding' && level !== 'optional')
-          ? 'Codex or Copilot'
+          ? 'Codex, Copilot or Ollama'
           : levels[level]}
       </td>
       <td data-label="Availability">
@@ -142,8 +151,8 @@ export function Prerequisites({ inWizard = false, restore = false }) {
       name="Prerequisites"
       sub={
         <>
-          Checks run on the <Doc topic="gateway">computer running Hermes</Doc>. Set up at least one coding
-          CLI. You can use both in a project. <Doc topic="tools">What’s checked</Doc>
+          Checks run on the <Doc topic="gateway">computer running Hermes</Doc>. Set up at least one
+          Worker harness. You can mix them in a project. <Doc topic="tools">What’s checked</Doc>
         </>
       }
       action={
@@ -164,19 +173,19 @@ export function Prerequisites({ inWizard = false, restore = false }) {
             </tr>
           </thead>
           <tbody>
-            {Object.entries(tools).map(([key, [title, url, detail, help]]) => {
+            {Object.entries(tools).map(([key, [title, url, detail, help, client]]) => {
               const item = checks?.[key]
-              const coding = key === 'codex' || key === 'copilot'
+              const coding = Object.hasOwn(harnessNames, key)
               const optional =
-                coding && !item?.configured && (checks?.codex.configured || checks?.copilot.configured)
+                coding && !item?.configured && Object.keys(harnessNames).some((k) => checks?.[k]?.configured)
               return (
                 <Row
                   key={key}
                   name={title}
                   item={item}
                   requirement={coding ? (optional ? 'optional' : 'coding') : 'required'}
-                  available="Installed"
-                  missing="Missing"
+                  available={client ? `${client} installed` : 'Installed'}
+                  missing={client ? `${client} missing` : 'Missing'}
                   ready={detail}
                 >
                   {item?.available ? (
@@ -186,7 +195,7 @@ export function Prerequisites({ inWizard = false, restore = false }) {
                   ) : (
                     <>
                       <Link inline url={url}>
-                        Install {title}
+                        Install {client || title}
                       </Link>{' '}
                       for the account running Hermes, then check again.
                     </>

@@ -65,6 +65,7 @@ def _explain(item):
         "model": "Use the model identifier without spaces or leave it empty for the default.",
         "provider": "Use the Hermes provider identifier without spaces or leave it empty for the default.",
         "slots": "Choose 1–128 simultaneous Workers.",
+        "priority": "Choose a project priority from 1 to 9999 using whole numbers.",
         "loop_limit": "Allow 1–100 visits to a Worker step before pausing a loop.",
         "steps": "Use up to 4,096 named Worker steps.",
         "cron": "Use five numeric UTC cron fields, for example 0 8 * * 1-5.",
@@ -169,13 +170,22 @@ class Staff(Agent):
 
 
 class Worker(Agent):
-    harness: Literal["codex", "copilot"] = "codex"
+    harness: Literal["codex", "copilot", "ollama"] = "codex"
+    ollama_shell: bool = False
     effort: Effort | Literal["max"] = "high"
     role: Literal["Developer", "Reviewer", "Merger", "Architect", "Custom"] = "Custom"
     app: Name | None = None
 
     @model_validator(mode="after")
     def valid_effort(self):
+        if self.harness == "ollama":
+            from .ollama import local_tag
+
+            if self.model and not local_tag(self.model):
+                raise ValueError("Choose a local Ollama tag such as qwen2.5-coder:7b.")
+            self.effort = "none"
+        elif self.ollama_shell:
+            raise ValueError("Enable Ollama shell access only for an Ollama Worker.")
         if self.effort == "max" and self.harness != "copilot":
             raise ValueError("Choose max only for a Copilot model that supports it.")
         return self
@@ -234,6 +244,7 @@ class Project(Document):
     operator: Account
     label: Label = "galere"
     slots: int = Field(default=1, ge=1, le=128)
+    priority: int = Field(default=1, ge=1, le=9999)
     workspace_root: str = Field(default="", max_length=4096)
     loop_limit: int = Field(default=3, ge=1, le=100)
     repositories: list[Repository] = Field(min_length=1, max_length=50)
@@ -329,9 +340,11 @@ def can_assign(worker, step):
 
 
 class Settings(Document):
+    global_slots: int = Field(default=0, ge=0)
     memory_mib: int = Field(default=1024, ge=0)
     disk_mib: int = Field(default=2048, ge=0)
     cpu_percent: int = Field(default=95, ge=0, le=100)
+    cpu_temperature_c: int = Field(default=0, ge=0)
     retries: int = Field(default=2, ge=0, le=10)
     detail_days: int = Field(default=30, ge=1, le=3650)
     detail_mib: int = Field(default=512, ge=1)
@@ -353,7 +366,8 @@ class Settings(Document):
 
 
 def settings(tx):
-    return tx.option("settings") or Settings().model_dump()
+    # Apply new defaults to previously saved installations, including the operator's edit base.
+    return Settings.parse(tx.option("settings", {}))
 
 
 def selected_app(cfg, repo, agent):

@@ -29,6 +29,7 @@ PROJECT = (
     "operator",
     "label",
     "slots",
+    "priority",
     "workspace_root",
     "external_issues",
     "instructions",
@@ -214,7 +215,8 @@ def separate(cfg):
     workflow = {"version": 1, **{k: cfg[k] for k in WORKFLOW if k != "operations"}}
     project["worker_apps"] = {name: w["app"] for name, w in cfg["workers"].items() if w.get("app")}
     workflow["workers"] = {
-        name: {k: v for k, v in w.items() if k != "app"} for name, w in cfg["workers"].items()
+        name: {k: v for k, v in w.items() if k != "app" and (k != "ollama_shell" or v)}
+        for name, w in cfg["workers"].items()
     }
     workflow["operations"] = cfg["steps"]
     workflow["pipelines"] = deepcopy(workflow["pipelines"])
@@ -364,7 +366,7 @@ def validate_base(name, text):
     """The project template is intentionally unconfigured and cannot run as a project."""
     try:
         _, values = _load(name, text)
-        if missing := set(GROUPS[name]) - {"workspace_root"} - values.keys():
+        if missing := set(GROUPS[name]) - {"workspace_root", "priority"} - values.keys():
             raise Error("Missing template field " + sorted(missing)[0])
     except Error as exc:
         raise Error(f"Invalid template base in .galere/templates/{file_name(name)}. {exc}") from None

@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import time
 
-from . import codex, copilot, diagnostics, documents, harness, host, keys
+from . import codex, copilot, diagnostics, documents, harness, host, keys, ollama
 from .config import InvalidFields
 from .github import git_auth
 from .store import Error
@@ -62,16 +62,26 @@ def _gh(store):
             raise Error("GitHub CLI could not use an App token. Update gh and check again.")
 
 
+def _harness_label(name):
+    return harness.NAMES[name] + ("" if name == "ollama" else " CLI")
+
+
 def tools(store, required=None):
-    """Probe only the selected CLIs on a project start. Setup offers all alternatives."""
+    """Probe only the selected harnesses on a project start. Setup offers all alternatives."""
     present = host.prerequisites()
     checks, access = {}, {}
-    probes = {"git": _git, "gh": _gh, "codex": codex.check_access, "copilot": copilot.check_access}
+    probes = {
+        "git": _git,
+        "gh": _gh,
+        "codex": codex.check_access,
+        "copilot": copilot.check_access,
+        "ollama": ollama.check_access,
+    }
     for name, probe in probes.items():
         coding = name in harness.NAMES
         if coding and required is not None and name not in required:
             continue
-        label = harness.NAMES[name] + " CLI" if coding else _REQUIRED[name]
+        label = _harness_label(name) if coding else _REQUIRED[name]
         diagnostics.step("Check " + label)
         row = checks[name] = dict(
             requirement="at_least_one" if coding and required is None else "required",
@@ -81,7 +91,8 @@ def tools(store, required=None):
         if coding:
             row["group"] = "coding"
         if not row["available"]:
-            row["error"] = f"Install {label} on the gateway and check its PATH."
+            client = "curl" if name == "ollama" else label
+            row["error"] = f"Install {client} on the gateway and check its PATH."
             continue
         try:
             result = probe(store)
@@ -97,11 +108,11 @@ def tools(store, required=None):
 
 
 def require_tools(store, cfg=None, *, captured=(), selected=None):
-    """An installation needs either CLI. A project needs each CLI its Workers will use."""
+    """An installation needs one harness. A project needs each harness its Workers will use."""
     workers = []
     if selected is not None:
         if not isinstance(selected, str) or selected not in harness.NAMES:
-            raise InvalidFields({"harness": "Choose codex or copilot."})
+            raise InvalidFields({"harness": "Choose codex, copilot or ollama."})
         required = {selected}
     elif cfg:
         workers = [
@@ -118,15 +129,15 @@ def require_tools(store, cfg=None, *, captured=(), selected=None):
             raise InvalidFields({"prerequisites": f"{label} needs attention. " + checks[name]["error"]})
     if not required and not access:
         errors = " ".join(checks[name]["error"] for name in harness.NAMES)
-        raise InvalidFields({"prerequisites": "Set up Codex or Copilot. " + errors})
-    for name, label in harness.NAMES.items():
+        raise InvalidFields({"prerequisites": "Set up Codex, Copilot or Ollama. " + errors})
+    for name in harness.NAMES:
         if required and name in required and name not in access:
             users = sorted({who for who, worker, _ in workers if worker["harness"] == name})
             reason = " for " + ", ".join(users) if users else ""
             if any(saved and worker["harness"] == name for _, worker, saved in workers):
                 reason += " (including started cards)"
             raise InvalidFields(
-                {"prerequisites": f"{label} CLI needs attention{reason}. " + checks[name]["error"]}
+                {"prerequisites": f"{_harness_label(name)} needs attention{reason}. " + checks[name]["error"]}
             )
     for name, worker, saved in workers:
         try:

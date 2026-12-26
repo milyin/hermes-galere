@@ -335,6 +335,15 @@ function Project({ cfg, patch, errors }) {
               max={128}
             />
             <Input
+              label="Project priority"
+              note="Choose 1–9999. With priorities of 9 and 1, two eligible projects have a 90% and 10% chance of the next card start."
+              {...bind('priority')}
+              value={cfg.priority ?? 1}
+              type="number"
+              min={1}
+              max={9999}
+            />
+            <Input
               label="Outside contributions"
               {...bind('external_issues')}
               note="For labeled issues from people other than the operator or the configured bots."
@@ -1016,6 +1025,12 @@ function Scheduler() {
 }
 
 const limits = {
+  global_slots: [
+    'Global Worker slots',
+    0,
+    null,
+    'Includes project Workers and one-off local tasks. Zero disables the global limit. Staff use no slots.',
+  ],
   memory_mib: ['Available memory minimum (MiB)', 0, null, 'Free memory required before starting work.'],
   disk_mib: [
     'Free disk minimum (MiB)',
@@ -1024,6 +1039,12 @@ const limits = {
     'Applies to Hermes and cards scratch disks. Below this limit, each check can park one waiting card idle for at least 7 days on the affected disk and remove its checkouts, including unpublished changes.',
   ],
   cpu_percent: ['CPU limit (%)', 0, 100, 'Wait when measured use reaches this percentage.'],
+  cpu_temperature_c: [
+    'CPU temperature limit (°C)',
+    0,
+    null,
+    'Wait when any CPU sensor reaches this temperature. Without readings, this check is skipped.',
+  ],
   retries: [
     'Resend attempts',
     0,
@@ -1133,7 +1154,7 @@ function Limits() {
           <h4>Before starting work</h4>
           <p>Set a resource threshold to zero to disable that check. See Stats for machine readings.</p>
         </div>
-        {fields('memory_mib', 'disk_mib', 'cpu_percent')}
+        {fields('global_slots', 'memory_mib', 'disk_mib', 'cpu_percent', 'cpu_temperature_c')}
         <h4>Recovery</h4>
         {fields('retries', 'run_minutes', 'miss_limit', 'miss_minutes')}
         {value.run_minutes > 55 && (

@@ -12,7 +12,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from galere import api, codex, copilot, github, host, keys, owner, prerequisites
+from galere import api, codex, copilot, github, host, keys, ollama, owner, prerequisites
 from galere.config import InvalidFields
 from galere.github import Apps
 from galere.service import Service
@@ -36,7 +36,7 @@ def gateway(tmp_path, monkeypatch):
         umbrella_status=200,
     )
     monkeypatch.setattr(host, "installation", lambda: (store, None))
-    monkeypatch.setattr(host, "prerequisites", lambda: dict(settings.tools))
+    monkeypatch.setattr(host, "shutil", SimpleNamespace(which=settings.tools.get))
     monkeypatch.setattr(prerequisites, "_git", lambda store: None)
     monkeypatch.setattr(prerequisites, "_gh", lambda store: None)
     monkeypatch.setattr(
@@ -108,7 +108,7 @@ def test_overview_never_launches_probes_or_requests_tokens(gateway, monkeypatch)
     monkeypatch.setattr(codex, "check_access", lambda store: pytest.fail("unexpected probe"))
     for _ in range(3):
         overview = gateway.service.read("overview", {})
-        assert overview["prerequisites"] == gateway.tools
+        assert overview["prerequisites"] == dict(gateway.tools, copilot=False, ollama=False)
     assert not gateway.calls
 
 
@@ -563,10 +563,11 @@ def test_setup_either_cli_and_explicit_team_choices(both, monkeypatch):
     assert {key for key, row in report["checks"].items() if row.get("group") == "coding"} == {
         "codex",
         "copilot",
+        "ollama",
     }
     assert set(report["starter_workers"]) == set(mixed())
     assert do("check_tools", {"harness": "copilot"}) == ACCESS
-    with pytest.raises(Error, match="codex or copilot"):
+    with pytest.raises(Error, match="codex, copilot or ollama"):
         do("check_tools", {"harness": "custom"})
     first = do("create", {"config": project()})
     with both.service.store.transaction(read=True) as tx:
@@ -590,7 +591,7 @@ def test_setup_either_cli_and_explicit_team_choices(both, monkeypatch):
         do("create", {"config": project(name="No fallback", workers=mixed())})
     monkeypatch.setattr(copilot, "check_access", unavailable)
     assert not both.inspect()["ready"] and not both.inspect()["can_restore"]
-    with pytest.raises(InvalidFields, match="Set up Codex or Copilot"):
+    with pytest.raises(InvalidFields, match="Set up Codex, Copilot or Ollama"):
         do("create", {"config": project()})
 
 
@@ -704,3 +705,52 @@ def test_codex_model_edits_checked_when_active_or_at_start(both):
     do("configure", update)
     with pytest.raises(InvalidFields, match="Codex model fast supports"):
         do("resume", {"project": pid})
+
+
+def test_ollama_setup_and_resume_with_curl_without_ollama_cli(both, monkeypatch):
+    both.tools.update(codex=False, copilot=False, curl=True)
+    models = [{"name": "local:7b"}, {"name": "other:cloud"}, {"name": "alias:1", "remote_host": "remote"}]
+
+    def discover(args, data, check, timeout):
+        assert args[0] == "curl" and args[-1] == "http://127.0.0.1:11434/api/tags"
+        assert not data
+        return 0, json.dumps({"models": models}).encode(), b"200"
+
+    monkeypatch.setattr(ollama, "_call", discover)
+    report = both.inspect()
+    assert report["ready"] and report["checks"]["ollama"]["model"] == "local:7b"
+    do = both.service.operator
+    access = dict(model="local:7b", models={"local:7b": []}, access="local", approval="never", backend="http")
+    assert do("check_tools", {"harness": "ollama"}) == access
+    pid = do("create", {"config": project(name="Local")})
+    assert do("check_tools", {"project": pid}) == access
+    with both.service.store.transaction(read=True) as tx:
+        team = tx.project(pid)["config"]["workers"]
+        assert all(w["harness"] == "ollama" and w["effort"] == "none" for w in team.values())
+        assert not any(w.get("ollama_shell") for w in team.values())
+    local = models.pop(0)
+    with pytest.raises(InvalidFields, match="Ollama needs attention for .*No local chat model"):
+        do("resume", {"project": pid})
+    models.append(local)
+    assert do("resume", {"project": pid})
+
+
+def test_ollama_unreachable_without_helper(both, monkeypatch):
+    both.tools.update(codex=False, copilot=False, curl=True)
+    monkeypatch.setattr(ollama, "_call", lambda *args: (7, b"", b"000"))
+    report = both.inspect()
+    row = report["checks"]["ollama"]
+    assert not report["ready"] and row["available"] and not row["configured"]
+    assert "Cannot reach local Ollama" in row["error"]
+    with pytest.raises(InvalidFields, match="Ollama needs attention.*Cannot reach local Ollama"):
+        both.service.operator("check_tools", {"harness": "ollama"})
+
+
+def test_ollama_cli_alone_cannot_replace_curl(gateway, monkeypatch):
+    gateway.tools["ollama"] = True
+    monkeypatch.setattr(ollama, "check_access", lambda _: pytest.fail("curl missing"))
+    row = gateway.inspect()["checks"]["ollama"]
+    assert not row["available"] and not row["configured"]
+    assert "Install curl" in row["error"]
+    with pytest.raises(InvalidFields, match="Ollama needs attention.*Install curl"):
+        gateway.service.operator("check_tools", {"harness": "ollama"})

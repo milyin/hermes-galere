@@ -1,0 +1,150 @@
+"""Opt-in native Ollama tool for trusted project Workers with full command access."""
+
+from __future__ import annotations
+
+import os
+import selectors
+import signal
+import subprocess
+import tempfile
+import time
+
+import psutil
+
+from . import logs, protocol
+from .store import Error
+
+TOOL = {
+    "type": "function",
+    "function": {
+        "name": "shell",
+        "description": (
+            "Run one POSIX shell script in the project workspace. Use git and gh for repository operations. "
+            "Each call starts in the parent directory of the listed checkouts. Return one tool call at a time."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {"command": {"type": "string"}},
+            "required": ["command"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+
+def routine_schema(final):
+    """Constrain the planning turn to a single typed tool call or a refusal."""
+    call = {
+        "type": "object",
+        "properties": {
+            "name": {"type": "string", "enum": ["shell"]},
+            "arguments": TOOL["function"]["parameters"],
+        },
+        "required": ["name", "arguments"],
+        "additionalProperties": False,
+    }
+    refusal = {**final["properties"], "status": {"type": "string", "enum": ["blocked"]}}
+    return {"oneOf": [call, {**final, "properties": refusal}]}
+
+
+def routine_call(message):
+    """Only parse an explicitly requested tool plan. Never extract commands from prose."""
+    if message.get("tool_calls"):
+        raise Error("Expected one structured command plan without additional tools.")
+    value = protocol.parse_json(message.get("content"))
+    if isinstance(value, dict) and set(value) == {"name", "arguments"}:
+        return dict(role="assistant", content="", tool_calls=[dict(function=value)])
+    return message
+
+
+def _group_running(pgid):
+    # Orphaned zombies cannot run, but keep the group visible until reaped.
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    for pid in psutil.pids():
+        try:
+            if os.getpgid(pid) == pgid and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE:
+                return True
+        except (ProcessLookupError, psutil.NoSuchProcess):
+            continue
+    return False
+
+
+def _stop_group(child):
+    # The shell may have exited while its descendants still hold the pipe.
+    # Its original PID remains the group ID even after they are reparented.
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return
+    child.wait()
+    while _group_running(child.pid):
+        time.sleep(0.01)
+
+
+def _command(command, workspace, check):
+    cwd, env, _ = workspace
+    # Keep scripts out of argv and drain output even after the context budget is full.
+    output = bytearray()
+    deadline = time.monotonic() + 120
+    with tempfile.NamedTemporaryFile() as script, selectors.DefaultSelector() as selector:
+        script.write(command.encode())
+        script.flush()
+        with subprocess.Popen(
+            ["/bin/sh", script.name],
+            cwd=cwd,
+            env=env,
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        ) as child:
+            try:
+                selector.register(child.stdout, selectors.EVENT_READ)
+                while True:
+                    # The final wait can deliver EOF and an interruption together.
+                    check()
+                    if time.monotonic() >= deadline:
+                        raise Error("Ollama shell command timed out. Check the Worker log before retrying.")
+                    if not selector.get_map() and child.poll() is not None:
+                        break
+                    for key, _ in selector.select(0.25):
+                        block = os.read(key.fd, 8192)
+                        if not block:
+                            selector.unregister(key.fileobj)
+                        elif len(output) < 16000:
+                            output.extend(block)
+            except BaseException:
+                _stop_group(child)
+                raise
+    return child.returncode, output.decode(errors="replace")
+
+
+def apply(message, messages, workspace, log, check):
+    calls = message["tool_calls"]
+    if not isinstance(calls, list) or len(calls) != 1 or not isinstance(calls[0], dict):
+        raise Error("Expected one Ollama shell tool call.")
+    function = calls[0].get("function")
+    if not isinstance(function, dict) or function.get("name") != "shell":
+        raise Error("Unsupported Ollama tool.")
+    args = function.get("arguments")
+    if not isinstance(args, dict) or set(args) != {"command"}:
+        raise Error("Invalid Ollama shell arguments.")
+    command = args["command"]
+    if not isinstance(command, str) or not command.strip() or len(command) > 8000 or "\0" in command:
+        raise Error("Invalid Ollama shell command.")
+    check()
+    log.write("command", command)
+    try:
+        code, output = _command(command, workspace, check)
+    except OSError:
+        raise Error("Cannot run the Ollama shell tool. Check the Worker workspace.") from None
+    content = logs.redact(f"Exit code {code}\n{output}", log.secrets)
+    if len(content) > 4000:
+        content = content[:4000] + "\n[truncated]"
+    log.write("output", content)
+    messages.append(dict(role="assistant", content="", tool_calls=calls))
+    messages.append(dict(role="tool", tool_name="shell", content=content))
+    return code
