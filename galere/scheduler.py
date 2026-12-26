@@ -407,10 +407,10 @@ def _restore_review(tx, row, review):
     tx.execute("DELETE FROM options WHERE name=?", "review-" + row["id"])
 
 
-def _review_for(tx, row, result):
+def _review_for(tx, row, destination):
     """Find the review that led through custom steps or local checks to this decision."""
     snap = row["snapshot"]
-    if not snap or flow.phase(flow.destination(snap, result)) != "approval":
+    if not snap or flow.phase(destination) != "approval":
         return None
     return tx.one(
         """SELECT * FROM runs WHERE card=? AND generation=? AND state='finished'
@@ -423,6 +423,37 @@ def _review_for(tx, row, result):
     )
 
 
+def checked_transition(store, apps, apply):
+    """Run Git outside SQLite, then revalidate the transition in a fresh transaction."""
+    checked = None
+    while True:
+        result = apply(checked)
+        if not isinstance(result, _CheckScratch):
+            return result
+        checked = result
+        try:
+            workspace.verify_review(store, checked.review, checked.project["config"], apps)
+        except Error as exc:
+            checked.error = str(exc)
+
+
+def before_approval(tx, store, row, destination, checked, reason=""):
+    """Allow an automatic transition, request a live check, or reroute for correction."""
+    review = _review_for(tx, row, destination)
+    if not review:
+        return True
+    if not checked or not checked.matches(tx, review):
+        return _CheckScratch.request(tx, review)
+    if not checked.error:
+        return True
+    reason = f"{reason}\n{checked.error}" if reason else checked.error
+    _restore_review(tx, row, review)
+    fault = {"field": "/status", "category": "evidence"}
+    failure(tx, store, review, {"raw": "", "metrics": {}}, fault, reason)
+    _retry(tx, row, review, reason)
+    return False
+
+
 class Scheduler:
     def __init__(self, store, transport, *, probe=None, memory=None, apps=None):
         self.store = store
@@ -430,20 +461,6 @@ class Scheduler:
         self.probe = probe or (lambda: measure(store.root))
         self.memory = memory
         self.apps = apps or Apps()
-
-    def _checked(self, apply, key):
-        # Re-read the run and card after Git I/O. A cancellation, restart or
-        # concurrent collector can supersede the transition while we wait.
-        checked = None
-        while True:
-            result = apply(key, checked)
-            if not isinstance(result, _CheckScratch):
-                return result
-            checked = result
-            try:
-                workspace.verify_review(self.store, checked.review, checked.project["config"], self.apps)
-            except Error as exc:
-                checked.error = str(exc)
 
     def sample(self, *, quotas=None):
         value = self.probe()
@@ -681,23 +698,14 @@ class Scheduler:
         return why
 
     def reserve_next(self, project):
-        return self._checked(self._reserve_next, project)
+        return checked_transition(self.store, self.apps, lambda checked: self._reserve_next(project, checked))
 
     def _reserve_next(self, project, checked):
         def before_advance(tx, row, result):
-            review = _review_for(tx, row, result)
-            if not review:
+            if not row["snapshot"]:
                 return True
-            if not checked or not checked.matches(tx, review):
-                return _CheckScratch.request(tx, review)
-            if not checked.error:
-                return True
-            reason = checked.error
-            _restore_review(tx, row, review)
-            fault = {"field": "/status", "category": "evidence"}
-            failure(tx, self.store, review, {"raw": "", "metrics": {}}, fault, reason)
-            _retry(tx, row, review, reason)
-            return False
+            dest = flow.destination(row["snapshot"], result)
+            return before_approval(tx, self.store, row, dest, checked)
 
         metrics = self.probe()
         capacity = {root: free for _, root, _, free in workspace_readings(self.store, project)}
@@ -1018,7 +1026,7 @@ class Scheduler:
             self.collect(run["request"])
 
     def collect(self, request):
-        return self._checked(self._collect, request)
+        return checked_transition(self.store, self.apps, lambda checked: self._collect(request, checked))
 
     def _collect(self, request, checked):
         memory = None
@@ -1078,7 +1086,14 @@ class Scheduler:
                 loops.record(tx, row, run, outcome)
             elif row and row["phase"] == "delivery" and reply["metrics"].get("approval_invalidated"):
                 outcome = "approval_invalidated"
-                cards.reject_evidence(tx, row, reason)
+                decision = cards.reject_evidence(
+                    tx,
+                    row,
+                    reason,
+                    before_enter=lambda dest: before_approval(tx, self.store, row, dest, checked, reason),
+                )
+                if isinstance(decision, _CheckScratch):
+                    return decision
                 loops.record(tx, row, run, outcome)
                 tx.event("approval.invalidated", project, card=card, run=key, reason=reason)
             else:
@@ -1098,11 +1113,12 @@ class Scheduler:
                                     reply["metrics"].get("published") != publication
                                 ):
                                     raise Error("Missing the publication receipt for this reply.")
-                            review = (
-                                run
-                                if publication in {"review", "findings"}
-                                else _review_for(tx, row, result["status"])
-                            )
+                            review = None
+                            if publication in {"review", "findings"}:
+                                review = run
+                            elif row["snapshot"]:
+                                dest = flow.destination(row["snapshot"], result["status"])
+                                review = _review_for(tx, row, dest)
                             if review:
                                 if not checked or not checked.matches(tx, review):
                                     return _CheckScratch.request(tx, review)

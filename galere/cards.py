@@ -790,7 +790,7 @@ def settle(tx, project, *, before_advance, updating_plans=False):
                 row = board(tx, project)[row["id"]]
 
 
-def reject_evidence(tx, row, reason):
+def reject_evidence(tx, row, reason, *, before_enter=None):
     """An invalidated precondition has no Worker reply. Use the actual check's route."""
     snap = row["snapshot"]
     positions = [
@@ -812,6 +812,10 @@ def reject_evidence(tx, row, reason):
     if flow.step(dest).get("operation") != "close":
         raise Error("An approved write must lead to closure.")
     dest = flow.destination(dest, "stale")
+    if before_enter:
+        decision = before_enter(dest)
+        if decision is not True:
+            return decision
     tx.event(
         "pipeline.preflight",
         row["project"],

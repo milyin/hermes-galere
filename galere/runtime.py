@@ -495,7 +495,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             auth = access.enter_context(cli_environment(grants, run["config"]["identity"]))
         if run["worker"] == "GitHubManager":
             gh = GitHub(run["context"]["project"], grants, apps.client)
-            manager = Manager(store, run["project"], gh, run["context"]["project"])
+            manager = Manager(store, run["project"], gh, run["context"]["project"], apps=apps)
             if "forum" not in run["context"]:
                 manager.reconcile()
                 check()
