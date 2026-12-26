@@ -241,7 +241,8 @@ def worker_origin(tmp_path, monkeypatch, **config):
             lab.service.github = GitHub(
                 lab.tool("configuration")["config"], {"demo/project": "fixture-manager"}, http
             )
-            yield lab, api, script, calls, Apps(), checkout
+            lab.engine.apps = Apps()
+            yield lab, api, script, calls, lab.engine.apps, checkout
 
 
 @pytest.mark.parametrize(

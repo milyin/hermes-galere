@@ -61,6 +61,7 @@ for cmd in (['gh','auth','git-credential','get'],['git','credential','fill']):
 Path(sys.argv[2]).write_text(os.environ['GH_CONFIG_DIR'])
 """)
     apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture-grant"})
+    lab.engine.apps = apps
     turns = []
 
     def respond(body):

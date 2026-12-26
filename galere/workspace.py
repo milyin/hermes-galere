@@ -13,6 +13,8 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import host
+from .config import selected_app
+from .github import cli_environment
 from .store import Error
 
 
@@ -152,6 +154,8 @@ def _check_checkout(path, env, url, refs):
         "core.untrackedCache=false",
         "-c",
         "core.filemode=true",
+        "-c",
+        "core.ignoreCase=false",
         "status",
         "--porcelain=v1",
         "--untracked-files=normal",
@@ -210,34 +214,39 @@ def _checkouts(root, repos):
                 raise Error("Files remain outside the card checkouts. Check every Worker’s .tmp folder.")
 
 
-def verify_review(store, run, access, check):
-    """Check all Workers without resetting worktrees, updating refs or trusting cached origin refs."""
+def verify_review(store, run, cfg, apps):
+    """Check the current card at handoff, outside the scheduler's write transaction."""
     root = directory(store, run).parent
-    repos = {r["name"].replace("/", "--"): r["name"] for r in run["context"]["project"]["repositories"]}
+    repos = {r["name"].replace("/", "--"): r["name"] for r in cfg["repositories"]}
     env = _environment(store, root)
     env.update(GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1")
-    origins = {}
     try:
         if root.parent.parent.is_symlink():
             raise Error("Cannot verify a symbolic link as the cards scratch directory.")
+        repositories = {name for _, name in _checkouts(root, repos)}
+        if not repositories:
+            return
+        identities = {
+            r["name"]: selected_app(cfg, r, run["worker"])["slug"] + "[bot]" for r in cfg["repositories"]
+        }
+        # App access is confined to live origin queries outside Worker-controlled Git config.
+        origins = {}
+        with cli_environment(apps.grants(cfg, run["worker"]), identities) as (auth, names):
+            for name in sorted(repositories):
+                remote_env = {**env, **auth, "GH_CONFIG_DIR": auth[names[name]]}
+                refs = _git(store.root, remote_env, "ls-remote", "--heads", "--tags", repository(name))
+                origins[name] = {
+                    ref: sha for sha, ref in (line.split("\t") for line in refs.split("\n") if line)
+                }
+        # Inventory again after the network calls, including any late temporary files.
         for path, name in _checkouts(root, repos):
-            check()
-            url = repository(name)
-            worker = path.parent.name
-            label = worker if worker in run["context"]["roles"] else "Unknown Worker"
+            if name not in origins:
+                raise Error("The set of checkouts changed during verification. Recheck all Workers.")
             try:
-                if name not in origins:
-                    # Keep App access out of commands reading Worker-controlled Git config.
-                    if not access:
-                        raise Error("Cannot verify origin without GitHub App access.")
-                    auth, names = access
-                    remote_env = {**env, **auth, "GH_CONFIG_DIR": auth[names[name]]}
-                    refs = _git(store.root, remote_env, "ls-remote", "--heads", "--tags", url)
-                    origins[name] = {
-                        ref: sha for sha, ref in (line.split("\t") for line in refs.split("\n") if line)
-                    }
-                _check_checkout(path, env, url, origins[name])
+                _check_checkout(path, env, repository(name), origins[name])
             except Error as exc:
+                worker = path.parent.name
+                label = worker if worker in cfg["workers"] else "Unknown Worker"
                 raise Error(f"{label} · {name} · {exc}") from exc
     except OSError as exc:
         raise Error("Could not inspect the entire card scratch directory. Check access.") from exc

@@ -24,6 +24,8 @@ from .test_steps import defaults, rename_choice
         "staged",
         "unstaged",
         "untracked",
+        "case-variant",
+        "late",
         "ignored",
         "hidden",
         "ahead",
@@ -52,6 +54,7 @@ def test_review_checks_whole_card_and_preserves_work(tmp_path, monkeypatch, case
     card = lab.create()
     # Use the supervisor with real Git and two installation grants, but no external service.
     apps = SimpleNamespace(grants=lambda *_: {name: "fixture-" + name for name in names})
+    lab.engine.apps = apps
 
     def prepare(store, run, access):
         return workspace.prepare(store, run, access, remote=origins.__getitem__)
@@ -65,6 +68,8 @@ def test_review_checks_whole_card_and_preserves_work(tmp_path, monkeypatch, case
     def invoke():
         run = lab.engine.reserve_next(lab.project)
         runtime.supervise(lab.store, run["id"], apps=apps, prepare=prepare)
+        if case == "late" and run["worker"] == "Reviewer" and run["purpose"] != "resend":
+            (folder / ".tmp" / "late").write_text("keep")
         assert lab.engine.collect(run["request"])
         return run
 
@@ -87,6 +92,12 @@ def test_review_checks_whole_card_and_preserves_work(tmp_path, monkeypatch, case
         source.write_text("unpublished")
         if case == "staged":
             git(work, "add", "file")
+    elif case == "case-variant":
+        extra = work / "FILE"
+        if extra.exists():
+            pytest.skip("Case-sensitive filesystem required")
+        git(work, "config", "core.ignoreCase", "true")
+        extra.write_text("keep")
     elif case == "untracked":
         (work / "draft").touch()
     elif case == "ignored":
@@ -145,7 +156,14 @@ def test_review_checks_whole_card_and_preserves_work(tmp_path, monkeypatch, case
         return
     assert row["phase"] == "work" and row["node"] == "review" and row["purpose"] == "resend"
     assert row["reason"].startswith("/status") and str(tmp_path) not in row["reason"]
-    retry = lab.engine.reserve_next(lab.project)
+    if case in {"late", "case-variant"}:
+        leftover = folder / ".tmp" / "late" if case == "late" else work / "FILE"
+        assert leftover.read_text() == "keep" and source.read_text() == "published"
+        leftover.unlink()
+        retry = invoke()
+        assert lab.board()[card]["phase"] == "approval"
+    else:
+        retry = lab.engine.reserve_next(lab.project)
     assert retry["session"] == review["session"] and retry["context"]["previous_error"] == row["reason"]
 
 
@@ -199,7 +217,94 @@ def test_unverified_completion_cannot_advance(tmp_path):
     lab.act("Developer")
     run = lab.active("Reviewer")
     raw = encode(dict(request=run["request"], status="accept"))
-    complete(lab.store, run["request"], raw, metrics={"published": "review"})
+    complete(lab.store, run["request"], raw)
     lab.engine.collect(run["request"])
-    assert "Missing verification" in lab.board()[card]["reason"]
+    assert "Missing the publication receipt" in lab.board()[card]["reason"]
     assert lab.board()[card]["purpose"] == "resend"
+
+
+@pytest.mark.parametrize("automatic", [False, True])
+def test_intervening_worker_returns_dirty_card_to_original_review(tmp_path, automatic):
+    cfg = defaults()
+    cfg["workers"]["Tester"] = {"role": "Custom", "prompt": "Run the benchmark."}
+    cfg["steps"]["test"] = {
+        "worker": "Tester",
+        "prompt": "Test. {{choices}}",
+        "choices": {"ready": {"prompt": "Tests passed."}},
+    }
+    states = cfg["pipelines"]["develop"]["states"]
+    states["review"]["on"]["accept"] = {"to": "test"}
+    states["test"] = {"step": "test", "on": {"ready": {"to": "decision"}}}
+    if automatic:
+        states["test"]["on"]["ready"] = {"to": "check"}
+        states["check"] = {
+            "operation": "prerequisites",
+            "on": {"satisfied": {"to": "decision"}, "pending": {"wait": "event"}},
+        }
+    lab = Lab(tmp_path, **cfg)
+    card = lab.create()
+    lab.engine.tick()
+    lab.act("Developer")
+    reviewer = lab.active("Reviewer")
+    lab.act("Reviewer", "accept")
+    tester = lab.active("Tester")
+    folder = workspace.directory(lab.store, tester)
+    folder.mkdir()
+    artifact = folder / "output"
+    if automatic:
+        lab.reply(tester["request"])
+        lab.engine.reconcile()
+        assert lab.board()[card]["node"] == "check"
+        lab.boot()
+    artifact.write_text("keep")
+    if automatic:
+        lab.engine.tick()
+    else:
+        lab.act("Tester")
+    row = lab.board()[card]
+    assert row["phase"] == "work" and row["node"] == "review"
+    retry = lab.active("Reviewer")
+    assert retry["purpose"] == "resend" and retry["session"] == reviewer["session"]
+    assert "outside the card checkouts" in retry["context"]["previous_error"]
+    assert artifact.read_text() == "keep"
+    artifact.unlink()
+    lab.act("Reviewer", "accept")
+    lab.act("Tester")
+    assert lab.board()[card]["phase"] == "approval"
+
+
+def test_saved_clean_receipt_does_not_survive_new_files(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.tick()
+    lab.act("Developer")
+    reviewer = lab.active("Reviewer")
+    raw = encode(dict(request=reviewer["request"], status="accept"))
+    complete(lab.store, reviewer["request"], raw, metrics={"published": "review", "scratch_clean": True})
+    lab.boot()
+    folder = workspace.directory(lab.store, reviewer)
+    folder.mkdir(parents=True)
+    (folder / "new").touch()
+    assert lab.engine.collect(reviewer["request"])
+    assert lab.board()[card]["purpose"] == "resend"
+    assert "outside the card checkouts" in lab.board()[card]["reason"]
+
+
+def test_restart_during_scratch_check_supersedes_review(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.tick()
+    lab.act("Developer")
+    run = lab.active("Reviewer")
+    lab.reply(run["request"], "accept")
+
+    def restart(*args):
+        # A separate writer can restart the card while the origin check runs.
+        lab.operator("card.restart", card=card)
+
+    monkeypatch.setattr(workspace, "verify_review", restart)
+    assert lab.engine.collect(run["request"])
+    row = lab.board()[card]
+    assert row["generation"] == 2 and row["phase"] != "approval"
+    with lab.store.transaction(read=True) as tx:
+        assert tx.run(run["id"])["state"] == "cancelled"

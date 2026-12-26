@@ -6,6 +6,7 @@ import math
 import os
 import re
 import shutil
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from random import choices
 
@@ -17,6 +18,7 @@ from . import pipelines as flow
 from . import steps as library
 from .config import STAFF, InvalidFields, Project, Worker, can_assign, selected_app, settings
 from .forum import incident
+from .github import Apps
 from .store import Error, encode
 
 
@@ -365,12 +367,83 @@ def complete(store, request, raw=None, *, error="", metrics=None, at=None, obser
         )
 
 
+@dataclass
+class _CheckScratch:
+    """A request to check one review outside SQLite, never a durable receipt."""
+
+    review: dict
+    project: dict
+    root: str
+    error: str = ""
+
+    @classmethod
+    def request(cls, tx, review):
+        return cls(review, tx.project(review["project"]), workspace.card_root(tx, review["card"]))
+
+    def matches(self, tx, review):
+        return (
+            self.review["id"] == review["id"]
+            and self.project["revision"] == tx.project(review["project"])["revision"]
+            and self.root == workspace.card_root(tx, review["card"])
+        )
+
+
+def _retry(tx, row, run, reason):
+    failures = row["failures"] + 1
+    if failures > settings(tx)["retries"]:
+        cards.change(tx, row, failures=failures, purpose="resend", phase="stalled", reason=reason)
+        incident(tx, run, "Repeated missing or invalid replies")
+    else:
+        cards.change(tx, row, failures=failures, purpose="resend", reason=reason)
+        tx.event("result.retry", run["project"], card=row["id"], run=run["id"], attempt=failures)
+
+
+def _restore_review(tx, row, review):
+    cfg = review["config"]
+    snap = {**row["snapshot"], "active": cfg["pipeline"], "state": cfg["step"]}
+    cards.enter(tx, row, snap)
+    # Intervening steps reset failures. Keep the original review's correction budget.
+    cards.change(tx, row, failures=cfg.get("attempt", 1) - 1)
+    tx.execute("DELETE FROM options WHERE name=?", "review-" + row["id"])
+
+
+def _review_for(tx, row, result):
+    """Find the review that led through custom steps or local checks to this decision."""
+    snap = row["snapshot"]
+    if not snap or flow.phase(flow.destination(snap, result)) != "approval":
+        return None
+    return tx.one(
+        """SELECT * FROM runs WHERE card=? AND generation=? AND state='finished'
+           AND result!='held' AND json_extract(config,'$.graph_revision')=?
+           AND json_extract(metrics,'$.published') IN ('review','findings')
+           ORDER BY rowid DESC LIMIT 1""",
+        row["id"],
+        row["generation"],
+        snap["revision"],
+    )
+
+
 class Scheduler:
-    def __init__(self, store, transport, *, probe=None, memory=None):
+    def __init__(self, store, transport, *, probe=None, memory=None, apps=None):
         self.store = store
         self.transport = transport
         self.probe = probe or (lambda: measure(store.root))
         self.memory = memory
+        self.apps = apps or Apps()
+
+    def _checked(self, apply, key):
+        # Re-read the run and card after Git I/O. A cancellation, restart or
+        # concurrent collector can supersede the transition while we wait.
+        checked = None
+        while True:
+            result = apply(key, checked)
+            if not isinstance(result, _CheckScratch):
+                return result
+            checked = result
+            try:
+                workspace.verify_review(self.store, checked.review, checked.project["config"], self.apps)
+            except Error as exc:
+                checked.error = str(exc)
 
     def sample(self, *, quotas=None):
         value = self.probe()
@@ -608,6 +681,24 @@ class Scheduler:
         return why
 
     def reserve_next(self, project):
+        return self._checked(self._reserve_next, project)
+
+    def _reserve_next(self, project, checked):
+        def before_advance(tx, row, result):
+            review = _review_for(tx, row, result)
+            if not review:
+                return True
+            if not checked or not checked.matches(tx, review):
+                return _CheckScratch.request(tx, review)
+            if not checked.error:
+                return True
+            reason = checked.error
+            _restore_review(tx, row, review)
+            fault = {"field": "/status", "category": "evidence"}
+            failure(tx, self.store, review, {"raw": "", "metrics": {}}, fault, reason)
+            _retry(tx, row, review, reason)
+            return False
+
         metrics = self.probe()
         capacity = {root: free for _, root, _, free in workspace_readings(self.store, project)}
         refused = set()
@@ -616,7 +707,14 @@ class Scheduler:
             cfg = proj["config"]
             if proj["paused"] or tx.option("cron", {}).get("enabled") is False:
                 return None
-            cards.settle(tx, project, updating_plans=planning_busy(tx, project, "assess"))
+            pending = cards.settle(
+                tx,
+                project,
+                before_advance=before_advance,
+                updating_plans=planning_busy(tx, project, "assess"),
+            )
+            if pending:
+                return pending
             limits = settings(tx)
             if slot_refusal(tx, proj, limits):
                 return None
@@ -920,6 +1018,9 @@ class Scheduler:
             self.collect(run["request"])
 
     def collect(self, request):
+        return self._checked(self._collect, request)
+
+    def _collect(self, request, checked):
         memory = None
         with self.store.transaction() as tx:
             run = tx.one("SELECT * FROM runs WHERE request=? AND handled=0", request)
@@ -985,6 +1086,7 @@ class Scheduler:
                 assessment = reply["metrics"].get("assessment")
                 publications = (proof or reply["metrics"]).pop("published_lists", {})
                 fault = reply["metrics"].get("validation")
+                correction = None
                 if not reason:
                     tx.execute("SAVEPOINT apply_reply")
                     try:
@@ -992,16 +1094,21 @@ class Scheduler:
                         if row:
                             publication = library.publication(cards.current(row), result["status"])
                             if publication and publication != "integration":
-                                if (row["source"] or publication not in {"delivery", "review"}) and (
+                                if (row["source"] or publication != "delivery") and (
                                     reply["metrics"].get("published") != publication
                                 ):
                                     raise Error("Missing the publication receipt for this reply.")
-                            if publication in {"review", "findings"} and not reply["metrics"].get(
-                                "scratch_clean"
-                            ):
-                                raise Error(
-                                    "Missing verification of the card scratch directory. Recheck all Workers."
-                                )
+                            review = (
+                                run
+                                if publication in {"review", "findings"}
+                                else _review_for(tx, row, result["status"])
+                            )
+                            if review:
+                                if not checked or not checked.matches(tx, review):
+                                    return _CheckScratch.request(tx, review)
+                                if checked.error:
+                                    correction = review
+                                    raise protocol.InvalidReply("/status", checked.error, "evidence")
                             if publication in {"proposal", "plan"} and not proof:
                                 raise Error("Missing verified Architect publication")
                             if library.duty(publication) == "assessment" and not assessment:
@@ -1022,6 +1129,8 @@ class Scheduler:
                         }
                         if row:
                             row = tx.card(card)
+                            if correction and correction["id"] != run["id"]:
+                                _restore_review(tx, row, correction)
                     finally:
                         tx.execute("RELEASE apply_reply")
                 if fault:
@@ -1066,16 +1175,7 @@ class Scheduler:
                         phase=row and row["phase"],
                     )
                 elif row:
-                    failures = row["failures"] + 1
-                    limit = settings(tx)["retries"]
-                    if failures > limit:
-                        cards.change(
-                            tx, row, failures=failures, purpose="resend", phase="stalled", reason=reason
-                        )
-                        incident(tx, run, "Repeated missing or invalid replies")
-                    else:
-                        cards.change(tx, row, failures=failures, purpose="resend", reason=reason)
-                        tx.event("result.retry", project, card=card, run=key, attempt=failures)
+                    _retry(tx, row, correction or run, reason)
             if reason and state != "cancelled":
                 state = "failed"
             # The private dialogue is in the expiring log. Retain the identity,
