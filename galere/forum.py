@@ -519,7 +519,14 @@ def incident(tx, run, title, *, repair=False, scheduled=False):
         run=row.get("id"),
         card=row.get("card"),
     )
-    tx.event("health.escalated", row.get("project", ""), run=row.get("id"), target=target, reason=reason)
+    tx.event(
+        "health.escalated",
+        row.get("project", ""),
+        card=row.get("card"),
+        run=row.get("id"),
+        target=target,
+        reason=reason,
+    )
 
 
 def pending(tx, topic=None):

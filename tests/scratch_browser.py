@@ -51,14 +51,17 @@ def scenarios(w):
             row = journal.filter(has_text=f"{subject} {outcome}")
             expect(row).to_have_count(1)
             if subject.startswith("Card"):
-                expect(row).to_contain_text("Collect notes")
+                expect(row).to_contain_text("PORT-local-1 · Collect notes")
+    escalation = journal.filter(has_text="Could not release the card scratch directory")
+    expect(escalation).to_contain_text("PORT-local-1 · Collect notes")
+    expect(w.root).not_to_contain_text(card)
     expect(journal.filter(has_text="Project paused")).to_contain_text("Check the project scratch directory")
     expect(journal.filter(has_text=re.compile("workspace", re.I))).to_have_count(0)
     w.audit("scratch-cleanup")
     w.click("Filter")
     w.field("Filter activity").fill("card scratch directory")
     w.click("Done")
-    expect(journal).to_have_count(2)
+    expect(journal).to_have_count(3)
 
     w.nav("Stats")
     blocks = w.root.locator(".gl-block.refusal")
@@ -71,7 +74,9 @@ def scenarios(w):
         expect(w.root.locator(f'.gl-block.refusal[title*="{label}"]')).to_have_count(1)
     w.click("Events")
     for label, guidance in reasons:
-        w.root.get_by_role("button", name=re.compile("Inspect Collect notes .*" + guidance)).click()
+        w.root.get_by_role(
+            "button", name=re.compile("Inspect PORT-local-1 · Collect notes .*" + guidance)
+        ).click()
         dialog = w.dialog("Launch refused")
         expect(dialog).to_contain_text(guidance)
         expect(dialog.locator(".gl-pairs")).to_contain_text(label)
