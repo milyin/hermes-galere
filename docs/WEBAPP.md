@@ -24,7 +24,7 @@ The top-level **Settings** page applies across projects. Use **System** to check
 
 ## Is this the right project?
 
-Use **Projects → Filter** to search names, repository paths and branches or show only paused projects. One project can cover several repositories. Projects with identical names show a short ID. Check the project name above the tabs before editing.
+Use **Projects → Filter** to search names, repository paths and branches or show only paused projects. One project can cover several repositories. Projects with identical names show a short ID. Check the [project name beside the tabs](images/project-navigation.png) before editing. In [Stats](images/stats-navigation.png), the project selector applies to all six tabs. Choose **All projects** to compare them. In narrow panes, controls wrap onto more lines.
 
 Use **Logs** at the top for [recent checks and background operations](SCHEDULES.md#diagnostic-log). In a dialog, **View diagnostic log** opens matching entries. Close the log to return to the same draft or progress checklist.
 

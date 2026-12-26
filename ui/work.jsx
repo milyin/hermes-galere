@@ -55,8 +55,9 @@ import {
   inputOf,
   isGoal,
   isReport,
-  cardRoute,
   cardSummary,
+  routeStep,
+  stepTitle,
   runTitle,
   destinationTitle,
 } from './pipelines'
@@ -223,15 +224,7 @@ export function Events({ scope, search: [filter, set], windowSize: [limit, more]
   )
   return (
     <>
-      <Heading
-        name="Events"
-        note={
-          <>
-            Recent <Doc topic="stats">events</Doc> for {scope ? projectName(state, scope) : 'all projects'} and this installation, newest
-            first. Times are local.
-          </>
-        }
-      >
+      <div className="gl-row gl-history-tools">
         <SearchFilter
           label="Filter activity"
           placeholder="Card, agent, event or reason"
@@ -241,7 +234,10 @@ export function Events({ scope, search: [filter, set], windowSize: [limit, more]
         />
         <LogLink />
         {scope && <Button onClick={() => go('Workflow', 'Schedules', scope)}>Check schedules</Button>}
-      </Heading>
+        <div className="gl-row gl-toolbar-links">
+          <Doc topic="stats">Event guide</Doc>
+        </div>
+      </div>
       <Panel>
         {!events ? (
           <Empty>
@@ -264,6 +260,7 @@ export function Events({ scope, search: [filter, set], windowSize: [limit, more]
         )}
       </div>
       <p>
+        Events for {scope ? projectName(state, scope) : 'all projects'} and this installation appear newest first in local time.{' '}
         Open a card by its title. Choose Log on a run to read its session. A skipped job waits for the next
         scheduled time. See Stats → Runs and skips for the reason. Run now in Workflow → Schedules requests a new turn.
       </p>
@@ -662,26 +659,62 @@ export function Overview() {
   )
 }
 
-function Pipeline({ row }) {
-  const { state } = useApp()
-  const label = destinationTitle(row, state.catalog)
+function CardStep({ row, outcome = false, onStep }) {
+  const { state, project, open } = useApp()
+  if (outcome && !row.last_outcome) return '—'
+  const pipeline = outcome ? row.last_outcome_pipeline : row.active_pipeline
+  const step = outcome ? row.last_outcome_step : row.node
+  const route = [pipeline, step].filter(Boolean).join(' / ')
+  const node = row.step_links
+    ? row.step_links[outcome ? 'outcome' : 'current']
+    : routeStep(row, project.config, pipeline, step)
+  const assignment = outcome ? node : row.destination
+  const label = outcome ? node && stepTitle(node, state.catalog) : destinationTitle(row, state.catalog)
+  const badge = outcome ? row.last_outcome : row.stop
+  function visit(event) {
+    event.stopPropagation()
+    const target = { pipeline, step, generation: row.generation }
+    if (onStep) onStep(target)
+    else open('card', { card: row.id, target })
+  }
   return (
     <div className="gl-current-step">
-      <span>
-        <i className="gl-dot" style={{ background: paint(row.destination?.worker) }} />
-        {label}
-      </span>
-      <small>{cardRoute(row)}</small>
-      {row.stop && <div><Tag value={row.stop} /></div>}
+      {label && (
+        <span>
+          <i className="gl-dot" style={{ background: paint(assignment?.worker) }} />
+          {label}
+        </span>
+      )}
+      {route && (
+        <small>
+          {node ? (
+            <button
+              type="button"
+              className="gl-text-btn"
+              title={'Open route / step · ' + route}
+              onClick={visit}
+            >
+              {route}
+            </button>
+          ) : route}
+        </small>
+      )}
+      {badge && <div><Tag value={badge}>{outcome ? badge : null}</Tag></div>}
     </div>
   )
 }
 
-function Captured({ row, events }) {
+function Captured({ row, events, target }) {
   const { project, go } = useApp()
   const snapshot = row.snapshot
-  if (!snapshot)
-    return row.closed ? null : (
+  if (!snapshot) {
+    if (row.closed) return null
+    const active = row.active_pipeline || row.pipeline
+    const source = row.last_outcome_pipeline
+    const previews = [active]
+    if (source && source !== active && routeStep(row, project.config, source, row.last_outcome_step))
+      previews.push(source)
+    return (
       <div className="gl-stack">
         <p>
           <b>Waiting to start</b> · Galère will capture the latest saved <Doc topic="snapshot">workflow</Doc>{' '}
@@ -692,18 +725,22 @@ function Captured({ row, events }) {
               ? ' This card follows the umbrella pipeline.'
               : ' This card follows the project default.'}
         </p>
-        <details className="gl-graph-details">
-          <summary>{row.active_pipeline || row.pipeline} · Preview</summary>
-          <Diagram
-            name={row.active_pipeline || row.pipeline}
-            pipe={project.config.pipelines[row.active_pipeline || row.pipeline]}
-            steps={project.config.steps}
-            workers={project.config.workers}
-            active={row.node}
-          />
-        </details>
+        {previews.map((name) => (
+          <details className="gl-graph-details" key={name}>
+            <summary>{name} · Preview</summary>
+            <Diagram
+              name={name}
+              pipe={project.config.pipelines[name]}
+              steps={project.config.steps}
+              workers={project.config.workers}
+              active={name === active ? row.node : undefined}
+              target={target}
+            />
+          </details>
+        ))}
       </div>
     )
+  }
   const path = events
     .filter((e) => e.kind === 'pipeline.transition' && e.details.generation === row.generation)
     .map((e) => e.details)
@@ -754,6 +791,7 @@ function Captured({ row, events }) {
             steps={snapshot.steps}
             workers={snapshot.workers}
             active={name === current && !row.closed ? row.node : undefined}
+            target={target}
             past={path.filter((e) => e.pipeline === name)}
           />
         </details>
@@ -769,6 +807,12 @@ const cardColumns = {
   hold: 'Hold',
   unmet: 'Unmet prerequisites',
 }
+function columnTitle(key) {
+  return key === 'destination' || key === 'outcome' ? (
+    <>{cardColumns[key]} <span className="gl-route-label">Route / step</span></>
+  ) : cardColumns[key]
+}
+
 const columnKeys = Object.keys(cardColumns)
 const defaultView = { hidden: [], filters: defaultFilters }
 
@@ -1076,13 +1120,13 @@ export function Cards({ scoped = false }) {
                 </>
               ) },
               ...columns.map((key) => ({
-                label: cardColumns[key], narrow: true, render: ({ row }) => (
+                key, label: columnTitle(key), narrow: true, render: ({ row }) => (
                   <>
                   {key === 'run' && (row.run_state
                     ? <Tag value={row.run_state}>{runTitle(row)}</Tag>
                     : <small>No active run</small>)}
-                  {key === 'outcome' && (row.last_outcome || '—')}
-                  {key === 'destination' && <Pipeline row={row} />}
+                  {key === 'outcome' && <CardStep row={row} outcome />}
+                  {key === 'destination' && <CardStep row={row} />}
                   {key === 'hold' && (row.hold ? <Tag value={row.hold} /> : '—')}
                   {key === 'unmet' && (row.unmet.length ? row.unmet.map((p) => (
                     <div key={p.id}>
@@ -1717,7 +1761,8 @@ export function RestartCard({ row, restart }) {
   )
 }
 
-export function CardSheet({ card }) {
+export function CardSheet({ card, target }) {
+  const [selected, selectStep] = useState(target)
   const { state, open, close, act, ask, go } = useApp()
   const sessions = useRef()
   const data = useQuery('detail', { card }, 3500)
@@ -1825,12 +1870,22 @@ export function CardSheet({ card }) {
         </details>
       )}
       <div className="gl-row">
-        <Pipeline row={row} />
+        <div>
+          <small>Current step · Route / step</small>
+          <CardStep row={row} onStep={selectStep} />
+        </div>
         {row.run_state ? <Tag value={row.run_state}>{runTitle(row)}</Tag> : <small>No active run</small>}
-        <span>Last outcome · {row.last_outcome || '—'}</span>
+        <div>
+          <small>Last outcome · Route / step</small>
+          <CardStep row={row} outcome onStep={selectStep} />
+        </div>
         {row.hold && <Tag value={row.hold} />}
       </div>
-      <Captured row={row} events={data.events} />
+      <Captured
+        row={row}
+        events={data.events}
+        target={selected?.generation === row.generation ? selected : undefined}
+      />
       <NextAction row={row} queued={data.queued.length} terminal={data.terminal} />
       <h3>Task and results</h3>
       <Pairs items={Object.entries(row.links).map(([k, url]) => [k, <Link url={url} />])} />

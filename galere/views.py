@@ -56,8 +56,12 @@ def card_views(tx, project):
     # or automatic check can move the card after the last Worker has finished.
     outcomes = tx.all(
         """SELECT c.id, (
-            SELECT CASE e.kind WHEN 'run.failed' THEN 'failed' WHEN 'run.cancelled' THEN 'cancelled'
-                       ELSE json_extract(e.details,'$.result') END
+            SELECT json_object(
+                'result', CASE e.kind WHEN 'run.failed' THEN 'failed' WHEN 'run.cancelled' THEN 'cancelled'
+                               ELSE json_extract(e.details,'$.result') END,
+                'pipeline', coalesce(json_extract(e.details,'$.pipeline'),json_extract(r.config,'$.pipeline')),
+                'step', coalesce(json_extract(e.details,'$.step'),json_extract(r.config,'$.step'))
+            )
             FROM events e LEFT JOIN runs r ON r.id=e.run
             WHERE e.card=c.id AND (
                 (e.kind IN ('pipeline.transition','pipeline.wait')
@@ -65,7 +69,7 @@ def card_views(tx, project):
                 OR (e.kind IN ('run.failed','run.cancelled') AND r.generation=c.generation
                     AND r.purpose!='dialogue'))
             ORDER BY e.seq DESC LIMIT 1
-        ) AS outcome FROM cards c WHERE c.project=? AND c.deleted IS NULL""",
+        ) AS details FROM cards c WHERE c.project=? AND c.deleted IS NULL""",
         project,
     )
     for item in outcomes:
@@ -73,7 +77,10 @@ def card_views(tx, project):
         # Keep the scheduler's internal phase out of card read models.
         del row["phase"]
         row["unmet"] = [{"id": key, "title": rows[key]["title"]} for key in row["waiting"]]
-        row["last_outcome"] = item["outcome"]
+        details = item["details"] or {}
+        row["last_outcome"] = details.get("result")
+        row["last_outcome_pipeline"] = details.get("pipeline")
+        row["last_outcome_step"] = details.get("step")
         row["destination"] = None
         if row["closed"]:
             continue
@@ -88,6 +95,17 @@ def card_views(tx, project):
             row["active_pipeline"], row["node"] = position["active"], position["state"]
             row["destination"] = {k: step[k] for k in ("worker", "operation", "wait") if k in step}
     return rows
+
+
+def _step_link(workflow, pipeline, step):
+    """Expose just the assignment of a linkable step on another project's board."""
+    if not workflow or not pipeline or not step:
+        return None
+    try:
+        node = pipelines.step({**workflow, "active": pipeline, "state": step})
+    except KeyError:
+        return None  # The route or step is no longer available.
+    return {k: node[k] for k in ("worker", "operation", "wait") if k in node}
 
 
 def _installation(choices, selected, tx):
@@ -109,6 +127,11 @@ def _installation(choices, selected, tx):
         rows = card_views(tx, p["id"]).values()
         for row in rows:
             snapshot = row.pop("snapshot")
+            workflow = snapshot or (None if row["closed"] else cfg)
+            row["step_links"] = {
+                "current": _step_link(workflow, row["active_pipeline"], row["node"]),
+                "outcome": _step_link(workflow, row["last_outcome_pipeline"], row["last_outcome_step"]),
+            }
             if snapshot and "active" in snapshot:
                 row["selection"] = {"input": snapshot["pipelines"][snapshot["active"]].get("input")}
         board["cards"] = list(rows)
@@ -355,6 +378,8 @@ def stats(tx, project="", start=None, end=None):
             for key in (
                 "closed",
                 "last_outcome",
+                "last_outcome_pipeline",
+                "last_outcome_step",
                 "destination",
                 "active_pipeline",
                 "node",

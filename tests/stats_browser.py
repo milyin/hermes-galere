@@ -62,7 +62,7 @@ def scenarios(w):
     w.has("Peak 2 · Limit 2")
     lane = w.root.locator(".gl-lane-name").filter(has_text="Collect notes")
     task = w.button("Collect notes")
-    expect(lane.locator("p")).to_have_text("ready → Reviewer · Running · develop / review")
+    expect(lane.locator("p")).to_have_text("ready from develop → Reviewer · Running · develop / review")
     # Use a clipboard stand-in so the walkthrough never changes the operator's clipboard.
     w.page.evaluate("""Object.defineProperty(navigator, 'clipboard', {
         configurable: true, value: {writeText: async text => { window.copied = text }}
@@ -81,6 +81,9 @@ def scenarios(w):
     task.click()
     dialog = w.dialog(f"Card {card[:7]}")
     expect(dialog).to_contain_text("Collect notes")
+    outcome = dialog.locator(".gl-current-step").filter(has_text="Developer")
+    expect(outcome.get_by_role("button", name="develop / develop")).to_be_visible()
+    expect(outcome.locator(".gl-tag")).to_have_text("ready")
     w.page.evaluate("() => { navigator.clipboard.writeText = async () => { throw Error('denied') } }")
     dialog.get_by_role("button", name="Copy card ID " + card).press("Enter")
     w.contains("Card ID selected.")
@@ -276,7 +279,9 @@ def scenarios(w):
     w.click("Refresh")
     w.field("Interval").select_option("3600")
     expect(task).to_have_attribute("title", re.compile("624 token usage"))
-    expect(lane.locator("p")).to_have_text("accept → Delivery decision · No active run · develop / decision")
+    expect(lane.locator("p")).to_have_text(
+        "accept from review → Delivery decision · No active run · develop / decision"
+    )
     w.field("Interval").select_option("900")
     w.field("Project").select_option("")
     w.has("Peak 0 · Limit 1")
@@ -304,7 +309,9 @@ def scenarios(w):
     w.page.set_viewport_size(dict(width=1280, height=860))
     w.nav("Project cards")
     row = w.root.get_by_role("row").filter(has_text="Collect notes")
-    expect(row).to_contain_text("accept")
+    outcome = row.locator(".gl-current-step").filter(has_text="Reviewer")
+    expect(outcome.get_by_role("button", name="develop / review")).to_be_visible()
+    expect(outcome.locator(".gl-tag")).to_have_text("accept")
     expect(row).to_contain_text("Delivery decision")
     copy.click()
     expect(w.root.get_by_role("dialog")).to_have_count(0)
@@ -319,7 +326,16 @@ def scenarios(w):
     expect(headers).to_have_text(["Card", "Priority", "Updated"])
     w.click("Select all")
     expect(headers).to_have_text(
-        ["Card", "Current step", "Run", "Last outcome", "Hold", "Unmet prerequisites", "Priority", "Updated"]
+        [
+            "Card",
+            "Current step Route / step",
+            "Run",
+            "Last outcome Route / step",
+            "Hold",
+            "Unmet prerequisites",
+            "Priority",
+            "Updated",
+        ]
     )
     w.field("Last outcome").uncheck()
     w.audit("card-columns")
@@ -396,12 +412,33 @@ def scenarios(w):
     dependent = w.root.get_by_role("row").filter(has_text="Publish notes")
     base = w.root.get_by_role("row").filter(has=w.page.get_by_role("button", name="Open card Collect notes"))
     for entry in (base, dependent):
-        expect(entry).to_contain_text("develop / merge")
-        expect(entry).to_contain_text("approve")
+        current, previous = entry.locator(".gl-current-step").all()
+        expect(current).to_contain_text("Merger")
+        expect(current.get_by_role("button", name="develop / merge")).to_be_visible()
+        expect(previous).to_contain_text("Delivery decision")
+        expect(previous.get_by_role("button", name="develop / decision")).to_be_visible()
+        expect(previous.locator(".gl-tag")).to_have_text("approve")
     expect(base).to_contain_text("Merger · Running")
     expect(dependent).to_contain_text("No active run")
     expect(dependent).to_contain_text("Collect notes")
     w.audit("merge-cards")
+    source = base.get_by_role("button", name="develop / decision")
+    source.press("Enter")
+    dialog = w.dialog(f"Card {card[:7]}")
+    expect(w.root.get_by_role("dialog")).to_have_count(1)
+    decision = dialog.locator(".gl-map li:focus")
+    expect(decision.locator(".gl-map-id code")).to_have_text("decision")
+    expect(decision.locator("details[open]")).to_be_visible()
+    expect(decision).to_be_in_viewport()
+    w.audit("outcome-route")
+    dialog.get_by_role("button", name="develop / merge").click()
+    expect(dialog.locator(".gl-map .current")).to_be_focused()
+    w.page.keyboard.press("Escape")
+    expect(source).to_be_focused()
+    base.get_by_role("button", name="develop / merge").click()
+    expect(dialog.locator(".gl-map .current")).to_be_focused()
+    w.close()
+    dialog = w.dialog("Filter")
     w.click("Filter")
     for field, value in (
         ("Pipeline", "develop"),
@@ -434,6 +471,63 @@ def scenarios(w):
     w.click("Idle")
     w.tab("Cards")
     card_tree(w, idle, long_card, title)
+    queued_transfer(w)
+
+
+def queued_transfer(w):
+    # An automatic check can transfer a queued card while the only Worker slot is occupied.
+    home = w.home
+    cfg = home.overview()["project"]["config"]
+    cfg.update(name="Preview routes", slots=1)
+    cfg["pipelines"]["gate"] = {
+        "entry": "check",
+        "states": {
+            "check": {
+                "operation": "prerequisites",
+                "on": {"satisfied": {"pipeline": "develop"}, "pending": {"wait": "event"}},
+            }
+        },
+    }
+    project = home.service.projects.create(cfg, paused=False)
+    home.service.operator(
+        "card.create", dict(project=project, title="Prepare release", links={"task": "work:prepare"})
+    )
+    home.engine.dispatch()
+    queued = home.service.operator(
+        "card.create",
+        dict(project=project, title="Publish release", links={"task": "work:publish"}, pipeline="gate"),
+    )
+    home.engine.dispatch()
+    card = home.service.read("detail", {"card": queued})["card"]
+    assert card["snapshot"] is None and card["active_pipeline"] == "develop"
+
+    w.page.set_viewport_size(dict(width=1280, height=860))
+    w.click("Refresh")
+    w.nav("Cards")
+    row = w.root.get_by_role("row").filter(has_text="Publish release")
+    expect(row.get_by_role("button", name="develop / develop")).to_be_visible()
+    outcome = row.locator(".gl-current-step").filter(has_text="gate / check")
+    expect(outcome).to_contain_text("Check prerequisites")
+    expect(outcome.locator(".gl-tag")).to_have_text("satisfied")
+    w.audit("queued-transfer")
+    outcome.get_by_role("button", name="gate / check").click()
+    dialog = w.dialog(f"Card {queued[:7]}")
+    expect(dialog.get_by_text("Waiting to start")).to_be_visible()
+    expect(dialog.get_by_text("develop · Preview")).to_be_visible()
+    previous = dialog.locator(".gl-current-step").filter(has_text="gate / check")
+    expect(previous).to_contain_text("Check prerequisites")
+    expect(previous.locator(".gl-tag")).to_have_text("satisfied")
+    gate = dialog.get_by_role("list", name="gate steps")
+    expect(gate.locator("li:focus .gl-map-id code")).to_have_text("check")
+    expect(gate.locator("li:focus")).to_be_in_viewport()
+    expect(gate.locator("[aria-current]")).to_have_count(0)
+    dialog.get_by_role("heading", name="Publish release").scroll_into_view_if_needed()
+    w.audit("queued-route")
+    dialog.get_by_role("button", name="develop / develop").click()
+    expect(dialog.locator(".gl-map .current")).to_be_focused()
+    dialog.get_by_role("button", name="gate / check").click()
+    expect(gate.locator("li")).to_be_focused()
+    w.close()
 
 
 def check_branch(parent, child):
@@ -485,6 +579,10 @@ def card_tree(w, project, manual, manual_title):
     check_branch(rows.nth(1), rows.nth(2))
     check_branch(rows.last, references.first)
     w.audit("card-tree")
+    rows.first.get_by_role("button", name="develop / develop").click()
+    expect(w.dialog(f"Card {draft[:7]}").locator(".gl-map .current")).to_be_focused()
+    w.has("develop · Preview")
+    w.close()
     w.nav("Overview")
     w.nav("Project cards")
     expect(w.button("Tree")).to_have_attribute("aria-pressed", "true")

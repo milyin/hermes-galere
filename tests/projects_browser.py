@@ -7,6 +7,19 @@ from playwright.sync_api import expect
 from .usability import run_browser_tasks
 
 
+def compact_navigation(w):
+    """Check that the menu, context and section fit three rows at normal zoom."""
+    viewport = w.page.viewport_size
+    for width in (668, 1280):
+        w.page.set_viewport_size(dict(width=width, height=388))
+        bars = w.root.locator(".gl-head, .gl-tab-bar, .gl-time-window, .gl-history-tools")
+        expect(bars).to_have_count(3)
+        heights = bars.evaluate_all("bars => bars.map(b => b.offsetHeight)")
+        assert max(heights) <= 56 and sum(heights) <= 140, (width, heights)
+        print("Navigation heights", width, heights)
+    w.page.set_viewport_size(viewport)
+
+
 def scenarios(w):
     def press(name):
         w.button(name).press("Enter")
@@ -62,6 +75,7 @@ def scenarios(w):
     w.button("Open card Write the feature").wait_for()
     tabs.nth(1).press("End")
     expect(w.field("Project name")).to_have_value("Portside")
+    compact_navigation(w)
     w.field("Project name").fill("Draft")
     tabs.last.press("Home")
     w.dialog("Discard changes").wait_for()
@@ -100,10 +114,14 @@ def scenarios(w):
     press("Done")
     w.button("Open card team/guide#42 Publish the guide").wait_for()
     navigate("Stats")
+    w.has("Timeline")
+    w.has("Machine health · shared")
+    compact_navigation(w)
     w.root.get_by_role("tab", name="Timeline").press("End")
     w.root.get_by_role("tab", name="Event journal").press("ArrowLeft")
     history = w.root.locator(".gl-history-table tbody tr")
     expect(history).to_have_count(2)
+    compact_navigation(w)
     w.field("Project").select_option(first)
     expect(history).to_have_count(1)
     expect(history).to_contain_text("Write the feature")
@@ -168,6 +186,23 @@ def scenarios(w):
     expect(w.button("Current pipeline")).to_have_count(0)
     w.page.keyboard.press("Escape")
 
+    # The combined board must still open Handbook's captured develop route,
+    # even with Portside selected and Handbook's saved route renamed.
+    navigate("Cards")
+    row = w.root.get_by_role("row").filter(has_text="Publish the guide")
+    links = row.get_by_role("button", name="develop / develop")
+    expect(links).to_have_count(2)
+    for link in (links.last, links.first):
+        link.press("Enter")
+        dialog = w.root.get_by_role("dialog")
+        expect(dialog).to_contain_text("Publish the guide")
+        expect(dialog.locator(".gl-map li:focus .gl-map-id code")).to_have_text("develop")
+        w.page.keyboard.press("Escape")
+        expect(link).to_be_focused()
+
+    navigate("Projects")
+    press("Portside")
+    expect(w.root.locator(".gl-breadcrumb strong")).to_have_text("Portside")
     with patch("galere.host.unregister"):
         home.service.remove(second)
     press("Refresh")

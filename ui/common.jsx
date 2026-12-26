@@ -169,7 +169,7 @@ export function Brand() {
         <path d="M5 21h26l-6 6H11z" fill="#fff" />
         <path d="m8 31 8-8m0 8 8-8" stroke="#e9b65d" strokeWidth="2" strokeLinecap="round" />
       </svg>
-      Galère
+      <span>Galère</span>
     </div>
   )
 }
@@ -780,40 +780,43 @@ export function useQuery(action, params, interval = 0, delay = 0) {
   return data?.key === key && data.action === action ? data.value : undefined
 }
 
-export function Tabs({ label, items, selected, choose, focusOnMount = false, children }) {
+export function Tabs({ label, items, selected, choose, context, focusOnMount = false, children }) {
   const key = useId()
   return (
     <>
-      <div className="gl-subtabs" role="tablist" aria-label={label}>
-        {items.map((item, i) => (
-          <Button
-            key={item}
-            id={key + i}
-            role="tab"
-            autoFocus={focusOnMount && item === selected}
-            tone="ghost"
-            aria-selected={item === selected}
-            aria-controls={key + 'panel'}
-            tabIndex={item === selected ? 0 : -1}
-            onClick={() => {
-              if (item !== selected) choose(item)
-            }}
-            onKeyDown={(e) => {
-              let n = {
-                Home: 0,
-                End: items.length - 1,
-                ArrowRight: (i + 1) % items.length,
-                ArrowLeft: (i + items.length - 1) % items.length,
-              }[e.key]
-              if (n === undefined) return
-              e.preventDefault()
-              document.getElementById(key + n)?.focus()
-              if (items[n] !== selected) choose(items[n])
-            }}
-          >
-            {item}
-          </Button>
-        ))}
+      <div className="gl-tab-bar">
+        {context}
+        <div className="gl-subtabs" role="tablist" aria-label={label}>
+          {items.map((item, i) => (
+            <Button
+              key={item}
+              id={key + i}
+              role="tab"
+              autoFocus={focusOnMount && item === selected}
+              tone="ghost"
+              aria-selected={item === selected}
+              aria-controls={key + 'panel'}
+              tabIndex={item === selected ? 0 : -1}
+              onClick={() => {
+                if (item !== selected) choose(item)
+              }}
+              onKeyDown={(e) => {
+                let n = {
+                  Home: 0,
+                  End: items.length - 1,
+                  ArrowRight: (i + 1) % items.length,
+                  ArrowLeft: (i + items.length - 1) % items.length,
+                }[e.key]
+                if (n === undefined) return
+                e.preventDefault()
+                document.getElementById(key + n)?.focus()
+                if (items[n] !== selected) choose(items[n])
+              }}
+            >
+              {item}
+            </Button>
+          ))}
+        </div>
       </div>
       <div
         role="tabpanel"

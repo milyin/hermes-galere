@@ -39,21 +39,21 @@ function ProjectView({ page, visit }) {
   const { state, project, go } = useApp()
   const { label, component: Page } = projectPages[page]
   return (
-    <>
-      <div className="gl-row gl-breadcrumb">
-        <Button tone="ghost" icon="left" onClick={() => go('Projects')}>All projects</Button>
-        <strong>{projectName(state, project.id)}</strong>
-      </div>
-      <Tabs
-        label="Project pages"
-        focusOnMount
-        items={Object.keys(projectTabs)}
-        selected={label}
-        choose={(next) => go(projectTabs[next])}
-      >
-        <Page key={visit} scoped />
-      </Tabs>
-    </>
+    <Tabs
+      label="Project pages"
+      context={
+        <div className="gl-row gl-breadcrumb">
+          <Button tone="ghost" icon="left" onClick={() => go('Projects')}>All projects</Button>
+          <strong>{projectName(state, project.id)}</strong>
+        </div>
+      }
+      focusOnMount
+      items={Object.keys(projectTabs)}
+      selected={label}
+      choose={(next) => go(projectTabs[next])}
+    >
+      <Page key={visit} scoped />
+    </Tabs>
   )
 }
 
@@ -544,7 +544,35 @@ function App({ ctx, selection }) {
           <div className="gl-frame" ref={frame} onFocus={revealFocus}>
             <div className="gl-head">
               <Brand />
-              <span className="gl-spacer" />
+              <nav className="gl-nav" aria-label="Galère">
+                {Object.keys(pages).map((k) => (
+                  <button
+                    key={k}
+                    aria-current={activePage === k ? 'page' : undefined}
+                    disabled={pending}
+                    onClick={() => go(k)}
+                  >
+                    <Icon name={k} />
+                    <span>{k}</span>
+                    {k === 'Forum' && state.forum.unread > 0 && (
+                      <span className="gl-nav-count">
+                        {state.forum.unread}
+                        <i className="gl-sr">
+                          {state.forum.unread === 1 ? ' unread topic' : ' unread topics'}
+                        </i>
+                      </span>
+                    )}
+                    {k === 'Projects' && state.notices.length > 0 && (
+                      <span className="gl-nav-count">
+                        {state.notices.length}
+                        <i className="gl-sr">
+                          {state.notices.length === 1 ? ' pending decision' : ' pending decisions'}
+                        </i>
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </nav>
               <div className="gl-head-tools">
                 <button type="button" className="gl-text-btn" onClick={() => showLogs({ filter: 'all' })}>
                   Logs
@@ -570,35 +598,6 @@ function App({ ctx, selection }) {
                 />
               </div>
             </div>
-            <nav className="gl-nav" aria-label="Galère">
-              {Object.keys(pages).map((k) => (
-                <button
-                  key={k}
-                  aria-current={activePage === k ? 'page' : undefined}
-                  disabled={pending}
-                  onClick={() => go(k)}
-                >
-                  <Icon name={k} />
-                  <span>{k}</span>
-                  {k === 'Forum' && state.forum.unread > 0 && (
-                    <span className="gl-nav-count">
-                      {state.forum.unread}
-                      <i className="gl-sr">
-                        {state.forum.unread === 1 ? ' unread topic' : ' unread topics'}
-                      </i>
-                    </span>
-                  )}
-                  {k === 'Projects' && state.notices.length > 0 && (
-                    <span className="gl-nav-count">
-                      {state.notices.length}
-                      <i className="gl-sr">
-                        {state.notices.length === 1 ? ' pending decision' : ' pending decisions'}
-                      </i>
-                    </span>
-                  )}
-                </button>
-              ))}
-            </nav>
             <main className="gl-body">
               {(!installation && project && current?.id !== project) || (installation && !state.boards) ? (
                 <p role="status">Loading…</p>

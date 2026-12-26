@@ -42,6 +42,7 @@ def test_run_feed_matches_events_with_occurrences_and_scope(tmp_path):
     board = overview["boards"][other]
     assert board["resources"] == [{"name": "demo/project", "branch": "main"}]
     assert "snapshot" not in board["cards"][0]
+    assert board["cards"][0]["step_links"] == {"current": {"worker": "Developer"}, "outcome": None}
     assert board["cards"][0]["destination"]["worker"] == "Developer"
     assert board["cards"][0]["run_state"] == "running"
     assert not feed(scope="installation")["rows"]

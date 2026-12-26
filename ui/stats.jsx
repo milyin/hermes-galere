@@ -10,7 +10,6 @@ import {
   Check,
   Doc,
   Empty,
-  Heading,
   Help,
   skipReason,
   title,
@@ -1042,6 +1041,7 @@ function Replies({ stats, projects }) {
   )
 }
 
+const timeWindow = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' })
 const tabs = ['Timeline', 'Events', 'Usage', 'Replies', 'Runs and skips', 'Event journal']
 
 export function Stats() {
@@ -1059,84 +1059,83 @@ export function Stats() {
     .map((p) => ({ ...p, name: projectName(state, p.id) }))
   if (!scope) projects.push({ id: '', name: 'Installation Staff' })
   return (
-    <>
-      <Heading
-        name="Stats"
-        note={
-          <>
-            Read the <Doc topic="stats">timeline and usage totals</Doc>, investigate missed starts and check{' '}
-            <Doc topic="limits">machine limits</Doc>.
-          </>
-        }
-      >
+    <Tabs
+      label="Statistics"
+      items={tabs}
+      selected={view}
+      choose={set}
+      context={
+        <select aria-label="Project" value={scope} onChange={(e) => setScope(e.target.value)}>
+          <option value="">All projects</option>
+          {projectOptions(state).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      }
+    >
+      <h2 className="gl-sr">Stats · {view}</h2>
+      {!history && (
         <div className="gl-row gl-time-window">
-          <select aria-label="Project" value={scope} onChange={(e) => setScope(e.target.value)}>
-            <option value="">All projects</option>
-            {projectOptions(state).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select>
-          {!history && (
-            <div className="gl-row gl-range">
-              <Button
-                icon="left"
-                aria-label="Earlier"
-                title="Previous interval"
-                onClick={() => shift(step + 1)}
-              />
-              <select
-                aria-label="Interval"
-                value={span}
-                onChange={(e) => {
-                  zoom(Number(e.target.value))
-                  shift(0)
-                }}
-              >
-                {hours.map(([name, time]) => (
-                  <option key={time} value={time}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-              <Button
-                icon="right"
-                aria-label="Later"
-                title="Next interval"
-                disabled={!step}
-                onClick={() => shift(step - 1)}
-              />
-              {!!step && <Button onClick={() => shift(0)}>Now</Button>}
-            </div>
-          )}
-        </div>
-      </Heading>
-      <Tabs label="Statistics" items={tabs} selected={view} choose={set}>
-        {data && (
-          <p>
-            {format(data.start, true)} — {format(data.end, true)} ·{' '}
-            {Intl.DateTimeFormat().resolvedOptions().timeZone}
-          </p>
-        )}
-        {history ? (
-          <Runs key={scope} scope={scope} journal={view === 'Event journal'} />
-        ) : data ? (
-          view === 'Replies' ? (
-            <Replies stats={data} projects={projects} />
-          ) : view !== 'Usage' ? (
-            <Timeline
-              key={[scope, step, span].join()}
-              project={scope}
-              stats={data}
-              projects={projects}
-              filters={filters}
-              setFilters={setFilters}
-              list={view === 'Events'}
+          <div className="gl-row gl-range">
+            <Button
+              icon="left"
+              aria-label="Earlier"
+              title="Previous interval"
+              onClick={() => shift(step + 1)}
             />
-          ) : (
-            <Usage stats={data} />
-          )
+            <select
+              aria-label="Interval"
+              value={span}
+              onChange={(e) => {
+                zoom(Number(e.target.value))
+                shift(0)
+              }}
+            >
+              {hours.map(([name, time]) => (
+                <option key={time} value={time}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <Button
+              icon="right"
+              aria-label="Later"
+              title="Next interval"
+              disabled={!step}
+              onClick={() => shift(step - 1)}
+            />
+            {!!step && <Button onClick={() => shift(0)}>Now</Button>}
+          </div>
+          {data && (
+            <small>
+              {timeWindow.formatRange(data.start * 1000, data.end * 1000)} · {timeWindow.resolvedOptions().timeZone}
+            </small>
+          )}
+          <div className="gl-row gl-toolbar-links">
+            <Doc topic="stats">Guide</Doc>
+            <Doc topic="limits">Limits</Doc>
+          </div>
+        </div>
+      )}
+      {history ? (
+        <Runs key={scope} scope={scope} journal={view === 'Event journal'} />
+      ) : data ? (
+        view === 'Replies' ? (
+          <Replies stats={data} projects={projects} />
+        ) : view !== 'Usage' ? (
+          <Timeline
+            key={[scope, step, span].join()}
+            project={scope}
+            stats={data}
+            projects={projects}
+            filters={filters}
+            setFilters={setFilters}
+            list={view === 'Events'}
+          />
         ) : (
-          <Empty>Loading statistics…</Empty>
-        )}
-      </Tabs>
-    </>
+          <Usage stats={data} />
+        )
+      ) : (
+        <Empty>Loading statistics…</Empty>
+      )}
+    </Tabs>
   )
 }

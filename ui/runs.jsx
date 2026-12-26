@@ -4,7 +4,6 @@ import {
   CardId,
   Doc,
   Empty,
-  Heading,
   projectName,
   ListDialog,
   LogLink,
@@ -84,15 +83,7 @@ function RunHistory({ scope, search: [filters, set], pagination: [pages, page] }
   }
   return (
     <div className="gl-run-feed gl-stack">
-      <Heading
-        name="Runs"
-        note={
-          <>
-            Local times. The latest page updates automatically. <Doc topic="runs">Find a run</Doc> ·{' '}
-            <Doc topic="retention">Log retention</Doc>
-          </>
-        }
-      >
+      <div className="gl-row gl-history-tools">
         <ListDialog
           active={filtering}
           summary={
@@ -121,7 +112,11 @@ function RunHistory({ scope, search: [filters, set], pagination: [pages, page] }
         {before && <Button onClick={() => move([])}>Latest</Button>}
         <LogLink action="pulse">View scheduler log</LogLink>
         {scope && <Button onClick={() => go('Workflow', 'Schedules', scope)}>Check schedules</Button>}
-      </Heading>
+        <div className="gl-row gl-toolbar-links">
+          <Doc topic="runs">Find a run</Doc>
+          <Doc topic="retention">Log retention</Doc>
+        </div>
+      </div>
       <Panel>
         {result?.rows.length > 0 ? (
           <ListTable
@@ -231,6 +226,7 @@ function RunHistory({ scope, search: [filters, set], pagination: [pages, page] }
           </Empty>
         )}
       </Panel>
+      <p>Times are local. The latest page updates automatically.</p>
       <ListPages noun="runs" pages={pages} move={move} next={result?.before} />
     </div>
   )

@@ -300,10 +300,10 @@ def staff_gallery(w, capture):
 
 
 def gallery(w, folder):
-    def capture(name, height=900):
+    def capture(name, height=900, *, width=1280):
         w.page.mouse.move(1, 1)
-        w.page.set_viewport_size(dict(width=1280, height=height))
-        if name not in ("setup", "workflow-yaml", "staff-models", "staff-persistent"):
+        w.page.set_viewport_size(dict(width=width, height=height))
+        if width == 1280 and name not in ("setup", "workflow-yaml", "staff-models", "staff-persistent"):
             frame = w.root.locator(".gl-frame")
             full = frame.evaluate("(e)=>e.scrollHeight")
             w.page.set_viewport_size(dict(width=1280, height=max(full, height)))
@@ -338,6 +338,7 @@ def gallery(w, folder):
     w.has("Global · 2 / 3")
     capture("overview")
     w.nav("Project")
+    capture("project-navigation", 388, width=668)
     w.field("Project priority").fill("9")
     w.click("Save changes")
     w.has("Saved to project Git")
@@ -396,6 +397,7 @@ def gallery(w, folder):
     w.nav("Stats")
     w.has("Machine health · shared")
     w.root.get_by_role("slider", name="CPU temperature readings").wait_for()
+    capture("stats-navigation", 388, width=668)
     capture("stats")
     w.tab("Events")
     w.click("Filter")

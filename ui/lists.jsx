@@ -41,7 +41,7 @@ export function ListTable({ name, region = name, columns, rows, rowKey, activate
     <div className="gl-scroll" tabIndex={0} role="region" aria-label={region}>
       <table aria-label={name} {...table}>
         <thead>
-          <tr>{columns.map(({ label }) => <th key={label} scope="col">{label}</th>)}</tr>
+          <tr>{columns.map(({ key, label }) => <th key={key ?? label} scope="col">{label}</th>)}</tr>
         </thead>
         <tbody>
           {rows.map((row, i) => (
@@ -52,8 +52,8 @@ export function ListTable({ name, region = name, columns, rows, rowKey, activate
                   if (!e.target.closest('button, a, input, select, summary')) activate(row)
                 })}
               >
-                {columns.map(({ label, render, narrow }) => (
-                  <td key={label}>
+                {columns.map(({ key, label, render, narrow }) => (
+                  <td key={key ?? label}>
                     {narrow && <small className="gl-narrow-only">{label} </small>}
                     {render(row, i)}
                   </td>
