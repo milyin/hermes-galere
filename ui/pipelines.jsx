@@ -63,6 +63,17 @@ export function destinationTitle(row, catalog) {
 
 export const cardRoute = (row) => [row.active_pipeline, row.node].filter(Boolean).join(' / ')
 
+export function outcomeSource(row) {
+  const { last_outcome: result, last_outcome_pipeline: pipeline, last_outcome_step: step } = row
+  if (!result || !step) return ''
+  const source = pipeline && pipeline !== row.active_pipeline ? pipeline + ' / ' + step : step
+  return 'from ' + source
+}
+
+export function outcomeTitle(row) {
+  return [row.last_outcome, outcomeSource(row)].filter(Boolean).join(' ')
+}
+
 export function runTitle(row) {
   if (!row.run_state) return 'No active run'
   return [row.run_worker, row.run_purpose === 'dialogue' && 'Operator chat', tagLabel(row.run_state)]
@@ -71,7 +82,7 @@ export function runTitle(row) {
 
 export function cardSummary(row, catalog) {
   return [
-    (row.last_outcome || 'No outcome') + ' → ' + destinationTitle(row, catalog),
+    (outcomeTitle(row) || 'No outcome') + ' → ' + destinationTitle(row, catalog),
     row.run_worker && row.run_worker === row.destination?.worker && row.run_purpose !== 'dialogue'
       ? tagLabel(row.run_state)
       : !row.closed && runTitle(row),

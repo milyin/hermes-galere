@@ -59,7 +59,7 @@ def scenarios(w):
     w.has("Peak 2 · Limit 2")
     lane = w.root.locator(".gl-lane-name").filter(has_text="Collect notes")
     task = w.button("Collect notes")
-    expect(lane.locator("p")).to_have_text("ready → Reviewer · Running · develop / review")
+    expect(lane.locator("p")).to_have_text("ready from develop → Reviewer · Running · develop / review")
     # Use a clipboard stand-in so the walkthrough never changes the operator's clipboard.
     w.page.evaluate("""Object.defineProperty(navigator, 'clipboard', {
         configurable: true, value: {writeText: async text => { window.copied = text }}
@@ -78,6 +78,7 @@ def scenarios(w):
     task.click()
     dialog = w.dialog(f"Card {card[:7]}")
     expect(dialog).to_contain_text("Collect notes")
+    expect(dialog).to_contain_text("Last outcome · ready from develop")
     w.page.evaluate("() => { navigator.clipboard.writeText = async () => { throw Error('denied') } }")
     dialog.get_by_role("button", name="Copy card ID " + card).press("Enter")
     w.contains("Card ID selected.")
@@ -272,7 +273,9 @@ def scenarios(w):
     w.click("Refresh")
     w.field("Interval").select_option("3600")
     expect(task).to_have_attribute("title", re.compile("624 token usage"))
-    expect(lane.locator("p")).to_have_text("accept → Delivery decision · No active run · develop / decision")
+    expect(lane.locator("p")).to_have_text(
+        "accept from review → Delivery decision · No active run · develop / decision"
+    )
     w.field("Interval").select_option("900")
     w.field("Scope").select_option("all")
     w.has("Peak 0 · Limit 1")
@@ -300,7 +303,7 @@ def scenarios(w):
     w.page.set_viewport_size(dict(width=1280, height=860))
     w.nav("Cards")
     row = w.root.get_by_role("row").filter(has_text="Collect notes")
-    expect(row).to_contain_text("accept")
+    expect(row).to_contain_text("accept from review")
     expect(row).to_contain_text("Delivery decision")
     copy.click()
     expect(w.root.get_by_role("dialog")).to_have_count(0)
@@ -393,7 +396,7 @@ def scenarios(w):
     base = w.root.get_by_role("row").filter(has=w.page.get_by_role("button", name="Open card Collect notes"))
     for entry in (base, dependent):
         expect(entry).to_contain_text("develop / merge")
-        expect(entry).to_contain_text("approve")
+        expect(entry).to_contain_text("approve from decision")
     expect(base).to_contain_text("Merger · Running")
     expect(dependent).to_contain_text("No active run")
     expect(dependent).to_contain_text("Collect notes")

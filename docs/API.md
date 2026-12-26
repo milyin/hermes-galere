@@ -140,7 +140,8 @@ The card in `detail`, the Staff `cards` response and non-deleted `stats.lanes` s
 
 - `destination` contains the assigned `worker`, decision `wait` or automatic `operation`. It is null for a closed card or an unavailable step.
 - `run`, `run_state`, `run_worker` and `run_purpose` describe the active run, or are null. The running Worker can differ from the assignment during a dialogue.
-- `last_outcome` records the latest operation result for this generation, or null before the first result. `closed`, `hold` and `stop` are independent. A step awaiting intervention has a `stop` of `blocked`, `stalled` or `invalid`.
+- `last_outcome` records the latest operation result for this generation, or null before the first result. `last_outcome_pipeline` and `last_outcome_step` identify where that result was recorded. Both are null before the first result or when the source is unknown.
+- `closed`, `hold` and `stop` are independent. A step awaiting intervention has a `stop` of `blocked`, `stalled` or `invalid`.
 - `unmet` lists the `id` and `title` of each unmet prerequisite. The card's `waiting` lists their IDs. On a timeline lane `waiting` measures seconds in the selected window.
 
 A waiting card has `snapshot: null`. At the first successful reservation Galère saves the reachable `pipelines`, `steps`, `loop_limit`, `workers`, `base_prompts` and project `instructions`. The snapshot also includes `origin`, `active`, `state`, a content `revision` and the configuration Git commit in `version`. Version 2 graphs keep their inline steps and `signals`. Older archived cards retain their original format. A pipeline starting with an operator decision captures its definition on acceptance if no Worker has run.

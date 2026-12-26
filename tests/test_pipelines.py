@@ -125,7 +125,9 @@ def test_captured_handoff_and_restart_with_current_settings(tmp_path):
     dev = lab.active("Builder")
     comment(lab, REPORT, "example[bot]", "Finding\n" + prompts.signature(dev), 1)
     lab.act("Builder", "report", links=dict(task=ISSUE, report=REPORT))
-    row = lab.board()[card]
+    row = lab.service.read("detail", {"card": card})["card"]
+    assert row["last_outcome"] == "report"
+    assert (row["last_outcome_pipeline"], row["last_outcome_step"]) == ("ship", "develop")
     assert row["active_pipeline"] == "research" and row["pipeline"] == "ship"
     assert row["snapshot"]["revision"] == saved["revision"]
     assert all(before[k] == row[k] for k in ("generation", "source", "priority", "dependencies"))

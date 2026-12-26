@@ -148,6 +148,7 @@ def report_flow(w, manager, forge, source):
     w.nav("Cards")
     w.click("Open card Remove duplicate allocations")
     w.contains("let Architect review the report")
+    w.contains("Last outcome · report from develop / develop")
     assert w.link("Read report").fragment == "issuecomment-1"
     w.audit("held-report")
     w.click("Return to workflow")

@@ -51,6 +51,8 @@ import {
   isReport,
   cardRoute,
   cardSummary,
+  outcomeSource,
+  outcomeTitle,
   runTitle,
   destinationTitle,
 } from './pipelines'
@@ -744,6 +746,16 @@ export function Overview() {
   )
 }
 
+function LastOutcome({ row }) {
+  const source = outcomeSource(row)
+  return (
+    <>
+      {row.last_outcome || '—'}
+      {source && <p> {source}</p>}
+    </>
+  )
+}
+
 function Pipeline({ row }) {
   const { state } = useApp()
   const label = destinationTitle(row, state.catalog)
@@ -1185,7 +1197,7 @@ export function Cards() {
                           {key === 'run' && (row.run_state
                             ? <Tag value={row.run_state}>{runTitle(row)}</Tag>
                             : <small>No active run</small>)}
-                          {key === 'outcome' && (row.last_outcome || '—')}
+                          {key === 'outcome' && <LastOutcome row={row} />}
                           {key === 'destination' && <Pipeline row={row} />}
                           {key === 'hold' && (row.hold ? <Tag value={row.hold} /> : '—')}
                           {key === 'unmet' && (row.unmet.length ? row.unmet.map((p) => (
@@ -1954,7 +1966,7 @@ export function CardSheet({ card }) {
       <div className="gl-row">
         <Pipeline row={row} />
         {row.run_state ? <Tag value={row.run_state}>{runTitle(row)}</Tag> : <small>No active run</small>}
-        <span>Last outcome · {row.last_outcome || '—'}</span>
+        <span>Last outcome · {outcomeTitle(row) || '—'}</span>
         {row.hold && <Tag value={row.hold} />}
       </div>
       <Captured row={row} events={data.events} />

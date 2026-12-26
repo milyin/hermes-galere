@@ -104,11 +104,11 @@ In **Cards**, read across a row to see where work is, what is running and what m
 | --- | --- |
 | Current step | The assigned Worker, decision or automatic check, with the pipeline and step names underneath. A step that needs intervention also shows **Blocked**, **Stalled** or **Invalid pipeline**. |
 | Run | The Worker on the active run and whether the slot is reserved, the turn is running or Galère is verifying the reply. A chat may involve a different Worker from the step assignment. |
-| Last outcome | The last recorded result in this execution, including decisions and automatic checks. A dash means no result yet. Restarting starts a new execution. |
+| Last outcome | The latest result in this execution and the step that produced it, including decisions and automatic checks. If the result moved the card to another pipeline, the source includes the previous pipeline name. A dash means no result yet. Restarting starts a new execution. |
 | Hold | **Operator control** freezes automation while you talk to a Worker. **Parked** keeps history and releases the checkouts. |
 | Unmet prerequisites | Each prerequisite that still prevents progress. Select a title to open that card. Open the dependent card to see all prerequisites and closure requirements. |
 
-For example, after you approve two stacked PRs, both cards can show `develop / merge` and the outcome `approve`. One row shows **Merger · Running**. The other shows **No active run** and names the first card under **Unmet prerequisites**. The Merger can start the second task once the first closes and capacity is available.
+For example, after you approve two stacked PRs, both cards can show `develop / merge` and the outcome `approve from decision`. One row shows **Merger · Running**. The other shows **No active run** and names the first card under **Unmet prerequisites**. The Merger can start the second task once the first closes and capacity is available.
 
 [View both approved cards at the merge step](images/merge-cards.png)
 

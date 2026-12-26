@@ -1,4 +1,4 @@
-const GALERE_BUILD = "dc459623c3e768ed";
+const GALERE_BUILD = "c78028fb529f279a";
 // main.jsx
 import React20, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState19, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -2666,13 +2666,22 @@ function destinationTitle(row, catalog) {
   return row.destination ? stepTitle(row.destination, catalog) : "Missing step";
 }
 var cardRoute = (row) => [row.active_pipeline, row.node].filter(Boolean).join(" / ");
+function outcomeSource(row) {
+  const { last_outcome: result, last_outcome_pipeline: pipeline, last_outcome_step: step } = row;
+  if (!result || !step) return "";
+  const source = pipeline && pipeline !== row.active_pipeline ? pipeline + " / " + step : step;
+  return "from " + source;
+}
+function outcomeTitle(row) {
+  return [row.last_outcome, outcomeSource(row)].filter(Boolean).join(" ");
+}
 function runTitle(row) {
   if (!row.run_state) return "No active run";
   return [row.run_worker, row.run_purpose === "dialogue" && "Operator chat", tagLabel(row.run_state)].filter(Boolean).join(" \xB7 ");
 }
 function cardSummary(row, catalog) {
   return [
-    (row.last_outcome || "No outcome") + " \u2192 " + destinationTitle(row, catalog),
+    (outcomeTitle(row) || "No outcome") + " \u2192 " + destinationTitle(row, catalog),
     row.run_worker && row.run_worker === row.destination?.worker && row.run_purpose !== "dialogue" ? tagLabel(row.run_state) : !row.closed && runTitle(row),
     row.hold && tagLabel(row.hold),
     row.stop && tagLabel(row.stop),
@@ -3014,6 +3023,10 @@ function Overview() {
     /* @__PURE__ */ React7.createElement(EventList, { events: state.events.slice(0, 6) })
   ));
 }
+function LastOutcome({ row }) {
+  const source = outcomeSource(row);
+  return /* @__PURE__ */ React7.createElement(React7.Fragment, null, row.last_outcome || "\u2014", source && /* @__PURE__ */ React7.createElement("p", null, " ", source));
+}
 function Pipeline({ row }) {
   const { state } = useApp();
   const label2 = destinationTitle(row, state.catalog);
@@ -3317,7 +3330,7 @@ function Cards() {
           label2 && /* @__PURE__ */ React7.createElement("span", { className: "gl-issue-number" }, label2, " "),
           row.title
         ), /* @__PURE__ */ React7.createElement("p", null, /* @__PURE__ */ React7.createElement(CardId, { card: row.id }), " \xB7 Disk ", cardDisk(disk, row.id), isGoal(row) ? " \xB7 Umbrella" : row.position ? " \xB7 Plan item " + row.position : "", !tree && row.dependencies.length ? " \xB7 " + row.dependencies.length + (row.dependencies.length === 1 ? " prerequisite" : " prerequisites") : "")),
-        columns.map((key) => /* @__PURE__ */ React7.createElement("td", { key }, /* @__PURE__ */ React7.createElement("small", { className: "gl-narrow-only" }, cardColumns[key], " "), key === "run" && (row.run_state ? /* @__PURE__ */ React7.createElement(Tag, { value: row.run_state }, runTitle(row)) : /* @__PURE__ */ React7.createElement("small", null, "No active run")), key === "outcome" && (row.last_outcome || "\u2014"), key === "destination" && /* @__PURE__ */ React7.createElement(Pipeline, { row }), key === "hold" && (row.hold ? /* @__PURE__ */ React7.createElement(Tag, { value: row.hold }) : "\u2014"), key === "unmet" && (row.unmet.length ? row.unmet.map((p) => /* @__PURE__ */ React7.createElement("div", { key: p.id }, /* @__PURE__ */ React7.createElement("button", { className: "gl-text-btn", onClick: (event) => {
+        columns.map((key) => /* @__PURE__ */ React7.createElement("td", { key }, /* @__PURE__ */ React7.createElement("small", { className: "gl-narrow-only" }, cardColumns[key], " "), key === "run" && (row.run_state ? /* @__PURE__ */ React7.createElement(Tag, { value: row.run_state }, runTitle(row)) : /* @__PURE__ */ React7.createElement("small", null, "No active run")), key === "outcome" && /* @__PURE__ */ React7.createElement(LastOutcome, { row }), key === "destination" && /* @__PURE__ */ React7.createElement(Pipeline, { row }), key === "hold" && (row.hold ? /* @__PURE__ */ React7.createElement(Tag, { value: row.hold }) : "\u2014"), key === "unmet" && (row.unmet.length ? row.unmet.map((p) => /* @__PURE__ */ React7.createElement("div", { key: p.id }, /* @__PURE__ */ React7.createElement("button", { className: "gl-text-btn", onClick: (event) => {
           event.stopPropagation();
           open("card", { card: p.id });
         } }, p.title, " \xB7 ", id(p.id)))) : "\u2014"))),
@@ -3772,7 +3785,7 @@ function CardSheet({ card }) {
     /* @__PURE__ */ React7.createElement("h2", null, row.title),
     /* @__PURE__ */ React7.createElement("p", null, "Card disk now \xB7 ", cardDisk(disk, card), data.cleanup_pending && " \xB7 Cleanup pending. Gal\xE8re retries after work stops on the next scheduler check."),
     saved.length > 0 && /* @__PURE__ */ React7.createElement("details", null, /* @__PURE__ */ React7.createElement("summary", null, "Scratch directories saved on restart (", saved.length, ")"), saved.map((event) => /* @__PURE__ */ React7.createElement("p", { key: event.seq }, event.message)), /* @__PURE__ */ React7.createElement("p", null, "Saved folders are separate from the disk usage above. Check for unpublished work before removing them. ", /* @__PURE__ */ React7.createElement(Doc, { topic: "restart" }, "Recover local work"))),
-    /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React7.createElement(Pipeline, { row }), row.run_state ? /* @__PURE__ */ React7.createElement(Tag, { value: row.run_state }, runTitle(row)) : /* @__PURE__ */ React7.createElement("small", null, "No active run"), /* @__PURE__ */ React7.createElement("span", null, "Last outcome \xB7 ", row.last_outcome || "\u2014"), row.hold && /* @__PURE__ */ React7.createElement(Tag, { value: row.hold })),
+    /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React7.createElement(Pipeline, { row }), row.run_state ? /* @__PURE__ */ React7.createElement(Tag, { value: row.run_state }, runTitle(row)) : /* @__PURE__ */ React7.createElement("small", null, "No active run"), /* @__PURE__ */ React7.createElement("span", null, "Last outcome \xB7 ", outcomeTitle(row) || "\u2014"), row.hold && /* @__PURE__ */ React7.createElement(Tag, { value: row.hold })),
     /* @__PURE__ */ React7.createElement(Captured, { row, events: data.events }),
     /* @__PURE__ */ React7.createElement(NextAction, { row, queued: data.queued.length, terminal: data.terminal }),
     /* @__PURE__ */ React7.createElement("h3", null, "Task and results"),
