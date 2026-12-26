@@ -248,6 +248,13 @@ def gallery(w, folder):
     w.nav("Stats")
     w.has("Machine health · shared")
     capture("stats")
+    w.click("Events")
+    w.click("Filter")
+    w.field("Find a timeline event").fill("zzzz-missing")
+    w.contains("Clear the filter or try a different term.")
+    w.click("Clear")
+    capture("event-filter")
+    w.click("Done")
     project_id = w.home.overview()["project"]["id"]
     with diagnostics.operation(w.home.store, "run", {"project": project_id, "job": "plan"}) as operation:
         assert not w.home.engine.now(project_id, "plan")

@@ -251,9 +251,11 @@ export function Events({ search: [filter, set], windowSize: [limit, more] }) {
           <EventList events={rows} />
         )}
       </Panel>
-      {events?.length >= limit && limit < 500 && (
-        <Button onClick={() => more(Math.min(500, limit + 80))}>Show earlier events</Button>
-      )}
+      <div className="gl-stack gl-list-pages">
+        {events?.length >= limit && limit < 500 && (
+          <Button onClick={() => more(Math.min(500, limit + 80))}>Show earlier events</Button>
+        )}
+      </div>
       <p>
         Open a card by its title. Choose Log on a run to read its session. A skipped job waits for the next
         scheduled time. See Runs for the reason. Run now in Workflow → Schedules requests a new turn.

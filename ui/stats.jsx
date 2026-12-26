@@ -254,32 +254,35 @@ function TimelineList({ stats, projects, select }) {
         </div>
       }
     >
-      {rows.slice(0, limit).map(({ r, source, project, summary }, i) => (
-        <div key={r.id || r.at + '-' + i} className="gl-line">
-          <time>{format(r.at, true)}</time>
-          <div className="gl-grow">
-            <b>{source}</b>
-            <p>
-              {project} · {summary}
-            </p>
+      {/* Keep the same inert ancestor as Filter replaces the event rows. */}
+      <div className="gl-timeline-events">
+        {rows.slice(0, limit).map(({ r, source, project, summary }, i) => (
+          <div key={r.id || r.at + '-' + i} className="gl-line">
+            <time>{format(r.at, true)}</time>
+            <div className="gl-grow">
+              <b>{source}</b>
+              <p>
+                {project} · {summary}
+              </p>
+            </div>
+            <Button aria-label={'Inspect ' + source + ' · ' + summary} onClick={() => select(r)}>
+              Inspect
+            </Button>
           </div>
-          <Button aria-label={'Inspect ' + source + ' · ' + summary} onClick={() => select(r)}>
-            Inspect
-          </Button>
-        </div>
-      ))}
-      {!rows.length && (
-        <Empty>
-          {q
-            ? 'Clear the filter or try a different term.'
-            : 'No events here. Choose a longer interval or check Schedules.'}
-        </Empty>
-      )}
-      {rows.length > limit && (
-        <div className="gl-line">
-          <Button onClick={() => more(limit + 40)}>Show more events</Button>
-        </div>
-      )}
+        ))}
+        {!rows.length && (
+          <Empty>
+            {q
+              ? 'Clear the filter or try a different term.'
+              : 'No events here. Choose a longer interval or check Schedules.'}
+          </Empty>
+        )}
+        {rows.length > limit && (
+          <div className="gl-line">
+            <Button onClick={() => more(limit + 40)}>Show more events</Button>
+          </div>
+        )}
+      </div>
     </Panel>
   )
 }

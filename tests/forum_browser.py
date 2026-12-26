@@ -254,9 +254,19 @@ def scenarios(w):
     w.audit("inbox-phone")
     w.click("Filter")
     w.audit("forum-filter-phone")
+    for i in range(31):
+        call("Technician", "create", body=f"@Operator Pagination example {i}")
+    w.field("Search topics").fill("zzzz-missing")
+    w.contains("No topics match these filters.")
     w.click("Clear")
     expect(w.field("Status")).to_have_value("open")
+    older = w.button("Older topics")
+    expect(older).to_be_visible()
+    older.focus()
+    expect(older).not_to_be_focused()
     w.click("Done")
+    older.click()
+    w.click("Latest topics")
 
     # Project context in the Forum can differ from the current card board.
     home.now += 1

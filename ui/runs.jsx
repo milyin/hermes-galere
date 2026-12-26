@@ -269,7 +269,7 @@ function RunHistory({ search: [filters, set], pagination: [pages, page] }) {
           </Empty>
         )}
       </Panel>
-      <div className="gl-row">
+      <div className="gl-row gl-list-pages">
         {before && <Button onClick={() => move(pages.slice(0, -1))}>Newer runs</Button>}
         {result?.before && <Button onClick={() => move([...pages, result.before])}>Earlier runs</Button>}
       </div>

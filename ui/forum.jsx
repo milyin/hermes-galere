@@ -216,13 +216,11 @@ function Inbox({ params, change, choose, create, pages, page }) {
           </Empty>
         )}
       </Panel>
-      {(data?.before || before) && (
-        <div className="gl-row">
-          {before && <Button onClick={() => page(pages.slice(0, -1))}>Newer topics</Button>}
-          <span className="gl-spacer" />
-          {data?.before && <Button onClick={() => page([...pages, data.before])}>Older topics</Button>}
-        </div>
-      )}
+      <div className="gl-row gl-list-pages">
+        {before && <Button onClick={() => page(pages.slice(0, -1))}>Newer topics</Button>}
+        {data?.before && <span className="gl-spacer" />}
+        {data?.before && <Button onClick={() => page([...pages, data.before])}>Older topics</Button>}
+      </div>
     </>
   )
 }

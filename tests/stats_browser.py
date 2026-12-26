@@ -105,6 +105,28 @@ def scenarios(w):
         assert float(line.get_attribute("y1")) == float(line.get_attribute("y2")) == y
     expect(primary.locator("line")).to_have_count(0)
     w.audit("timeline")
+    w.click("Events")
+    inspect = w.root.locator('button[aria-label^="Inspect "]')
+    count = inspect.count()
+    assert count > 0
+    w.click("Filter")
+    w.field("Find a timeline event").fill("zzzz-missing")
+    expect(inspect).to_have_count(0)
+    w.click("Clear")
+    expect(inspect).to_have_count(count)
+    # Tab trapping alone cannot prevent focus on newly mounted background rows.
+    for button in inspect.all():
+        button.focus()
+        expect(button).not_to_be_focused()
+    expect(w.root.locator('[inert] button[aria-label^="Inspect "]')).to_have_count(count)
+    w.click("Done")
+    developer = w.root.get_by_role("button", name=re.compile("^Inspect Collect notes · Developer"))
+    developer.focus()
+    expect(developer).to_be_focused()
+    developer.press("Enter")
+    expect(w.dialog("Developer")).to_contain_text("312")
+    w.close()
+    w.click("Timeline")
     w.field("Tasks").uncheck()
     expect(task).to_have_count(0)
     w.has("plan")

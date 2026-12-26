@@ -408,6 +408,7 @@
   gap: 11px;
 }
 .gl-panel-title + .gl-line,
+.gl-timeline-events > .gl-line:first-child,
 .gl-line + .gl-line,
 .gl-panel-title + .gl-pad,
 .gl-panel-title + .gl-flow,
@@ -3235,6 +3236,10 @@
   height: 7px;
   border-radius: 50%;
   background: currentColor;
+}
+/* Keep pagination mounted so new controls inherit inert while Filter is open. */
+.gl-root .gl-list-pages:empty {
+  display: none;
 }
 .gl-list-options {
   display: grid;
