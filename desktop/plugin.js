@@ -1,4 +1,4 @@
-const GALERE_BUILD = "46f77e5b16beacb1";
+const GALERE_BUILD = "f56b0ac5bbf85fb6";
 // main.jsx
 import React20, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState19, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -5138,6 +5138,17 @@ function AgentForm({ model, data, profile }) {
   const [preferences, remember] = useState12({});
   const [catalogs, setCatalogs] = useState12({});
   const { harness, model: chosen2, effort } = d.value;
+  const persistent = useQuery(
+    isStaff && "staff_reasoning",
+    {
+      project: d.installation ? "" : state.project?.id,
+      role: d.name,
+      provider: d.value.provider,
+      model: chosen2
+    },
+    0,
+    150
+  );
   const copilot = harness === "copilot";
   const cli = harnessNames[harness];
   const catalog = catalogs[harness];
@@ -5155,9 +5166,11 @@ function AgentForm({ model, data, profile }) {
     "medium",
     "high",
     "xhigh",
-    ...isStaff ? ["max", "ultra"] : copilot ? ["max"] : []
+    ...isStaff ? ["max", "ultra"] : copilot ? ["max"] : [],
+    ...persistent ? ["persistent"] : []
   ];
-  const invalidEffort = !levels2.includes(effort);
+  const checkingEffort = isStaff && effort === "persistent" && persistent === void 0;
+  const invalidEffort = !checkingEffort && !levels2.includes(effort);
   const switchCli = (next) => {
     remember({ ...preferences, [harness]: { model: chosen2, effort } });
     update({ harness: next, ...preferences[next] || { model: "", effort: "high" } });
@@ -5199,7 +5212,7 @@ function AgentForm({ model, data, profile }) {
           model,
           commit: save,
           allowDelete: !isStaff,
-          invalid: unsupported || invalidEffort
+          invalid: unsupported || invalidEffort || checkingEffort
         }
       )
     },
@@ -5249,7 +5262,7 @@ function AgentForm({ model, data, profile }) {
       {
         label: "Reasoning",
         note: available?.length === 0 ? "This model manages its own reasoning. Gal\xE8re sends no effort setting." : isStaff ? "Gal\xE8re requests this effort on every turn. Providers may limit the available levels." : "Choose an effort level supported by this model. More effort can cost more.",
-        options: invalidEffort ? [[effort, effort + " (unsupported)"], ...levels2] : levels2,
+        options: checkingEffort || invalidEffort ? [[effort, effort + (checkingEffort ? " (checking\u2026)" : " (unsupported)")], ...levels2] : levels2,
         ...bind("effort"),
         error: invalidEffort ? "Choose a supported reasoning level." : bind("effort").error
       }

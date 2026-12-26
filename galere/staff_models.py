@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from . import host, profiles
-from .config import MODEL_ID
+from .config import MODEL_ID, STAFF, InvalidFields
 from .logs import redact
 
 
@@ -20,14 +20,26 @@ def identifier(value):
     return ""
 
 
+def _resolve(config, model):
+    from hermes_constants import resolve_reasoning_config
+
+    return resolve_reasoning_config(config, model)
+
+
+def _reasoning(config, model):
+    resolved = _resolve(config, model) or {}
+    return "none" if resolved.get("enabled") is False else identifier(resolved.get("effort"))
+
+
 def selection(config):
     model = config.get("model", {})
     if isinstance(model, str):
         model = {"default": model}
+    name = identifier(model.get("default"))
     return {
         "provider": identifier(model.get("provider")),
-        "model": identifier(model.get("default")),
-        "effort": identifier(config.get("agent", {}).get("reasoning_effort")),
+        "model": name,
+        "effort": _reasoning(config, name),
     }
 
 
@@ -44,13 +56,27 @@ def _config(directory):
     for key in ("default", "model", "name", "provider"):
         if "${" in str(fields.get(key, "")):
             return raw
-    if "${" in str(raw.get("provider", "")) or "${" in str(raw.get("agent", {}).get("reasoning_effort", "")):
+    if "${" in str(raw.get("provider", "")) or any(
+        "${" in str(raw.get("agent", {}).get(key, "")) for key in ("reasoning_effort", "reasoning_overrides")
+    ):
         return raw
     return {
         **merged,
         "providers": raw.get("providers", {}),
         "custom_providers": raw.get("custom_providers", []),
     }
+
+
+def effort_setting(config, model, effort):
+    """Compare with the destination model, even when the editor changed it."""
+    overrides = config.get("agent", {}).get("reasoning_overrides")
+    key = "agent.reasoning_effort"
+    if model and (
+        effort == "persistent" or _resolve({"agent": {"reasoning_overrides": overrides}}, model) is not None
+    ):
+        # Keep unrelated models' levels intact. Dots in a model ID are literal.
+        key = "agent.reasoning_overrides." + model.replace(".", r"\.")
+    return key, _reasoning(config, model)
 
 
 def _catalog():
@@ -78,11 +104,74 @@ def _custom(config):
     return result
 
 
+def _persistent(config, provider, model):
+    """Use Hermes' local route check without fetching an account catalog."""
+    from agent.reasoning_effort import route_supports_persistent_reasoning
+    from hermes_cli.config import get_compatible_custom_providers
+    from hermes_cli.models import normalize_provider
+    from hermes_cli.providers import custom_provider_aliases
+    from hermes_constants import VALID_REASONING_EFFORTS
+
+    if "persistent" not in VALID_REASONING_EFFORTS:
+        return False
+    current = selection(config)
+    provider = provider or current["provider"]
+    model = model or current["model"]
+    route = config.get("model")
+    if not isinstance(route, dict) or provider != current["provider"]:
+        route = {}
+    for entry in get_compatible_custom_providers(config):
+        if provider in custom_provider_aliases(entry.get("name"), entry.get("provider_key")):
+            provider, route = "custom", entry
+            break
+    return route_supports_persistent_reasoning(
+        normalize_provider(provider), model, route.get("api_mode"), route.get("base_url")
+    )
+
+
+def supports_persistent(store, project, role, agent):
+    if role not in STAFF or bool(project) != (role in ("GitHubManager", "ProjectManager")):
+        return False
+    root = host.home(store)
+    with store.transaction(read=True) as tx:
+        row = tx.one("SELECT * FROM profiles WHERE project=? AND role=? AND managed=1", project, role)
+        if row:
+            directory = root / "profiles" / row["name"]
+            if not profiles.is_managed(tx, directory, row):
+                return False
+    try:
+        # New profiles inherit IDs only, never the main endpoint configuration.
+        if row:
+            config = profile_config(directory)
+        else:
+            main = selection(profile_config(root))
+            config = {"model": {"provider": main["provider"], "default": main["model"]}}
+        provider, model = agent.get("provider", ""), agent.get("model", "")
+        if identifier(provider) != provider or identifier(model) != model:
+            return False
+        return _persistent(config, provider, model)
+    except Exception:
+        # Older Hermes versions and unreadable profiles cannot confirm support.
+        return False
+
+
+def validate_efforts(store, project, staff):
+    for role, agent in staff.items():
+        if agent["effort"] == "persistent" and not supports_persistent(store, project, role, agent):
+            raise InvalidFields(
+                {f"staff.{role}.effort": "Hermes does not offer persistent reasoning on this route."}
+            )
+
+
+def profile_config(directory):
+    if directory.is_symlink() or (directory / "config.yaml").is_symlink():
+        raise ValueError("Unexpected profile link")
+    return _config(directory)
+
+
 def read_selection(directory, *, custom=False):
     try:
-        if directory.is_symlink() or (directory / "config.yaml").is_symlink():
-            return None
-        config = _config(directory)
+        config = profile_config(directory)
         current = selection(config)
     except Exception:
         # A broken or inaccessible profile must not hide the rest of the team.

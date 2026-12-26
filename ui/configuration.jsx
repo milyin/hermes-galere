@@ -215,6 +215,17 @@ function AgentForm({ model, data, profile }) {
   const [preferences, remember] = useState({})
   const [catalogs, setCatalogs] = useState({})
   const { harness, model: chosen, effort } = d.value
+  const persistent = useQuery(
+    isStaff && 'staff_reasoning',
+    {
+      project: d.installation ? '' : state.project?.id,
+      role: d.name,
+      provider: d.value.provider,
+      model: chosen,
+    },
+    0,
+    150,
+  )
   const copilot = harness === 'copilot'
   const cli = harnessNames[harness]
   const catalog = catalogs[harness]
@@ -237,8 +248,10 @@ function AgentForm({ model, data, profile }) {
         'high',
         'xhigh',
         ...(isStaff ? ['max', 'ultra'] : copilot ? ['max'] : []),
+        ...(persistent ? ['persistent'] : []),
       ]
-  const invalidEffort = !levels.includes(effort)
+  const checkingEffort = isStaff && effort === 'persistent' && persistent === undefined
+  const invalidEffort = !checkingEffort && !levels.includes(effort)
   const switchCli = (next) => {
     remember({ ...preferences, [harness]: { model: chosen, effort } })
     update({ harness: next, ...(preferences[next] || { model: '', effort: 'high' }) })
@@ -281,7 +294,7 @@ function AgentForm({ model, data, profile }) {
           model={model}
           commit={save}
           allowDelete={!isStaff}
-          invalid={unsupported || invalidEffort}
+          invalid={unsupported || invalidEffort || checkingEffort}
         />
       }
     >
@@ -399,7 +412,11 @@ function AgentForm({ model, data, profile }) {
                 ? 'Galère requests this effort on every turn. Providers may limit the available levels.'
                 : 'Choose an effort level supported by this model. More effort can cost more.'
           }
-          options={invalidEffort ? [[effort, effort + ' (unsupported)'], ...levels] : levels}
+          options={
+            checkingEffort || invalidEffort
+              ? [[effort, effort + (checkingEffort ? ' (checking…)' : ' (unsupported)')], ...levels]
+              : levels
+          }
           {...bind('effort')}
           error={invalidEffort ? 'Choose a supported reasoning level.' : bind('effort').error}
         />

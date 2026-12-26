@@ -165,7 +165,7 @@ class Agent(Document):
 
 class Staff(Agent):
     provider: Model = ""
-    effort: Effort | Literal["max", "ultra"] = "high"
+    effort: Effort | Literal["max", "ultra", "persistent"] = "high"
 
 
 class Worker(Agent):

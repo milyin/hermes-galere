@@ -14,6 +14,7 @@ from galere.service import Service
 from galere.store import Error, Store
 
 from .fake import project as project_config
+from .fake import resolve_reasoning
 
 BUILD = activation.LOADED_BUILD
 OLD = "f" * 16
@@ -324,7 +325,12 @@ def test_legacy_manager_build_check_and_refresh(managed, tmp_path, monkeypatch, 
         assert tx.one("SELECT * FROM profiles WHERE name=?", name) == row
 
 
-def test_staff_models_scoped_live_and_filtered(setup_profiles, monkeypatch, tmp_path):
+@pytest.fixture
+def reasoning(monkeypatch):
+    monkeypatch.setattr(staff_models, "_resolve", resolve_reasoning)
+
+
+def test_staff_models_scoped_live_and_filtered(reasoning, setup_profiles, monkeypatch, tmp_path):
     app = setup_profiles
     project = app.projects.create(project_config())
     gm = app.operator("profile", dict(project=project, role="GitHubManager"))
@@ -386,7 +392,7 @@ def test_staff_models_scoped_live_and_filtered(setup_profiles, monkeypatch, tmp_
     assert reads == [tmp_path]
 
 
-def test_profile_seed_terminal_change_and_explicit_reconciliation(managed, monkeypatch, tmp_path):
+def test_profile_seed_terminal_change_and_explicit_reconciliation(reasoning, managed, monkeypatch, tmp_path):
     store, _, repair, _ = managed
     name = repair["name"]
     root = dict(model=dict(provider="main", default="starter"))
@@ -420,7 +426,7 @@ def test_profile_seed_terminal_change_and_explicit_reconciliation(managed, monke
     host.hermes.assert_called_once_with(store, "config", "set", "model.default", "chosen", profile=name)
 
 
-def test_staff_run_records_profile_without_changing_cli(managed, monkeypatch):
+def test_staff_run_records_profile_without_changing_cli(reasoning, managed, monkeypatch):
     store, _, repair, _ = managed
     monkeypatch.setattr(profiles, "before_turn", Mock())
     monkeypatch.setattr(runtime.prompts, "staff", Mock(return_value="ask"))
@@ -453,7 +459,7 @@ def test_unrelated_settings_do_not_reconcile_other_roles(setup_profiles):
     host.configure_profile.assert_called_once_with(app.store, tech)
 
 
-def test_profile_ids_do_not_expand_environment_references(tmp_path, monkeypatch):
+def test_profile_ids_do_not_expand_environment_references(reasoning, tmp_path, monkeypatch):
     raw = {"model": {"provider": "custom", "default": "${PRIVATE_VALUE}"}}
     merged = {"model": {"provider": "custom", "default": "private-value"}}
     reader = Mock()
@@ -462,3 +468,49 @@ def test_profile_ids_do_not_expand_environment_references(tmp_path, monkeypatch)
     config_store.for_home.return_value = reader
     monkeypatch.setitem(sys.modules, "hermes_cli.config_store", SimpleNamespace(ConfigStore=config_store))
     assert staff_models.read_selection(tmp_path) == dict(provider="custom", model="", effort="")
+
+
+def test_reasoning_switch_and_disabled_cli_value(managed, reasoning, monkeypatch):
+    store, _, repair, _ = managed
+    live = dict(
+        model="old", agent=dict(reasoning_effort="high", reasoning_overrides={"old": False, "new.2": "high"})
+    )
+    monkeypatch.setattr(staff_models, "_config", lambda path: live)
+    assert staff_models.selection(live)["effort"] == "none"
+    with store.transaction() as tx:
+        cfg = settings(tx)
+        cfg["staff"]["RepairService"].update(model="new.2", effort="none")
+        tx.set_option("settings", cfg)
+    cli = Mock()
+    monkeypatch.setattr(host, "hermes", cli)
+    host.configure_profile(store, repair["name"])
+    assert cli.call_args_list == [
+        call(store, "config", "set", "model.default", "new.2", profile=repair["name"]),
+        call(store, "config", "set", r"agent.reasoning_overrides.new\.2", "disabled", profile=repair["name"]),
+    ]
+
+
+def test_persistent_checks_inherited_route_and_rejects_an_invalid_save(managed, reasoning, monkeypatch):
+    store, _, _, _ = managed
+    service = Service(store)
+    live = dict(model=dict(provider="openai-codex", default="gpt-6.3-astra"))
+    monkeypatch.setattr(staff_models, "_config", lambda path: live)
+    monkeypatch.setattr(
+        staff_models,
+        "_persistent",
+        lambda cfg, p, m: (
+            (p or cfg["model"]["provider"], m or cfg["model"]["default"]) == ("openai-codex", "gpt-6.3-astra")
+        ),
+    )
+    monkeypatch.setattr(host, "configure_profile", Mock())
+    assert service.read("staff_reasoning", dict(role="RepairService"))
+    assert not service.read("staff_reasoning", dict(role="RepairService", provider="other"))
+    with store.transaction(read=True) as tx:
+        cfg = settings(tx)
+    cfg["staff"]["RepairService"].update(effort="persistent")
+    service.operator("settings", dict(settings=cfg))
+    cfg["staff"]["RepairService"].update(model="gpt-5.4")
+    with pytest.raises(Error, match="persistent"):
+        service.operator("settings", dict(settings=cfg))
+    with store.transaction(read=True) as tx:
+        assert settings(tx)["staff"]["RepairService"]["model"] == ""

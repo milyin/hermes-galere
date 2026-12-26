@@ -96,6 +96,12 @@ Open **Workflow → Team** and choose **Edit** beside a project agent. Choose **
 
 Choose **Keep** or leave a manual field blank to use that profile’s current value. New profiles start with the main provider and model unless overridden. Later changes to the main profile do not replace a Staff member’s own choices. **Copy main provider and model** fills both overrides once. Saving explicit choices also updates the managed profile for new chats. After switching providers, check the model and [set up access](SETUP.md#give-staff-access-to-models) for that profile.
 
+**Reasoning for Staff.** Hermes chat uses the selected model’s override before the profile-wide effort. Galère passes the saved Staff level on every turn. Choose `none` to disable reasoning in both. Saving updates the selected model’s override if one applies. Otherwise it updates the profile-wide effort. Galère always saves `persistent` for the selected model only.
+
+The editor offers `persistent` when the installed Hermes version supports it for the selected provider, model and endpoint. Changing any of these can require another level. The check is local. Your account can have further limits.
+
+[![GitHub Manager switching to a Codex route with persistent reasoning while the current Hermes chat has reasoning disabled.](images/staff-persistent.png)](images/staff-persistent.png)
+
 If a value is unknown, check the profile on the gateway and select **Refresh profiles**. With `auto` routing, Hermes chooses the provider at run time. A provider can limit reasoning or route a request to a different model. Check the run details for the model Hermes reported.
 
 **Check a Codex model.** Edit the Worker and choose **Load Codex models**. Galère asks the gateway’s Codex CLI for its visible models without sending a prompt. Select a model and a supported reasoning level, then choose **Apply to draft → Save changes**. If a custom provider’s default is missing from the list, leave **Model** blank to use it. Galère can’t check the reasoning levels of an unlisted default.

@@ -356,20 +356,24 @@ def configure_profile(store, name):
         defaults = staff_models.read_selection(home(store))
         if defaults is None:
             raise Error("Cannot read the main Hermes model settings.")
-    current = staff_models.read_selection(home(store) / "profiles" / name)
-    if current is None:
-        raise Error("Cannot read Hermes model settings for " + name)
-    keys = {"provider": "model.provider", "model": "model.default", "effort": "agent.reasoning_effort"}
+    try:
+        config = staff_models.profile_config(home(store) / "profiles" / name)
+        current = staff_models.selection(config)
+        target = agent["model"] or defaults.get("model") or current["model"]
+        effort_key, current["effort"] = staff_models.effort_setting(config, target, agent["effort"])
+    except Exception:
+        raise Error("Cannot read Hermes model settings for " + name) from None
+    keys = {"provider": "model.provider", "model": "model.default", "effort": effort_key}
     values = {}
     for field, key in keys.items():
         value = agent[field] or defaults.get(field)
         if not value:
             continue
         values[key] = value
-        # Compare with live chat settings. A terminal edit can make the last
-        # successful write stale, even if the Galère override did not change.
         if value != current[field]:
-            hermes(store, "config", "set", key, value, profile=name)
+            # Hermes config set coerces the word "none" to YAML null (use default).
+            literal = "disabled" if field == "effort" and value == "none" else value
+            hermes(store, "config", "set", key, literal, profile=name)
     if previous == values:
         return
     with store.transaction("operator") as tx:

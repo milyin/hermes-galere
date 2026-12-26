@@ -106,6 +106,7 @@ class Service:
         return self.apps.verify(cfg)
 
     def verify_changes(self, project, old, cfg, actor):
+        staff_models.validate_efforts(self.store, project, cfg["staff"])
         check_scratch(cfg.get("workspace_root", ""))
 
         # A running project can dispatch immediately after this commit, without
@@ -167,6 +168,8 @@ class Service:
     def read(self, action, data, profile=None):
         from . import history
 
+        if action == "staff_reasoning":
+            return staff_models.supports_persistent(self.store, data.get("project", ""), data["role"], data)
         if action == "staff_models":
             return staff_models.inspect(self.store, data.get("project", ""))
         if action == "github_apps":
@@ -394,6 +397,7 @@ class Service:
             return host.scheduler(self.store, data["enabled"], data.get("minutes", 1))
         if action == "settings":
             cfg = Settings.parse(data["settings"])
+            staff_models.validate_efforts(self.store, "", cfg["staff"])
             with self.store.transaction("operator") as tx:
                 previous = settings(tx)
                 if "expected" in data and previous != data["expected"]:

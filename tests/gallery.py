@@ -17,7 +17,7 @@ from galere import VERSION, activation, diagnostics, host, staff_models, updates
 from galere.store import Error, encode
 
 from .browser_engine import add_browser_options, browser_target
-from .fake import Forge
+from .fake import Forge, resolve_reasoning
 from .usability import browser
 
 
@@ -215,17 +215,27 @@ def staff_gallery(w, capture):
             plugins.mkdir(parents=True)
             (plugins / "galere").symlink_to(host.PACKAGE, target_is_directory=True)
     main = dict(
-        model=dict(provider="openrouter", default="openai/gpt-5.4"), agent=dict(reasoning_effort="medium")
+        model=dict(provider="openrouter", default="openai/gpt-5.4"),
+        agent=dict(reasoning_effort={"enabled": True, "effort": "medium"}),
     )
     manager = dict(
-        model=dict(provider="anthropic", default="claude-sonnet-4-6"), agent=dict(reasoning_effort="low")
+        model=dict(provider="anthropic", default="claude-sonnet-4-6"),
+        agent=dict(reasoning_effort="high", reasoning_overrides={"claude-sonnet-4-6": "low"}),
     )
-    catalog = {"anthropic": ["claude-sonnet-4-6"], "openrouter": ["openai/gpt-5.4", "openai/gpt-5.4-mini"]}
+    catalog = {
+        "openai-codex": ["gpt-6.3-astra", "gpt-5.4"],
+        "anthropic": ["claude-sonnet-4-6"],
+        "openrouter": ["openai/gpt-5.4", "openai/gpt-5.4-mini"],
+    }
     with (
         patch.object(
             staff_models, "_config", lambda path: manager if path.name == "galere-gm-portside" else main
         ),
         patch.object(staff_models, "_catalog", return_value=catalog),
+        patch.object(staff_models, "_resolve", resolve_reasoning),
+        patch.object(
+            staff_models, "_persistent", lambda cfg, p, m: (p, m) == ("openai-codex", "gpt-6.3-astra")
+        ),
     ):
         w.click("Refresh")
         w.nav("Team")
@@ -235,9 +245,21 @@ def staff_gallery(w, capture):
         w.has("hermes -p galere-gm-portside model")
         w.has("Main profile · openrouter · openai/gpt-5.4 · medium")
         capture("staff-models", 1100)
-        manager["model"]["default"] = "another-model"
+        manager["model"]["default"] = "claude-haiku-4-5"
         w.click("Refresh profiles")
-        w.contains("Hermes chat · anthropic · another-model")
+        w.has("Hermes chat · anthropic · claude-haiku-4-5 · high")
+        manager["agent"]["reasoning_effort"] = False
+        w.click("Refresh profiles")
+        w.has("Hermes chat · anthropic · claude-haiku-4-5 · none")
+        w.field("Hermes provider").select_option("openai-codex")
+        w.field("Model").select_option("gpt-6.3-astra")
+        w.field("Reasoning").select_option("persistent")
+        capture("staff-persistent", 1100)
+        w.field("Model").select_option("gpt-5.4")
+        w.has("Choose a supported reasoning level.")
+        assert w.button("Apply to draft").is_disabled()
+        w.field("Reasoning").select_option("high")
+        assert not w.field("Reasoning").locator('option[value="persistent"]').count()
         w.click("Copy main provider and model")
         assert w.field("Model").input_value() == "openai/gpt-5.4"
         w.field("Hermes provider").select_option("anthropic")
@@ -273,7 +295,7 @@ def gallery(w, folder):
     def capture(name, height=900):
         w.page.mouse.move(1, 1)
         w.page.set_viewport_size(dict(width=1280, height=height))
-        if name not in ("setup", "workflow-yaml", "staff-models"):
+        if name not in ("setup", "workflow-yaml", "staff-models", "staff-persistent"):
             frame = w.root.locator(".gl-frame")
             full = frame.evaluate("(e)=>e.scrollHeight")
             w.page.set_viewport_size(dict(width=1280, height=max(full, height)))

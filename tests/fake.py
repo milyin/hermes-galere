@@ -19,6 +19,17 @@ PR = "https://github.com/demo/project/pull/2"
 HEAD = "1" * 40
 
 
+def resolve_reasoning(config, model):
+    """Exact-match Hermes fixture. tests.staff_reasoning exercises the real resolver."""
+    agent = config.get("agent", {})
+    value = (agent.get("reasoning_overrides") or {}).get(model, agent.get("reasoning_effort"))
+    if value is False or value == "disabled":
+        return {"enabled": False}
+    if isinstance(value, str):
+        return {"enabled": True, "effort": value}
+    return value
+
+
 async def webapp_request(application, route, *, json=None):
     """Call the installed router in process. There is no network transport."""
     async with httpx.AsyncClient(
