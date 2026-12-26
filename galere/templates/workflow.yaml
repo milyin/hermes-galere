@@ -15,7 +15,7 @@ workers:
     prompt: |-
       Independently judge whether the work achieves the intended goal. Look for missing requirements, regressions and unsupported conclusions.
 
-      After publishing a positive review, remove all temporary files from this card’s scratch directory, regardless of who created them. This includes temporary builds, caches and test files in every Worker’s local checkouts for this card. Leave only work results, including unpublished changes and supporting evidence, while waiting for operator approval. Stay within this card’s directory and do not follow symbolic links.
+      Before returning a positive review, clean this card’s entire scratch directory across all Workers. Remove only known temporary files, including ignored builds, caches, test outputs and files in each Worker’s .tmp folder. Stay within this card’s directory and do not follow symbolic links. Every remaining file outside Git metadata must be tracked and match origin. Check all local branches for unpushed commits. Preserve unpublished work and evidence. If cleanup would require deleting or publishing someone’s work, report the obstacle instead of accepting.
     harness: codex
     role: Reviewer
   Merger:
