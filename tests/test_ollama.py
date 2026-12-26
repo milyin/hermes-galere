@@ -593,6 +593,43 @@ def test_read_only_card_and_dialogue_share_bounded_context(tmp_path, monkeypatch
     assert "Which change?" not in str(messages[-1]) and "New question" in str(messages[-1])
 
 
+def test_next_turn_replays_later_transcript_pages_in_order(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.tick()
+    session = lab.active("Developer")["session"]
+    lab.operator("card.take", card=card)
+    oldest = lab.act("Developer")
+    logs.Log(lab.store, oldest).write("result", json.dumps({"reason": "outside the last four runs"}))
+
+    expected = []
+    for i in range(4):
+        question = f"Question {i}"
+        answer = f"Answer {i} password=private-example " + "x" * 1000
+        lab.operator("say", card=card, session=session, text=question)
+        lab.engine.tick()
+        turn = lab.act("Developer", raw=answer)
+        log = logs.Log(lab.store, turn)
+        log.write("operator", question)
+        if i == 2:
+            log.prompt("p" * 135000)
+            for _ in range(9):
+                log.write("output", "o" * 15000)
+        log.write("assistant", answer)
+        expected.append(dict(operator=question))
+        expected.append(dict(worker=(f"Answer {i} [redacted] " + "x" * 1000)[:1000]))
+
+    lab.create(links={"task": "work:other"})
+    lab.engine.tick()
+    other = lab.act("Developer", "blocked")
+    logs.Log(lab.store, other).write("result", json.dumps({"reason": "unrelated session"}))
+    lab.operator("say", card=card, session=session, text="Recap")
+    lab.engine.tick()
+    run = lab.active("Developer")
+    _, user = ollama._messages(lab.store, run, (tmp_path, {}, []), logs.Log(lab.store, run), shell=False)
+    assert json.loads(user["content"].splitlines()[1]) == expected
+
+
 def test_routine_rejects_mixed_plan_and_native_tool():
     with pytest.raises(Error, match="without additional tools"):
         ollama_shell.routine_call(
