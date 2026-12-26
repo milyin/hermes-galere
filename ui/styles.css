@@ -610,6 +610,27 @@
   font-weight: 560;
   overflow-wrap: anywhere;
 }
+.gl-card-table tbody tr:hover {
+  --dim: var(--ink);
+}
+.gl-card-branch {
+  position: relative;
+  margin-inline-start: min(calc(var(--depth) * 22px), 35%);
+}
+.gl-card-branch::before {
+  content: '';
+  position: absolute;
+  left: -17px;
+  top: -13px;
+  height: 26px;
+  width: 10px;
+  border: solid var(--dim);
+  border-width: 0 0 1px 1px;
+  border-bottom-left-radius: 4px;
+}
+.gl-issue-number {
+  color: var(--accent);
+}
 .gl-progress {
   display: flex;
   align-items: center;

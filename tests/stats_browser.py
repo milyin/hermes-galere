@@ -372,6 +372,63 @@ def scenarios(w):
     expect(search).to_have_value("")
     w.close()
 
+    card_tree(w, project, card)
+
+
+def card_tree(w, project, manual):
+    def issue(number, title, *needs, priority=0):
+        return w.home.service.operator(
+            "card.create",
+            dict(
+                project=project,
+                title=title,
+                priority=priority,
+                links=dict(task=f"https://github.com/demo/project/issues/{number}"),
+                dependencies=list(needs),
+            ),
+        )
+
+    draft = issue(48, "Draft notes", priority=5)
+    review = issue(49, "Check the draft", manual, draft)
+    issue(50, "Publish notes", review, priority=-1)
+    w.click("Refresh")
+    expect(w.button("List")).to_have_attribute("aria-pressed", "true")
+    w.button("Tree").press("Enter")
+    rows = w.root.locator(".gl-card-table tbody tr")
+    expect(rows.locator(".gl-name")).to_have_text(
+        ["#48 Draft notes", "#49 Check the draft", "#50 Publish notes", "Collect notes"]
+    )
+    expect(rows.last).to_contain_text("Also needed by #49")
+    expect(rows.nth(1)).to_contain_text(manual[:7])
+    left = [button.bounding_box()["x"] for button in rows.locator(".gl-name").all()]
+    assert left[0] == left[3] < left[1] < left[2]
+    w.audit("card-tree")
+    w.nav("Overview")
+    w.nav("Cards")
+    expect(w.button("Tree")).to_have_attribute("aria-pressed", "true")
+    w.click("Filter")
+    w.field("Search cards").fill("notes")
+    w.field("Needs approval").uncheck()
+    w.click("Done")
+    expect(rows).to_have_count(2)
+    expect(rows.first).to_contain_text("Filtered dependents #49")
+    expect(rows.last).to_contain_text("Needs #49 (filtered)")
+    expect(rows.locator(".gl-card-branch")).to_have_count(0)
+    rows.first.get_by_role("button", name="Open #49 · Check the draft").click()
+    expect(w.dialog(f"Card {review[:7]}")).to_contain_text("Check the draft")
+    w.close()
+    w.page.set_viewport_size(dict(width=320, height=700))
+    w.click("Filter")
+    w.click("Restore defaults")
+    w.click("Done")
+    w.audit("card-tree-phone")
+    assert w.root.locator(".gl-card-table").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
+    w.click("List")
+    expect(rows.locator(".gl-card-branch")).to_have_count(0)
+    expect(rows.locator(".gl-name")).to_have_text(
+        ["Draft notes", "Collect notes", "Check the draft", "Publish notes"]
+    )
+
 
 if __name__ == "__main__":
     run_browser_tasks(scenarios, __doc__)

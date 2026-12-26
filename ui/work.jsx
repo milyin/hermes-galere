@@ -38,6 +38,7 @@ import {
   useApp,
   useQuery,
 } from './common'
+import { cardTree } from './card-tree.mjs'
 import { operationName } from './diagnostics'
 import { Topics } from './forum'
 import {
@@ -867,6 +868,33 @@ function CardChoices({ options, selected, change }) {
   )
 }
 
+function CardReferences({ name, refs, markFiltered = false }) {
+  const { open } = useApp()
+  if (!refs.length) return null
+  return (
+    <p>
+      {name}{' '}
+      {refs.map(({ row, label, hidden }, i) => (
+        <React.Fragment key={row.id}>
+          {i > 0 && ', '}
+          <button
+            className="gl-text-btn"
+            title={row.title}
+            aria-label={'Open ' + (label || id(row.id)) + ' · ' + row.title}
+            onClick={(event) => {
+              event.stopPropagation()
+              open('card', { card: row.id })
+            }}
+          >
+            {label || id(row.id)}
+          </button>
+          {markFiltered && hidden && ' (filtered)'}
+        </React.Fragment>
+      ))}
+    </p>
+  )
+}
+
 export function Cards() {
   const { state, open, destination, ctx } = useApp()
   const disk = useQuery('workspace_usage', { project: state.project.id }, 60000)
@@ -905,6 +933,8 @@ export function Cards() {
           .includes(query.toLowerCase()),
     )
     .sort(priorityOrder)
+  const tree = !!view.tree
+  const entries = tree ? cardTree(state.cards, rows) : rows.map((row) => ({ row }))
   return (
     <>
       <Heading
@@ -912,10 +942,15 @@ export function Cards() {
         note={
           <>
             Open a card to check its <Doc topic="status">status</Doc> or{' '}
-            <Doc topic="conversation">talk to a Worker</Doc>. Higher priorities run first.
+            <Doc topic="conversation">talk to a Worker</Doc>.{' '}
+            {tree ? 'Each branch starts with a prerequisite.' : 'Higher priorities run first.'}
           </>
         }
       >
+        <div className="gl-switch" role="group" aria-label="Cards view">
+          <button aria-pressed={!tree} onClick={() => update({ tree: false })}>List</button>
+          <button aria-pressed={tree} onClick={() => update({ tree: true })}>Tree</button>
+        </div>
         <ListDialog
           active={query || blocked || statuses.some((key) => selected.includes(key) !== openStatus(key))}
           summary={rows.length + ' of ' + state.cards.length + ' cards'}
@@ -980,7 +1015,12 @@ export function Cards() {
       </Heading>
       <Panel>
         {rows.length ? (
-          <div className="gl-scroll" tabIndex={0} role="region" aria-label="Cards by priority">
+          <div
+            className="gl-scroll"
+            tabIndex={0}
+            role="region"
+            aria-label={tree ? 'Cards by dependency' : 'Cards by priority'}
+          >
             <table className="gl-card-table" aria-label="Cards">
               <thead>
                 <tr>
@@ -991,21 +1031,37 @@ export function Cards() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
+                {entries.map(({ row, label, depth, needs, shared, filtered }) => (
                   <tr key={row.id} onClick={() => open('card', { card: row.id })}>
                     <td>
-                      <button className="gl-name" aria-label={'Open card ' + row.title}>
-                        {row.title}
-                      </button>
-                      <p>
-                        <CardId card={row.id} /> · Disk {cardDisk(disk, row.id)}
-                        {isGoal(row) ? ' · Umbrella' : row.position ? ' · Plan item ' + row.position : ''}
-                        {row.dependencies.length
-                          ? ' · ' +
-                            row.dependencies.length +
-                            (row.dependencies.length === 1 ? ' prerequisite' : ' prerequisites')
-                          : ''}
-                      </p>
+                      <div
+                        className={depth ? 'gl-card-branch' : undefined}
+                        style={depth ? { '--depth': depth } : undefined}
+                      >
+                        <button
+                          className="gl-name"
+                          aria-label={'Open card ' + (label ? label + ' ' : '') + row.title}
+                        >
+                          {label && <span className="gl-issue-number">{label} </span>}
+                          {row.title}
+                        </button>
+                        <p>
+                          <CardId card={row.id} /> · Disk {cardDisk(disk, row.id)}
+                          {isGoal(row) ? ' · Umbrella' : row.position ? ' · Plan item ' + row.position : ''}
+                          {!tree && row.dependencies.length
+                            ? ' · ' +
+                              row.dependencies.length +
+                              (row.dependencies.length === 1 ? ' prerequisite' : ' prerequisites')
+                            : ''}
+                        </p>
+                        {tree && (
+                          <>
+                            <CardReferences name="Needs" refs={needs} markFiltered />
+                            <CardReferences name="Also needed by" refs={shared} />
+                            <CardReferences name="Filtered dependents" refs={filtered} />
+                          </>
+                        )}
+                      </div>
                     </td>
                     {columns.map((key) => (
                       <td key={key}>
