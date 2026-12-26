@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright
 
-from galere import VERSION, activation, diagnostics, host, staff_models, updates
+from galere import VERSION, activation, cards, diagnostics, host, staff_models, updates
 from galere.store import Error, encode
 
 from .browser_engine import add_browser_options, browser_target
@@ -408,28 +408,32 @@ def gallery(w, folder):
 
     # Show a branch, a second level and the references left by a search.
     issues = {row["source"].split("/")[-1]: row["id"] for row in w.home.overview()["cards"]}
-    for number, title, parent in (
-        (49, "Publish the rotation guide", "46"),
-        (50, "Test key rotation during a deployment", "42"),
-        (51, "Remove expired keys", "42"),
-        (52, "Update the audit log", "42"),
+    for number, title, parents in (
+        ("51", "Remove expired keys", []),
+        ("52", "Update the audit log", ["42"]),
+        ("53", "Review the examples", []),
+        ("49", "Publish the rotation guide", ["46", "51", "53"]),
+        ("50", "Test key rotation during a deployment", ["42"]),
     ):
-        w.home.service.operator(
+        issues[number] = w.home.service.operator(
             "card.create",
             dict(
                 project=project_id,
                 title=title,
                 links=dict(task=f"https://github.com/portside/example/issues/{number}"),
-                dependencies=[issues[parent]],
+                dependencies=[issues[parent] for parent in parents],
             ),
         )
+    with w.home.store.transaction() as tx:
+        cards.finish(tx, tx.card(issues["51"]))
     w.click("Refresh")
     w.nav("Cards")
     w.click("Tree")
     w.click("Filter")
     w.field("Search cards").fill("rotation")
     w.click("Done")
-    w.contains("Filtered dependents")
+    w.has("Filtered open #52")
+    w.has("Filtered open #53, closed #51")
     capture("card-tree")
     assert not w.failures
 

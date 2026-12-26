@@ -1,4 +1,4 @@
-const GALERE_BUILD = "dc459623c3e768ed";
+const GALERE_BUILD = "3f6f45d949ab68c0";
 // main.jsx
 import React20, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState19, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -3072,16 +3072,20 @@ function CardChoices({ options, selected, change }) {
     name
   )));
 }
-function TreeLines({ depth, guides, branch = true }) {
+function TreeLines({ depth, guides }) {
   if (!depth) return null;
-  return /* @__PURE__ */ React7.createElement("span", { "aria-hidden": "true", className: "gl-tree-lines" }, guides.map((level) => /* @__PURE__ */ React7.createElement("span", { key: level, style: { "--level": level } })), branch && /* @__PURE__ */ React7.createElement("span", { className: guides.at(-1) === depth ? "gl-tree-join" : "gl-tree-elbow" }));
+  return /* @__PURE__ */ React7.createElement("span", { "aria-hidden": "true", className: "gl-tree-lines" }, guides.map((level) => /* @__PURE__ */ React7.createElement("span", { key: level, style: { "--level": level } })), /* @__PURE__ */ React7.createElement("span", { className: guides.at(-1) === depth ? "gl-tree-join" : "gl-tree-elbow" }));
 }
 function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, span }) {
   const { open } = useApp();
-  function line(name, refs, { dependent = false, more = false } = {}) {
-    if (!refs.length) return null;
-    const level = dependent ? depth + 1 : depth;
-    return /* @__PURE__ */ React7.createElement("tr", { className: "gl-card-references", style: { "--depth": level } }, /* @__PURE__ */ React7.createElement("td", { colSpan: span }, /* @__PURE__ */ React7.createElement(TreeLines, { depth: level, guides: more ? [...guides, level] : guides, branch: dependent }), /* @__PURE__ */ React7.createElement("p", null, name, " ", refs.map(({ row, label: label2 }, i) => /* @__PURE__ */ React7.createElement(React7.Fragment, { key: row.id }, i > 0 && ", ", /* @__PURE__ */ React7.createElement(
+  const level = depth + 1;
+  const lines = [
+    { relation: "Prerequisites", refs: needs.filter((ref2) => ref2.hidden) },
+    { relation: "Also needed by", refs: shared, visible: true },
+    { relation: "Dependents", refs: filtered }
+  ].filter(({ refs }) => refs.length);
+  function links(refs) {
+    return refs.map(({ row, label: label2 }, i) => /* @__PURE__ */ React7.createElement(React7.Fragment, { key: row.id }, i > 0 && ", ", /* @__PURE__ */ React7.createElement(
       "button",
       {
         className: "gl-text-btn",
@@ -3090,9 +3094,27 @@ function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, s
         onClick: () => open("card", { card: row.id })
       },
       label2 || id(row.id)
-    ))))));
+    )));
   }
-  return /* @__PURE__ */ React7.createElement(React7.Fragment, null, line("Filtered prerequisites", needs.filter((ref2) => ref2.hidden)), line("Also needed by", shared, { dependent: true, more: filtered.length > 0 || hasChildren }), line("Filtered dependents", filtered, { dependent: true, more: hasChildren }));
+  function filteredLinks(refs) {
+    const active = refs.filter(({ row }) => !row.closed);
+    const closed2 = refs.filter(({ row }) => row.closed);
+    return /* @__PURE__ */ React7.createElement(React7.Fragment, null, "Filtered ", active.length > 0 && /* @__PURE__ */ React7.createElement(React7.Fragment, null, "open ", links(active)), active.length > 0 && closed2.length > 0 && ", ", closed2.length > 0 && /* @__PURE__ */ React7.createElement(React7.Fragment, null, "closed ", links(closed2)));
+  }
+  return lines.map(({ relation, refs, visible }, i) => {
+    const more = i < lines.length - 1 || hasChildren;
+    return /* @__PURE__ */ React7.createElement(
+      "tr",
+      {
+        key: relation,
+        className: "gl-card-references",
+        style: { "--depth": level },
+        title: relation,
+        "aria-description": relation
+      },
+      /* @__PURE__ */ React7.createElement("td", { colSpan: span }, /* @__PURE__ */ React7.createElement(TreeLines, { depth: level, guides: more ? [...guides, level] : guides }), /* @__PURE__ */ React7.createElement("p", null, visible ? /* @__PURE__ */ React7.createElement(React7.Fragment, null, relation, " ", links(refs)) : filteredLinks(refs)))
+    );
+  });
 }
 var byFact = {
   pipeline: (r) => r.active_pipeline,

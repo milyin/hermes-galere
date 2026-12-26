@@ -4,6 +4,8 @@ import re
 
 from playwright.sync_api import expect
 
+from galere import cards
+
 from .fake import Forge
 from .usability import run_browser_tasks
 
@@ -487,20 +489,25 @@ def card_tree(w, project, manual, manual_title):
     w.field("Waiting for").select_option(draft)
     w.click("Done")
     expect(rows.locator(".gl-name")).to_have_text("#49 Check the draft")
-    expect(references.first).to_contain_text("Filtered prerequisites")
-    expect(references.first).to_contain_text(manual[:7])
-    expect(references.first).to_contain_text("#48")
+    expect(references.first).to_have_accessible_description("Prerequisites")
+    labels = [manual[:7], "#48"] if manual < draft else ["#48", manual[:7]]
+    expect(references.first).to_have_text(f"Filtered open {', '.join(labels)}")
+    expect(references.last).to_have_accessible_description("Dependents")
+    expect(references.last).to_have_text("Filtered open #50")
+    expect(references.first.locator(".gl-tree-join")).to_have_count(1)
+    assert references.first.bounding_box()["x"] == references.last.bounding_box()["x"]
+    expect(references.last.locator(".gl-tree-elbow")).to_have_count(1)
     w.click("Filter")
     w.click("Restore defaults")
     w.field("Search cards").fill("updates")
     w.click("Done")
     expect(rows).to_have_count(2)
-    expect(references).to_have_text(["Filtered dependents #49", "Filtered prerequisites #49"])
+    expect(references).to_have_text(["Filtered open #49", "Filtered open #49"])
     assert rows.first.bounding_box()["x"] == rows.last.bounding_box()["x"]
     assert references.first.bounding_box()["x"] > rows.first.bounding_box()["x"]
     assert references.first.bounding_box()["height"] < rows.first.bounding_box()["height"]
     check_branch(rows.first, references.first)
-    expect(references.last.locator(".gl-tree-elbow")).to_have_count(0)
+    check_branch(rows.last, references.last)
     references.first.get_by_role("button", name="Open #49 · Check the draft").press("Enter")
     expect(w.dialog(f"Card {review[:7]}")).to_contain_text("Check the draft")
     w.close()
@@ -540,6 +547,27 @@ def card_tree(w, project, manual, manual_title):
     assert abs(join["x"] - guide["x"]) <= 1
     assert abs(guide["x"] - last["x"]) <= 1
     expect(rows.last.locator(".gl-tree-lines")).to_have_count(0)
+
+    # Hidden prerequisites group by card state even when a visible child follows.
+    closed = issue(58, "Check spelling")
+    with w.home.store.transaction() as tx:
+        cards.finish(tx, tx.card(closed))
+    w.home.service.operator(
+        "card.dependencies", dict(project=project, card=review, dependencies=[manual, draft, closed])
+    )
+    w.click("Refresh")
+    expect(references.first).to_have_text("Filtered closed #58")
+    expect(references.first.locator(".gl-tree-join")).to_have_count(1)
+    assert references.first.bounding_box()["x"] == rows.nth(2).bounding_box()["x"]
+    w.click("Filter")
+    w.field("Search cards").fill("Check the draft")
+    w.click("Done")
+    expect(references.first).to_have_text(f"Filtered open {', '.join(labels)}, closed #58")
+    references.first.get_by_role("button", name="Open #58 · Check spelling").press("Enter")
+    expect(w.dialog(f"Card {closed[:7]}")).to_contain_text("Check spelling")
+    w.close()
+    expect(rows).to_have_count(1)
+    w.audit("card-tree-filtered-phone")
 
 
 if __name__ == "__main__":
