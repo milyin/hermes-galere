@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 
-from . import cards, diagnostics, documents, host, runs, staff_models
+from . import cards, diagnostics, documents, host, ollama_shell, runs, staff_models
 from .config import App, BackupSource, Project
 from .safe_text import public
 from .scheduler import set_jobs
@@ -387,6 +387,7 @@ class Projects:
                 # A saved result rolls back the pause and every cancellation in this project.
                 for run in tx.all("SELECT id, request FROM runs WHERE project=? AND handled=0", project):
                     runs.cancel(tx, run, "remove")
+                ollama_shell.check_removal(tx, project)
             tx.event("project.paused" if paused else "project.resumed", project)
 
     def restore(self, raw):

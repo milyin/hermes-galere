@@ -608,7 +608,13 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             # A Technician can cancel between heartbeats. Only release the groups
             # if the completion commits in the same transaction that checked cancel.
             completed = complete(
-                store, run["request"], raw, metrics=metrics, unless_cancelled=True, check_wait=check_stop
+                store,
+                run["request"],
+                raw,
+                metrics=metrics,
+                unless_cancelled=True,
+                check_wait=check_stop,
+                shell_groups=run.get("shell_groups"),
             )
             if completed:
                 on_abort.pop_all()

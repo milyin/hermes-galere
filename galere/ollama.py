@@ -423,7 +423,8 @@ def _execute(store, run, workspace, log, check, timeout, on_abort):
                 break
             if not planning_command and "tools" not in payload:
                 raise Error("This Ollama Worker has no shell access.")
-            code = ollama_shell.apply(message, messages, workspace, log, check, on_abort)
+            groups = run.setdefault("shell_groups", [])
+            code = ollama_shell.apply(message, messages, workspace, log, check, on_abort, groups)
             successful_command |= code == 0
             metrics["commands"] = metrics.get("commands", 0) + 1
             if planning_command:

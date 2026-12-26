@@ -892,9 +892,9 @@ def test_termination_after_shell_completion(tmp_path, shell_action, workspace_wr
 
 
 @pytest.mark.parametrize("action", ["remove"])
-@pytest.mark.parametrize("saved_first", [True, False], ids=["saved-first", "removal-first"])
+@pytest.mark.parametrize("order", ["saved-first", "retry-live", "retry-after-reboot", "removal-first"])
 def test_project_removal_during_shell_completion(
-    tmp_path, monkeypatch, shell_action, workspace_writer, saved_first
+    tmp_path, monkeypatch, shell_action, workspace_writer, order
 ):
     lab, turn, remove = shell_action
     folder, owner, writer = workspace_writer
@@ -912,11 +912,26 @@ def test_project_removal_during_shell_completion(
         other_run = tx.run(independent["id"])
         other_card = tx.card(independent["card"])
 
+    saved_first = order != "removal-first"
     if saved_first:
         check_deferred_action(tmp_path, shell_action, workspace_writer)
         assert not unregistered
         assert sibling["request"] in lab.pending
         assert writer in live_commands(tmp_path)
+        if order == "retry-after-reboot":
+            lab.boot()
+        if order != "saved-first":
+            with pytest.raises(Error, match="background command"):
+                remove()
+            assert not unregistered
+            with lab.store.transaction(read=True) as tx:
+                assert not tx.project(lab.project)["paused"]
+                assert not tx.run(sibling["id"])["cancel"]
+                assert tx.card(turn["card"]) and tx.card(sibling["card"])
+                assert not tx.one("SELECT 1 FROM cleanup")
+            workspace.clean(lab.store)
+            assert (folder / "edit").read_text() == "unpublished"
+            assert writer in live_commands(tmp_path)
         (tmp_path / "release").touch()
         until(lambda: not live_commands(tmp_path))
         assert (folder / "marker").read_text() == "late\n"
@@ -942,7 +957,10 @@ def test_project_removal_during_shell_completion(
         assert tx.one("SELECT removed FROM projects WHERE id=?", lab.project)["removed"] is not None
         assert not tx.one("SELECT 1 FROM cards WHERE project=? AND deleted IS NULL", lab.project)
         assert tx.run(sibling["id"])["state"] == "cancelled"
-        assert tx.run(turn["id"])["state"] == ("finished" if saved_first else "cancelled")
+        result = tx.run(turn["id"])
+        assert result["state"] == ("finished" if saved_first else "cancelled")
+        if saved_first:
+            assert result["result"] == "ready" and not result["cancel"]
         applied = tx.all("SELECT 1 FROM events WHERE run=? AND kind='result.applied'", turn["id"])
         assert len(applied) == int(saved_first)
         assert tx.one("SELECT 1 FROM cleanup WHERE card=?", turn["card"])
@@ -951,11 +969,30 @@ def test_project_removal_during_shell_completion(
         assert tx.card(independent["card"]) == other_card
     assert not live_commands(tmp_path)
     workspace.clean(lab.store)
+    assert not folder.parent.exists()
     (tmp_path / "release").touch()
+    workspace.clean(lab.store)
     assert not folder.parent.exists()
     assert (untouched / "edit").read_text() == "keep"
     with lab.store.transaction(read=True) as tx:
         assert not tx.one("SELECT 1 FROM cleanup")
+
+
+def test_project_removal_ignores_reused_shell_group_number(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    lab.create()
+    turn = lab.engine.reserve_next(lab.project)
+    monkeypatch.setattr(host, "unregister", lambda *_: None)
+    with subprocess.Popen(["sleep", "30"], start_new_session=True) as unrelated:
+        try:
+            # A live leader with the recorded ID cannot be the original, reaped shell.
+            raw = json.dumps(dict(request=turn["request"], status="ready"))
+            assert scheduler.complete(lab.store, turn["request"], raw, shell_groups=[unrelated.pid])
+            lab.engine.reconcile()
+            assert lab.operator("remove")
+            assert unrelated.poll() is None
+        finally:
+            unrelated.terminate()
 
 
 def test_shell_preserves_background_work_after_save_contention(tmp_path):

@@ -13,7 +13,19 @@ from random import choices
 import psutil
 from croniter import croniter
 
-from . import cards, forum, logs, loops, merge_help, prompts, protocol, reassessment, runs, workspace
+from . import (
+    cards,
+    forum,
+    logs,
+    loops,
+    merge_help,
+    ollama_shell,
+    prompts,
+    protocol,
+    reassessment,
+    runs,
+    workspace,
+)
 from . import pipelines as flow
 from . import steps as library
 from .config import STAFF, InvalidFields, Project, Worker, can_assign, selected_app, settings
@@ -361,25 +373,29 @@ def complete(
     observed=None,
     unless_cancelled=False,
     check_wait=None,
+    shell_groups=None,
 ):
     """Durably publish a terminal result, even if the gateway is down."""
     with store.transaction("supervisor", at=at, check_wait=check_wait) as tx:
-        run = tx.one("SELECT state,owner,heartbeat,cancel FROM runs WHERE request=? AND handled=0", request)
+        run = tx.one(
+            "SELECT state,owner,heartbeat,cancel,project FROM runs WHERE request=? AND handled=0", request
+        )
         if not run or (unless_cancelled and run["cancel"]):
             return False
         if observed and any(run[k] != observed[k] for k in ("state", "owner", "heartbeat")):
             # A supervisor claimed the reservation or checked in while we probed.
             return False
-        return bool(
-            tx.execute(
-                "INSERT OR IGNORE INTO completions VALUES(?,?,?,?,?)",
-                request,
-                tx.at,
-                raw,
-                error[:1000],
-                encode(metrics or {}),
-            ).rowcount
-        )
+        saved = tx.execute(
+            "INSERT OR IGNORE INTO completions VALUES(?,?,?,?,?)",
+            request,
+            tx.at,
+            raw,
+            error[:1000],
+            encode(metrics or {}),
+        ).rowcount
+        if saved and shell_groups:
+            ollama_shell.remember_groups(tx, run["project"], shell_groups)
+        return bool(saved)
 
 
 @dataclass
