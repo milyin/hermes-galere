@@ -153,7 +153,7 @@ export function Decisions({ scoped = false }) {
           <div className="gl-line" key={n.id}>
             <div className="gl-grow">
               <span className="gl-eyebrow">
-                {projectName(state, n.project)} · {n.kind}
+                {projectName(state, n.project)} · {n.kind}{n.card_name && ' · ' + n.card_name}
               </span>
               <h4>{n.title}</h4>
               {n.kind === 'proposal' && (

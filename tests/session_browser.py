@@ -225,6 +225,7 @@ def scenarios(w):
     for status in ("ready", "accept"):
         home.engine.dispatch()
         home.finish(status)
+    card_name = details()["card"]["name"]
     expected = {session["worker"]: session["thread"] for session in details()["sessions"]}
 
     w.click("Refresh")
@@ -236,14 +237,14 @@ def scenarios(w):
     expect(w.button("Copy command for Developer")).to_be_in_viewport()
     for name, tool in (("Developer", "Codex"), ("Reviewer", "Copilot")):
         expect(w.field(tool + " command for " + name)).to_have_text(
-            f"hermes galere-session {name} {card} --take"
+            f"hermes galere-session {name} {card_name} --take"
         )
     w.page.evaluate("""() => Object.defineProperty(navigator, "clipboard", {configurable:true,
         value:{writeText: async t => { window.copiedCommand = t }} }) && true""")
     w.click("Copy command for Developer")
     w.contains("Copied. Paste")
     copied = w.page.evaluate("window.copiedCommand")
-    assert copied == f"hermes galere-session Developer {card} --take"
+    assert copied == f"hermes galere-session Developer {card_name} --take"
     assert not details()["card"]["hold"]
     w.audit("card-commands")
 
@@ -257,7 +258,7 @@ def scenarios(w):
     field = w.field("Copilot command for Reviewer")
     expect(field).to_be_focused()
     assert w.page.evaluate("window.getSelection().toString()") == (
-        f"hermes galere-session Reviewer {card} --take"
+        f"hermes galere-session Reviewer {card_name} --take"
     )
     w.audit("clipboard-fallback-phone")
     w.page.set_viewport_size(dict(width=1280, height=860))
@@ -326,6 +327,29 @@ def scenarios(w):
     expect(saved).to_contain_text(card + ".restart-1")
     expect(saved).to_contain_text("Developer (demo/project)")
     w.audit("restart-recovery")
+    w.close()
+    w.nav("Runs")
+    w.tab("Event journal")
+    recovery = w.root.locator(".gl-event").filter(has_text="Card scratch directory saved on restart")
+    expect(recovery).to_contain_text(card_name)
+    expect(w.root).not_to_contain_text(card)
+    w.audit("restart-journal")
+
+    app.operator("card.delete", dict(project=project, card=card_name))
+    w.click("Refresh")
+    expect(recovery).to_contain_text("Previous card")
+    w.tab("Runs and skips")
+    history = w.root.locator(".gl-history-table tbody tr")
+    expect(history.first).to_contain_text(card_name)
+    expect(w.root).not_to_contain_text(card)
+    w.click("View run")
+    session.get_by_text("Run events", exact=True).click()
+    archived = session.locator(".gl-event")
+    expect(archived.first).to_contain_text("Previous card")
+    for event in archived.all():
+        expect(event).to_contain_text(card_name)
+        expect(event).not_to_contain_text(card)
+    w.audit("archived-run-events")
 
 
 if __name__ == "__main__":

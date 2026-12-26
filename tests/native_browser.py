@@ -204,7 +204,7 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
                 button("Sessions and runs ↓")
                 command = app.get_by_label(re.compile("^(Codex|Copilot) command for Developer$"))
                 expect(command).to_have_text(
-                    re.compile(r"^hermes galere-session Developer [a-f0-9]{20} --take$")
+                    re.compile(r"^hermes galere-session Developer PORT-[A-Za-z0-9._-]+ --take$")
                 )
                 expect(app.get_by_role("button", name="Copy command for Developer")).to_be_in_viewport()
                 app.get_by_role("dialog").get_by_role("button", name="View session ·").first.click()

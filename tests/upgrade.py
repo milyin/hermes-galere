@@ -14,13 +14,14 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
+from galere.store import NEWER_DATABASE
+
 from .browser_engine import add_browser_options, browser_target, launch
 from .local_model import codex_home, endpoint
 from .native import Native, commit_fixture, git, isolated, until
 from .native_browser import open_galere, webapp_context
 
-# Galère 0.8.0 uses the supported SQLite schema 5. Exercise a live code
-# replacement on an empty installation without requiring a data migration.
+# Galère 0.8.0 opens schema 5 before the new gateway migrates it to schema 6.
 BASE = "bc16a403c4c4bcbbe9c25275f5b5313433068122"
 REPO = "milyin/hermes-galere"
 PATCHED = ("patched", "patched-cli")
@@ -71,9 +72,13 @@ def document_requests(page):
         observed.clear()
 
 
-def value(response):
+def value(response, *, overview=False):
     assert response.status == 200, f"Galère HTTP {response.status}"
     body = response.json()
+    if overview and body == {"ok": False, "error": NEWER_DATABASE}:
+        # The old HTTP mount cannot report its build. Require the current gateway
+        # to serve the overview and both checks, just as for a stale build.
+        return {}
     assert body.get("ok") is True, "Galère rejected the request: " + str(body.get("error"))[:180]
     return body["value"]
 
@@ -149,7 +154,7 @@ def check_page(native, page, build, label, shots, *, reload=False):
         try:
             with page.expect_response(request_for("view", "overview"), timeout=60000) as initial:
                 app = open_galere(native, page, reload=reload)
-            mounted = value(initial.value)
+            mounted = value(initial.value, overview=True)
             return verify_setup(native, app, page, build, label, shots, mounted, http, rpc)
         finally:
             page.remove_listener("response", collect)

@@ -494,6 +494,13 @@ def test_project_priority_defaults_and_validation(tmp_path):
             Project.parse({**cfg, "priority": invalid})
 
 
+def test_legacy_template_without_optional_project_settings():
+    template = documents.installed("project")
+    for key in ("project_scratch_directory", "priority", "card_prefix", "github_card_name"):
+        template = "".join(line for line in template.splitlines(True) if not line.startswith(key + ":"))
+    documents.validate_base("project", template)
+
+
 def test_saved_project_before_workspace_setting(tmp_path, monkeypatch):
     old = documents.installed("project").replace("project_scratch_directory: ''\n", "")
     with monkeypatch.context() as m:

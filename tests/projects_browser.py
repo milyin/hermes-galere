@@ -35,15 +35,30 @@ def scenarios(w):
         repositories=[{"name": "team/guide"}, {"name": "team/docs", "branch": "release"}],
     )
     home.scheduler(None, True, 1)
+    cards = {}
     for project, repo, title in (
         (first, "demo/project", "Write the feature"),
         (second, "team/guide", "Write the guide"),
     ):
         home.service.projects.pause(project, False)
-        home.service.operator(
+        cards[project] = home.service.operator(
             "card.create",
             dict(project=project, title=title, links={"task": f"https://github.com/{repo}/issues/42"}),
         )
+
+    def check_references(project, name):
+        board = w.root.get_by_role("table", name="Cards")
+        expect(board).to_contain_text(name)
+        expect(board).not_to_contain_text(cards[project][:7])
+        press("Filter")
+        search = w.field("Search cards")
+        for reference in (name.lower(), cards[project]):
+            search.fill(reference)
+            expect(board.locator("tbody tr")).to_have_count(1)
+            expect(board).to_contain_text(name)
+        search.fill("")
+        press("Done")
+
     home.engine.dispatch()
     press("Refresh")
     table = w.root.get_by_role("table", name="Projects")
@@ -73,6 +88,7 @@ def scenarios(w):
     expect(tabs.nth(1)).to_be_focused()
     expect(w.button("Open card Write the guide")).to_have_count(0)
     w.button("Open card Write the feature").wait_for()
+    check_references(first, "PORT-42")
     tabs.nth(1).press("End")
     expect(w.field("Project name")).to_have_value("Portside")
     compact_navigation(w)
@@ -85,6 +101,8 @@ def scenarios(w):
     press("Discard changes")
     w.button("Open card Write the feature").wait_for()
     w.button("Open card Write the guide").wait_for()
+    check_references(first, "PORT-42")
+    check_references(second, "HAND-42")
     w.button("Tree").press("Enter")
     feature = w.button("Open card demo/project#42 Write the feature")
     guide = w.button("Open card team/guide#42 Write the guide")
@@ -103,6 +121,7 @@ def scenarios(w):
     expect(w.button("Filter")).to_be_focused()
     expect(feature).to_have_count(0)
     guide.press("Enter")
+    expect(w.dialog("Card HAND-42")).to_contain_text(cards[second])
     press("Edit")
     expect(w.dialog("Edit card")).to_contain_text("once another card exists in this project")
     w.field("Title").fill("Publish the guide")
@@ -121,6 +140,10 @@ def scenarios(w):
     w.root.get_by_role("tab", name="Event journal").press("ArrowLeft")
     history = w.root.locator(".gl-history-table tbody tr")
     expect(history).to_have_count(2)
+    for project, name in ((first, "PORT-42"), (second, "HAND-42")):
+        run = history.filter(has_text=name)
+        expect(run).to_have_count(1)
+        expect(run).not_to_contain_text(cards[project][:7])
     compact_navigation(w)
     w.field("Project").select_option(first)
     expect(history).to_have_count(1)
@@ -209,6 +232,8 @@ def scenarios(w):
     navigate("Stats")
     w.root.get_by_role("tab", name="Runs and skips").press("Enter")
     removed = history.filter(has_text="Removed project")
+    expect(removed).to_contain_text("HAND-42")
+    expect(removed).not_to_contain_text(cards[second][:7])
     removed.get_by_role("button", name="View run").press("Enter")
     check_run("Removed project")
     expect(w.button("Current pipeline")).to_have_count(0)

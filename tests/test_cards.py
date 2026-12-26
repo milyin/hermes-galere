@@ -809,6 +809,8 @@ def test_cleanup_failure_does_not_hold_other_cards(tmp_path, monkeypatch):
     with lab.store.transaction(read=True) as tx:
         assert tx.one("SELECT 1 FROM forum_deliveries WHERE member='Technician' AND run IS NULL")
         assert len(tx.all("SELECT 1 FROM events WHERE kind='workspace.cleanup_failed'")) == 1
+        topic = tx.one("SELECT title FROM forum_topics WHERE card=? AND project=?", a, lab.project)
+        assert topic and a not in topic["title"]
     workspace.clean(lab.store)
     with lab.store.transaction(read=True) as tx:
         assert not tx.all("SELECT 1 FROM cleanup")

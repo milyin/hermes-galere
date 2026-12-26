@@ -359,6 +359,23 @@ function Project({ cfg, patch, errors }) {
               this only with trusted contributors.
             </div>
           )}
+          <div className="gl-form">
+            <Input
+              label="Card prefix"
+              {...bind('card_prefix')}
+              maxLength={8}
+              note="Up to 8 letters or digits. Leave blank for the first 4 letters or digits of the project name. Existing names stay unchanged."
+            />
+            <Input
+              label="GitHub card names"
+              {...bind('github_card_name')}
+              options={[
+                ['issue', 'Issue number'],
+                ['repository-issue', 'Repository and issue number'],
+              ]}
+              note="Galère adds the prefix and a dash. Duplicate names get _1, _2 and so on."
+            />
+          </div>
           <Input
             label="Project scratch directory"
             {...bind('project_scratch_directory')}

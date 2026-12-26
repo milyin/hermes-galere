@@ -293,7 +293,7 @@ def usage(store, project="", card=""):
             project,
             project,
             card,
-            card,
+            tx.card_id(card),
         )
     return {row["id"]: _usage(store, row["id"], row["root"]) for row in rows}
 
@@ -432,7 +432,14 @@ def clean(store):
                             workspace=record["id"],
                             reason=type(exc).__name__,
                         )
-                        incident(tx, None, "Could not release scratch directory " + record["id"])
+                        if record["card"]:
+                            incident(
+                                tx,
+                                {"project": record["project"], "card": record["card"]},
+                                "Could not release the card scratch directory",
+                            )
+                        else:
+                            incident(tx, None, "Could not release scratch directory " + record["id"])
                 continue
             with store.transaction() as tx:
                 tx.execute("DELETE FROM cleanup WHERE id=?", record["id"])

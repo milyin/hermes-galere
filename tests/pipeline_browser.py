@@ -388,6 +388,8 @@ def scenarios(w):
     w.tab("Replies")
     w.contains("Invalid replies")
     table = w.root.get_by_role("table", name="Reply validation")
+    expect(table).to_contain_text("TEST-1")
+    expect(table).not_to_contain_text(card[:7])
     expect(table).to_contain_text("needs_benchmark")
     expect(table).to_contain_text("/reason")
     expect(table).to_contain_text("Builder")

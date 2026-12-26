@@ -58,7 +58,7 @@ export function cardBoard(cards, saved, shortcut, query) {
       (r) =>
         (!special || special(r)) &&
         matchesFacts(r, filters) &&
-        matchesSearch(query, r.title, r.id, ...Object.values(r.links)),
+        matchesSearch(query, r.name, r.title, r.id, ...Object.values(r.links)),
     )
     .sort(priorityOrder)
   return { rows, filters, active: !!(query || special || customFilters) }

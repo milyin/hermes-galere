@@ -140,6 +140,7 @@ def layout(w):
         dict(
             project=project["id"],
             title="Problem" + "c" * 242,
+            name="long" * 16,
             links={"task": "https://example.test/" + "abcdef" * 260},
         ),
     )

@@ -76,14 +76,21 @@ def current_session(card, session):
 
 
 def _lookup(tx, worker, prefix):
-    if not IDENT.fullmatch(prefix) or not NAME.fullmatch(worker):
-        raise Error("Use the Worker name and the card ID shown in Cards.")
+    if not NAME.fullmatch(worker) or ("-" not in prefix and not IDENT.fullmatch(prefix)):
+        raise Error("Use the Worker name and a card name or ID.")
+    if "-" in prefix:
+        return _session(tx, worker, tx.card(prefix))
     matches = tx.all("SELECT id FROM cards WHERE deleted IS NULL AND id GLOB ? LIMIT 2", prefix.lower() + "*")
     if not matches:
-        raise Error("Card not found. Copy its ID from Cards in the default Hermes installation.")
+        raise Error("Card not found. Copy its name from Cards in the default Hermes installation.")
     if len(matches) > 1:
-        raise Error("Several cards match. Use a longer ID or copy the command from Sessions and runs.")
-    row = tx.card(matches[0]["id"])
+        raise Error(
+            "Several cards match. Use a name, a longer ID or copy the command from Sessions and runs."
+        )
+    return _session(tx, worker, tx.card(matches[0]["id"]))
+
+
+def _session(tx, worker, row):
     found = tx.all(
         """SELECT * FROM sessions WHERE card=? AND generation=? AND project=? AND worker=? COLLATE NOCASE""",
         row["id"],
@@ -95,7 +102,7 @@ def _lookup(tx, worker, prefix):
     matches = [s for s in found if s["worker"] == worker] or found
     if len(matches) != 1 or not NAME.fullmatch(matches[0]["worker"]):
         raise Error("Choose a Worker from this card’s current sessions in Cards → Sessions and runs.")
-    return row, matches[0]
+    return row, {**matches[0], "card_name": row["name"]}
 
 
 def _view(store, session):
@@ -104,7 +111,7 @@ def _view(store, session):
         run = tx.one("SELECT * FROM runs WHERE session=? ORDER BY rowid DESC LIMIT 1", session["id"])
     if not run:
         raise Error("No run has been recorded for this Worker.")
-    print(f"{session['worker']} · card {session['card']} · run {run['id']} · {run['state']}", flush=True)
+    print(f"{session['worker']} · card {session['card_name']} · run {run['id']} · {run['state']}", flush=True)
     offset = 0
     while True:
         page = logs.transcript(store, run, offset)
@@ -140,7 +147,7 @@ def resume_command(session):
         _thread(session)
     except Error:
         return None
-    return command_line(session["worker"], session["card"])
+    return command_line(session["worker"], session["card_name"])
 
 
 def _claim(store, session):
@@ -252,7 +259,10 @@ def _take(store, session):
         busy = _claim(store, session)
         result = None
         try:
-            print(f"{worker} · {key} · card held until you choose Return to workflow.", flush=True)
+            print(
+                f"{worker} · {session['card_name']} · card held until you choose Return to workflow.",
+                flush=True,
+            )
             if busy:
                 print(
                     "Waiting for the current turn to finish. Ctrl+C stops waiting and keeps the hold.",
@@ -263,12 +273,10 @@ def _take(store, session):
                 tx.event("session.terminal", project, card=key, worker=worker)
             result = _interactive(store, run, thread, (guard.fileno(), lease.fileno()))
         finally:
-            print(
-                f"Card held. Return to workflow in Galère or run\n  {command_line(worker, key, '--release')}",
-                flush=True,
-            )
             with store.transaction("operator") as tx:
                 tx.event("session.detached", project, card=key, worker=worker, exit_code=result)
+                release = command_line(worker, tx.card(key)["name"], "--release")
+            print(f"Card held. Return to workflow in Galère or run\n  {release}", flush=True)
         if result:
             print(
                 f"{label} exited without a clean disconnect. Check your {label} sign-in and that {name.upper()}_HOME matches the gateway user.",
@@ -284,7 +292,7 @@ def session_parser(parser):
         "Use the default Hermes profile on the computer running Galère."
     )
     parser.add_argument("worker", metavar="WORKER", help="Worker name shown on the card, such as Developer")
-    parser.add_argument("card", metavar="CARD", help="Full card ID or a unique prefix")
+    parser.add_argument("card", metavar="CARD", help="Card name, full ID or a unique ID prefix")
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
         "--take", action="store_true", help="Hold the card and resume the Worker's CLI in this terminal"
@@ -293,11 +301,11 @@ def session_parser(parser):
         "--release", action="store_true", help="Return the held card to the workflow after exiting the CLI"
     )
     parser.epilog = (
-        "Watch the latest run without pausing\n  hermes galere-session Developer abc1234\n\n"
-        "Talk directly to the Worker\n  hermes galere-session Developer abc1234 --take\n"
+        "Watch the latest run without pausing\n  hermes galere-session Developer DEMO-42\n\n"
+        "Talk directly to the Worker\n  hermes galere-session Developer DEMO-42 --take\n"
         "The current turn can finish. You keep control after the CLI exits.\n"
         "The Worker has full access to the machine and its GitHub App permissions.\n\n"
-        "Return the card to automation\n  hermes galere-session Developer abc1234 --release\n"
+        "Return the card to automation\n  hermes galere-session Developer DEMO-42 --release\n"
         "Or choose Return to workflow on the card in the WebApp."
     )
     parser.set_defaults(func=session_command)
@@ -315,7 +323,7 @@ def session_command(args):
             if args.release:
                 cards.command(tx, row["project"], row["id"], "release")
         if args.release:
-            print(f"Returned card {row['id']} to the workflow.")
+            print(f"Returned card {row['name']} to the workflow.")
         elif args.take:
             _take(store, session)
         else:

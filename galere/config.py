@@ -60,6 +60,7 @@ def _explain(item):
         return "Choose the GitHub repository resource type (github_repository)."
     specific = {
         "name": "Enter a project name of up to 100 characters.",
+        "card_prefix": "Use up to eight letters or digits for the card prefix.",
         "operator": "Use the human operator’s GitHub login, for example octocat.",
         "label": "Enter a GitHub intake label of 1–50 characters without a comma or line break.",
         "id": "Enter the numeric App ID from the GitHub App registration.",
@@ -270,6 +271,8 @@ class Project(Document):
     name: str = Field(min_length=1, max_length=100)
     operator: Account
     label: Label = "galere"
+    card_prefix: str = Field(default="", pattern=r"^[A-Za-z0-9]{0,8}$")
+    github_card_name: Literal["issue", "repository-issue"] = "issue"
     slots: int = Field(default=1, ge=1, le=128)
     priority: int = Field(default=1, ge=1, le=9999)
     project_scratch_directory: str = Field(default="", max_length=4096)

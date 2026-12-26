@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS profiles (
 );
 CREATE TABLE IF NOT EXISTS cards (
     id TEXT PRIMARY KEY, project TEXT NOT NULL REFERENCES projects,
-    title TEXT NOT NULL, source TEXT, links TEXT NOT NULL,
+    name TEXT COLLATE NOCASE NOT NULL, title TEXT NOT NULL, source TEXT, links TEXT NOT NULL,
     priority INTEGER NOT NULL, pipeline TEXT NOT NULL, snapshot TEXT, selection TEXT,
     step INTEGER DEFAULT 0, generation INTEGER NOT NULL DEFAULT 1,
     phase TEXT NOT NULL, hold TEXT NOT NULL DEFAULT '', reason TEXT DEFAULT '',
@@ -271,8 +271,16 @@ class Tx:
             raise Error("Project not found")
         return row
 
+    def card_id(self, ref):
+        """Resolve a name for a filter, including historical records of deleted cards."""
+        if isinstance(ref, str) and "-" in ref:
+            row = self.one("SELECT id FROM cards WHERE name=?", ref)
+            if row:
+                return row["id"]
+        return ref
+
     def card(self, card, project=None):
-        row = self.one("SELECT * FROM cards WHERE id=? AND deleted IS NULL", card)
+        row = self.one("SELECT * FROM cards WHERE id=? AND deleted IS NULL", self.card_id(card))
         if not row or (project is not None and row["project"] != project):
             raise Error("Card not found in this project")
         return row
@@ -309,15 +317,15 @@ class Store:
         self.ident = new_id or (lambda: secrets.token_hex(10))
         conn = self.connect()
         try:
-            if conn.execute("PRAGMA user_version").fetchone()["user_version"] != 5:
+            if conn.execute("PRAGMA user_version").fetchone()["user_version"] != 6:
                 # First launch can race another profile or the cron dispatcher.
                 # Re-read under the same lock as schema creation.
                 with conn:
                     conn.execute("BEGIN IMMEDIATE")
                     version = conn.execute("PRAGMA user_version").fetchone()["user_version"]
-                    if version > 5:
+                    if version > 6:
                         raise Error(NEWER_DATABASE)
-                    if version not in (0, 5):
+                    if version not in (0, 5, 6):
                         raise Error("Unsupported Galère database format. Open it with its original version.")
                     if version == 0:
                         from . import forum
@@ -329,7 +337,15 @@ class Store:
                         conn.execute(
                             "CREATE INDEX card_workflow ON cards(project,json_extract(snapshot, '$.revision'))"
                         )
-                        conn.execute("PRAGMA user_version=5")
+                    if version == 5:
+                        conn.execute("ALTER TABLE cards ADD COLUMN name TEXT COLLATE NOCASE")
+                    if version < 6:
+                        conn.execute("CREATE UNIQUE INDEX card_name ON cards(name)")
+                        if version == 5:
+                            from . import card_names
+
+                            card_names.backfill(conn)
+                        conn.execute("PRAGMA user_version=6")
                 self.path.chmod(0o600)
         finally:
             conn.close()

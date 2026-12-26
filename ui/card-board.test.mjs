@@ -25,6 +25,18 @@ test('the combined board uses project IDs and intersects search, workflow and pr
   assert.deepEqual(cardBoard(cards, { ...filters, stop: 'blocked' }, '', '').rows, [])
 })
 
+test('card names and permanent IDs find the same row across projects', () => {
+  const rows = [
+    card('abc123', 'one', { name: 'PORT-42', links: {} }),
+    card('def456', 'two', { name: 'HAND-42', links: {} }),
+  ]
+  for (const row of rows) {
+    for (const reference of [row.name.toLowerCase(), row.id]) {
+      assert.deepEqual(cardBoard(rows, defaultFilters, '', reference).rows, [row])
+    }
+  }
+})
+
 test('dashboard shortcuts reproduce each count and leave saved filters untouched', () => {
   const saved = Object.freeze({ ...defaultFilters, project: 'one', runner: 'Reviewer' })
   for (const { match, shortcut } of metrics.filter((m) => m.match)) {

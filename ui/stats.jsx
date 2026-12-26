@@ -6,7 +6,8 @@ import { cardSummary } from './pipelines'
 import { tokenUsage } from './token-usage.mjs'
 import {
   Button,
-  CardId,
+  CardRef,
+  cardLabel,
   Check,
   Doc,
   Empty,
@@ -87,7 +88,7 @@ function taskHint(card, events, disk) {
       tokens = (tokens ?? 0) + event.metrics.tokens
     }
   }
-  const lines = [card.id + ' ' + card.title, age(card.working) + ' work', age(card.waiting) + ' wait']
+  const lines = [card.name + ' ' + card.title, age(card.working) + ' work', age(card.waiting) + ' wait']
   if (!card.deleted) lines.push(cardDisk(disk, card.id) + ' disk usage')
   lines.push(tokens == null ? 'Token usage unavailable' : count(tokens) + ' token usage')
   return lines.join('\n')
@@ -265,7 +266,7 @@ function TimelineList({ stats, projects, select }) {
   const projectNames = new Map(projects.map((p) => [p.id, p.name]))
   const rows = stats.timeline
     .map((r) => {
-      const source = cards.get(r.card)?.title || r.job || label(r.worker) || 'Installation'
+      const source = cardLabel(cards.get(r.card)) || r.job || label(r.worker) || 'Installation'
       const project = projectNames.get(r.project) || 'Previous project'
       const summary =
         r.kind === 'run'
@@ -275,7 +276,7 @@ function TimelineList({ stats, projects, select }) {
     })
     .reverse()
     .filter((row) =>
-      matchesSearch(q, row.source, row.project, row.summary),
+      matchesSearch(q, row.source, row.r.card, row.project, row.summary),
     )
   return (
     <Panel
@@ -510,7 +511,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
     }
   }
   const color = (agent) => colors.get(agent) || paint(agent)
-  const titlesByCard = new Map(stats.lanes.map((c) => [c.id, c.title]))
+  const titlesByCard = new Map(stats.lanes.map((c) => [c.id, cardLabel(c)]))
   const span = stats.end - stats.start
   const x = (at) => ((at - stats.start) * 100) / span
   const position = (start, end) => ({
@@ -617,7 +618,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
           {card ? (
             <>
               <div className="gl-task-label">
-                <CardId card={card.id} />
+                <CardRef name={card.name} />
                 {card.deleted ? (
                   <b className="gl-truncate" title={hint}>{name}</b>
                 ) : (
@@ -643,7 +644,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
             </>
           )}
         </div>
-        {track(name, events, { card })}
+        {track(cardLabel(card) || name, events, { card })}
       </div>
     )
   }
@@ -830,7 +831,7 @@ function Timeline({ stats: data, projects, list, filters, setFilters, project })
           <p>
             {format(selected.at, true)} ·{' '}
             {projects.find((p) => p.id === selected.project)?.name || 'Previous project'} ·{' '}
-            {stats.lanes.find((c) => c.id === selected.card)?.title || selected.job || label(selected.worker)}
+            {cardLabel(stats.lanes.find((c) => c.id === selected.card)) || selected.job || label(selected.worker)}
           </p>
           {selected.kind !== 'run' && (
             <div className="gl-advice">
@@ -933,7 +934,7 @@ function Usage({ stats }) {
         {stats.lanes.map((c) => (
           <div key={c.id} className="gl-line">
             <span className="gl-grow">
-              {c.title}
+              {cardLabel(c)}
               <small> · {pn(c.project)}</small>
             </span>
             <div className="gl-bar">
@@ -1029,6 +1030,7 @@ function Replies({ stats, projects }) {
             ) },
             { label: 'Details', render: (r) => (
               <>
+                <CardRef name={r.card_name} />
                 <RunLink run={r.run} card={r.card}>
                   View log
                 </RunLink>

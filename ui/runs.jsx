@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import {
   Button,
-  CardId,
+  CardRef,
   Doc,
   Empty,
   projectName,
@@ -151,6 +151,7 @@ function RunHistory({ scope, search: [filters, set], pagination: [pages, page] }
               ) },
               { label: 'Card or job', render: (r) => (
                 <>
+                  {r.card_name && <><CardRef name={r.card_name} /> </>}
                   {r.topic ? (
                     <button className="gl-text-btn" onClick={() => go('Forum', { topic: r.topic })}>
                       {r.title || 'Open topic'}
@@ -160,7 +161,7 @@ function RunHistory({ scope, search: [filters, set], pagination: [pages, page] }
                       {r.title}
                     </button>
                   ) : (
-                    r.title || r.job || (r.card && <CardId card={r.card} />)
+                    r.title || r.job
                   )}
                   {r.operation && (r.pipeline || r.operation !== r.job) && (
                     <small>

@@ -88,6 +88,8 @@ A name for an agent, App, operation, choice, pipeline, position or schedule star
 | `label` | Label, `galere` | [Intake label](CARDS.md#intake-label) on open issues. |
 | `slots` | Integer, `1` | 1–128 simultaneous Worker invocations in this project, subject to the [installation limit](#installation-settings). |
 | `priority` | Integer, `1` | Relative weight from 1 to 9999 when the scheduler [chooses a project for a card start](SCHEDULES.md#project-priority). |
+| `card_prefix` | String, empty | Up to eight ASCII letters or digits. An empty value takes the first four ASCII letters or digits of the project name in uppercase, falling back to `CARD`. Galère adds the dash. |
+| `github_card_name` | `issue` or `repository-issue` | Use the issue number by default, or include the repository name before it. See [Card names](CARDS.md#card-names). |
 | `project_scratch_directory` | Absolute folder path, empty | Optional [project scratch directory](#project-scratch-directory) on the gateway. |
 | `external_issues` | `authorize` or `allow` | Defaults to requiring operator authorization for outside issues. |
 | `instructions` | Prompt, empty | Guidance shared by Workers in this project. |

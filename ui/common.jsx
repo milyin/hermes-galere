@@ -13,27 +13,31 @@ export const roles = {
 export const label = (name) => (Object.hasOwn(roles, name) ? roles[name] : name)
 export const copy = (obj) => JSON.parse(JSON.stringify(obj))
 export const id = (value) => (value ? value.slice(0, 7) : '—')
-export function CardId({ card }) {
+export const cardLabel = (row) => row && row.name + ' · ' + row.title
+export function CardRef({ name, id }) {
+  const value = name || id
+  const label = name ? 'Card name' : 'Card ID'
   const { announce } = useApp()
-  async function copyId(event) {
+  if (!value) return null
+  async function copyReference(event) {
     event.stopPropagation()
     window.getSelection()?.selectAllChildren(event.currentTarget)
     try {
-      await navigator.clipboard.writeText(card)
-      announce({ text: 'Card ID copied.' })
+      await navigator.clipboard.writeText(value)
+      announce({ text: label + ' copied.' })
     } catch {
-      announce({ text: 'Card ID selected. Use Copy to copy it to the clipboard.' })
+      announce({ text: label + ' selected. Use Copy to copy it to the clipboard.' })
     }
   }
   return (
     <button
       type="button"
       className="gl-card-id"
-      aria-label={'Copy card ID ' + card}
-      title={'Copy card ID · ' + card}
-      onClick={copyId}
+      aria-label={'Copy ' + label.toLowerCase() + ' ' + value}
+      title={'Copy ' + label.toLowerCase() + ' · ' + value}
+      onClick={copyReference}
     >
-      {card}
+      {value}
     </button>
   )
 }
