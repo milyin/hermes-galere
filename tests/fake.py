@@ -19,6 +19,17 @@ PR = "https://github.com/demo/project/pull/2"
 HEAD = "1" * 40
 
 
+def resolve_reasoning(config, model):
+    """Exact-match Hermes fixture. tests.staff_reasoning exercises the real resolver."""
+    agent = config.get("agent", {})
+    value = (agent.get("reasoning_overrides") or {}).get(model, agent.get("reasoning_effort"))
+    if value is False or value == "disabled":
+        return {"enabled": False}
+    if isinstance(value, str):
+        return {"enabled": True, "effort": value}
+    return value
+
+
 async def webapp_request(application, route, *, json=None):
     """Call the installed router in process. There is no network transport."""
     async with httpx.AsyncClient(
@@ -47,6 +58,8 @@ def item(user, url, body="", **attrs):
 
 def begin_turn(store, run, gh):
     """Run supervisor preflight before opening a simulated Architect session."""
+    if run["context"].get("fresh_review"):
+        Manager(store, run["project"], gh, run["context"]["project"]).before_review(run)
     report = run["config"].get("report_stage")
     assess = "assessment" in run["context"] and "publications" in run["config"]
     if run["purpose"] == "dialogue" or not (report or assess):
@@ -147,12 +160,15 @@ class Forge:
         )
 
     def report(self, run, url=PR, head=HEAD):
-        assert run["config"]["role"] == "Reviewer" and url in run["context"]["links"].values()
+        ctx = run["context"]
+        assert run["config"]["role"] == "Reviewer"
+        assert url in ctx["links"].values() or url in ctx.get("restart_review", {}).values()
         actor = run["config"]["identity"][url.split("github.com/")[1].split("/pull")[0]]
         self.write("report", actor, url=url, head=head)
         assert head == self.pulls[url]["head"]["sha"]
-        self.pulls[url]["comments_log"].append(
-            item(actor, url + "#issuecomment-1", head + "\n" + prompts.signature(run))
+        notes = self.pulls[url]["comments_log"]
+        notes.append(
+            item(actor, url + f"#issuecomment-{len(notes) + 1}", head + "\n" + prompts.signature(run))
         )
 
     def approve(self, actor="operator", url=PR, head=HEAD):

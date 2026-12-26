@@ -1695,6 +1695,62 @@ function NextAction({ row, queued, terminal }) {
     </div>
   )
 }
+
+export function RestartCard({ row, restart }) {
+  const { act, close } = useApp()
+  const [step, setStep] = useState('')
+  const { pipeline, entry, steps } = restart
+  const options = Object.keys(steps)
+    .filter((key) => key !== entry)
+    .map((key) => [key, key + ' · ' + steps[key]])
+  const submit = () => {
+    const target = step ? { pipeline, step } : {}
+    act('card.restart', { project: row.project, card: row.id, ...target }, close)
+  }
+  return (
+    <Sheet
+      name="Restart card"
+      close={close}
+      footer={
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button tone="danger" disabled={!steps[entry]} onClick={submit}>
+            Restart card
+          </Button>
+        </>
+      }
+    >
+      <div className="gl-stack">
+        <p>
+          Stop work on <b>{row.title}</b> and return it to the queue. When work starts, Galère loads the
+          latest version of <b>{pipeline}</b>{row.selection?.manual === false && ' (project default)'}.
+        </p>
+        {steps[entry] ? (
+          <Input
+            label="Starting step"
+            options={[['', entry + ' · ' + steps[entry] + ' (default)'], ...options]}
+            value={step}
+            onChange={setStep}
+            note="Steps that require prior approval or evidence are unavailable."
+          />
+        ) : (
+          <p>Edit the card to select an existing pipeline before restarting.</p>
+        )}
+        <p>
+          Restart clears approval, queued messages, operator control and sessions.{' '}
+          {row.source
+            ? 'Only the task link stays on the card. GitHub history is preserved.'
+            : 'The card keeps its links.'}
+        </p>
+        <p>
+          Galère saves the entire card directory on disk, including clean checkouts. Review the saved
+          folder on the card and remove it when safe.
+        </p>
+      </div>
+    </Sheet>
+  )
+}
+
 export function CardSheet({ card }) {
   const { state, open, close, act, ask, go } = useApp()
   const sessions = useRef()
@@ -1751,21 +1807,7 @@ export function CardSheet({ card }) {
           )}
           <Button
             disabled={!!data.terminal}
-            onClick={() =>
-              confirm(
-                'Restart card',
-                'Stop work and return this card to the queue. ' +
-                  (row.selection?.manual === false
-                    ? 'The current default is ' + row.automatic_pipeline + '. '
-                    : 'The card will use ' + row.pipeline + '. ') +
-                  'Restart clears approval, queued messages, operator control and sessions. ' +
-                  'Galère saves the entire card directory on disk, including clean checkouts. Review the saved folder on the card and remove it when safe. ' +
-                  (row.source
-                    ? 'Only the task link stays on the card. GitHub history is preserved.'
-                    : 'The card keeps its links.'),
-                'restart',
-              )
-            }
+            onClick={() => open('restart', { row, restart: data.restart })}
           >
             Restart card
           </Button>
@@ -1976,30 +2018,6 @@ export function CardSheet({ card }) {
             Request reassessment
           </Button>
         )}
-        {!held && !row.run && !row.closed && row.snapshot?.pipelines && !isGoal(row) && !isReport(row) && (
-          <select
-            aria-label="Return to step"
-            value=""
-            onChange={(e) => {
-              const step = e.target.value
-              if (step)
-                ask(
-                  'Return to ' + step,
-                  'Send the card back to this step. This clears any previous delivery approval.',
-                  () => send('route', { step }),
-                )
-            }}
-          >
-            <option value="">Return to step…</option>
-            {Object.entries(definition(row).states)
-              .filter(([, s]) => s.worker && !publishes(s, 'integration', 'plan'))
-              .map(([id, node]) => (
-                <option key={id} value={id}>
-                  {id} · {node.worker}
-                </option>
-              ))}
-          </select>
-        )}
       </div>
       <Panel
         name="Forum"
@@ -2150,9 +2168,10 @@ export function Session({ run, card, info }) {
                 ['Operation', cfg.definition || cfg.assignment || cfg.template_file],
                 ['Captured revision', cfg.graph_revision],
                 ['Harness', harnessNames[cfg.harness] || cfg.harness],
+                ['Provider', cfg.provider || null],
                 [
                   'Model',
-                  (cfg.model || (cfg.harness === 'hermes' ? 'Profile default' : 'CLI default')) +
+                  (cfg.model || (cfg.harness === 'hermes' ? 'Model not recorded' : 'CLI default')) +
                     ' · ' +
                     cfg.effort,
                 ],

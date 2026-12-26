@@ -822,4 +822,4 @@ def test_pending_mergeability_rechecks_the_same_reply_before_review(tmp_path, mo
     result = runtime.verify_available(
         lambda: runtime.verify_worker(manager, dev, raw), lambda: None, runtime.logs.Log(lab.store, dev)
     )
-    assert delays == [1] and result == {"published": "delivery"}
+    assert delays == [1] and result == {"published": "delivery", "delivery_heads": {PR: pull["head"]["sha"]}}

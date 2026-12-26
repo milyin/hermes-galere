@@ -2,12 +2,13 @@ from copy import deepcopy
 
 import pytest
 
-from galere import documents, prompts, runtime
+from galere import documents, prompts, runtime, workspace
 from galere.github import canonical, reference
 from galere.manager import InvalidAgreement, Manager
 from galere.store import Error
 
 from .fake import HEAD, ISSUE, PR, Lab, item
+from .test_cards import change
 
 A = dict(id=1, installation=1, slug="example")
 B = dict(id=2, installation=2, slug="review")
@@ -48,6 +49,401 @@ def land(lab, card):
     lab.forge.merge(run)
     lab.act("Merger")
     assert lab.board()[card]["phase"] == "verify"
+
+
+def start_review_again(lab, card):
+    lab.operator("card.restart", card=card, step="review")
+    workspace.clean(lab.store)
+    lab.engine.tick()
+    review = lab.active("Reviewer")
+    assert review["context"]["links"] == {"task": ISSUE}
+    assert PR in lab.trace[-1]["prompt"]
+    return review
+
+
+def review_again(lab, card):
+    review = start_review_again(lab, card)
+    lab.forge.report(review)
+    note = lab.forge.pulls[PR]["comments_log"][-1]
+    lab.act("Reviewer", "accept", links=dict(task=ISSUE, delivery=PR))
+    assert lab.board()[card]["phase"] == "approval"
+    return note
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_restart_review_revalidates_the_existing_delivery_through_confirmation(tmp_path, legacy):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    if legacy:
+        with lab.store.transaction() as tx:
+            tx.execute("UPDATE runs SET metrics=json_remove(metrics, '$.delivery_heads') WHERE card=?", card)
+    change(lab, lambda cfg: cfg["workers"]["Developer"].update(model="new-model"))
+    review_again(lab, card)
+    lab.boot()
+    merger = agreement(lab, card)
+    assert merger["generation"] == 2
+    assert merger["context"]["evidence"]["pulls"][PR]["head"] == HEAD
+    manager = Manager(lab.store, lab.project, lab.forge)
+    manager.preflight(lab.board()[card])
+    lab.forge.pulls[PR]["body"] = ISSUE
+    with pytest.raises(InvalidAgreement, match="signed Developer"):
+        manager.preflight(lab.board()[card])
+
+
+def test_restart_review_of_operator_pr_needs_new_comment_and_review(tmp_path):
+    lab = Lab(tmp_path)
+    card, pull, old = self_authored(lab)
+    fresh = review_again(lab, card)
+    with pytest.raises(InvalidAgreement, match="fresh review"):
+        lab.tool("confirm", card=card, comment=old["html_url"])
+    comment = PR + "#issuecomment-5"
+    pull["comments_log"].append(item("operator", comment, "Approved", created_at="2026-03-01T11:00:00Z"))
+    proof = lab.tool("confirm", card=card, comment=comment)
+    assert proof["pulls"][PR]["review"] == fresh["html_url"]
+    Manager(lab.store, lab.project, lab.forge).preflight(lab.board()[card])
+
+
+def republish(lab, head):
+    pull = lab.forge.pulls[PR]
+    pull["head"]["sha"] = head
+    update = item(
+        "example[bot]", PR + "#issuecomment-10", "Republished\n" + prompts.signature(lab.active("Developer"))
+    )
+    pull["comments_log"].append(update)
+    lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
+    assert "restart_review" not in lab.active("Reviewer")["context"]
+    return update
+
+
+def restart_for_rework(lab, card, start):
+    if start == "review":
+        start_review_again(lab, card)
+        lab.act("Reviewer", "decline", reason="Please revise.")
+    else:
+        lab.operator("card.restart", card=card, **({"step": start} if start else {}))
+        workspace.clean(lab.store)
+        lab.engine.tick()
+
+
+@pytest.mark.parametrize("start", ["review", "develop", None])
+def test_restart_review_superseded_by_report_dispatches_architect(tmp_path, start):
+    from .test_reports import approve, comment, propose, reply
+
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    if start == "review":
+        review_again(lab, card)
+    else:
+        restart_for_rework(lab, card, start)
+        republish(lab, HEAD)
+        lab.forge.report(lab.active("Reviewer"))
+        lab.act("Reviewer", "accept")
+
+    feedback = reply(lab, 1, text="Please investigate and report instead of delivering code.")
+    assert lab.tool("feedback", card=card, evidence=feedback) == "routed"
+    lab.engine.tick()
+    developer = lab.active("Developer")
+    report = ISSUE + "#issuecomment-2"
+    comment(lab, report, "example[bot]", "Evidence\n" + prompts.signature(developer), 2)
+    lab.act("Developer", "report", links=dict(task=ISSUE, report=report))
+    proposal = propose(lab, 3, targets=())["html_url"]
+    assert lab.board()[card]["phase"] == "report_decision"
+    lab.boot()
+    with pytest.raises(InvalidAgreement):
+        lab.tool("confirm", card=card, comment=feedback)
+    decision = approve(lab, card, 4)
+    run = lab.active("Architect")
+    assert run["config"]["report_stage"] == "apply"
+    assert run["context"]["links"] == dict(task=ISSUE, report=report, proposal=proposal, approval=decision)
+    assert "pulls" not in run["context"]["evidence"]
+
+
+@pytest.mark.parametrize("start", ["review", "develop", None])
+def test_restart_review_republished_same_head_needs_a_new_signed_review(tmp_path, start):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    restart_for_rework(lab, card, start)
+    republish(lab, HEAD)
+    lab.act("Reviewer", "accept")
+    assert lab.active("Reviewer")["purpose"] == "resend"
+    assert not lab.service.read("overview", {})["notices"]
+    lab.forge.report(lab.active("Reviewer"))
+    lab.act("Reviewer", "accept")
+    agreement(lab, card)
+    lab.forge.pulls[PR]["comments_log"].pop()  # Only the pre-restart review remains.
+    with pytest.raises(InvalidAgreement, match="signed Reviewer"):
+        Manager(lab.store, lab.project, lab.forge).preflight(lab.board()[card])
+
+
+@pytest.mark.parametrize("start", ["review", "develop", None])
+@pytest.mark.parametrize("approval", ["review", "issue", "own_pr"])
+def test_restart_review_republished_delivery_needs_new_operator_approval(tmp_path, approval, start):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    pull = lab.forge.pulls[PR]
+    comments = lab.forge.issues[ISSUE]["comments_log"]
+    head = HEAD
+    old = None
+    if approval == "review":
+        lab.forge.approve()
+    elif approval == "issue":
+        old = ISSUE + "#issuecomment-4"
+        comments.append(item("operator", old, "Approved"))
+        head = "b" * 40
+    else:
+        old = operator_comment(pull, PR)["html_url"]
+
+    change(lab, lambda cfg: cfg["workers"]["Developer"].update(model="new-model"))
+    restart_for_rework(lab, card, start)
+    update = republish(lab, head)
+    lab.forge.report(lab.active("Reviewer"), head=head)
+    lab.act("Reviewer", "accept")
+    lab.boot()
+    with pytest.raises(InvalidAgreement, match="fresh review"):
+        lab.tool("confirm", card=card, comment=old)
+    lab.engine.tick()
+    assert not lab.pending and not lab.board()[card]["acceptance"]
+
+    fresh = None
+    if approval == "review":
+        lab.forge.approve(head=head)
+    elif approval == "issue":
+        fresh = ISSUE + "#issuecomment-5"
+        comments.append(item("operator", fresh, "Approved again"))
+    else:
+        fresh = PR + "#issuecomment-11"
+        pull["comments_log"].append(
+            item("operator", fresh, "Approved again", created_at="2026-03-01T11:00:00Z")
+        )
+    lab.tool("confirm", card=card, comment=fresh)
+    lab.engine.tick()
+    assert lab.active("Merger")["context"]["evidence"]["pulls"][PR]["head"] == head
+    manager = Manager(lab.store, lab.project, lab.forge)
+    manager.preflight(lab.board()[card])
+    pull["comments_log"].remove(update)
+    with pytest.raises(InvalidAgreement, match="signed Developer"):
+        manager.preflight(lab.board()[card])
+
+
+def deliver_pair(lab):
+    card = intake(lab)
+    refs = {"task": ISSUE, "delivery": PR, "delivery-2": OTHER}
+    heads = {PR: HEAD, OTHER: "b" * 40}
+    for url, head in heads.items():
+        lab.forge.publish(lab.active("Developer"), url=url, head=head)
+    lab.act("Developer", links=refs)
+    for url, head in heads.items():
+        lab.forge.report(lab.active("Reviewer"), url=url, head=head)
+    lab.act("Reviewer", "accept")
+    lab.forge.approve(url=OTHER, head="b" * 40)
+    return card, refs
+
+
+@pytest.mark.parametrize("start", ["develop", None])
+@pytest.mark.parametrize("addition", ["reply", "edit", "preflight"])
+def test_restart_review_rejects_late_delivery(tmp_path, start, addition):
+    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/consumer")])
+    card, both = deliver_pair(lab)
+    restart_for_rework(lab, card, start)
+    republish(lab, HEAD)
+    lab.forge.report(lab.active("Reviewer"))
+    if addition == "reply":
+        lab.act("Reviewer", "accept", links=both)
+        assert lab.active("Reviewer")["purpose"] == "resend"
+        assert not lab.service.read("overview", {})["notices"]
+        lab.act("Reviewer", "decline", reason="Publish both PRs for review.")
+        assert lab.active("Developer")["generation"] == 2
+        return
+
+    lab.act("Reviewer", "accept")
+    lab.forge.approve()
+    if addition == "edit":
+        lab.operator("card.edit", card=card, links=both)
+        lab.boot()
+        with pytest.raises(InvalidAgreement, match="delivery set"):
+            lab.tool("confirm", card=card)
+        lab.engine.tick()
+        assert not lab.pending and not lab.board()[card]["acceptance"]
+        lab.operator("card.edit", card=card, links={"task": ISSUE})
+        with pytest.raises(InvalidAgreement, match="delivery set"):
+            lab.tool("confirm", card=card)
+        return
+
+    lab.tool("confirm", card=card)
+    lab.boot()
+    row = lab.board()[card]
+    manager = Manager(lab.store, lab.project, lab.forge)
+    manager.preflight(row)
+    # Model an approval saved before late additions were rejected.
+    row["links"] = both
+    with pytest.raises(InvalidAgreement, match="delivery set"):
+        manager.preflight(row)
+    row["acceptance"]["pulls"][OTHER] = dict(
+        head="b" * 40, approval=lab.forge.pulls[OTHER]["reviews"][0]["html_url"], target="main"
+    )
+    with pytest.raises(InvalidAgreement, match="delivery set"):
+        manager.preflight(row)
+
+
+def test_restart_review_cannot_restore_an_earlier_pr_after_republication(tmp_path):
+    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/consumer")])
+    card, both = deliver_pair(lab)
+    review = start_review_again(lab, card)
+    lab.forge.report(review, url=OTHER, head="b" * 40)
+    lab.forge.approve(url=OTHER, head="b" * 40)
+    lab.act("Reviewer", "decline", reason="Only the first PR belongs in this delivery.")
+    republish(lab, HEAD)
+    lab.forge.report(lab.active("Reviewer"))
+    lab.act("Reviewer", "accept", links=both)
+    assert lab.active("Reviewer")["purpose"] == "resend"
+    lab.act("Reviewer", "accept")
+    lab.forge.approve()
+    lab.operator("card.edit", card=card, links=both)
+    with pytest.raises(InvalidAgreement, match="delivery set"):
+        lab.tool("confirm", card=card)
+
+
+def test_restart_review_excludes_old_publications_on_a_pr_added_during_rework(tmp_path):
+    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/consumer")])
+    card, both = deliver_pair(lab)
+    restart_for_rework(lab, card, "develop")
+    republish(lab, HEAD)
+    lab.act("Reviewer", "decline", reason="Publish both PRs for review.")
+    lab.act("Developer", links=both)
+    lab.forge.report(lab.active("Reviewer"))
+    lab.act("Reviewer", "accept")
+    assert lab.active("Reviewer")["purpose"] == "resend"
+    lab.forge.report(lab.active("Reviewer"), url=OTHER, head="b" * 40)
+    lab.act("Reviewer", "accept")
+    lab.forge.approve()
+    with pytest.raises(InvalidAgreement, match="fresh review"):
+        lab.tool("confirm", card=card)
+    lab.forge.approve(url=OTHER, head="b" * 40)
+    assert set(lab.tool("confirm", card=card)["pulls"]) == {PR, OTHER}
+    lab.boot()
+    Manager(lab.store, lab.project, lab.forge).preflight(lab.board()[card])
+    lab.engine.tick()
+    assert set(lab.active("Merger")["context"]["evidence"]["pulls"]) == {PR, OTHER}
+
+
+def test_repeated_restart_review_keeps_the_whole_delivery_and_requires_new_reviews(tmp_path):
+    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/consumer")])
+    card = deliver(lab, (PR, OTHER))
+    for _ in range(2):
+        review = start_review_again(lab, card)
+        for url in (PR, OTHER):
+            lab.forge.report(review, url)
+            lab.forge.approve(url=url)
+        lab.act("Reviewer", "accept", links={"task": ISSUE, "delivery": PR, "delivery-2": OTHER})
+        assert lab.board()[card]["phase"] == "approval"
+    assert set(lab.tool("confirm", card=card)["pulls"]) == {PR, OTHER}
+
+
+@pytest.mark.parametrize("problem", ["developer", "review", "approval", "comment", "head", "task"])
+def test_restart_review_requires_live_publication_fresh_review_and_new_approval(tmp_path, problem):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    lab.forge.approve()
+    comment = ISSUE + "#issuecomment-4"
+    lab.forge.issues[ISSUE]["comments_log"].append(item("operator", comment, "Approved"))
+    note = review_again(lab, card)
+    pull = lab.forge.pulls[PR]
+    if problem == "developer":
+        pull["user"]["login"] = "stranger"
+    if problem == "review":
+        pull["comments_log"].remove(note)
+    if problem == "task":
+        pull["body"] = pull["body"].replace(ISSUE, ISSUE + "1")
+    if problem == "head":
+        pull["head"]["sha"] = "b" * 40
+        note["body"] = note["body"].replace(HEAD, pull["head"]["sha"])
+    if problem != "approval":
+        lab.forge.approve(head=pull["head"]["sha"])
+    with pytest.raises(Error if problem == "task" else InvalidAgreement):
+        lab.tool("confirm", card=card, comment=comment if problem == "comment" else None)
+    assert not lab.board()[card]["acceptance"]
+
+
+@pytest.mark.parametrize("problem", ["stale", "missing", "substitution", "partial"])
+def test_restart_review_rejects_bad_evidence_before_asking_for_approval(tmp_path, problem):
+    lab = Lab(tmp_path)
+    second = PR + "3"
+    card = deliver(lab, (PR, second) if problem == "partial" else (PR,))
+    review = start_review_again(lab, card)
+    url = PR
+    if problem == "substitution":
+        url = second
+        lab.forge.pulls[url] = deepcopy(lab.forge.pulls[PR])
+        lab.forge.pulls[url]["html_url"] = url
+    pull = lab.forge.pulls[url]
+    if problem == "missing":
+        pull["body"] = ISSUE
+    if problem != "stale":
+        pull["comments_log"].append(
+            item("example[bot]", url + "#issuecomment-2", HEAD + "\n" + prompts.signature(review))
+        )
+    lab.act("Reviewer", "accept", links=dict(task=ISSUE, delivery=url))
+    assert lab.active("Reviewer")["purpose"] == "resend"
+    assert not lab.service.read("overview", {})["notices"]
+    lab.act("Reviewer", "decline", reason="Please publish again.")
+    assert lab.active("Developer")["generation"] == 2
+
+
+@pytest.mark.parametrize("transfer", [False, True])
+def test_restart_decision_feedback_survives_settings_save_before_dispatch(tmp_path, transfer):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    comments = lab.forge.issues[ISSUE]["comments_log"]
+    old = ISSUE + "#issuecomment-8"
+    comments.append(item("operator", old, "Approved"))
+    lab.forge.approve()
+    if transfer:
+
+        def revise_elsewhere(cfg):
+            cfg["pipelines"]["rework"] = deepcopy(cfg["pipelines"]["develop"])
+            decision = cfg["pipelines"]["develop"]["states"]["decision"]
+            decision["on"]["revise"] = {"pipeline": "rework"}
+
+        change(lab, revise_elsewhere)
+    lab.operator("card.restart", card=card, step="decision")
+    feedback = ISSUE + "#issuecomment-9"
+    comments.append(item("operator", feedback, "Please revise."))
+    assert lab.tool("feedback", card=card, evidence=feedback) == "routed"
+    assert lab.board()[card]["node"] == "develop"
+    change(lab, lambda cfg: cfg["workers"]["Developer"].update(model="revised-model"))
+    assert lab.board()[card]["node"] == "develop"
+    assert not lab.service.read("overview", {})["notices"]
+    assert lab.tool("feedback", card=card, evidence=feedback) == "already routed"
+    workspace.clean(lab.store)
+    lab.engine.tick()
+    run = lab.active("Developer")
+    assert run["config"]["model"] == "revised-model"
+    assert run["config"]["pipeline"] == ("rework" if transfer else "develop")
+    assert run["context"]["links"]["feedback"] == feedback
+
+    head = HEAD if transfer else "b" * 40
+    republish(lab, head)
+    lab.forge.report(lab.active("Reviewer"), head=head)
+    lab.act("Reviewer", "accept")
+    lab.boot()
+    with pytest.raises(InvalidAgreement, match="fresh review"):
+        lab.tool("confirm", card=card, comment=old)
+    if head == HEAD:
+        with pytest.raises(InvalidAgreement, match="fresh review"):
+            lab.tool("confirm", card=card)
+    assert not lab.board()[card]["acceptance"]
+    fresh = ISSUE + "#issuecomment-11"
+    comments.append(item("operator", fresh, "Approved again"))
+    lab.tool("confirm", card=card, comment=fresh)
+    lab.engine.tick()
+    assert lab.active("Merger")["context"]["evidence"]["pulls"][PR]["head"] == head
+    manager = Manager(lab.store, lab.project, lab.forge)
+    manager.preflight(lab.board()[card])
+    lab.forge.pulls[PR]["comments_log"].pop()
+    with pytest.raises(InvalidAgreement, match="signed Reviewer"):
+        manager.preflight(lab.board()[card])
+    lab.operator("card.restart", card=card)
+    assert lab.board()[card]["pipeline"] == "develop"
 
 
 def test_intake_existing_and_deletion(tmp_path):

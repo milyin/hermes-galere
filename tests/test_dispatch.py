@@ -286,14 +286,88 @@ def test_access_and_memory_follow_current_project_while_worker_instructions_do_n
     assert "reviews" not in lab.board()[card]["snapshot"]["workers"]["Reviewer"]
 
 
-def test_unstarted_operator_route_survives_edits_without_pin(tmp_path):
+def test_restart_selects_a_step_in_the_latest_default_and_keeps_it_until_dispatch(tmp_path):
     lab = Lab(tmp_path)
-    key = lab.create()
-    lab.operator("card.route", card=key, step="review")
-    assert lab.board()[key]["node"] == "review" and not lab.board()[key]["snapshot"]
-    change(lab, lambda cfg: cfg["workers"]["Reviewer"].update(model="review-v2"))
+    card = lab.create()
     lab.engine.tick()
-    assert lab.active("Reviewer")["config"]["model"] == "review-v2"
+    lab.act("Developer", "blocked")
+
+    def change_default(cfg):
+        pipe = deepcopy(cfg["pipelines"]["develop"])
+        pipe["states"]["audit"] = pipe["states"].pop("review")
+        pipe["states"]["develop"]["on"]["ready"]["to"] = "audit"
+        cfg["pipelines"]["updated"] = pipe
+        cfg["default_pipeline"] = "updated"
+
+    change(lab, change_default)
+    detail = lab.service.read("detail", {"card": card})
+    assert detail["card"]["snapshot"]["active"] == "develop"
+    assert detail["restart"] == {
+        "pipeline": "updated",
+        "entry": "develop",
+        "steps": {"develop": "Developer", "audit": "Reviewer", "decision": "Delivery decision"},
+    }
+    with pytest.raises(Error, match="starting step"):
+        lab.operator("card.restart", card=card, step="review")
+    lab.operator("card.restart", card=card, pipeline="updated", step="audit")
+    row = lab.board()[card]
+    assert row["node"] == "audit" and not row["snapshot"] and row["generation"] == 2
+    assert not row["selection"]["manual"] and row["pipeline"] == "updated"
+    with pytest.raises(Error, match="chosen step audit"):
+        change(lab, lambda cfg: cfg.update(default_pipeline="develop"))
+    change(lab, lambda cfg: cfg["workers"]["Reviewer"].update(model="review-v2"))
+    workspace.clean(lab.store)
+    lab.engine.tick()
+    run = lab.active("Reviewer")
+    assert run["config"]["model"] == "review-v2" and run["config"]["step"] == "audit"
+    lab.operator("card.restart", card=card)
+    assert lab.board()[card]["node"] == "develop" and "target" not in lab.board()[card]["selection"]
+
+
+def test_invalid_restart_does_not_cancel_work_or_change_the_snapshot(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create(pipeline="develop")
+    lab.engine.tick()
+    before = lab.service.read("detail", {"card": card})
+    for step in ("missing", "merge", "close", "", None, []):
+        with pytest.raises(Error, match="starting step"):
+            lab.operator("card.restart", card=card, step=step)
+    with pytest.raises(Error, match="starting step"):
+        lab.operator("card.restart", card=card, step="review", pipeline="changed")
+    lab.engine.reconcile()
+    assert lab.active("Developer")["card"] == card
+    assert lab.service.read("detail", {"card": card}) == before
+    lab.act("Developer", "blocked")
+    for route in (dict(worker="Reviewer"), dict(step="review"), {}):
+        with pytest.raises(Error, match="Restart card"):
+            lab.operator("card.route", card=card, **route)
+    lab.operator("card.restart", card=card, step="decision")
+    row = lab.board()[card]
+    assert row["phase"] == "approval" and not row["acceptance"] and row["selection"]["manual"]
+    assert lab.service.read("overview", {})["notices"][0]["card"] == card
+
+
+def test_restart_cannot_skip_evidence_through_an_intermediate_check_or_umbrella_review(tmp_path):
+    lab = Lab(tmp_path)
+
+    def add_check(cfg):
+        states = cfg["pipelines"]["develop"]["states"]
+        states["decision"]["on"]["approve"] = {"to": "check"}
+        states["check"] = {
+            "operation": "prerequisites",
+            "on": {"satisfied": {"to": "merge"}, "pending": {"wait": "event"}},
+        }
+
+    change(lab, add_check)
+    card = lab.create()
+    goal = objective(lab)
+    assert lab.service.read("detail", {"card": goal})["restart"]["steps"] == {
+        "tasks": "Wait for subtasks",
+        "assess": "Architect",
+    }
+    for key, step in ((card, "check"), (goal, "review"), (goal, "decision")):
+        with pytest.raises(Error, match="starting step"):
+            lab.operator("card.restart", card=key, step=step)
 
 
 def test_technician_repair_before_admission_keeps_a_card_on_the_live_queue(tmp_path):
