@@ -405,6 +405,45 @@ def test_project_shell_routine_uses_real_evidence(tmp_path, monkeypatch):
     assert "fixture-grant" not in str(items) + str(rounds)
 
 
+@pytest.mark.parametrize("extra_call", [False, True], ids=["final-reply", "command-13"])
+def test_shell_command_limit(tmp_path, monkeypatch, extra_call):
+    workers = Project.parse(project())["workers"]
+    workers["Architect"].update(harness="ollama", model=TAG, ollama_shell=True)
+    job = dict(agent="Architect", assignment="plan", cron="0 8 * * *")
+    lab = Lab(tmp_path / "store", workers=workers, schedules=dict(plan=job))
+    lab.engine.now(lab.project, "plan")
+    run = lab.active("Architect")
+    tools = []
+
+    def request(store, check, timeout, *, backend="http", payload=None):
+        if payload is None:
+            return installed(TAG)
+        tools.append("tools" in payload)
+        turn = len(tools)
+        assert turn <= 13
+        if turn == 13:
+            outputs = [m["content"] for m in payload["messages"] if m["role"] == "tool"]
+            assert outputs == [f"Exit code 0\n{i}\n" for i in range(1, 13)]
+            if not extra_call:
+                reply = json.dumps(dict(request=run["request"], status="ready", reason="Done"))
+                return dict(model=TAG, done=True, message=dict(role="assistant", content=reply))
+        command = f"echo {turn} >> executions && echo {turn}"
+        call = dict(function=dict(name="shell", arguments=dict(command=command)))
+        return dict(model=TAG, done=True, message=dict(role="assistant", tool_calls=[call]))
+
+    monkeypatch.setattr(ollama, "_request", request)
+    workspace = (tmp_path, dict(PATH=os.defpath), [])
+    log = logs.Log(lab.store, run)
+    if extra_call:
+        with pytest.raises(Error, match="tool call limit"):
+            ollama.execute(lab.store, run, workspace, log, lambda: None, 30)
+    else:
+        raw, metrics = ollama.execute(lab.store, run, workspace, log, lambda: None, 30)
+        assert json.loads(raw)["status"] == "ready" and metrics["commands"] == 12
+    assert tools == [True] * 12 + [False]
+    assert (tmp_path / "executions").read_text().splitlines() == [str(i) for i in range(1, 13)]
+
+
 def test_no_success_when_tool_was_skipped(tmp_path, monkeypatch):
     def answer(req):
         return json.dumps(dict(request=req, status="ready", reason="Done"))
