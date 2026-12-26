@@ -5,6 +5,7 @@ import {
   Check,
   Doc,
   Empty,
+  HarnessGuide,
   Heading,
   Help,
   Icon,
@@ -215,6 +216,7 @@ function AgentForm({ model }) {
   const [catalogs, setCatalogs] = useState({})
   const { harness, model: chosen, effort } = d.value
   const copilot = harness === 'copilot'
+  const ollama = harness === 'ollama'
   const cli = harnessNames[harness]
   const catalog = catalogs[harness]
   const access = catalog?.models ? catalog : null
@@ -229,10 +231,14 @@ function AgentForm({ model }) {
       ? available
       : ['none']
     : ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', ...(copilot ? ['max'] : [])]
-  const invalidEffort = !levels.includes(effort)
+  const invalidEffort = !ollama && !levels.includes(effort)
   const switchCli = (next) => {
     remember({ ...preferences, [harness]: { model: chosen, effort } })
-    update({ harness: next, ...(preferences[next] || { model: '', effort: 'high' }) })
+    update({
+      harness: next,
+      ollama_shell: false,
+      ...(preferences[next] || { model: '', effort: next === 'ollama' ? 'none' : 'high' }),
+    })
   }
   const checkCatalog = () => {
     const report = (result) => setCatalogs((old) => ({ ...old, [harness]: result }))
@@ -322,8 +328,7 @@ function AgentForm({ model }) {
             label="Harness"
             note={
               <>
-                Choose the <Doc topic="workers">CLI for this Worker</Doc>. Each CLI uses its own model
-                settings.
+                Choose how <Doc topic="workers">this Worker</Doc> runs. Each harness has its own models.
               </>
             }
             options={Object.entries(harnessNames)}
@@ -341,11 +346,7 @@ function AgentForm({ model }) {
                     ? 'Check models again'
                     : 'Load ' + cli + ' models'}
               </Button>
-              {copilot ? (
-                <Doc topic="copilot">Copilot setup</Doc>
-              ) : (
-                <Doc topic="codex">Codex setup</Doc>
-              )}
+              <HarnessGuide harness={harness}>{cli} setup</HarnessGuide>
               {catalog && <LogLink action="check_tools" />}
             </div>
             {catalog?.error ? (
@@ -354,7 +355,9 @@ function AgentForm({ model }) {
               <small role="status">
                 {access
                   ? Object.keys(access.models).length + ' models available. Default · ' + access.model
-                  : 'Check sign-in and list the models available on the gateway. This sends no prompt.'}
+                  : ollama
+                    ? 'List models already installed on the gateway. This sends no prompt.'
+                    : 'Check sign-in and list the models available on the gateway. This sends no prompt.'}
               </small>
             )}
           </div>
@@ -363,7 +366,11 @@ function AgentForm({ model }) {
           label="Model"
           note={
             <>
-              Use a <Doc topic="model">model ID</Doc> or leave blank for the default.
+              {ollama ? (
+                <>Use an installed tag such as qwen2.5-coder:7b. Inference stays on this computer.</>
+              ) : (
+                <>Use a <Doc topic="model">model ID</Doc> or leave blank for the default.</>
+              )}
             </>
           }
           placeholder={isStaff ? 'Profile default' : harnessNames[harness] + ' default'}
@@ -384,17 +391,30 @@ function AgentForm({ model }) {
               : bind('model').error
           }
         />
-        <Input
-          label="Reasoning"
-          note={
-            available?.length === 0
-              ? 'This model manages its own reasoning. Galère sends no effort setting.'
-              : 'Choose an effort level supported by this model. More effort can cost more.'
-          }
-          options={invalidEffort ? [[effort, effort + ' (unsupported)'], ...levels] : levels}
-          {...bind('effort')}
-          error={invalidEffort ? 'Choose a supported reasoning level.' : bind('effort').error}
-        />
+        {ollama ? (
+          <div className="gl-stack">
+            <Check checked={!!d.value.ollama_shell} onChange={(v) => update({ ollama_shell: v })}>
+              Allow shell commands
+            </Check>
+            <small>
+              {d.value.ollama_shell
+                ? 'This Worker can change files and publish to GitHub without asking. Use trusted repositories only.'
+                : 'Read-only. This Worker can summarize supplied text and recent commits. Publishing requires shell access.'}
+            </small>
+          </div>
+        ) : (
+          <Input
+            label="Reasoning"
+            note={
+              available?.length === 0
+                ? 'This model manages its own reasoning. Galère sends no effort setting.'
+                : 'Choose an effort level supported by this model. More effort can cost more.'
+            }
+            options={invalidEffort ? [[effort, effort + ' (unsupported)'], ...levels] : levels}
+            {...bind('effort')}
+            error={invalidEffort ? 'Choose a supported reasoning level.' : bind('effort').error}
+          />
+        )}
       </div>
       {isStaff ? (
         <Input
@@ -551,15 +571,13 @@ export function Team({ workflow, installation = false }) {
   const { cfg, edit, draft } = model
   const [memory, view] = useState()
   const tools = new Set(Object.values(cfg?.workers || {}).map((worker) => worker.harness))
+  const preferred =
+    tools.size === 1 ? [...tools][0] : Object.keys(harnessNames).find((key) => state.prerequisites?.[key])
   const fresh = {
-    harness:
-      (tools.size === 1 && tools.has('copilot')) ||
-      (state.prerequisites?.copilot && !state.prerequisites?.codex)
-        ? 'copilot'
-        : 'codex',
+    harness: preferred || 'codex',
     role: 'Custom',
     model: '',
-    effort: 'high',
+    effort: preferred === 'ollama' ? 'none' : 'high',
     prompt: state.catalog.role_prompts.Custom,
     app: null,
   }
@@ -666,7 +684,7 @@ export function Team({ workflow, installation = false }) {
         name="Team"
         note={
           <>
-            <Doc topic="workers">Workers</Doc> can use Codex or Copilot, independently of one another.{' '}
+            <Doc topic="workers">Workers</Doc> can use Codex, Copilot or a local Ollama model.{' '}
             <Doc topic="staff">Staff</Doc> are Hermes profiles that manage the workflow.
           </>
         }

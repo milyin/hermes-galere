@@ -29,6 +29,20 @@ Git is needed even for the deterministic tests. Put `codex`, `copilot` and `gh` 
 GALERE_TEST_SYSTEMD=1 python -m pytest -q tests/test_recovery.py
 ```
 
+### Local Ollama Workers
+
+`python -m pytest -q tests/test_ollama.py` exercises the HTTP contract, model selection, scheduling, checkout, cancellation, credential redaction and opt-in shell access. Most cases run offline. The integration case uses real local inference and expects the model to identify a failing test.
+
+```sh
+# Require the native Ollama service on 127.0.0.1:11434
+GALERE_TEST_OLLAMA=1 python -m pytest -q tests/test_ollama.py -k real_ollama
+
+# Also allow the optional CPU runner if the service cannot be reached
+GALERE_TEST_OLLAMA=local python -m pytest -q tests/test_ollama.py -k real_ollama
+```
+
+Set `GALERE_TEST_OLLAMA_MODEL` to an installed tag to pin a model. Neither command pulls a model. The real inference case uses a temporary Galère store, disables hosted harnesses and checks the answer, run status, backend and token count. For a check through the installed plugin, run the [one-off task examples](SETUP.md#how-ollama-runs).
+
 ### Pipelines and project planning
 
 Run `python -m tests.replay docs/scenarios/workflow-at-dispatch.yaml` to change the Reviewer from Codex to Copilot and add a new result while a second card waits for the same slot. The [dispatch tests](../tests/test_dispatch.py) change pipeline defaults, instructions and Worker names before and after the first reservation. They check shared definitions, rollback after an interrupted start, old dependency records, current permissions and operator conversations with a retired Worker. The [pipeline tests](../tests/test_pipelines.py) rename pipelines and Workers, change the route after a declined review, capture a project revision and replay a custom testing step. They check malformed replies, outage recovery and retry limits. The [conditional testing replay](scenarios/conditional-testing.yaml) is a short example of how to exercise a project-specific result.
@@ -135,7 +149,7 @@ The optional `--screenshots` directory contains only Galère's Prerequisites pan
 
 Use `--base COMMIT` to choose another supported build for an earlier release. The two patched cases instead create a second release locally from the committed candidate. The cases that open the earlier release expect its empty project screen and GitHub App status. The default origin is a private local Git repository. The test allows only file transport for Git. A managed Hermes launcher can download its own runtime dependencies into the disposable home using `hermes pm repair`. It runs only there. No operator credentials, saved projects or running services are used.
 
-The runner reloads the tab and opens a new browser profile. It waits for the automatic check and the result of **Check again**, verifies `ok`, matches the build to disk and checks the five rows for Git, GitHub CLI, Codex CLI, GitHub Copilot CLI and GitHub App. The disposable Codex account has no personal permission overrides. The table must show full access, with no separate approval setting. It rejects missing rows, placeholder dashes, duplicate requests, an unexpected error, premature project creation or a missing key setup action. If Hermes still serves the old HTTP API, the test verifies that the two checks used the updated gateway RPC. The CLI must detect the stale handler, confirm the installed plugin can read the data, and refresh the HTTP API only on explicit request. A [regression test](../tests/test_activation.py) checks that the same diagnosis cannot mask a genuine downgrade. The upgrade runner uses `hermes galere-check --expect` with the target SHA and checks that its report agrees with the browser. Only after these pass does it restart the test gateway, repeat the WebApp checks and require `hermes galere-check --require-http` to pass.
+The runner reloads the tab and opens a new browser profile. It waits for the automatic check and the result of **Check again**, verifies `ok`, matches the build to disk and checks the rows for Git, GitHub CLI, Codex CLI, GitHub Copilot CLI, Ollama and GitHub App. Ollama must appear in both the response and the table even when the host only has Codex configured. The disposable Codex account has no personal permission overrides. The table must show full access, with no separate approval setting. It rejects missing rows, placeholder dashes, duplicate requests, an unexpected error, premature project creation or a missing key setup action. If Hermes still serves the old HTTP API, the test verifies that the two checks used the updated gateway RPC. The CLI must detect the stale handler, confirm the installed plugin can read the data, and refresh the HTTP API only on explicit request. A [regression test](../tests/test_activation.py) checks that the same diagnosis cannot mask a genuine downgrade. The upgrade runner uses `hermes galere-check --expect` with the target SHA and checks that its report agrees with the browser. Only after these pass does it restart the test gateway, repeat the WebApp checks and require `hermes galere-check --require-http` to pass.
 
 In `repair` on Hermes 1.0.7, a stale API must fail the strict check. Before restarting the test gateway, the runner requests `--refresh-http` and checks the process identity, the strict result and a fresh browser using HTTP. It rejects a reload that reports success while still serving the old API.
 

@@ -167,13 +167,22 @@ class Staff(Agent):
 
 
 class Worker(Agent):
-    harness: Literal["codex", "copilot"] = "codex"
+    harness: Literal["codex", "copilot", "ollama"] = "codex"
+    ollama_shell: bool = False
     effort: Effort | Literal["max"] = "high"
     role: Literal["Developer", "Reviewer", "Merger", "Architect", "Custom"] = "Custom"
     app: Name | None = None
 
     @model_validator(mode="after")
     def valid_effort(self):
+        if self.harness == "ollama":
+            from .ollama import local_tag
+
+            if self.model and not local_tag(self.model):
+                raise ValueError("Choose a local Ollama tag such as qwen2.5-coder:7b.")
+            self.effort = "none"
+        elif self.ollama_shell:
+            raise ValueError("Enable Ollama shell access only for an Ollama Worker.")
         if self.effort == "max" and self.harness != "copilot":
             raise ValueError("Choose max only for a Copilot model that supports it.")
         return self

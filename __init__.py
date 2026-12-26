@@ -41,6 +41,7 @@ def _webapp(params, **kwargs):
 def register(ctx):
     from .galere.activation import check_command, check_parser
     from .galere.keys import import_command, import_parser
+    from .galere.local import local_command, local_parser
     from .galere.staff import context, register_tool, restrict_tools
     from .galere.terminal import session_command, session_parser
 
@@ -59,6 +60,12 @@ def register(ctx):
         help="Save a GitHub App .pem for Galère in the default Hermes profile",
         setup_fn=import_parser,
         handler_fn=import_command,
+    )
+    ctx.register_cli_command(
+        name="galere-local",
+        help="List installed Ollama models or run a one-off text task locally",
+        setup_fn=local_parser,
+        handler_fn=local_command,
     )
     ctx.register_cli_command(
         name="galere-session",

@@ -409,13 +409,19 @@ def test_documented_configuration_matches_the_project_template():
     public = yaml.load(example) | yaml.load(two_apps)
     fragment = yaml.load(operation)
     template = yaml.load(workflow)
-    for name, changes in yaml.load(workers)["workers"].items():
+    examples = yaml.load(workers)["workers"]
+    assert set(examples) - set(template["workers"]) == {"Librarian"}
+    template["workers"]["Librarian"] = examples.pop("Librarian")
+    for name, changes in examples.items():
         template["workers"][name].update(changes)
     template["operations"].update(fragment["operations"])
     template["pipelines"]["develop"]["states"].update(fragment["pipelines"]["develop"]["states"])
     combined = Project.parse(documents.runtime(public, template))
     assert combined["workers"]["Developer"]["harness"] == "codex"
     assert combined["workers"]["Reviewer"]["harness"] == "copilot"
+    local = combined["workers"]["Librarian"]
+    assert local["harness"] == "ollama" and local["model"] == "qwen2.5-coder:7b"
+    assert local["effort"] == "none" and not local["ollama_shell"]
     assert combined["repositories"][0]["identities"]["Reviewer"] == "review"
     assert combined["pipelines"]["develop"]["states"]["review"]["step"] == "inspect"
     for section, fields in (

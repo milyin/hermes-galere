@@ -302,6 +302,17 @@ def pipeline_guide(w, folder):
     capture("step")
     w.nav("Team")
     w.click("Add Worker")
+    w.field("Name").fill("Librarian")
+    w.field("Harness").select_option("ollama")
+    w.field("Model").fill("qwen2.5-coder:7b")
+    w.field("Role prompt").fill(
+        "Summarize the five most recent commits in three bullets. Include commit hashes for reference."
+    )
+    w.page.set_viewport_size(dict(width=1280, height=1030))
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("ollama-worker")
+    w.root.get_by_role("dialog", name="Add Worker").screenshot(path=folder / "ollama-worker.png")
+    w.field("Harness").select_option("codex")
     w.field("Name").fill("Tester")
     w.field("Role prompt").fill("Run benchmarks and publish evidence.")
     w.click("Apply to draft")
