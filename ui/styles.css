@@ -249,16 +249,22 @@
   letter-spacing: -0.04em;
   font-weight: 650;
 }
-.gl-divider {
-  height: 22px;
-  width: 1px;
-  background: var(--edge);
-  margin: 0 6px;
+.gl-breadcrumb {
+  color: var(--dim);
 }
-.gl-root select.gl-project {
-  max-width: min(36cqw, 480px);
-  font-weight: 550;
-  text-overflow: ellipsis;
+.gl-breadcrumb strong {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.gl-projects .gl-text-btn {
+  font-variant-numeric: tabular-nums;
+  min-width: 32px;
+  min-height: 32px;
+  text-align: left;
+}
+.gl-projects td:first-child p {
+  margin-top: 5px;
+  overflow-wrap: anywhere;
 }
 .gl-spacer {
   flex: 1;
@@ -1365,10 +1371,10 @@
   }
 }
 @container (max-width:730px) {
-  .gl-nav:has(> button:nth-child(3)) {
-    display: grid;
-    grid-template-columns: 1.3fr 0.9fr 0.85fr 0.86fr 1.05fr 1.22fr 1fr;
-    gap: 0 5px;
+  .gl-nav {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px;
     padding-bottom: 5px;
   }
   .gl-nav button {
@@ -1397,11 +1403,6 @@
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 5px;
   }
-  .gl-head .gl-global {
-    grid-row: 1;
-    grid-column: 2;
-    justify-self: end;
-  }
   .gl-head .gl-head-tools {
     grid-column: 1/-1;
     justify-content: space-between;
@@ -1409,14 +1410,6 @@
   }
   .gl-head .gl-signal {
     min-height: 32px;
-  }
-  .gl-head .gl-btn[aria-label='Add project'] {
-    grid-row: 2;
-    grid-column: 2;
-  }
-  .gl-head .gl-global button {
-    font-size: 12px;
-    padding: 6px 7px;
   }
   .gl-brand {
     font-size: 18px;
@@ -1427,23 +1420,13 @@
     width: 27px;
     height: 27px;
   }
-  .gl-head .gl-spacer,
-  .gl-head .gl-divider {
+  .gl-head .gl-spacer {
     display: none;
-  }
-  .gl-root select.gl-project {
-    grid-row: 2;
-    grid-column: 1;
-    max-width: 100%;
-    padding: 7px;
-    font-size: 14px;
   }
   .gl-heading h2 {
     font-size: 19px;
   }
-  .gl-nav {
-    gap: 17px;
-  }
+
   .gl-panel-title,
   .gl-pad,
   .gl-line,
@@ -2797,30 +2780,10 @@
   }
 }
 
-/* The header controls the installation. The navigation below is project-specific. */
-.gl-head-tools,
-.gl-global,
-.gl-root .gl-global button {
+.gl-head-tools {
   display: flex;
   align-items: center;
   gap: 12px;
-}
-.gl-global {
-  gap: 3px;
-}
-.gl-root .gl-global button {
-  padding: 7px 10px;
-  gap: 6px;
-  color: var(--dim);
-  font-weight: 550;
-  border-radius: 7px;
-}
-.gl-root .gl-global button:is(:hover, [aria-current]) {
-  color: var(--accent);
-  background: var(--tint);
-}
-.gl-root .gl-global button:focus-visible {
-  outline-offset: 0;
 }
 .gl-subtabs {
   flex-wrap: wrap;
@@ -2828,10 +2791,6 @@
 }
 .gl-root .gl-subtabs .gl-btn.ghost[role='tab']:focus-visible {
   outline-offset: 0;
-}
-.gl-stack:has(> .gl-run-feed) > .gl-switch,
-.gl-switch[aria-label='Run history view'] {
-  align-self: flex-start;
 }
 .gl-run-feed .gl-history-table {
   min-width: 720px;
@@ -2959,17 +2918,11 @@
   outline: none;
 }
 @container (max-width:1100px) {
-  .gl-head-tools,
-  .gl-root .gl-global {
+  .gl-head-tools {
     gap: 7px;
   }
 }
 @container (max-width:880px) {
-  .gl-head-tools {
-    order: 10;
-    width: 100%;
-    justify-content: flex-end;
-  }
   .gl-save-bar small {
     display: none;
   }
@@ -2987,13 +2940,6 @@
   }
 }
 @container (max-width:440px) {
-  .gl-root .gl-global button {
-    padding: 5px;
-    font-size: 12px;
-  }
-  .gl-head .gl-global svg {
-    display: none;
-  }
   .gl-root .gl-nav button {
     font-size: 11px;
     gap: 2px;
@@ -3312,16 +3258,6 @@
   }
 }
 @container (max-width:535px) {
-  .gl-root .gl-nav:has(> button:nth-child(7)) {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px;
-    justify-content: space-between;
-  }
-  .gl-root .gl-nav:has(> button:nth-child(7)) button {
-    flex: 1 0 22%;
-    padding: 8px 0;
-  }
   .gl-forum-post time {
     margin-left: 0;
   }

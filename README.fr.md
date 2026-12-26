@@ -37,7 +37,7 @@ Pour un objectif à long terme, appliquez les deux étiquettes au [ticket de sui
 
 Dans [**Workflow**](docs/PIPELINES.md), ouvrez [**Operations**](docs/PIPELINES.md#edit-a-worker-step) pour choisir un agent, rédiger ses instructions et préciser les réponses possibles. Dans le sous-onglet **Pipelines**, choisissez la suite à donner à chaque réponse. Galère propose trois parcours `develop` pour les livraisons, `report` pour les études et `umbrella` pour les objectifs. Vous pouvez aussi [ajouter une étape de test](docs/PIPELINES.md#add-a-testing-step) pour certains changements et simuler une réponse sans lancer d’agent.
 
-Dans **Workflow → workflow.yaml**, retrouvez l’équipe, les opérations, les parcours et les tâches planifiées. Vous pouvez réutiliser ce fichier dans un autre projet. **Project → project.yaml** contient les dépôts, les identités et les limites propres au projet. Les [éditeurs visuels et YAML](docs/CONFIGURATION.md) modifient les mêmes fichiers. **Runs** indique les tâches exécutées ou ignorées.
+Dans **Workflow → workflow.yaml**, retrouvez l’équipe, les opérations, les parcours et les tâches planifiées. Vous pouvez réutiliser ce fichier dans un autre projet. **Projects → nom du projet → Settings → project.yaml** contient les dépôts, les identités et les limites propres au projet. Les [éditeurs visuels et YAML](docs/CONFIGURATION.md) modifient les mêmes fichiers. **Stats → Runs and skips** indique les tâches exécutées ou ignorées.
 
 Dans [**Forum**](docs/FORUM.md), posez une question sur une carte ou répondez au gestionnaire GitHub. Mentionnez `@Technician` pour signaler une tâche bloquée. **Stats** affiche la chronologie et les ressources utilisées. Les livraisons restent à approuver sur GitHub.
 

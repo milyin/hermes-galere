@@ -31,7 +31,7 @@ For a long-term goal, put **both** labels on the issue. Find it under **Overview
 
 In [**Workflow**](docs/PIPELINES.md), use [**Operations**](docs/PIPELINES.md#edit-a-worker-step) to choose a Worker and write its prompt and reply options. Switch to **Pipelines** to connect steps and choose what happens next. `develop` handles deliveries, `report` handles investigations and `umbrella` handles goals. You can [route selected changes to a Tester](docs/PIPELINES.md#add-a-testing-step) and try a sample reply without running a Worker.
 
-**Workflow → workflow.yaml** lets you reuse the team, operations, pipelines and schedules across projects. **Project → project.yaml** holds repositories, identities and project limits. Both files share the [visual and YAML editors](docs/CONFIGURATION.md). Check **Runs** for each turn or skipped start.
+**Workflow → workflow.yaml** lets you reuse the team, operations, pipelines and schedules across projects. **Projects → project name → Settings → project.yaml** holds repositories, identities and project limits. Both files share the [visual and YAML editors](docs/CONFIGURATION.md). Check **Stats → Runs and skips** for each turn or skipped start.
 
 Open [**Forum**](docs/FORUM.md) to ask [Staff](docs/TEAM.md#staff) about a card or answer a question from the GitHub Manager. Mention `@Technician` to request help with a stalled run. **Stats** shows when agents worked and what they used. Delivery approvals stay on GitHub.
 

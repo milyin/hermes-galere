@@ -397,7 +397,7 @@ def gallery(w, folder):
     w.has("Machine health · shared")
     w.root.get_by_role("slider", name="CPU temperature readings").wait_for()
     capture("stats")
-    w.click("Events")
+    w.tab("Events")
     w.click("Filter")
     w.field("Find a timeline event").fill("zzzz-missing")
     w.contains("Clear the filter or try a different term.")
@@ -451,6 +451,35 @@ def gallery(w, folder):
     w.click("Done")
     w.contains("Filtered dependents")
     capture("card-tree")
+
+    w.home.now += 1
+    handbook = w.home.create(
+        name="Handbook",
+        repositories=[{"name": "portside/docs"}, {"name": "portside/examples", "branch": "release/2"}],
+    )
+    w.home.service.operator(
+        "card.create",
+        dict(
+            project=handbook,
+            title="Publish the migration checklist",
+            priority=10,
+            links={"task": "https://github.com/portside/docs/issues/73"},
+        ),
+    )
+    w.home.now += 1
+    tools = w.home.create(name="Build tools", repositories=[{"name": "portside/tools"}])
+    w.home.service.projects.pause(tools, False)
+    w.click("Refresh")
+    w.nav("Projects")
+    w.has("Build tools")
+    capture("projects", 640)
+    w.nav("Cards")
+    w.click("List")
+    w.click("Filter")
+    w.click("Restore defaults")
+    w.click("Done")
+    w.has("Publish the migration checklist")
+    capture("all-cards")
     assert not w.failures
 
 

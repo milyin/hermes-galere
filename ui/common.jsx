@@ -98,12 +98,11 @@ export const names = {
   RepairService: 'red',
 }
 export const paint = (name) => 'var(--gl-' + (Object.hasOwn(names, name) ? names[name] : 'teal') + ')'
-export const kinds = ['Overview', 'Cards', 'Runs', 'Stats', 'Forum', 'Workflow', 'Project']
 
 export function skipReason(reason) {
   const reasons = {
     paused: 'The project was paused.',
-    running: 'A previous turn was still running. Check Runs.',
+    running: 'A previous turn was still running. Check Stats → Runs and skips.',
     missed: 'The scheduler missed this time. Check gateway status in Settings → System.',
     slots: 'All Worker slots were in use. Wait for a slot or review the project limit.',
     global_slots: 'All global Worker slots were in use. Review the limit in Settings → System.',
@@ -121,11 +120,10 @@ const shapes = {
   Overview: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   Cards: 'M4 5h16v15H4z M8 2v5m8-5v5M7 11h10M7 15h7',
   Team: 'M16 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M9 3a4 4 0 1 1 0 8a4 4 0 0 1 0-8 M16 4a4 4 0 0 1 0 7m2 3q4 1 4 6',
-  Project: 'M3 5h7l2 3h9v12H3z M3 11h18',
+  Projects: 'M3 5h7l2 3h9v12H3z M3 11h18',
   Workflow: 'M4 5h6v6H4zM14 13h6v6h-6zM10 8h7v5M7 11v5h7',
   Pipelines: 'M4 5h6v6H4zM14 13h6v6h-6zM10 8h7v5M7 11v5h7',
   Schedules: 'M12 3a9 9 0 1 1 0 18a9 9 0 1 1 0-18M12 7v5l4 2',
-  Runs: 'M2 12h5l3-8 4 16 3-8h5',
   Forum:
     'M4 3h12a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H9l-5 4v-4H3V4a1 1 0 0 1 1-1z M20 7h1v12h-2v3l-5-3h-4 M7 7h6M7 10h4',
   Stats: 'M4 3v18h17M8 6h7M12 11h8M8 16h10',
@@ -696,6 +694,26 @@ export function Sheet({ name, heading, close, children, footer, wide = false, in
     </div>
   )
 }
+// Keep draft dismissal, focus restoration and primary actions identical across editors.
+export function EditSheet({ name, dirty, close, save, action, disabled, wide, children }) {
+  const dismiss = useDismiss(dirty, close)
+  return (
+    <Sheet
+      name={name}
+      close={dismiss}
+      wide={wide}
+      footer={
+        <>
+          <Button onClick={dismiss}>Cancel</Button>
+          <Button tone="primary" disabled={disabled} onClick={save}>{action}</Button>
+        </>
+      }
+    >
+      {children}
+    </Sheet>
+  )
+}
+
 // Keep the list mounted and apply changes immediately. Repeat the result
 // count inside the sheet for narrow screens and assistive technology.
 export function ListDialog({ name = 'Filter', active, summary, clear, selectAll, restore, children }) {
@@ -762,7 +780,7 @@ export function useQuery(action, params, interval = 0, delay = 0) {
   return data?.key === key && data.action === action ? data.value : undefined
 }
 
-export function Tabs({ label, items, selected, choose, children }) {
+export function Tabs({ label, items, selected, choose, focusOnMount = false, children }) {
   const key = useId()
   return (
     <>
@@ -772,6 +790,7 @@ export function Tabs({ label, items, selected, choose, children }) {
             key={item}
             id={key + i}
             role="tab"
+            autoFocus={focusOnMount && item === selected}
             tone="ghost"
             aria-selected={item === selected}
             aria-controls={key + 'panel'}

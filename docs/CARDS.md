@@ -9,7 +9,7 @@ Click a short card ID to select and copy the full ID. If the browser denies clip
 The **intake label** is the GitHub label that selects open issues for this installation. The default is `galere`. [Create it in every project repository](SETUP.md#enter-repository-details) before verifying access. The label must exist even when no issue carries it. The [GitHub Manager](TEAM.md#github-manager) checks all repositories configured for the project. Each eligible issue gets one card in that project.
 
 - For your own issues or issues from the configured bots, apply the label when you are ready. Check issues already carrying it before you start the project.
-- For an outside issue, review it and add a comment from your operator account explicitly authorizing work. For example, “I authorize Galère to work on this issue.” The label is still required. **Project → General → Outside contributions** can relax the comment requirement. Only allow this for trusted contributors.
+- For an outside issue, review it and add a comment from your operator account explicitly authorizing work. For example, “I authorize Galère to work on this issue.” The label is still required. **Projects → project name → Settings → General → Outside contributions** can relax the comment requirement. Only allow this for trusted contributors.
 - Removing the label after intake leaves the card active. **Park** it to stop work and reserve the issue. Closed issues cannot enter. If you reopen a closed issue with the label, the Manager can restart its closed card with fresh sessions.
 - Choose a pipeline explicitly when creating or editing a waiting card to override the [default](PIPELINES.md#route-issues-by-label). If [several installations](SETUP.md#two-installations-on-the-same-repository) share a repository, use one intake label per issue.
 
@@ -56,7 +56,11 @@ For an existing ordinary card, add `umbrella` on GitHub, then choose **Track as 
 
 ## Create or edit a card
 
-1. Choose **New card**, or open a card and choose **Edit**. A new card can start as soon as the project is active and capacity is available.
+The top-level **Cards** page combines projects. Each row shows the owning project. **Filter → Project** restricts the board to one project. For a permanent single-project view, open its name under **Projects** and use its **Cards** tab.
+
+[![Cards from multiple projects on one board](images/all-cards.png)](images/all-cards.png)
+
+1. Choose **New card**, or open a card and choose **Edit**. If several projects are available and the board is unfiltered by project, choose the project first. Pipelines and prerequisites belong to that project. A new card can start as soon as the project is active and capacity is available.
 2. Enter a recognizable title and priority. In **Pipeline**, keep **Project default** or **Umbrella pipeline** to follow changes while waiting. Choose a specific name to keep that pipeline. Its definition can still change until work starts. Use `task` for the main source and distinct names such as `design` for other links. A configured GitHub issue used as the task binds the card to that issue. Keep its original task URL.
 3. Select any prerequisites and save. Check the links and next step on the card. Links are locked during a turn, throughout a report discussion and after acceptance.
 
@@ -64,7 +68,7 @@ Manual changes to GitHub cards can be reconciled on the next Manager check. Keep
 
 ## Priority and dependencies
 
-Choose **Cards → Tree** to see which tasks need each other. Follow the branches on the left from a prerequisite to its indented dependents. In the example below, #49 needs #46, which needs #42. Choose **List** to return to priority order. Galère remembers the view for this project on this device.
+Choose **Cards → Tree** to see which tasks need each other. Follow the branches on the left from a prerequisite to its indented dependents. In the example below, #49 needs #46, which needs #42. Choose **List** to return to priority order. Galère remembers the view for this board on this device.
 
 ![A search for rotation shows two branches under #42 and lists two filtered dependents](images/card-tree.png)
 
@@ -120,7 +124,7 @@ You can also filter by pipeline, pending decision, automatic check, Worker on th
 
 Under **Columns**, **Clear** keeps just the card, priority and update time. **Select all** and **Restore defaults** show every column. Hiding a column leaves the filters in effect.
 
-Changes apply immediately and stay on this device for this project. A dot marks a custom view. Search text and Overview shortcuts are temporary. Changing a filter replaces the shortcut. These settings have no effect on scheduling.
+Changes apply immediately. This device remembers the combined board and each project’s board separately. A dot marks a custom view. Search text and Overview shortcuts are temporary. Changing a filter replaces the shortcut. These settings have no effect on scheduling.
 
 [View the Filter dialog](images/card-filter.png) · [View the Columns dialog](images/card-columns.png)
 

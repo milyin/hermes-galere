@@ -9,7 +9,7 @@ WITH skips AS (
     SELECT project, json_extract(details,'$.job') job, json_extract(details,'$.due') due,
            json_extract(details,'$.worker') worker, json_extract(details,'$.trigger') cause,
            json_extract(details,'$._log') diagnostic
-    FROM events WHERE kind='schedule.skipped' AND project IN (?, '')
+    FROM events WHERE kind='schedule.skipped' AND (?1='' OR project IN (?1, ''))
 ),
 entries AS (
     SELECT r.id, r.project, r.start AS at, r.finish, r.due, r.card, r.job, r.worker, r.kind, r.purpose,
@@ -27,15 +27,15 @@ entries AS (
         NULL log_id, NULL log_action, r.id cursor
     FROM runs r LEFT JOIN cards c ON c.id=r.card
     LEFT JOIN forum_topics t ON t.id=json_extract(r.config,'$.topic')
-    WHERE r.project IN (?, '') AND (json_extract(r.config,'$.template_project') IS NULL OR
-        json_extract(r.config,'$.template_project')=?)
+    WHERE (?1='' OR r.project IN (?1, '')) AND (?1='' OR json_extract(r.config,'$.template_project') IS NULL OR
+        json_extract(r.config,'$.template_project')=?1)
     UNION ALL
     SELECT NULL, o.project, o.at, NULL, o.at, NULL, o.job, s.worker, NULL, NULL,
            'skipped', NULL, o.reason, NULL, NULL, NULL, NULL, NULL, NULL, coalesce(s.cause,'job'), 0,
            json_extract(d.settings,'$.id'), json_extract(d.settings,'$.action'), 'skip-'||o.rowid
     FROM occurrences o LEFT JOIN skips s ON s.project=o.project AND s.job=o.job AND s.due=o.at
     LEFT JOIN options d ON d.name=s.diagnostic
-    WHERE o.project IN (?, '') AND o.outcome='skipped' AND o.run IS NULL
+    WHERE (?1='' OR o.project IN (?1, '')) AND o.outcome='skipped' AND o.run IS NULL
 )
 SELECT * FROM entries
 """
@@ -43,9 +43,10 @@ SELECT * FROM entries
 
 def search(tx, data):
     project = data["project"]
-    tx.project(project)
+    if project != "":
+        tx.project(project)
     conditions = []
-    params = [project] * 4
+    params = [project]
     for field in ("worker", "job", "cause", "state", "result", "query", "scope"):
         value = data.get(field, "")
         if not isinstance(value, str) or len(value) > 200:
@@ -56,8 +57,10 @@ def search(tx, data):
         if field == "scope":
             if value not in ("project", "installation"):
                 raise Error("Choose project or installation runs.")
-            conditions.append("project=?")
-            params.append(project if value == "project" else "")
+            if value == "project":
+                conditions.append("project!=''")
+            else:
+                conditions.append("project=''")
         elif field == "query":
             fields = (
                 "id",
