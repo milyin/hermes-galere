@@ -94,7 +94,7 @@ def test_technician_turns_worker_reason_into_one_wait_and_resumes_same_session(t
         for _ in range(3):
             lab.engine.tick()
             assert not lab.pending
-            assert lab.board()[card]["state"] == "waiting"
+            assert lab.board()[card]["waiting"] == [parent]
         lab.forge.approve()
         lab.tool("confirm", card=parent)
         lab.engine.tick()
@@ -149,30 +149,65 @@ def test_card_progress_stays_current_outside_the_timeline_window(tmp_path):
     lab = Lab(tmp_path)
     card = lab.create()
 
-    def check(outcome, destination, status):
+    def check(outcome, destination, run_state=None):
         overview = lab.service.read("overview", {})["cards"][0]
-        detail = lab.service.read("detail", {"card": card})["card"]
+        data = lab.service.read("detail", {"card": card})
+        assert all("phase" not in event["details"] for event in data["events"])
+        detail = data["card"]
         stats = lab.service.read("stats", dict(start=lab.epoch, end=lab.epoch + 1))
         assert not stats["timeline"]
-        for row in (overview, detail, stats["lanes"][0]):
+        for row in (overview, detail, stats["lanes"][0], lab.tool("cards")[0]):
             assert row["id"] == card
             assert row["last_outcome"] == outcome
             assert row["destination"] == destination
-            assert row["state"] == status
+            assert not {"state", "phase", "blocked", "checking"}.intersection(row)
+            assert row["closed"] == (outcome == "closed")
+            assert row["run_state"] == run_state
+            assert row["run_worker"] == ("Reviewer" if run_state else None)
 
     lab.t = 10
-    check(None, {"worker": "Developer"}, "work")
+    check(None, {"worker": "Developer"})
     lab.engine.tick()
     lab.act("Developer")
     check("ready", {"worker": "Reviewer"}, "running")
     lab.act("Reviewer", "accept")
-    check("accept", {"wait": "delivery"}, "approval")
+    check("accept", {"wait": "delivery"})
     lab.operator("card.accept", card=card)
-    check("approve_local", {"operation": "close"}, "verify")
+    check("approve_local", {"operation": "close"})
     lab.operator("card.close", card=card)
-    check("closed", None, "closed")
+    check("closed", None)
     lab.operator("card.restart", card=card)
-    check(None, {"worker": "Developer"}, "work")
+    check(None, {"worker": "Developer"})
+
+
+def test_chat_hold_and_new_prerequisite_preserve_the_pipeline_position(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.tick()
+    developer = lab.active("Developer")
+    lab.reply(developer["request"])
+    lab.engine.reconcile()
+    lab.operator("card.take", card=card)
+    lab.operator("say", card=card, session=developer["session"], text="Explain this change")
+    lab.engine.dispatch()
+    prerequisite = lab.create(title="Publish the library")
+    lab.operator("card.dependencies", card=card, dependencies=[prerequisite])
+    lab.t += 1
+    for rows in (
+        lab.service.read("overview", {"compact": True})["cards"],
+        lab.tool("cards"),
+        lab.service.read("stats", {})["lanes"],
+    ):
+        row = next(r for r in rows if r["id"] == card)
+        assert row["node"] == "review" and row["destination"] == {"worker": "Reviewer"}
+        assert row["last_outcome"] == "ready" and row["hold"] == "controlled"
+        assert (row["run_state"], row["run_worker"], row["run_purpose"]) == (
+            "running",
+            "Developer",
+            "dialogue",
+        )
+        assert row["unmet"] == [{"id": prerequisite, "title": "Publish the library"}]
+        assert row["stop"] is None
 
 
 def test_cpu_sensor_channels_and_unavailable_probe(tmp_path, monkeypatch):

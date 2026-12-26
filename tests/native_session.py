@@ -108,7 +108,7 @@ def check_session(native, app, card, thread, calls):
     assert after["terminal"] is None and after["card"]["hold"] == "controlled"
     assert after["sessions"][0]["thread"] == thread and after["runs"] == before["runs"]
     assert "Returned card" in native.command(*name, "--release")
-    assert not details()["card"]["hold"] and details()["card"]["phase"] == before["card"]["phase"]
+    assert not details()["card"]["hold"] and details()["card"]["destination"] == before["card"]["destination"]
     print(
         "PASS installed galere-session reused the Developer conversation in",
         saved["harness"],

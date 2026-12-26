@@ -59,7 +59,7 @@ def scenarios(w):
     w.has("Peak 2 · Limit 2")
     lane = w.root.locator(".gl-lane-name").filter(has_text="Collect notes")
     task = w.button("Collect notes")
-    expect(lane.locator("p")).to_have_text("ready → Reviewer · Running")
+    expect(lane.locator("p")).to_have_text("ready → Reviewer · Running · develop / review")
     # Use a clipboard stand-in so the walkthrough never changes the operator's clipboard.
     w.page.evaluate("""Object.defineProperty(navigator, 'clipboard', {
         configurable: true, value: {writeText: async text => { window.copied = text }}
@@ -272,7 +272,7 @@ def scenarios(w):
     w.click("Refresh")
     w.field("Interval").select_option("3600")
     expect(task).to_have_attribute("title", re.compile("624 token usage"))
-    expect(lane.locator("p")).to_have_text("accept → Delivery decision · Needs approval")
+    expect(lane.locator("p")).to_have_text("accept → Delivery decision · No active run · develop / decision")
     w.field("Interval").select_option("900")
     w.field("Scope").select_option("all")
     w.has("Peak 0 · Limit 1")
@@ -314,7 +314,9 @@ def scenarios(w):
     w.click("Clear")
     expect(headers).to_have_text(["Card", "Priority", "Updated"])
     w.click("Select all")
-    expect(headers).to_have_count(7)
+    expect(headers).to_have_text(
+        ["Card", "Current step", "Run", "Last outcome", "Hold", "Unmet prerequisites", "Priority", "Updated"]
+    )
     w.field("Last outcome").uncheck()
     w.audit("card-columns")
     w.click("Done")
@@ -322,7 +324,7 @@ def scenarios(w):
     dialog = w.dialog("Filter")
     expect(dialog).to_be_focused()
     expect(w.root.locator("[inert] .gl-card-table")).to_have_count(1)
-    expect(w.field("Stalled")).to_be_checked()  # Even statuses with no matching cards are available.
+    expect(w.field("Step interruption").locator('option[value="stalled"]')).to_have_count(1)
     search = w.field("Search cards")
     for term in ("COLLECT", card, "work:notes"):
         search.fill(term)
@@ -335,7 +337,7 @@ def scenarios(w):
     w.click("Select all")
     expect(dialog.locator("input:not(:checked)[type=checkbox]")).to_have_count(0)
     expect(dialog).to_contain_text("1 of 1 cards")
-    w.field("Needs approval").uncheck()
+    w.field("Pending decision").select_option("proposal")
     expect(dialog).to_contain_text("0 of 1 cards")
     w.audit("card-filter")
     w.page.keyboard.press("Escape")
@@ -347,18 +349,18 @@ def scenarios(w):
     w.nav("Cards")
     expect(row).to_have_count(0)
     w.click("Filter")
-    expect(w.field("Needs approval")).not_to_be_checked()
+    expect(w.field("Pending decision")).to_have_value("proposal")
     expect(w.field("Closed")).to_be_checked()
     w.click("Restore defaults")
     expect(w.field("Closed")).not_to_be_checked()
-    expect(w.field("Parked")).not_to_be_checked()
+    expect(w.field("Hold")).to_have_value("unparked")
     w.close()
     expect(row).to_be_visible()
     expect(w.root.get_by_role("columnheader", name="Last outcome")).to_have_count(0)
-    expect(w.root.get_by_role("columnheader", name="Pipeline phase")).to_be_visible()
+    expect(w.root.get_by_role("columnheader", name="Status")).to_have_count(0)
     w.click("Filter")
     w.field("Search cards").fill("notes")
-    w.field("Parked").check()
+    w.field("Hold").select_option("-")
     w.click("Done")
     w.click("Columns")
     w.click("Restore defaults")
@@ -367,15 +369,69 @@ def scenarios(w):
     expect(w.root.get_by_role("columnheader", name="Pipeline phase")).to_have_count(0)
     w.click("Filter")
     expect(search).to_have_value("notes")
-    expect(w.field("Parked")).to_be_checked()
+    expect(w.field("Hold")).to_have_value("-")
     w.click("Restore defaults")
     expect(search).to_have_value("")
     w.close()
 
-    card_tree(w, project, card)
+    # Two approvals at the same step. Only the base can merge now.
+    stacked = home.service.operator(
+        "card.create",
+        dict(project=project, title="Publish notes", links={"task": "work:publish"}, dependencies=[card]),
+    )
+    home.engine.dispatch()
+    home.finish()
+    home.engine.dispatch()
+    home.finish("accept")
+    for key in (stacked, card):
+        home.service.operator("card.accept", dict(project=project, card=key, delivery=True))
+    home.engine.dispatch()
+    assert [r["worker"] for r in home.pending] == ["Merger"]
+    home.scheduler(None, True, 1)
+    w.click("Refresh")
+    dependent = w.root.get_by_role("row").filter(has_text="Publish notes")
+    base = w.root.get_by_role("row").filter(has=w.page.get_by_role("button", name="Open card Collect notes"))
+    for entry in (base, dependent):
+        expect(entry).to_contain_text("develop / merge")
+        expect(entry).to_contain_text("approve")
+    expect(base).to_contain_text("Merger · Running")
+    expect(dependent).to_contain_text("No active run")
+    expect(dependent).to_contain_text("Collect notes")
+    w.audit("merge-cards")
+    w.click("Filter")
+    for field, value in (
+        ("Pipeline", "develop"),
+        ("Step", "merge"),
+        ("Assigned Worker", "Merger"),
+        ("Last outcome", "approve"),
+    ):
+        w.field(field).select_option(value)
+    expect(dialog).to_contain_text("2 of 2 cards")
+    w.field("Run state").select_option("running")
+    expect(dialog).to_contain_text("1 of 2 cards")
+    w.field("Unmet prerequisites").select_option("some")
+    expect(dialog).to_contain_text("0 of 2 cards")
+    w.field("Unmet prerequisites").select_option("")
+    w.field("Waiting for").select_option(card)
+    expect(dialog).to_contain_text("0 of 2 cards")
+    w.field("Run state").select_option("-")
+    expect(dialog).to_contain_text("1 of 2 cards")
+    w.page.set_viewport_size(dict(width=360, height=740))
+    w.audit("merge-filters")
+    w.click("Done")
+    expect(base).to_have_count(0)
+    expect(dependent).to_be_visible()
+    dependent.get_by_role("button", name=re.compile("^Collect notes")).click()
+    expect(w.root.get_by_role("dialog")).to_contain_text("Merger · Running")
+    w.close()
+
+    w.page.set_viewport_size(dict(width=1280, height=860))
+    w.field("Project").select_option(idle)
+    w.nav("Cards")
+    card_tree(w, idle, long_card, title)
 
 
-def card_tree(w, project, manual):
+def card_tree(w, project, manual, manual_title):
     def issue(number, title, *needs, priority=0):
         return w.home.service.operator(
             "card.create",
@@ -388,20 +444,21 @@ def card_tree(w, project, manual):
             ),
         )
 
-    draft = issue(48, "Draft notes", priority=5)
+    w.home.now += 1
+    draft = issue(48, "Draft updates", priority=5)
     review = issue(49, "Check the draft", manual, draft)
-    release = issue(50, "Publish notes", review, priority=-1)
+    release = issue(50, "Publish updates", review, priority=-1)
     w.click("Refresh")
     expect(w.button("List")).to_have_attribute("aria-pressed", "true")
     w.button("Tree").press("Enter")
     rows = w.root.locator(".gl-card-table tbody tr:has(.gl-name)")
     references = w.root.locator(".gl-card-references")
     expect(rows.locator(".gl-name")).to_have_text(
-        ["#48 Draft notes", "#49 Check the draft", "#50 Publish notes", "Collect notes"]
+        ["#48 Draft updates", "#49 Check the draft", "#50 Publish updates", manual_title]
     )
     expect(references).to_have_text("Also needed by #49")
     expect(rows.nth(1)).not_to_contain_text("Needs")
-    expect(rows.nth(1).locator(".gl-name")).to_have_accessible_description(re.compile("Collect notes"))
+    expect(rows.nth(1).locator(".gl-name")).to_have_accessible_description(re.compile(manual_title))
     left = [row.bounding_box()["x"] for row in rows.all()]
     assert left[0] == left[3] < left[1] < left[2]
     assert rows.first.bounding_box()["width"] > rows.nth(1).bounding_box()["width"]
@@ -410,8 +467,15 @@ def card_tree(w, project, manual):
     w.nav("Cards")
     expect(w.button("Tree")).to_have_attribute("aria-pressed", "true")
     w.click("Filter")
-    w.field("Search cards").fill("notes")
-    w.field("Needs approval").uncheck()
+    w.field("Waiting for").select_option(draft)
+    w.click("Done")
+    expect(rows.locator(".gl-name")).to_have_text("#49 Check the draft")
+    expect(references.first).to_contain_text("Filtered prerequisites")
+    expect(references.first).to_contain_text(manual[:7])
+    expect(references.first).to_contain_text("#48")
+    w.click("Filter")
+    w.click("Restore defaults")
+    w.field("Search cards").fill("updates")
     w.click("Done")
     expect(rows).to_have_count(2)
     expect(references).to_have_text(["Filtered dependents #49", "Filtered prerequisites #49"])
@@ -431,7 +495,7 @@ def card_tree(w, project, manual):
     w.click("List")
     expect(references).to_have_count(0)
     expect(rows.locator(".gl-name")).to_have_text(
-        ["Draft notes", "Collect notes", "Check the draft", "Publish notes"]
+        ["Draft updates", manual_title, "Check the draft", "Publish updates"]
     )
 
     # A deep branch must keep moving right without pushing controls off the phone.

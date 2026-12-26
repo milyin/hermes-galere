@@ -37,7 +37,7 @@ def scenarios(w):
     w.click("Track as umbrella")
     w.contains("Add the umbrella label on GitHub first")
     w.click("Track as umbrella")
-    w.has("Waiting for subtasks")
+    w.has("Wait for subtasks")
     w.contains("uses no Worker slot")
     w.audit("converted")
     w.close()
@@ -151,7 +151,7 @@ def report_flow(w, manager, forge, source):
     assert w.link("Read report").fragment == "issuecomment-1"
     w.audit("held-report")
     w.click("Return to workflow")
-    w.has("Report review")
+    w.has("report / propose")
     w.close()
     home.engine.dispatch()
     (architect,) = home.pending
@@ -171,7 +171,7 @@ def report_flow(w, manager, forge, source):
     assert w.link("Read proposal and reply").fragment == "issuecomment-2"
     w.audit("report-overview")
     w.click("View card")
-    w.has("Needs plan decision")
+    w.has("Proposal decision")
     w.contains("Reply on the original issue as @operator")
     assert w.link("How report decisions work").fragment == "decide-what-to-do-with-a-report"
     expect(w.root.get_by_role("combobox", name="Return to step")).to_have_count(0)
@@ -181,7 +181,7 @@ def report_flow(w, manager, forge, source):
     w.close()
     w.page.set_viewport_size({"width": 1280, "height": 860})
     w.click("Awaiting approval 1")
-    w.has("Needs plan decision")
+    w.has("Proposal decision")
     consent = source + "#issuecomment-3"
     notes.append(item("operator", consent, "I approve that plan."))
     manager.confirm({"card": card, "comment": consent})

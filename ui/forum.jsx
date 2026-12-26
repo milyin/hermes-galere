@@ -27,7 +27,7 @@ const byName = (name) => (name === 'Operator' ? 'You' : label(name))
 const handles =
   /(?<![\p{L}\p{N}_@/])@(GitHubManager|ProjectManager|Technician|RepairService|Operator)(?![\p{L}\p{N}_-])/giu
 const tips = {
-  GitHubManager: 'Issues, approvals and card status',
+  GitHubManager: 'Issues, approvals and card progress',
   ProjectManager: 'Project configuration and workflows',
   Technician: 'Stalled work and failed runs',
   RepairService: 'Galère faults and local patches',

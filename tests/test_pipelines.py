@@ -381,7 +381,7 @@ def test_missing_intake_label_is_visible_only_before_admission(tmp_path):
     member = lab.tool("intake", issue=SECOND)
     lab.forge.issues[SECOND]["labels"] = []
     lab.reconcile_sources()
-    assert lab.board()[card]["subtasks"][SECOND] == "work"
+    assert lab.board()[card]["subtasks"][SECOND] == "open"
     lab.engine.tick(timers=False)
     assert lab.active("Developer")["card"] == member
 
@@ -432,10 +432,12 @@ def test_nested_release_requires_a_fresh_global_review_with_no_schedule(tmp_path
     assert not board[child]["dependencies"]
     lab.engine.tick()
     lab.act("Builder", "blocked", reason="Awaiting access")
-    assert lab.board()[right]["subtasks"][shared] == "blocked" and not lab.pending
+    assert lab.board()[child]["stop"] == "blocked"
+    assert lab.board()[right]["subtasks"][shared] == "open" and not lab.pending
     lab.operator("card.park", card=child)
     lab.engine.tick()
-    assert not lab.pending and lab.board()[left]["subtasks"][shared] == "parked"
+    assert lab.board()[child]["hold"] == "parked" and lab.board()[child]["stop"] == "blocked"
+    assert not lab.pending and lab.board()[left]["subtasks"][shared] == "open"
     lab.operator("card.delete", card=child)
     lab.engine.tick()
 
@@ -560,7 +562,7 @@ def test_supervised_reply_survives_provider_outage_and_gateway_restart(tmp_path,
     lab.boot()
     with lab.store.transaction(read=True) as tx:
         assert tx.run(run["id"])["state"] == "verifying" and slots(tx, lab.project) == slots(tx) == 0
-    assert lab.board()[card]["state"] == "verifying" and not lab.board()[card]["failures"]
+    assert lab.board()[card]["run_state"] == "verifying" and not lab.board()[card]["failures"]
     view = lab.service.read("overview", {})
     assert "pending_check" not in encode(view) and "raw" not in view["active"][0]
     assert not lab.service.read("stats", {})["validation"]
@@ -573,7 +575,7 @@ def test_supervised_reply_survives_provider_outage_and_gateway_restart(tmp_path,
             lab.operator("card.release", card=card)
             assert lab.board()[card]["purpose"] == "resend"
         elif interrupt == "terminate":
-            assert lab.board()[card]["state"] == "stalled"
+            assert lab.board()[card]["stop"] == "stalled"
         else:
             assert lab.board()[card]["generation"] > run["generation"]
         assert not lab.board()[card]["run"]
@@ -594,7 +596,7 @@ def test_supervised_reply_survives_provider_outage_and_gateway_restart(tmp_path,
         else:
             monkeypatch.setattr(lab, "start", launch)
             lab.engine.reconcile()
-        assert lab.board()[card]["state"] == "verifying"
+        assert lab.board()[card]["run_state"] == "verifying"
         lab.t += 122
         monkeypatch.setattr(lab.forge, "issue", original_issue)
         monkeypatch.setattr(lab, "start", launch)

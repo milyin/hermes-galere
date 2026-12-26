@@ -2036,6 +2036,18 @@
   overflow: auto;
   white-space: pre-wrap;
 }
+@container (min-width:681px) {
+  .gl-root .gl-card-table :is(td, th) {
+    padding-inline: 10px;
+  }
+}
+.gl-root .gl-card-table .gl-tag {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.gl-root .gl-card-filters {
+  row-gap: 12px;
+}
 .gl-root .gl-current-step {
   overflow-wrap: anywhere;
 }

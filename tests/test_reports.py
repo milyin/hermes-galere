@@ -125,7 +125,7 @@ def test_revise_then_apply_and_close_as_architect(tmp_path):
     assert row["phase"] == "report_decision" and not row["eligible"] and not lab.pending
     (notice,) = lab.service.read("overview", {})["notices"]
     assert notice["url"] == PROPOSAL and "proposal" in notice["title"]
-    assert next(r for r in lab.tool("cards") if r["id"] == card)["phase"] == "report_decision"
+    assert next(r for r in lab.tool("cards") if r["id"] == card)["destination"] == {"wait": "proposal"}
     for action in ("close", "confirm"):
         with pytest.raises(Error):
             lab.tool(action, card=card)

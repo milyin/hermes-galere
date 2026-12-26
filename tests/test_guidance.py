@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI
 from ruamel.yaml import YAML
 
-from galere import api, documents, host, keys, owner, staff
+from galere import api, documents, host, keys, owner, scheduler, staff
 from galere.config import Backup, BackupSource, InvalidFields, Project, Settings, schedule_preview
 from galere.github import Apps
 from galere.store import Error
@@ -33,6 +33,38 @@ def browser(tmp_path, monkeypatch):
         return asyncio.run(webapp_request(application, path, **kwargs))
 
     return client, lab
+
+
+def test_session_activity_and_detail_share_public_run_events(browser):
+    client, lab = browser
+    card = lab.create()
+    lab.engine.tick()
+    developer = lab.act("Developer")
+    reviewer = lab.act("Reviewer", "accept")
+
+    def read(action, **data):
+        return client("/view", json=dict(action=action, data=data)).json()["value"]
+
+    activity = read("activity", card=card)
+    detail = read("detail", card=card)["events"]
+    for run, result, step, destination in (
+        (developer, "ready", "develop", "review"),
+        (reviewer, "accept", "review", "decision"),
+    ):
+        events = read("session", run=run["id"])["events"]
+        for other in (activity, detail):
+            expected = [e for e in other if e["run"] == run["id"]]
+            assert [(e["seq"], e["details"]) for e in events] == [(e["seq"], e["details"]) for e in expected]
+        assert all("phase" not in e["details"] for e in events)
+        applied = next(e for e in events if e["kind"] == "result.applied")
+        assert applied["details"]["result"] == result
+        transition = next(e["details"] for e in events if e["kind"] == "pipeline.transition")
+        assert (transition["step"], transition["result"], transition["state"]) == (step, result, destination)
+
+    # The planning cursor still needs the stored approval marker.
+    approval = next(e for e in activity if e["run"] == reviewer["id"] and e["kind"] == "result.applied")
+    with lab.store.transaction(read=True) as tx:
+        assert scheduler.planning_evidence(tx, lab.project)["seq"] == approval["seq"]
 
 
 def test_api_keeps_field_locations_without_raw_input(browser):

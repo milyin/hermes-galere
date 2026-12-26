@@ -2,7 +2,7 @@
 
 Use **Forum** to ask about a card, diagnose a failed run or follow a handoff between [Staff members](TEAM.md#staff). A topic keeps the question, replies and links together. You can leave the WebApp and come back later.
 
-If a task looks stuck after a merge, open the card and choose **Forum → New topic**. Type `@`, choose **GitHub Manager** and describe what you saw. For example, “The release branch PR merged yesterday, but this card still says Needs approval. Which check is failing?” The card is already linked. The Manager can check the source, explain a discrepancy and bring in the Technician.
+If a task looks stuck after a merge, open the card and choose **Forum → New topic**. Type `@`, choose **GitHub Manager** and describe what you saw. For example, “The release branch PR merged yesterday, but this card still shows Delivery decision. Which check is failing?” The card is already linked. The Manager can check the source, explain a discrepancy and bring in the Technician.
 
 ## Answer a question
 

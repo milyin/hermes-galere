@@ -233,7 +233,7 @@ def membership(tx, project, rows):
         outcomes = {}
         for link in children:
             if task := live.get(link):
-                outcomes[link] = "closed" if task["phase"] == "closed" else task["hold"] or task["phase"]
+                outcomes[link] = "closed" if task["phase"] == "closed" else "open"
             elif tx.option(tombstone(project, link)):
                 outcomes[link] = "deleted"
             else:
@@ -260,7 +260,7 @@ def planned_order(rows):
     """Rank even sources not yet admitted, so intake and dispatch use the same order."""
     memberships = defaultdict(list)
     for parent in rows:
-        if parent["phase"] == "closed" or parent["hold"]:
+        if parent["closed"] or parent["hold"]:
             continue
         assessment = parent.get("plan", {})
         for i, url in enumerate(assessment.get("children", []), 1):
@@ -272,6 +272,7 @@ def _priorities(tx, rows):
     """A plan orders its members without making them prerequisites or blocking planning."""
     for row in rows.values():
         row.update(
+            closed=row["phase"] == "closed",
             dependencies=[],
             require_closed=row.pop("settings") or [],
             waiting=[],
@@ -279,6 +280,9 @@ def _priorities(tx, rows):
             position=0,
             parents=[],
             run=None,
+            run_state=None,
+            run_worker=None,
+            run_purpose=None,
         )
         if tracking(row):
             row["plan"] = plan(tx, row)
@@ -385,13 +389,13 @@ def board(tx, project):
                 queue.append(parent_id)
     if visited != len(rows):
         raise Error("A dependency would create a cycle")
-    for run in tx.all("SELECT id,card,state FROM runs WHERE project=? AND handled=0", project):
+    for run in tx.all("SELECT id,card,state,worker,purpose FROM runs WHERE project=? AND handled=0", project):
         if run["card"] in rows:
-            rows[run["card"]]["run"] = run["id"]
-            rows[run["card"]]["checking"] = run["state"] == "verifying"
+            rows[run["card"]].update(
+                run=run["id"], run_state=run["state"], run_worker=run["worker"], run_purpose=run["purpose"]
+            )
     for row in rows.values():
-        row["closed"] = row["phase"] == "closed"
-        row["blocked"] = row["phase"] == "blocked" or bool(row["waiting"])
+        row["stop"] = row["phase"] if row["phase"] in {"blocked", "stalled", "invalid"} else None
         snap = row.get("snapshot") or {}
         cursor = snap or row.get("selection") or {}
         row["active_pipeline"] = cursor.get("active", row["pipeline"])
@@ -409,12 +413,6 @@ def board(tx, project):
             row["phase"] in RUNNABLE
             and (not snap or current(row).get("worker"))
             and not (row["run"] or row["hold"] or row["waiting"])
-        )
-        row["state"] = (
-            row["hold"]
-            or ("verifying" if row.get("checking") else "running" if row["run"] else "")
-            or ("waiting" if row["waiting"] and row["phase"] in RUNNABLE else "")
-            or row["phase"]
         )
     return rows
 

@@ -32,7 +32,7 @@ Open **Cards**. Look for one card with a link to your issue. If you [can’t fin
 
 Open the card. The [Developer and Reviewer](TEAM.md#workers) work in separate checkouts. **View log** lets you read a Worker’s output while the card continues. A review that requests changes sends work back to development.
 
-When the card says **Needs approval**, open the PR from the card. Check the following on GitHub.
+When the card reaches **Delivery decision**, open the PR from the card. Check the following on GitHub.
 
 - Only `README.md` changed. The new link opens the correct repository’s Issues page.
 - The base is `main`. The PR body links to your issue and the required checks pass.
