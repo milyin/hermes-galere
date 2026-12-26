@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from croniter import croniter
 from pydantic import (
@@ -173,6 +173,26 @@ class Worker(Agent):
     effort: Effort | Literal["max"] = "high"
     role: Literal["Developer", "Reviewer", "Merger", "Architect", "Custom"] = "Custom"
     app: Name | None = None
+
+    # Keep snapshot order stable because it contributes to the workflow revision.
+    field_sources: ClassVar[dict[str, Literal["workflow", "project"]]] = {
+        "role": "workflow",
+        "model": "workflow",
+        "effort": "workflow",
+        "harness": "workflow",
+        "ollama_shell": "workflow",
+        "prompt": "workflow",
+        "app": "project",
+    }
+
+    @classmethod
+    def workflow_settings(cls, worker):
+        """Share only workflow settings between portable YAML and captured cards."""
+        return {
+            key: worker[key]
+            for key, source in cls.field_sources.items()
+            if source == "workflow" and key in worker and (key != "ollama_shell" or worker[key] is True)
+        }
 
     @model_validator(mode="after")
     def valid_effort(self):
