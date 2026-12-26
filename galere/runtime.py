@@ -55,12 +55,14 @@ from .scheduler import Scheduler, complete
 from .store import Error
 
 
-def worker_turn(store, run, checkout, log, check, duration):
+def worker_turn(store, run, checkout, log, check, duration, on_abort):
     name = run["config"]["harness"]
     adapter = {"codex": codex, "copilot": copilot, "ollama": ollama}.get(name)
     if not adapter:
         raise Error("Unsupported Worker CLI. Check Workflow → Team.")
     log.write("progress", f"Opening the {harness.NAMES[name]} session")
+    if adapter is ollama:
+        return ollama.execute(store, run, checkout, log, check, duration, supervisor_abort=on_abort)
     return adapter.execute(store, run, checkout, log, check, duration)
 
 
@@ -418,6 +420,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
     deferred = False
     checkout = None
     access = ExitStack()
+    on_abort = access.enter_context(ExitStack())
     log = logs.Log(store, run)
     stopped = False
 
@@ -465,7 +468,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log.write("progress", "Rechecking the saved reply without starting another Worker turn")
         elif local:
             checkout = (None, {}, [])
-            raw, metrics = worker_turn(store, run, checkout, log, check, duration)
+            raw, metrics = worker_turn(store, run, checkout, log, check, duration, on_abort)
         else:
             log.write("progress", "Preparing local checkouts")
             checkout = prepare(store, run, auth)
@@ -495,7 +498,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                     cfg = run["context"]["project"]
                     Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg).preflight(row)
                     check()
-            raw, metrics = worker_turn(store, run, checkout, log, check, duration)
+            raw, metrics = worker_turn(store, run, checkout, log, check, duration, on_abort)
         raw = logs.redact(raw, grants.values())
         if local:
             check()
@@ -535,13 +538,16 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                     run["purpose"] = "resend"
                     if checkout is None:
                         checkout = prepare(store, run, auth)
-                    raw, usage = worker_turn(store, run, checkout, log, check, duration)
+                    raw, usage = worker_turn(store, run, checkout, log, check, duration, on_abort)
                     raw = logs.redact(raw, grants.values())
                     for key, value in usage.items():
                         metrics[key] = (
                             metrics.get(key, 0) + value if isinstance(value, (int, float)) else value
                         )
+        if run["config"].get("ollama_shell"):
+            check()
         log.write("progress", "Reply received for scheduler processing.")
+        on_abort.pop_all()
     except KeyboardInterrupt:
         error = "Interrupted by operator"
         if local:
@@ -562,6 +568,8 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             and run["kind"] == "worker"
             and run["purpose"] != "dialogue"
         ):
+            # Deferral releases the slot immediately, before the finally block.
+            on_abort.close()
             deferred = runs.defer_check(store, run, raw, metrics, original, reason=error)
     except Error as exc:
         error = logs.redact(str(exc))

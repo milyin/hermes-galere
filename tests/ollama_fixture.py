@@ -1,4 +1,4 @@
-"""Isolated supervisor for scheduler interruptions between Ollama shell calls."""
+"""Isolated supervisor for scheduler interruptions after Ollama shell calls."""
 
 import os
 import sys
@@ -9,16 +9,29 @@ from unittest.mock import patch
 
 import psutil
 
-from galere import ollama, runtime
-from galere.store import Store
+from galere import ollama, runs, runtime
+from galere.store import Store, encode
 
+from .fake import ISSUE, PR, Forge
 from .process_fixture import Local
 
 
 def supervise(root, run_id, phase):
+    forge = Forge(lambda *args, **kwargs: None)
+    apps = Local()
+    apps.client = None
+
     def monotonic():
         # Advance only the supervisor's turn deadline, never the command clock.
         return time.monotonic() + (86400 if (root / "expire").exists() else 0)
+
+    def sleep(seconds):
+        # The supervisor has checked for interruption and entered the verification wait.
+        if phase == "recovery":
+            forge.pulls[PR]["mergeable"] = True
+            return
+        (root / "ready").touch()
+        time.sleep(seconds)
 
     def request(store, check, timeout, *, backend="http", payload=None):
         if payload is None:
@@ -26,6 +39,16 @@ def supervise(root, run_id, phase):
         last = payload["messages"][-1]
         if last["role"] == "tool":
             assert last["content"] == "Exit code 0\n"
+            if phase in {"verification", "recovery"}:
+                with store.transaction(read=True) as tx:
+                    run = tx.run(run_id)
+                forge.open()
+                forge.publish(run)
+                forge.pulls[PR]["mergeable"] = None
+                raw = encode(
+                    dict(request=run["request"], status="ready", links=dict(task=ISSUE, delivery=PR))
+                )
+                return dict(model=ollama.PREFERRED, done=True, message=dict(role="assistant", content=raw))
             if phase == "model":
                 # Exercise the actual client wait and shutdown with a local stand-in.
                 args = ["sh", "-c", 'touch "$1"; exec sleep 15', "model", str(root / "ready")]
@@ -43,14 +66,27 @@ def supervise(root, run_id, phase):
         call = dict(function=dict(name="shell", arguments=dict(command=command)))
         return dict(model=ollama.PREFERRED, done=True, message=dict(role="assistant", tool_calls=[call]))
 
+    defer = runs.defer_check
+
+    def defer_check(*args, **kwargs):
+        # The slot is available to other work as soon as the saved reply commits.
+        (root / "before-defer").write_text(str(live_commands(root)))
+        return defer(*args, **kwargs)
+
     checkout = (root, dict(PATH=os.defpath), [])
     with (
         patch.object(ollama, "_request", request),
-        patch.object(runtime, "time", SimpleNamespace(monotonic=monotonic)),
+        patch.object(runtime, "time", SimpleNamespace(monotonic=monotonic, sleep=sleep)),
+        patch.object(runtime, "GitHub", return_value=forge),
+        patch.object(runs, "defer_check", defer_check),
     ):
-        runtime.supervise(Store(root / "store"), run_id, apps=Local(), prepare=lambda *_: checkout)
+        runtime.supervise(Store(root / "store"), run_id, apps=apps, prepare=lambda *_: checkout)
 
     # Snapshot before scheduler reconciliation or process exit can hide a survivor.
+    (root / "survivors").write_text(str(live_commands(root)))
+
+
+def live_commands(root):
     groups = {int(path.read_text()) for path in (root / "parent", root / "second") if path.exists()}
     live = []
     for proc in psutil.process_iter():
@@ -59,7 +95,7 @@ def supervise(root, run_id, phase):
                 live.append(proc.pid)
         except (ProcessLookupError, psutil.NoSuchProcess):
             pass
-    (root / "survivors").write_text(str(live))
+    return live
 
 
 if __name__ == "__main__":

@@ -322,7 +322,7 @@ def _history(store, run):
     return history
 
 
-def execute(store, run, workspace, log, check, timeout):
+def execute(store, run, workspace, log, check, timeout, *, supervisor_abort=None):
     def check_turn():
         try:
             check()
@@ -334,7 +334,10 @@ def execute(store, run, workspace, log, check, timeout):
     with ExitStack() as on_abort:
         result = _execute(store, run, workspace, log, check_turn, timeout, on_abort)
         check()
-        on_abort.pop_all()
+        # A valid model reply can still be interrupted during publication checks.
+        cleanup = on_abort.pop_all()
+        if supervisor_abort is not None:
+            supervisor_abort.callback(cleanup.close)
         return result
 
 

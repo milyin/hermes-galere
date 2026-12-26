@@ -33,7 +33,7 @@ from galere import (
 from galere.config import InvalidFields, Project, Worker
 from galere.store import Error, Store
 
-from .fake import Lab, project
+from .fake import ISSUE, PR, Lab, project
 from .test_cards import change
 from .test_codex import repo
 from .test_projects import git
@@ -495,12 +495,16 @@ def test_shell_stops_descendant_after_parent_exits(tmp_path, monkeypatch, interr
 
 
 @pytest.mark.parametrize("interrupt", ["cancel", "timeout"])
-@pytest.mark.parametrize("phase", ["model", "shell"])
-def test_shell_stops_previous_group_on_later_interruption(tmp_path, interrupt, phase):
+@pytest.mark.parametrize("phase", ["model", "shell", "verification"])
+def test_shell_stops_previous_group_on_later_interruption(tmp_path, monkeypatch, interrupt, phase):
     workers = Project.parse(project())["workers"]
     workers["Developer"].update(harness="ollama", model=TAG, ollama_shell=True)
     lab = Lab(tmp_path / "store", workers=workers)
-    lab.create()
+    if phase == "verification":
+        lab.forge.open()
+        lab.tool("intake", issue=ISSUE)
+    else:
+        lab.create()
     turn = lab.engine.reserve_next(lab.project)
     engine = runtime.engine(lab.store)
     args = [sys.executable, "-m", "tests.ollama_fixture", str(tmp_path), turn["id"], phase]
@@ -534,13 +538,61 @@ def test_shell_stops_previous_group_on_later_interruption(tmp_path, interrupt, p
     engine.reconcile()
     with lab.store.transaction(read=True) as tx:
         run = tx.run(turn["id"])
-    assert run["state"] == ("cancelled" if interrupt == "cancel" else "failed")
-    errors = [item["text"] for item in logs.transcript(lab.store, run)["items"] if item["kind"] == "error"]
-    assert errors == ["Turn interrupted or timed out"]
+    items = logs.transcript(lab.store, run)["items"]
+    if phase == "verification":
+        assert any("computing mergeability" in item["text"] and "in 1s" in item["text"] for item in items)
+        assert any("Verification interrupted after the Worker replied" in item["text"] for item in items)
+        if interrupt == "cancel":
+            assert run["state"] == "cancelled"
+            lab.operator("card.retry", card=run["card"])
+            retry = lab.engine.reserve_next(lab.project)
+            assert retry["card"] == run["card"] and retry["worker"] == run["worker"]
+        else:
+            assert run["state"] == "verifying"
+            resume_saved_delivery(lab, run, monkeypatch)
+    else:
+        assert run["state"] == ("cancelled" if interrupt == "cancel" else "failed")
+        assert [item["text"] for item in items if item["kind"] == "error"] == [
+            "Turn interrupted or timed out"
+        ]
     time.sleep(2)
     assert (tmp_path / "survivors").read_text() == "[]"
     assert not (tmp_path / "marker").exists()
     assert not (tmp_path / "second-marker").exists()
+    if phase == "verification":
+        assert (tmp_path / "before-defer").read_text() == "[]"
+
+
+def resume_saved_delivery(lab, run, monkeypatch):
+    pending = run["context"]["pending_check"]
+    assert json.loads(pending["raw"]) == dict(
+        request=run["request"], status="ready", links=dict(task=ISSUE, delivery=PR)
+    )
+    lab.forge.publish(run)
+    monkeypatch.setattr(runtime, "GitHub", lambda *_: lab.forge)
+    monkeypatch.setattr(ollama, "execute", lambda *_a, **_kw: pytest.fail("Worker ran twice"))
+    apps = SimpleNamespace(client=None, grants=lambda *_: {"demo/project": "fixture-grant"})
+    monkeypatch.setattr(lab, "start", lambda r: runtime.supervise(lab.store, r["id"], apps=apps))
+    lab.t = pending["after"] - lab.epoch
+    lab.engine.reconcile()
+    lab.engine.reconcile()
+    with lab.store.transaction(read=True) as tx:
+        assert tx.run(run["id"])["result"] == "ready"
+
+
+def test_shell_preserves_background_work_after_successful_verification(tmp_path):
+    workers = Project.parse(project())["workers"]
+    workers["Developer"].update(harness="ollama", model=TAG, ollama_shell=True)
+    lab = Lab(tmp_path / "store", workers=workers)
+    lab.forge.open()
+    lab.tool("intake", issue=ISSUE)
+    turn = lab.engine.reserve_next(lab.project)
+    args = [sys.executable, "-m", "tests.ollama_fixture", str(tmp_path), turn["id"], "recovery"]
+    subprocess.run(args, check=True, timeout=10)
+    lab.engine.reconcile()
+    with lab.store.transaction(read=True) as tx:
+        assert tx.run(turn["id"])["result"] == "ready"
+    until(lambda: (tmp_path / "marker").exists(), seconds=5)
 
 
 @pytest.mark.skipif(os.environ.get("GALERE_TEST_OLLAMA") not in {"1", "local"}, reason="opt-in Ollama test")
