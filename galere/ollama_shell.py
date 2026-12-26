@@ -68,16 +68,44 @@ def _group_exists(pgid):
         return True
 
 
-def _group_running(pgid):
-    # Orphaned zombies cannot run, but keep the group visible until reaped.
+def _group_running(pgid, *, after_kill=False):
     if not _group_exists(pgid):
         return False
+    checked = set()
+    zombies = set()
     for pid in psutil.pids():
         try:
-            if os.getpgid(pid) == pgid and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE:
-                return True
+            if os.getpgid(pid) == pgid:
+                if psutil.Process(pid).status() != psutil.STATUS_ZOMBIE:
+                    return True
+                zombies.add(pid)
+            checked.add(pid)
         except (ProcessLookupError, psutil.NoSuchProcess):
             continue
+
+    # After SIGKILL we only wait for the remaining members to exit.
+    if after_kill:
+        return False
+
+    # A writer can fork and exit between enumeration and getpgid. An empty
+    # scan cannot clear a group the kernel still sees.
+    if not _group_exists(pgid):
+        return False
+    if not zombies:
+        return True
+
+    # Unreaped zombies keep the group visible but cannot fork. Verify that
+    # they still account for it, including any PIDs missed by the first scan.
+    current = set(psutil.pids())
+    if not zombies.intersection(current):
+        return _group_exists(pgid)
+    for pid in current - checked:
+        try:
+            if os.getpgid(pid) == pgid:
+                return True
+        except ProcessLookupError:
+            # This process could itself have handed off to another child.
+            return True
     return False
 
 
@@ -110,7 +138,7 @@ def _stop_group(child):
     except ProcessLookupError:
         return
     child.wait()
-    while _group_running(child.pid):
+    while _group_running(child.pid, after_kill=True):
         time.sleep(0.01)
 
 

@@ -891,8 +891,30 @@ def test_termination_after_shell_completion(tmp_path, shell_action, workspace_wr
     until(lambda: (folder / "marker").exists() and (folder / "marker").read_text() == "late\n")
 
 
+def handoff_during_scan(tmp_path, writer, monkeypatch):
+    """Fork a replacement after enumeration but before checking the original writer."""
+    pids = psutil.pids
+    group = os.getpgid(writer)
+    child = tmp_path / "child"
+
+    def snapshot():
+        before = pids()
+        monkeypatch.setattr(psutil, "pids", pids)
+        assert writer in before
+        (tmp_path / "handoff").touch()
+        until(lambda: child.exists() and child.read_text() and writer not in live_commands(tmp_path))
+        replacement = int(child.read_text())
+        assert replacement not in before and os.getpgid(replacement) == group
+        return before
+
+    monkeypatch.setattr(psutil, "pids", snapshot)
+
+
 @pytest.mark.parametrize("action", ["remove"])
-@pytest.mark.parametrize("order", ["saved-first", "retry-live", "retry-after-reboot", "removal-first"])
+@pytest.mark.parametrize(
+    "order",
+    ["saved-first", "retry-live", "retry-after-reboot", "handoff", "handoff-after-reboot", "removal-first"],
+)
 def test_project_removal_during_shell_completion(
     tmp_path, monkeypatch, shell_action, workspace_writer, order
 ):
@@ -918,11 +940,18 @@ def test_project_removal_during_shell_completion(
         assert not unregistered
         assert sibling["request"] in lab.pending
         assert writer in live_commands(tmp_path)
-        if order == "retry-after-reboot":
+        if order.endswith("after-reboot"):
             lab.boot()
         if order != "saved-first":
+            if order.startswith("handoff"):
+                handoff_during_scan(tmp_path, writer, monkeypatch)
             with pytest.raises(Error, match="background command"):
                 remove()
+            if order.startswith("handoff"):
+                writer = int((tmp_path / "child").read_text())
+                # The deferred request must retain protection for another retry.
+                with pytest.raises(Error, match="background command"):
+                    remove()
             assert not unregistered
             with lab.store.transaction(read=True) as tx:
                 assert not tx.project(lab.project)["paused"]
@@ -976,6 +1005,28 @@ def test_project_removal_during_shell_completion(
     assert (untouched / "edit").read_text() == "keep"
     with lab.store.transaction(read=True) as tx:
         assert not tx.one("SELECT 1 FROM cleanup")
+
+
+@pytest.mark.parametrize("new_member", ["child", "vanished", "unrelated"])
+def test_project_removal_checks_for_handoff_alongside_zombie(monkeypatch, new_member):
+    # The kernel can still see the group because an old zombie remains.
+    # A child created during the first scan can itself exit before lookup.
+    group, zombie, new_pid = 100, 101, 102
+    snapshots = iter([[zombie], [zombie, new_pid]])
+
+    def getpgid(pid):
+        if pid == new_pid:
+            if new_member == "vanished":
+                raise ProcessLookupError
+            if new_member == "unrelated":
+                return 200
+        return group
+
+    monkeypatch.setattr(ollama_shell, "_group_exists", lambda pgid: True)
+    monkeypatch.setattr(ollama_shell, "os", SimpleNamespace(getpgid=getpgid))
+    monkeypatch.setattr(psutil, "pids", lambda: next(snapshots))
+    monkeypatch.setattr(psutil, "Process", lambda pid: SimpleNamespace(status=lambda: psutil.STATUS_ZOMBIE))
+    assert ollama_shell._group_running(group) == (new_member != "unrelated")
 
 
 def test_project_removal_ignores_reused_shell_group_number(tmp_path, monkeypatch):
