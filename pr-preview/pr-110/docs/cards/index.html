@@ -154,12 +154,12 @@
 </ol>
 <p>Manual changes to GitHub cards can be reconciled on the next Manager check. Keep lasting changes in the issue discussion as well. A manual card without a GitHub issue uses local approval controls. It still gives Workers access to the project.</p>
 <h2 id="priority-and-dependencies">Priority and dependencies<a class="permalink" href="#priority-and-dependencies" aria-label="Link to Priority and dependencies">#</a></h2>
-<p>Choose <strong>Cards → Tree</strong> to see which tasks need each other. Each indented card depends on the card one level above it. In the example below, #49 needs #46, which needs #42. Choose <strong>List</strong> to return to priority order. Galère remembers the view for this project on this device.</p>
+<p>Choose <strong>Cards → Tree</strong> to see which tasks need each other. Each dependent card sits one level to the right of its prerequisite. In the example below, #49 needs #46, which needs #42. Choose <strong>List</strong> to return to priority order. Galère remembers the view for this project on this device.</p>
 <p><img src="/hermes-galere/pr-preview/pr-110/docs/images/card-tree.png" alt="A search for rotation shows two branches under #42 and lists two filtered dependents" width="1280" height="900" loading="lazy"></p>
 <ul>
-<li><strong>Needs</strong> lists all direct prerequisites. When several are visible, the card appears once under the first in priority order. The others link to it under <strong>Also needed by</strong>.</li>
-<li><strong>Filtered dependents</strong> lists direct dependents hidden by your search or status filter. Hidden prerequisites appear under <strong>Needs</strong> with a <strong>(filtered)</strong> mark. A card with no visible prerequisite starts its own branch.</li>
-<li>Select an issue number or a short ID in a dependency line to open that card without changing the filter. Matching issue numbers from different repositories include the repository name.</li>
+<li>When several prerequisites are visible, the card appears once under the first in priority order. The other prerequisites link to it in a slim <strong>Also needed by</strong> row.</li>
+<li>A slim <strong>Filtered dependents</strong> row lists direct dependents hidden by your search or status filter. <strong>Filtered prerequisites</strong> lists hidden prerequisites. A card with no visible prerequisite starts its own branch.</li>
+<li>Select an issue number or a short ID in a slim row to open that card without changing the filter. Matching issue numbers from different repositories include the repository name.</li>
 </ul>
 <p>In <strong>Cards</strong>, select the number in the <strong>Priority</strong> column, or open a card and choose <strong>Edit priority</strong>. Enter the new base priority and choose <strong>Save priority</strong>. This changes only the card’s priority. The list shows the effective priority used for scheduling, so a higher inherited priority or a plan can keep the card in the same position. Editing the base priority leaves the Architect’s plan unchanged.</p>
 <p>The <strong>priority</strong> is an integer from −9999 to 9999. Zero is normal. Higher values run first within a project. The Architect gives each active umbrella a distinct priority from 1 to 9999. Its required tasks follow that priority and their checklist order. When several active plans share a task, the highest priority wins. A prerequisite inherits the highest priority of its open, unheld dependents, even through several dependencies. This is its <strong>effective priority</strong>. Remaining ties use creation order, then card ID. When several projects have free <a href="/hermes-galere/pr-preview/pr-110/docs/schedules/#worker-slots">Worker slots</a>, <a href="/hermes-galere/pr-preview/pr-110/docs/schedules/#project-priority">project priority</a> sets each project’s chance of starting the next card.</p>
@@ -361,19 +361,14 @@
 <td>Clears the failure count and tries the saved step and Worker settings again. Fix the cause first.</td>
 </tr>
 <tr>
-<td>Ask for another pass</td>
-<td><strong>Return to step</strong></td>
-<td>Goes to the selected step in the captured pipeline and clears approval.</td>
-</tr>
-<tr>
 <td>Free disk space and keep the issue reserved</td>
 <td><strong>Park</strong></td>
 <td>Stops work, drops queued messages and removes the entire card folder, including unpublished files. <strong>Unpark</strong> rebuilds clean checkouts on demand and can reuse retained CLI history.</td>
 </tr>
 <tr>
-<td>Start the card from step one</td>
+<td>Start with an updated workflow</td>
 <td><strong>Restart card</strong></td>
-<td>Returns to the queue. Captures the <a href="/hermes-galere/pr-preview/pr-110/docs/pipelines/#change-a-running-pipeline">latest workflow</a> when work starts. Clears approval, holds, messages and session associations. Saves the old card directory and starts with fresh checkouts. Keeps the source, prerequisites and history.</td>
+<td>Returns to the queue at the pipeline entry or the selected <strong>Starting step</strong>. Captures the <a href="/hermes-galere/pr-preview/pr-110/docs/pipelines/#change-a-running-pipeline">latest workflow</a> when work starts. Clears approval, holds, messages and session associations. Saves the old card directory and starts with fresh checkouts. Keeps the source, prerequisites and history.</td>
 </tr>
 <tr>
 <td>Release the issue entirely</td>
@@ -382,6 +377,10 @@
 </tr>
 </tbody>
 </table></div>
+<p><strong>Choose where to restart.</strong> Open <strong>Restart card</strong> and check the pipeline name. If you need a different pipeline, cancel and change it under <strong>Edit</strong> first. Leave <strong>Starting step</strong> at its default to start from the beginning. To skip earlier steps, choose a step from the latest saved pipeline and confirm <strong>Restart card</strong>. The choice applies to this restart only. Steps that need prior evidence, such as a merge after approval, are unavailable.</p>
+<p><img src="/hermes-galere/pr-preview/pr-110/docs/images/restart-card.png" alt="Restart card with review selected as the starting step in the develop pipeline" width="520" height="440" loading="lazy"></p>
+<p>On a GitHub card, only the task link stays on the card. To review an existing delivery again, choose <strong>review</strong>. The Reviewer gets the previous PR links. Galère checks the original Developer’s signature and task link again. If the delivery changed or its signature is missing, send it back to development for a fresh publication.</p>
+<p>After a restart, wait for a fresh review of each current PR head and give new approval. This also applies when the Developer republishes the same revision or you request changes at a decision step. If a PR needs to be added or removed, request a revision so the Developer can publish the complete set for a new review.</p>
 <p><strong>Recover work after a restart.</strong> Once the Worker stops, Galère renames the entire nonempty card folder on the same disk. This keeps local branches, reflogs, staged and unstaged edits, untracked files and temporary files even if GitHub is unreachable. Restart never pushes changes. If Galère cannot save the folder, the card stays in <strong>Cleanup pending</strong> and no new Worker starts. Check access to the disk and whether the destination already exists. Move any conflicting folder somewhere safe before the next retry.</p>
 <ol>
 <li>Open the card and expand <strong>Scratch directories saved on restart</strong>. Find the Worker and repository in the relevant entry.</li>
@@ -394,7 +393,7 @@
 <p>After routine cleanup, if free space on the Hermes or scratch disk falls below the <a href="/hermes-galere/pr-preview/pr-110/docs/configuration/#installation-settings">free space minimum</a>, Galère parks at most one card per scheduler check across all running projects. It considers cards unchanged for at least seven days, oldest change first. The card must be blocked or waiting for approval, a proposal decision, prerequisites or subtasks. Its saved directory must be nonempty and on an affected disk, even if the project now uses a different folder. Galère skips cards with a hold, an active run, queued messages or pending cleanup.</p>
 <p><strong>Parking removes all of the card’s checkouts, including unpublished changes.</strong> The issue stays reserved. Check <strong>Overview → Needs your decision</strong> for the low disk space notice. Choose <strong>View card → Unpark</strong> to resume from the saved step. Recovering disk space alone leaves the card parked.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/d417067c80b8173f8f3ff584bd833909eaacad5e/docs/CARDS.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/b1d5edc05d25555b06e788c878464ee0a16e4e30/docs/CARDS.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-110/docs/webapp/"><span>Previous</span>WebApp tour</a><a href="/hermes-galere/pr-preview/pr-110/docs/forum/"><span>Next</span>Forum and Staff messages</a>
         </nav>

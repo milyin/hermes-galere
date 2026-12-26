@@ -203,6 +203,14 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <td>Optional <code>project</code>. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, operational notices, a <code>forum</code> summary, resource sample and installation state. <code>catalog.builtins</code> lists available checks. <code>catalog.waits</code> lists decisions. <code>catalog.publications</code> describes publication types, their required fields and the fields for external tasks. Without a selection the first available project opens. The <code>prerequisites</code> flags cover executable discovery only. Use <code>check_prerequisites</code> to test configuration. <code>background</code> lists active installation operations. <code>release</code> holds the last observed upstream version, revision and build. <code>local_patch</code> identifies the active Git replacement, base, build and repair IDs. Either can be null. <code>pending_reviews</code> counts repairs awaiting reassessment. <code>awaiting_collection</code> on a run means a reply awaits reconciliation.</td>
 </tr>
 <tr>
+<td><code>staff_models</code></td>
+<td>Supply <code>project</code> for the managers or omit it for installation Staff. Returns <code>main</code> and <code>profiles</code> keyed by registered profile name with <code>provider</code>, <code>model</code> and <code>effort</code>. Chat effort includes any matching model override. Disabled reasoning appears as <code>none</code>. Unreadable settings are null. <code>catalog</code> maps provider IDs to local model suggestions. Each managed profile can add its own <code>custom</code> suggestions. No account checks or model requests. Apply nonempty Staff overrides and the configured effort from <code>overview</code> for Galère turns.</td>
+</tr>
+<tr>
+<td><code>staff_reasoning</code></td>
+<td>Supply <code>role</code>, <code>provider</code>, <code>model</code> and the managers’ <code>project</code> when applicable. Empty IDs use the profile selection. Returns true if the installed Hermes version supports <code>persistent</code> on this route. No account lookup.</td>
+</tr>
+<tr>
 <td><code>github_apps</code></td>
 <td>Default profile only. Lists locally saved App IDs with <code>used_by</code> and a <code>slug</code> when known. No GitHub requests. The <code>overview</code> response includes <code>service_apps</code> keyed by assigned service role and <code>repair_app</code> for enabled publication only.</td>
 </tr>
@@ -483,16 +491,24 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <td>Request cancellation of the active turn, or retry a blocked or interrupted step after resolving the cause.</td>
 </tr>
 <tr>
-<td><code>card.route</code>, <code>card.repair</code></td>
-<td>Return to an explicit <code>step</code> or the first occurrence of a <code>worker</code> in the captured pipeline, or replace an interrupted pipeline with <code>pipeline</code> and optional <code>worker</code>. This clears ordinary acceptance. A report discussion stays with the Architect. Repair can restore that assignment without bypassing the decision. Repairing an invalid entry before the first reservation keeps the card in the live queue.</td>
+<td><code>card.route</code></td>
+<td>Request revision at a delivery decision or reassessment of an umbrella. To choose a step, use <code>card.restart</code>.</td>
+</tr>
+<tr>
+<td><code>card.repair</code></td>
+<td>Replace an interrupted pipeline with <code>pipeline</code> and optional <code>worker</code>. This clears ordinary acceptance. A report discussion stays with the Architect. Repair can restore that assignment without bypassing the decision. Repairing an invalid entry before the first reservation keeps the card in the live queue.</td>
 </tr>
 <tr>
 <td><code>card.accept</code>, <code>card.close</code></td>
 <td>Local cards only. After review, choose <code>delivery: true</code> for a Merger or <code>false</code> for a report. Close after verification. GitHub-linked cards require approval and closure through the external process.</td>
 </tr>
 <tr>
-<td><code>card.restart</code>, <code>card.delete</code></td>
-<td>Both clear session associations. Restart queues the latest workflow from the beginning and saves the previous nonempty card directory. The <code>workspace.saved</code> event identifies the recovery folder and checkouts. Delete removes active checkouts and releases the issue for fresh intake. Neither undoes a published change.</td>
+<td><code>card.restart</code></td>
+<td>Clear sessions and approval, save the previous nonempty card directory and queue the latest workflow. Omit <code>step</code> to use the entry. To select a starting step, use a key from <code>detail</code> → <code>restart.steps</code>. Pass <code>restart.pipeline</code> as <code>pipeline</code> alongside <code>step</code> to reject a changed pipeline name. The <code>workspace.saved</code> event identifies the recovery folder and checkouts.</td>
+</tr>
+<tr>
+<td><code>card.delete</code></td>
+<td>Clear session associations, remove active checkouts and release the issue for fresh intake. Neither restart nor deletion undoes a published change.</td>
 </tr>
 </tbody>
 </table></div>
@@ -648,9 +664,9 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <li>After authorization call <code>upstream.publish</code> with only <code>topic</code>. The owner profile checks the App grant and creates a single commit from the reviewed changes. The service verifies the remote tree, parent, commit message, PR author, branches and text. It returns <code>url</code> and <code>head</code> and saves them as <code>pull_request</code> and <code>upstream_head</code> on the repair. Repeating a completed request returns the saved result.</li>
 </ol>
 <p>The audit trail records the proposal in <code>repair.upstream_requested</code>, each attempted GitHub write and authorization post in <code>repair.upstream_write</code>, and the verified result in <code>repair.published</code>. A partial attempt can leave a public branch. Retry the same topic to check for that branch and any existing PR, including closed ones. The service refuses conflicting evidence and never force-pushes, reopens or merges.</p>
-<p>For exact schemas and transition checks see <a href="https://github.com/milyin/hermes-galere/blob/d417067c80b8173f8f3ff584bd833909eaacad5e/galere/config.py">configuration</a>, <a href="https://github.com/milyin/hermes-galere/blob/d417067c80b8173f8f3ff584bd833909eaacad5e/galere/service.py">operator services</a>, <a href="https://github.com/milyin/hermes-galere/blob/d417067c80b8173f8f3ff584bd833909eaacad5e/galere/cards.py">card commands</a> and <a href="https://github.com/milyin/hermes-galere/blob/d417067c80b8173f8f3ff584bd833909eaacad5e/galere/staff.py">Staff roles</a>.</p>
+<p>For exact schemas and transition checks see <a href="https://github.com/milyin/hermes-galere/blob/b1d5edc05d25555b06e788c878464ee0a16e4e30/galere/config.py">configuration</a>, <a href="https://github.com/milyin/hermes-galere/blob/b1d5edc05d25555b06e788c878464ee0a16e4e30/galere/service.py">operator services</a>, <a href="https://github.com/milyin/hermes-galere/blob/b1d5edc05d25555b06e788c878464ee0a16e4e30/galere/cards.py">card commands</a> and <a href="https://github.com/milyin/hermes-galere/blob/b1d5edc05d25555b06e788c878464ee0a16e4e30/galere/staff.py">Staff roles</a>.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/d417067c80b8173f8f3ff584bd833909eaacad5e/docs/API.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/b1d5edc05d25555b06e788c878464ee0a16e4e30/docs/API.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-110/docs/configuration/"><span>Previous</span>Configuration</a><a href="/hermes-galere/pr-preview/pr-110/docs/contracts/"><span>Next</span>Runtime contracts</a>
         </nav>
