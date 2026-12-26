@@ -457,9 +457,9 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
     raw, metrics, error = pending.get("raw"), pending.get("metrics", {}), ""
     original = pending.get("original")
     deferred = False
+    completed = False
     checkout = None
     access = ExitStack()
-    on_abort = access.enter_context(ExitStack())
     log = logs.Log(store, run)
     stopped = False
 
@@ -468,6 +468,8 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
         stopped = True
 
     previous = signal.signal(signal.SIGTERM, stop)
+    access.callback(signal.signal, signal.SIGTERM, previous)
+    on_abort = access.enter_context(ExitStack())
     try:
         with store.transaction(read=True) as tx:
             duration = settings(tx)["run_minutes"] * 60
@@ -593,10 +595,16 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                         metrics[key] = (
                             metrics.get(key, 0) + value if isinstance(value, (int, float)) else value
                         )
-        if run["config"].get("ollama_shell"):
+        shell = run["config"].get("ollama_shell")
+        if shell:
             check()
         log.write("progress", "Reply received for scheduler processing.")
-        on_abort.pop_all()
+        if shell:
+            # A Technician can cancel between heartbeats. Only release the groups
+            # if the completion commits in the same transaction that checked cancel.
+            completed = complete(store, run["request"], raw, metrics=metrics, unless_cancelled=True)
+            if completed:
+                on_abort.pop_all()
     except KeyboardInterrupt:
         error = "Interrupted by operator"
         if local:
@@ -625,7 +633,6 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
     except Exception as exc:
         error = f"Invocation failed ({type(exc).__name__}). Check the harness and local checkouts."
     finally:
-        signal.signal(signal.SIGTERM, previous)
         access.close()
         if deferred:
             log.write(
@@ -634,7 +641,9 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             )
         elif error:
             log.write("error", error)
-        if not deferred:
+        if not deferred and not completed:
+            # On cancellation, cleanup ran outside the write transaction and
+            # the scheduler can now safely collect the result and free the slot.
             complete(store, run["request"], raw, error=error, metrics=metrics)
     if local and not error:
         return raw
