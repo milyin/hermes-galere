@@ -916,9 +916,9 @@ def command(tx, project, card, action, data=None, *, reopened=False):
     if action in {"park", "restart", "delete", "terminate", "release"} and terminal.attached(tx, row):
         raise Error(terminal.BUSY)
     active = tx.one("SELECT * FROM runs WHERE card=? AND handled=0", card)
-    if active and action in {"park", "restart", "delete", "terminate"}:
+    if active and action in {"park", "restart", "delete"}:
         tx.execute("UPDATE runs SET cancel=? WHERE id=?", action, active["id"])
-    elif active and action not in {"take", "edit", "dependencies"}:
+    elif active and action not in {"take", "edit", "dependencies", "terminate"}:
         raise Error("Wait for the current turn to finish first")
     if row["hold"] and action not in {
         "edit",
@@ -1053,8 +1053,11 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         tx.execute("DELETE FROM notices WHERE card=?", card)
         change(tx, row, deleted=tx.at, source=None, title="Deleted card", links={})
     elif action == "terminate":
+        from . import runs
+
         if not active:
             raise Error("This card has no active Worker")
+        runs.terminate(tx, active)
     elif action == "retry":
         if row["phase"] not in {"blocked", "stalled", "invalid"}:
             raise Error("This step is not waiting for a retry")
