@@ -207,16 +207,32 @@ function EditActions({ model, commit, allowDelete = true, invalid = false }) {
 }
 
 function AgentForm({ model }) {
-  const { act, state } = useApp()
+  const { act, read, state } = useApp()
   const { d, bind, commit, keyField, update, showFields, pinned } = useEditMap(model)
   const isStaff = d.key === 'staff'
   const [editingGoal, editGoal] = useState(false)
   const [preferences, remember] = useState({})
-  const [catalogs, setCatalogs] = useState({})
+  const [catalog, setCatalog] = useState()
+  const [checkError, setCheckError] = useState()
   const { harness, model: chosen, effort } = d.value
   const copilot = harness === 'copilot'
   const cli = harnessNames[harness]
-  const catalog = catalogs[harness]
+  const lookingUp = !isStaff && !catalog
+  useEffect(() => {
+    if (!lookingUp) return
+    let active = true
+    read('worker_models', { harness }).then(
+      (saved) => {
+        if (active) setCatalog(saved ? { ...saved, cached: true } : {})
+      },
+      (e) => {
+        if (active) setCatalog({ error: e.message })
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [harness, lookingUp])
   const access = catalog?.models ? catalog : null
   const efforts = (value) => {
     const name = value || access?.model
@@ -231,14 +247,17 @@ function AgentForm({ model }) {
     : ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', ...(copilot ? ['max'] : [])]
   const invalidEffort = !levels.includes(effort)
   const switchCli = (next) => {
+    setCatalog()
+    setCheckError()
     remember({ ...preferences, [harness]: { model: chosen, effort } })
     update({ harness: next, ...(preferences[next] || { model: '', effort: 'high' }) })
   }
   const checkCatalog = () => {
-    const report = (result) => setCatalogs((old) => ({ ...old, [harness]: result }))
-    report({ loading: true })
-    act('check_tools', { harness }, report, (e) => {
-      report({ error: e.message })
+    setCheckError()
+    setCatalog({ ...catalog, loading: true })
+    act('check_tools', { harness }, setCatalog, (e) => {
+      setCheckError(e.message)
+      setCatalog()
       return true
     })
   }
@@ -272,7 +291,7 @@ function AgentForm({ model }) {
           model={model}
           commit={save}
           allowDelete={!isStaff}
-          invalid={unsupported || invalidEffort}
+          invalid={lookingUp || unsupported || invalidEffort}
         />
       }
     >
@@ -334,8 +353,8 @@ function AgentForm({ model }) {
         {!isStaff && (
           <div className="gl-stack gl-span">
             <div className="gl-row">
-              <Button tone="small" onClick={checkCatalog} disabled={catalog?.loading}>
-                {catalog?.loading
+              <Button tone="small" onClick={checkCatalog} disabled={lookingUp || catalog?.loading}>
+                {lookingUp || catalog?.loading
                   ? 'Checking ' + cli + '…'
                   : access
                     ? 'Check models again'
@@ -346,12 +365,12 @@ function AgentForm({ model }) {
               ) : (
                 <Doc topic="codex">Codex setup</Doc>
               )}
-              {catalog && <LogLink action="check_tools" />}
+              {(checkError || (access && !catalog.cached)) && <LogLink action="check_tools" />}
             </div>
-            {catalog?.error ? (
-              <Problem>{catalog.error}</Problem>
-            ) : (
+            {(checkError || catalog?.error) && <Problem>{checkError || catalog.error}</Problem>}
+            {!lookingUp && (
               <small role="status">
+                {catalog.cached && 'Saved list · '}
                 {access
                   ? Object.keys(access.models).length + ' models available. Default · ' + access.model
                   : 'Check sign-in and list the models available on the gateway. This sends no prompt.'}
@@ -361,6 +380,7 @@ function AgentForm({ model }) {
         )}
         <Input
           label="Model"
+          disabled={lookingUp}
           note={
             <>
               Use a <Doc topic="model">model ID</Doc> or leave blank for the default.
@@ -386,6 +406,7 @@ function AgentForm({ model }) {
         />
         <Input
           label="Reasoning"
+          disabled={lookingUp}
           note={
             available?.length === 0
               ? 'This model manages its own reasoning. Galère sends no effort setting.'

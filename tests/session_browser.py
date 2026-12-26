@@ -73,7 +73,7 @@ def scenarios(w):
     w.field("Harness").select_option("copilot")
     expect(w.field("Model")).to_have_value("fixture-copilot")
     expect(w.field("Reasoning")).to_have_value("max")
-    w.audit("copilot-models")
+    w.contains("Saved list · 2 models")
     w.click("Apply to draft")
     w.tab("workflow.yaml")
     raw = w.root.get_by_role("textbox", name="workflow.yaml", exact=True).input_value()
@@ -81,6 +81,31 @@ def scenarios(w):
     w.click("Save changes")
     expect(w.button("Save changes")).to_have_count(0)
     assert home.overview()["project"]["config"]["workers"]["Reviewer"]["effort"] == "max"
+    w.tab("Team")
+    checks = home.actions.count("check_tools")
+    w.click("Edit Developer")
+    w.contains("Saved list · 2 models available. Default · fixture-model")
+    w.click("Cancel")
+    w.click("Edit Reviewer")
+    w.contains("Saved list · 2 models available. Default · fixture-copilot")
+    expect(w.field("Reasoning")).to_have_value("max")
+    assert home.actions.count("check_tools") == checks
+    w.audit("copilot-models")
+    home.copilot_login = False
+    w.click("Check models again")
+    w.contains("copilot login")
+    w.contains("Saved list · 2 models")
+    home.copilot_login = True
+    w.click("Check models again")
+    w.has("2 models available. Default · fixture-copilot")
+    assert home.actions.count("check_tools") == checks + 2
+    home.versions["codex"] = "0.181.0"
+    w.field("Harness").select_option("codex")
+    expect(w.button("Load Codex models")).to_be_enabled()
+    expect(w.field("Model")).to_be_editable()
+    w.field("Harness").select_option("copilot")
+    w.contains("Saved list · 2 models available. Default · fixture-copilot")
+    w.click("Cancel")
     app.projects.pause(project, False)
     home.scheduler(None, True, 1)
     card = app.operator(

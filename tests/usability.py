@@ -48,6 +48,7 @@ class BrowserHome:
         self.staff = None
         self.secret = ""
         self.tools = TOOLS.copy()
+        self.versions = {"codex": "0.180.0", "copilot": "1.0.129"}
         self.login = True
         self.copilot_login = True
         self.suspended = False
@@ -67,6 +68,7 @@ class BrowserHome:
         for module, name, fn in [
             (host, "installation", lambda: (self.store, self.staff)),
             (host, "prerequisites", lambda: self.tools),
+            ("galere.prerequisites", "_harness_version", lambda store, name: self.versions[name]),
             ("galere.prerequisites", "_git", lambda store: None),
             ("galere.prerequisites", "_gh", lambda store: None),
             ("galere.owner", "request", lambda store, action, data: self.service.operator(action, data)),

@@ -1,4 +1,4 @@
-const GALERE_BUILD = "22e1026fc8bacef7";
+const GALERE_BUILD = "e060012b4fe85ed0";
 // main.jsx
 import React19, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState18, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -5062,16 +5062,32 @@ function EditActions({ model, commit, allowDelete = true, invalid = false }) {
   ), /* @__PURE__ */ React12.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React12.createElement(Button, { onClick: dismiss }, "Cancel"), /* @__PURE__ */ React12.createElement(Button, { tone: "primary", disabled: invalid, onClick: () => commit(false) }, d.installation ? "Save changes" : "Apply to draft"));
 }
 function AgentForm({ model }) {
-  const { act, state } = useApp();
+  const { act, read, state } = useApp();
   const { d, bind, commit, keyField, update, showFields, pinned } = useEditMap(model);
   const isStaff = d.key === "staff";
   const [editingGoal, editGoal] = useState11(false);
   const [preferences, remember] = useState11({});
-  const [catalogs, setCatalogs] = useState11({});
+  const [catalog, setCatalog] = useState11();
+  const [checkError, setCheckError] = useState11();
   const { harness, model: chosen2, effort } = d.value;
   const copilot = harness === "copilot";
   const cli = harnessNames[harness];
-  const catalog = catalogs[harness];
+  const lookingUp = !isStaff && !catalog;
+  useEffect10(() => {
+    if (!lookingUp) return;
+    let active = true;
+    read("worker_models", { harness }).then(
+      (saved) => {
+        if (active) setCatalog(saved ? { ...saved, cached: true } : {});
+      },
+      (e) => {
+        if (active) setCatalog({ error: e.message });
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [harness, lookingUp]);
   const access = catalog?.models ? catalog : null;
   const efforts = (value) => {
     const name = value || access?.model;
@@ -5082,14 +5098,17 @@ function AgentForm({ model }) {
   const levels2 = available ? available.length ? available : ["none"] : ["none", "minimal", "low", "medium", "high", "xhigh", ...copilot ? ["max"] : []];
   const invalidEffort = !levels2.includes(effort);
   const switchCli = (next) => {
+    setCatalog();
+    setCheckError();
     remember({ ...preferences, [harness]: { model: chosen2, effort } });
     update({ harness: next, ...preferences[next] || { model: "", effort: "high" } });
   };
   const checkCatalog = () => {
-    const report = (result) => setCatalogs((old) => ({ ...old, [harness]: result }));
-    report({ loading: true });
-    act("check_tools", { harness }, report, (e) => {
-      report({ error: e.message });
+    setCheckError();
+    setCatalog({ ...catalog, loading: true });
+    act("check_tools", { harness }, setCatalog, (e) => {
+      setCheckError(e.message);
+      setCatalog();
       return true;
     });
   };
@@ -5122,7 +5141,7 @@ function AgentForm({ model }) {
           model,
           commit: save,
           allowDelete: !isStaff,
-          invalid: unsupported || invalidEffort
+          invalid: lookingUp || unsupported || invalidEffort
         }
       )
     },
@@ -5160,10 +5179,11 @@ function AgentForm({ model }) {
         ...bind("harness"),
         onChange: switchCli
       }
-    ), !isStaff && /* @__PURE__ */ React12.createElement("div", { className: "gl-stack gl-span" }, /* @__PURE__ */ React12.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React12.createElement(Button, { tone: "small", onClick: checkCatalog, disabled: catalog?.loading }, catalog?.loading ? "Checking " + cli + "\u2026" : access ? "Check models again" : "Load " + cli + " models"), copilot ? /* @__PURE__ */ React12.createElement(Doc, { topic: "copilot" }, "Copilot setup") : /* @__PURE__ */ React12.createElement(Doc, { topic: "codex" }, "Codex setup"), catalog && /* @__PURE__ */ React12.createElement(LogLink, { action: "check_tools" })), catalog?.error ? /* @__PURE__ */ React12.createElement(Problem, null, catalog.error) : /* @__PURE__ */ React12.createElement("small", { role: "status" }, access ? Object.keys(access.models).length + " models available. Default \xB7 " + access.model : "Check sign-in and list the models available on the gateway. This sends no prompt.")), /* @__PURE__ */ React12.createElement(
+    ), !isStaff && /* @__PURE__ */ React12.createElement("div", { className: "gl-stack gl-span" }, /* @__PURE__ */ React12.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React12.createElement(Button, { tone: "small", onClick: checkCatalog, disabled: lookingUp || catalog?.loading }, lookingUp || catalog?.loading ? "Checking " + cli + "\u2026" : access ? "Check models again" : "Load " + cli + " models"), copilot ? /* @__PURE__ */ React12.createElement(Doc, { topic: "copilot" }, "Copilot setup") : /* @__PURE__ */ React12.createElement(Doc, { topic: "codex" }, "Codex setup"), (checkError || access && !catalog.cached) && /* @__PURE__ */ React12.createElement(LogLink, { action: "check_tools" })), (checkError || catalog?.error) && /* @__PURE__ */ React12.createElement(Problem, null, checkError || catalog.error), !lookingUp && /* @__PURE__ */ React12.createElement("small", { role: "status" }, catalog.cached && "Saved list \xB7 ", access ? Object.keys(access.models).length + " models available. Default \xB7 " + access.model : "Check sign-in and list the models available on the gateway. This sends no prompt.")), /* @__PURE__ */ React12.createElement(
       Input,
       {
         label: "Model",
+        disabled: lookingUp,
         note: /* @__PURE__ */ React12.createElement(React12.Fragment, null, "Use a ", /* @__PURE__ */ React12.createElement(Doc, { topic: "model" }, "model ID"), " or leave blank for the default."),
         placeholder: isStaff ? "Profile default" : harnessNames[harness] + " default",
         ...bind("model"),
@@ -5179,6 +5199,7 @@ function AgentForm({ model }) {
       Input,
       {
         label: "Reasoning",
+        disabled: lookingUp,
         note: available?.length === 0 ? "This model manages its own reasoning. Gal\xE8re sends no effort setting." : "Choose an effort level supported by this model. More effort can cost more.",
         options: invalidEffort ? [[effort, effort + " (unsupported)"], ...levels2] : levels2,
         ...bind("effort"),

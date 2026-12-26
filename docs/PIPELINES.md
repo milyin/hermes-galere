@@ -94,9 +94,13 @@ Open **Workflow → Team** and choose **Edit** beside a project agent. Choose **
 
 **Use Copilot for review.** Sign in on the [gateway](TEAM.md#gateway) with `copilot login`. In **Workflow → Team**, edit **Reviewer**. Choose **Copilot** under **Harness**, then **Load Copilot models**. Choose a model and a supported reasoning level. Use **Apply to draft → Save changes**. Leave **Developer** on Codex. The next card to start can run both tools in sequence without changing the pipeline.
 
+**Reuse or refresh a list.** After you load models, Galère saves the list, default model and reasoning levels on the gateway for all Workers and projects using that CLI. The next time you open a Worker or switch harnesses, **Saved list** identifies the stored choices. Choose **Check models again** at any time, especially after changing accounts, providers or defaults. A failed refresh leaves the last list available for the same CLI version.
+
+If Galère detects a different CLI version or can’t verify the version, it clears that CLI’s list. Load the models again or enter a model ID manually. The other CLI’s list stays available.
+
 A running project checks new CLI, model and reasoning settings for either tool before saving. On a paused project, you can configure a tool first and sign in before starting.
 
-[![Reviewer set to Copilot with a list of models from the gateway account.](images/copilot-models.png)](images/copilot-models.png)
+[![Reviewer using the saved Copilot list with the option to check models again.](images/copilot-models.png)](images/copilot-models.png)
 
 Switching tools clears the model field so a model ID from one account won’t carry over to another. For an empty Copilot model, Galère uses the CLI’s saved selection if available. Otherwise it chooses the first available model, preferring a specific model over a router. Set an explicit model if you want to keep it fixed. If a model manages its own reasoning, the run signature shows `none` and Galère omits the effort option.
 

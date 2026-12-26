@@ -552,8 +552,65 @@ def both(gateway, monkeypatch):
     gateway.installs[1] = [install()]
     gateway.secret = json.dumps({"1": key()[1]})
     gateway.tools["copilot"] = True
+    gateway.versions = {
+        "codex": b"codex-cli 0.180.0\n",
+        "copilot": b"GitHub Copilot CLI 1.0.129.\nRun 'copilot update' to check for updates.\n",
+    }
+
+    def version(folder, env, name, *args):
+        assert args == (("--no-auto-update", "--version") if name == "copilot" else ("--version",))
+        return gateway.versions[name]
+
+    monkeypatch.setattr(prerequisites, "_command", version)
     monkeypatch.setattr(copilot, "check_access", lambda _: ACCESS)
     return gateway
+
+
+def test_worker_catalog_is_shared_by_version_and_only_refreshes_on_request(both, monkeypatch):
+    service = both.service
+    codex_request = {"harness": "codex"}
+    copilot_request = {"harness": "copilot"}
+    with pytest.raises(InvalidFields, match="codex or copilot"):
+        service.read("worker_models", {"harness": ["codex"]})
+    both.inspect()
+    assert service.read("worker_models", codex_request) is None
+    first = service.operator("check_tools", codex_request)
+    service.operator("check_tools", copilot_request)
+    reopened = Service(Store(service.store.root))
+
+    def fail(_):
+        raise Error("Sign in again")
+
+    monkeypatch.setattr(codex, "check_access", fail)
+    with pytest.raises(InvalidFields, match="Sign in again"):
+        service.operator("check_tools", codex_request)
+    assert reopened.read("worker_models", codex_request) == {k: first[k] for k in ("model", "models")}
+    updated = dict(model="new", models={"new": ["low"]})
+    monkeypatch.setattr(codex, "check_access", lambda _: updated)
+    service.operator("check_tools", codex_request)
+    assert reopened.read("worker_models", codex_request) == updated
+
+    previous = both.versions["codex"]
+    both.versions["codex"] = b"codex-cli 0.181.0"
+    assert reopened.read("worker_models", codex_request) is None
+    both.versions["codex"] = previous
+    assert service.read("worker_models", codex_request) is None
+    assert service.read("worker_models", copilot_request) == {k: ACCESS[k] for k in ("model", "models")}
+
+
+def test_unknown_version_never_reuses_a_catalog_or_prevents_live_load(both, monkeypatch):
+    request = {"harness": "copilot"}
+    service = both.service
+    service.operator("check_tools", request)
+    both.versions["copilot"] = b"version unavailable"
+    assert service.read("worker_models", request) is None
+
+    def missing(*args):
+        raise Error("Could not run copilot")
+
+    monkeypatch.setattr(prerequisites, "_command", missing)
+    assert service.operator("check_tools", request) == ACCESS
+    assert service.read("worker_models", request) is None
 
 
 def test_setup_either_cli_and_explicit_team_choices(both, monkeypatch):

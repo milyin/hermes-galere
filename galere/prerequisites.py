@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import tempfile
 import time
@@ -24,6 +25,40 @@ def _command(folder, env, *args, data=b""):
         raise Error(
             f"Could not run {args[0]} on the gateway. Check its installation and permissions."
         ) from None
+
+
+def _harness_version(store, name):
+    args = ["--no-auto-update"] if name == "copilot" else []
+    env = host.environment(host.home(store), worker=True)
+    try:
+        output = _command(store.root, env, name, *args, "--version")
+    except Error:
+        return None
+    # Keep only the version, never CLI diagnostics or update messages.
+    match = re.search(rb"\b\d+\.\d+\.\d+(?:[-+][\w.+-]+)?", output.partition(b"\n")[0])
+    return match[0].decode("ascii") if match else None
+
+
+def _check_harness(name):
+    if not isinstance(name, str) or name not in harness.NAMES:
+        raise InvalidFields({"harness": "Choose codex or copilot."})
+
+
+def cached_models(store, name):
+    """Picker hints only. Setup, project validation and runs still check live access."""
+    _check_harness(name)
+    key = "worker-models-" + name
+    with store.transaction(read=True) as tx:
+        saved = tx.option(key)
+    if not saved:
+        return None
+    if saved["version"] == _harness_version(store, name):
+        return saved["catalog"]
+    # A concurrent refresh may have replaced the entry during the version probe.
+    with store.transaction("operator") as tx:
+        if tx.option(key) == saved:
+            tx.execute("DELETE FROM options WHERE name=?", key)
+    return None
 
 
 def _git(store):
@@ -100,8 +135,8 @@ def require_tools(store, cfg=None, *, captured=(), selected=None):
     """An installation needs either CLI. A project needs each CLI its Workers will use."""
     workers = []
     if selected is not None:
-        if not isinstance(selected, str) or selected not in harness.NAMES:
-            raise InvalidFields({"harness": "Choose codex or copilot."})
+        _check_harness(selected)
+        version = _harness_version(store, selected)
         required = {selected}
     elif cfg:
         workers = [
@@ -134,6 +169,14 @@ def require_tools(store, cfg=None, *, captured=(), selected=None):
         except Error as exc:
             note = " Started cards keep their settings until restarted." if saved else ""
             raise InvalidFields({"prerequisites": f"{name} · {exc}{note}"}) from None
+    if selected is not None:
+        key = "worker-models-" + selected
+        with store.transaction("operator") as tx:
+            if version:
+                catalog = {k: access[selected][k] for k in ("model", "models")}
+                tx.set_option(key, dict(version=version, catalog=catalog))
+            else:
+                tx.execute("DELETE FROM options WHERE name=?", key)
     return access
 
 
