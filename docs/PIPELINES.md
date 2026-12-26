@@ -175,7 +175,7 @@ An empty model selection continues to mean the harness default. Specify a model 
 
 **Example.** A Developer is working on A while B waits. You change the Reviewer’s instructions and rename `accept` to `approved`. A’s Reviewer still receives the old instructions and returns `accept`, even if review begins tomorrow. B uses the new instructions and returns `approved`. [Replay a change during development](scenarios/workflow-at-dispatch.yaml) to see how this works with one slot and a gateway restart.
 
-Expand **Current route → Instructions** to inspect the saved role, model, operation and choices. **Open project pipeline** opens the latest editable version if available. A retry, handoff, gateway restart or operator conversation keeps the saved workflow. To start over, preserve unpublished work and choose [Restart card](CARDS.md#retry-park-restart-or-delete). This returns the card to the queue and clears its sessions and approval. The next reservation captures the workflow then in force.
+Expand **Current route → Instructions** to inspect the saved role, model, operation and choices. **Open project pipeline** opens the latest editable version if available. A retry, handoff, gateway restart or operator conversation keeps the saved workflow. To start over, preserve unpublished work and choose [Restart card](CARDS.md#retry-park-restart-or-delete). Keep the pipeline entry or choose another **Starting step** in the latest saved pipeline. Restart clears sessions and approval and returns the card to the queue. The next reservation captures the workflow then in force.
 
 ## Worker memory
 

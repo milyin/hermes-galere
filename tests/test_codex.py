@@ -48,6 +48,14 @@ def repo(root):
     return str(root)
 
 
+def decline_review(lab, card):
+    lab.engine.dispatch()
+    review = lab.active("Reviewer")
+    assert review["card"] == card
+    lab.reply(review["request"], "decline", reason="Please revise.")
+    lab.engine.reconcile()
+
+
 @pytest.mark.skipif(not shutil.which("codex"), reason="requires Codex CLI")
 def test_real_codex_thread(tmp_path, monkeypatch):
     """A read-only personal profile stays intact across a probe and two real turns."""
@@ -116,7 +124,7 @@ def test_real_codex_thread(tmp_path, monkeypatch):
             complete(lab.store, run["request"], raw, metrics=metrics)
             lab.engine.reconcile()
             if i == 0:
-                lab.operator("card.route", card=card, worker="Developer")
+                decline_review(lab, card)
         assert threads[0] and threads[0] == threads[1] and len(calls) == 4
 
 
@@ -166,7 +174,7 @@ def test_operator_conversation_uses_same_thread_and_park_rebuilds(tmp_path, monk
             assert not dialogue["context"]
         assert transcript(lab.store, dialogue)["items"][-1]["text"] == "The tests exercise the public API."
         lab.operator("card.release", card=card)
-        lab.operator("card.route", card=card, worker="Developer")
+        decline_review(lab, card)
         lab.operator("card.park", card=card)
         workspace.clean(lab.store)
         assert not folder.exists()

@@ -496,6 +496,12 @@ class Service:
             name = action[5:]
             with self.store.transaction("operator") as tx:
                 row = tx.card(data["card"], p)
+                if name == "route" and (
+                    "step" in data
+                    or "worker" in data
+                    or not (cards.tracking(row) or "wait" in cards.current(row))
+                ):
+                    raise Error("Use Restart card to choose a starting step in the latest pipeline.")
                 if name in {"accept", "close"} and row["source"]:
                     raise Error("Confirm this decision in the external workspace")
                 if name == "accept":

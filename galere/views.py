@@ -154,6 +154,8 @@ def detail(tx, card):
         row["generation"],
     )
     sessions = [s for s in sessions if terminal.current_session(row, s)]
+    cfg = tx.project(row["project"])["config"]
+    name, _ = cards.restart_pipeline(row, cfg)
     connected = terminal.attached(tx, row)
     if not connected and row["phase"] != "closed" and row["hold"] != "parked":
         for session in sessions:
@@ -161,6 +163,11 @@ def detail(tx, card):
                 session["command"] = command
     return {
         "card": _board(tx, row["project"])[card],
+        "restart": {
+            "pipeline": name,
+            "entry": cfg["pipelines"].get(name, {}).get("entry"),
+            "steps": pipelines.starting_steps(cfg, name),
+        },
         "cleanup_pending": bool(tx.one("SELECT 1 FROM cleanup WHERE card=?", card)),
         "topics": forum.listing(tx, {"card": card, "status": "all", "limit": 5}),
         "events": activity(tx, row["project"], card, limit=500),

@@ -335,7 +335,7 @@ To [resume the Worker’s own conversation in Codex or Copilot](CARDS.md#connect
 
 To chat in the WebApp, open a card and choose **View log** for a Worker. Reading the log leaves the card in automation. Choose **Take control** to hold it, type your question and select **Queue message**. A message waits for the current turn to finish and a free project slot. The selected CLI reuses the same session when available. The Worker cannot advance a held card. Wait for the reply or discard a queued message, then choose **Return to workflow**. Closing the session alone leaves the card on hold.
 
-**Park** stops the work and removes its checkouts, including uncommitted changes. **Unpark** creates clean checkouts on demand and uses retained CLI history when available. **Restart card** clears session associations, [saves the old card directory for recovery](CARDS.md#retry-park-restart-or-delete) and returns the card to the queue. The next start captures the latest workflow at step one. Existing issues, PRs and comments stay in GitHub. Restarting cannot undo a publication.
+**Park** stops the work and removes its checkouts, including uncommitted changes. **Unpark** creates clean checkouts on demand and uses retained CLI history when available. **Restart card** clears session associations, [saves the old card directory for recovery](CARDS.md#retry-park-restart-or-delete) and returns the card to the queue. The next start captures the latest workflow. Keep the default entry or choose another **Starting step** when you restart. Existing issues, PRs and comments stay in GitHub. Restarting cannot undo a publication.
 
 ## 6. Configure a larger project
 

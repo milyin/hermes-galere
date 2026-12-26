@@ -38,6 +38,16 @@ def default_pipeline(cfg, kind):
     return cfg["umbrella_pipeline" if kind == "objective" else "default_pipeline"]
 
 
+def restart_pipeline(row, cfg, *, reopened=False):
+    """Resolve the next generation independently of the captured route."""
+    selected = row["selection"] or {}
+    name = row["pipeline"]
+    if not reopened and selected.get("manual", True):
+        return name, True
+    kind = cfg["pipelines"][name].get("input", "task") if reopened else selected.get("input", "task")
+    return default_pipeline(cfg, kind), False
+
+
 def queued(cfg, name, *, manual=False, target=None, position=None):
     """Project a live queue position without copying the graph or its instructions."""
     if name not in cfg["pipelines"]:
@@ -107,20 +117,8 @@ def reselect(tx, project, cfg):
         manual = selected.get("manual", True)
         name = row["pipeline"] if manual else default_pipeline(cfg, kind)
         target = selected.get("target")
-        if target and name in cfg["pipelines"]:
-            state = cfg["pipelines"][name]["states"].get(target)
-            if (
-                not state
-                or "step" not in state
-                or steps.has(
-                    steps.bind(state, cfg["steps"]),
-                    "integration",
-                    "plan",
-                )
-            ):
-                raise Error(
-                    f"Reassign the waiting card {row['title']} before removing its chosen step {target}."
-                )
+        if target and name in cfg["pipelines"] and target not in flow.starting_steps(cfg, name):
+            raise Error(f"Reassign the waiting card {row['title']} before removing its chosen step {target}.")
         fields = queued(cfg, name, manual=manual, target=target)
         if selected and fields["selection"]["input"] != kind:
             raise Error(f"Keep the input type of {name} or reassign its waiting cards.")
@@ -965,16 +963,18 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         change(tx, row, hold="")
         tx.clear("disk-" + card)
     elif action == "restart":
-        selected = row["selection"] or {}
-        name = row["pipeline"]
-        kind = cfg["pipelines"][name].get("input", "task") if reopened else selected.get("input", "task")
-        manual = not reopened and selected.get("manual", True)
-        if not manual:
-            name = default_pipeline(cfg, kind)
+        name, manual = restart_pipeline(row, cfg, reopened=reopened)
         if name not in cfg["pipelines"]:
             raise Error("Select an existing pipeline before restarting")
         if cfg["pipelines"][name].get("input") == "report":
             raise Error("Choose an original entry pipeline before restarting a report.")
+        target = data.get("step")
+        if "step" in data and (
+            data.get("pipeline", name) != name
+            or not isinstance(target, str)
+            or target not in flow.starting_steps(cfg, name)
+        ):
+            raise Error("Choose a starting step in the latest pipeline. Refresh the card and try again.")
         # Cleanup runs after cancellation. Repeated restarts before it runs
         # still refer to the same original workspace.
         if not tx.option("restart-" + card):
@@ -982,7 +982,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
                 "restart-" + card,
                 dict(generation=row["generation"], repositories=[r["name"] for r in cfg["repositories"]]),
             )
-        _reset(tx, row, queued(cfg, name, manual=manual))
+        _reset(tx, row, queued(cfg, name, manual=manual, target=target))
         tx.execute("UPDATE notices SET resolved=? WHERE card=? AND resolved IS NULL", tx.at, card)
         if "wait" in current(row):
             ask_approval(tx, row)
