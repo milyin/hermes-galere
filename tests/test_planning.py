@@ -555,6 +555,29 @@ def test_scheduled_verify_cannot_bypass_card_assessment(tmp_path):
     assert lab.active("Reviewer")["card"] == parent
 
 
+def test_reactive_planning_leaves_last_global_slot_for_queued_message(tmp_path):
+    from .test_manager import deliver
+
+    lab = Lab(tmp_path, schedules=PLAN_JOB, slots=2)
+    lab.operator("settings", settings={"global_slots": 1})
+    deliver(lab)
+    card = lab.create()
+    lab.engine.dispatch()
+    dev = lab.active("Developer")
+    lab.operator("card.take", card=card)
+    lab.operator("say", card=card, session=dev["session"], text="Discuss")
+    lab.engine.plan_changes()
+    lab.reply(dev["request"])
+    lab.engine.tick()
+    assert lab.active("Developer")["purpose"] == "dialogue"
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.one("SELECT 1 FROM occurrences WHERE job='plan'")
+    lab.reply(lab.active("Developer")["request"], raw="Done")
+    lab.t += 1
+    lab.engine.tick()
+    assert lab.active("Architect")["job"] == "plan"
+
+
 def test_reactive_planning_honors_pause_pressure_overlap_and_job_toggle(tmp_path):
     lab = Lab(tmp_path, schedules={"plan": {**PLAN_JOB["plan"], "enabled": False}}, slots=2)
     first = objective(lab)

@@ -338,6 +338,7 @@ def can_assign(worker, step):
 
 
 class Settings(Document):
+    global_slots: int = Field(default=0, ge=0)
     memory_mib: int = Field(default=1024, ge=0)
     disk_mib: int = Field(default=2048, ge=0)
     cpu_percent: int = Field(default=95, ge=0, le=100)
@@ -363,10 +364,8 @@ class Settings(Document):
 
 
 def settings(tx):
-    value = tx.option("settings") or Settings().model_dump()
-    # Existing installations saved their limits before temperature monitoring.
-    value.setdefault("cpu_temperature_c", 0)
-    return value
+    # Apply new defaults to previously saved installations, including the operator's edit base.
+    return Settings.parse(tx.option("settings", {}))
 
 
 def selected_app(cfg, repo, agent):

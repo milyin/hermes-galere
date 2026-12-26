@@ -8,6 +8,21 @@ from .fake import Forge
 from .usability import run_browser_tasks
 
 
+def check_limit(chart, y, value):
+    line = chart.locator("line")
+    expect(line).to_have_count(1)
+    assert float(line.get_attribute("y1")) == float(line.get_attribute("y2")) == y
+    assert line.get_attribute("stroke-dasharray")
+    label = chart.locator(".gl-chart-limit")
+    expect(label).to_have_count(1)
+    expect(label).to_have_text(value)
+    expect(chart).to_have_accessible_description("Current limit " + value)
+    start = line.bounding_box()
+    box = label.bounding_box()
+    assert abs(box["x"] - start["x"]) <= 2
+    assert abs(box["y"] + box["height"] / 2 - start["y"]) <= 1
+
+
 def scenarios(w):
     home = w.home
     home.service.github = Forge(lambda *args, **kw: None)
@@ -100,13 +115,35 @@ def scenarios(w):
     expect(limits.locator("b")).to_have_text(
         ["Available memory", "CPU", "Hermes free disk", "Scratch disk free space · Portside"]
     )
-    for row, y in zip(limits.all(), [22.5, 12, 31.25, 5], strict=True):
-        line = row.locator("line")
-        assert float(line.get_attribute("y1")) == float(line.get_attribute("y2")) == y
-    expect(primary.locator("line")).to_have_count(0)
+    values = ["4,096 MiB", "80 %", "16,384 MiB", "16,384 MiB"]
+    for row, y, value in zip(limits.all(), [22.5, 12, 31.25, 5], values, strict=True):
+        check_limit(row.get_by_role("slider"), y, value)
+    expect(primary.locator("line, .gl-chart-limit")).to_have_count(0)
     temperature = w.root.get_by_role("slider", name="CPU temperature readings")
     expect(temperature).to_have_count(0)
     w.audit("timeline")
+    w.click("Events")
+    inspect = w.root.locator('button[aria-label^="Inspect "]')
+    count = inspect.count()
+    assert count > 0
+    w.click("Filter")
+    w.field("Find a timeline event").fill("zzzz-missing")
+    expect(inspect).to_have_count(0)
+    w.click("Clear")
+    expect(inspect).to_have_count(count)
+    # Tab trapping alone cannot prevent focus on newly mounted background rows.
+    for button in inspect.all():
+        button.focus()
+        expect(button).not_to_be_focused()
+    expect(w.root.locator('[inert] button[aria-label^="Inspect "]')).to_have_count(count)
+    w.click("Done")
+    developer = w.root.get_by_role("button", name=re.compile("^Inspect Collect notes · Developer"))
+    developer.focus()
+    expect(developer).to_be_focused()
+    developer.press("Enter")
+    expect(w.dialog("Developer")).to_contain_text("312")
+    w.close()
+    w.click("Timeline")
     w.field("Tasks").uncheck()
     expect(task).to_have_count(0)
     w.has("plan")
@@ -166,9 +203,7 @@ def scenarios(w):
         home.metrics["cpu_temperatures_c"] = readings
         home.engine.sample()
     w.click("Refresh")
-    expect(temperature).to_have_accessible_description("Current limit 90 °C")
-    expect(temperature.locator("line")).to_have_count(1)
-    expect(temperature.locator("line")).to_have_attribute("y1", "5")
+    check_limit(temperature, 5, "90 °C")
     paths = temperature.locator("path")
     expect(paths).to_have_count(2)
     assert paths.first.get_attribute("stroke") != paths.last.get_attribute("stroke")
@@ -185,10 +220,22 @@ def scenarios(w):
     temperature.press("End")
     w.has("Core 0 · 81.5 °C")
     w.audit("cpu-temperature")
-    home.service.operator("settings", dict(settings=dict(memory_mib=0, cpu_percent=0, disk_mib=0)))
+    # With readings below zero and above the limit, both ends of the scale affect its position.
+    home.now += 1
+    home.metrics["cpu_temperatures_c"] = {"Package": 115, "Core 0": -10}
+    home.engine.sample()
+    w.click("Refresh")
+    expect(temperature).to_have_attribute("aria-valuetext", re.compile("115 °C"))
+    check_limit(temperature, 12, "90 °C")
+    home.service.operator(
+        "settings", dict(settings=dict(memory_mib=0, cpu_percent=0, disk_mib=0, cpu_temperature_c=0))
+    )
     w.click("Refresh")
     expect(limits).to_have_count(0)
+    expect(w.root.locator(".gl-chart-limit")).to_have_count(0)
     expect(temperature).to_be_visible()
+    expect(temperature).to_have_accessible_description("")
+    expect(paths).to_have_count(2)
     expect(primary).to_be_visible()
     home.now += 750
     w.click("Refresh")
@@ -258,25 +305,72 @@ def scenarios(w):
     copy.click()
     expect(w.root.get_by_role("dialog")).to_have_count(0)
     assert w.page.evaluate("getSelection().toString()") == card
-    w.root.get_by_text("Local settings", exact=True).click()
-    expect(w.field("Stalled")).to_be_checked()  # Even statuses with no matching cards are available.
-    w.field("Pipeline phase").check()
+    expect(w.root.get_by_role("searchbox")).to_have_count(0)
+    expect(w.field("Card status")).to_have_count(0)
+    actions = [w.button(name).bounding_box() for name in ("Filter", "Columns", "New card")]
+    assert len({round(box["y"] + box["height"] / 2) for box in actions}) == 1
+    w.click("Columns")
+    headers = w.root.locator(".gl-card-table th")
+    w.click("Clear")
+    expect(headers).to_have_text(["Card", "Priority", "Updated"])
+    w.click("Select all")
+    expect(headers).to_have_count(7)
     w.field("Last outcome").uncheck()
+    w.audit("card-columns")
+    w.click("Done")
+    w.button("Filter").press("Enter")
+    dialog = w.dialog("Filter")
+    expect(dialog).to_be_focused()
+    expect(w.root.locator("[inert] .gl-card-table")).to_have_count(1)
+    expect(w.field("Stalled")).to_be_checked()  # Even statuses with no matching cards are available.
+    search = w.field("Search cards")
+    for term in ("COLLECT", card, "work:notes"):
+        search.fill(term)
+        expect(dialog).to_contain_text("1 of 1 cards")
+    search.fill("missing")
+    expect(dialog).to_contain_text("0 of 1 cards")
+    w.click("Clear")
+    expect(search).to_have_value("")
+    expect(dialog.locator("input:checked")).to_have_count(0)
+    w.click("Select all")
+    expect(dialog.locator("input:not(:checked)[type=checkbox]")).to_have_count(0)
+    expect(dialog).to_contain_text("1 of 1 cards")
     w.field("Needs approval").uncheck()
+    expect(dialog).to_contain_text("0 of 1 cards")
+    w.audit("card-filter")
+    w.page.keyboard.press("Escape")
+    expect(w.button("Filter")).to_be_focused()
     expect(row).to_have_count(0)
+    w.click("Show all cards")
+    expect(row).to_be_visible()
     w.nav("Stats")
     w.nav("Cards")
-    expect(w.field("Card status")).to_have_value("Custom")
     expect(row).to_have_count(0)
-    w.root.get_by_text("Local settings", exact=True).click()
-    w.field("Needs approval").check()
+    w.click("Filter")
+    expect(w.field("Needs approval")).not_to_be_checked()
+    expect(w.field("Closed")).to_be_checked()
+    w.click("Restore defaults")
+    expect(w.field("Closed")).not_to_be_checked()
+    expect(w.field("Parked")).not_to_be_checked()
+    w.close()
     expect(row).to_be_visible()
     expect(w.root.get_by_role("columnheader", name="Last outcome")).to_have_count(0)
     expect(w.root.get_by_role("columnheader", name="Pipeline phase")).to_be_visible()
-    w.audit("card-settings")
+    w.click("Filter")
+    w.field("Search cards").fill("notes")
+    w.field("Parked").check()
+    w.click("Done")
+    w.click("Columns")
     w.click("Restore defaults")
-    expect(w.field("Card status")).to_have_value("Current")
+    w.close()
     expect(w.root.get_by_role("columnheader", name="Last outcome")).to_be_visible()
+    expect(w.root.get_by_role("columnheader", name="Pipeline phase")).to_have_count(0)
+    w.click("Filter")
+    expect(search).to_have_value("notes")
+    expect(w.field("Parked")).to_be_checked()
+    w.click("Restore defaults")
+    expect(search).to_have_value("")
+    w.close()
 
 
 if __name__ == "__main__":

@@ -1025,6 +1025,12 @@ function Scheduler() {
 }
 
 const limits = {
+  global_slots: [
+    'Global Worker slots',
+    0,
+    null,
+    'Includes project Workers and one-off local tasks. Zero disables the global limit. Staff use no slots.',
+  ],
   memory_mib: ['Available memory minimum (MiB)', 0, null, 'Free memory required before starting work.'],
   disk_mib: [
     'Free disk minimum (MiB)',
@@ -1148,7 +1154,7 @@ function Limits() {
           <h4>Before starting work</h4>
           <p>Set a resource threshold to zero to disable that check. See Stats for machine readings.</p>
         </div>
-        {fields('memory_mib', 'disk_mib', 'cpu_percent', 'cpu_temperature_c')}
+        {fields('global_slots', 'memory_mib', 'disk_mib', 'cpu_percent', 'cpu_temperature_c')}
         <h4>Recovery</h4>
         {fields('retries', 'run_minutes', 'miss_limit', 'miss_minutes')}
         {value.run_minutes > 55 && (

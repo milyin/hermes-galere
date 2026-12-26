@@ -32,9 +32,18 @@ For a local digest, [add an Ollama Worker](PIPELINES.md#choose-a-model-and-instr
 
 ## Worker slots
 
-A **slot** is capacity for one Worker invocation in a project. **Project → General → Worker slots** defaults to one. Card turns, scheduled Workers and conversations use slots. Staff run separately. Projects have independent limits. Extra slots can increase machine use and cost.
+A **slot** lets one Worker run at a time. Card turns, replies to queued messages and scheduled Workers each use one slot while they run. Staff run separately.
 
-If all slots are busy, a ready card waits. A scheduled occurrence that cannot start is skipped. When the previous instance of a job is still running, Galère also skips the next occurrence. Skips create no backlog. Check the reason before choosing **Run now**.
+- **Project → General → Worker slots** limits one project. The default is one.
+- **Settings → System → Global Worker slots** limits the total across all projects and [one-off Ollama tasks](SETUP.md#how-ollama-runs) on this installation. Zero disables the shared limit. Enter a positive whole number and choose **Save installation settings** to set a shared limit.
+
+Both limits apply. Suppose each project has two slots and the global limit is three. If one project is using two slots, a second project can use one. **Overview → Worker slots** shows project usage and, when enabled, the installation total. Lowering a limit lets active turns finish. New project Workers need room under both limits.
+
+Card priorities apply within each project. The scheduler checks projects in creation order, so a busy project can keep using all the shared slots. Set that project’s limit below the global limit to leave room for other projects.
+
+[![System settings with a shared limit of three Workers](images/machine-limits.png)](images/machine-limits.png)
+
+If either limit is full, ready cards and queued messages wait. A standalone Ollama task uses one global slot and no project slot. If the global limit is full, retry the command when a slot is free. A scheduled occurrence or **Run now** request that cannot start is skipped. When the previous instance of a job is still running, Galère also skips the next occurrence. Skips create no backlog. Check the reason in **Runs** before trying again.
 
 The gateway can check just before a job becomes due. Galère allows the next check to start the latest occurrence up to one polling interval plus 15 seconds late. With one-minute polling, a 10:00 intake can still start at 10:01:04. If the job runs every minute, only the 10:01 occurrence is eligible at that time. Earlier ones appear as missed. A profile reload or cleanup during the same check does not shorten this window.
 
@@ -64,13 +73,13 @@ Galère counts scheduled failures and skips across services, excluding skips due
 
 Open **Runs**. **Runs and skips** lists the newest starts first, one row per actual turn or skipped occurrence. A retry or a conversation with a Worker can add another row to the same card. The latest page updates automatically. Choose **Earlier runs** to inspect older entries.
 
-- Use **Find runs** to search the history for a card title, ID, link, pipeline, operation, result or error. Narrow the list by agent, trigger, status, scope and scheduled job. Switching to **Event journal** or **Stats** and back keeps the run filters and page. **Clear filters** returns to the complete list.
+- Choose **Filter** and use **Find runs** to search the history for a card title, ID, link, pipeline, operation, result or error. Narrow the list by agent, trigger, status, scope and scheduled job. Switching to **Event journal** or **Stats** and back keeps the run filters and page. **Filter → Clear** returns to the complete list.
 - Use **Trigger → Repair reassessment** for automatic post-update tests. The [repair notebook](SETUP.md#review-a-local-repair) records the decision even when the run log expires.
 - Use **Trigger → Forum mention** for Staff turns requested through [Forum](FORUM.md). Select the topic title to read the discussion. A mention stays queued while the profile is busy. The run appears here once reserved.
 - Choose **View run** for the log, events, model, input and result details. Open a card from its title. **Skipped** means the job never started. Read the reason and follow **View log** if the diagnostic entry is still available.
-- Use **Event journal** for changes between runs, such as a card being parked, a dependency update or a backup. **Filter activity** searches the events already loaded. Load earlier events to search further back.
+- Use **Event journal** for changes between runs, such as a card being parked, a dependency update or a backup. Choose **Filter** to search the events already loaded. Load earlier events to search further back.
 
-[![Runs and skipped starts for a simulated project, with filters and log links](images/runs.png)](images/runs.png)
+[![Runs and skipped starts for a simulated project, with the Filter button and log links](images/runs.png)](images/runs.png)
 
 ### Investigate a time interval
 
@@ -83,11 +92,11 @@ In **Stats**, choose the project or **All projects**, an interval and an earlier
   - Run blocks show the reported token count where space permits. Inspect the block or open **Events** for the full count. **Unavailable** means the run has no report yet. A reported zero is shown as zero.
   - **Card disk now** shows the latest size of the [whole card folder](CARDS.md#sessions-and-workspaces) alongside the run’s token count. Every run on the same card shares this reading, even in past intervals. Scheduled jobs have no card folder.
   - **Estimated tokens** stacks a color for each agent. Point to a time or focus the chart and use the arrow keys to see each agent’s share. Galère spreads the total evenly across each run because individual calls have no timestamps in the timeline. Only the part inside the selected window contributes. The chart omits runs without reports and counts each run once even when it appears in two lanes.
-  - **Machine health** uses thin red lines to mark the current CPU limit and the minimum available memory and free disk space from [Settings → System](#machine-limits). These limits also appear over earlier readings. A limit of zero hides its line.
+  - **Machine health** shows the current CPU usage and temperature limits and the minimum available memory and free disk space from [Settings → System](#machine-limits). Each dashed red line starts with its limit in %, °C or MiB. The same limits appear over earlier readings. Setting a limit to zero hides both the line and its label.
   - **Free disk** shows available space in MiB below the CPU chart. If card checkouts use another device, the chart labels distinguish **Hermes free disk** from **Scratch disk free space**. Projects sharing a device share one chart in **All projects**. A settings change can leave cards on more than one device.
-  - **CPU temperature** appears when the interval includes CPU readings. Each line tracks one sensor in °C. Point to a time or use the arrow keys to see each reading and the maximum across sensors at that time. A gap means the sensor had no reading. The single red line marks the current temperature limit when enabled.
+  - **CPU temperature** appears when the interval includes CPU readings. Each line tracks one sensor in °C. Point to a time or use the arrow keys to see each reading and the maximum across sensors at that time. A gap means the sensor had no reading. All sensors share one dashed red line when the temperature limit is enabled.
   - **Codex quota remaining** shows the percentage left in each reported account window. The gateway checks once per scheduler pulse when any project uses Codex. The quota is shared across projects and can include use outside Galère. A gap means there was no reading. Providers without account limits may never supply one.
-- **Events** gives a list for the same interval. Use it when blocks overlap or when you prefer text.
+- **Events** gives a list for the same interval. Use it when blocks overlap or when you prefer text. Choose [**Filter**](images/event-filter.png) to search by agent, card or reason. **Clear** brings back all events in the interval. Choose **Done** before you **Inspect** an event.
 - **Replies** lists each rejected Worker reply, the error category and field, the pipeline step, the Worker and model settings, and the final outcome. Use **View log** to inspect the redacted reply and the correction. A corrected attempt stays visible. Provider outages are recorded separately in **Runs → Event journal**.
 - **Usage** counts working time inside the interval. Waiting time covers the rest of a card’s life in that window. Token and cost totals use available reports for entire overlapping runs. A dash means cost data is missing. Adjacent windows can count the same run’s reported cost twice.
 
