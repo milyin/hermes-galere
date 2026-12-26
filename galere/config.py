@@ -28,7 +28,8 @@ RepoName = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9-]+/[A-Za-z0-9_
 Account = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}$")]
 Label = Annotated[str, StringConstraints(min_length=1, max_length=50, pattern=r"^[^\r\n,]+$")]
 Prompt = Annotated[str, StringConstraints(max_length=32000)]
-Model = Annotated[str, StringConstraints(pattern=r"^([a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,150})?$")]
+MODEL_ID = r"[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,150}"
+Model = Annotated[str, StringConstraints(pattern=rf"^({MODEL_ID})?$")]
 Effort = Literal["none", "minimal", "low", "medium", "high", "xhigh"]
 STAFF = {"GitHubManager", "ProjectManager", "Technician", "RepairService"}
 UMBRELLA = "umbrella"
@@ -165,6 +166,7 @@ class Agent(Document):
 
 class Staff(Agent):
     provider: Model = ""
+    effort: Effort | Literal["max", "ultra", "persistent"] = "high"
 
 
 class Worker(Agent):

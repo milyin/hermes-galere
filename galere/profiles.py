@@ -11,7 +11,7 @@ from .config import STAFF
 from .store import Error
 
 
-def _managed(tx, directory, row):
+def is_managed(tx, directory, row):
     role, project = row["role"], row["project"]
     return (
         role in STAFF
@@ -62,7 +62,7 @@ def _refresh(store, row, deadline, *, force=False, launching=""):
                 return False
             if build and not force and tx.option(key) == build:
                 return True
-            managed = _managed(tx, directory, row)
+            managed = is_managed(tx, directory, row)
             busy = tx.one(
                 """SELECT 1 FROM runs WHERE kind='staff' AND worker=? AND project=?
                 AND handled=0 AND id<>?""",
@@ -120,7 +120,7 @@ def refresh_idle(store):
 def _current(store, row, disk):
     try:
         with store.transaction(read=True) as tx:
-            if not _managed(tx, host.home(store) / "profiles" / row["name"], row):
+            if not is_managed(tx, host.home(store) / "profiles" / row["name"], row):
                 return False
         proc = host.hermes(store, "gateway", "attach", "--json", profile=row["name"], timeout=20)
         return activation.matches(activation._plugin_status(json.loads(proc.stdout)), disk)

@@ -8,11 +8,13 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from galere import VERSION, activation, diagnostics, host, profiles, runtime
+from galere import VERSION, activation, diagnostics, host, profiles, runtime, staff_models
+from galere.config import settings
 from galere.service import Service
 from galere.store import Error, Store
 
 from .fake import project as project_config
+from .fake import resolve_reasoning
 
 BUILD = activation.LOADED_BUILD
 OLD = "f" * 16
@@ -321,3 +323,251 @@ def test_legacy_manager_build_check_and_refresh(managed, tmp_path, monkeypatch, 
         assert tx.option("profile-build-" + name) == BUILD
         assert tx.option("profile-suffix-" + project) is None
         assert tx.one("SELECT * FROM profiles WHERE name=?", name) == row
+
+
+@pytest.fixture
+def reasoning(monkeypatch):
+    monkeypatch.setattr(staff_models, "_resolve", resolve_reasoning)
+
+
+def test_staff_models_scoped_live_and_filtered(reasoning, setup_profiles, monkeypatch, tmp_path):
+    app = setup_profiles
+    project = app.projects.create(project_config())
+    gm = app.operator("profile", dict(project=project, role="GitHubManager"))
+    pm = app.operator("profile", dict(project=project, role="ProjectManager"))
+    repair = app.operator("profile", dict(role="RepairService"))
+    reads = []
+
+    def config(path):
+        reads.append(path)
+        if path == tmp_path:
+            return dict(model="main-model")
+        if path.name == pm:
+            raise OSError("private diagnostic")
+        return {
+            "model": dict(provider="custom:lab", default="local/model:2", base_url="private endpoint"),
+            "agent": dict(reasoning_effort="low", extra="private"),
+            "providers": {"lab": {"api_key": "private", "models": ["local/model:2"]}},
+        }
+
+    monkeypatch.setattr(staff_models, "_config", config)
+    monkeypatch.setattr(staff_models, "_catalog", Mock(side_effect=ImportError))
+    monkeypatch.setitem(
+        sys.modules,
+        "hermes_cli.providers",
+        SimpleNamespace(custom_provider_slug=lambda name, key: "custom:" + key),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "hermes_cli.config",
+        SimpleNamespace(
+            get_compatible_custom_providers=lambda cfg: [
+                dict(
+                    provider_key="lab",
+                    name="private",
+                    model="local/model:2",
+                    models=["local/model:2", "https://private", "extra"],
+                )
+            ]
+        ),
+    )
+    data = app.read("staff_models", dict(project=project, profile=repair))
+    assert data["main"]["model"] == "main-model" and not data["catalog"]
+    assert data["profiles"] == {
+        gm: dict(
+            provider="custom:lab",
+            model="local/model:2",
+            effort="low",
+            custom={"custom:lab": ["local/model:2", "extra"]},
+        ),
+        pm: None,
+    }
+    assert "private" not in json.dumps(data)
+    assert tmp_path / "profiles" / repair not in reads
+    assert set(app.read("staff_models", {})["profiles"]) == {repair}
+    (tmp_path / "profiles" / gm / "config.yaml").symlink_to(tmp_path / "config.yaml")
+    (tmp_path / "profiles" / pm / "plugins/galere").unlink()
+    reads.clear()
+    assert app.read("staff_models", dict(project=project))["profiles"] == {gm: None}
+    assert reads == [tmp_path]
+
+
+def test_profile_seed_terminal_change_and_explicit_reconciliation(reasoning, managed, monkeypatch, tmp_path):
+    store, _, repair, _ = managed
+    name = repair["name"]
+    root = dict(model=dict(provider="main", default="starter"))
+    live = dict(model={}, agent={})
+
+    def set_key(store, command, verb, key, value, *, profile):
+        assert (command, verb, profile) == ("config", "set", name)
+        section, field = key.split(".")
+        live[section][field] = value
+
+    monkeypatch.setattr(host, "hermes", Mock(side_effect=set_key))
+    monkeypatch.setattr(staff_models, "_config", lambda path: root if path == tmp_path else live)
+    host.configure_profile(store, name)
+    assert live == dict(model=dict(provider="main", default="starter"), agent=dict(reasoning_effort="xhigh"))
+    root["model"]["default"] = "new-main"
+    live["model"].update(provider="local", default="terminal")
+    host.hermes.reset_mock()
+    host.configure_profile(store, name)
+    host.hermes.assert_not_called()
+    with store.transaction() as tx:
+        cfg = settings(tx)
+        cfg["staff"]["RepairService"].update(provider="custom:lab", model="chosen", effort="ultra")
+        tx.set_option("settings", cfg)
+    host.configure_profile(store, name)
+    assert live == dict(
+        model=dict(provider="custom:lab", default="chosen"), agent=dict(reasoning_effort="ultra")
+    )
+    live["model"]["default"] = "drift"
+    host.hermes.reset_mock()
+    host.configure_profile(store, name)
+    host.hermes.assert_called_once_with(store, "config", "set", "model.default", "chosen", profile=name)
+
+
+def test_staff_run_records_profile_without_changing_cli(reasoning, managed, monkeypatch):
+    store, _, repair, _ = managed
+    monkeypatch.setattr(profiles, "before_turn", Mock())
+    monkeypatch.setattr(runtime.prompts, "staff", Mock(return_value="ask"))
+    monkeypatch.setattr(
+        staff_models, "_config", lambda path: dict(model=dict(provider="local", default="live-model"))
+    )
+    process = Mock(return_value=Mock(returncode=0))
+    monkeypatch.setattr(runtime.subprocess, "Popen", process)
+    monkeypatch.setattr(runtime, "_staff_output", Mock(return_value=(dict(exit_code=0, text="reply"), b"")))
+    cfg = dict(model="", provider="", effort="high")
+    run = dict(worker=repair["role"], project="", context={}, config=cfg)
+    runtime._staff(store, run, Mock(), Mock())
+    argv = process.call_args.args[0]
+    assert "--provider" not in argv and "--model" not in argv
+    assert argv[-2:] == ["--reasoning", "high"]
+    assert cfg == dict(provider="local", model="live-model", effort="high")
+
+
+def test_unrelated_settings_do_not_reconcile_other_roles(setup_profiles):
+    app = setup_profiles
+    tech = app.operator("profile", dict(role="Technician"))
+    app.operator("profile", dict(role="RepairService"))
+    host.configure_profile.reset_mock()
+    cfg = app.read("overview", {})["settings"]
+    cfg["staff"]["RepairService"]["prompt"] = "Read the run log first."
+    app.operator("settings", dict(settings=cfg))
+    host.configure_profile.assert_not_called()
+    cfg["staff"]["Technician"]["effort"] = "max"
+    app.operator("settings", dict(settings=cfg))
+    host.configure_profile.assert_called_once_with(app.store, tech)
+
+
+def test_profile_ids_do_not_expand_environment_references(reasoning, tmp_path, monkeypatch):
+    raw = {"model": {"provider": "custom", "default": "${PRIVATE_VALUE}"}}
+    merged = {"model": {"provider": "custom", "default": "private-value"}}
+    reader = Mock()
+    reader.read.side_effect = [raw, merged]
+    config_store = Mock()
+    config_store.for_home.return_value = reader
+    monkeypatch.setitem(sys.modules, "hermes_cli.config_store", SimpleNamespace(ConfigStore=config_store))
+    assert staff_models.read_selection(tmp_path) == dict(provider="custom", model="", effort="")
+
+
+def test_reasoning_switch_and_disabled_cli_value(managed, reasoning, monkeypatch):
+    store, _, repair, _ = managed
+    live = dict(
+        model="old", agent=dict(reasoning_effort="high", reasoning_overrides={"old": False, "new.2": "high"})
+    )
+    monkeypatch.setattr(staff_models, "_config", lambda path: live)
+    assert staff_models.selection(live)["effort"] == "none"
+    with store.transaction() as tx:
+        cfg = settings(tx)
+        cfg["staff"]["RepairService"].update(model="new.2", effort="none")
+        tx.set_option("settings", cfg)
+    cli = Mock()
+    monkeypatch.setattr(host, "hermes", cli)
+    host.configure_profile(store, repair["name"])
+    assert cli.call_args_list == [
+        call(store, "config", "set", "model.default", "new.2", profile=repair["name"]),
+        call(store, "config", "set", r"agent.reasoning_overrides.new\.2", "disabled", profile=repair["name"]),
+    ]
+
+
+def test_reasoning_cli_uses_the_destination_format(reasoning):
+    mapping = {"enabled": True, "effort": "medium"}
+    config = dict(agent=dict(reasoning_effort=mapping, reasoning_overrides={"scalar": "high"}))
+    key, current, literal = staff_models.effort_setting(config, "other", "none")
+    assert (key, current) == ("agent.reasoning_effort", "medium")
+    assert json.loads(literal) == {"enabled": False}
+    assert staff_models.effort_setting(config, "scalar", "none") == (
+        "agent.reasoning_overrides.scalar",
+        "high",
+        "disabled",
+    )
+
+    config = dict(agent=dict(reasoning_effort="high", reasoning_overrides={"new.2": mapping}))
+    key, current, literal = staff_models.effort_setting(config, "new.2", "low")
+    assert (key, current) == (r"agent.reasoning_overrides.new\.2", "medium")
+    assert json.loads(literal) == {"enabled": True, "effort": "low"}
+
+
+def test_persistent_checks_inherited_route_and_rejects_an_invalid_save(managed, reasoning, monkeypatch):
+    store, _, _, _ = managed
+    service = Service(store)
+    live = dict(model=dict(provider="openai-codex", default="gpt-6.3-astra"))
+    monkeypatch.setattr(staff_models, "_config", lambda path: live)
+    monkeypatch.setattr(
+        staff_models,
+        "_persistent",
+        lambda cfg, p, m: (
+            (p or cfg["model"]["provider"], m or cfg["model"]["default"]) == ("openai-codex", "gpt-6.3-astra")
+        ),
+    )
+    monkeypatch.setattr(host, "configure_profile", Mock())
+    assert service.read("staff_reasoning", dict(role="RepairService"))
+    assert not service.read("staff_reasoning", dict(role="RepairService", provider="other"))
+    with store.transaction(read=True) as tx:
+        cfg = settings(tx)
+    cfg["staff"]["RepairService"].update(effort="persistent")
+    service.operator("settings", dict(settings=cfg))
+    cfg["staff"]["RepairService"].update(model="gpt-5.4")
+    with pytest.raises(Error, match="persistent"):
+        service.operator("settings", dict(settings=cfg))
+    with store.transaction(read=True) as tx:
+        assert settings(tx)["staff"]["RepairService"]["model"] == ""
+
+
+def test_manager_provider_change_checks_retained_endpoint(setup_profiles, reasoning, monkeypatch):
+    app = setup_profiles
+    project = app.projects.create(project_config())
+    app.operator("profile", dict(project=project, role="GitHubManager"))
+    model = dict(provider="custom", default="local", base_url="http://localhost:11434/v1", api_mode="chat")
+    monkeypatch.setattr(staff_models, "_config", lambda path: {"model": model})
+    check = Mock(side_effect=lambda provider, name, mode, url: not mode and not url)
+    retain_route = Mock()
+    for module, attrs in {
+        "agent.reasoning_effort": dict(route_supports_persistent_reasoning=check),
+        "hermes_cli.route_identity": dict(drop_stale_model_route=retain_route),
+        "hermes_cli.config": dict(get_compatible_custom_providers=lambda cfg: []),
+        "hermes_cli.providers": dict(custom_provider_aliases=Mock()),
+        "hermes_cli.models": dict(normalize_provider=str),
+        "hermes_constants": dict(VALID_REASONING_EFFORTS={"persistent"}),
+    }.items():
+        monkeypatch.setitem(sys.modules, module, SimpleNamespace(**attrs))
+
+    route = dict(provider="openai-codex", model="gpt-6.3-astra")
+    query = dict(project=project, role="GitHubManager", **route)
+    assert not app.read("staff_reasoning", query)
+    retain_route.assert_called_once_with(model, route["provider"], {"model": model})
+    assert retain_route.call_args.args[0] is not model
+    check.assert_called_once_with(route["provider"], route["model"], model["api_mode"], model["base_url"])
+    with app.store.transaction(read=True) as tx:
+        saved = tx.project(project)
+    staff = saved["config"]["staff"]
+    staff["GitHubManager"].update(**route, effort="persistent")
+    with pytest.raises(Error, match="persistent"):
+        app.configure(project, saved)
+    # After terminal setup the same choice is valid and another role can be edited.
+    model.clear()
+    model.update(provider=route["provider"], default=route["model"])
+    assert app.read("staff_reasoning", query)
+    saved["revision"] = app.configure(project, saved)
+    staff["ProjectManager"]["prompt"] = "Review the project priorities."
+    app.configure(project, saved)
