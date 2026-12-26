@@ -495,6 +495,11 @@ class Scheduler:
             agent["publications"] = state["publications"]
             context["step_prompt"] = state["prompt"]
             context["reason"] = card["reason"]
+            if library.has(state, "review") and card["source"] and card["generation"] > 1:
+                context["fresh_review"] = True
+                prior = tx.option("restart-review-" + card["id"])
+                if prior:
+                    context["restart_review"] = prior["links"]
             if library.has(state, "assessment"):
                 context["assessment"] = dict(plan=cards.plan(tx, card), subtasks=card.get("subtasks", {}))
             if library.has(state, "findings"):

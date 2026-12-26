@@ -34,6 +34,12 @@ def evidence(items, url, operator):
     raise InvalidAgreement("The referenced decision did not come from the configured operator")
 
 
+def new_publications(items, existing):
+    if existing is None:
+        return items
+    return [item for item in items if item.get("html_url") and item["html_url"] not in existing]
+
+
 def approval_links(urls, comment):
     """Separate an issue decision from the PR comments selected by the Manager."""
     pulls = {url.casefold(): url for url in urls}
@@ -276,8 +282,10 @@ class Manager:
     def check_delivery(self, run, links):
         """Check each PR against its actual base before sending the work for review."""
         conflicts, pending = [], []
+        heads = {}
         for url in deliveries(self.cfg, links):
             pull = self.gh.pull(url)
+            heads[url] = pull["head"]["sha"]
             if pull["state"] == "open":
                 if pull.get("mergeable") is False or pull.get("mergeable_state") == "dirty":
                     conflicts.append(url)
@@ -298,6 +306,123 @@ class Manager:
             )
         if pending:
             raise Unavailable("GitHub is computing mergeability for " + ", ".join(pending))
+        return heads
+
+    def before_review(self, run):
+        """Identical signatures can recur. Exclude publications predating this review."""
+        key = "restart-review-" + run["card"]
+        publications = "restart-publications-" + run["card"]
+        with self.store.transaction(read=True) as tx:
+            prior = tx.option(key)
+            baseline = tx.option(publications, {})
+        ctx = run["context"]
+        if prior and prior["generation"] != run["generation"]:
+            raise Error("This review was superseded.")
+        # A Developer may have published before the first review of this
+        # generation. In that case the current links replace the old delivery.
+        urls = deliveries(self.cfg, prior["links"] if prior else ctx["links"])
+        seen = baseline.get("pulls", [])
+        pending = [url for url in urls if url not in seen]
+        if not pending:
+            return
+        existing = list(baseline.get("existing", []))
+        if not baseline:
+            issue = self.gh.issue(ctx["source"])
+            existing.extend(c["html_url"] for c in issue["comments_log"] if c.get("html_url"))
+        heads = {}
+        for url in pending:
+            pull = self.gh.pull(url)
+            heads[url] = pull["head"]["sha"]
+            existing.extend(
+                c["html_url"] for c in pull["comments_log"] + pull["reviews"] if c.get("html_url")
+            )
+        # Keep the first observation of each PR across retries and rework.
+        with self.store.transaction("supervisor") as tx:
+            if (
+                tx.card(run["card"])["generation"] != run["generation"]
+                or tx.run(run["id"])["cancel"]
+                or tx.option(key) != prior
+                or tx.option(publications, {}) != baseline
+            ):
+                raise Error("This review was superseded.")
+            if prior:
+                tx.set_option(key, {**prior, "heads": heads})
+            tx.set_option(
+                publications,
+                dict(generation=run["generation"], existing=existing, pulls=seen + pending),
+            )
+
+    def _excluded_publications(self, card, generation):
+        with self.store.transaction(read=True) as tx:
+            baseline = tx.option("restart-publications-" + card)
+        if baseline and baseline["generation"] == generation:
+            return set(baseline["existing"])
+        return None
+
+    def _check_restart_scope(self, card, generation, urls, *, review=None):
+        """Check the exact PR set at review, confirmation and Merger preflight."""
+        if generation == 1:
+            return
+        with self.store.transaction(read=True) as tx:
+            baseline = tx.option("restart-publications-" + card, {})
+            # A verified report supersedes a PR review. Editing links alone cannot do so.
+            latest = tx.one(
+                """SELECT metrics FROM runs WHERE card=? AND generation=? AND state='finished'
+                   AND purpose!='dialogue'
+                   AND json_extract(metrics,'$.published') IN ('delivery','review','report')
+                   ORDER BY rowid DESC LIMIT 1""",
+                card,
+                generation,
+            )
+        receipt = latest["metrics"] if latest else {}
+        if not urls and not receipt.get("reviewed_pulls"):
+            return
+        if review is not None:
+            # A previous attempt may have seen more PRs than this Reviewer received.
+            dispatched = deliveries(self.cfg, review.get("restart_review", review["links"]))
+            expected = receipt.get("delivery_heads", receipt.get("reviewed_pulls", dispatched))
+            if set(urls) != set(dispatched):
+                raise Error("Return only the dispatched PRs or decline to request a new publication.")
+        elif not baseline and receipt.get("published") != "review":
+            # A custom pipeline may have no independent PR review.
+            return
+        else:
+            expected = receipt.get("reviewed_pulls", [])
+        if (
+            baseline.get("generation") != generation
+            or not set(urls).issubset(baseline.get("pulls", []))
+            or set(urls) != set(expected)
+        ):
+            raise InvalidAgreement(
+                "The delivery set changed. Request a Developer publication and fresh review of every PR."
+            )
+
+    def _prior_delivery(self, row, url, pull, links, existing):
+        """Recheck only the previous Developer's signed PR for this exact task."""
+        with self.store.transaction(read=True) as tx:
+            prior = tx.option("restart-review-" + row["id"])
+            if not prior or prior["generation"] != row["generation"]:
+                return False
+            if not prior["run"] and not self._assigned(row, "develop"):
+                return False
+            if not prior["run"] or existing is None:
+                raise InvalidAgreement("Request a fresh Developer publication and review.")
+            run = tx.run(prior["run"])
+        # Older installations retained the delivery links but no head receipt.
+        # Always verify the live task link, exact PR, App and original signature.
+        heads = run["metrics"].get("delivery_heads", prior["heads"])
+        if (
+            run["card"] != row["id"]
+            or steps.publication(run["config"], run["result"]) != "delivery"
+            or prior["source"] != row["source"]
+            or heads != prior["heads"]
+            or heads.keys() != set(deliveries(self.cfg, links))
+            or heads.get(url) != pull["head"]["sha"]
+        ):
+            raise InvalidAgreement("The delivery changed. Request a fresh Developer publication.")
+        repo = reference(self.cfg, url, "pull")[0]["name"]
+        self._find_signed([run["config"]], "Developer", repo, [pull, *pull["comments_log"]])
+        return True
 
     def check_review(self, run, links):
         """Check the current reviewer's own publication before asking for approval."""
@@ -319,35 +444,52 @@ class Manager:
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
             return
+        if run["context"].get("fresh_review"):
+            try:
+                self._check_restart_scope(run["card"], run["generation"], urls, review=run["context"])
+            except InvalidAgreement as exc:
+                raise Error(str(exc)) from exc
+        existing = self._excluded_publications(run["card"], run["generation"])
+        restarted = self.card(run["card"]) if "restart_review" in run["context"] else None
         for url in urls:
             repo, _, _ = reference(self.cfg, url)
             pull = self.gh.pull(url)
             if not linked(pull["body"], run["context"]["source"]):
                 raise Error("The reviewed delivery must reference the original issue.")
             try:
+                notes = pull["comments_log"] + pull["reviews"]
+                if restarted:
+                    self._prior_delivery(restarted, url, pull, links, existing)
                 self._find_signed(
                     [run["config"]],
                     "Reviewer",
                     repo["name"],
-                    pull["comments_log"] + pull["reviews"],
+                    new_publications(notes, existing),
                     head=pull["head"]["sha"],
                 )
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
+        return urls
 
     def _delivery_evidence(self, row, url, pull, decision, comment):
         repo = reference(self.cfg, url)[0]["name"]
         notes = pull["comments_log"] + pull["reviews"]
-        if self._assigned(row, "develop") or self._authors(row, "Developer"):
+        existing = self._excluded_publications(row["id"], row["generation"])
+        prior = self._prior_delivery(row, url, pull, row["links"], existing)
+        if not prior and (self._assigned(row, "develop") or self._authors(row, "Developer")):
             self._signed(row, "Developer", repo, [pull, *notes])
         head = pull["head"]["sha"]
         if comment:
-            return self._self_approval(row, url, pull, head, comment)
-        if self._assigned(row, "review") or self._authors(row, "Reviewer"):
-            self._signed(row, "Reviewer", repo, notes, head=head)
-        return {"approval": self._approval(pull, decision)}
+            proof = self._self_approval(row, url, pull, head, comment, existing)
+        else:
+            if existing is not None or self._assigned(row, "review") or self._authors(row, "Reviewer"):
+                self._signed(row, "Reviewer", repo, new_publications(notes, existing), head=head)
+            proof = {"approval": self._approval(pull, decision)}
+        if existing and proof["approval"] in existing:
+            raise InvalidAgreement("Obtain a fresh review and operator approval after restart.")
+        return proof
 
-    def _self_approval(self, row, url, pull, head, comment):
+    def _self_approval(self, row, url, pull, head, comment, existing):
         """Bind the Operator's own PR to a conversation comment and a separate accepted review."""
         if actor(pull) != self.operator:
             raise InvalidAgreement("Only the operator's own PR can use a PR approval comment")
@@ -376,7 +518,7 @@ class Manager:
             raise InvalidAgreement("Read the latest operator message and obtain fresh approval")
         repo = reference(self.cfg, url)[0]["name"]
         independent = [n for n in pull["comments_log"] + pull["reviews"] if actor(n) != self.operator]
-        review = self._signed(row, "Reviewer", repo, independent, head=head)
+        review = self._signed(row, "Reviewer", repo, new_publications(independent, existing), head=head)
         return {
             "approval": link,
             "comment_digest": digest(note),
@@ -385,7 +527,8 @@ class Manager:
         }
 
     def _verify_self_approval(self, row, url, pull, record):
-        current = self._self_approval(row, url, pull, record["head"], record["approval"])
+        existing = self._excluded_publications(row["id"], row["generation"])
+        current = self._self_approval(row, url, pull, record["head"], record["approval"], existing)
         if not current.items() <= record.items():
             raise InvalidAgreement("The recorded PR approval or independent review changed")
 
@@ -486,6 +629,7 @@ class Manager:
         issue = self.gh.issue(row["source"])
         urls = deliveries(self.cfg, row["links"])
         self._scope(row, issue, urls)
+        self._check_restart_scope(row["id"], row["generation"], urls)
         comment, selected = approval_links(urls, data.get("comment"))
         decision = self._decision(issue, comment)
         accepted = {"comment": comment, "operator": self.operator, "pulls": {}}
@@ -548,6 +692,10 @@ class Manager:
 
     def preflight(self, row):
         """Re-check after waiting on prerequisites, before the Merger receives any work."""
+        urls = deliveries(self.cfg, row["links"])
+        if set(urls) != row["acceptance"]["pulls"].keys():
+            raise InvalidAgreement("The delivery set changed after approval.")
+        self._check_restart_scope(row["id"], row["generation"], urls)
         issue = self.gh.issue(row["source"])
         decision = self._agreement(row, issue)
         for url, record in row["acceptance"]["pulls"].items():

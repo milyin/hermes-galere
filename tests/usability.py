@@ -64,7 +64,7 @@ class BrowserHome:
         self.engine = Scheduler(self.store, self, probe=lambda: dict(self.metrics))
         self.service.engine = lambda: self.engine
         self.pending = []
-        self.service.update_profiles = lambda _p: None
+        self.service.update_profiles = lambda _p, _before, _after: None
         for module, name, fn in [
             (host, "installation", lambda: (self.store, self.staff)),
             (host, "prerequisites", lambda: self.tools),

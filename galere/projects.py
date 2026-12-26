@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 
-from . import cards, diagnostics, documents, host
+from . import cards, diagnostics, documents, host, staff_models
 from .config import App, BackupSource, Project
 from .safe_text import public
 from .scheduler import set_jobs
@@ -230,6 +230,7 @@ class Projects:
         return history.id
 
     def _insert(self, project, cfg, rev, paused):
+        staff_models.validate_efforts(self.store, project, cfg["staff"])
         with self.store.transaction("operator") as tx:
             tx.execute(
                 "INSERT INTO projects(id,config,revision,paused,created) VALUES(?,?,?,?,?)",
