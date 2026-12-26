@@ -149,7 +149,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <ul>
 <li>A successful call returns <code>{&quot;ok&quot;:true,&quot;value&quot;:...}</code>. Check the value too. For example, <code>run</code> can skip an occurrence and <code>sync</code> can report a conflict.</li>
 <li>An optional top-level <code>trace</code> on <code>/action</code> groups related calls in the <a href="/hermes-galere/pr-preview/pr-123/docs/schedules/#diagnostic-log">diagnostic log</a>. Use 20 random lowercase hexadecimal characters for each attempt. A retry should get a fresh value. This field only helps filter the log. It gives no authority and does not prevent duplicate execution.</li>
-<li>A refused operation returns <code>ok: false</code> and an actionable <code>error</code>. Optional <code>fields</code> maps dotted paths such as <code>repositories.0.branch</code> to corrections. Array indices start at zero. Retain the draft, display the hint beside its field and focus the first invalid control.</li>
+<li>A refused operation returns <code>ok: false</code> and an actionable <code>error</code>. Optional <code>fields</code> maps dotted paths such as <code>resources.0.branch</code> to corrections. Array indices start at zero. Retain the draft, display the hint beside its field and focus the first invalid control.</li>
 <li>An invalid request envelope returns HTTP 422 with <code>detail</code>. Use JSON numbers for IDs supplied by GitHub and real booleans for switches. Internal Galère IDs are strings.</li>
 <li>If the connection fails during a change, reread the state before repeating the request. Creating a project, queueing a message and running a schedule can have effects even if the reply is lost.</li>
 <li>Responses can include private links, code, transcripts and prompts. Keep them out of public logs. Never include a key in an action, project document, chat or Staff call.</li>
@@ -237,7 +237,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>detail</code></td>
-<td><code>card</code>. Card workflow details, dependencies, events, sessions, runs, queued message IDs and <code>topics</code> linked to the card. <code>cleanup_pending</code> stays true until the active card directory is released. <code>saved_workspaces</code> lists recovery events (<code>seq</code>, <code>message</code>) newest first, including entries older than the recent activity window. <code>terminal</code> names the Worker in control or is null. A current Codex or Copilot session can include <code>command</code> for the operator to copy. It contains no credentials.</td>
+<td><code>card</code>. Card workflow details, dependencies, events, sessions, runs, queued message IDs and <code>topics</code> linked to the card. <code>cleanup_pending</code> stays true until the active card scratch directory is released. <code>saved_workspaces</code> lists recovery events (<code>seq</code>, <code>message</code>) newest first, including entries older than the recent activity window. <code>terminal</code> names the Worker in control or is null. A current Codex or Copilot session can include <code>command</code> for the operator to copy. It contains no credentials.</td>
 </tr>
 <tr>
 <td><code>session</code></td>
@@ -257,7 +257,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>check_scratch</code></td>
-<td>Supply <code>workspace_root</code> as an absolute directory or an empty string for Hermes storage. Returns <code>ok</code> or a field <code>error</code> without changing the project.</td>
+<td>Supply <code>project_scratch_directory</code> as an absolute directory or an empty string for Hermes storage. Returns <code>ok</code> or a field <code>error</code> without changing the project.</td>
 </tr>
 <tr>
 <td><code>workspace_usage</code></td>
@@ -277,6 +277,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 </tbody>
 </table></div>
+<p>Project configuration uses a <code>resources</code> list. Each GitHub repository has <code>type: github_repository</code>, a <code>name</code> in <code>owner/repo</code> form and its own destination <code>branch</code>. The <a href="/hermes-galere/pr-preview/pr-123/docs/configuration/#project-scratch-directory">project scratch directory</a> is configured separately. Older configuration inputs are <a href="/hermes-galere/pr-preview/pr-123/docs/configuration/#project-resources-and-identities">accepted on read</a>. Responses and field errors use the current names.</p>
 <p>Try this minimal <code>template</code> request without credentials. It validates the document without contacting GitHub. All values are illustrative.</p>
 <pre><code class="language-json">{
   &quot;action&quot;: &quot;template&quot;,
@@ -285,7 +286,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
       &quot;name&quot;: &quot;Widget&quot;,
       &quot;operator&quot;: &quot;alex&quot;,
       &quot;label&quot;: &quot;galere-main&quot;,
-      &quot;repositories&quot;: [{&quot;name&quot;: &quot;acme/widget&quot;, &quot;branch&quot;: &quot;main&quot;}],
+      &quot;resources&quot;: [{&quot;type&quot;: &quot;github_repository&quot;, &quot;name&quot;: &quot;acme/widget&quot;, &quot;branch&quot;: &quot;main&quot;}],
       &quot;apps&quot;: {&quot;default&quot;: {&quot;id&quot;: 123456, &quot;slug&quot;: &quot;galere-acme&quot;, &quot;installation&quot;: 987654}}
     }
   }
@@ -341,7 +342,8 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <ul>
 <li><code>destination</code> contains the assigned <code>worker</code>, decision <code>wait</code> or automatic <code>operation</code>. It is null for a closed card or an unavailable step.</li>
 <li><code>run</code>, <code>run_state</code>, <code>run_worker</code> and <code>run_purpose</code> describe the active run, or are null. The running Worker can differ from the assignment during a dialogue.</li>
-<li><code>last_outcome</code> records the latest operation result for this generation, or null before the first result. <code>closed</code>, <code>hold</code> and <code>stop</code> are independent. A step awaiting intervention has a <code>stop</code> of <code>blocked</code>, <code>stalled</code> or <code>invalid</code>.</li>
+<li><code>last_outcome</code> records the latest operation result for this generation, or null before the first result. <code>last_outcome_pipeline</code> and <code>last_outcome_step</code> identify where that result was recorded. Both are null before the first result or when the source is unknown.</li>
+<li><code>closed</code>, <code>hold</code> and <code>stop</code> are independent. A step awaiting intervention has a <code>stop</code> of <code>blocked</code>, <code>stalled</code> or <code>invalid</code>.</li>
 <li><code>unmet</code> lists the <code>id</code>, <code>name</code> and <code>title</code> of each unmet prerequisite. The card's <code>waiting</code> lists their IDs. On a timeline lane <code>waiting</code> measures seconds in the selected window.</li>
 </ul>
 <p>A waiting card has <code>snapshot: null</code>. At the first successful reservation Galère saves the reachable <code>pipelines</code>, <code>steps</code>, <code>loop_limit</code>, <code>workers</code>, <code>base_prompts</code> and project <code>instructions</code>. The snapshot also includes <code>origin</code>, <code>active</code>, <code>state</code>, a content <code>revision</code> and the configuration Git commit in <code>version</code>. Version 2 graphs keep their inline steps and <code>signals</code>. Older archived cards retain their original format. A pipeline starting with an operator decision captures its definition on acceptance if no Worker has run.</p>
@@ -443,7 +445,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>scheduler</code></td>
-<td><code>enabled</code> and optional <code>minutes</code> (1, 2, 5, 10, 15 or 30). Controls the shared Hermes cron job, including backups and maintenance. Starting checks prerequisites and unpaused projects. An unavailable configured cards scratch directory pauses the affected project. Stopping preserves individual pause flags.</td>
+<td><code>enabled</code> and optional <code>minutes</code> (1, 2, 5, 10, 15 or 30). Controls the shared Hermes cron job, including backups and maintenance. Starting checks prerequisites and unpaused projects. An unavailable configured project scratch directory pauses the affected project. Stopping preserves individual pause flags.</td>
 </tr>
 <tr>
 <td><code>pause</code>, <code>resume</code></td>
@@ -513,7 +515,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>card.restart</code></td>
-<td>Clear sessions and approval, save the previous nonempty card directory and queue the latest workflow. Omit <code>step</code> to use the entry. To select a starting step, use a key from <code>detail</code> → <code>restart.steps</code>. Pass <code>restart.pipeline</code> as <code>pipeline</code> alongside <code>step</code> to reject a changed pipeline name. The <code>workspace.saved</code> event identifies the recovery folder and checkouts.</td>
+<td>Clear sessions and approval, save the previous nonempty card scratch directory and queue the latest workflow. Omit <code>step</code> to use the entry. To select a starting step, use a key from <code>detail</code> → <code>restart.steps</code>. Pass <code>restart.pipeline</code> as <code>pipeline</code> alongside <code>step</code> to reject a changed pipeline name. The <code>workspace.saved</code> event identifies the recovery folder and checkouts.</td>
 </tr>
 <tr>
 <td><code>card.delete</code></td>
@@ -673,9 +675,9 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <li>After authorization call <code>upstream.publish</code> with only <code>topic</code>. The owner profile checks the App grant and creates a single commit from the reviewed changes. The service verifies the remote tree, parent, commit message, PR author, branches and text. It returns <code>url</code> and <code>head</code> and saves them as <code>pull_request</code> and <code>upstream_head</code> on the repair. Repeating a completed request returns the saved result.</li>
 </ol>
 <p>The audit trail records the proposal in <code>repair.upstream_requested</code>, each attempted GitHub write and authorization post in <code>repair.upstream_write</code>, and the verified result in <code>repair.published</code>. A partial attempt can leave a public branch. Retry the same topic to check for that branch and any existing PR, including closed ones. The service refuses conflicting evidence and never force-pushes, reopens or merges.</p>
-<p>For exact schemas and transition checks see <a href="https://github.com/milyin/hermes-galere/blob/437e23ffcb2ed0e27162dfeac31050868f3b6e55/galere/config.py">configuration</a>, <a href="https://github.com/milyin/hermes-galere/blob/437e23ffcb2ed0e27162dfeac31050868f3b6e55/galere/service.py">operator services</a>, <a href="https://github.com/milyin/hermes-galere/blob/437e23ffcb2ed0e27162dfeac31050868f3b6e55/galere/cards.py">card commands</a> and <a href="https://github.com/milyin/hermes-galere/blob/437e23ffcb2ed0e27162dfeac31050868f3b6e55/galere/staff.py">Staff roles</a>.</p>
+<p>For exact schemas and transition checks see <a href="https://github.com/milyin/hermes-galere/blob/bcaacd9a6deba688ad359b78c418eb2bebc5d44b/galere/config.py">configuration</a>, <a href="https://github.com/milyin/hermes-galere/blob/bcaacd9a6deba688ad359b78c418eb2bebc5d44b/galere/service.py">operator services</a>, <a href="https://github.com/milyin/hermes-galere/blob/bcaacd9a6deba688ad359b78c418eb2bebc5d44b/galere/cards.py">card commands</a> and <a href="https://github.com/milyin/hermes-galere/blob/bcaacd9a6deba688ad359b78c418eb2bebc5d44b/galere/staff.py">Staff roles</a>.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/437e23ffcb2ed0e27162dfeac31050868f3b6e55/docs/API.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/bcaacd9a6deba688ad359b78c418eb2bebc5d44b/docs/API.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-123/docs/configuration/"><span>Previous</span>Configuration</a><a href="/hermes-galere/pr-preview/pr-123/docs/contracts/"><span>Next</span>Runtime contracts</a>
         </nav>
