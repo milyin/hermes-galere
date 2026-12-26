@@ -9,6 +9,7 @@ import {
   Empty,
   Heading,
   Input,
+  ListDialog,
   Help,
   statusLabel,
   skipReason,
@@ -265,47 +266,52 @@ function TimelineList({ stats, projects, select }) {
     <Panel
       name="Timeline events"
       sub="Newest first. Select an event to inspect the run, its session or a reason work did not start."
+      action={
+        <div className="gl-row">
+          <ListDialog active={q} summary={rows.length + ' events'} clear={() => set('')}>
+            <Input
+              type="search"
+              label="Find a timeline event"
+              value={q}
+              placeholder="Agent, card or reason"
+              onChange={(v) => {
+                set(v)
+                more(40)
+              }}
+            />
+          </ListDialog>
+        </div>
+      }
     >
-      <div className="gl-line">
-        <Input
-          type="search"
-          label="Find a timeline event"
-          value={q}
-          placeholder="Agent, card or reason"
-          onChange={(v) => {
-            set(v)
-            more(40)
-          }}
-        />
-        <small role="status">{rows.length} events</small>
-        {q && <Button onClick={() => set('')}>Clear filter</Button>}
-      </div>
-      {rows.slice(0, limit).map(({ r, source, project, summary }, i) => (
-        <div key={r.id || r.at + '-' + i} className="gl-line">
-          <time>{format(r.at, true)}</time>
-          <div className="gl-grow">
-            <b>{source}</b>
-            <p>
-              {project} · {summary}
-            </p>
+      {/* Keep the same inert ancestor as Filter replaces the event rows. */}
+      <div className="gl-timeline-events">
+        {rows.slice(0, limit).map(({ r, source, project, summary }, i) => (
+          <div key={r.id || r.at + '-' + i} className="gl-line">
+            <time>{format(r.at, true)}</time>
+            <div className="gl-grow">
+              <b>{source}</b>
+              <p>
+                {project} · {summary}
+              </p>
+            </div>
+            <Button aria-label={'Inspect ' + source + ' · ' + summary} onClick={() => select(r)}>
+              Inspect
+            </Button>
           </div>
-          <Button aria-label={'Inspect ' + source + ' · ' + summary} onClick={() => select(r)}>
-            Inspect
-          </Button>
-        </div>
-      ))}
-      {!rows.length && (
-        <Empty>
-          {q
-            ? 'Clear the filter or try a different term.'
-            : 'No events here. Choose a longer interval or check Schedules.'}
-        </Empty>
-      )}
-      {rows.length > limit && (
-        <div className="gl-line">
-          <Button onClick={() => more(limit + 40)}>Show more events</Button>
-        </div>
-      )}
+        ))}
+        {!rows.length && (
+          <Empty>
+            {q
+              ? 'Clear the filter or try a different term.'
+              : 'No events here. Choose a longer interval or check Schedules.'}
+          </Empty>
+        )}
+        {rows.length > limit && (
+          <div className="gl-line">
+            <Button onClick={() => more(limit + 40)}>Show more events</Button>
+          </div>
+        )}
+      </div>
     </Panel>
   )
 }
