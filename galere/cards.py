@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict, deque
 
-from . import card_names, forum, loops, protocol, steps, terminal
+from . import card_names, forum, loops, ollama_shell, protocol, steps, terminal
 from . import pipelines as flow
 from .store import Error, encode
 
@@ -938,8 +938,10 @@ def command(tx, project, card, action, data=None, *, reopened=False):
     if action in {"park", "restart", "delete", "terminate", "release"} and terminal.attached(tx, row):
         raise Error(terminal.BUSY)
     active = tx.one("SELECT * FROM runs WHERE card=? AND handled=0", card)
-    if active and action in {"park", "restart", "delete"}:
-        runs.cancel(tx, active, action)
+    if action in {"park", "restart", "delete"}:
+        if active:
+            runs.cancel(tx, active, action)
+        ollama_shell.check_cleanup(tx, project, card)
     elif active and action not in {"take", "edit", "dependencies", "terminate"}:
         raise Error("Wait for the current turn to finish first")
     if row["hold"] and action not in {

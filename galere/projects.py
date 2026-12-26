@@ -387,7 +387,7 @@ class Projects:
                 # A saved result rolls back the pause and every cancellation in this project.
                 for run in tx.all("SELECT id, request FROM runs WHERE project=? AND handled=0", project):
                     runs.cancel(tx, run, "remove")
-                ollama_shell.check_removal(tx, project)
+                ollama_shell.check_cleanup(tx, project)
             tx.event("project.paused" if paused else "project.resumed", project)
 
     def restore(self, raw):
