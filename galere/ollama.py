@@ -16,6 +16,7 @@ URL = "http://127.0.0.1:11434"
 PREFERRED = "qwen2.5-coder:7b"
 TAG = re.compile(r"(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*/)*[a-zA-Z0-9][a-zA-Z0-9_.-]*:[a-zA-Z0-9][a-zA-Z0-9_.-]*")
 MAX_BODY = 2_000_000
+MAX_COMMANDS = 12
 
 
 def local_tag(name):
@@ -337,8 +338,14 @@ def execute(store, run, workspace, log, check, timeout):
         payload["format"] = _schema(run)
     deadline = time.monotonic() + timeout
     successful_command = False
-    for _ in range(12):
+    for turn in range(MAX_COMMANDS + 1):
         check()
+        final_only = turn == MAX_COMMANDS
+        if final_only:
+            del payload["tools"]
+            messages.append(
+                dict(role="user", content="The shell command limit is reached. Give your final reply now.")
+            )
         if len(encode(messages).encode()) > 6000:
             payload["options"]["num_ctx"] = 8192
         response = _request(store, check, deadline - time.monotonic(), backend=backend, payload=payload)
@@ -366,6 +373,8 @@ def execute(store, run, workspace, log, check, timeout):
         if planning_command:
             message = ollama_shell.routine_call(message)
         if message.get("tool_calls"):
+            if final_only:
+                break
             if not planning_command and "tools" not in payload:
                 raise Error("This Ollama Worker has no shell access.")
             code = ollama_shell.apply(message, messages, workspace, log, check)
