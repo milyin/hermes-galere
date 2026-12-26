@@ -30,7 +30,7 @@ from galere import (
     terminal,
     workspace,
 )
-from galere.config import InvalidFields, Project, Worker
+from galere.config import InvalidFields, Project, Settings, Worker
 from galere.store import Error, Store
 
 from .fake import ISSUE, PR, Lab, project
@@ -957,30 +957,57 @@ def test_card_action_after_collection(tmp_path, action, retry, reboot, shell_act
         assert not tx.one("SELECT 1 FROM cleanup WHERE card=?", card)
 
 
-@pytest.mark.parametrize("action", ["park"])
-def test_automatic_park_skips_only_card_with_background_command(tmp_path, shell_action, workspace_writer):
-    lab, turn, park = shell_action
-    folder, _, writer = workspace_writer
+@pytest.mark.parametrize("action", ["park", "restart", "delete"])
+def test_deferred_card_action_preserves_following_run(tmp_path, shell_action, workspace_writer):
+    lab, turn, stop = shell_action
     collect_shell_reply(tmp_path, shell_action, workspace_writer, retry=False)
     lab.engine.tick()
     review = lab.active("Reviewer")
+    assert review["card"] == turn["card"]
     with pytest.raises(Error, match="background command"):
-        park()
+        stop()
     with lab.store.transaction(read=True) as tx:
         assert not tx.run(review["id"])["cancel"]
-    lab.act("Reviewer", "blocked")
+        assert not tx.one("SELECT 1 FROM cleanup WHERE card=?", turn["card"])
+    (tmp_path / "release").touch()
+    until(lambda: not live_commands(tmp_path))
+
+
+@pytest.mark.parametrize("action", ["park"])
+def test_automatic_park_skips_only_card_with_background_command(tmp_path, shell_action, workspace_writer):
+    lab, turn, _ = shell_action
+    folder, _, writer = workspace_writer
+    collect_shell_reply(tmp_path, shell_action, workspace_writer, retry=False)
+    card = turn["card"]
+    (folder / "edit").unlink()
+    lab.engine.tick()
+    lab.act("Reviewer", "accept")
+    (folder / "artifact").write_text("temporary")
     lab.t += 60
     other, other_folder = waiting_workspace(lab)
+    lab.boot()
+    with lab.store.transaction() as tx:
+        tx.set_option("settings", Settings(disk_mib=100).model_dump())
     lab.t += 7 * 86400
-    lab.metrics["disk_mib"] = 1
+    lab.metrics["disk_mib"] = 99
     lab.engine.tick()
     assert lab.board()[other]["hold"] == "parked" and not other_folder.parent.exists()
-    assert not lab.board()[turn["card"]]["hold"] and folder.exists()
+    lab.engine.tick()  # No other eligible card remains.
+    assert lab.board()[card]["phase"] == "approval" and not lab.board()[card]["hold"]
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.one("SELECT 1 FROM events WHERE card=? AND kind='workspace.cleaned'", card)
+        assert not tx.one("SELECT 1 FROM notices WHERE id=?", "disk-" + card)
+        assert not tx.one("SELECT 1 FROM cleanup WHERE card=?", card)
+    assert (folder / "artifact").read_text() == "temporary"
     assert writer in live_commands(tmp_path)
     (tmp_path / "release").touch()
     until(lambda: not live_commands(tmp_path))
+    assert (folder / "marker").read_text() == "late\n"
     lab.engine.tick()
-    assert lab.board()[turn["card"]]["hold"] == "parked" and not folder.parent.exists()
+    assert lab.board()[card]["hold"] == "parked" and not folder.parent.exists()
+    with lab.store.transaction(read=True) as tx:
+        assert tx.one("SELECT 1 FROM events WHERE card=? AND kind='workspace.cleaned'", card)
+        assert tx.one("SELECT 1 FROM notices WHERE id=?", "disk-" + card)
 
 
 def test_card_cleanup_retains_other_cards_and_project_jobs(tmp_path, monkeypatch):
