@@ -51,7 +51,7 @@ Open **Galère** in the sidebar. On your first visit, the [Prerequisites table](
 | GitHub CLI (`gh`) | Checks whether the Git credential helper accepts a local test token. | [Install or update GitHub CLI](https://cli.github.com/). Galère supplies [App credentials](https://cli.github.com/manual/gh_help_environment) at runtime. You can skip personal `gh auth login`. |
 | Codex CLI | Opens a temporary session to check the account, model list and [access Galère requests](#how-codex-runs). No model turn is sent. | [Install Codex](https://developers.openai.com/codex/cli/). If sign-in is required, run `codex login` as the user running Hermes. |
 | GitHub Copilot CLI | Checks the [Copilot sign-in and model list](#how-copilot-runs) without sending a prompt. | [Install GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) and run `copilot login` as the user running Hermes. |
-| Ollama | Lists installed local model tags without sending a prompt. | [Install Ollama](https://ollama.com/download) and curl, run the service and [choose a model](#how-ollama-runs). |
+| Ollama | Checks for curl, then looks for an eligible local chat model without sending a prompt. | Make [curl](https://curl.se/download.html) available on the gateway’s `PATH`, start the local service and [choose a model](#how-ollama-runs). |
 | GitHub App | Checks a saved key with GitHub and looks for an active [installation](https://docs.github.com/en/rest/apps/apps#list-installations-for-the-authenticated-app) with the required permissions. | Choose **Set up GitHub App**. [Register a bot](#register-the-bot) or [use an existing App](#use-an-existing-app), install it and [import the private key](#3-import-the-private-key). |
 
 **Connect a project** becomes available when the tools and one App are ready. If several keys are saved, the check stops after the first suitable App. Choose **Add or check App** to test a specific ID. Each repository still needs [its own access check](#review-the-connection). An App with only Contents read and write access can unlock [Restore backup](#7-back-up-or-restore-configuration).
@@ -105,7 +105,9 @@ To try Copilot for review, leave the Developer on Codex. Open **Workflow → Tea
 
 ### How Ollama runs
 
-Install [Ollama](https://ollama.com/download) and curl on the computer running Hermes. Start Ollama if the service is stopped. In the default profile, list installed tags and pull a model only if you need one.
+Galère calls the local service through curl. If the service already has a local chat model, setup and project startup work without the Ollama CLI on the gateway’s `PATH`.
+
+For a new installation, install [Ollama](https://ollama.com/download) and curl on the computer running Hermes. Start the service, then use the Ollama CLI to list installed tags and pull a model only if needed.
 
 ```sh
 ollama list
@@ -122,7 +124,7 @@ The command exits with 0 for a completed task, 2 for a blocked assignment and 1 
 
 Check the last task with `hermes galere-local --status` or `--status --json`. Its prompt and answer stay out of the status report. To stop the current standalone task, use Ctrl+C in its terminal or `hermes galere-local --cancel` in another terminal. Allow a few seconds for the Worker to stop. Both methods record the task as `cancelled`. Ctrl+C exits with code 130. These commands leave project Workers and Staff alone.
 
-**Model selection** uses Ollama's [local model list](https://docs.ollama.com/api/tags) and [chat API](https://docs.ollama.com/api/chat) at `http://127.0.0.1:11434`. Galère ignores proxy settings and `OLLAMA_HOST`, rejects cloud tags and remote aliases, and appends `:local` to the inference request. Use a current Ollama release that accepts this suffix. Enter the ordinary tag shown by `ollama list` in Galère, without the extra suffix. The default is `qwen2.5-coder:7b` if available, then the first eligible tag alphabetically. Set a specific model to pin the choice. An unavailable selection stops the turn. Galère never pulls a model or retries the task through a different provider.
+**Model selection** uses Ollama's [local model list](https://docs.ollama.com/api/tags) and [chat API](https://docs.ollama.com/api/chat) at `http://127.0.0.1:11434`. Galère ignores proxy settings and `OLLAMA_HOST`, rejects cloud tags and remote aliases, and appends `:local` to the inference request. Use a current Ollama release that accepts this suffix. Enter the ordinary tag shown by `hermes galere-local --list` in Galère, without the extra suffix. The default is `qwen2.5-coder:7b` if available, then the first eligible tag alphabetically. Set a specific model to pin the choice. An unavailable selection stops the turn. Galère never pulls a model or retries the task through a different provider.
 
 `hermes galere-local --list --http-only` verifies that the local service answers. An [optional Linux CPU runner](../contrib/ollama-cpu/README.md) can use the installed Qwen weights directly when loopback is unavailable. It is installed separately, stays local and reports `backend: cpu`. Use `--http-only` to exclude it. A failure during generation never triggers a second backend.
 
