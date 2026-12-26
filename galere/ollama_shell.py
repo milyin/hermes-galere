@@ -103,10 +103,13 @@ def _command(command, workspace, check):
         ) as child:
             try:
                 selector.register(child.stdout, selectors.EVENT_READ)
-                while selector.get_map() or child.poll() is None:
+                while True:
+                    # The final wait can deliver EOF and an interruption together.
                     check()
                     if time.monotonic() >= deadline:
                         raise Error("Ollama shell command timed out. Check the Worker log before retrying.")
+                    if not selector.get_map() and child.poll() is not None:
+                        break
                     for key, _ in selector.select(0.25):
                         block = os.read(key.fd, 8192)
                         if not block:
