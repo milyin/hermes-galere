@@ -57,11 +57,17 @@ def routine_call(message):
     return message
 
 
-def _group_running(pgid):
-    # Orphaned zombies cannot run, but keep the group visible until reaped.
+def _group_exists(pgid):
     try:
         os.killpg(pgid, 0)
+        return True
     except ProcessLookupError:
+        return False
+
+
+def _group_running(pgid):
+    # Orphaned zombies cannot run, but keep the group visible until reaped.
+    if not _group_exists(pgid):
         return False
     for pid in psutil.pids():
         try:
@@ -84,7 +90,14 @@ def _stop_group(child):
         time.sleep(0.01)
 
 
-def _command(command, workspace, check):
+def _stop_orphans(child):
+    # We reaped this group leader before registering cleanup. A new process
+    # with that PID belongs to a different invocation.
+    if not psutil.pid_exists(child.pid):
+        _stop_group(child)
+
+
+def _command(command, workspace, check, on_abort=None):
     cwd, env, _ = workspace
     # Keep scripts out of argv and drain output even after the context budget is full.
     output = bytearray()
@@ -109,6 +122,8 @@ def _command(command, workspace, check):
                     if time.monotonic() >= deadline:
                         raise Error("Ollama shell command timed out. Check the Worker log before retrying.")
                     if not selector.get_map() and child.poll() is not None:
+                        if on_abort is not None and _group_exists(child.pid):
+                            on_abort.callback(_stop_orphans, child)
                         break
                     for key, _ in selector.select(0.25):
                         block = os.read(key.fd, 8192)
@@ -122,7 +137,7 @@ def _command(command, workspace, check):
     return child.returncode, output.decode(errors="replace")
 
 
-def apply(message, messages, workspace, log, check):
+def apply(message, messages, workspace, log, check, on_abort=None):
     calls = message["tool_calls"]
     if not isinstance(calls, list) or len(calls) != 1 or not isinstance(calls[0], dict):
         raise Error("Expected one Ollama shell tool call.")
@@ -138,7 +153,7 @@ def apply(message, messages, workspace, log, check):
     check()
     log.write("command", command)
     try:
-        code, output = _command(command, workspace, check)
+        code, output = _command(command, workspace, check, on_abort)
     except OSError:
         raise Error("Cannot run the Ollama shell tool. Check the Worker workspace.") from None
     content = logs.redact(f"Exit code {code}\n{output}", log.secrets)

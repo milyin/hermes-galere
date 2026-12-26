@@ -37,6 +37,7 @@ from .fake import Lab, project
 from .test_cards import change
 from .test_codex import repo
 from .test_projects import git
+from .test_recovery import until
 
 TAG = ollama.PREFERRED
 
@@ -491,6 +492,55 @@ def test_shell_stops_descendant_after_parent_exits(tmp_path, monkeypatch, interr
     assert not running("descendant")
     time.sleep(1.1)
     assert not (tmp_path / "marker").exists()
+
+
+@pytest.mark.parametrize("interrupt", ["cancel", "timeout"])
+@pytest.mark.parametrize("phase", ["model", "shell"])
+def test_shell_stops_previous_group_on_later_interruption(tmp_path, interrupt, phase):
+    workers = Project.parse(project())["workers"]
+    workers["Developer"].update(harness="ollama", model=TAG, ollama_shell=True)
+    lab = Lab(tmp_path / "store", workers=workers)
+    lab.create()
+    turn = lab.engine.reserve_next(lab.project)
+    engine = runtime.engine(lab.store)
+    args = [sys.executable, "-m", "tests.ollama_fixture", str(tmp_path), turn["id"], phase]
+    with (
+        subprocess.Popen(["sleep", "30"], start_new_session=True) as unrelated,
+        subprocess.Popen(args) as owner,
+    ):
+        try:
+            until(lambda: (tmp_path / "ready").exists() or owner.poll() is not None, seconds=10)
+            assert owner.poll() is None
+            parent = int((tmp_path / "parent").read_text())
+            writer = int((tmp_path / "pid").read_text())
+            assert not psutil.pid_exists(parent)
+            assert os.getpgid(writer) == parent and psutil.Process(writer).status() != psutil.STATUS_ZOMBIE
+            if phase == "shell":
+                second = int((tmp_path / "second").read_text())
+                assert os.getpgid(second) == second
+            if interrupt == "cancel":
+                with lab.store.transaction() as tx:
+                    tx.execute("UPDATE runs SET cancel='terminate' WHERE id=?", turn["id"])
+                engine.reconcile()
+            else:
+                (tmp_path / "expire").touch()
+            assert owner.wait(timeout=10) == 0
+            assert unrelated.poll() is None
+        finally:
+            unrelated.terminate()
+            if owner.poll() is None:
+                owner.terminate()
+
+    engine.reconcile()
+    with lab.store.transaction(read=True) as tx:
+        run = tx.run(turn["id"])
+    assert run["state"] == ("cancelled" if interrupt == "cancel" else "failed")
+    errors = [item["text"] for item in logs.transcript(lab.store, run)["items"] if item["kind"] == "error"]
+    assert errors == ["Turn interrupted or timed out"]
+    time.sleep(2)
+    assert (tmp_path / "survivors").read_text() == "[]"
+    assert not (tmp_path / "marker").exists()
+    assert not (tmp_path / "second-marker").exists()
 
 
 @pytest.mark.skipif(os.environ.get("GALERE_TEST_OLLAMA") not in {"1", "local"}, reason="opt-in Ollama test")
