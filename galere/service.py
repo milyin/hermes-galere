@@ -47,7 +47,7 @@ class Service:
 
     def manager(self, project, action, data):
         if self.github:
-            return channel.perform(Manager(self.store, project, self.github), action, data)
+            return channel.perform(Manager(self.store, project, self.github, apps=self.apps), action, data)
         return channel.call(self.store, project, action, data)
 
     def staff(self, profile, action, data):

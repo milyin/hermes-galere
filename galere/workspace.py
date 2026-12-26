@@ -13,6 +13,8 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import host
+from .config import selected_app
+from .github import cli_environment
 from .store import Error
 
 
@@ -45,13 +47,15 @@ def directory(store, run):
     return folder
 
 
-def _git(cwd, env, *args):
+def _git(cwd, env, *args, strict=False):
     try:
         result = subprocess.run(
             ["git", *args], cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=300
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise Error("Checkout Git process failed. Check Git availability and connectivity.") from exc
+    if strict and (result.returncode or result.stderr):
+        raise Error("Git could not inspect the entire checkout. Check its files, metadata and permissions.")
     if result.returncode:
         raise Error(
             "Checkout Git " + args[0] + " failed. Check the target branch and GitHub App permissions."
@@ -63,15 +67,20 @@ def repository(name):
     return "https://github.com/" + name + ".git"
 
 
-def prepare(store, run, access, *, remote=repository, refresh=True):
-    folder = directory(store, run)
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+def _environment(store, folder):
     env = host.environment(host.home(store), worker=True)
     env.update(
         GIT_CONFIG_GLOBAL="/dev/null",
         GIT_CONFIG_NOSYSTEM="1",
         GIT_CEILING_DIRECTORIES=str(folder.parent),
     )
+    return env
+
+
+def prepare(store, run, access, *, remote=repository, refresh=True):
+    folder = directory(store, run)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    env = _environment(store, folder)
     if run["card"]:
         scratch = folder.absolute() / ".tmp"
         if scratch.is_symlink():
@@ -114,6 +123,133 @@ def prepare(store, run, access, *, remote=repository, refresh=True):
             )
         )
     return folder, env, directories
+
+
+def _check_checkout(path, env, url, refs):
+    metadata = path / ".git"
+    if metadata.is_symlink() or not metadata.is_dir():
+        raise Error("Expected a regular checkout with its own Git metadata.")
+    env = dict(env, GIT_DIR=str(metadata), GIT_WORK_TREE=str(path))
+    if _git(path, env, "remote", "get-url", "--all", "origin") != url:
+        raise Error("Checkout origin does not match the project repository.")
+
+    # Status can omit files marked assume-unchanged or skip-worktree. A populated
+    # submodule has its own index and can hide ignored files from the parent.
+    entries = _git(path, env, "ls-files", "-v", "--stage", "-z", strict=True)
+    for entry in entries.split("\0"):
+        if not entry:
+            continue
+        if not entry.startswith("H "):
+            raise Error("Git index flags prevent checking every tracked file.")
+        if entry.startswith("H 160000 "):
+            submodule = path / entry.partition("\t")[2]
+            if submodule.is_symlink() or (submodule.is_dir() and any(submodule.iterdir())):
+                raise Error("Cannot verify files inside a populated submodule.")
+    if _git(
+        path,
+        env,
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        "core.untrackedCache=false",
+        "-c",
+        "core.filemode=true",
+        "-c",
+        "core.ignoreCase=false",
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=normal",
+        "--ignored=matching",
+        "--ignore-submodules=none",
+        strict=True,
+    ):
+        raise Error("Staged, unstaged, untracked or ignored files remain. Inspect git status --ignored.")
+
+    _check_revisions(path, env, refs)
+
+
+def _check_revisions(path, env, refs):
+    head = _git(path, env, "rev-parse", "--verify", "HEAD")
+    published = set(refs.values())
+    if head not in published:
+        raise Error("HEAD has no matching revision on origin. Check for unpushed commits.")
+    lines = _git(
+        path,
+        env,
+        "for-each-ref",
+        "--format=%(objectname)%09%(upstream:remoteref)%09%(HEAD)%09%(refname)",
+        "refs/heads",
+        "refs/tags",
+        "refs/stash",
+        "refs/remotes/origin",
+        strict=True,
+    )
+    local, known = set(), {head}
+    for line in lines.split("\n"):
+        if not line:
+            continue
+        commit, upstream, current, ref = line.split("\t")
+        if current == "*" and refs.get(upstream or ref) != head:
+            raise Error("The checked-out branch does not match its branch on origin.")
+        if commit in published:
+            known.add(commit)
+        elif not ref.startswith("refs/remotes/"):
+            local.add(commit)
+    # Older local tips may be included in newer published revisions. Only use
+    # cached refs as evidence when the live origin still advertises their IDs.
+    if local and _git(path, env, "rev-list", "-1", *local, "--not", *known, strict=True):
+        raise Error("A local branch, tag or stash has commits that cannot be verified on origin.")
+
+
+def _checkouts(root, repos):
+    for worker in root.iterdir():
+        if worker.is_symlink() or not worker.is_dir():
+            raise Error("Extra file or symbolic link at the top of the card scratch directory.")
+        for path in worker.iterdir():
+            if path.is_symlink() or not path.is_dir():
+                raise Error("Extra file or symbolic link outside the card checkouts.")
+            if name := repos.get(path.name):
+                yield path, name
+            elif any(path.iterdir()):
+                raise Error("Files remain outside the card checkouts. Check every Worker’s .tmp folder.")
+
+
+def verify_review(store, run, cfg, apps):
+    """Check the current card at handoff, outside the scheduler's write transaction."""
+    root = directory(store, run).parent
+    repos = {r["name"].replace("/", "--"): r["name"] for r in cfg["repositories"]}
+    env = _environment(store, root)
+    env.update(GIT_OPTIONAL_LOCKS="0", GIT_NO_REPLACE_OBJECTS="1", GIT_NO_LAZY_FETCH="1")
+    try:
+        if root.parent.parent.is_symlink():
+            raise Error("Cannot verify a symbolic link as the cards scratch directory.")
+        repositories = {name for _, name in _checkouts(root, repos)}
+        if not repositories:
+            return
+        identities = {
+            r["name"]: selected_app(cfg, r, run["worker"])["slug"] + "[bot]" for r in cfg["repositories"]
+        }
+        # App access is confined to live origin queries outside Worker-controlled Git config.
+        origins = {}
+        with cli_environment(apps.grants(cfg, run["worker"]), identities) as (auth, names):
+            for name in sorted(repositories):
+                remote_env = {**env, **auth, "GH_CONFIG_DIR": auth[names[name]]}
+                refs = _git(store.root, remote_env, "ls-remote", "--heads", "--tags", repository(name))
+                origins[name] = {
+                    ref: sha for sha, ref in (line.split("\t") for line in refs.split("\n") if line)
+                }
+        # Inventory again after the network calls, including any late temporary files.
+        for path, name in _checkouts(root, repos):
+            if name not in origins:
+                raise Error("The set of checkouts changed during verification. Recheck all Workers.")
+            try:
+                _check_checkout(path, env, repository(name), origins[name])
+            except Error as exc:
+                worker = path.parent.name
+                label = worker if worker in cfg["workers"] else "Unknown Worker"
+                raise Error(f"{label} · {name} · {exc}") from exc
+    except OSError as exc:
+        raise Error("Could not inspect the entire card scratch directory. Check access.") from exc
 
 
 @lru_cache(maxsize=512)
