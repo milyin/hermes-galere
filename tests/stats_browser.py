@@ -80,7 +80,9 @@ def scenarios(w):
     task.click()
     dialog = w.dialog(f"Card {card[:7]}")
     expect(dialog).to_contain_text("Collect notes")
-    expect(dialog).to_contain_text("Last outcome · ready from develop")
+    outcome = dialog.locator(".gl-current-step").filter(has_text="Developer")
+    expect(outcome.get_by_role("button", name="develop / develop")).to_be_visible()
+    expect(outcome.locator(".gl-tag")).to_have_text("ready")
     w.page.evaluate("() => { navigator.clipboard.writeText = async () => { throw Error('denied') } }")
     dialog.get_by_role("button", name="Copy card ID " + card).press("Enter")
     w.contains("Card ID selected.")
@@ -306,7 +308,9 @@ def scenarios(w):
     w.page.set_viewport_size(dict(width=1280, height=860))
     w.nav("Cards")
     row = w.root.get_by_role("row").filter(has_text="Collect notes")
-    expect(row).to_contain_text("accept from review")
+    outcome = row.locator(".gl-current-step").filter(has_text="Reviewer")
+    expect(outcome.get_by_role("button", name="develop / review")).to_be_visible()
+    expect(outcome.locator(".gl-tag")).to_have_text("accept")
     expect(row).to_contain_text("Delivery decision")
     copy.click()
     expect(w.root.get_by_role("dialog")).to_have_count(0)
@@ -321,7 +325,16 @@ def scenarios(w):
     expect(headers).to_have_text(["Card", "Priority", "Updated"])
     w.click("Select all")
     expect(headers).to_have_text(
-        ["Card", "Current step", "Run", "Last outcome", "Hold", "Unmet prerequisites", "Priority", "Updated"]
+        [
+            "Card",
+            "Current step Route / step",
+            "Run",
+            "Last outcome Route / step",
+            "Hold",
+            "Unmet prerequisites",
+            "Priority",
+            "Updated",
+        ]
     )
     w.field("Last outcome").uncheck()
     w.audit("card-columns")
@@ -398,12 +411,33 @@ def scenarios(w):
     dependent = w.root.get_by_role("row").filter(has_text="Publish notes")
     base = w.root.get_by_role("row").filter(has=w.page.get_by_role("button", name="Open card Collect notes"))
     for entry in (base, dependent):
-        expect(entry).to_contain_text("develop / merge")
-        expect(entry).to_contain_text("approve from decision")
+        current, previous = entry.locator(".gl-current-step").all()
+        expect(current).to_contain_text("Merger")
+        expect(current.get_by_role("button", name="develop / merge")).to_be_visible()
+        expect(previous).to_contain_text("Delivery decision")
+        expect(previous.get_by_role("button", name="develop / decision")).to_be_visible()
+        expect(previous.locator(".gl-tag")).to_have_text("approve")
     expect(base).to_contain_text("Merger · Running")
     expect(dependent).to_contain_text("No active run")
     expect(dependent).to_contain_text("Collect notes")
     w.audit("merge-cards")
+    source = base.get_by_role("button", name="develop / decision")
+    source.press("Enter")
+    dialog = w.dialog(f"Card {card[:7]}")
+    expect(w.root.get_by_role("dialog")).to_have_count(1)
+    decision = dialog.locator(".gl-map li:focus")
+    expect(decision.locator(".gl-map-id code")).to_have_text("decision")
+    expect(decision.locator("details[open]")).to_be_visible()
+    expect(decision).to_be_in_viewport()
+    w.audit("outcome-route")
+    dialog.get_by_role("button", name="develop / merge").click()
+    expect(dialog.locator(".gl-map .current")).to_be_focused()
+    w.page.keyboard.press("Escape")
+    expect(source).to_be_focused()
+    base.get_by_role("button", name="develop / merge").click()
+    expect(dialog.locator(".gl-map .current")).to_be_focused()
+    w.close()
+    dialog = w.dialog("Filter")
     w.click("Filter")
     for field, value in (
         ("Pipeline", "develop"),
@@ -486,6 +520,10 @@ def card_tree(w, project, manual, manual_title):
     check_branch(rows.nth(1), rows.nth(2))
     check_branch(rows.last, references.first)
     w.audit("card-tree")
+    rows.first.get_by_role("button", name="develop / develop").click()
+    expect(w.dialog(f"Card {draft[:7]}").locator(".gl-map .current")).to_be_focused()
+    w.has("develop · Preview")
+    w.close()
     w.nav("Overview")
     w.nav("Cards")
     expect(w.button("Tree")).to_have_attribute("aria-pressed", "true")
