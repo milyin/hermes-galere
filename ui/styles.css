@@ -241,24 +241,45 @@
   flex-wrap: wrap;
 }
 .gl-head {
-  padding: 24px 0 16px;
-  gap: 8px;
+  min-height: 52px;
+  gap: 0 clamp(12px, 2.4cqw, 32px);
+  border-bottom: 1px solid var(--edge);
+  background: var(--bg);
 }
 .gl-brand {
-  font-size: 20px;
+  font-size: 18px;
   letter-spacing: -0.04em;
   font-weight: 650;
+  gap: 8px;
+  flex-wrap: nowrap;
 }
-.gl-divider {
-  height: 22px;
-  width: 1px;
-  background: var(--edge);
-  margin: 0 6px;
+.gl-brand svg {
+  width: 28px;
+  height: 28px;
 }
-.gl-root select.gl-project {
-  max-width: min(36cqw, 480px);
-  font-weight: 550;
-  text-overflow: ellipsis;
+.gl-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+.gl-breadcrumb {
+  color: var(--dim);
+  gap: 6px;
+}
+.gl-breadcrumb strong {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.gl-projects .gl-text-btn {
+  font-variant-numeric: tabular-nums;
+  min-width: 32px;
+  min-height: 32px;
+  text-align: left;
+}
+.gl-projects td:first-child p {
+  margin-top: 5px;
+  overflow-wrap: anywhere;
 }
 .gl-spacer {
   flex: 1;
@@ -296,18 +317,17 @@
   box-shadow: 0 0 0 3px #389e7422;
 }
 .gl-nav {
-  background: var(--bg);
   display: flex;
-  gap: clamp(12px, 2.4cqw, 30px);
-  overflow-x: auto;
-  border-bottom: 1px solid var(--edge);
-  scrollbar-width: thin;
+  flex-wrap: wrap;
+  gap: 0 clamp(12px, 2cqw, 28px);
+  align-self: stretch;
 }
 .gl-nav button {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 9px 0 12px;
+  gap: 6px;
+  padding: 7px 0 5px;
+  min-height: 36px;
   font-weight: 525;
   color: var(--dim);
   border-bottom: 2px solid transparent;
@@ -332,7 +352,7 @@
   gap: 18px;
 }
 .gl-body {
-  padding-top: 25px;
+  padding-top: 16px;
 }
 .gl-heading,
 .gl-panel-title,
@@ -609,6 +629,14 @@
 .gl-root .gl-name {
   font-weight: 560;
   overflow-wrap: anywhere;
+}
+.gl-card-table .gl-route-label {
+  display: block;
+  font-weight: 400;
+}
+.gl-card-table td:has(.gl-current-step) {
+  vertical-align: top;
+  align-self: start;
 }
 .gl-card-table tbody tr:hover {
   --dim: var(--ink);
@@ -1130,11 +1158,11 @@
 .gl-root button.gl-card-id {
   display: inline-block;
   vertical-align: middle;
-  width: 7ch;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   flex: none;
   min-height: 24px;
-  overflow: clip;
-  white-space: nowrap;
+  white-space: normal;
   font: 12px/1.5 ui-monospace, monospace;
   letter-spacing: normal;
   user-select: text;
@@ -1146,11 +1174,12 @@
 }
 .gl-task-label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 0 6px;
 }
 .gl-task-label > .gl-truncate {
-  flex: 1;
+  flex: 1 1 5ch;
 }
 .gl-task-row > div:first-child {
   padding-block: 3px;
@@ -1359,91 +1388,65 @@
     gap: 8px;
   }
 }
-@container (max-width:930px) {
+@container (max-width:1020px) {
   .gl-nav button svg {
     display: none;
   }
+  .gl-head-tools {
+    gap: 6px;
+  }
 }
-@container (max-width:730px) {
-  .gl-nav:has(> button:nth-child(3)) {
-    display: grid;
-    grid-template-columns: 1.3fr 0.9fr 0.85fr 0.86fr 1.05fr 1.22fr 1fr;
-    gap: 0 5px;
-    padding-bottom: 5px;
+@container (max-width:830px) {
+  .gl-head .gl-brand span {
+    display: none;
+  }
+  .gl-head {
+    min-height: 44px;
+    column-gap: 12px;
+  }
+  .gl-nav {
+    column-gap: 12px;
   }
   .gl-nav button {
-    justify-content: center;
     gap: 4px;
     font-size: 12px;
-    padding: 9px 0;
-  }
-  .gl-nav button[aria-current] {
-    background: var(--tint);
-    border-radius: 6px;
-    border-color: transparent;
   }
   .gl-nav .gl-nav-count {
     font-size: 10px;
-    padding-inline: 1px;
+    padding-inline: 2px;
+  }
+  .gl-root .gl-head-tools > .gl-link {
+    margin-inline: 0;
+  }
+}
+@container (max-width:640px) {
+  .gl-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-top: 4px;
+  }
+  .gl-nav {
+    grid-area: 2 / 1 / 3 / -1;
+    justify-content: space-between;
+    column-gap: 4px;
+  }
+  .gl-head .gl-brand span {
+    display: inline;
+  }
+}
+@container (max-width:400px) {
+  .gl-head .gl-brand span {
+    display: none;
   }
 }
 @container (max-width:520px) {
   .gl-frame {
     padding: 0 13px 20px;
   }
-  .gl-head {
-    padding: 12px 0 7px;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 5px;
-  }
-  .gl-head .gl-global {
-    grid-row: 1;
-    grid-column: 2;
-    justify-self: end;
-  }
-  .gl-head .gl-head-tools {
-    grid-column: 1/-1;
-    justify-content: space-between;
-    width: 100%;
-  }
-  .gl-head .gl-signal {
-    min-height: 32px;
-  }
-  .gl-head .gl-btn[aria-label='Add project'] {
-    grid-row: 2;
-    grid-column: 2;
-  }
-  .gl-head .gl-global button {
-    font-size: 12px;
-    padding: 6px 7px;
-  }
-  .gl-brand {
-    font-size: 18px;
-    gap: 6px;
-    flex-wrap: nowrap;
-  }
-  .gl-brand svg {
-    width: 27px;
-    height: 27px;
-  }
-  .gl-head .gl-spacer,
-  .gl-head .gl-divider {
-    display: none;
-  }
-  .gl-root select.gl-project {
-    grid-row: 2;
-    grid-column: 1;
-    max-width: 100%;
-    padding: 7px;
-    font-size: 14px;
-  }
   .gl-heading h2 {
     font-size: 19px;
   }
-  .gl-nav {
-    gap: 17px;
-  }
+
   .gl-panel-title,
   .gl-pad,
   .gl-line,
@@ -1674,7 +1677,7 @@
     .gl-frame {
       scroll-padding-top: 56px;
     }
-    .gl-nav {
+    .gl-head {
       position: sticky;
       top: 0;
       z-index: 10;
@@ -1714,8 +1717,16 @@
   align-items: center;
   min-height: 18px;
 }
-.gl-time-window > select {
-  max-width: 250px;
+.gl-root .gl-time-window,
+.gl-root .gl-history-tools {
+  gap: 5px 10px;
+}
+.gl-toolbar-links {
+  margin-left: auto;
+  font-size: 12px;
+}
+.gl-root .gl-range .gl-btn {
+  padding-inline: 8px;
 }
 .gl-root .gl-range {
   gap: 6px;
@@ -1772,16 +1783,6 @@
   }
   .gl-root .gl-card-table .gl-progress {
     min-width: 0;
-  }
-}
-@container (max-width:620px) {
-  .gl-root .gl-time-window {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 10px;
-  }
-  .gl-root .gl-time-window > select {
-    max-width: min(100%, 265px);
   }
 }
 @container (max-width:450px) {
@@ -1933,6 +1934,10 @@
   grid-template-columns: minmax(190px, 30%) minmax(0, 1fr);
   overflow-wrap: anywhere;
 }
+.gl-map > li:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .gl-map > li::before {
   content: '';
   position: absolute;
@@ -2062,11 +2067,15 @@
   white-space: pre-wrap;
 }
 @container (min-width:681px) {
+  .gl-card-table .gl-current-step {
+    min-width: 124px;
+  }
   .gl-root .gl-card-table :is(td, th) {
     padding-inline: 10px;
   }
 }
-.gl-root .gl-card-table .gl-tag {
+.gl-root .gl-card-table .gl-tag,
+.gl-root .gl-current-step .gl-tag {
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -2181,7 +2190,7 @@
   margin-bottom: 68px;
   padding-bottom: 16px;
 }
-.gl-frame:has(.gl-subtabs) .gl-nav {
+.gl-frame:has(.gl-subtabs) .gl-head {
   position: static;
 }
 .gl-design-section {
@@ -2285,7 +2294,7 @@
 .gl-map.gl-editable > li.gl-invalid-node {
   box-shadow: inset 3px 0 var(--danger);
 }
-.gl-root .gl-designer .gl-btn.ghost:not(.gl-pipe-title *) {
+.gl-root .gl-designer .gl-btn.ghost:not(.gl-pipe-title *, [role='tab']) {
   padding: 2px 4px;
   color: var(--accent);
   font-weight: 550;
@@ -2595,20 +2604,36 @@
 
 /* Worker definitions and their fixed counterparts share the same index.
    Keep the selection and editor in the same document, including on mobile. */
+.gl-body:has(> .gl-tab-bar) {
+  padding-top: 0;
+  gap: 10px;
+}
+.gl-tab-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  border-bottom: 1px solid var(--edge);
+}
+.gl-root .gl-tab-bar > select {
+  max-width: min(250px, 100%);
+  padding-block: 4px;
+  margin-block: 4px;
+}
 .gl-subtabs {
   display: flex;
   align-items: center;
-  gap: 20px;
-  border-bottom: 1px solid var(--edge);
+  gap: 0 16px;
+  flex-wrap: wrap;
 }
 .gl-root .gl-subtabs .gl-btn.ghost[role='tab'] {
   border-radius: 0;
-  padding: 7px 4px 10px;
-  min-height: 36px;
+  padding: 6px 4px;
+  min-height: 40px;
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
   color: var(--dim);
-  font-size: 14px;
+  font-size: 13px;
 }
 .gl-root .gl-subtabs .gl-btn.ghost[role='tab']:hover {
   color: var(--accent);
@@ -2797,41 +2822,8 @@
   }
 }
 
-/* The header controls the installation. The navigation below is project-specific. */
-.gl-head-tools,
-.gl-global,
-.gl-root .gl-global button {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.gl-global {
-  gap: 3px;
-}
-.gl-root .gl-global button {
-  padding: 7px 10px;
-  gap: 6px;
-  color: var(--dim);
-  font-weight: 550;
-  border-radius: 7px;
-}
-.gl-root .gl-global button:is(:hover, [aria-current]) {
-  color: var(--accent);
-  background: var(--tint);
-}
-.gl-root .gl-global button:focus-visible {
-  outline-offset: 0;
-}
-.gl-subtabs {
-  flex-wrap: wrap;
-  gap: 0 20px;
-}
 .gl-root .gl-subtabs .gl-btn.ghost[role='tab']:focus-visible {
   outline-offset: 0;
-}
-.gl-stack:has(> .gl-run-feed) > .gl-switch,
-.gl-switch[aria-label='Run history view'] {
-  align-self: flex-start;
 }
 .gl-run-feed .gl-history-table {
   min-width: 720px;
@@ -2958,48 +2950,42 @@
 .gl-root .gl-yaml-code textarea:focus {
   outline: none;
 }
-@container (max-width:1100px) {
-  .gl-head-tools,
-  .gl-root .gl-global {
-    gap: 7px;
-  }
-}
 @container (max-width:880px) {
-  .gl-head-tools {
-    order: 10;
-    width: 100%;
-    justify-content: flex-end;
-  }
   .gl-save-bar small {
     display: none;
   }
 }
-@container (max-width:680px) {
+@container (max-width:830px) {
+  .gl-tab-bar {
+    column-gap: 12px;
+  }
+  .gl-root .gl-tab-bar > select {
+    max-width: min(160px, 100%);
+  }
   .gl-subtabs {
-    gap: 0 12px;
+    column-gap: 12px;
   }
   .gl-root .gl-subtabs .gl-btn.ghost[role='tab'] {
     font-size: 12px;
     padding-inline: 1px;
+    min-height: 35px;
   }
+}
+@container (max-width:680px) {
   .gl-conflict-sides {
     grid-template-columns: minmax(0, 1fr);
   }
 }
 @container (max-width:440px) {
-  .gl-root .gl-global button {
-    padding: 5px;
-    font-size: 12px;
-  }
-  .gl-head .gl-global svg {
-    display: none;
-  }
   .gl-root .gl-nav button {
     font-size: 11px;
     gap: 2px;
   }
   .gl-root .gl-nav {
     gap: 3px;
+  }
+  .gl-time-window > small {
+    order: 1;
   }
   .gl-subtabs {
     gap: 0 10px;
@@ -3312,16 +3298,6 @@
   }
 }
 @container (max-width:535px) {
-  .gl-root .gl-nav:has(> button:nth-child(7)) {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px;
-    justify-content: space-between;
-  }
-  .gl-root .gl-nav:has(> button:nth-child(7)) button {
-    flex: 1 0 22%;
-    padding: 8px 0;
-  }
   .gl-forum-post time {
     margin-left: 0;
   }

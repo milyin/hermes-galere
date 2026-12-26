@@ -907,7 +907,7 @@ export function Wizard({ restore = false, checked = false }) {
                     restore ? 'Configuration repository' : 'Repository',
                     restore
                       ? 'Use the repository that stores your Galère backup.'
-                      : 'Enter owner/repo or a GitHub URL. Add more project resources later in Project → General.',
+                      : 'Enter owner/repo or a GitHub URL. Add more project resources later in project Settings → General.',
                     restore ? 'octocat/galere-config' : 'octocat/widgets',
                   )}
                   {restore ? (
@@ -1074,7 +1074,7 @@ export function Wizard({ restore = false, checked = false }) {
                     <>
                       <p>
                         Galère will fetch the backup and load its saved settings into a new local project.
-                        Import any other required App keys under Project → GitHub access.
+                        Import any other required App keys under project Settings → GitHub access.
                       </p>
                       <div className="gl-advice">
                         <h4>Check which installation will sync this backup</h4>
@@ -1181,7 +1181,7 @@ function StartupProgress({ attempt, review }) {
           ? 'Step ' + (index + 1) + ' of ' + steps.length + ' · ' + steps[index]
           : failed
             ? index + ' of ' + steps.length + ' steps completed.'
-            : 'All ' + steps.length + ' steps completed. Track progress in Runs.'}
+            : 'All ' + steps.length + ' steps completed. Track progress in Stats → Runs and skips.'}
       </p>
       {failed && (
         <>
@@ -1333,7 +1333,7 @@ export function Activation({ project, created = false, restore = false }) {
           <>
             <Button onClick={close}>{done ? 'Done' : current?.paused ? 'Keep paused' : 'Close'}</Button>
             {done ? (
-              <Button tone="primary" onClick={() => go('Runs')}>
+              <Button tone="primary" onClick={() => go('Stats', { tab: 'Runs and skips', project })}>
                 View runs
               </Button>
             ) : (

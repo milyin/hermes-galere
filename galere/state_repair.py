@@ -41,6 +41,8 @@ def _read(tx, kind, key):
         or any(type(v) not in (str, int, float) for v in key.values())
     ):
         raise Error("Supply the exact object key fields " + ", ".join(keys))
+    if kind == "cards":
+        key = {"id": tx.card_id(key["id"])}
     where = " AND ".join(name + "=?" for name in keys)
     args = [key[name] for name in keys]
     row = tx.one(f"SELECT * FROM {kind} WHERE {where}", *args)
@@ -75,6 +77,7 @@ def _read(tx, kind, key):
         key={k: row[k] for k in keys},
         project=project,
         card=card,
+        card_name=row.get("name") if kind == "cards" else None,
         revision=_digest(row),
         state=state,
     )
@@ -131,6 +134,19 @@ def _validate(tx, row, view, changes):
                 raise Error("Resolve outstanding prerequisites before closing")
 
 
+def _review_text(tx, view, change):
+    """Show current names in the Forum while keeping the reviewed IDs in the audit record."""
+    if view["kind"] == "cards":
+        change = {**change, "key": {"name": view["card_name"]}}
+        for side in ("before", "after"):
+            fields = change[side].copy()
+            for field in ("dependencies", "require_closed"):
+                if field in fields:
+                    fields[field] = [tx.card(key)["name"] for key in fields[field]]
+            change[side] = fields
+    return public(encode(change))
+
+
 def _propose(tx, data):
     row, view, _, _ = _read(tx, data["kind"], data["key"])
     if data.get("revision") != view["revision"]:
@@ -138,6 +154,12 @@ def _propose(tx, data):
     changes, reason = data.get("changes"), data.get("reason")
     if not isinstance(reason, str) or not reason.strip() or len(reason) > 1000:
         raise Error("Explain the diagnosis, evidence and reason for this repair")
+    # Freeze references before review so a later rename cannot redirect an approved change.
+    if view["kind"] == "cards" and isinstance(changes, dict):
+        changes = dict(changes)
+        for field in ("dependencies", "require_closed"):
+            if field in changes:
+                changes[field] = cards.dependency_ids(tx, view["project"], changes[field], field)
     _validate(tx, row, view, changes)
     change = dict(
         kind=view["kind"],
@@ -148,7 +170,7 @@ def _propose(tx, data):
         reason=reason,
         build=activation.LOADED_BUILD,
     )
-    body = public(encode(change))
+    body = _review_text(tx, view, change)
     if len(body) > 7200 or logs.redact(body) != body:
         raise Error("Keep the repair small and free of private data")
     origin = "state-repair-" + _digest(change)

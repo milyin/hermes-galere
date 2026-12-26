@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict, deque
 
-from . import forum, loops, ollama_shell, protocol, steps, terminal
+from . import card_names, forum, loops, ollama_shell, protocol, steps, terminal
 from . import pipelines as flow
 from .store import Error, encode
 
@@ -425,17 +425,22 @@ def _closure_requirements(tx, card, required):
         tx.execute("DELETE FROM options WHERE name=?", key)
 
 
+def dependency_ids(tx, project, values, field):
+    if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
+        raise Error(f"{field} must be an array of card names or IDs")
+    return [tx.card(value, project)["id"] for value in values]
+
+
 def dependencies(tx, row, targets, *, require_closed=...):
-    if not isinstance(targets, list) or not all(isinstance(v, str) for v in targets):
-        raise Error("Dependencies must be an array of card IDs")
-    for target in targets:
-        tx.card(target, row["project"])
+    targets = dependency_ids(tx, row["project"], targets, "dependencies")
     if require_closed is ...:
         # Older callers may reconcile the same set repeatedly. Keep an existing
         # requirement until explicitly cleared or the edge itself is removed.
         require_closed = set(tx.option("require-closed-" + row["id"], ())).intersection(targets)
-    elif not isinstance(require_closed, list) or any(v not in targets for v in require_closed):
-        raise Error("require_closed must be an array of selected prerequisite card IDs")
+    else:
+        require_closed = dependency_ids(tx, row["project"], require_closed, "require_closed")
+        if not set(require_closed).issubset(targets):
+            raise Error("require_closed must be a subset of the selected prerequisites")
     _closure_requirements(tx, row["id"], require_closed)
     tx.execute("DELETE FROM dependencies WHERE card=?", row["id"])
     for target in dict.fromkeys(targets):
@@ -464,12 +469,21 @@ def create(tx, ident, project, data, *, source=None, kind="task"):
     initial = queued(cfg, pipeline, manual=bool(data.get("pipeline")))
     if source:
         tx.execute("DELETE FROM options WHERE name=?", tombstone(project, source))
+    if "name" in data:
+        name = card_names.allocate(tx.conn, cfg, data["name"])
+    else:
+        base = card_names.github_name(cfg, source)
+        if not base:
+            number = tx.one("SELECT count(*)+1 AS n FROM cards WHERE project=?", project)["n"]
+            base = f"local-{number}"
+        name = card_names.allocate(tx.conn, cfg, base, generated=True)
     card = ident()
     tx.execute(
-        """INSERT INTO cards(id,project,title,source,links,priority,pipeline,phase,selection,step,created,changed)
-                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+        """INSERT INTO cards(id,project,name,title,source,links,priority,pipeline,phase,selection,step,created,changed)
+                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         card,
         project,
+        name,
         title,
         source,
         encode(refs),
@@ -500,6 +514,7 @@ def change(tx, row, **fields):
             "hold",
             "links",
             "title",
+            "name",
             "source",
             "snapshot",
             "selection",
@@ -517,7 +532,11 @@ def change(tx, row, **fields):
         encode(tx.cursor(v) if key == "snapshot" else v) if isinstance(v, dict) else v
         for key, v in fields.items()
     ]
-    tx.execute("UPDATE cards SET " + clause + ",changed=? WHERE id=?", *values, tx.at, row["id"])
+    # Stats uses changed as the closure time. Editing metadata must not extend a closed card's life.
+    if row["phase"] != "closed" or "phase" in fields:
+        clause += ",changed=?"
+        values.append(tx.at)
+    tx.execute("UPDATE cards SET " + clause + " WHERE id=?", *values, row["id"])
     if "snapshot" in fields:
         tx.release(row["snapshot"], fields["snapshot"])
     row.update(fields)
@@ -914,6 +933,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
 
     data = data or {}
     row = tx.card(card, project)
+    card = row["id"]
     cfg = tx.project(project)["config"]
     if action in {"park", "restart", "delete", "terminate", "release"} and terminal.attached(tx, row):
         raise Error(terminal.BUSY)
@@ -979,8 +999,10 @@ def command(tx, project, card, action, data=None, *, reopened=False):
                     "pipeline": pipeline,
                     "selection": {"manual": manual, "input": kind},
                 }
+        if "name" in data and data["name"] != row["name"]:
+            fields["name"] = card_names.allocate(tx.conn, cfg, data["name"], current=card)
         change(tx, row, title=title, priority=priority, links=refs, **fields)
-        if fields and row["phase"] == "approval" and not row["snapshot"]:
+        if "pipeline" in fields and row["phase"] == "approval" and not row["snapshot"]:
             ask_approval(tx, row)
         if "dependencies" in data or "require_closed" in data:
             targets = data.get("dependencies")

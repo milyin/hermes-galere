@@ -6,7 +6,7 @@ You give Galère work through GitHub issues. Two kinds of agent take it from the
 
 | To do this | Use this account | How to check it |
 | --- | --- | --- |
-| Give instructions and approve work | Your personal GitHub account, the **operator** | Compare your GitHub username with **Project → General → Operator account**. |
+| Give instructions and approve work | Your personal GitHub account, the **operator** | Compare your GitHub username with **Projects → project name → Settings → General → Operator account**. |
 | Publish issues, commits, reviews and pull requests as a bot | A **GitHub App** you install on selected repositories | Choose **Check App** during setup and **Verify access** for the selected repository. Check the returned bot name. |
 | Run Staff | Model access for the managed Hermes profiles | Check chat in the default Hermes profile, then [test the Staff profiles](SETUP.md#give-staff-access-to-models). |
 | Run Workers | Access to each selected harness | As the user running Hermes, check `hermes galere-local --list` for Ollama or sign in with `codex login` or `copilot login` as needed. In **Settings → System → [Prerequisites](SETUP.md#prerequisites)** choose **Check again**. |

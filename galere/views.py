@@ -4,14 +4,17 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from . import VERSION, cards, diagnostics, forum, host, pipelines, terminal
+from . import VERSION, card_names, cards, diagnostics, forum, host, pipelines, terminal
 from .app_settings import service_apps
 from .config import settings
 from .scheduler import slots
 from .store import Error
 
+EVENT_FIELDS = "e.*, (SELECT name FROM cards WHERE id=e.card) AS card_name"
+
 RUN_FIELDS = """id,request,project,card,generation,job,due,worker,kind,purpose,session,turn,state,
     start,finish,result,message,metrics,config,cancel,handled,heartbeat,
+    (SELECT name FROM cards WHERE id=runs.card) AS card_name,
     EXISTS(SELECT 1 FROM completions WHERE completions.request=runs.request) AS awaiting_collection"""
 
 
@@ -29,8 +32,9 @@ def event_views(rows):
 
 
 def activity(tx, project="", card=None, limit=120, before=None):
+    card = tx.card_id(card)
     rows = tx.all(
-        """SELECT e.*, json_extract(o.settings,'$.id') log_id,
+        f"""SELECT {EVENT_FIELDS}, json_extract(o.settings,'$.id') log_id,
                   json_extract(o.settings,'$.action') log_action
         FROM events e LEFT JOIN options o ON o.name=json_extract(e.details,'$._log')
         WHERE (?='' OR project=? OR project='')
@@ -56,8 +60,12 @@ def card_views(tx, project):
     # or automatic check can move the card after the last Worker has finished.
     outcomes = tx.all(
         """SELECT c.id, (
-            SELECT CASE e.kind WHEN 'run.failed' THEN 'failed' WHEN 'run.cancelled' THEN 'cancelled'
-                       ELSE json_extract(e.details,'$.result') END
+            SELECT json_object(
+                'result', CASE e.kind WHEN 'run.failed' THEN 'failed' WHEN 'run.cancelled' THEN 'cancelled'
+                               ELSE json_extract(e.details,'$.result') END,
+                'pipeline', coalesce(json_extract(e.details,'$.pipeline'),json_extract(r.config,'$.pipeline')),
+                'step', coalesce(json_extract(e.details,'$.step'),json_extract(r.config,'$.step'))
+            )
             FROM events e LEFT JOIN runs r ON r.id=e.run
             WHERE e.card=c.id AND (
                 (e.kind IN ('pipeline.transition','pipeline.wait')
@@ -65,15 +73,20 @@ def card_views(tx, project):
                 OR (e.kind IN ('run.failed','run.cancelled') AND r.generation=c.generation
                     AND r.purpose!='dialogue'))
             ORDER BY e.seq DESC LIMIT 1
-        ) AS outcome FROM cards c WHERE c.project=? AND c.deleted IS NULL""",
+        ) AS details FROM cards c WHERE c.project=? AND c.deleted IS NULL""",
         project,
     )
     for item in outcomes:
         row = rows[item["id"]]
         # Keep the scheduler's internal phase out of card read models.
         del row["phase"]
-        row["unmet"] = [{"id": key, "title": rows[key]["title"]} for key in row["waiting"]]
-        row["last_outcome"] = item["outcome"]
+        row["unmet"] = [
+            {"id": key, "name": rows[key]["name"], "title": rows[key]["title"]} for key in row["waiting"]
+        ]
+        details = item["details"] or {}
+        row["last_outcome"] = details.get("result")
+        row["last_outcome_pipeline"] = details.get("pipeline")
+        row["last_outcome_step"] = details.get("step")
         row["destination"] = None
         if row["closed"]:
             continue
@@ -90,7 +103,48 @@ def card_views(tx, project):
     return rows
 
 
-def summary(tx, project="", staff=None, *, compact=False):
+def _step_link(workflow, pipeline, step):
+    """Expose just the assignment of a linkable step on another project's board."""
+    if not workflow or not pipeline or not step:
+        return None
+    try:
+        node = pipelines.step({**workflow, "active": pipeline, "state": step})
+    except KeyError:
+        return None  # The route or step is no longer available.
+    return {k: node[k] for k in ("worker", "operation", "wait") if k in node}
+
+
+def _installation(choices, selected, tx):
+    """Extra list data for installation screens. Keep drafts and captured workflows local."""
+    boards = {}
+    for p in choices:
+        cfg = p["config"]
+        steps = [step for pipe in cfg["pipelines"].values() for step in pipe["states"].values()]
+        board = boards[p["id"]] = {
+            "resources": [{k: repo[k] for k in ("name", "branch")} for repo in cfg["resources"]],
+            "workers": list(cfg["workers"]),
+            "staff": list(cfg["staff"]),
+            "jobs": list(cfg["schedules"]),
+            "steps": sorted({key for pipe in cfg["pipelines"].values() for key in pipe["states"]}),
+            "outcomes": sorted({key for step in steps for key in step["on"]}),
+        }
+        if p["id"] == selected:
+            continue  # The selected project's full rows are already in the response.
+        rows = card_views(tx, p["id"]).values()
+        for row in rows:
+            snapshot = row.pop("snapshot")
+            workflow = snapshot or (None if row["closed"] else cfg)
+            row["step_links"] = {
+                "current": _step_link(workflow, row["active_pipeline"], row["node"]),
+                "outcome": _step_link(workflow, row["last_outcome_pipeline"], row["last_outcome_step"]),
+            }
+            if snapshot and "active" in snapshot:
+                row["selection"] = {"input": snapshot["pipelines"][snapshot["active"]].get("input")}
+        board["cards"] = list(rows)
+    return boards
+
+
+def summary(tx, project="", staff=None, *, compact=False, installation=False):
     choices = tx.all("""SELECT id,config,revision,paused,created,last_sync,sync_message
         FROM projects WHERE removed IS NULL ORDER BY created,id""")
     selected = project or (choices[0]["id"] if choices else "")
@@ -102,6 +156,7 @@ def summary(tx, project="", staff=None, *, compact=False):
         dict(
             id=p["id"],
             name=p["config"]["name"],
+            pipelines=list(p["config"]["pipelines"]),
             revision=p["revision"],
             slots=p["config"]["slots"],
             backup=bool(p["config"].get("backup")),
@@ -111,6 +166,8 @@ def summary(tx, project="", staff=None, *, compact=False):
         for p in choices
     ]
     current = next((p for p in choices if p["id"] == selected), None)
+    if current:
+        current["card_prefix"] = card_names.prefix(current["config"])
     rows = list(card_views(tx, selected).values()) if current else []
     shared = {}
     if compact:
@@ -132,13 +189,15 @@ def summary(tx, project="", staff=None, *, compact=False):
         "pulse": tx.option("pulse"),
         "background": diagnostics.active(tx),
         "projects": projects,
+        **({"boards": _installation(choices, selected, tx)} if installation else {}),
         "global_used": slots(tx),
         "project": current,
         "profiles": tx.all("SELECT * FROM profiles ORDER BY role"),
         "cards": rows,
         **({"workflows": shared} if compact else {}),
         "forum": forum.summary(tx),
-        "notices": tx.all("""SELECT * FROM notices WHERE resolved IS NULL AND (kind!='proposal' OR
+        "notices": tx.all("""SELECT *, (SELECT name FROM cards WHERE id=notices.card) AS card_name
+                            FROM notices WHERE resolved IS NULL AND (kind!='proposal' OR
                             EXISTS(SELECT 1 FROM cards WHERE id=notices.card AND hold=''))
                             ORDER BY created DESC"""),
         "active": [
@@ -164,6 +223,7 @@ def summary(tx, project="", staff=None, *, compact=False):
 
 def detail(tx, card):
     row = tx.card(card)
+    card = row["id"]
     sessions = tx.all(
         "SELECT * FROM sessions WHERE card=? AND generation=? ORDER BY created DESC",
         card,
@@ -175,6 +235,7 @@ def detail(tx, card):
     connected = terminal.attached(tx, row)
     if not connected and row["phase"] != "closed" and row["hold"] != "parked":
         for session in sessions:
+            session["card_name"] = row["name"]
             if command := terminal.resume_command(session):
                 session["command"] = command
     return {
@@ -208,14 +269,16 @@ def health(tx):
         "now": tx.at,
         "pulse": tx.option("pulse"),
         "sample": tx.one("SELECT * FROM samples ORDER BY at DESC LIMIT 1"),
-        "problems": tx.all("""SELECT id,project,title,phase AS stop,reason,step,pipeline,snapshot,hold
+        "problems": tx.all("""SELECT id,project,name,title,phase AS stop,reason,step,pipeline,snapshot,hold
                    FROM cards WHERE deleted IS NULL AND phase IN ('blocked','invalid','stalled') LIMIT 100"""),
-        "incidents": tx.all("""SELECT * FROM events WHERE kind IN
+        "incidents": tx.all("""SELECT *, (SELECT name FROM cards WHERE id=events.card) AS card_name FROM events WHERE kind IN
                 ('health.escalated','pipeline.invalid','schedule.skipped','run.failed','sync.failed','workspace.cleanup_failed')
                 ORDER BY seq DESC LIMIT 40"""),
-        "failures": tx.all("""SELECT id,project,worker,job,card,purpose,message,finish
+        "failures": tx.all("""SELECT id,project,worker,job,card,purpose,message,finish,
+                   (SELECT name FROM cards WHERE id=runs.card) AS card_name
                    FROM runs WHERE state='failed' ORDER BY finish DESC LIMIT 25"""),
-        "runs": tx.all("""SELECT id,worker,project,card,job,start,state,heartbeat,cancel
+        "runs": tx.all("""SELECT id,worker,project,card,job,start,state,heartbeat,cancel,
+                    (SELECT name FROM cards WHERE id=runs.card) AS card_name
                     FROM runs WHERE handled=0 ORDER BY start"""),
     }
 
@@ -223,7 +286,7 @@ def health(tx):
 def validation_failures(tx, project, start, end):
     """Include later corrections in the same attempt group, even after the time window."""
     events = tx.all(
-        """SELECT e.at,e.project,e.run,e.card,e.details,r.state,r.result,r.generation,
+        """SELECT e.at,e.project,e.run,e.card,(SELECT name FROM cards WHERE id=e.card) AS card_name,e.details,r.state,r.result,r.generation,
                  json_extract(r.config,'$.attempt_group') AS attempt_group
              FROM events e JOIN runs r ON r.id=e.run
              WHERE e.kind='result.invalid' AND (?='' OR e.project=?) AND e.at BETWEEN ? AND ?
@@ -311,7 +374,7 @@ def stats(tx, project="", start=None, end=None):
     )
     timeline.extend({**r, "kind": "skip"} for r in occurrences if r["outcome"] == "skipped")
     lanes = tx.all(
-        """SELECT id,project,title,created,phase='closed' AS closed,changed,deleted FROM cards
+        """SELECT id,project,name,title,created,phase='closed' AS closed,changed,deleted FROM cards
             WHERE (?='' OR project=?) AND created<=? AND
             (CASE WHEN deleted IS NOT NULL THEN deleted WHEN phase='closed' THEN changed ELSE ? END)>=?
             ORDER BY project,created,id""",
@@ -328,6 +391,8 @@ def stats(tx, project="", start=None, end=None):
             for key in (
                 "closed",
                 "last_outcome",
+                "last_outcome_pipeline",
+                "last_outcome_step",
                 "destination",
                 "active_pipeline",
                 "node",

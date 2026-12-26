@@ -69,11 +69,13 @@ See [Verify an update](SETUP.md#verify-an-update) for recovery. The command neve
 
 ## Read actions
 
+Wherever a request takes a card ID, you can also use the current full card name, ignoring case. This includes `card` filters, Forum links, prerequisites and Staff actions. Responses retain permanent IDs for relationships and return `name` on cards and `card_name` on linked runs, activity entries and Forum topics. Search by either reference. Keep the ID for long-lived integrations because a rename releases the old name.
+
 Times are Unix seconds. Cron expressions use five numeric fields in UTC. Convert preview and run times to the reader’s time zone when displaying them.
 
 | `/view` action | `data` and result |
 |---|---|
-| `overview` | Optional `project`. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, operational notices, a `forum` summary, resource sample and installation state. `catalog.builtins` lists available checks. `catalog.waits` lists decisions. `catalog.publications` describes publication types, their required fields and the fields for external tasks. Without a selection the first available project opens. The `prerequisites` flags cover executable discovery only. Use `check_prerequisites` to test configuration. `background` lists active installation operations. `release` holds the last observed upstream version, revision and build. `local_patch` identifies the active Git replacement, base, build and repair IDs. Either can be null. `pending_reviews` counts repairs awaiting reassessment. `awaiting_collection` on a run means a reply awaits reconciliation. |
+| `overview` | Optional `project`. Set `installation` to true for `boards` keyed by project ID, with resource names and branches, filter choices and card rows for other projects without their captured workflows. These rows include `step_links.current` and `step_links.outcome` with the assigned Worker, check or decision for each available route link, or null if unavailable. The selected project’s cards remain in `cards`. Each entry in `projects` lists its current pipeline names in `pipelines`, even without `installation`. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, operational notices, a `forum` summary, resource sample and installation state. `catalog.builtins` lists available checks. `catalog.waits` lists decisions. `catalog.publications` describes publication types, their required fields and the fields for external tasks. Without a selection the first available project opens. The `prerequisites` flags cover executable discovery only. Use `check_prerequisites` to test configuration. `background` lists active installation operations. `release` holds the last observed upstream version, revision and build. `local_patch` identifies the active Git replacement, base, build and repair IDs. Either can be null. `pending_reviews` counts repairs awaiting reassessment. `awaiting_collection` on a run means a reply awaits reconciliation. |
 | `staff_models` | Supply `project` for the managers or omit it for installation Staff. Returns `main` and `profiles` keyed by registered profile name with `provider`, `model` and `effort`. Chat effort includes any matching model override. Disabled reasoning appears as `none`. Unreadable settings are null. `catalog` maps provider IDs to local model suggestions. Each managed profile can add its own `custom` suggestions. No account checks or model requests. Apply nonempty Staff overrides and the configured effort from `overview` for Galère turns. |
 | `staff_reasoning` | Supply `role`, `provider`, `model` and the managers’ `project` when applicable. Empty IDs use the profile selection. Returns true if the installed Hermes version supports `persistent` on this route. No account lookup. |
 | `github_apps` | Default profile only. Lists locally saved App IDs with `used_by` and a `slug` when known. No GitHub requests. The `overview` response includes `service_apps` keyed by assigned service role and `repair_app` for enabled publication only. |
@@ -114,7 +116,7 @@ Try this minimal `template` request without credentials. It validates the docume
 
 ### Read run history
 
-Call `runs` with the project ID. The newest page comes first. Filter by `worker`, `job`, `cause`, `state`, `result`, a text `query` and an inclusive Unix timestamp `since`. The `active` state includes all unfinished runs. Causes include `card`, `dialogue`, `schedule`, `manual`, `idle`, `evidence`, `forum`, `incident` and `template`. A Forum turn has `topic` and the topic title. Older jobs may have no recorded trigger. A skipped start has `state: skipped`, a reason and no run ID. If `log_id` is available, open its diagnostic entry. Use `session` for actual run IDs.
+Call `runs` with the project ID or an empty `project` string for all projects. Omit `scope` to include installation jobs alongside project runs, or choose `project` or `installation` to see only that group. The newest page comes first. Filter by `worker`, `job`, `cause`, `state`, `result`, a text `query` and an inclusive Unix timestamp `since`. The `active` state includes all unfinished runs. Causes include `card`, `dialogue`, `schedule`, `manual`, `idle`, `evidence`, `forum`, `incident` and `template`. A Forum turn has `topic` and the topic title. Older jobs may have no recorded trigger. A skipped start has `state: skipped`, a reason and no run ID. If `log_id` is available, open its diagnostic entry. Use `session` for actual run IDs.
 
 Set `limit` between 1 and 500, default 80. For the next page, send back `before` exactly as returned, including its cursor string. Keep the same filters. A null cursor means the end of the list.
 
@@ -142,8 +144,9 @@ The card in `detail`, the Staff `cards` response and non-deleted `stats.lanes` s
 
 - `destination` contains the assigned `worker`, decision `wait` or automatic `operation`. It is null for a closed card or an unavailable step.
 - `run`, `run_state`, `run_worker` and `run_purpose` describe the active run, or are null. The running Worker can differ from the assignment during a dialogue.
-- `last_outcome` records the latest operation result for this generation, or null before the first result. `closed`, `hold` and `stop` are independent. A step awaiting intervention has a `stop` of `blocked`, `stalled` or `invalid`.
-- `unmet` lists the `id` and `title` of each unmet prerequisite. The card's `waiting` lists their IDs. On a timeline lane `waiting` measures seconds in the selected window.
+- `last_outcome` records the latest operation result for this generation, or null before the first result. `last_outcome_pipeline` and `last_outcome_step` identify where that result was recorded. Both are null before the first result or when the source is unknown.
+- `closed`, `hold` and `stop` are independent. A step awaiting intervention has a `stop` of `blocked`, `stalled` or `invalid`.
+- `unmet` lists the `id`, `name` and `title` of each unmet prerequisite. The card's `waiting` lists their IDs. On a timeline lane `waiting` measures seconds in the selected window.
 
 A waiting card has `snapshot: null`. At the first successful reservation Galère saves the reachable `pipelines`, `steps`, `loop_limit`, `workers`, `base_prompts` and project `instructions`. The snapshot also includes `origin`, `active`, `state`, a content `revision` and the configuration Git commit in `version`. Version 2 graphs keep their inline steps and `signals`. Older archived cards retain their original format. A pipeline starting with an operator decision captures its definition on acceptance if no Worker has run.
 
@@ -201,11 +204,13 @@ For `verify`, `ok: true` means the report is available. Require every group to h
 
 ### Cards and conversations
 
-Supply `project` and, except when creating, `card`. Use IDs from `overview` and `detail`. Changes to external work stay in the linked source. Read the updated card after any transition.
+On `card.create` or GitHub Manager `intake`, omit `name` to use the [project rule](CARDS.md#card-names). Otherwise give 1–64 ASCII letters, digits, dots, underscores or hyphens starting with a letter or digit. The project prefix and dash are optional on input. Creation resolves collisions by adding `_1`, `_2` and so on. Repeated intake preserves the existing name. To rename, pass `name` to `card.edit`. An occupied name rejects the edit.
+
+Supply `project` and, except when creating, `card`. Use the card name or ID from `overview` or `detail`. Changes to external work stay in the linked source. Read the updated card after any transition.
 
 | Action | Additional fields and effect |
 |---|---|
-| `card.create` | `title` and `links` mapping names to context strings. Optional `priority` (integer −9999 to 9999), `pipeline`, `dependencies` (card IDs) and `require_closed` (a subset of those IDs). Omit `pipeline` for the current project default at first dispatch. A name selects that pipeline explicitly. Returns the ID. A GitHub issue URL under `task` can return its existing card. |
+| `card.create` | `title` and `links` mapping names to context strings. Optional `name`, `priority` (integer −9999 to 9999), `pipeline`, `dependencies` (names or IDs) and `require_closed` (a subset of those cards). Omit `pipeline` for the current project default at first dispatch. A name selects that pipeline explicitly. Returns the ID. A GitHub issue URL under `task` can return its existing card. |
 | `card.track` | `project`, `card`. Convert an idle, open GitHub card with the `umbrella` label and no operator agreement into an umbrella card. Preserves its ID and history. Releases checkouts and withdraws the previous approval request. |
 | `card.edit`, `card.dependencies` | Edit supplied fields or replace `dependencies` with the complete list. An empty array clears prerequisites. Optional `require_closed` replaces the subset that must close before work starts. Cycles are refused. Keep the original issue link. On edit, supply a pipeline name to select it or `""` to resume automatic routing. Omit `pipeline` to keep the selection unchanged. An active snapshot stays fixed. |
 | `card.take`, `card.release` | Hold for operator conversation, then explicitly return to automation after work and queued messages finish. |
@@ -228,7 +233,7 @@ At project creation the supplied `workflow` or `config.workers` controls the cho
 
 ## Worker sessions in a terminal
 
-Use `hermes galere-session WORKER CARD [--take | --release]` as the default Hermes user. Match the Worker to the current card generation and use a full ID or a prefix unique across projects.
+Use `hermes galere-session WORKER CARD [--take | --release]` as the default Hermes user. Match the Worker to the current card generation and use the card name, full ID or an ID prefix unique across projects.
 
 | Mode | Effect |
 |---|---|
@@ -276,13 +281,13 @@ The registered `galere_staff` tool resolves the active Hermes profile. Start wit
 {"action":"help"}
 ```
 
-On success the decoded tool result contains `ok: true` and `result`. Help includes `role`, `project`, `actions` with field descriptions and `first_read`. The Project Manager starts with `configuration`. The GitHub Manager starts with `cards`. Shared Staff start with `health`. On a Forum turn, `first_read` supplies `forum.read` with the assigned topic ID. Read the topic and respond there. Use full IDs for Galère actions. Ordinary commands run through the Hermes terminal. A failure returns `ok: false` and `error`.
+On success the decoded tool result contains `ok: true` and `result`. Help includes `role`, `project`, `actions` with field descriptions and `first_read`. The Project Manager starts with `configuration`. The GitHub Manager starts with `cards`. Shared Staff start with `health`. On a Forum turn, `first_read` supplies `forum.read` with the assigned topic ID. Read the topic and respond there. Use card names or full IDs for Galère actions. Ordinary commands run through the Hermes terminal. A failure returns `ok: false` and `error`.
 
 Before a regular GitHub Manager turn, Galère checks pending report decisions and refreshes umbrella plans. The Manager uses the supplied `gh api --paginate` command for each repository to list open issues with the configured intake label and exclude pull requests. The `intake` action checks the issue state, label and authorization again before creating or reopening a card.
 
-Compare the results with `cards`, including active cards whose label has changed. Each card includes its `source`, `links`, `destination`, `reason`, `acceptance`, `dependencies`, `require_closed` and `waiting`. Use `forum.list` with the card ID to find related discussions. A Forum mention only requests work on its topic. Both regular and Forum turns get App-specific `gh` commands for reads. Direct chats receive no App configuration.
+Compare the results with `cards`, including active cards whose label has changed. Each card includes its `source`, `links`, `destination`, `reason`, `acceptance`, `dependencies`, `require_closed` and `waiting`. Use `forum.list` with the card name or ID to find related discussions. A Forum mention only requests work on its topic. Both regular and Forum turns get App-specific `gh` commands for reads. Direct chats receive no App configuration.
 
-Both the GitHub Manager and the Technician can supply card IDs, full GitHub issue URLs or current delivery PR URLs in `dependencies` and its optional subset `require_closed`. Each URL must identify exactly one card in the project. Galère resolves references and validates the graph in the same transaction. The stored values are card IDs. The two roles use the action differently.
+Both the GitHub Manager and the Technician can supply card names, IDs, full GitHub issue URLs or current delivery PR URLs in `dependencies` and its optional subset `require_closed`. Each URL must identify exactly one card in the project. Galère resolves references and validates the graph in the same transaction. The stored values are card IDs. The two roles use the action differently.
 
 - **GitHub Manager** can include these fields in `intake` for a new or reopened issue. Repeating intake for an open card leaves it unchanged. To reconcile a tracked card, call `dependencies` with `card` and the complete prerequisite list. Omitting `require_closed` preserves this requirement for retained edges. Use `require_closed: []` to allow stacking on all dependencies. Check `waiting` before calling `retry` once for a Worker blocked solely on those prerequisites.
 - **Technician** reads the Worker’s `reason` in `health.problems` and checks `cards` for the project. Use `dependencies` with `project`, `card` and the reported prerequisites. It adds requirements and retries the blocked step into a [dependency wait](CARDS.md#priority-and-dependencies) in one transaction. It preserves existing edges and closure requirements. The card must have no hold or linked operator question. At least one supplied prerequisite must still prevent dispatch. Verify `waiting` with `cards`. No separate retry is needed.

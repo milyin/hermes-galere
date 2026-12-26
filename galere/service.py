@@ -198,7 +198,11 @@ class Service:
             if action == "overview":
                 return {
                     **views.summary(
-                        tx, data.get("project", ""), profile, compact=data.get("compact") is True
+                        tx,
+                        data.get("project", ""),
+                        profile,
+                        compact=data.get("compact") is True,
+                        installation=data.get("installation") is True,
                     ),
                     "hermes_paused": host.paused(self.store),
                 }
@@ -226,7 +230,10 @@ class Service:
                 run = tx.one(f"SELECT {views.RUN_FIELDS} FROM runs WHERE id=?", data["run"])
                 if not run:
                     raise Error("Run not found")
-                events = tx.all("SELECT * FROM events WHERE run=? ORDER BY seq DESC LIMIT 100", run["id"])
+                events = tx.all(
+                    f"SELECT {views.EVENT_FIELDS} FROM events e WHERE run=? ORDER BY seq DESC LIMIT 100",
+                    run["id"],
+                )
                 return {
                     **transcript(self.store, run, data.get("offset", 0)),
                     "run": views.run_view(run),

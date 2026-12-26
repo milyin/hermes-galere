@@ -1,15 +1,25 @@
 # Manage cards and approvals
 
-Open **Cards** to find a task, check its next step or intervene. A **card** is Galère’s record of a task. It holds a title, links, priority, prerequisites and a [pipeline](PIPELINES.md). Keep requirements, decisions and deliverables in the linked sources so every Worker can find them.
+Open **Cards** to find a task, check its next step or intervene. A **card** is Galère’s record of a task. It holds a name, title, links, priority, prerequisites and a [pipeline](PIPELINES.md). Keep requirements, decisions and deliverables in the linked sources so every Worker can find them.
 
-Click a short card ID to select and copy the full ID. If the browser denies clipboard access, use **Copy** on the selection. Select the title to open the card.
+Select a card name such as `PORT-42` to copy it. Select the title to open the card and see its permanent ID. You can use either the name or the ID to find a card or connect to its Worker. If the browser denies clipboard access, use **Copy** on the selection.
+
+## Card names
+
+For issue #42 in Portside, the default name is `PORT-42`. If another repository has a #42, the next card becomes `PORT-42_1`, then `PORT-42_2`. Names are unique across the installation, ignoring letter case. Deleted cards keep their names in history.
+
+Under **Projects → project name → Settings → General**, set **Card prefix** or choose **Repository and issue number** for names such as `PORT-example-42`. Changes apply to new cards. When you leave **Card name** blank on a new card without a GitHub issue, Galère supplies a local number such as `PORT-local-3`. It also uses a local number if the generated issue name exceeds 64 characters before the prefix.
+
+To rename a card, open **Edit**, enter a new **Card name** and choose **Save card**. Enter `rotation` or `PORT-rotation` to get `PORT-rotation`. Choose an unused name. The ID, sessions, dependencies and history stay with the card. Copy any saved terminal commands again after a rename.
+
+![Editing the name PORT-42 separately from the card title](images/card-name.png)
 
 ## Intake label
 
 The **intake label** is the GitHub label that selects open issues for this installation. The default is `galere`. [Create it in every project repository](SETUP.md#enter-repository-details) before verifying access. The label must exist even when no issue carries it. The [GitHub Manager](TEAM.md#github-manager) checks all repositories configured for the project. Each eligible issue gets one card in that project.
 
 - For your own issues or issues from the configured bots, apply the label when you are ready. Check issues already carrying it before you start the project.
-- For an outside issue, review it and add a comment from your operator account explicitly authorizing work. For example, “I authorize Galère to work on this issue.” The label is still required. **Project → General → Outside contributions** can relax the comment requirement. Only allow this for trusted contributors.
+- For an outside issue, review it and add a comment from your operator account explicitly authorizing work. For example, “I authorize Galère to work on this issue.” The label is still required. **Projects → project name → Settings → General → Outside contributions** can relax the comment requirement. Only allow this for trusted contributors.
 - Removing the label after intake leaves the card active. **Park** it to stop work and reserve the issue. Closed issues cannot enter. If you reopen a closed issue with the label, the Manager can restart its closed card with fresh sessions.
 - Choose a pipeline explicitly when creating or editing a waiting card to override the [default](PIPELINES.md#route-issues-by-label). If [several installations](SETUP.md#two-installations-on-the-same-repository) share a repository, use one intake label per issue.
 
@@ -56,7 +66,11 @@ For an existing ordinary card, add `umbrella` on GitHub, then choose **Track as 
 
 ## Create or edit a card
 
-1. Choose **New card**, or open a card and choose **Edit**. A new card can start as soon as the project is active and capacity is available.
+The top-level **Cards** page combines projects. Each row shows the owning project. **Filter → Project** restricts the board to one project. For a permanent single-project view, open its name under **Projects** and use its **Cards** tab.
+
+[![Cards from multiple projects on one board](images/all-cards.png)](images/all-cards.png)
+
+1. Choose **New card**, or open a card and choose **Edit**. If several projects are available and the board is unfiltered by project, choose the project first. Pipelines and prerequisites belong to that project. A new card can start as soon as the project is active and capacity is available.
 2. Enter a recognizable title and priority. In **Pipeline**, keep **Project default** or **Umbrella pipeline** to follow changes while waiting. Choose a specific name to keep that pipeline. Its definition can still change until work starts. Use `task` for the main source and distinct names such as `design` for other links. A configured GitHub issue used as the task binds the card to that issue. Keep its original task URL.
 3. Select any prerequisites and save. Check the links and next step on the card. Links are locked during a turn, throughout a report discussion and after acceptance.
 
@@ -64,13 +78,14 @@ Manual changes to GitHub cards can be reconciled on the next Manager check. Keep
 
 ## Priority and dependencies
 
-Choose **Cards → Tree** to see which tasks need each other. Follow the branches on the left from a prerequisite to its indented dependents. In the example below, #49 needs #46, which needs #42. Choose **List** to return to priority order. Galère remembers the view for this project on this device.
+Choose **Cards → Tree** to see which tasks need each other. Follow the branches on the left from a prerequisite to its indented dependents. In the example below, #49 needs #46, which needs #42. Choose **List** to return to priority order. Galère remembers the view for this board on this device.
 
-![A search for rotation shows two branches under #42 and lists two filtered dependents](images/card-tree.png)
+![The rotation guide in #49 has a branch listing two filtered prerequisites, open PORT-53 and closed PORT-51](images/card-tree.png)
 
 - When several prerequisites are visible, the card appears once under the first in priority order. The other prerequisites link to it in a slim **Also needed by** row.
-- A slim **Filtered dependents** row lists direct dependents hidden by your search or workflow filters. **Filtered prerequisites** lists hidden prerequisites. A card with no visible prerequisite starts its own branch.
-- Select an issue number or a short ID in a slim row to open that card without changing the filter. Matching issue numbers from different repositories include the repository name.
+- A card with no visible prerequisite starts its own branch. A search or filter can hide direct prerequisites and dependents. They appear in separate **Filtered** rows one level below the card. Hover over a row to see which relationship it shows.
+- Each filtered row lists open cards first. In the example, **Filtered open PORT-53, closed PORT-51** lists two prerequisites of #49.
+- Select a card name in a slim row to open that card without changing the filter.
 
 In **Cards**, select the number in the **Priority** column, or open a card and choose **Edit priority**. Enter the new base priority and choose **Save priority**. This changes only the card’s priority. The list shows the effective priority used for scheduling, so a higher inherited priority or a plan can keep the card in the same position. Editing the base priority leaves the Architect’s plan unchanged.
 
@@ -102,25 +117,29 @@ In **Cards**, read across a row to see where work is, what is running and what m
 
 | Column | What it tells you |
 | --- | --- |
-| Current step | The assigned Worker, decision or automatic check, with the pipeline and step names underneath. A step that needs intervention also shows **Blocked**, **Stalled** or **Invalid pipeline**. |
+| Current step | The assigned Worker, decision or automatic check, followed by its route and step. A step that needs intervention also shows **Blocked**, **Stalled** or **Invalid pipeline**. |
 | Run | The Worker on the active run and whether the slot is reserved, the turn is running or Galère is verifying the reply. A chat may involve a different Worker from the step assignment. |
-| Last outcome | The last recorded result in this execution, including decisions and automatic checks. A dash means no result yet. Restarting starts a new execution. |
+| Last outcome | The Worker, decision or automatic check that produced the latest result in this execution, followed by its route and step and a badge with the result. A dash means no result yet. Restarting starts a new execution. |
 | Hold | **Operator control** freezes automation while you talk to a Worker. **Parked** keeps history and releases the checkouts. |
 | Unmet prerequisites | Each prerequisite that still prevents progress. Select a title to open that card. Open the dependent card to see all prerequisites and closure requirements. |
 
-For example, after you approve two stacked PRs, both cards can show `develop / merge` and the outcome `approve`. One row shows **Merger · Running**. The other shows **No active run** and names the first card under **Unmet prerequisites**. The Merger can start the second task once the first closes and capacity is available.
+In both columns, **Route / step** shows the pipeline name first and the step name second. Select the link to open that step in the card’s captured workflow, even if the card has moved to another route. While a card waits for a Worker slot, the links open previews from the current project settings.
 
-[View both approved cards at the merge step](images/merge-cards.png)
+An automatic check can move a queued card to another route. For example, if `gate / check` returns `satisfied` and sends the card to `develop / develop`, **Last outcome** opens the check on `gate` and **Current step** opens the Developer step on `develop`. [View both route previews](images/queued-route.png)
+
+For example, after you approve two stacked PRs, both cards can show **Merger** at `develop / merge`. Under **Last outcome**, **Delivery decision** at `develop / decision` shows `approve`. One row shows **Merger · Running**. The other shows **No active run** and names the first card under **Unmet prerequisites**. The Merger can start the second task once the first closes and capacity is available.
+
+[View both approved cards at the merge step](images/merge-cards.png) · [Open the decision that produced the outcome](images/outcome-route.png)
 
 ### Find cards by workflow details
 
-Open **Cards → Filter**. Search titles, IDs and links or combine filters. For the example above, select **Step** `merge`, **Assigned Worker** `Merger` and **Last outcome** `approve`. Add **Run state** → **Running** to see work in progress. Reset **Run state** and choose **Unmet prerequisites** → **One or more** to see the waiting card. Use **Waiting for** to find every card waiting on a specific prerequisite.
+Open **Cards → Filter**. Search names, titles, IDs and links or combine filters. For the example above, select **Step** `merge`, **Assigned Worker** `Merger` and **Last outcome** `approve`. Add **Run state** → **Running** to see work in progress. Reset **Run state** and choose **Unmet prerequisites** → **One or more** to see the waiting card. Use **Waiting for** to find every card waiting on a specific prerequisite.
 
 You can also filter by pipeline, pending decision, automatic check, Worker on the run, hold or step interruption. **Open** and **Closed** control which cards to include. The default shows open cards except parked work. **Clear** clears the search and deselects both groups. **Select all** includes all cards while keeping your search. **Restore defaults** clears the search and returns to the default view.
 
 Under **Columns**, **Clear** keeps just the card, priority and update time. **Select all** and **Restore defaults** show every column. Hiding a column leaves the filters in effect.
 
-Changes apply immediately and stay on this device for this project. A dot marks a custom view. Search text and Overview shortcuts are temporary. Changing a filter replaces the shortcut. These settings have no effect on scheduling.
+Changes apply immediately. This device remembers the combined board and each project’s board separately. A dot marks a custom view. Search text and Overview shortcuts are temporary. Changing a filter replaces the shortcut. These settings have no effect on scheduling.
 
 [View the Filter dialog](images/card-filter.png) · [View the Columns dialog](images/card-columns.png)
 
@@ -194,25 +213,25 @@ For an Ollama session, use WebApp chat. Galère supplies up to four previous fin
 
 ### Connect in a terminal
 
-For Codex and Copilot, Galère shows the CLI beside the Worker. Use the same command format for both programs. If the Developer used Codex and the Reviewer used Copilot, `hermes galere-session Reviewer abc1234 --take` opens Copilot.
+For Codex and Copilot, Galère shows the CLI beside the Worker. Use the same command format for both programs. If the Developer used Codex and the Reviewer used Copilot, `hermes galere-session Reviewer PORT-42 --take` opens Copilot.
 
 1. Choose **Copy command** next to the Worker. You can also find the command above that Worker’s log. If your browser blocks clipboard access, the command is selected so you can press Ctrl+C or ⌘C.
-2. On the [computer running Hermes](TEAM.md#gateway), open a terminal as the gateway user with the default Hermes profile and the same CLI home as the gateway. Paste the command. Here `abc1234` is an example of a unique card ID prefix. The button copies the full ID.
+2. On the [computer running Hermes](TEAM.md#gateway), open a terminal as the gateway user with the default Hermes profile and the same CLI home as the gateway. Paste the command. Here `PORT-42` is the card name. You can also use its full ID or a unique ID prefix.
 
    ```sh
-   hermes galere-session Developer abc1234 --take
+   hermes galere-session Developer PORT-42 --take
    ```
 
 3. Galère holds the entire card immediately. If a turn is running, it finishes first. Then the selected CLI opens the Developer’s existing conversation in its local checkouts. Ask your question directly. This uses the Worker’s GitHub App access and full permissions on the host. Model calls may cost money.
 4. Exit the CLI when you finish. **The card stays on hold**, even if you disconnect or cancel while waiting. Run the same command to reconnect. To let automation continue, choose **Return to workflow** on the card or run this command.
 
    ```sh
-   hermes galere-session Developer abc1234 --release
+   hermes galere-session Developer PORT-42 --release
    ```
 
 **Working past the first hour** is automatic for Git over HTTPS and `gh` in both terminals. Use the usual commands and keep the terminal’s PATH. Galère renews the Worker’s [GitHub App access](SETUP.md#why-galère-needs-an-app) on demand. A command already in progress keeps its original grant. If it fails, check what reached GitHub before retrying. If the project’s repositories or App assignments change, exit and reconnect with the same command.
 
-For the latest Galère run log only, use `hermes galere-session Developer abc1234`. It follows an active run until it finishes. Ctrl+C stops viewing. Direct conversations stay in the CLI’s own history. Galère records the connection and disconnection in card history without copying your discussion into a run.
+For the latest Galère run log only, use `hermes galere-session Developer PORT-42`. It follows an active run until it finishes. Ctrl+C stops viewing. Direct conversations stay in the CLI’s own history. Galère records the connection and disconnection in card history without copying your discussion into a run.
 
 **If you can’t connect**, check that you have a current saved session for that Worker. Unpark a parked card first. A restart clears the old session link. If the ID matches several cards, copy the full command again. If WebApp messages are queued, let them finish or discard them. Only one terminal can control a card at a time. Exit it before using WebApp chat, returning the card or removing its local checkouts. If Codex cannot find the saved conversation, check `codex login status` and `CODEX_HOME` as the gateway user. For Copilot, check the account used with `copilot login` and the `COPILOT_HOME` directory. You can still return a held card after an unsuccessful connection.
 
@@ -246,7 +265,11 @@ After a restart, wait for a fresh review of each current PR head and give new ap
 
 **Recover work after a restart.** Once the Worker stops, Galère renames the entire nonempty card scratch directory on the same disk. This keeps local branches, reflogs, staged and unstaged edits, untracked files and temporary files even if GitHub is unreachable. Restart never pushes changes. If Galère cannot save the folder, the card stays in **Cleanup pending** and no new Worker starts. Check access to the disk and whether the destination already exists. Move any conflicting folder somewhere safe before the next retry.
 
-1. Open the card and expand **Card scratch directories saved on restart**. Find the Worker and repository in the relevant entry.
+In **Stats → Event journal**, find **Card scratch directory saved on restart**. Select the card name and title to open its details.
+
+![Event journal showing the saved directory notice and the link to PROJ-local-1](images/restart-journal.png)
+
+1. Expand **Card scratch directories saved on restart**. Find the Worker and repository in the relevant entry.
 2. On the gateway, look under the [project scratch directory](CONFIGURATION.md#project-scratch-directory) in use before restart. The default is `work` in Galère’s plugin data. Open `cards/<card>.restart-<generation>/<Worker>/<owner>--<repository>` there.
 3. Check `git status`, `git branch -vv` and `git reflog`. Compare local commits with the current remote before discarding anything. A clean working tree can still contain unpushed commits.
 4. Copy out anything you need, then remove the saved folder manually when safe. Galère keeps even fully published checkouts until you remove them. Saved folders consume disk space separately from **Card disk now**. The event remains in history after removal.

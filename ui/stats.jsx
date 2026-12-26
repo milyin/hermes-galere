@@ -1,15 +1,16 @@
 import React, { useState } from 'react'
+import { Runs } from './runs'
+import { ListTable, SearchFilter, projectOptions } from './lists'
+import { matchesSearch } from './search.mjs'
 import { cardSummary } from './pipelines'
 import { tokenUsage } from './token-usage.mjs'
 import {
   Button,
-  CardId,
+  CardRef,
+  cardLabel,
   Check,
   Doc,
   Empty,
-  Heading,
-  Input,
-  ListDialog,
   Help,
   skipReason,
   title,
@@ -18,6 +19,8 @@ import {
   RunLink,
   Sheet,
   Tag,
+  Tabs,
+  projectName,
   age,
   cardDisk,
   count,
@@ -85,7 +88,7 @@ function taskHint(card, events, disk) {
       tokens = (tokens ?? 0) + event.metrics.tokens
     }
   }
-  const lines = [card.id + ' ' + card.title, age(card.working) + ' work', age(card.waiting) + ' wait']
+  const lines = [card.name + ' ' + card.title, age(card.working) + ' work', age(card.waiting) + ' wait']
   if (!card.deleted) lines.push(cardDisk(disk, card.id) + ' disk usage')
   lines.push(tokens == null ? 'Token usage unavailable' : count(tokens) + ' token usage')
   return lines.join('\n')
@@ -263,7 +266,7 @@ function TimelineList({ stats, projects, select }) {
   const projectNames = new Map(projects.map((p) => [p.id, p.name]))
   const rows = stats.timeline
     .map((r) => {
-      const source = cards.get(r.card)?.title || r.job || label(r.worker) || 'Installation'
+      const source = cardLabel(cards.get(r.card)) || r.job || label(r.worker) || 'Installation'
       const project = projectNames.get(r.project) || 'Previous project'
       const summary =
         r.kind === 'run'
@@ -273,7 +276,7 @@ function TimelineList({ stats, projects, select }) {
     })
     .reverse()
     .filter((row) =>
-      [row.source, row.project, row.summary].join(' ').toLowerCase().includes(q.trim().toLowerCase()),
+      matchesSearch(q, row.source, row.r.card, row.project, row.summary),
     )
   return (
     <Panel
@@ -281,18 +284,16 @@ function TimelineList({ stats, projects, select }) {
       sub="Newest first. Select an event to inspect the run, its session or a reason work did not start."
       action={
         <div className="gl-row">
-          <ListDialog active={q} summary={rows.length + ' events'} clear={() => set('')}>
-            <Input
-              type="search"
-              label="Find a timeline event"
-              value={q}
-              placeholder="Agent, card or reason"
-              onChange={(v) => {
-                set(v)
-                more(40)
-              }}
-            />
-          </ListDialog>
+          <SearchFilter
+            label="Find a timeline event"
+            placeholder="Agent, card or reason"
+            summary={rows.length + ' events'}
+            value={q}
+            change={(value) => {
+              set(value)
+              more(40)
+            }}
+          />
         </div>
       }
     >
@@ -499,7 +500,7 @@ function HealthCharts({ stats, projects, limits }) {
 }
 
 function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup }) {
-  const { open, project, select: chooseProject, state } = useApp()
+  const { open, state } = useApp()
   const agents = new Set()
   const colors = new Map()
   for (const run of stats.timeline) {
@@ -510,7 +511,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
     }
   }
   const color = (agent) => colors.get(agent) || paint(agent)
-  const titlesByCard = new Map(stats.lanes.map((c) => [c.id, c.title]))
+  const titlesByCard = new Map(stats.lanes.map((c) => [c.id, cardLabel(c)]))
   const span = stats.end - stats.start
   const x = (at) => ((at - stats.start) * 100) / span
   const position = (start, end) => ({
@@ -617,17 +618,14 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
           {card ? (
             <>
               <div className="gl-task-label">
-                <CardId card={card.id} />
+                <CardRef name={card.name} />
                 {card.deleted ? (
                   <b className="gl-truncate" title={hint}>{name}</b>
                 ) : (
                   <button
                     className="gl-text-btn gl-truncate"
                     title={hint}
-                    onClick={() => {
-                      if (card.project !== project.id) chooseProject(card.project)
-                      open('card', { card: card.id })
-                    }}
+                    onClick={() => open('card', { card: card.id, project: card.project })}
                   >
                     {name}
                   </button>
@@ -646,7 +644,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
             </>
           )}
         </div>
-        {track(name, events, { card })}
+        {track(cardLabel(card) || name, events, { card })}
       </div>
     )
   }
@@ -833,7 +831,7 @@ function Timeline({ stats: data, projects, list, filters, setFilters, project })
           <p>
             {format(selected.at, true)} ·{' '}
             {projects.find((p) => p.id === selected.project)?.name || 'Previous project'} ·{' '}
-            {stats.lanes.find((c) => c.id === selected.card)?.title || selected.job || label(selected.worker)}
+            {cardLabel(stats.lanes.find((c) => c.id === selected.card)) || selected.job || label(selected.worker)}
           </p>
           {selected.kind !== 'run' && (
             <div className="gl-advice">
@@ -870,6 +868,7 @@ function Timeline({ stats: data, projects, list, filters, setFilters, project })
                       open('session', {
                         run: selected.id,
                         info: selected,
+                        project: selected.project,
                         card: stats.lanes.find((x) => x.id === selected.card && !x.deleted)?.id,
                       })
                     }
@@ -895,40 +894,28 @@ function Timeline({ stats: data, projects, list, filters, setFilters, project })
 function Usage({ stats }) {
   const { state } = useApp()
   const skipped = stats.occurrences.filter((x) => x.outcome === 'skipped')
-  const pn = (p) => state.projects.find((x) => x.id === p)?.name || 'Installation'
+  const pn = (p) => projectName(state, p)
   return (
     <>
       <Panel
         name="Agent usage"
         sub="Working time counts only the selected interval. Token and cost totals use available reports for entire runs that overlap it. A dash means cost was unavailable."
       >
-        <div className="gl-scroll" tabIndex={0} role="region" aria-label="Agent usage">
-          <table aria-label="Agent usage by project">
-            <thead>
-              <tr>
-                {['Agent', 'Runs', 'Working', 'Tokens', 'Cost', 'Rework', 'Resends'].map((k) => (
-                  <th key={k}>{k}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {stats.usage.map((x) => (
-                <tr key={x.project + x.worker}>
-                  <td>
-                    <b>{label(x.worker)}</b>
-                    <p>{pn(x.project)}</p>
-                  </td>
-                  <td>{x.runs}</td>
-                  <td>{age(x.seconds)}</td>
-                  <td>{count(x.tokens)}</td>
-                  <td>{x.cost == null ? '—' : x.cost.toFixed(3)}</td>
-                  <td>{x.changes}</td>
-                  <td>{x.retries}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ListTable
+          region="Agent usage"
+          name="Agent usage by project"
+          rows={stats.usage}
+          rowKey={(x) => x.project + x.worker}
+          columns={[
+            { label: 'Agent', render: (x) => <><b>{label(x.worker)}</b><p>{pn(x.project)}</p></> },
+            { label: 'Runs', render: (x) => x.runs },
+            { label: 'Working', render: (x) => age(x.seconds) },
+            { label: 'Tokens', render: (x) => count(x.tokens) },
+            { label: 'Cost', render: (x) => x.cost == null ? '—' : x.cost.toFixed(3) },
+            { label: 'Rework', render: (x) => x.changes },
+            { label: 'Resends', render: (x) => x.retries },
+          ]}
+        />
         {stats.usage.length ? (
           <div className="gl-line">
             <p>
@@ -947,7 +934,7 @@ function Usage({ stats }) {
         {stats.lanes.map((c) => (
           <div key={c.id} className="gl-line">
             <span className="gl-grow">
-              {c.title}
+              {cardLabel(c)}
               <small> · {pn(c.project)}</small>
             </span>
             <div className="gl-bar">
@@ -1000,92 +987,95 @@ function Replies({ stats, projects }) {
       {!failures.length ? (
         <Empty>No invalid replies in this interval.</Empty>
       ) : (
-        <div className="gl-scroll" tabIndex={0} role="region" aria-label="Invalid Worker replies">
-          <table aria-label="Reply validation">
-            <thead>
-              <tr>
-                <th>Attempt</th>
-                <th>Pipeline and step</th>
-                <th>Worker and prompt</th>
-                <th>Problem</th>
-                <th>Outcome</th>
-                <th>Details</th>
-              </tr>
-            </thead>
-            <tbody>
-              {failures.map((r, i) => (
-                <tr key={r.run + '-' + i}>
-                  <td>
-                    #{r.attempt} · {format(r.at, true)}
-                    {projects.length > 1 && (
-                      <p>{projects.find((p) => p.id === r.project)?.name || id(r.project)}</p>
-                    )}
-                  </td>
-                  <td>
-                    {r.pipeline ? r.pipeline + ' / ' + r.step : 'Schedule'}
-                    <p>{r.revision}</p>
-                  </td>
-                  <td>
-                    {r.worker} · {r.version}
-                    <p>
-                      {r.harness} · {r.model || 'Default'} · {r.effort}
-                    </p>
-                  </td>
-                  <td>
-                    {title(r.category)}
-                    <p>
-                      <code>{r.field}</code>
-                    </p>
-                  </td>
-                  <td>
-                    <Tag value={r.outcome}>{r.outcome}</Tag>
-                  </td>
-                  <td>
-                    <RunLink run={r.run} card={r.card}>
-                      View log
-                    </RunLink>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ListTable
+          region="Invalid Worker replies"
+          name="Reply validation"
+          rows={failures}
+          rowKey={(r, i) => r.run + '-' + i}
+          columns={[
+            { label: 'Attempt', render: (r) => (
+              <>
+                #{r.attempt} · {format(r.at, true)}
+                {projects.length > 1 && (
+                  <p>{projects.find((p) => p.id === r.project)?.name || id(r.project)}</p>
+                )}
+              </>
+            ) },
+            { label: 'Pipeline and step', render: (r) => (
+              <>
+                {r.pipeline ? r.pipeline + ' / ' + r.step : 'Schedule'}
+                <p>{r.revision}</p>
+              </>
+            ) },
+            { label: 'Worker and prompt', render: (r) => (
+              <>
+                {r.worker} · {r.version}
+                <p>
+                  {r.harness} · {r.model || 'Default'} · {r.effort}
+                </p>
+              </>
+            ) },
+            { label: 'Problem', render: (r) => (
+              <>
+                {title(r.category)}
+                <p>
+                  <code>{r.field}</code>
+                </p>
+              </>
+            ) },
+            { label: 'Outcome', render: (r) => (
+              <>
+                <Tag value={r.outcome}>{r.outcome}</Tag>
+              </>
+            ) },
+            { label: 'Details', render: (r) => (
+              <>
+                <CardRef name={r.card_name} />
+                <RunLink run={r.run} card={r.card}>
+                  View log
+                </RunLink>
+              </>
+            ) },
+          ]}
+        />
       )}
     </Panel>
   )
 }
 
+const timeWindow = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' })
+const tabs = ['Timeline', 'Events', 'Usage', 'Replies', 'Runs and skips', 'Event journal']
+
 export function Stats() {
-  const { project, state } = useApp()
-  const [all, both] = useState(false)
+  const { state, destination } = useApp()
+  const [selected, setScope] = useState(destination?.project || '')
+  const scope = state.boards[selected] ? selected : ''
   const [span, zoom] = useState(21600)
   const [step, shift] = useState(0)
-  const [view, set] = useState('Timeline')
+  const [view, set] = useState(destination?.tab || 'Timeline')
   const [filters, setFilters] = useState({ tasks: true, jobs: true, stats: true })
-  const data = useQuery('stats', { project: all ? '' : project.id, span, step }, 15000)
-  const projects = all
-    ? [...state.projects, { id: '', name: 'Installation Staff' }]
-    : state.projects.filter((x) => x.id === project.id)
+  const history = view === 'Runs and skips' || view === 'Event journal'
+  const data = useQuery(history ? null : 'stats', { project: scope, span, step }, 15000)
+  const projects = state.projects
+    .filter((p) => !scope || scope === p.id)
+    .map((p) => ({ ...p, name: projectName(state, p.id) }))
+  if (!scope) projects.push({ id: '', name: 'Installation Staff' })
   return (
-    <>
-      <Heading
-        name="Stats"
-        note={
-          <>
-            Read the <Doc topic="stats">timeline and usage totals</Doc>, investigate missed starts and check{' '}
-            <Doc topic="limits">machine limits</Doc>.
-          </>
-        }
-      >
+    <Tabs
+      label="Statistics"
+      items={tabs}
+      selected={view}
+      choose={set}
+      context={
+        <select aria-label="Project" value={scope} onChange={(e) => setScope(e.target.value)}>
+          <option value="">All projects</option>
+          {projectOptions(state).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      }
+    >
+      <h2 className="gl-sr">Stats · {view}</h2>
+      {!history && (
         <div className="gl-row gl-time-window">
-          <select
-            aria-label="Scope"
-            value={all ? 'all' : 'project'}
-            onChange={(e) => both(e.target.value === 'all')}
-          >
-            <option value="project">{project.config.name}</option>
-            <option value="all">All projects</option>
-          </select>
           <div className="gl-row gl-range">
             <Button
               icon="left"
@@ -1116,30 +1106,26 @@ export function Stats() {
             />
             {!!step && <Button onClick={() => shift(0)}>Now</Button>}
           </div>
+          {data && (
+            <small>
+              {timeWindow.formatRange(data.start * 1000, data.end * 1000)} · {timeWindow.resolvedOptions().timeZone}
+            </small>
+          )}
+          <div className="gl-row gl-toolbar-links">
+            <Doc topic="stats">Guide</Doc>
+            <Doc topic="limits">Limits</Doc>
+          </div>
         </div>
-      </Heading>
-      <div className="gl-row">
-        <div className="gl-switch" role="group" aria-label="Statistics view">
-          {['Timeline', 'Events', 'Usage', 'Replies'].map((k) => (
-            <button key={k} aria-pressed={k === view} onClick={() => set(k)}>
-              {k}
-            </button>
-          ))}
-        </div>
-        {data && (
-          <p>
-            {format(data.start, true)} — {format(data.end, true)} ·{' '}
-            {Intl.DateTimeFormat().resolvedOptions().timeZone}
-          </p>
-        )}
-      </div>
-      {data ? (
+      )}
+      {history ? (
+        <Runs key={scope} scope={scope} journal={view === 'Event journal'} />
+      ) : data ? (
         view === 'Replies' ? (
           <Replies stats={data} projects={projects} />
         ) : view !== 'Usage' ? (
           <Timeline
-            key={String(all) + step + span}
-            project={all ? '' : project.id}
+            key={[scope, step, span].join()}
+            project={scope}
             stats={data}
             projects={projects}
             filters={filters}
@@ -1152,6 +1138,6 @@ export function Stats() {
       ) : (
         <Empty>Loading statistics…</Empty>
       )}
-    </>
+    </Tabs>
   )
 }

@@ -61,14 +61,14 @@ def check_session(native, app, card, thread, calls):
     before = details()
     saved = before["sessions"][0]
     argv = shlex.split(saved["command"])
-    assert argv == ["hermes", "galere-session", "Developer", card, "--take"]
+    assert argv == ["hermes", "galere-session", "Developer", before["card"]["name"], "--take"]
     name = argv[1:3] + [card[:7]]
     assert "reproduced the problem" in native.command(*name)
     assert not details()["card"]["hold"]
     count = len(calls)
     with pexpect.spawn(
         native.hermes,
-        [*name, "--take"],
+        argv[1:],
         env={**os.environ, "TERM": "xterm-256color"},
         cwd=str(native.root),
         dimensions=(50, 180),

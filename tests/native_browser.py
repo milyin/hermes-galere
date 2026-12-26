@@ -153,7 +153,18 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
                     "workflow.yaml": "Workflow",
                     "project.yaml": "Project",
                 }.get(name)
-                if parent:
+                if name in ("Overview", "Workflow", "Project"):
+                    tabs = app.get_by_role("tablist", name="Project pages")
+                    if not tabs.count():
+                        nav("Projects")
+                        app.locator(".gl-projects .gl-name").first.click()
+                    tabs.get_by_role(
+                        "tab", name="Settings" if name == "Project" else name, exact=True
+                    ).click()
+                elif name == "Runs":
+                    nav("Stats")
+                    app.get_by_role("tab", name="Runs and skips").click()
+                elif parent:
                     nav(parent)
                     app.get_by_role("tab", name=name, exact=True).click()
                 else:
@@ -169,6 +180,7 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
 
             project_ready()
             if upgrade:
+                nav("Cards")
                 button("New card")
                 draft = app.get_by_label("Title", exact=True)
                 draft.fill("Keep these unsaved words")
@@ -192,7 +204,7 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
                 button("Sessions and runs ↓")
                 command = app.get_by_label(re.compile("^(Codex|Copilot) command for Developer$"))
                 expect(command).to_have_text(
-                    re.compile(r"^hermes galere-session Developer [a-f0-9]{20} --take$")
+                    re.compile(r"^hermes galere-session Developer PORT-[A-Za-z0-9._-]+ --take$")
                 )
                 expect(app.get_by_role("button", name="Copy command for Developer")).to_be_in_viewport()
                 app.get_by_role("dialog").get_by_role("button", name="View session ·").first.click()
@@ -299,13 +311,13 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             print("PASS real WebApp follows the Technician handoff, reply, linked run and archived topic")
             nav("Runs")
             app.locator(".gl-history-table tbody tr").first.wait_for()
-            button("Event journal")
+            app.get_by_role("tab", name="Event journal").click()
             app.locator(".gl-event").first.wait_for()
-            nav("Stats")
-            app.get_by_label("Scope").select_option("all")
+            app.get_by_role("tab", name="Timeline").click()
+            app.get_by_label("Project", exact=True).select_option("")
             has("Installation Staff")
             page.screenshot(path=native.root / "stats.png")
-            button("Usage")
+            app.get_by_role("tab", name="Usage").click()
             has("Time by card")
             nav("Cards")
             button("Filter")
@@ -500,6 +512,8 @@ def check(native, engine, github, check_answer=None, *, upgrade=None):
             assert app.get_by_role("button", name="Chat with ").count() == 2
             nav("Services")
             assert app.get_by_role("button", name="Chat with ").count() == 2
+            nav("Projects")
+            button("Activation check")
             nav("Project")
             button("Remove project")
             button("Remove project")
