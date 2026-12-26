@@ -578,6 +578,9 @@ def prerequisites(w):
     expect(table.get_by_text("Required", exact=True)).to_have_count(2)
     expect(table.get_by_text("Codex, Copilot or Ollama", exact=True)).to_have_count(1)
     expect(table.get_by_text("Installed", exact=True)).to_have_count(3)
+    ollama = table.get_by_role("row", name=re.compile("^Ollama "))
+    expect(ollama).to_contain_text("curl missing")
+    expect(ollama.get_by_role("link", name="Install curl")).to_be_visible()
     w.has("At least one")
     w.has("No key")
     assert all(

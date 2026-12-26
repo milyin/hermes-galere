@@ -114,7 +114,7 @@ def check_access(store, check=lambda: None, *, http_only=False):
         # on machines where the service is stopped or loopback is unavailable.
         if http_only or not os.access(host.home(store) / "bin" / "galere-ollama-cpu", os.X_OK):
             raise Error(
-                f"Cannot reach local Ollama at {URL}. Start ollama serve and check ollama list."
+                f"Cannot reach local Ollama at {URL}. Start the service and retry discovery."
             ) from None
         backend = "cpu"
         response = _request(store, check, 6, backend=backend)
