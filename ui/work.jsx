@@ -2067,9 +2067,10 @@ export function Session({ run, card, info }) {
                 ['Operation', cfg.definition || cfg.assignment || cfg.template_file],
                 ['Captured revision', cfg.graph_revision],
                 ['Harness', harnessNames[cfg.harness] || cfg.harness],
+                ['Provider', cfg.provider || null],
                 [
                   'Model',
-                  (cfg.model || (cfg.harness === 'hermes' ? 'Profile default' : 'CLI default')) +
+                  (cfg.model || (cfg.harness === 'hermes' ? 'Model not recorded' : 'CLI default')) +
                     ' · ' +
                     cfg.effort,
                 ],

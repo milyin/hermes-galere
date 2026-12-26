@@ -35,6 +35,7 @@ from . import (
     roadmap,
     runs,
     staff,
+    staff_models,
     steps,
     workspace,
 )
@@ -218,7 +219,7 @@ def _staff_output(child, payload, store, run, log, check):
                         continue
                     if item.get("type") == "system":
                         runs.identify(
-                            store, run, item.get("model") or run["config"]["model"] or "profile default"
+                            store, run, staff_models.identifier(item.get("model")) or run["config"]["model"]
                         )
                     elif item.get("type") == "tool_use":
                         name, arguments = item.get("name"), item.get("input")
@@ -273,6 +274,13 @@ def _staff(store, run, log, check, *, github_commands=None):
         argv += ["--model", cfg["model"]]
     if cfg["provider"]:
         argv += ["--provider", cfg["provider"]]
+    # Record inherited IDs for the run log without turning them into CLI
+    # overrides. Hermes reports its actual model in the stream's init event.
+    if not cfg["provider"] or not cfg["model"]:
+        current = staff_models.read_selection(host.home(store) / "profiles" / profile["name"])
+        if current:
+            for field in ("provider", "model"):
+                cfg[field] = cfg[field] or current[field]
     work = store.root / "staff" / profile["name"]
     work.mkdir(parents=True, mode=0o700, exist_ok=True)
     child = subprocess.Popen(

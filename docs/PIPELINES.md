@@ -85,10 +85,24 @@ Galère rejects missing destinations, unreachable positions, incompatible inputs
 Open **Workflow → Team** and choose **Edit** beside a project agent. Choose **Apply to draft** and **Save changes**. Staff and scheduled work use the new settings on their next run. Card work uses the settings saved when the card starts. For the shared Technician and Repair Service, use **Settings → Services → Installation Staff**.
 
 - **Role** selects scheduled duties and the default goal. **Role prompt** describes what the Worker should achieve across assignments. Use **Use default role prompt** to restore the supplied goal. The Merger role is reserved for approved integration.
-- **Harness** selects how a Worker runs. Choose [Codex](SETUP.md#how-codex-runs), [GitHub Copilot](SETUP.md#how-copilot-runs) or [Ollama](SETUP.md#how-ollama-runs) independently for each Worker. For a Staff profile, set its **Hermes provider** to override the profile default.
+- **Harness** selects how a Worker runs. Choose [Codex](SETUP.md#how-codex-runs), [GitHub Copilot](SETUP.md#how-copilot-runs) or [Ollama](SETUP.md#how-ollama-runs) independently for each Worker.
 - **Model** accepts a model ID available to that account. Leave it empty for the default. Choose a supported **Reasoning** effort. Higher effort may increase cost and run time.
 - For a Staff member, **Prompt override** adds to the profile’s base instructions. For a Worker, **Operations → Operation prompt** defines what to do on that step. Keep task requirements in the issue. Galère generates the [result format](CONTRACTS.md#worker-protocol).
 - A Worker can use its own [GitHub App](SETUP.md#several-repositories-or-apps). A repository’s assignment for that agent takes precedence.
+
+**Check a Staff model.** **Galère turns** shows the provider, model and requested reasoning for the next turn with these settings. A draft takes effect only after saving. **Hermes chat** appears separately when the managed profile differs. For example, the GitHub Manager below uses a different provider from the main profile. Galère requests `high` reasoning even though direct chat uses `low`.
+
+[![GitHub Manager with separate Hermes chat and main profile settings, provider and model selectors, reasoning and the profile setup command.](images/staff-models.png)](images/staff-models.png)
+
+Choose **Keep** or leave a manual field blank to use that profile’s current value. New profiles start with the main provider and model unless overridden. Later changes to the main profile do not replace a Staff member’s own choices. **Copy main provider and model** fills both overrides once. Saving explicit choices also updates the managed profile for new chats. After switching providers, check the model and [set up access](SETUP.md#give-staff-access-to-models) for that profile.
+
+**Reasoning for Staff.** Hermes chat uses the selected model’s override before the profile-wide effort. Galère passes the saved Staff level on every turn. Choose `none` to disable reasoning in both. Saving updates the selected model’s override if one applies. Otherwise it updates the profile-wide effort. Galère always saves `persistent` for the selected model only.
+
+The editor offers `persistent` when the installed Hermes version supports it for the selected provider, model and endpoint. When you switch providers, Galère checks which endpoint and API mode Hermes will keep. If you need to change them, run the displayed `hermes -p NAME model` command on the gateway, then choose **Refresh profiles** before saving. The check is local. Your account can have further limits.
+
+[![GitHub Manager switching to a Codex route with persistent reasoning while the current Hermes chat has reasoning disabled.](images/staff-persistent.png)](images/staff-persistent.png)
+
+If a value is unknown, check the profile on the gateway and select **Refresh profiles**. With `auto` routing, Hermes chooses the provider at run time. A provider can limit reasoning or route a request to a different model. Check the run details for the model Hermes reported.
 
 **Check a Codex model.** Edit the Worker and choose **Load Codex models**. Galère asks the gateway’s Codex CLI for its visible models without sending a prompt. Select a model and a supported reasoning level, then choose **Apply to draft → Save changes**. If a custom provider’s default is missing from the list, leave **Model** blank to use it. Galère can’t check the reasoning levels of an unlisted default.
 

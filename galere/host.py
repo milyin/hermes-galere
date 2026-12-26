@@ -343,8 +343,7 @@ def provision(store, role, project=""):
 
 def configure_profile(store, name):
     """Keep chat model settings in sync without mirroring the owner's credentials."""
-    from hermes_cli.config_effective import load_root_config
-
+    from . import staff_models
     from .config import settings
 
     with store.transaction(read=True) as tx:
@@ -355,26 +354,34 @@ def configure_profile(store, name):
         cfg = tx.project(project)["config"] if project else settings(tx)
         agent = cfg["staff"][profile["role"]]
         previous = tx.option("profile-" + name, {})
-    model = load_root_config().get("model", {})
-    if isinstance(model, str):
-        model = {"default": model}
-    pairs = {
-        "model.default": agent["model"] or model.get("default"),
-        "model.provider": agent["provider"] or model.get("provider"),
-        "agent.reasoning_effort": agent["effort"],
-    }
-    values = {
-        k: v
-        for k, v in pairs.items()
-        if isinstance(v, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,150}", v)
-    }
+    # Seed new profiles once. A blank field on an existing profile leaves its
+    # own selection alone, including changes made through hermes -p NAME model.
+    defaults = {}
+    if not previous and (not agent["provider"] or not agent["model"]):
+        defaults = staff_models.read_selection(home(store))
+        if defaults is None:
+            raise Error("Cannot read the main Hermes model settings.")
+    try:
+        config = staff_models.profile_config(home(store) / "profiles" / name)
+        current = staff_models.selection(config)
+        target = agent["model"] or defaults.get("model") or current["model"]
+        effort_key, current["effort"], effort_literal = staff_models.effort_setting(
+            config, target, agent["effort"]
+        )
+    except Exception:
+        raise Error("Cannot read Hermes model settings for " + name) from None
+    keys = {"provider": "model.provider", "model": "model.default", "effort": effort_key}
+    values = {}
+    for field, key in keys.items():
+        value = agent[field] or defaults.get(field)
+        if not value:
+            continue
+        values[key] = value
+        if value != current[field]:
+            literal = effort_literal if field == "effort" else value
+            hermes(store, "config", "set", key, literal, profile=name)
     if previous == values:
         return
-    for key in previous.keys() - values.keys():
-        hermes(store, "config", "unset", key, profile=name)
-    for key, value in values.items():
-        if previous.get(key) != value:
-            hermes(store, "config", "set", key, value, profile=name)
     with store.transaction("operator") as tx:
         tx.set_option("profile-" + name, values)
 

@@ -28,6 +28,7 @@ import {
   useQuery,
   useDismiss,
 } from './common'
+import { StaffModels, StaffSelection } from './staff-models'
 import { refactorWorker } from './pipelines'
 import { validName, nameHelp } from './pipeline-draft.mjs'
 export { validName }
@@ -207,7 +208,7 @@ function EditActions({ model, commit, allowDelete = true, invalid = false }) {
   )
 }
 
-function AgentForm({ model }) {
+function AgentForm({ model, data, profile }) {
   const { act, read, state } = useApp()
   const { d, bind, commit, keyField, update, showFields, pinned } = useEditMap(model)
   const isStaff = d.key === 'staff'
@@ -217,6 +218,17 @@ function AgentForm({ model }) {
   const [manual, setManual] = useState(false)
   const [checkError, setCheckError] = useState()
   const { harness, model: chosen, effort } = d.value
+  const persistent = useQuery(
+    isStaff && 'staff_reasoning',
+    {
+      project: d.installation ? '' : state.project?.id,
+      role: d.name,
+      provider: d.value.provider,
+      model: chosen,
+    },
+    0,
+    150,
+  )
   const copilot = harness === 'copilot'
   const ollama = harness === 'ollama'
   const cli = harnessNames[harness]
@@ -250,9 +262,20 @@ function AgentForm({ model }) {
     ? available.length
       ? available
       : ['none']
-    : ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', ...(copilot ? ['max'] : [])]
+    : [
+        'none',
+        'minimal',
+        'low',
+        'medium',
+        'high',
+        'xhigh',
+        ...(isStaff ? ['max', 'ultra'] : copilot ? ['max'] : []),
+        ...(persistent ? ['persistent'] : []),
+      ]
+  const checkingEffort = isStaff && effort === 'persistent' && persistent === undefined
   const unlistedEffort = !ollama && !levels.includes(effort)
-  const invalidEffort = unlistedEffort && !access?.cached
+  const invalidEffort = unlistedEffort && !checkingEffort && !access?.cached
+  const effortStatus = checkingEffort ? 'checking…' : invalidEffort ? 'unsupported' : 'not listed'
   const switchCli = (next) => {
     setManual(false)
     setCatalog()
@@ -303,7 +326,7 @@ function AgentForm({ model }) {
           model={model}
           commit={save}
           allowDelete={!isStaff}
-          invalid={lookingUp || unsupported || invalidEffort}
+          invalid={lookingUp || unsupported || invalidEffort || checkingEffort}
         />
       }
     >
@@ -342,12 +365,7 @@ function AgentForm({ model }) {
           />
         )}
         {isStaff ? (
-          <Input
-            label="Hermes provider"
-            note="Use a provider configured for this profile."
-            {...bind('provider')}
-            placeholder="Profile default"
-          />
+          <StaffModels data={data} profile={profile} bind={bind} update={update} />
         ) : (
           <Input
             label="Harness"
@@ -392,36 +410,36 @@ function AgentForm({ model }) {
             )}
           </div>
         )}
-        <Input
-          label="Model"
-          disabled={lookingUp}
-          note={
-            <>
-              {ollama ? (
+        {!isStaff && (
+          <Input
+            label="Model"
+            disabled={lookingUp}
+            note={
+              ollama ? (
                 <>Use an installed tag such as qwen2.5-coder:7b. Inference stays on this computer.</>
               ) : (
                 <>Use a <Doc topic="model">model ID</Doc> or leave blank for the default.</>
-              )}
-            </>
-          }
-          placeholder={isStaff ? 'Profile default' : harnessNames[harness] + ' default'}
-          {...bind('model')}
-          options={
-            access
-              ? [
-                  ['', 'Default · ' + access.model],
-                  ...(unlisted ? [[chosen, chosen + ' (not listed)']] : []),
-                  ...Object.keys(access.models),
-                ]
-              : undefined
-          }
-          onChange={chooseModel}
-          error={
-            unsupported
-              ? 'This model is unavailable on the gateway. Choose another model.'
-              : bind('model').error
-          }
-        />
+              )
+            }
+            placeholder={harnessNames[harness] + ' default'}
+            {...bind('model')}
+            options={
+              access
+                ? [
+                    ['', 'Default · ' + access.model],
+                    ...(unlisted ? [[chosen, chosen + ' (not listed)']] : []),
+                    ...Object.keys(access.models),
+                  ]
+                : undefined
+            }
+            onChange={chooseModel}
+            error={
+              unsupported
+                ? 'This model is unavailable on the gateway. Choose another model.'
+                : bind('model').error
+            }
+          />
+        )}
         {ollama ? (
           <div className="gl-stack">
             <Check checked={!!d.value.ollama_shell} onChange={(v) => update({ ollama_shell: v })}>
@@ -440,12 +458,12 @@ function AgentForm({ model }) {
             note={
               available?.length === 0
                 ? 'This model manages its own reasoning. Galère sends no effort setting.'
-                : 'Choose an effort level supported by this model. More effort can cost more.'
+                : isStaff
+                  ? 'Galère requests this effort on every turn. Providers may limit the available levels.'
+                  : 'Choose an effort level supported by this model. More effort can cost more.'
             }
             options={
-              unlistedEffort
-                ? [[effort, effort + (invalidEffort ? ' (unsupported)' : ' (not listed)')], ...levels]
-                : levels
+              unlistedEffort ? [[effort, effort + ' (' + effortStatus + ')'], ...levels] : levels
             }
             {...bind('effort')}
             error={invalidEffort ? 'Choose a supported reasoning level.' : bind('effort').error}
@@ -606,6 +624,11 @@ export function Team({ workflow, installation = false }) {
   const model = useConfig(workflow)
   const { cfg, edit, draft } = model
   const [memory, view] = useState()
+  const scope = installation ? '' : project.id
+  const data = useQuery('staff_models', { project: scope })
+  const profileFor = (role) =>
+    state.profiles.find((p) => p.role === role && p.project === scope && p.managed)
+  const form = draft && <AgentForm model={model} data={data} profile={profileFor(draft.name)} />
   const tools = new Set(Object.values(cfg?.workers || {}).map((worker) => worker.harness))
   const preferred =
     tools.size === 1 ? [...tools][0] : Object.keys(harnessNames).find((key) => state.prerequisites?.[key])
@@ -620,9 +643,7 @@ export function Team({ workflow, installation = false }) {
   const agents = (group, staff, global = false) =>
     Object.entries(group).map(([name, value]) => {
       const assigned = staff ? [] : assignments(cfg, name)
-      const profile =
-        staff &&
-        state.profiles.find((p) => p.role === name && p.project === (global ? '' : project.id) && p.managed)
+      const profile = staff && profileFor(name)
       return (
         <div key={name} className="gl-line">
           <div className="gl-grow">
@@ -631,12 +652,13 @@ export function Team({ workflow, installation = false }) {
               {label(name)}
             </div>
             <p>{description[staff ? name : value.role]}</p>
-            <p>
-              {staff
-                ? profile?.name || 'Profile not created'
-                : value.role + ' · ' + harnessNames[value.harness]}{' '}
-              · {value.model || 'Default model'} · {value.effort}
-            </p>
+            {staff ? (
+              <StaffSelection data={data} profile={profile} value={value} />
+            ) : (
+              <p>
+                {value.role} · {harnessNames[value.harness]} · {value.model || 'Default model'} · {value.effort}
+              </p>
+            )}
             {!staff && (
               <small>{assigned.join(' · ') || 'Unassigned · add to an operation or schedule'}</small>
             )}
@@ -711,7 +733,7 @@ export function Team({ workflow, installation = false }) {
         >
           {agents(state.settings.staff, true, true)}
         </Panel>
-        {draft && <AgentForm model={model} />}
+        {form}
       </>
     )
   return (
@@ -755,7 +777,7 @@ export function Team({ workflow, installation = false }) {
       </Panel>
       <BasePrompts workflow={workflow} />
 
-      {draft && <AgentForm model={model} />}
+      {form}
       {memory && <Memory name={memory} close={() => view()} />}
     </>
   )
