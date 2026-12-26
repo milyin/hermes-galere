@@ -203,6 +203,14 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <td>Optional <code>project</code>. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, operational notices, a <code>forum</code> summary, resource sample and installation state. <code>catalog.builtins</code> lists available checks. <code>catalog.waits</code> lists decisions. <code>catalog.publications</code> describes publication types, their required fields and the fields for external tasks. Without a selection the first available project opens. The <code>prerequisites</code> flags cover executable discovery only. Use <code>check_prerequisites</code> to test configuration. <code>background</code> lists active installation operations. <code>release</code> holds the last observed upstream version, revision and build. <code>local_patch</code> identifies the active Git replacement, base, build and repair IDs. Either can be null. <code>pending_reviews</code> counts repairs awaiting reassessment. <code>awaiting_collection</code> on a run means a reply awaits reconciliation.</td>
 </tr>
 <tr>
+<td><code>staff_models</code></td>
+<td>Supply <code>project</code> for the managers or omit it for installation Staff. Returns <code>main</code> and <code>profiles</code> keyed by registered profile name with <code>provider</code>, <code>model</code> and <code>effort</code>. Chat effort includes any matching model override. Disabled reasoning appears as <code>none</code>. Unreadable settings are null. <code>catalog</code> maps provider IDs to local model suggestions. Each managed profile can add its own <code>custom</code> suggestions. No account checks or model requests. Apply nonempty Staff overrides and the configured effort from <code>overview</code> for Galère turns.</td>
+</tr>
+<tr>
+<td><code>staff_reasoning</code></td>
+<td>Supply <code>role</code>, <code>provider</code>, <code>model</code> and the managers’ <code>project</code> when applicable. Empty IDs use the profile selection. Returns true if the installed Hermes version supports <code>persistent</code> on this route. No account lookup.</td>
+</tr>
+<tr>
 <td><code>github_apps</code></td>
 <td>Default profile only. Lists locally saved App IDs with <code>used_by</code> and a <code>slug</code> when known. No GitHub requests. The <code>overview</code> response includes <code>service_apps</code> keyed by assigned service role and <code>repair_app</code> for enabled publication only.</td>
 </tr>

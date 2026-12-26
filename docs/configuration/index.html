@@ -352,7 +352,7 @@ repositories:
 </tr>
 <tr>
 <td>Staff</td>
-<td><code>provider</code> defaults to the Hermes profile’s provider. <code>prompt</code> adds to the role instructions. Staff names are reserved.</td>
+<td>Blank <code>provider</code> and <code>model</code> use the <a href="/hermes-galere/docs/pipelines/#choose-a-model-and-instructions">managed profile’s current settings</a>. New profiles start from the main provider and model. Staff also accept <code>max</code>, <code>ultra</code> and, on eligible Hermes routes, <code>persistent</code>. Set <code>effort: none</code> to disable reasoning. <code>prompt</code> adds to the role instructions. Staff names are reserved.</td>
 </tr>
 <tr>
 <td>Worker</td>
