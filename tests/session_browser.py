@@ -14,6 +14,65 @@ from .test_github import key
 from .usability import run_browser_tasks
 
 
+def manual_models(w):
+    def save():
+        w.click("Apply to draft")
+        w.click("Save changes")
+        expect(w.button("Save changes")).to_have_count(0)
+        return w.home.overview()["project"]["config"]["workers"]["Architect"]
+
+    # A paused project can be prepared before the target account is available.
+    w.click("Edit Architect")
+    w.field("Model").fill("provider-model")
+    w.field("Reasoning").select_option("xhigh")
+    save()
+    w.click("Edit Developer")
+    w.click("Load Codex models")
+    w.contains("Default · fixture-model")
+    w.click("Cancel")
+
+    w.click("Edit Architect")
+    w.contains("Saved list · 2 models")
+    expect(w.field("Model").locator("option:checked")).to_have_text("provider-model (not listed)")
+    w.field("Role prompt").fill("Review project priorities.")
+    expect(w.button("Apply to draft")).to_be_enabled()
+    w.home.login = False
+    w.click("Check models again")
+    w.contains("codex login")
+    w.contains("Saved list · 2 models")
+    saved = save()
+    assert saved["prompt"] == "Review project priorities."
+    assert saved["model"] == "provider-model" and saved["effort"] == "xhigh"
+
+    w.click("Edit Architect")
+    w.click("Enter model ID")
+    expect(w.field("Model")).to_have_value("provider-model")
+    expect(w.field("Reasoning")).to_have_value("xhigh")
+    w.field("Model").fill("another-provider-model")
+    w.click("Choose from list")
+    expect(w.field("Model")).to_have_value("another-provider-model")
+    expect(w.field("Reasoning")).to_have_value("xhigh")
+    w.click("Enter model ID")
+    w.field("Model").fill("fast-codex")
+    w.click("Check models again")
+    w.contains("codex login")
+    w.contains("Saved list · 2 models")
+    expect(w.field("Model")).to_be_editable()
+    expect(w.field("Reasoning")).to_have_value("xhigh")
+    w.audit("manual-model-after-failed-refresh")
+    saved = save()
+    assert saved["model"] == "fast-codex" and saved["effort"] == "xhigh"
+
+    w.home.login = True
+    w.click("Edit Architect")
+    w.contains("Saved list · 2 models")
+    expect(w.field("Reasoning").locator("option:checked")).to_have_text("xhigh (not listed)")
+    expect(w.button("Apply to draft")).to_be_enabled()
+    w.field("Model").select_option("fixture-model")
+    expect(w.field("Reasoning")).to_have_value("high")
+    save()
+
+
 def scenarios(w):
     home = w.home
     app = home.service
@@ -106,6 +165,7 @@ def scenarios(w):
     w.field("Harness").select_option("copilot")
     w.contains("Saved list · 2 models available. Default · fixture-copilot")
     w.click("Cancel")
+    manual_models(w)
     app.projects.pause(project, False)
     home.scheduler(None, True, 1)
     card = app.operator(

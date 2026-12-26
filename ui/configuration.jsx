@@ -213,6 +213,7 @@ function AgentForm({ model }) {
   const [editingGoal, editGoal] = useState(false)
   const [preferences, remember] = useState({})
   const [catalog, setCatalog] = useState()
+  const [manual, setManual] = useState(false)
   const [checkError, setCheckError] = useState()
   const { harness, model: chosen, effort } = d.value
   const copilot = harness === 'copilot'
@@ -233,20 +234,25 @@ function AgentForm({ model }) {
       active = false
     }
   }, [harness, lookingUp])
-  const access = catalog?.models ? catalog : null
+  const list = catalog?.models ? catalog : null
+  const access = manual ? null : list
   const efforts = (value) => {
     const name = value || access?.model
     return access && Object.hasOwn(access.models, name) ? access.models[name] : undefined
   }
   const available = efforts(chosen)
-  const unsupported = access && !!chosen && !available
+  // Only an explicit live check can reject a choice in the picker.
+  const unlisted = access && !!chosen && !available
+  const unsupported = unlisted && !access.cached
   const levels = available
     ? available.length
       ? available
       : ['none']
     : ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', ...(copilot ? ['max'] : [])]
-  const invalidEffort = !levels.includes(effort)
+  const unlistedEffort = !levels.includes(effort)
+  const invalidEffort = unlistedEffort && !access?.cached
   const switchCli = (next) => {
+    setManual(false)
     setCatalog()
     setCheckError()
     remember({ ...preferences, [harness]: { model: chosen, effort } })
@@ -356,23 +362,28 @@ function AgentForm({ model }) {
               <Button tone="small" onClick={checkCatalog} disabled={lookingUp || catalog?.loading}>
                 {lookingUp || catalog?.loading
                   ? 'Checking ' + cli + '…'
-                  : access
+                  : list
                     ? 'Check models again'
                     : 'Load ' + cli + ' models'}
               </Button>
+              {list && (
+                <Button tone="small" onClick={() => setManual(!manual)}>
+                  {manual ? 'Choose from list' : 'Enter model ID'}
+                </Button>
+              )}
               {copilot ? (
                 <Doc topic="copilot">Copilot setup</Doc>
               ) : (
                 <Doc topic="codex">Codex setup</Doc>
               )}
-              {(checkError || (access && !catalog.cached)) && <LogLink action="check_tools" />}
+              {(checkError || (list && !catalog.cached)) && <LogLink action="check_tools" />}
             </div>
             {(checkError || catalog?.error) && <Problem>{checkError || catalog.error}</Problem>}
             {!lookingUp && (
               <small role="status">
                 {catalog.cached && 'Saved list · '}
-                {access
-                  ? Object.keys(access.models).length + ' models available. Default · ' + access.model
+                {list
+                  ? Object.keys(list.models).length + ' models available. Default · ' + list.model
                   : 'Check sign-in and list the models available on the gateway. This sends no prompt.'}
               </small>
             )}
@@ -392,7 +403,7 @@ function AgentForm({ model }) {
             access
               ? [
                   ['', 'Default · ' + access.model],
-                  ...(unsupported && chosen ? [chosen] : []),
+                  ...(unlisted ? [[chosen, chosen + ' (not listed)']] : []),
                   ...Object.keys(access.models),
                 ]
               : undefined
@@ -412,7 +423,11 @@ function AgentForm({ model }) {
               ? 'This model manages its own reasoning. Galère sends no effort setting.'
               : 'Choose an effort level supported by this model. More effort can cost more.'
           }
-          options={invalidEffort ? [[effort, effort + ' (unsupported)'], ...levels] : levels}
+          options={
+            unlistedEffort
+              ? [[effort, effort + (invalidEffort ? ' (unsupported)' : ' (not listed)')], ...levels]
+              : levels
+          }
           {...bind('effort')}
           error={invalidEffort ? 'Choose a supported reasoning level.' : bind('effort').error}
         />

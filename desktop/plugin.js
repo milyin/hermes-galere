@@ -1,4 +1,4 @@
-const GALERE_BUILD = "e060012b4fe85ed0";
+const GALERE_BUILD = "2a403cde1dfa6c29";
 // main.jsx
 import React19, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState18, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -5068,6 +5068,7 @@ function AgentForm({ model }) {
   const [editingGoal, editGoal] = useState11(false);
   const [preferences, remember] = useState11({});
   const [catalog, setCatalog] = useState11();
+  const [manual, setManual] = useState11(false);
   const [checkError, setCheckError] = useState11();
   const { harness, model: chosen2, effort } = d.value;
   const copilot = harness === "copilot";
@@ -5088,16 +5089,20 @@ function AgentForm({ model }) {
       active = false;
     };
   }, [harness, lookingUp]);
-  const access = catalog?.models ? catalog : null;
+  const list = catalog?.models ? catalog : null;
+  const access = manual ? null : list;
   const efforts = (value) => {
     const name = value || access?.model;
     return access && Object.hasOwn(access.models, name) ? access.models[name] : void 0;
   };
   const available = efforts(chosen2);
-  const unsupported = access && !!chosen2 && !available;
+  const unlisted = access && !!chosen2 && !available;
+  const unsupported = unlisted && !access.cached;
   const levels2 = available ? available.length ? available : ["none"] : ["none", "minimal", "low", "medium", "high", "xhigh", ...copilot ? ["max"] : []];
-  const invalidEffort = !levels2.includes(effort);
+  const unlistedEffort = !levels2.includes(effort);
+  const invalidEffort = unlistedEffort && !access?.cached;
   const switchCli = (next) => {
+    setManual(false);
     setCatalog();
     setCheckError();
     remember({ ...preferences, [harness]: { model: chosen2, effort } });
@@ -5179,7 +5184,7 @@ function AgentForm({ model }) {
         ...bind("harness"),
         onChange: switchCli
       }
-    ), !isStaff && /* @__PURE__ */ React12.createElement("div", { className: "gl-stack gl-span" }, /* @__PURE__ */ React12.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React12.createElement(Button, { tone: "small", onClick: checkCatalog, disabled: lookingUp || catalog?.loading }, lookingUp || catalog?.loading ? "Checking " + cli + "\u2026" : access ? "Check models again" : "Load " + cli + " models"), copilot ? /* @__PURE__ */ React12.createElement(Doc, { topic: "copilot" }, "Copilot setup") : /* @__PURE__ */ React12.createElement(Doc, { topic: "codex" }, "Codex setup"), (checkError || access && !catalog.cached) && /* @__PURE__ */ React12.createElement(LogLink, { action: "check_tools" })), (checkError || catalog?.error) && /* @__PURE__ */ React12.createElement(Problem, null, checkError || catalog.error), !lookingUp && /* @__PURE__ */ React12.createElement("small", { role: "status" }, catalog.cached && "Saved list \xB7 ", access ? Object.keys(access.models).length + " models available. Default \xB7 " + access.model : "Check sign-in and list the models available on the gateway. This sends no prompt.")), /* @__PURE__ */ React12.createElement(
+    ), !isStaff && /* @__PURE__ */ React12.createElement("div", { className: "gl-stack gl-span" }, /* @__PURE__ */ React12.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React12.createElement(Button, { tone: "small", onClick: checkCatalog, disabled: lookingUp || catalog?.loading }, lookingUp || catalog?.loading ? "Checking " + cli + "\u2026" : list ? "Check models again" : "Load " + cli + " models"), list && /* @__PURE__ */ React12.createElement(Button, { tone: "small", onClick: () => setManual(!manual) }, manual ? "Choose from list" : "Enter model ID"), copilot ? /* @__PURE__ */ React12.createElement(Doc, { topic: "copilot" }, "Copilot setup") : /* @__PURE__ */ React12.createElement(Doc, { topic: "codex" }, "Codex setup"), (checkError || list && !catalog.cached) && /* @__PURE__ */ React12.createElement(LogLink, { action: "check_tools" })), (checkError || catalog?.error) && /* @__PURE__ */ React12.createElement(Problem, null, checkError || catalog.error), !lookingUp && /* @__PURE__ */ React12.createElement("small", { role: "status" }, catalog.cached && "Saved list \xB7 ", list ? Object.keys(list.models).length + " models available. Default \xB7 " + list.model : "Check sign-in and list the models available on the gateway. This sends no prompt.")), /* @__PURE__ */ React12.createElement(
       Input,
       {
         label: "Model",
@@ -5189,7 +5194,7 @@ function AgentForm({ model }) {
         ...bind("model"),
         options: access ? [
           ["", "Default \xB7 " + access.model],
-          ...unsupported && chosen2 ? [chosen2] : [],
+          ...unlisted ? [[chosen2, chosen2 + " (not listed)"]] : [],
           ...Object.keys(access.models)
         ] : void 0,
         onChange: chooseModel,
@@ -5201,7 +5206,7 @@ function AgentForm({ model }) {
         label: "Reasoning",
         disabled: lookingUp,
         note: available?.length === 0 ? "This model manages its own reasoning. Gal\xE8re sends no effort setting." : "Choose an effort level supported by this model. More effort can cost more.",
-        options: invalidEffort ? [[effort, effort + " (unsupported)"], ...levels2] : levels2,
+        options: unlistedEffort ? [[effort, effort + (invalidEffort ? " (unsupported)" : " (not listed)")], ...levels2] : levels2,
         ...bind("effort"),
         error: invalidEffort ? "Choose a supported reasoning level." : bind("effort").error
       }
