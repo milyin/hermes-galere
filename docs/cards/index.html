@@ -190,7 +190,7 @@
 <tbody>
 <tr>
 <td>Current step</td>
-<td>The assigned Worker, decision or automatic check, with the pipeline and step names underneath. A step that needs intervention also shows <strong>Blocked</strong>, <strong>Stalled</strong> or <strong>Invalid pipeline</strong>.</td>
+<td>The assigned Worker, decision or automatic check, followed by its route and step. A step that needs intervention also shows <strong>Blocked</strong>, <strong>Stalled</strong> or <strong>Invalid pipeline</strong>.</td>
 </tr>
 <tr>
 <td>Run</td>
@@ -198,7 +198,7 @@
 </tr>
 <tr>
 <td>Last outcome</td>
-<td>The last recorded result in this execution, including decisions and automatic checks. A dash means no result yet. Restarting starts a new execution.</td>
+<td>The Worker, decision or automatic check that produced the latest result in this execution, followed by its route and step and a badge with the result. A dash means no result yet. Restarting starts a new execution.</td>
 </tr>
 <tr>
 <td>Hold</td>
@@ -210,8 +210,10 @@
 </tr>
 </tbody>
 </table></div>
-<p>For example, after you approve two stacked PRs, both cards can show <code>develop / merge</code> and the outcome <code>approve</code>. One row shows <strong>Merger · Running</strong>. The other shows <strong>No active run</strong> and names the first card under <strong>Unmet prerequisites</strong>. The Merger can start the second task once the first closes and capacity is available.</p>
-<p><a href="/hermes-galere/docs/images/merge-cards.png">View both approved cards at the merge step</a></p>
+<p>In both columns, <strong>Route / step</strong> shows the pipeline name first and the step name second. Select the link to open that step in the card’s captured workflow, even if the card has moved to another route. While a card waits for a Worker slot, the links open previews from the current project settings.</p>
+<p>An automatic check can move a queued card to another route. For example, if <code>gate / check</code> returns <code>satisfied</code> and sends the card to <code>develop / develop</code>, <strong>Last outcome</strong> opens the check on <code>gate</code> and <strong>Current step</strong> opens the Developer step on <code>develop</code>. <a href="/hermes-galere/docs/images/queued-route.png">View both route previews</a></p>
+<p>For example, after you approve two stacked PRs, both cards can show <strong>Merger</strong> at <code>develop / merge</code>. Under <strong>Last outcome</strong>, <strong>Delivery decision</strong> at <code>develop / decision</code> shows <code>approve</code>. One row shows <strong>Merger · Running</strong>. The other shows <strong>No active run</strong> and names the first card under <strong>Unmet prerequisites</strong>. The Merger can start the second task once the first closes and capacity is available.</p>
+<p><a href="/hermes-galere/docs/images/merge-cards.png">View both approved cards at the merge step</a> · <a href="/hermes-galere/docs/images/outcome-route.png">Open the decision that produced the outcome</a></p>
 <h3 id="find-cards-by-workflow-details">Find cards by workflow details<a class="permalink" href="#find-cards-by-workflow-details" aria-label="Link to Find cards by workflow details">#</a></h3>
 <p>Open <strong>Cards → Filter</strong>. Search titles, IDs and links or combine filters. For the example above, select <strong>Step</strong> <code>merge</code>, <strong>Assigned Worker</strong> <code>Merger</code> and <strong>Last outcome</strong> <code>approve</code>. Add <strong>Run state</strong> → <strong>Running</strong> to see work in progress. Reset <strong>Run state</strong> and choose <strong>Unmet prerequisites</strong> → <strong>One or more</strong> to see the waiting card. Use <strong>Waiting for</strong> to find every card waiting on a specific prerequisite.</p>
 <p>You can also filter by pipeline, pending decision, automatic check, Worker on the run, hold or step interruption. <strong>Open</strong> and <strong>Closed</strong> control which cards to include. The default shows open cards except parked work. <strong>Clear</strong> clears the search and deselects both groups. <strong>Select all</strong> includes all cards while keeping your search. <strong>Restore defaults</strong> clears the search and returns to the default view.</p>
