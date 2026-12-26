@@ -491,16 +491,24 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <td>Request cancellation of the active turn, or retry a blocked or interrupted step after resolving the cause.</td>
 </tr>
 <tr>
-<td><code>card.route</code>, <code>card.repair</code></td>
-<td>Return to an explicit <code>step</code> or the first occurrence of a <code>worker</code> in the captured pipeline, or replace an interrupted pipeline with <code>pipeline</code> and optional <code>worker</code>. This clears ordinary acceptance. A report discussion stays with the Architect. Repair can restore that assignment without bypassing the decision. Repairing an invalid entry before the first reservation keeps the card in the live queue.</td>
+<td><code>card.route</code></td>
+<td>Request revision at a delivery decision or reassessment of an umbrella. To choose a step, use <code>card.restart</code>.</td>
+</tr>
+<tr>
+<td><code>card.repair</code></td>
+<td>Replace an interrupted pipeline with <code>pipeline</code> and optional <code>worker</code>. This clears ordinary acceptance. A report discussion stays with the Architect. Repair can restore that assignment without bypassing the decision. Repairing an invalid entry before the first reservation keeps the card in the live queue.</td>
 </tr>
 <tr>
 <td><code>card.accept</code>, <code>card.close</code></td>
 <td>Local cards only. After review, choose <code>delivery: true</code> for a Merger or <code>false</code> for a report. Close after verification. GitHub-linked cards require approval and closure through the external process.</td>
 </tr>
 <tr>
-<td><code>card.restart</code>, <code>card.delete</code></td>
-<td>Both clear session associations. Restart queues the latest workflow from the beginning and saves the previous nonempty card directory. The <code>workspace.saved</code> event identifies the recovery folder and checkouts. Delete removes active checkouts and releases the issue for fresh intake. Neither undoes a published change.</td>
+<td><code>card.restart</code></td>
+<td>Clear sessions and approval, save the previous nonempty card directory and queue the latest workflow. Omit <code>step</code> to use the entry. To select a starting step, use a key from <code>detail</code> → <code>restart.steps</code>. Pass <code>restart.pipeline</code> as <code>pipeline</code> alongside <code>step</code> to reject a changed pipeline name. The <code>workspace.saved</code> event identifies the recovery folder and checkouts.</td>
+</tr>
+<tr>
+<td><code>card.delete</code></td>
+<td>Clear session associations, remove active checkouts and release the issue for fresh intake. Neither restart nor deletion undoes a published change.</td>
 </tr>
 </tbody>
 </table></div>
