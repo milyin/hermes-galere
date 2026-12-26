@@ -2,7 +2,6 @@
 
 import json
 import os
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -14,6 +13,7 @@ import pytest
 from galere import (
     codex,
     copilot,
+    github,
     harness,
     host,
     local,
@@ -31,6 +31,7 @@ from galere.store import Error, Store
 
 from .fake import Lab, project
 from .test_codex import repo
+from .test_projects import git
 
 TAG = ollama.PREFERRED
 
@@ -273,34 +274,61 @@ def test_project_routine_real_checkout_no_credentials_in_request(tmp_path, api, 
     assert "Start fixture" in str(api) and "tools" not in api[0]
     system, task = api[0]["messages"]
     assert "Start fixture" not in system["content"]
+    assert "tip of the configured target branch fetched from origin" in task["content"]
     assert task["content"].index("newest_commit") < task["content"].index("Summarize recent commits.")
     assert "fixture-grant" not in str(logs.transcript(lab.store, run))
 
 
-def test_read_only_history_identifies_head_and_bounds_older_subjects(tmp_path):
-    root = Path(repo(tmp_path / "source"))
+def test_read_only_history_follows_fetched_target_in_reused_checkout(tmp_path):
+    original = repo(tmp_path / "remote")
+    git(original, "branch", "release")
+    workers = Project.parse(project())["workers"]
+    workers["Developer"].update(harness="ollama", model=TAG)
+    lab = Lab(tmp_path / "store", workers=workers, repositories=[dict(name="demo/project", branch="release")])
+    lab.create()
+    lab.engine.tick()
+    run = lab.active("Developer")
+    log = logs.Log(lab.store, run)
+
+    def refresh():
+        with github.cli_environment({"demo/project": "fixture"}, run["config"]["identity"]) as access:
+            checkout = workspace.prepare(lab.store, run, access, remote=lambda _: original)
+        _, message = ollama._messages(lab.store, run, checkout, log, shell=False)
+        history = next(line for line in message["content"].splitlines() if '"newest_commit"' in line)
+        folder, _, (directory,) = checkout
+        return folder / directory["directory"], json.loads(history)[0]
+
+    work, initial = refresh()
+    head = git(work, "rev-parse", "HEAD")
+    assert initial["newest_commit"]["subject"] == "Start fixture"
+    draft = work / "draft"
+    draft.write_text("staged")
+    git(work, "add", draft.name)
+    draft.write_text("unfinished")
+
+    git(original, "switch", "release")
+    git(original, "commit", "--allow-empty", "-m", "Release update")
+    tip = git(original, "rev-parse", "--short", "HEAD")
+    reused, current = refresh()
+    assert reused == work
+    assert current["newest_commit"] == dict(hash=tip, subject="Release update")
+    assert current["older_commits"] == [initial["newest_commit"]]
+    assert git(work, "rev-parse", "HEAD") == head
+    assert git(work, "branch", "--show-current") == "release"
+    assert git(work, "show", ":draft") == "staged"
+    assert draft.read_text() == "unfinished"
+
+
+def test_read_only_history_identifies_target_tip_and_bounds_older_subjects(tmp_path):
+    root = repo(tmp_path / "source")
     env = {"PATH": os.defpath, "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
     for title in ["Old", "One", "Two", "Three", "Four", 'Report "done" password=private-example']:
-        subprocess.run(
-            [
-                "git",
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=t@example.org",
-                "commit",
-                "-q",
-                "--allow-empty",
-                "-m",
-                title,
-            ],
-            cwd=root,
-            env=env,
-            check=True,
-        )
-    head = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=root, env=env, text=True)
-    (history,) = ollama._commits((tmp_path, env, [dict(name="org/repo", directory="source")]))
-    assert history["repository"] == "org/repo" and history["newest_commit"]["hash"] == head.strip()
+        git(root, "commit", "--allow-empty", "-m", title)
+    git(tmp_path, "clone", root, "checkout")
+    head = git(root, "rev-parse", "--short", "HEAD")
+    directory = dict(name="org/repo", branch="main", directory="checkout")
+    (history,) = ollama._commits((tmp_path, env, [directory]))
+    assert history["repository"] == "org/repo" and history["newest_commit"]["hash"] == head
     assert history["newest_commit"]["subject"] == 'Report "done" [redacted]'
     assert [item["subject"] for item in history["older_commits"]] == ["Four", "Three", "Two", "One"]
 

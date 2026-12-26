@@ -236,7 +236,7 @@ def _commits(workspace):
                     "--no-show-signature",
                     "--no-color",
                     "--format=%h %s",
-                    "HEAD",
+                    "refs/remotes/origin/" + repo["branch"],
                     "--",
                 ],
                 cwd=root / repo["directory"],
