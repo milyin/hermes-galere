@@ -122,6 +122,7 @@ export function skipReason(reason) {
     workspace_disk: 'Free space on the cards scratch disk was below the installation minimum.',
     workspace_unavailable: 'Check the cards scratch directory, mount and write permissions on the gateway.',
     cpu: 'CPU usage reached the installation limit.',
+    cpu_temperature: 'CPU temperature reached the installation limit.',
   }
   return Object.hasOwn(reasons, reason) ? reasons[reason] : reason
 }

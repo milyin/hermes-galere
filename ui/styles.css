@@ -1041,6 +1041,12 @@
   width: 10px;
   height: 10px;
 }
+.gl-legend.gl-sensors {
+  grid-column: 1 / -1;
+  gap: 4px 16px;
+  padding: 4px 0 8px;
+  font-variant-numeric: tabular-nums;
+}
 .gl-axis-row {
   display: grid;
   grid-template-columns: clamp(150px, 23cqw, 340px) minmax(0, 1fr);
@@ -1128,6 +1134,9 @@
   width: 100%;
   height: 100%;
   position: absolute;
+}
+.gl-sensor-track {
+  min-height: 84px;
 }
 .gl-track .gl-wait,
 .gl-legend .gl-stripe {

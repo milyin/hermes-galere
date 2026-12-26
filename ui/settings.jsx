@@ -1024,6 +1024,12 @@ const limits = {
     'Applies to Hermes and cards scratch disks. Below this limit, each check can park one waiting card idle for at least 7 days on the affected disk and remove its checkouts, including unpublished changes.',
   ],
   cpu_percent: ['CPU limit (%)', 0, 100, 'Wait when measured use reaches this percentage.'],
+  cpu_temperature_c: [
+    'CPU temperature limit (°C)',
+    0,
+    null,
+    'Wait when any CPU sensor reaches this temperature. Without readings, this check is skipped.',
+  ],
   retries: [
     'Resend attempts',
     0,
@@ -1133,7 +1139,7 @@ function Limits() {
           <h4>Before starting work</h4>
           <p>Set a resource threshold to zero to disable that check. See Stats for machine readings.</p>
         </div>
-        {fields('memory_mib', 'disk_mib', 'cpu_percent')}
+        {fields('memory_mib', 'disk_mib', 'cpu_percent', 'cpu_temperature_c')}
         <h4>Recovery</h4>
         {fields('retries', 'run_minutes', 'miss_limit', 'miss_minutes')}
         {value.run_minutes > 55 && (

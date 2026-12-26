@@ -104,6 +104,8 @@ def scenarios(w):
         line = row.locator("line")
         assert float(line.get_attribute("y1")) == float(line.get_attribute("y2")) == y
     expect(primary.locator("line")).to_have_count(0)
+    temperature = w.root.get_by_role("slider", name="CPU temperature readings")
+    expect(temperature).to_have_count(0)
     w.audit("timeline")
     w.click("Events")
     inspect = w.root.locator('button[aria-label^="Inspect "]')
@@ -180,9 +182,35 @@ def scenarios(w):
         chart.press("PageUp")
     expect(chart).to_have_attribute("aria-valuetext", re.compile("Developer .*Architect"))
     w.audit("token-overlap")
+    home.service.operator("settings", dict(settings=dict(cpu_temperature_c=90)))
+    for readings in ({"Package": 57, "Core 0": 60}, {"Package": 65}, {"Package": 78, "Core 0": 81.5}):
+        home.now += 1
+        home.metrics["cpu_temperatures_c"] = readings
+        home.engine.sample()
+    w.click("Refresh")
+    expect(temperature).to_have_accessible_description("Current limit 90 °C")
+    expect(temperature.locator("line")).to_have_count(1)
+    expect(temperature.locator("line")).to_have_attribute("y1", "5")
+    paths = temperature.locator("path")
+    expect(paths).to_have_count(2)
+    assert paths.first.get_attribute("stroke") != paths.last.get_attribute("stroke")
+    assert paths.first.get_attribute("d").count("M") == 1
+    assert paths.last.get_attribute("d").count("M") == 2  # Gap when Core 0 disappeared.
+    w.has("Max 81.5 °C")
+    temperature.press("Home")
+    expect(temperature).to_have_attribute(
+        "aria-valuetext", re.compile("60 °C.*Package · 57 °C.*Core 0 · 60 °C")
+    )
+    temperature.press("ArrowRight")
+    w.has("Core 0 · —")
+    w.has("Max 65 °C")
+    temperature.press("End")
+    w.has("Core 0 · 81.5 °C")
+    w.audit("cpu-temperature")
     home.service.operator("settings", dict(settings=dict(memory_mib=0, cpu_percent=0, disk_mib=0)))
     w.click("Refresh")
     expect(limits).to_have_count(0)
+    expect(temperature).to_be_visible()
     expect(primary).to_be_visible()
     home.now += 750
     w.click("Refresh")

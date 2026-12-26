@@ -43,8 +43,14 @@ def example(home, *, extra_repositories=(), label="ready"):
             home.now += 60
             t = (home.now - start) / 60
             slots = len(home.pending)
+            temperature = 40 + slots * 15 + 3 * math.sin(t / 4)
             home.metrics.update(
                 cpu_percent=round(8 + slots * (27 + 12 * math.sin(t / 6) + 7 * math.sin(t / 2))),
+                cpu_temperatures_c={
+                    "coretemp · Package id 0": round(temperature + 3),
+                    "coretemp · Core 0": round(temperature - 3 + 4 * math.sin(t / 3)),
+                    "coretemp · Core 1": round(temperature - 5 + 6 * math.cos(t / 5)),
+                },
                 available_mib=round(12500 - slots * (2300 + 540 * math.sin(t / 19))),
                 disk_mib=round(47000 - slots * 3350 - t * 7),
                 workspace_disks={"7": dict(free_mib=12500 - slots * 2200 - t * 12, projects=[project])},
@@ -245,8 +251,18 @@ def gallery(w, folder):
     capture("card-columns")
     w.close()
     w.page.emulate_media(color_scheme="light")
+    w.nav("System")
+    w.field("CPU temperature limit (°C)").fill("85")
+    w.click("Save installation settings")
+    w.has("Changes saved")
+    w.page.mouse.move(1, 1)
+    w.audit("machine-limits")
+    w.root.locator(".gl-panel").filter(has_text="Machine limits and recovery").screenshot(
+        path=folder / "machine-limits.png"
+    )
     w.nav("Stats")
     w.has("Machine health · shared")
+    w.root.get_by_role("slider", name="CPU temperature readings").wait_for()
     capture("stats")
     w.click("Events")
     w.click("Filter")

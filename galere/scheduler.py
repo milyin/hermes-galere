@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import math
 import os
+import re
 import shutil
 from datetime import datetime, timezone
 
@@ -243,12 +245,47 @@ def workspace_disks(store):
     return disks
 
 
+CPU_CHIPS = {"coretemp", "k8temp", "k10temp", "zenpower", "x86_pkg_temp"}
+CPU_CHANNEL = re.compile(
+    r"cpu[ _-]*\d*[ _-]*(?:thermal|temp(?:erature)?|tin|package|die|core|socket)?|peci agent \d+", re.I
+)
+
+
+def cpu_temperatures():
+    """Keep CPU channels only. Generic thermal zones may belong to other devices."""
+    try:
+        groups = psutil.sensors_temperatures()
+    except (AttributeError, NotImplementedError, OSError, ValueError, psutil.Error):
+        return {}
+    readings = {}
+    for chip, sensors in groups.items():
+        cpu = chip.lower() in CPU_CHIPS or CPU_CHANNEL.fullmatch(chip)
+        seen = {}
+        for index, sensor in enumerate(sensors, 1):
+            label = (sensor.label or "").strip()
+            if not cpu and not CPU_CHANNEL.fullmatch(label):
+                continue
+            # Multiple packages can have the same core labels. Count unreadable
+            # channels too so a bad value doesn't rename the other package.
+            name = f"{chip} · {label or f'Sensor {index}'}"
+            seen[name] = seen.get(name, 0) + 1
+            if seen[name] > 1:
+                name += f" #{seen[name]}"
+            value = sensor.current
+            if isinstance(value, (int, float)) and math.isfinite(value):
+                readings[name] = value
+    return readings
+
+
 def measure(path):
-    return {
+    metrics = {
         "available_mib": round(psutil.virtual_memory().available / 1048576, 2),
         "disk_mib": disk_free(path),
         "cpu_percent": psutil.cpu_percent(interval=0.1),
     }
+    if temperatures := cpu_temperatures():
+        metrics["cpu_temperatures_c"] = temperatures
+    return metrics
 
 
 def refusal(metrics, limits):
@@ -260,6 +297,9 @@ def refusal(metrics, limits):
             return reason
     if limits["cpu_percent"] and metrics["cpu_percent"] >= limits["cpu_percent"]:
         return "cpu"
+    limit = limits["cpu_temperature_c"]
+    if limit and max(metrics.get("cpu_temperatures_c", {}).values(), default=0) >= limit:
+        return "cpu_temperature"
     if "workspace_mib" in metrics:
         if metrics["workspace_mib"] is None:
             return "workspace_unavailable"
@@ -529,6 +569,11 @@ class Scheduler:
         limits = settings(tx)
         why = refusal(metrics, limits)
         if why:
+            # Keep full sensor histories in samples and just the peak in the event.
+            metrics = metrics.copy()
+            if temperatures := metrics.pop("cpu_temperatures_c", None):
+                metrics["hottest_cpu_c"] = max(temperatures.values())
+                metrics["temperature_limit_c"] = limits["cpu_temperature_c"]
             tx.event(
                 "admission.refused",
                 project,

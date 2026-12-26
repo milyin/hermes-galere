@@ -339,6 +339,7 @@ class Settings(Document):
     memory_mib: int = Field(default=1024, ge=0)
     disk_mib: int = Field(default=2048, ge=0)
     cpu_percent: int = Field(default=95, ge=0, le=100)
+    cpu_temperature_c: int = Field(default=0, ge=0)
     retries: int = Field(default=2, ge=0, le=10)
     detail_days: int = Field(default=30, ge=1, le=3650)
     detail_mib: int = Field(default=512, ge=1)
@@ -360,7 +361,10 @@ class Settings(Document):
 
 
 def settings(tx):
-    return tx.option("settings") or Settings().model_dump()
+    value = tx.option("settings") or Settings().model_dump()
+    # Existing installations saved their limits before temperature monitoring.
+    value.setdefault("cpu_temperature_c", 0)
+    return value
 
 
 def selected_app(cfg, repo, agent):
