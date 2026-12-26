@@ -453,7 +453,7 @@ base_prompts:
 
     - Confirm only unconditional approval covering every delivery, with independent Reviewer acceptance of each current head. On PRs the operator opened, check their latest conversation comment for approval in their own words after the latest push. Pass its permalink to `confirm`.
     - For umbrellas, require independent review of the integrated result and explicit approval to close the whole objective.
-    - At `report_decision`, use the operator’s reply on the original issue after the latest proposal. Confirm final plan approval or return feedback to the same Architect, who handles review, application and closure.
+    - When `destination.wait` is `proposal`, use the operator’s reply on the original issue after the latest proposal. Confirm final plan approval or return feedback to the same Architect, who handles review, application and closure.
 
     Before `close`, verify that every approved delivery has landed on its target branch.
 

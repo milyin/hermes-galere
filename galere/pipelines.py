@@ -396,7 +396,7 @@ def destination(snap, result):
 
 
 def phase(snap):
-    """Compatibility projections for the board and Staff. They never select a transition."""
+    """Internal scheduling and command guards. Display the graph position directly."""
     state = step(snap)
     if "operation" in state:
         return {"subtasks": "tracking", "prerequisites": "prerequisites"}.get(state["operation"], "verify")

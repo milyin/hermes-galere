@@ -16,7 +16,7 @@ steps:
   - {at: 66, expect: worker.request, match: {worker: Reviewer}, count: 1, as: review}
   - {at: 70, send: github.report, with: {request: $review.request, pr: P, head: h1}}
   - {at: 71, send: worker.reply, with: {request: $review.request, result: accept}}
-  - {at: 71, expect: cards, match: {phase: approval}, count: 1, as: base}
+  - {at: 71, expect: cards, match: {destination: {wait: delivery}}, count: 1, as: base}
   - {at: 91, send: github.open, with: {issue: A, author: operator, label: build}}
   - {at: 120, expect: staff.request, match: {at: 120}, count: 1, as: stack}
   - {at: 120, send: staff.reply, with: {request: $stack.request, script: stack}}
@@ -25,7 +25,7 @@ steps:
   - {at: 125, send: worker.reply, with: {request: $trial.request, result: blocked}}
   - {at: 180, expect: staff.request, match: {at: 180}, count: 1, as: gate}
   - {at: 180, send: staff.reply, with: {request: $gate.request, script: wait_for_merge}}
-  - {at: 180, expect: cards, match: {state: waiting, require_closed: [$base.id], waiting: [$base.id]}, count: 1}
+  - {at: 180, expect: cards, match: {require_closed: [$base.id], waiting: [$base.id]}, count: 1}
   - {at: 181, send: gateway.crash}
   - {at: 204, send: gateway.start}
   - {at: 240, expect: staff.request, match: {at: 240}, count: 1, as: repeat}
@@ -38,7 +38,7 @@ steps:
   - {at: 300, expect: worker.request, match: {worker: Merger}, count: 1, as: merge}
   - {at: 302, send: github.merge, with: {request: $merge.request, pr: P, head: h1}}
   - {at: 303, send: worker.reply, with: {request: $merge.request, result: ready}}
-  - {at: 303, expect: cards, match: {state: waiting}, count: 1}
+  - {at: 303, expect: cards, match: {waiting: [$base.id]}, count: 1}
   - {at: 303, expect: slots, match: {used: 0}, count: 1}
   - {at: 360, expect: staff.request, match: {at: 360}, count: 1, as: finish}
   - {at: 360, send: staff.reply, with: {request: $finish.request, script: close}}

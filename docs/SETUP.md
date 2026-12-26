@@ -315,7 +315,7 @@ The startup checklist shows which step is running. You can open **View diagnosti
 
 ## 5. Follow the first delivery
 
-For a complete exercise, [follow your first issue](FIRST-ISSUE.md). For questions about an existing task, see [card states and approvals](CARDS.md#understand-a-cards-status).
+For a complete exercise, [follow your first issue](FIRST-ISSUE.md). For questions about an existing task, see [card steps and approvals](CARDS.md#understand-a-cards-status).
 
 Start with a small, testable issue that you write as the configured operator. For example, document a missing command in the repository README and check that it works in a clean checkout. State the expected evidence. Apply the intake label.
 
@@ -545,7 +545,7 @@ The latest reply must still authorize each write. Withdrawing approval stops sub
 | Showing the last available data | Reconnect to Hermes and choose **Try again**. If a submission lost its reply, refresh to check whether it succeeded before repeating it. |
 | Waiting for gateway | Check the gateway, global Hermes pause and `hermes cron list`. The `galere-pulse` job belongs to the default profile. Enable it from **Settings → System**. Check that Hermes can load plugin CLI commands. |
 | No progress after a group of tasks | Open [Project direction](CARDS.md#umbrella-issues). Check outstanding links, holds and dependencies on the umbrella card. Its assessment runs without a schedule. For a project-wide review inspect the planning log, schedule and optional triggers. |
-| Waiting for GitHub | Open the card’s run log. Galère keeps the answer and retries verification automatically. Check access and connectivity if it persists. |
+| Verifying reply | Open the card’s run log. Galère keeps the answer and retries verification automatically. Check access and connectivity if it persists. |
 | A Worker keeps returning invalid replies | Open **Stats → Replies**. Inspect the field and the correction in **View log**, then try a sample in [Test reply](PIPELINES.md#test-a-reply). A running card keeps its captured contract. |
 | Manager sees no task | Check open state, exact repository, intake label and external authorization. Read **Runs** and the last Manager run. Test the managed profile's model access. |
 | Waiting for delivery | Check the operator account, current PR heads, signed review comments and outstanding dependencies. The issue URL must be present in each PR body. |

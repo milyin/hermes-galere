@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { cardRoute, destinationTitle } from './pipelines'
+import { cardSummary } from './pipelines'
 import { tokenUsage } from './token-usage.mjs'
 import {
   Button,
@@ -11,7 +11,6 @@ import {
   Input,
   ListDialog,
   Help,
-  statusLabel,
   skipReason,
   title,
   Pairs,
@@ -606,9 +605,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
   }
   function lane(events, name, card) {
     const hint = card && taskHint(card, events, stats.disk)
-    const progress = card && !card.deleted &&
-      (card.last_outcome || 'No outcome') + ' → ' + destinationTitle(card, state.catalog) +
-      ' · ' + statusLabel(card.state)
+    const progress = card && !card.deleted && cardSummary(card, state.catalog)
     return (
       <div className={card ? 'gl-axis-row gl-task-row' : 'gl-axis-row'} key={card ? card.id : 'job-' + name}>
         <div className="gl-lane-name">
@@ -632,7 +629,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
                 )}
               </div>
               {progress && (
-                <p className="gl-truncate" title={progress + '\n' + cardRoute(card)}>
+                <p className="gl-truncate" title={progress}>
                   {progress}
                 </p>
               )}

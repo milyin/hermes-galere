@@ -437,7 +437,7 @@ def scenarios(w):
     w.click("Open card Example")
     w.contains("Retry step to resume with Tester")
     w.click("Retry step")
-    w.contains("Ready for Tester")
+    w.contains("Assigned to Tester")
     w.close()
     home.engine.dispatch()
     assert home.pending[0]["worker"] == "Tester"
@@ -481,7 +481,7 @@ def repeat_review(w):
     w.contains("Retry step to reset the count")
     w.audit("loop-paused")
     w.click("Retry step")
-    w.contains("Ready for Auditor")
+    w.contains("Assigned to Auditor")
     w.close()
     home.engine.dispatch()
     assert home.pending[0]["card"] == card and home.pending[0]["worker"] == "Auditor"

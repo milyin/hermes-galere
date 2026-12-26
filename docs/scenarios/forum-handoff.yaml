@@ -15,7 +15,7 @@ steps:
   - {at: 66, expect: worker.request, match: {worker: Reviewer}, count: 1, as: review}
   - {at: 67, send: github.report, with: {request: $review.request, pr: P, head: h1}}
   - {at: 68, send: worker.reply, with: {request: $review.request, result: accept}}
-  - {at: 69, expect: cards, match: {phase: approval}, count: 1, as: card}
+  - {at: 69, expect: cards, match: {destination: {wait: delivery}}, count: 1, as: card}
 
   - {at: 120, expect: staff.request, match: {at: 120}, count: 1, as: scan}
   - at: 121
@@ -47,7 +47,7 @@ steps:
     with: {request: $service.request, body: "@Operator GitHub still needs a review."}
   - {at: 129, expect: forum.topics, match: {id: $casefile.id, posts: 5, unread: true}, count: 1}
   - {at: 129, expect: forum.posts, match: {author: RepairService, topic: $casefile.id}, count: 1}
-  - {at: 129, expect: cards, match: {phase: approval}, count: 1}
+  - {at: 129, expect: cards, match: {destination: {wait: delivery}}, count: 1}
   - {at: 129, expect: github.writes, match: {action: merge}, count: 0}
   - {at: 129, expect: worker.request, match: {worker: Merger}, count: 0}
 
@@ -60,7 +60,7 @@ steps:
     with: {request: $final.request, body: "The next scan will check your review.", close: true}
   - {at: 143, expect: forum.topics, match: {closed: true, posts: 7}, count: 1}
   - {at: 143, expect: forum.posts, match: {author: GitHubManager, closing: true}, count: 1}
-  - {at: 143, expect: cards, match: {phase: approval}, count: 1}
+  - {at: 143, expect: cards, match: {destination: {wait: delivery}}, count: 1}
   - {at: 180, expect: staff.request, match: {at: 180}, count: 1, as: approve}
   - {at: 180, send: staff.reply, with: {request: $approve.request, script: confirm}}
   - {at: 180, expect: worker.request, match: {worker: Merger}, count: 1, as: merge}
