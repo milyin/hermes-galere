@@ -1,4 +1,4 @@
-const GALERE_BUILD = "0099a26106d0c26a";
+const GALERE_BUILD = "d7cbf82ad5828452";
 // main.jsx
 import React19, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState18, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -2890,15 +2890,24 @@ function Overview() {
     ["Awaiting approval", cards.filter(needsApproval).length, "Cards", "Decisions"],
     ["Blocked or waiting", cards.filter(blockedCard).length, "Cards", "Blocked or waiting"]
   ];
-  return /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement(Heading, { name: p.name, note: p.repositories.map((x) => x.name + " \xB7 " + x.branch).join("   /   ") }, /* @__PURE__ */ React7.createElement(Tag, { tone: project.paused || !live ? "amber" : "good" }, project.paused ? "Paused" : live ? "Active" : "Waiting for scheduler"), project.paused ? /* @__PURE__ */ React7.createElement(Button, { tone: "primary", icon: "play", onClick: () => open("activation", { project: project.id }) }, "Start automation") : /* @__PURE__ */ React7.createElement(
-    Button,
+  return /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement(
+    Heading,
     {
-      icon: "pause",
-      onClick: () => act("pause"),
-      title: "Stop new work on this project and let active turns finish"
+      name: p.name,
+      note: p.repositories.map((repo, index) => /* @__PURE__ */ React7.createElement(React7.Fragment, { key: repo.name }, index > 0 && " / ", /* @__PURE__ */ React7.createElement(Link, { url: "https://github.com/" + repo.name }, repo.name), " \xB7 ", repo.branch))
     },
-    "Pause project"
-  ), /* @__PURE__ */ React7.createElement(Button, { icon: "plus", onClick: () => open("edit") }, "New card")), /* @__PURE__ */ React7.createElement(ProjectStatus, null), /* @__PURE__ */ React7.createElement("div", { className: "gl-metrics" }, metrics.map(([k, v, page, filter]) => /* @__PURE__ */ React7.createElement("button", { key: k, onClick: () => go(page, filter) }, /* @__PURE__ */ React7.createElement("span", null, k), /* @__PURE__ */ React7.createElement("strong", null, v)))), state.forum.rows.length > 0 && /* @__PURE__ */ React7.createElement(
+    /* @__PURE__ */ React7.createElement(Tag, { tone: project.paused || !live ? "amber" : "good" }, project.paused ? "Paused" : live ? "Active" : "Waiting for scheduler"),
+    project.paused ? /* @__PURE__ */ React7.createElement(Button, { tone: "primary", icon: "play", onClick: () => open("activation", { project: project.id }) }, "Start automation") : /* @__PURE__ */ React7.createElement(
+      Button,
+      {
+        icon: "pause",
+        onClick: () => act("pause"),
+        title: "Stop new work on this project and let active turns finish"
+      },
+      "Pause project"
+    ),
+    /* @__PURE__ */ React7.createElement(Button, { icon: "plus", onClick: () => open("edit") }, "New card")
+  ), /* @__PURE__ */ React7.createElement(ProjectStatus, null), /* @__PURE__ */ React7.createElement("div", { className: "gl-metrics" }, metrics.map(([k, v, page, filter]) => /* @__PURE__ */ React7.createElement("button", { key: k, onClick: () => go(page, filter) }, /* @__PURE__ */ React7.createElement("span", null, k), /* @__PURE__ */ React7.createElement("strong", null, v)))), state.forum.rows.length > 0 && /* @__PURE__ */ React7.createElement(
     Panel,
     {
       name: "Your Forum topics",
