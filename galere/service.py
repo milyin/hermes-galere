@@ -178,6 +178,8 @@ class Service:
             ids = keys.app_ids(self.apps.credentials())
             with self.store.transaction(read=True) as tx:
                 return app_settings.catalog(tx, ids)
+        if action == "worker_models":
+            return prerequisites.cached_models(self.store, data.get("harness"))
         if action == "check_scratch":
             try:
                 check_scratch(data.get("workspace_root"))

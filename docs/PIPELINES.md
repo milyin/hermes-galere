@@ -112,9 +112,15 @@ If a value is unknown, check the profile on the gateway and select **Refresh pro
 
 [![The Add Worker form with Ollama, the local Qwen model and shell access turned off.](images/ollama-worker.png)](images/ollama-worker.png)
 
+**Reuse or refresh a list.** After you load models, Galère saves the list, default model and reasoning levels on the gateway for all Workers and projects using that harness. The next time you open a Worker or switch harnesses, **Saved list** identifies the stored choices. Choose **Check models again** at any time, especially after changing accounts, providers, defaults or locally installed tags. A failed refresh leaves the last list available for the same harness version.
+
+For Ollama, Galère checks the local service version through curl. The optional offline CPU runner uses the installed client version. If Galère detects a different harness version or can’t verify the version, it clears that harness’s list. Load the models again or enter a model ID manually. The other lists stay available.
+
+**Enter a model manually.** A saved list marks missing model IDs and reasoning levels as **(not listed)**. You can still edit the Worker’s prompt and keep those settings. Choose **Enter model ID** to type an ID or a local Ollama tag, even after a failed refresh. **Choose from list** returns to the picker. Switching between the two keeps your model and reasoning level.
+
 A running project checks new harness, model and reasoning settings before saving. On a paused project, you can configure a tool first and sign in before starting.
 
-[![Reviewer set to Copilot with a list of models from the gateway account.](images/copilot-models.png)](images/copilot-models.png)
+[![Reviewer using the saved Copilot list with options to check models again or enter a model ID.](images/copilot-models.png)](images/copilot-models.png)
 
 Switching tools clears the model field so a model ID from one account won’t carry over to another. For an empty Copilot model, Galère uses the CLI’s saved selection if available. Otherwise it chooses the first available model, preferring a specific model over a router. Set an explicit model if you want to keep it fixed. If a model manages its own reasoning, the run signature shows `none` and Galère omits the effort option.
 

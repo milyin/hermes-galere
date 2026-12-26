@@ -1,4 +1,4 @@
-const GALERE_BUILD = "fec4853bb2550ec5";
+const GALERE_BUILD = "f16403473d3ea483";
 // main.jsx
 import React20, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState19, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -5298,12 +5298,14 @@ function EditActions({ model, commit, allowDelete = true, invalid = false }) {
   ), /* @__PURE__ */ React13.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React13.createElement(Button, { onClick: dismiss }, "Cancel"), /* @__PURE__ */ React13.createElement(Button, { tone: "primary", disabled: invalid, onClick: () => commit(false) }, d.installation ? "Save changes" : "Apply to draft"));
 }
 function AgentForm({ model, data, profile }) {
-  const { act, state } = useApp();
+  const { act, read, state } = useApp();
   const { d, bind, commit, keyField, update, showFields, pinned } = useEditMap(model);
   const isStaff = d.key === "staff";
   const [editingGoal, editGoal] = useState12(false);
   const [preferences, remember] = useState12({});
-  const [catalogs, setCatalogs] = useState12({});
+  const [catalog, setCatalog] = useState12();
+  const [manual, setManual] = useState12(false);
+  const [checkError, setCheckError] = useState12();
   const { harness, model: chosen2, effort } = d.value;
   const persistent = useQuery(
     isStaff && "staff_reasoning",
@@ -5319,14 +5321,31 @@ function AgentForm({ model, data, profile }) {
   const copilot = harness === "copilot";
   const ollama = harness === "ollama";
   const cli = harnessNames[harness];
-  const catalog = catalogs[harness];
-  const access = catalog?.models ? catalog : null;
+  const lookingUp = !isStaff && !catalog;
+  useEffect10(() => {
+    if (!lookingUp) return;
+    let active = true;
+    read("worker_models", { harness }).then(
+      (saved) => {
+        if (active) setCatalog(saved ? { ...saved, cached: true } : {});
+      },
+      (e) => {
+        if (active) setCatalog({ error: e.message });
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [harness, lookingUp]);
+  const list = catalog?.models ? catalog : null;
+  const access = manual ? null : list;
   const efforts = (value) => {
     const name = value || access?.model;
     return access && Object.hasOwn(access.models, name) ? access.models[name] : void 0;
   };
   const available = efforts(chosen2);
-  const unsupported = access && !!chosen2 && !available;
+  const unlisted = access && !!chosen2 && !available;
+  const unsupported = unlisted && !access.cached;
   const levels2 = available ? available.length ? available : ["none"] : [
     "none",
     "minimal",
@@ -5338,8 +5357,13 @@ function AgentForm({ model, data, profile }) {
     ...persistent ? ["persistent"] : []
   ];
   const checkingEffort = isStaff && effort === "persistent" && persistent === void 0;
-  const invalidEffort = !ollama && !checkingEffort && !levels2.includes(effort);
+  const unlistedEffort = !ollama && !levels2.includes(effort);
+  const invalidEffort = unlistedEffort && !checkingEffort && !access?.cached;
+  const effortStatus = checkingEffort ? "checking\u2026" : invalidEffort ? "unsupported" : "not listed";
   const switchCli = (next) => {
+    setManual(false);
+    setCatalog();
+    setCheckError();
     remember({ ...preferences, [harness]: { model: chosen2, effort } });
     update({
       harness: next,
@@ -5348,10 +5372,11 @@ function AgentForm({ model, data, profile }) {
     });
   };
   const checkCatalog = () => {
-    const report = (result) => setCatalogs((old) => ({ ...old, [harness]: result }));
-    report({ loading: true });
-    act("check_tools", { harness }, report, (e) => {
-      report({ error: e.message });
+    setCheckError();
+    setCatalog({ ...catalog, loading: true });
+    act("check_tools", { harness }, setCatalog, (e) => {
+      setCheckError(e.message);
+      setCatalog();
       return true;
     });
   };
@@ -5384,7 +5409,7 @@ function AgentForm({ model, data, profile }) {
           model,
           commit: save,
           allowDelete: !isStaff,
-          invalid: unsupported || invalidEffort || checkingEffort
+          invalid: lookingUp || unsupported || invalidEffort || checkingEffort
         }
       )
     },
@@ -5414,16 +5439,17 @@ function AgentForm({ model, data, profile }) {
         ...bind("harness"),
         onChange: switchCli
       }
-    ), !isStaff && /* @__PURE__ */ React13.createElement("div", { className: "gl-stack gl-span" }, /* @__PURE__ */ React13.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React13.createElement(Button, { tone: "small", onClick: checkCatalog, disabled: catalog?.loading }, catalog?.loading ? "Checking " + cli + "\u2026" : access ? "Check models again" : "Load " + cli + " models"), /* @__PURE__ */ React13.createElement(HarnessGuide, { harness }, cli, " setup"), catalog && /* @__PURE__ */ React13.createElement(LogLink, { action: "check_tools" })), catalog?.error ? /* @__PURE__ */ React13.createElement(Problem, null, catalog.error) : /* @__PURE__ */ React13.createElement("small", { role: "status" }, access ? Object.keys(access.models).length + " models available. Default \xB7 " + access.model : ollama ? "List models already installed on the gateway. This sends no prompt." : "Check sign-in and list the models available on the gateway. This sends no prompt.")), !isStaff && /* @__PURE__ */ React13.createElement(
+    ), !isStaff && /* @__PURE__ */ React13.createElement("div", { className: "gl-stack gl-span" }, /* @__PURE__ */ React13.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React13.createElement(Button, { tone: "small", onClick: checkCatalog, disabled: lookingUp || catalog?.loading }, lookingUp || catalog?.loading ? "Checking " + cli + "\u2026" : list ? "Check models again" : "Load " + cli + " models"), list && /* @__PURE__ */ React13.createElement(Button, { tone: "small", onClick: () => setManual(!manual) }, manual ? "Choose from list" : "Enter model ID"), /* @__PURE__ */ React13.createElement(HarnessGuide, { harness }, cli, " setup"), (checkError || list && !catalog.cached) && /* @__PURE__ */ React13.createElement(LogLink, { action: "check_tools" })), (checkError || catalog?.error) && /* @__PURE__ */ React13.createElement(Problem, null, checkError || catalog.error), !lookingUp && /* @__PURE__ */ React13.createElement("small", { role: "status" }, catalog.cached && "Saved list \xB7 ", list ? Object.keys(list.models).length + " models available. Default \xB7 " + list.model : ollama ? "List models already installed on the gateway. This sends no prompt." : "Check sign-in and list the models available on the gateway. This sends no prompt.")), !isStaff && /* @__PURE__ */ React13.createElement(
       Input,
       {
         label: "Model",
+        disabled: lookingUp,
         note: ollama ? /* @__PURE__ */ React13.createElement(React13.Fragment, null, "Use an installed tag such as qwen2.5-coder:7b. Inference stays on this computer.") : /* @__PURE__ */ React13.createElement(React13.Fragment, null, "Use a ", /* @__PURE__ */ React13.createElement(Doc, { topic: "model" }, "model ID"), " or leave blank for the default."),
         placeholder: harnessNames[harness] + " default",
         ...bind("model"),
         options: access ? [
           ["", "Default \xB7 " + access.model],
-          ...unsupported && chosen2 ? [chosen2] : [],
+          ...unlisted ? [[chosen2, chosen2 + " (not listed)"]] : [],
           ...Object.keys(access.models)
         ] : void 0,
         onChange: chooseModel,
@@ -5433,8 +5459,9 @@ function AgentForm({ model, data, profile }) {
       Input,
       {
         label: "Reasoning",
+        disabled: lookingUp,
         note: available?.length === 0 ? "This model manages its own reasoning. Gal\xE8re sends no effort setting." : isStaff ? "Gal\xE8re requests this effort on every turn. Providers may limit the available levels." : "Choose an effort level supported by this model. More effort can cost more.",
-        options: checkingEffort || invalidEffort ? [[effort, effort + (checkingEffort ? " (checking\u2026)" : " (unsupported)")], ...levels2] : levels2,
+        options: unlistedEffort ? [[effort, effort + " (" + effortStatus + ")"], ...levels2] : levels2,
         ...bind("effort"),
         error: invalidEffort ? "Choose a supported reasoning level." : bind("effort").error
       }

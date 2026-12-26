@@ -209,12 +209,14 @@ function EditActions({ model, commit, allowDelete = true, invalid = false }) {
 }
 
 function AgentForm({ model, data, profile }) {
-  const { act, state } = useApp()
+  const { act, read, state } = useApp()
   const { d, bind, commit, keyField, update, showFields, pinned } = useEditMap(model)
   const isStaff = d.key === 'staff'
   const [editingGoal, editGoal] = useState(false)
   const [preferences, remember] = useState({})
-  const [catalogs, setCatalogs] = useState({})
+  const [catalog, setCatalog] = useState()
+  const [manual, setManual] = useState(false)
+  const [checkError, setCheckError] = useState()
   const { harness, model: chosen, effort } = d.value
   const persistent = useQuery(
     isStaff && 'staff_reasoning',
@@ -230,14 +232,32 @@ function AgentForm({ model, data, profile }) {
   const copilot = harness === 'copilot'
   const ollama = harness === 'ollama'
   const cli = harnessNames[harness]
-  const catalog = catalogs[harness]
-  const access = catalog?.models ? catalog : null
+  const lookingUp = !isStaff && !catalog
+  useEffect(() => {
+    if (!lookingUp) return
+    let active = true
+    read('worker_models', { harness }).then(
+      (saved) => {
+        if (active) setCatalog(saved ? { ...saved, cached: true } : {})
+      },
+      (e) => {
+        if (active) setCatalog({ error: e.message })
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [harness, lookingUp])
+  const list = catalog?.models ? catalog : null
+  const access = manual ? null : list
   const efforts = (value) => {
     const name = value || access?.model
     return access && Object.hasOwn(access.models, name) ? access.models[name] : undefined
   }
   const available = efforts(chosen)
-  const unsupported = access && !!chosen && !available
+  // Only an explicit live check can reject a choice in the picker.
+  const unlisted = access && !!chosen && !available
+  const unsupported = unlisted && !access.cached
   const levels = available
     ? available.length
       ? available
@@ -253,8 +273,13 @@ function AgentForm({ model, data, profile }) {
         ...(persistent ? ['persistent'] : []),
       ]
   const checkingEffort = isStaff && effort === 'persistent' && persistent === undefined
-  const invalidEffort = !ollama && !checkingEffort && !levels.includes(effort)
+  const unlistedEffort = !ollama && !levels.includes(effort)
+  const invalidEffort = unlistedEffort && !checkingEffort && !access?.cached
+  const effortStatus = checkingEffort ? 'checking…' : invalidEffort ? 'unsupported' : 'not listed'
   const switchCli = (next) => {
+    setManual(false)
+    setCatalog()
+    setCheckError()
     remember({ ...preferences, [harness]: { model: chosen, effort } })
     update({
       harness: next,
@@ -263,10 +288,11 @@ function AgentForm({ model, data, profile }) {
     })
   }
   const checkCatalog = () => {
-    const report = (result) => setCatalogs((old) => ({ ...old, [harness]: result }))
-    report({ loading: true })
-    act('check_tools', { harness }, report, (e) => {
-      report({ error: e.message })
+    setCheckError()
+    setCatalog({ ...catalog, loading: true })
+    act('check_tools', { harness }, setCatalog, (e) => {
+      setCheckError(e.message)
+      setCatalog()
       return true
     })
   }
@@ -300,7 +326,7 @@ function AgentForm({ model, data, profile }) {
           model={model}
           commit={save}
           allowDelete={!isStaff}
-          invalid={unsupported || invalidEffort || checkingEffort}
+          invalid={lookingUp || unsupported || invalidEffort || checkingEffort}
         />
       }
     >
@@ -356,22 +382,27 @@ function AgentForm({ model, data, profile }) {
         {!isStaff && (
           <div className="gl-stack gl-span">
             <div className="gl-row">
-              <Button tone="small" onClick={checkCatalog} disabled={catalog?.loading}>
-                {catalog?.loading
+              <Button tone="small" onClick={checkCatalog} disabled={lookingUp || catalog?.loading}>
+                {lookingUp || catalog?.loading
                   ? 'Checking ' + cli + '…'
-                  : access
+                  : list
                     ? 'Check models again'
                     : 'Load ' + cli + ' models'}
               </Button>
+              {list && (
+                <Button tone="small" onClick={() => setManual(!manual)}>
+                  {manual ? 'Choose from list' : 'Enter model ID'}
+                </Button>
+              )}
               <HarnessGuide harness={harness}>{cli} setup</HarnessGuide>
-              {catalog && <LogLink action="check_tools" />}
+              {(checkError || (list && !catalog.cached)) && <LogLink action="check_tools" />}
             </div>
-            {catalog?.error ? (
-              <Problem>{catalog.error}</Problem>
-            ) : (
+            {(checkError || catalog?.error) && <Problem>{checkError || catalog.error}</Problem>}
+            {!lookingUp && (
               <small role="status">
-                {access
-                  ? Object.keys(access.models).length + ' models available. Default · ' + access.model
+                {catalog.cached && 'Saved list · '}
+                {list
+                  ? Object.keys(list.models).length + ' models available. Default · ' + list.model
                   : ollama
                     ? 'List models already installed on the gateway. This sends no prompt.'
                     : 'Check sign-in and list the models available on the gateway. This sends no prompt.'}
@@ -382,6 +413,7 @@ function AgentForm({ model, data, profile }) {
         {!isStaff && (
           <Input
             label="Model"
+            disabled={lookingUp}
             note={
               ollama ? (
                 <>Use an installed tag such as qwen2.5-coder:7b. Inference stays on this computer.</>
@@ -395,7 +427,7 @@ function AgentForm({ model, data, profile }) {
               access
                 ? [
                     ['', 'Default · ' + access.model],
-                    ...(unsupported && chosen ? [chosen] : []),
+                    ...(unlisted ? [[chosen, chosen + ' (not listed)']] : []),
                     ...Object.keys(access.models),
                   ]
                 : undefined
@@ -422,6 +454,7 @@ function AgentForm({ model, data, profile }) {
         ) : (
           <Input
             label="Reasoning"
+            disabled={lookingUp}
             note={
               available?.length === 0
                 ? 'This model manages its own reasoning. Galère sends no effort setting.'
@@ -430,9 +463,7 @@ function AgentForm({ model, data, profile }) {
                   : 'Choose an effort level supported by this model. More effort can cost more.'
             }
             options={
-              checkingEffort || invalidEffort
-                ? [[effort, effort + (checkingEffort ? ' (checking…)' : ' (unsupported)')], ...levels]
-                : levels
+              unlistedEffort ? [[effort, effort + ' (' + effortStatus + ')'], ...levels] : levels
             }
             {...bind('effort')}
             error={invalidEffort ? 'Choose a supported reasoning level.' : bind('effort').error}

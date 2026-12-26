@@ -167,7 +167,7 @@ workers:
     prompt: Summarize recent commits. Keep the commit hashes.
 ```
 
-An empty model uses the [harness default](PIPELINES.md#choose-a-model-and-instructions). In **Workflow → Team**, choose **Load Codex models**, **Load Copilot models** or **Load Ollama models** to check model names and available effort levels. The wizard can start a new team on the only available harness. Ollama starts with shell access off. Existing files that omit `harness` continue to use Codex.
+An empty model uses the [harness default](PIPELINES.md#choose-a-model-and-instructions). In **Workflow → Team**, choose **Load Codex models**, **Load Copilot models** or **Load Ollama models** to check model names and available effort levels. Galère [reuses each list](PIPELINES.md#choose-a-model-and-instructions) until the harness version changes. Use **Check models again** to refresh it. The wizard can start a new team on the only available harness. Ollama starts with shell access off. Existing files that omit `harness` continue to use Codex.
 
 ### Step and placement
 
