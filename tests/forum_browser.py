@@ -44,7 +44,9 @@ def scenarios(w):
     w.click("Close topic")
     w.contains("This conversation is read-only.")
     w.click("← Forum topics")
+    w.click("Filter")
     w.field("Status").select_option("closed")
+    w.click("Done")
     w.has("Why did this turn stop?")
     w.audit("archive")
 
@@ -126,7 +128,9 @@ def scenarios(w):
     w.click("Open Forum topic")
     w.has("Close topic")
     w.click("← Forum topics")
+    w.click("Filter")
     w.field("Search topics").fill("release tracking")
+    w.click("Done")
     w.has(title)
     w.audit("inbox")
     w.click(title)
@@ -143,13 +147,17 @@ def scenarios(w):
     w.contains("This conversation is read-only.")
     assert call("GitHubManager", "read", topic=key)["closed"] is not None
     w.nav("Runs")
+    w.click("Filter")
     w.field("Trigger").select_option("forum")
+    w.click("Done")
     w.has("Forum mention")
     w.click(title)
     w.contains("This conversation is read-only.")
     w.nav("Stats")
     w.nav("Runs")
+    w.click("Filter")
     expect(w.field("Trigger")).to_have_value("forum")
+    w.click("Done")
 
     case = call(
         "Technician", "create", title="Intermittent timeout", body="@RepairService Check the connection."
@@ -239,10 +247,26 @@ def scenarios(w):
     expect(w.root.get_by_role("tooltip")).to_contain_text("Project Manager")
     w.audit("read-status-phone")
     w.click("← Forum topics")
+    w.click("Filter")
     w.field("Status").select_option("all")
+    w.click("Done")
     w.has("How often does this check run?")
     w.audit("inbox-phone")
-    w.click("Clear filters")
+    w.click("Filter")
+    w.audit("forum-filter-phone")
+    for i in range(31):
+        call("Technician", "create", body=f"@Operator Pagination example {i}")
+    w.field("Search topics").fill("zzzz-missing")
+    w.contains("No topics match these filters.")
+    w.click("Clear")
+    expect(w.field("Status")).to_have_value("open")
+    older = w.button("Older topics")
+    expect(older).to_be_visible()
+    older.focus()
+    expect(older).not_to_be_focused()
+    w.click("Done")
+    older.click()
+    w.click("Latest topics")
 
     # Project context in the Forum can differ from the current card board.
     home.now += 1

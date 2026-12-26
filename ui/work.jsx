@@ -16,6 +16,7 @@ import {
   hasIntake,
   harnessNames,
   Link,
+  ListDialog,
   LogLink,
   RunLink,
   Pairs,
@@ -218,24 +219,22 @@ export function Events({ search: [filter, set], windowSize: [limit, more] }) {
           </>
         }
       >
+        <ListDialog
+          active={filter}
+          summary={events && rows.length + ' of ' + events.length + ' loaded events'}
+          clear={() => set('')}
+        >
+          <Input
+            type="search"
+            placeholder="Card, agent, event or reason"
+            label="Filter activity"
+            value={filter}
+            onChange={set}
+          />
+        </ListDialog>
         <LogLink />
         <Button onClick={() => go('Workflow', 'Schedules')}>Check schedules</Button>
       </Heading>
-      <div className="gl-row gl-filters gl-activity-filters">
-        <Input
-          type="search"
-          placeholder="Card, agent, event or reason"
-          label="Filter activity"
-          value={filter}
-          onChange={set}
-        />
-        {events && (
-          <small role="status">
-            {rows.length} of {events.length} loaded events
-          </small>
-        )}
-        {filter && <Button onClick={() => set('')}>Clear filter</Button>}
-      </div>
       <Panel>
         {!events ? (
           <Empty>
@@ -252,9 +251,11 @@ export function Events({ search: [filter, set], windowSize: [limit, more] }) {
           <EventList events={rows} />
         )}
       </Panel>
-      {events?.length >= limit && limit < 500 && (
-        <Button onClick={() => more(Math.min(500, limit + 80))}>Show earlier events</Button>
-      )}
+      <div className="gl-stack gl-list-pages">
+        {events?.length >= limit && limit < 500 && (
+          <Button onClick={() => more(Math.min(500, limit + 80))}>Show earlier events</Button>
+        )}
+      </div>
       <p>
         Open a card by its title. Choose Log on a run to read its session. A skipped job waits for the next
         scheduled time. See Runs for the reason. Run now in Workflow → Schedules requests a new turn.
@@ -844,41 +845,22 @@ const cardColumns = {
   destination: 'Current step',
   phase: 'Pipeline phase',
 }
+const columnKeys = Object.keys(cardColumns)
 const defaultView = { hidden: ['phase'], statuses: null }
 
-function CardViewSettings({ view, update, statuses, selected }) {
+function CardChoices({ options, selected, change }) {
   return (
-    <details className="gl-card-settings">
-      <summary>Local settings</summary>
-      <p>Saved for this project on this device. Choose which columns and card statuses to show.</p>
-      <h4>Columns</h4>
-      <div className="gl-row">
-        {Object.entries(cardColumns).map(([key, name]) => (
-          <Check
-            key={key}
-            checked={!view.hidden.includes(key)}
-            onChange={(on) => update({ hidden: on ? view.hidden.filter((k) => k !== key) : [...view.hidden, key] })}
-          >
-            {name}
-          </Check>
-        ))}
-      </div>
-      <h4>Show cards by status</h4>
-      <div className="gl-status-options">
-        {statuses.map((key) => (
-          <Check
-            key={key}
-            checked={selected.includes(key)}
-            onChange={(on) => update({ statuses: on ? [...selected, key] : selected.filter((k) => k !== key) })}
-          >
-            {statusLabel(key)}
-          </Check>
-        ))}
-      </div>
-      <Button tone="small" onClick={() => update(defaultView)}>
-        Restore defaults
-      </Button>
-    </details>
+    <div className="gl-list-options">
+      {options.map(([key, name]) => (
+        <Check
+          key={key}
+          checked={selected.includes(key)}
+          onChange={(on) => change(on ? [...selected, key] : selected.filter((k) => k !== key))}
+        >
+          {name}
+        </Check>
+      ))}
+    </div>
   )
 }
 
@@ -888,27 +870,33 @@ export function Cards() {
   const [query, search] = useState('')
   const storageKey = 'cardView.' + state.project.id
   const [view, setView] = useState(() => ctx.storage.get(storageKey, defaultView))
-  const [filter, choose] = useState(destination || (view.statuses ? 'Custom' : 'Current'))
+  // Overview shortcuts are temporary and leave the saved selection intact.
+  const [shortcut, choose] = useState(destination)
   const statuses = [...new Set([...cardStatuses, ...state.cards.map((r) => r.state)])]
+  const blocked = shortcut === 'Blocked or waiting'
+  const current = statuses.filter(openStatus)
   const groups = {
-    Current: statuses.filter(openStatus),
+    Current: current,
     All: statuses,
     Decisions: decisionStatuses,
-    'Blocked or waiting': ['blocked', 'waiting', 'verifying'],
-    Custom: view.statuses,
+    'Blocked or waiting': current,
   }
-  const selected = groups[filter] || [filter]
-  const columns = Object.keys(cardColumns).filter((key) => !view.hidden.includes(key))
+  const selected = groups[shortcut] ?? view.statuses ?? current
+  const columns = columnKeys.filter((key) => !view.hidden.includes(key))
   function update(patch) {
     const next = { ...view, ...patch }
     setView(next)
     ctx.storage.set(storageKey, next)
-    if ('statuses' in patch) choose(next.statuses ? 'Custom' : 'Current')
+  }
+  function selectStatuses(statuses) {
+    choose(null)
+    update({ statuses })
   }
   const rows = state.cards
     .filter(
       (r) =>
-        (filter === 'Blocked or waiting' ? blockedCard(r) : selected.includes(r.state)) &&
+        (!blocked || blockedCard(r)) &&
+        selected.includes(r.state) &&
         (r.title + ' ' + r.id + ' ' + Object.values(r.links).join(' '))
           .toLowerCase()
           .includes(query.toLowerCase()),
@@ -925,46 +913,68 @@ export function Cards() {
           </>
         }
       >
+        <ListDialog
+          active={query || blocked || statuses.some((key) => selected.includes(key) !== openStatus(key))}
+          summary={rows.length + ' of ' + state.cards.length + ' cards'}
+          clear={() => {
+            search('')
+            selectStatuses([])
+          }}
+          selectAll={() => selectStatuses(statuses)}
+          restore={() => {
+            search('')
+            selectStatuses(null)
+          }}
+        >
+          <Input
+            type="search"
+            label="Search cards"
+            placeholder="Title, ID or link"
+            value={query}
+            onChange={search}
+          />
+          <div className="gl-row gl-list-shortcuts">
+            {[
+              ['Decisions', 'Awaiting approval'],
+              ['Blocked or waiting', 'Blocked or waiting'],
+            ].map(([key, name]) => (
+              <Button
+                key={key}
+                aria-pressed={shortcut === key}
+                onClick={() => choose(shortcut === key ? null : key)}
+              >
+                {name}
+              </Button>
+            ))}
+          </div>
+          <div className="gl-stack">
+            <h3>Show cards by status</h3>
+            <p>Changing a status replaces the shortcut and saves your choices for this project on this device.</p>
+            <CardChoices
+              options={statuses.map((key) => [key, statusLabel(key)])}
+              selected={selected}
+              change={selectStatuses}
+            />
+          </div>
+        </ListDialog>
+        <ListDialog
+          name="Columns"
+          active={columnKeys.some((key) => view.hidden.includes(key) !== defaultView.hidden.includes(key))}
+          clear={() => update({ hidden: columnKeys })}
+          selectAll={() => update({ hidden: [] })}
+          restore={() => update({ hidden: defaultView.hidden })}
+        >
+          <p>Choose optional columns for this project on this device.</p>
+          <CardChoices
+            options={Object.entries(cardColumns)}
+            selected={columns}
+            change={(shown) => update({ hidden: columnKeys.filter((key) => !shown.includes(key)) })}
+          />
+        </ListDialog>
         <Button tone="primary" icon="plus" onClick={() => open('edit')}>
           New card
         </Button>
       </Heading>
-      <div className="gl-row gl-filters">
-        <Input
-          type="search"
-          label="Search cards"
-          placeholder="Title, ID or link"
-          value={query}
-          onChange={search}
-        />
-        <Input
-          label="Card status"
-          value={filter}
-          onChange={choose}
-          options={[
-            ['Current', 'Open cards'],
-            ['All', 'All cards'],
-            ['Decisions', 'Awaiting approval'],
-            'Blocked or waiting',
-            ...(view.statuses ? [['Custom', 'Custom statuses']] : []),
-            ...statuses.map((key) => [key, statusLabel(key)]),
-          ]}
-        />
-        {(query || filter !== 'Current') && (
-          <Button
-            onClick={() => {
-              choose('Current')
-              search('')
-            }}
-          >
-            Reset filters
-          </Button>
-        )}
-        <small role="status">
-          {rows.length} of {state.cards.length} cards
-        </small>
-      </div>
-      <CardViewSettings view={view} update={update} statuses={statuses} selected={selected} />
       <Panel>
         {rows.length ? (
           <div className="gl-scroll" tabIndex={0} role="region" aria-label="Cards by priority">
