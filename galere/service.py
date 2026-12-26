@@ -198,7 +198,11 @@ class Service:
             if action == "overview":
                 return {
                     **views.summary(
-                        tx, data.get("project", ""), profile, compact=data.get("compact") is True
+                        tx,
+                        data.get("project", ""),
+                        profile,
+                        compact=data.get("compact") is True,
+                        installation=data.get("installation") is True,
                     ),
                     "hermes_paused": host.paused(self.store),
                 }
@@ -536,9 +540,7 @@ class Service:
 
     def _remove(self, project):
         diagnostics.step("Pause the project and stop outstanding runs")
-        self.projects.pause(project, True)
-        with self.store.transaction("operator") as tx:
-            tx.execute("UPDATE runs SET cancel='remove' WHERE project=? AND handled=0", project)
+        self.projects.pause(project, True, removing=True)
         self.engine().reconcile()
         with self.store.transaction(read=True) as tx:
             if tx.one("SELECT id FROM runs WHERE project=? AND handled=0", project):

@@ -312,6 +312,19 @@ class Walk:
             self.nav(parent)
             self.tab(name)
             return
+        if name in ("Overview", "Workflow", "Project", "Project cards"):
+            tabs = self.root.get_by_role("tablist", name="Project pages")
+            if not tabs.count():
+                self.nav("Projects")
+                self.root.locator(".gl-projects .gl-name").first.click()
+            tabs.get_by_role(
+                "tab", name={"Project": "Settings", "Project cards": "Cards"}.get(name, name), exact=True
+            ).click()
+            return
+        if name == "Runs":
+            self.nav("Stats")
+            self.tab("Runs and skips")
+            return
         self.root.locator("nav").get_by_role("button", name=re.compile("^" + re.escape(name) + r"\b")).click()
 
     def field(self, name):
@@ -526,7 +539,7 @@ def text_selection(w):
     assert drag_text(label, "text selection") == "text selection"
     expect(toggle).to_be_checked()
     w.page.evaluate("window.reloadPlugin()")
-    w.nav("Overview")
+    w.nav("Projects")
     assert drag_text(title, "your first") == "your first"
     button = w.button("Connect a project")
     assert drag_text(button, "a project") == "a project"
@@ -563,7 +576,7 @@ def text_selection(w):
     w.click("Discard changes")
     w.nav("Developer settings")
     toggle.uncheck()
-    w.nav("Overview")
+    w.nav("Projects")
     assert not drag_text(title, "your first")
     assert set(w.home.actions) == {"check_prerequisites"}
 
@@ -621,7 +634,7 @@ def prerequisites(w):
     blocked()
     w.audit("prerequisites-offline")
     w.home.failure = ""
-    w.nav("Overview")
+    w.nav("Projects")
     w.click("Set up GitHub App")
     expect(w.field("App ID")).not_to_be_visible()
     w.contains("GitHub will give you an App ID")
@@ -730,7 +743,7 @@ def prerequisites(w):
     w.audit("prerequisites-after-navigation")
     blocked()
     w.home.login = True
-    w.nav("Overview")
+    w.nav("Projects")
     expect(w.button("Connect a project")).to_be_enabled()
 
 
@@ -1222,19 +1235,19 @@ def schedules(w):
     w.dialog("Run weekly").wait_for()
     w.audit("manual-run")
     w.click("Run weekly")
-    w.has("Run started · follow it in Runs")
+    w.has("Run started · follow it in Stats → Runs and skips")
     assert w.home.pending[0]["worker"] == "Tester"
     w.home.now += 2
     w.click("Run now · weekly")
     w.click("Run weekly")
-    w.has("Run skipped · see Runs for the reason")
+    w.has("Run skipped · see Stats → Runs and skips for the reason")
     assert len(w.home.pending) == 1
     w.audit("skipped")
     w.home.finish()
     w.home.metrics["disk_mib"] = 45
     w.click("Run now · weekly")
     w.click("Run weekly")
-    w.has("Run skipped · see Runs for the reason")
+    w.has("Run skipped · see Stats → Runs and skips for the reason")
     assert not w.home.pending
     w.home.metrics["disk_mib"] = 65536
     w.click("Run history · weekly")
@@ -1254,17 +1267,17 @@ def schedules(w):
     expect(w.dialog("Filter")).to_contain_text("2 entries")
     w.click("Done")
     expect(w.root.locator(".gl-history-table tbody tr")).to_have_count(2)
-    w.click("Event journal")
+    w.tab("Event journal")
     w.click("Filter")
     w.field("Filter activity").fill("Tester")
     w.click("Done")
-    w.nav("Stats")
-    w.nav("Runs")
+    w.tab("Timeline")
+    w.tab("Event journal")
     w.click("Filter")
     expect(w.field("Filter activity")).to_have_value("Tester")
     w.click("Clear")
     w.close()
-    w.click("Runs and skips")
+    w.tab("Runs and skips")
     w.click("Filter")
     expect(w.field("Status")).to_have_value("skipped")
     expect(w.field("Scheduled job")).to_have_value("weekly")
@@ -1279,7 +1292,7 @@ def schedules(w):
     w.click("View log")
     expect(w.dialog("Diagnostic log")).to_contain_text("Skipped")
     w.click("Close log")
-    w.click("Event journal")
+    w.tab("Event journal")
     w.root.get_by_role("button", name="View diagnostic log for Scheduled run skipped").first.click()
     skipped = w.dialog("Diagnostic log")
     expect(skipped).to_contain_text("Starting a scheduled job")
@@ -1522,7 +1535,7 @@ def statistics(w):
     w.page.keyboard.press("ArrowRight")
     expect(chart).to_have_attribute("aria-valuenow", "2")
     w.audit("inspect-health")
-    w.click("Events")
+    w.tab("Events")
     w.click("Filter")
     w.field("Find a timeline event").fill("refused")
     w.close()
@@ -1547,11 +1560,11 @@ def statistics(w):
     w.click("Earlier")
     w.contains("No events here")
     w.click("Now")
-    w.click("Usage")
+    w.tab("Usage")
     w.has("Agent usage")
     w.audit("usage")
-    w.field("Scope").select_option("all")
-    w.click("Timeline")
+    w.field("Project").select_option("")
+    w.tab("Timeline")
     w.has("Installation Staff")
 
 
@@ -1574,14 +1587,14 @@ def narrow(w):
         w.audit(section + "-phone")
         assert w.root.locator(".gl-nav").evaluate("(el)=>el.scrollWidth<=el.clientWidth+1")
         if section == "Runs":
-            w.click("Runs and skips")
+            w.tab("Runs and skips")
             rows = w.root.get_by_role("region", name="Run history")
             rows.wait_for()
             assert rows.evaluate("e => e.scrollWidth <= e.clientWidth+1")
             w.root.locator(".gl-history-table tbody tr").first.scroll_into_view_if_needed()
             w.audit("runs-phone")
         if section == "Stats":
-            w.click("Usage")
+            w.tab("Usage")
             w.audit("usage-phone")
         if section == "Project":
             w.nav("GitHub access")
@@ -1610,6 +1623,7 @@ def narrow(w):
             w.click("New card")
             w.audit("edit-phone")
             w.close()
+    w.nav("Projects")
     w.click("Add project")
     w.field("Repository").fill("demo/project")
     w.field("Operator account").fill("operator")
@@ -1678,11 +1692,13 @@ def recovery(w):
     w.nav("System")
     w.has("Install GitHub CLI (gh)")
     expect(w.button("Connect a project")).to_be_disabled()
+    w.nav("Projects")
     w.click("Add project")
     w.dialog("Connect a project").get_by_text("Install GitHub CLI (gh)").wait_for()
     expect(w.field("Repository")).not_to_be_visible()
     w.close()
     w.audit("tool-missing")
+    w.nav("System")
     w.home.tools["gh"] = True
     w.home.staff = None
     w.click("Refresh")
@@ -1805,20 +1821,23 @@ def backup_and_restore(w, folder):
         assert overview["project"]["config"] == saved["config"]
         assert overview["project"]["revision"] == saved["revision"]
         assert not any(path.endswith("git-receive-pack") for method, path in remote.commands[before:])
-        picker = w.root.get_by_role("combobox", name="Project", exact=True)
-        expect(picker).to_have_value(restored)
-        assert len(set(picker.locator("option").all_text_contents())) == 2
+        current = w.root.locator(".gl-breadcrumb")
+        expect(current).to_contain_text(restored[:7])
         w.audit("restored")
         w.nav("Project")
         w.field("Project name").fill("Separate the restored project")
-        picker.select_option(old["id"])
+        w.nav("Projects")
         w.dialog("Discard changes").wait_for()
         w.click("Cancel")
-        expect(picker).to_have_value(restored)
+        expect(current).to_contain_text(restored[:7])
         expect(w.field("Project name")).to_have_value("Separate the restored project")
-        picker.select_option(old["id"])
+        w.nav("Projects")
         w.click("Discard changes")
-        expect(picker).to_have_value(old["id"])
+        names = w.root.locator(".gl-projects .gl-name")
+        expect(names).to_have_count(2)
+        assert len(set(names.all_text_contents())) == 2
+        names.filter(has_text=old["id"][:7]).click()
+        expect(current).to_contain_text(old["id"][:7])
         w.has("Active")
 
 

@@ -1,6 +1,6 @@
 # Schedule work and read Stats
 
-Set recurring jobs under **Workflow → Schedules**. Follow executions in **Runs**. Use **Stats** to investigate delays, machine use and reported costs.
+Set recurring jobs under **Workflow → Schedules**. Follow executions in **Stats → Runs and skips**. Use **Stats** to investigate delays, machine use and reported costs.
 
 ## Scheduler and schedules
 
@@ -28,13 +28,13 @@ For a local digest, [add an Ollama Worker](PIPELINES.md#choose-a-model-and-instr
 2. Choose a preset or enter **Cron in UTC**. A cron expression has five fields, in order, for minute, hour, day of month, month and day of week. For example, `0 8 * * 1-5` means 08:00 UTC every weekday. `*/10 * * * *` means every ten minutes.
 3. Check the next three times in your local time zone. Fixed UTC times can shift by an hour locally when daylight saving time changes.
 4. Add a **Scheduled prompt** with the purpose of this run and the evidence to publish. A scheduled Worker starts a fresh session with its [project memory](PIPELINES.md#worker-memory). Clear **Run automatically on this schedule** to test a job manually first. Choose **Apply to draft**, then **Save changes**.
-5. On an active project, **Run now** requests a real turn, even for an off schedule. Check for model charges and possible GitHub writes first. Use **History** beside the job to open its entries in **Runs**.
+5. On an active project, **Run now** requests a real turn, even for an off schedule. Check for model charges and possible GitHub writes first. Use **History** beside the job to open its entries in **Stats → Runs and skips**.
 
 ## Worker slots
 
 A **slot** lets one Worker run at a time. Card turns, replies to queued messages and scheduled Workers each use one slot while they run. Staff run separately.
 
-- **Project → General → Worker slots** limits one project. The default is one.
+- **Projects → project name → Settings → General → Worker slots** limits one project. The default is one.
 - **Settings → System → Global Worker slots** limits the total across all projects and [one-off Ollama tasks](SETUP.md#how-ollama-runs) on this installation. Zero disables the shared limit. Enter a positive whole number and choose **Save installation settings** to set a shared limit.
 
 Both limits apply. Suppose each project has two slots and the global limit is three. If one project is using two slots, a second project can use one. **Overview → Worker slots** shows project usage and, when enabled, the installation total. Lowering a limit lets active turns finish. New project Workers need room under both limits.
@@ -43,13 +43,13 @@ Card priorities apply within each project. The scheduler checks projects in crea
 
 [![System settings with a shared limit of three Workers](images/machine-limits.png)](images/machine-limits.png)
 
-If either limit is full, ready cards and queued messages wait. A standalone Ollama task uses one global slot and no project slot. If the global limit is full, retry the command when a slot is free. A scheduled occurrence or **Run now** request that cannot start is skipped. When the previous instance of a job is still running, Galère also skips the next occurrence. Skips create no backlog. Check the reason in **Runs** before trying again.
+If either limit is full, ready cards and queued messages wait. A standalone Ollama task uses one global slot and no project slot. If the global limit is full, retry the command when a slot is free. A scheduled occurrence or **Run now** request that cannot start is skipped. When the previous instance of a job is still running, Galère also skips the next occurrence. Skips create no backlog. Check the reason in **Stats → Runs and skips** before trying again.
 
 The gateway can check just before a job becomes due. Galère allows the next check to start the latest occurrence up to one polling interval plus 15 seconds late. With one-minute polling, a 10:00 intake can still start at 10:01:04. If the job runs every minute, only the 10:01 occurrence is eligible at that time. Earlier ones appear as missed. A profile reload or cleanup during the same check does not shorten this window.
 
 ## Project priority
 
-Set **Project → General → Project priority** to a whole number from 1 to 9999. New projects and existing projects without this setting default to 1.
+Set **Projects → project name → Settings → General → Project priority** to a whole number from 1 to 9999. New projects and existing projects without this setting default to 1.
 
 For each card start, Galère draws a project at random. Each eligible project’s chance is its priority divided by the sum of the eligible projects’ priorities. If two projects have priorities of 9 and 1, their chances are 90% and 10% while both can start work. If the first project runs out of ready cards or free slots, the second gets the next start.
 
@@ -71,9 +71,9 @@ Galère counts scheduled failures and skips across services, excluding skips due
 
 ### Find a run
 
-Open **Runs**. **Runs and skips** lists the newest starts first, one row per actual turn or skipped occurrence. A retry or a conversation with a Worker can add another row to the same card. The latest page updates automatically. Choose **Earlier runs** to inspect older entries.
+Open **Stats**. The project selector applies to every tab and starts at **All projects**. A link from a project opens that project’s history. **Runs and skips** lists the newest starts first, one row per actual turn or skipped occurrence. A retry or a conversation with a Worker can add another row to the same card. The latest page updates automatically. Choose **Earlier runs** to inspect older entries.
 
-- Choose **Filter** and use **Find runs** to search the history for a card name, title, ID, link, pipeline, operation, result or error. Narrow the list by agent, trigger, status, scope and scheduled job. Switching to **Event journal** or **Stats** and back keeps the run filters and page. **Filter → Clear** returns to the complete list.
+- Choose **Filter** and use **Find runs** to search the history for a card name, title, ID, link, pipeline, operation, result or error. Narrow the list by agent, trigger, status, scope and scheduled job. Switching tabs keeps the run filters and page for each project selection. **Filter → Clear** returns to the complete list.
 - Use **Trigger → Repair reassessment** for automatic post-update tests. The [repair notebook](SETUP.md#review-a-local-repair) records the decision even when the run log expires.
 - Use **Trigger → Forum mention** for Staff turns requested through [Forum](FORUM.md). Select the topic title to read the discussion. A mention stays queued while the profile is busy. The run appears here once reserved.
 - Choose **View run** for the log, events, model, input and result details. Open a card from its title. After deletion, [**Run events**](images/archived-run-events.png) still shows the card name beside each event. **Skipped** means the job never started. Read the reason and follow **View log** if the diagnostic entry is still available.
@@ -83,7 +83,7 @@ Open **Runs**. **Runs and skips** lists the newest starts first, one row per act
 
 ### Investigate a time interval
 
-In **Stats**, choose the project or **All projects**, an interval and an earlier time window. Use **Now** to return to the current interval.
+The interval controls apply to **Timeline**, **Events**, **Usage** and **Replies**. **Runs and skips** and **Event journal** have their own history controls. Choose an interval and an earlier time window. Use **Now** to return to the current interval.
 
 - **Timeline** places time across the screen. Use **Tasks** for card lanes, **Scheduled runs** for jobs and Staff lanes (including Forum turns by role), and **Stats** for Worker slots, token use, remaining quota and machine health. You can show or hide each group independently.
   - Select the card name to copy it, or select the title to open the card. The second line shows the [latest outcome, current step, run, holds and unmet prerequisites](CARDS.md#understand-a-cards-status), even when the blocks show an earlier interval. Hover over the title for the card name and full title, time spent working and waiting in this interval, current disk usage and token usage. As in **Usage**, the token count sums available reports for entire runs that overlap the interval.
@@ -96,8 +96,8 @@ In **Stats**, choose the project or **All projects**, an interval and an earlier
   - **Free disk** shows available space in MiB below the CPU chart. If card checkouts use another device, the chart labels distinguish **Hermes free disk** from **Scratch disk free space**. Projects sharing a device share one chart in **All projects**. A settings change can leave cards on more than one device.
   - **CPU temperature** appears when the interval includes CPU readings. Each line tracks one sensor in °C. Point to a time or use the arrow keys to see each reading and the maximum across sensors at that time. A gap means the sensor had no reading. All sensors share one dashed red line when the temperature limit is enabled.
   - **Codex quota remaining** shows the percentage left in each reported account window. The gateway checks once per scheduler pulse when any project uses Codex. The quota is shared across projects and can include use outside Galère. A gap means there was no reading. Providers without account limits may never supply one.
-- **Events** gives a list for the same interval. Use it when blocks overlap or when you prefer text. Choose [**Filter**](images/event-filter.png) to search by agent, card or reason. **Clear** brings back all events in the interval. Choose **Done** before you **Inspect** an event. If a launch was refused for low scratch disk space, [inspect the event](images/scratch-refusal.png) to compare the free space with the configured minimum.
-- **Replies** lists each rejected Worker reply, the error category and field, the pipeline step, the Worker and model settings, and the final outcome. Use **View log** to inspect the redacted reply and the correction. A corrected attempt stays visible. Provider outages are recorded separately in **Runs → Event journal**.
+- **Events** gives a list for the same interval. Use it when blocks overlap or when you prefer text. Choose [**Filter**](images/event-filter.png) to search by agent, card name, card ID or reason. **Clear** brings back all events in the interval. Choose **Done** before you **Inspect** an event. If a launch was refused for low scratch disk space, [inspect the event](images/scratch-refusal.png) to compare the free space with the configured minimum.
+- [**Replies**](images/reply-errors.png) lists each rejected Worker reply, the card name for card runs, the error category and field, the pipeline step, the Worker and model settings, and the final outcome. Use **View log** to inspect the redacted reply and the correction. A corrected attempt stays visible. Provider outages are recorded separately in **Stats → Event journal**.
 - **Usage** counts working time inside the interval. Waiting time covers the rest of a card’s life in that window. Token and cost totals use available reports for entire overlapping runs. A dash means cost data is missing. Adjacent windows can count the same run’s reported cost twice.
 
 [![Stats timeline for a simulated Galère project, with Worker runs and machine readings](images/stats.png)](images/stats.png)
@@ -109,14 +109,14 @@ Choose **Logs** in the header to see recent operations across the installation. 
 | To investigate | Where to look |
 |---|---|
 | Startup stopped | Open the log in **Start automation**. Find the first failed step in the checklist. Check its time, build and result. Follow the fix beside the failed item. |
-| No new tasks | Choose **Settings → System → View scheduler log**. Then check **Runs** for the intake job, including reasons for skipped runs. |
+| No new tasks | Choose **Settings → System → View scheduler log**. Then check **Stats → Runs and skips** for the intake job, including reasons for skipped runs. |
 | A plugin update failed | Open **Settings → Updates → View installations** for the failed step and reason. Check **View update checks** for source or network problems. Use `hermes galere-check` to confirm the installed revision before retrying. |
 | A profile still runs the earlier version | Open **Settings → Updates → Verify a Galère update → View profile reloads**. Wait for any active turn to finish and [verify the update](SETUP.md#verify-an-update). |
-| An agent is busy or failed | Choose **View log** on the run in Overview or on the card. In **Runs**, choose **View run**. **History** in Schedules filters the list for that job. |
+| An agent is busy or failed | Choose **View log** on the run in Overview or on the card. In **Stats → Runs and skips**, choose **View run**. **History** in Schedules filters the list for that job. |
 | Reply received | The supervisor has saved the result. Wait for the next scheduler check to apply it and release the slot. |
-| Backup failed | Choose **Project → Backup → View sync log**. Review the failed Git step and the sync status before retrying. |
+| Backup failed | Choose **Projects → project name → Settings → Backup → View sync log**. Review the failed Git step and the sync status before retrying. |
 
-In **Runs → Event journal**, **Log** beside a background event opens the exact operation that produced it. A skipped job can link to the scheduler check or manual start that recorded the skip. The link disappears once the entry expires.
+In **Stats → Event journal**, **Log** beside a background event opens the exact operation that produced it. A skipped job can link to the scheduler check or manual start that recorded the skip. The link disappears once the entry expires.
 
 The operation history keeps the latest 100 actions and eight scheduler checks. It lists step names, timing, outcomes and build identifiers. **No confirmation** means the WebApp lost the reply or an operation has gone three minutes without a progress update. Check the current state before repeating an action. Key import status stays in the current tab. The operation history omits file contents, prompts, credentials and external responses. Agent session output can contain private repository details.
 
@@ -124,4 +124,4 @@ The operation history keeps the latest 100 actions and eight scheduler checks. I
 
 The installation keeps local session output and resource samples for up to 30 days within a shared 512 MiB budget by default. Session logs for new turns include the prompt sent to the agent when available. Galère redacts known credentials and omits the prompt for operator conversations and template resolution. Active logs are protected. A [merge proposal](CONFIGURATION.md#merge-a-template-update) is available for up to 24 hours for the same draft and saved revision. Older details can expire before their administrative events and run summaries. Ollama input and output counts measure local inference. Galère uses the redacted session logs for follow-up questions. Codex and Copilot maintain their own histories. Copilot reports cumulative session usage. Galère counts the difference for each run when it can identify a single turn. Usage can be incomplete after direct terminal conversations or missing reports. Treat all logs as sensitive and remove private information before sharing them.
 
-If the gateway restarts, allow it to reconcile active processes before retrying work. A Worker can survive the restart. Check **Settings → System**, then **Runs**. If the gateway has stopped checking in, [troubleshoot the scheduler](SETUP.md#9-troubleshooting).
+If the gateway restarts, allow it to reconcile active processes before retrying work. A Worker can survive the restart. Check **Settings → System**, then **Stats → Runs and skips**. If the gateway has stopped checking in, [troubleshoot the scheduler](SETUP.md#9-troubleshooting).

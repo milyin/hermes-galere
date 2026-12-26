@@ -8,7 +8,7 @@ Open **Workflow**. All five tabs edit [one Git file](CONFIGURATION.md#edit-and-s
 - **Schedules** defines [recurring work](SCHEDULES.md#set-a-schedule).
 - **workflow.yaml** shows the file behind the other four tabs. Use it to compare, copy or [merge an updated template](CONFIGURATION.md#merge-a-template-update).
 
-Open **Cards** to follow a particular task. **Runs** shows what actually ran.
+Open **Cards** to follow a particular task. **Stats → Runs and skips** shows what actually ran.
 
 ## Follow the three supplied pipelines
 
@@ -126,7 +126,7 @@ Switching tools clears the model field so a model ID from one account won’t ca
 
 If a Worker cannot use a model, open the run log to check which model was selected. If the ID is wrong, correct it in **Team** or clear it for the default. Started cards keep the previous model selection. [Restart the card](CARDS.md#retry-park-restart-or-delete) to use the corrected workflow, or ask the Technician to repair a stalled card. **Retry step** uses the saved model again and is appropriate when you restored access to that model.
 
-Use **Project → General → Project instructions** for shared guidance, such as a test command or coding convention. Use **Scheduled prompt** for one recurring job. Keep credentials and private keys out of all prompts.
+Use **Projects → project name → Settings → General → Project instructions** for shared guidance, such as a test command or coding convention. Use **Scheduled prompt** for one recurring job. Keep credentials and private keys out of all prompts.
 
 For help choosing settings, open **Workflow → Team → Project Manager → Chat**. Ask for a proposal such as “Review recent retries and suggest changes to the Reviewer instructions. Leave settings unchanged.” Check the resulting configuration after requesting an edit.
 
@@ -169,7 +169,7 @@ The preview checks the draft and the JSON Schema. It runs locally without starti
 
 In **Workflow → Pipelines → Defaults & limits**, set **Maximum visits to the same Worker step** (1–100, default 3). If development and review keep sending the card back to one another, Galère pauses it before a fourth development turn and alerts the Technician. Each position has its own count. Changing pipelines or restarting the gateway keeps the counts. A new operator decision or a wait for unfinished subtasks starts a fresh count. Repeated reads of one approval and pauses on a prerequisite keep the count. During umbrella review, a change to the integrated target detected by the Manager starts a new assessment budget. Reply corrections have their own [retry limit](CONFIGURATION.md#installation-settings).
 
-Open the stalled card. Compare the route in **Runs** with the last replies. **Retry step** starts a fresh count on the captured workflow. If you fixed the workflow itself, use [Restart card](CARDS.md#retry-park-restart-or-delete) to capture the corrected version.
+Open the stalled card. Compare the route in **Stats → Runs and skips** with the last replies. **Retry step** starts a fresh count on the captured workflow. If you fixed the workflow itself, use [Restart card](CARDS.md#retry-park-restart-or-delete) to capture the corrected version.
 
 ## Route issues by label
 

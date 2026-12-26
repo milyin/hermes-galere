@@ -635,10 +635,16 @@ def test_shell_stops_writer_during_blocked_pr_read(tmp_path, monkeypatch, interr
 def shell_action(tmp_path, action):
     workers = Project.parse(project())["workers"]
     workers["Developer"].update(harness="ollama", model=TAG, ollama_shell=True)
-    lab = Lab(tmp_path / "store", workers=workers)
+    lab = Lab(tmp_path / "store", workers=workers, slots=2 if action == "remove" else 1)
+    if action == "remove":
+        # Reserve another run first so a later saved reply must protect both.
+        lab.create(title="Still running")
+        lab.start(lab.engine.reserve_next(lab.project))
     card = lab.create()
     turn = lab.engine.reserve_next(lab.project)
-    if action == "technician":
+    if action == "remove":
+        stop = partial(lab.operator, "remove")
+    elif action == "technician":
         with lab.store.transaction() as tx:
             tx.execute("INSERT INTO profiles VALUES('tech','Technician','',1)")
             tech = tx.one("SELECT * FROM profiles WHERE name='tech'")
@@ -827,10 +833,9 @@ def test_card_action_before_shell_completion(tmp_path, action, shell_action, wor
         assert (folder / "marker").read_text() == "new\n"
 
 
-@pytest.mark.parametrize("action", ["technician", "terminate", "park", "restart", "delete"])
-def test_termination_after_shell_completion(tmp_path, shell_action, workspace_writer):
+def check_deferred_action(tmp_path, shell_action, workspace_writer):
     lab, turn, stop = shell_action
-    folder, owner, writer = workspace_writer
+    _, owner, writer = workspace_writer
     card = turn["card"]
     (tmp_path / "resume").touch()
     assert owner.wait(timeout=10) == 0
@@ -840,15 +845,20 @@ def test_termination_after_shell_completion(tmp_path, shell_action, workspace_wr
         assert not saved["error"]
         assert json.loads(saved["raw"]) == dict(request=turn["request"], status="ready")
         assert not tx.run(turn["id"])["handled"]
-        before = tx.card(card)
+        before = tx.project(lab.project)
+        active = tx.all("SELECT id, card FROM runs WHERE project=? AND handled=0", lab.project)
+        cards = [tx.card(r["card"]) for r in active]
 
     with pytest.raises(Error, match="already saved"):
         stop()
     with lab.store.transaction(read=True) as tx:
-        assert not tx.run(turn["id"])["cancel"]
+        assert tx.project(lab.project) == before
+        assert [tx.card(r["card"]) for r in active] == cards
+        for row in active:
+            current = tx.run(row["id"])
+            assert not current["cancel"] and not current["handled"]
         assert tx.one("SELECT * FROM completions WHERE request=?", turn["request"]) == saved
-        assert tx.card(card) == before
-        assert not tx.one("SELECT 1 FROM cleanup WHERE card=?", card)
+        assert not tx.one("SELECT 1 FROM cleanup")
         assert not tx.option("restart-" + card)
         assert not tx.one(
             "SELECT 1 FROM events WHERE kind IN ('run.terminate','card.terminate','card.park',"
@@ -863,6 +873,14 @@ def test_termination_after_shell_completion(tmp_path, shell_action, workspace_wr
         assert run["handled"] and run["state"] == "finished" and run["result"] == "ready"
         assert not tx.one("SELECT 1 FROM completions WHERE request=?", turn["request"])
         assert len(tx.all("SELECT 1 FROM events WHERE run=? AND kind='result.applied'", turn["id"])) == 1
+
+
+@pytest.mark.parametrize("action", ["technician", "terminate", "park", "restart", "delete"])
+def test_termination_after_shell_completion(tmp_path, shell_action, workspace_writer):
+    lab, turn, _ = shell_action
+    folder, _, writer = workspace_writer
+    card = turn["card"]
+    check_deferred_action(tmp_path, shell_action, workspace_writer)
     with pytest.raises(Error, match="not waiting for a retry"):
         lab.operator("card.retry", card=card)
     following = lab.engine.reserve_next(lab.project)
@@ -871,6 +889,161 @@ def test_termination_after_shell_completion(tmp_path, shell_action, workspace_wr
     assert writer in live_commands(tmp_path)
     (tmp_path / "release").touch()
     until(lambda: (folder / "marker").exists() and (folder / "marker").read_text() == "late\n")
+
+
+def handoff_during_scan(tmp_path, writer, monkeypatch):
+    """Fork a replacement after enumeration but before checking the original writer."""
+    pids = psutil.pids
+    group = os.getpgid(writer)
+    child = tmp_path / "child"
+
+    def snapshot():
+        before = pids()
+        monkeypatch.setattr(psutil, "pids", pids)
+        assert writer in before
+        (tmp_path / "handoff").touch()
+        until(lambda: child.exists() and child.read_text() and writer not in live_commands(tmp_path))
+        replacement = int(child.read_text())
+        assert replacement not in before and os.getpgid(replacement) == group
+        return before
+
+    monkeypatch.setattr(psutil, "pids", snapshot)
+
+
+@pytest.mark.parametrize("action", ["remove"])
+@pytest.mark.parametrize(
+    "order",
+    ["saved-first", "retry-live", "retry-after-reboot", "handoff", "handoff-after-reboot", "removal-first"],
+)
+def test_project_removal_during_shell_completion(
+    tmp_path, monkeypatch, shell_action, workspace_writer, order
+):
+    lab, turn, remove = shell_action
+    folder, owner, writer = workspace_writer
+    sibling = lab.active("Developer")
+    other = lab.service.projects.create(project(name="Other"), paused=False)
+    lab.service.operator("card.create", dict(project=other, title="Independent", links={"task": "work:Y"}))
+    independent = lab.engine.reserve_next(other)
+    lab.start(independent)
+    untouched = workspace.directory(lab.store, independent)
+    untouched.mkdir(parents=True)
+    (untouched / "edit").write_text("keep")
+    unregistered = []
+    monkeypatch.setattr(host, "unregister", lambda store, project: unregistered.append(project))
+    with lab.store.transaction(read=True) as tx:
+        other_run = tx.run(independent["id"])
+        other_card = tx.card(independent["card"])
+
+    saved_first = order != "removal-first"
+    if saved_first:
+        check_deferred_action(tmp_path, shell_action, workspace_writer)
+        assert not unregistered
+        assert sibling["request"] in lab.pending
+        assert writer in live_commands(tmp_path)
+        if order.endswith("after-reboot"):
+            lab.boot()
+        if order != "saved-first":
+            if order.startswith("handoff"):
+                handoff_during_scan(tmp_path, writer, monkeypatch)
+            with pytest.raises(Error, match="background command"):
+                remove()
+            if order.startswith("handoff"):
+                writer = int((tmp_path / "child").read_text())
+                # The deferred request must retain protection for another retry.
+                with pytest.raises(Error, match="background command"):
+                    remove()
+            assert not unregistered
+            with lab.store.transaction(read=True) as tx:
+                assert not tx.project(lab.project)["paused"]
+                assert not tx.run(sibling["id"])["cancel"]
+                assert tx.card(turn["card"]) and tx.card(sibling["card"])
+                assert not tx.one("SELECT 1 FROM cleanup")
+            workspace.clean(lab.store)
+            assert (folder / "edit").read_text() == "unpublished"
+            assert writer in live_commands(tmp_path)
+        (tmp_path / "release").touch()
+        until(lambda: not live_commands(tmp_path))
+        assert (folder / "marker").read_text() == "late\n"
+    else:
+        reconcile = lab.engine.reconcile
+
+        def resume_after_cancellation():
+            # Let the supervisor finish before the scheduler can signal it.
+            with lab.store.transaction(read=True) as tx:
+                assert tx.project(lab.project)["paused"]
+                assert all(tx.run(r["id"])["cancel"] == "remove" for r in (sibling, turn))
+                assert not tx.one("SELECT 1 FROM completions WHERE request=?", turn["request"])
+            (tmp_path / "resume").touch()
+            assert owner.wait(timeout=10) == 0
+            assert (tmp_path / "at-save").read_text() == "[]"
+            reconcile()
+
+        monkeypatch.setattr(lab.engine, "reconcile", resume_after_cancellation)
+
+    assert remove()
+    assert unregistered == [lab.project]
+    with lab.store.transaction(read=True) as tx:
+        assert tx.one("SELECT removed FROM projects WHERE id=?", lab.project)["removed"] is not None
+        assert not tx.one("SELECT 1 FROM cards WHERE project=? AND deleted IS NULL", lab.project)
+        assert tx.run(sibling["id"])["state"] == "cancelled"
+        result = tx.run(turn["id"])
+        assert result["state"] == ("finished" if saved_first else "cancelled")
+        if saved_first:
+            assert result["result"] == "ready" and not result["cancel"]
+        applied = tx.all("SELECT 1 FROM events WHERE run=? AND kind='result.applied'", turn["id"])
+        assert len(applied) == int(saved_first)
+        assert tx.one("SELECT 1 FROM cleanup WHERE card=?", turn["card"])
+        assert not tx.project(other)["paused"]
+        assert tx.run(independent["id"]) == other_run
+        assert tx.card(independent["card"]) == other_card
+    assert not live_commands(tmp_path)
+    workspace.clean(lab.store)
+    assert not folder.parent.exists()
+    (tmp_path / "release").touch()
+    workspace.clean(lab.store)
+    assert not folder.parent.exists()
+    assert (untouched / "edit").read_text() == "keep"
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.one("SELECT 1 FROM cleanup")
+
+
+@pytest.mark.parametrize("new_member", ["child", "vanished", "unrelated"])
+def test_project_removal_checks_for_handoff_alongside_zombie(monkeypatch, new_member):
+    # The kernel can still see the group because an old zombie remains.
+    # A child created during the first scan can itself exit before lookup.
+    group, zombie, new_pid = 100, 101, 102
+    snapshots = iter([[zombie], [zombie, new_pid]])
+
+    def getpgid(pid):
+        if pid == new_pid:
+            if new_member == "vanished":
+                raise ProcessLookupError
+            if new_member == "unrelated":
+                return 200
+        return group
+
+    monkeypatch.setattr(ollama_shell, "_group_exists", lambda pgid: True)
+    monkeypatch.setattr(ollama_shell, "os", SimpleNamespace(getpgid=getpgid))
+    monkeypatch.setattr(psutil, "pids", lambda: next(snapshots))
+    monkeypatch.setattr(psutil, "Process", lambda pid: SimpleNamespace(status=lambda: psutil.STATUS_ZOMBIE))
+    assert ollama_shell._group_running(group) == (new_member != "unrelated")
+
+
+def test_project_removal_ignores_reused_shell_group_number(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    lab.create()
+    turn = lab.engine.reserve_next(lab.project)
+    monkeypatch.setattr(host, "unregister", lambda *_: None)
+    with subprocess.Popen(["sleep", "30"], start_new_session=True) as unrelated:
+        try:
+            # A live leader with the recorded ID cannot be the original, reaped shell.
+            raw = json.dumps(dict(request=turn["request"], status="ready"))
+            assert scheduler.complete(lab.store, turn["request"], raw, shell_groups=[unrelated.pid])
+            lab.engine.reconcile()
+            assert lab.operator("remove")
+            assert unrelated.poll() is None
+        finally:
+            unrelated.terminate()
 
 
 def test_shell_preserves_background_work_after_save_contention(tmp_path):
