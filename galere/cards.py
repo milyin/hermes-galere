@@ -547,7 +547,7 @@ def _restart_review(tx, row, pending):
     """Keep only a reference to the original publication, never the old decision."""
     key = "restart-review-" + row["id"]
     prior = tx.option(key, {})
-    tx.execute("DELETE FROM options WHERE name=?", key)
+    tx.execute("DELETE FROM options WHERE name IN (?,?)", key, "restart-publications-" + row["id"])
     if not (
         row["source"]
         and pending

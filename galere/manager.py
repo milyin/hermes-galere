@@ -315,7 +315,7 @@ class Manager:
             prior = tx.option(key)
         if not prior or prior["generation"] != run["generation"]:
             raise Error("This review was superseded.")
-        if "existing" in prior or not prior["run"] or not prior["links"]:
+        if "heads" in prior or not prior["run"] or not prior["links"]:
             return
         issue = self.gh.issue(prior["source"])
         existing = [c["html_url"] for c in issue["comments_log"] if c.get("html_url")]
@@ -330,17 +330,30 @@ class Manager:
         with self.store.transaction("supervisor") as tx:
             if tx.option(key) != prior or tx.run(run["id"])["cancel"]:
                 raise Error("This review was superseded.")
-            tx.set_option(key, {**prior, "existing": existing, "heads": heads})
+            tx.set_option(key, {**prior, "heads": heads})
+            # A new Developer publication replaces the prior delivery, but the
+            # same exclusions apply until the next reset, even after rework.
+            tx.set_option(
+                "restart-publications-" + run["card"],
+                dict(generation=run["generation"], existing=existing),
+            )
 
-    def _restart_evidence(self, row, url, pull, links):
+    def _excluded_publications(self, card, generation):
+        with self.store.transaction(read=True) as tx:
+            baseline = tx.option("restart-publications-" + card)
+        if baseline and baseline["generation"] == generation:
+            return set(baseline["existing"])
+        return None
+
+    def _prior_delivery(self, row, url, pull, links, existing):
         """Recheck only the previous Developer's signed PR for this exact task."""
         with self.store.transaction(read=True) as tx:
             prior = tx.option("restart-review-" + row["id"])
             if not prior or prior["generation"] != row["generation"]:
-                return None
+                return False
             if not prior["run"] and not self._assigned(row, "develop"):
-                return None
-            if not prior["run"] or "existing" not in prior:
+                return False
+            if not prior["run"] or existing is None:
                 raise InvalidAgreement("Request a fresh Developer publication and review.")
             run = tx.run(prior["run"])
         # Older installations retained the delivery links but no head receipt.
@@ -357,7 +370,7 @@ class Manager:
             raise InvalidAgreement("The delivery changed. Request a fresh Developer publication.")
         repo = reference(self.cfg, url, "pull")[0]["name"]
         self._find_signed([run["config"]], "Developer", repo, [pull, *pull["comments_log"]])
-        return set(prior["existing"])
+        return True
 
     def check_review(self, run, links):
         """Check the current reviewer's own publication before asking for approval."""
@@ -379,6 +392,7 @@ class Manager:
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
             return
+        existing = self._excluded_publications(run["card"], run["generation"])
         restarted = self.card(run["card"]) if "restart_review" in run["context"] else None
         for url in urls:
             repo, _, _ = reference(self.cfg, url)
@@ -388,13 +402,12 @@ class Manager:
             try:
                 notes = pull["comments_log"] + pull["reviews"]
                 if restarted:
-                    existing = self._restart_evidence(restarted, url, pull, links)
-                    notes = new_publications(notes, existing)
+                    self._prior_delivery(restarted, url, pull, links, existing)
                 self._find_signed(
                     [run["config"]],
                     "Reviewer",
                     repo["name"],
-                    notes,
+                    new_publications(notes, existing),
                     head=pull["head"]["sha"],
                 )
             except InvalidAgreement as exc:
@@ -403,12 +416,13 @@ class Manager:
     def _delivery_evidence(self, row, url, pull, decision, comment):
         repo = reference(self.cfg, url)[0]["name"]
         notes = pull["comments_log"] + pull["reviews"]
-        existing = self._restart_evidence(row, url, pull, row["links"])
-        if existing is None and (self._assigned(row, "develop") or self._authors(row, "Developer")):
+        existing = self._excluded_publications(row["id"], row["generation"])
+        prior = self._prior_delivery(row, url, pull, row["links"], existing)
+        if not prior and (self._assigned(row, "develop") or self._authors(row, "Developer")):
             self._signed(row, "Developer", repo, [pull, *notes])
         head = pull["head"]["sha"]
         if comment:
-            proof = self._self_approval(row, url, pull, head, comment)
+            proof = self._self_approval(row, url, pull, head, comment, existing)
         else:
             if existing is not None or self._assigned(row, "review") or self._authors(row, "Reviewer"):
                 self._signed(row, "Reviewer", repo, new_publications(notes, existing), head=head)
@@ -417,7 +431,7 @@ class Manager:
             raise InvalidAgreement("Obtain a fresh review and operator approval after restart.")
         return proof
 
-    def _self_approval(self, row, url, pull, head, comment):
+    def _self_approval(self, row, url, pull, head, comment, existing):
         """Bind the Operator's own PR to a conversation comment and a separate accepted review."""
         if actor(pull) != self.operator:
             raise InvalidAgreement("Only the operator's own PR can use a PR approval comment")
@@ -446,8 +460,6 @@ class Manager:
             raise InvalidAgreement("Read the latest operator message and obtain fresh approval")
         repo = reference(self.cfg, url)[0]["name"]
         independent = [n for n in pull["comments_log"] + pull["reviews"] if actor(n) != self.operator]
-        with self.store.transaction(read=True) as tx:
-            existing = tx.option("restart-review-" + row["id"], {}).get("existing")
         review = self._signed(row, "Reviewer", repo, new_publications(independent, existing), head=head)
         return {
             "approval": link,
@@ -457,7 +469,8 @@ class Manager:
         }
 
     def _verify_self_approval(self, row, url, pull, record):
-        current = self._self_approval(row, url, pull, record["head"], record["approval"])
+        existing = self._excluded_publications(row["id"], row["generation"])
+        current = self._self_approval(row, url, pull, record["head"], record["approval"], existing)
         if not current.items() <= record.items():
             raise InvalidAgreement("The recorded PR approval or independent review changed")
 
