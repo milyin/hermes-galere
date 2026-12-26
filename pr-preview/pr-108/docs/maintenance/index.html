@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Maintenance and repair · Galère</title>
+  <meta name="description" content="Overview → Pause project stops new work on one project and lets active turns finish. Leave the scheduler enabled until outstanding turns have been collected. Settings → System → Stop Galère removes the installation-wide cron job and managed script. It does not terminate running Workers. Project → General → Remove project stops the project's work, removes its checkouts, local configuration Git and managed project profiles and retires its cards. Verify the backup first. Remote code and backups stay in place. The shared Technician and Repair Service remain available on the installation.">
+  <meta name="theme-color" content="#105d55">
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/maintenance/">
+  <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/maintenance/">
+  <meta property="og:title" content="Maintenance and repair">
+  <meta property="og:description" content="Overview → Pause project stops new work on one project and lets active turns finish. Leave the scheduler enabled until outstanding turns have been collected. Settings → System → Stop Galère removes the installation-wide cron job and managed script. It does not terminate running Workers. Project → General → Remove project stops the project's work, removes its checkouts, local configuration Git and managed project profiles and retires its cards. Verify the backup first. Remote code and backups stay in place. The shared Technician and Repair Service remain available on the installation.">
+  <meta property="og:site_name" content="Galère">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
+  <meta property="og:image:alt" content="Galère project overview in Hermes with simulated work">
+  <link rel="icon" type="image/svg+xml" href="/hermes-galere/pr-preview/pr-108/assets/galere.svg">
+  <link rel="preload" href="/hermes-galere/pr-preview/pr-108/assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/hermes-galere/pr-preview/pr-108/assets/site.css">
+  <script defer src="/hermes-galere/pr-preview/pr-108/assets/site.js"></script>
+</head>
+<body class="guide" data-base="/hermes-galere/pr-preview/pr-108/">
+  <a class="skip" href="#content">Skip to content</a>
+  <div class="preview">Preview of <a href="https://github.com/milyin/hermes-galere/pull/108">PR #108</a><span aria-hidden="true"> · </span><a href="/hermes-galere/">Go to the published site</a></div>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="/hermes-galere/pr-preview/pr-108/"><img width="34" height="34" src="/hermes-galere/pr-preview/pr-108/assets/galere.svg" alt="">Galère</a>
+      <nav aria-label="Main">
+        <a class="tour" href="/hermes-galere/pr-preview/pr-108/#how-it-works">How it works</a>
+        <a href="/hermes-galere/pr-preview/pr-108/docs/" aria-current="true">Docs</a>
+        <a href="https://github.com/milyin/hermes-galere">GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+      </nav>
+      <button class="open-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" hidden>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg><span>Search documentation</span><kbd>⌘ K</kbd>
+      </button>
+    </div>
+  </header>
+  
+    <div class="docs-layout">
+      <div class="sidebar">
+        <button type="button" class="topics" aria-controls="topics" aria-expanded="false" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg> Browse docs <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <nav id="topics" aria-label="Documentation">
+    <p>Get started</p>
+    <a href="/hermes-galere/pr-preview/pr-108/docs/" >Documentation</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/team/" >People and accounts</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/setup/" >Install Galère</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/github-app/" >Create a GitHub App</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/keys/" >Import a private key</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/connect/" >Connect a project</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/first-issue/" >Your first issue</a>
+    <p>Run a project</p>
+    <a href="/hermes-galere/pr-preview/pr-108/docs/webapp/" >WebApp tour</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/cards/" >Cards and approvals</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/forum/" >Forum and Staff messages</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/delivery/" >Follow a delivery</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/pipelines/" >Team and pipelines</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/schedules/" >Schedules and Stats</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/projects/" >Multiple repositories</a>
+    <p>Maintain Galère</p>
+    <a href="/hermes-galere/pr-preview/pr-108/docs/backup/" >Backup and restore</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/maintenance/" aria-current="page">Updates and repairs</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/troubleshooting/" >Troubleshooting</a>
+    <p>Reference</p>
+    <a href="/hermes-galere/pr-preview/pr-108/docs/configuration/" >Configuration</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/api/" >WebApp, CLI and Staff API</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/contracts/" >Runtime contracts</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/verification/" >Verification and limits</a>
+    <p>Contribute</p>
+    <a href="/hermes-galere/pr-preview/pr-108/docs/testing/" >Testing Galère</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/scenarios/" >Write a scenario</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-108/docs/site/" >Work on this site</a></nav>
+      </div>
+      <main id="content" tabindex="-1">
+        <div class="crumb"><a href="/hermes-galere/pr-preview/pr-108/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Maintain Galère</div>
+        <article class=""><h1 id="8-maintenance-and-repair">Maintenance and repair</h1>
+<p><strong>Overview → Pause project</strong> stops new work on one project and lets active turns finish. Leave the scheduler enabled until outstanding turns have been collected. <strong>Settings → System → Stop Galère</strong> removes the installation-wide cron job and managed script. It does not terminate running Workers. <strong>Project → General → Remove project</strong> stops the project's work, removes its checkouts, local configuration Git and managed project profiles and retires its cards. Verify the backup first. Remote code and backups stay in place. The shared Technician and Repair Service remain available on the installation.</p>
+<h2 id="verify-an-update">Verify an update<a class="permalink" href="#verify-an-update" aria-label="Link to Verify an update">#</a></h2>
+<p>In the default Hermes profile, open <strong>Settings → Updates → Check for updates</strong>. Choose <strong>Update Galère</strong> and confirm, or run the same installer on the gateway machine.</p>
+<pre><code class="language-sh">hermes plugins update galere
+</code></pre>
+<p>Save unsaved WebApp drafts first. Leave the scheduler and running jobs alone. Hermes installs from its recorded source. Git revisions can change while the version number stays the same. Deliberate pins, source checks and Hermes approval requirements still apply. For a local Git source, commit the changes there first.</p>
+<p><a href="/hermes-galere/pr-preview/pr-108/docs/images/updates.png"><img src="/hermes-galere/pr-preview/pr-108/docs/images/updates.png" alt="Updates showing the upstream revision, a local fix and a pending review" width="1280" height="766" loading="lazy"></a></p>
+<p>The new release starts independently of the <a href="/hermes-galere/pr-preview/pr-108/docs/maintenance/#review-a-local-repair">repair review</a>. Galère keeps project files, sessions and repair records. No patch selection, stash or conflict resolution is needed for recorded repairs. Reload an open tab to use the new interface. The scheduler works even with the browser closed.</p>
+<p><strong>Check an installation.</strong> Open <strong>Settings → Updates → View installations</strong> for the button’s result or <strong>View update checks</strong> for a source check. A failure includes the step and a reason, with command output omitted. If a connection drops, verify the revision before trying again.</p>
+<pre><code class="language-sh">hermes galere-check
+</code></pre>
+<p>The check reports the upstream commit and build, and identifies an active local repair separately. Compare the build with <strong>Settings → Updates</strong>. For more information about the recorded source use <code>hermes plugins doctor galere</code>. If Hermes requires interactive review, use its terminal installer. If the log reports unrelated local edits, inspect <code>git status</code> in the installed plugin and preserve them before reinstalling.</p>
+<p><a href="/hermes-galere/pr-preview/pr-108/docs/images/update-diagnostics.png"><img src="/hermes-galere/pr-preview/pr-108/docs/images/update-diagnostics.png" alt="Installation log explaining why unrecorded edits were left untouched" width="1280" height="723" loading="lazy"></a></p>
+<p>Hermes can reload the default profile while other profiles still have an earlier copy of Galère in memory. The scheduler checks for build changes after collecting replies and refreshes idle managed profiles before dispatching new work. It leaves a running Galère turn alone until the scheduler collects its result. Follow <strong>Settings → Updates → Verify a Galère update → View profile reloads</strong> to see which profiles were refreshed.</p>
+<p>If scheduling is off, or a profile still reports an older build after its turn finishes, run the following in the default Hermes profile.</p>
+<pre><code class="language-sh">hermes galere-check --refresh-staff
+</code></pre>
+<p>This requests a plugin reload for each outdated, idle managed profile, then checks the response from that profile. It leaves other profiles and project settings alone.</p>
+<p>If work was running during the update, check <strong>Overview → In progress</strong> and <strong>View log</strong>. A running turn can finish on the earlier build. <strong>Reply received</strong> means Galère is waiting for the next scheduler check to apply its result. Follow <strong>Runs</strong> to confirm the next step. Avoid retrying a turn just because you reloaded the WebApp. Use <a href="/hermes-galere/pr-preview/pr-108/docs/schedules/#diagnostic-log">the scheduler log</a> if results stop arriving.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>What the check reports</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Everything matches</td>
+<td>Continue in Galère.</td>
+</tr>
+<tr>
+<td>Could not confirm the installed build in a named profile</td>
+<td>Let the current turn finish. Check <strong>View profile reloads</strong> and run <code>hermes galere-check --refresh-staff</code>. If the check still fails, verify that Hermes serves the named profile and that it has Galère enabled.</td>
+</tr>
+<tr>
+<td>The WebApp uses the gateway directly</td>
+<td>Continue in Galère. If you also use scripts that call Galère over HTTP, <a href="/hermes-galere/pr-preview/pr-108/docs/maintenance/#refresh-the-http-api">refresh the API</a>.</td>
+</tr>
+<tr>
+<td>Different gateway build or no Galère check on the gateway</td>
+<td>Check that Galère is enabled. If the warning persists, restart the gateway when safe and check again.</td>
+</tr>
+<tr>
+<td>Incomplete or inconsistent files</td>
+<td>Check the source and preserve any local edits before reinstalling. For an unmodified GitHub install, use <code>hermes plugins install milyin/hermes-galere --enable --force</code> and reload the tab.</td>
+</tr>
+</tbody>
+</table></div>
+<p>If a restart is necessary, wait until you can interrupt other Hermes work. Run <code>hermes gateway restart</code>, reopen Galère and check again. For a self-managed foreground gateway, stop and start it the same way you normally do.</p>
+<p>To confirm a particular Git revision, supply <code>--expect</code> followed by the first 7 to 40 hexadecimal digits of the intended commit. A matching installation alone cannot tell you whether the upstream branch has newer commits.</p>
+<p>If the source was pinned with <code>--ref</code>, Hermes can retain that commit even after <code>--force</code>. To move a deliberate GitHub pin, review the new commit first, then include <code>--ref</code> and its full 40-character SHA on the install command. Check the result with <code>hermes galere-check --expect</code> followed by that SHA. Leave <code>--ref</code> off ordinary first installs to follow upstream updates.</p>
+<p>If <code>hermes galere-check</code> itself is unknown, check the installed source and version with <code>hermes plugins list</code> and <code>hermes plugins doctor galere</code>. The check is available from Galère 0.1.1 in the default in-process plugin mode. A successful Plugin Doctor run checks code in a separate process. The live gateway can still have an earlier API loaded.</p>
+<h2 id="which-workflow-will-my-existing-cards-use">Which workflow will my existing cards use?<a class="permalink" href="#which-workflow-will-my-existing-cards-use" aria-label="Link to Which workflow will my existing cards use?">#</a></h2>
+<p>Review <a href="/hermes-galere/pr-preview/pr-108/docs/configuration/#upgrading">configuration requirements</a> before resuming projects.</p>
+<p>Updating the plugin leaves saved project prompts and workflows in place. Return to <strong>Settings → Updates → Project templates</strong> to <a href="/hermes-galere/pr-preview/pr-108/docs/configuration/#merge-a-template-update">review changes for each project</a>. Only <strong>Save changes</strong> in a project editor activates that draft. Started cards keep their captured workflows.</p>
+<p>Open a card and look for <strong>Waiting to start</strong> or <strong>Captured pipeline</strong>. Each waiting card takes the latest definition when it <a href="/hermes-galere/pr-preview/pr-108/docs/pipelines/#change-a-running-pipeline">gets its first slot</a>. To follow future changes to the project default, choose <strong>Edit → Pipeline → Project default</strong>. Unstarted umbrellas follow the umbrella default.</p>
+<h2 id="refresh-the-http-api">Refresh the HTTP API<a class="permalink" href="#refresh-the-http-api" aria-label="Link to Refresh the HTTP API">#</a></h2>
+<p>The WebApp can continue through the gateway while the HTTP API catches up. For a script that calls the <a href="/hermes-galere/pr-preview/pr-108/docs/api/#installation-checks">HTTP API</a> directly, run <code>hermes galere-check --require-http</code> before sending commands. If it reports an older API, run this in the default profile.</p>
+<pre><code class="language-sh">hermes galere-check --refresh-http
+</code></pre>
+<p>This asks Hermes to reload Galère only if the running gateway already matches the installed build and the HTTP API is behind. Hermes rescans plugins during activation. Galère checks both connections again before reporting success. Follow progress under <strong>Settings → Updates → Verify a Galère update → View API reloads</strong>. If your Hermes version cannot reload the API, arrange a gateway restart when other work can be interrupted and repeat the check.</p>
+<h2 id="remove-the-plugin">Remove the plugin<a class="permalink" href="#remove-the-plugin" aria-label="Link to Remove the plugin">#</a></h2>
+<p>Disable the scheduler first. Removing the plugin code through <code>hermes plugins remove galere</code> preserves its local plugin data on the verified Hermes version.</p>
+<h2 id="review-a-local-repair">Review a local repair<a class="permalink" href="#review-a-local-repair" aria-label="Link to Review a local repair">#</a></h2>
+<p>The Technician reports unresolved faults in <a href="/hermes-galere/pr-preview/pr-108/docs/forum/">Forum</a> to <code>@RepairService</code>. The Repair Service reproduces a fault in a separate checkout, tests its correction and records the patch, diagnosis, test, before and after results and rollback plan. A verified Galère repair can take effect automatically. This gives Repair Service the ability to change code that runs in Hermes. Use a trusted model and account. The model reports test results and its terminal has normal host and network access.</p>
+<p><a href="/hermes-galere/pr-preview/pr-108/docs/images/repairs.png"><img src="/hermes-galere/pr-preview/pr-108/docs/images/repairs.png" alt="Repair notebook with applied, reassessing, closed and postponed fixes" width="1280" height="964" loading="lazy"></a></p>
+<p><strong>After an update</strong>, the first scheduler check or opening the updated WebApp compares the new Git revision and build with the notebook. Repair Service handles the following decisions automatically.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>What the new release does</th>
+<th>What happens to the repair</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Includes the recorded source fix, or passes the original regression with a verified upstream correction</td>
+<td><strong>Closed</strong>. The original evidence and any issue or PR links remain available.</td>
+</tr>
+<tr>
+<td>Still exhibits the fault</td>
+<td><strong>Reassessing</strong> while Repair Service adapts the patch in a fresh checkout and retests it. The corrected patch becomes <strong>Applied</strong> and the earlier record becomes <strong>Superseded</strong>.</td>
+</tr>
+<tr>
+<td>May have fixed the problem, or a safe correction cannot be verified</td>
+<td><strong>Postponed</strong>. A new incident mentioning Repair Service can prompt a fresh reproduction and a linked correction. Routine updates leave postponed fixes alone.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Retests run one at a time under the normal machine limits and can use model tokens. A paused scheduler keeps the queue until it resumes. After three inconclusive attempts Galère postpones the fix. A failed review leaves the release running. Follow <strong>Runs → Filter → Trigger → Repair reassessment</strong> and <strong>Settings → Repairs</strong> for the evidence and decision history.</p>
+<p><strong>How a local repair works.</strong> Galère verifies the patch against a separate Git index, checks the Python files and browser build and associates the resulting tree with just the current Git commit using a local Git replacement. Hermes keeps the original branch, remote and revision. The next upstream commit checks out cleanly, even for overlapping edits. An exact older in-place repair can be recognized from its recorded patch. Galère preserves unrelated edits. See <a href="https://github.com/milyin/hermes-galere/blob/8e19c0d917d2f56dd560eba41dc9a9dc40f7e95b/docs/HERMES.md#local-repairs-and-hermes-updates">the installation details</a> for Git inspection commands.</p>
+<p><strong>Manual drafts.</strong> A proposal kept as a draft has no effect on the installation. To adopt a draft yourself, inspect its recorded diff, reproduce the test and check the rollback instructions. Let current work finish, stop scheduling in <strong>Settings → System</strong>, then choose <strong>Apply local patch</strong> and confirm. Verify the build before restarting scheduling. Automatic repairs do not require these steps.</p>
+<p><strong>Recovery.</strong> For an emergency return to the released files, stop scheduling after outstanding work finishes and keep a copy of the owner's plugin data and notebook. For the standard unpinned GitHub installation, reinstall the same source with <code>hermes plugins install milyin/hermes-galere --enable --force</code>. Verify the installed revision before resuming. Use the recorded source and pin for a pinned installation. Keep a database snapshot with its matching version when rolling back a schema change.</p>
+<p>To share a proposed or active Galère patch, <a href="/hermes-galere/pr-preview/pr-108/docs/keys/#assign-apps-to-profiles">assign an App to the Repair Service</a> in the default Hermes profile. In <a href="/hermes-galere/pr-preview/pr-108/docs/images/repairs.png"><strong>Settings → Repairs</strong></a>, select <strong>Allow Repair Service to publish issues and pull requests</strong>. The checkbox stays disabled until you assign an App. Galère checks that installation for <strong>Issues</strong>, <strong>Contents</strong> and <strong>Pull requests</strong> write permission on <code>milyin/hermes-galere</code>.</p>
+<p>Clearing the checkbox keeps the App assigned. Changing or clearing the assignment disables publication. An App already enabled before the update remains assigned and enabled. Local application works independently.</p>
+<p>Review the title, diagnosis, test, before and after results and the entire patch for private data. If you choose <strong>Create issue and PR</strong> and confirm, Galère checks access again, applies the patch to a clean copy of upstream <code>main</code> and publishes an issue, branch and pull request. The record links to the verified issue and PR and shows the head revision. A retry checks earlier publications first. No merge happens here. If upstream has changed the files since the test, publication stops for a fresh test on that base. Local repair and update review never publish to GitHub.</p>
+<p>For an incorrect local record, Repair Service can instead request a <strong>local state change</strong>. Review the object key, old and new values and reason in the dedicated Forum topic. Check the underlying evidence yourself. In particular, verify approvals, merged targets and issue closure before overriding a card’s phase. Reply exactly <code>@RepairService apply</code> in that topic to authorize that change. To decline, close the topic. A newer reply supersedes authorization until application. Review the result in the topic and the <code>repair.applied</code> event. To undo a field change, request a fresh repair with the previous value. Closing a card also schedules scratch directory cleanup, so preserve any unpublished work first.</p>
+<h2 id="publish-a-hermes-repair">Publish a Hermes repair<a class="permalink" href="#publish-a-hermes-repair" aria-label="Link to Publish a Hermes repair">#</a></h2>
+<p>For a bug in Hermes Agent itself, ask Repair Service in Forum to reproduce it against the configured branch of <code>NousResearch/hermes-agent</code>. This requires an active Galère project with that repository. The repository’s configured GitHub App needs <strong>Contents</strong> and <strong>Pull requests</strong> write access directly on the upstream repository. Access to a personal fork alone is insufficient. Without permission, keep the proposal local. Use the separate controls above for Galère plugin patches.</p>
+<p>Repair Service fetches a separate public checkout, tests there and records its test observations. In <strong>Settings → Repairs</strong>, check the baseline, reproduce the test and inspect the complete <code>repair.patch</code>, including new files and regression cases. Only ordinary UTF-8 text files outside GitHub workflows are supported. The new contents of changed files together must fit within 2 MB. Never install this checkout as a Galère plugin.</p>
+<p>Review the bot, target, patch digest, PR title, problem explanation, fix and tests in the separate <strong>Publish a Hermes repair upstream?</strong> topic. Remove private details from the patch and text before approving. Automated checks cannot identify all private information. Reply exactly <code>@RepairService publish</code> there to authorize the public branch and PR. Close the topic to decline. Local review and <code>@RepairService apply</code> do not authorize GitHub writes.</p>
+<p>The latest reply must still authorize each write. Withdrawing approval stops subsequent writes and leaves any published content in place. If interrupted, ask Repair Service to retry the same topic and renew the exact authorization if needed. If the base moved before publication, request a fresh candidate and test it again. The verified PR URL and head appear in the topic and repair record. Publication leaves installation and integration decisions with you.</p>
+</article>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/8e19c0d917d2f56dd560eba41dc9a9dc40f7e95b/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <nav class="neighbors" aria-label="Adjacent pages">
+          <a href="/hermes-galere/pr-preview/pr-108/docs/backup/"><span>Previous</span>Backup and restore</a><a href="/hermes-galere/pr-preview/pr-108/docs/troubleshooting/"><span>Next</span>Troubleshooting</a>
+        </nav>
+      </main>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#verify-an-update">Verify an update</a><a class="h2" href="#which-workflow-will-my-existing-cards-use">Which workflow will my existing cards use?</a><a class="h2" href="#refresh-the-http-api">Refresh the HTTP API</a><a class="h2" href="#remove-the-plugin">Remove the plugin</a><a class="h2" href="#review-a-local-repair">Review a local repair</a><a class="h2" href="#publish-a-hermes-repair">Publish a Hermes repair</a></nav></aside>
+    </div>
+  <footer>
+    <div class="wrap">
+      <a class="brand" href="/hermes-galere/pr-preview/pr-108/"><img width="34" height="34" src="/hermes-galere/pr-preview/pr-108/assets/galere.svg" alt="">Galère</a>
+      <span>v0.9.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <nav aria-label="More resources">
+        <a href="/hermes-galere/pr-preview/pr-108/docs/troubleshooting/">Troubleshooting</a>
+        <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.fr.md" lang="fr">Français</a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.ru.md" lang="ru">Русский</a>
+      </nav>
+    </div>
+  </footer>
+  <dialog aria-label="Search documentation" id="search">
+    <div class="search-bar">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg>
+      <input type="search" aria-label="Search documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false">
+      <button type="button" aria-label="Close search"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
+    </div>
+    <p role="status"></p>
+    <ul></ul>
+    <div class="hints"><span>↑ ↓ Navigate</span><span>Enter Open</span><span>Esc Close</span></div>
+  </dialog>
+</body>
+</html>
