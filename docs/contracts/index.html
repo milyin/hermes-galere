@@ -109,6 +109,10 @@
 <td>Local project. Restoring from a backup creates a new paused project.</td>
 </tr>
 <tr>
+<td>Card name</td>
+<td>An editable, installation-wide reference to one card. Galère resolves it to the permanent ID before storing relationships.</td>
+</tr>
+<tr>
 <td>Card ID</td>
 <td>One administrative record. The GitHub adapter reserves one canonical issue URL per project until deletion.</td>
 </tr>
@@ -287,7 +291,7 @@
 <p>Before testing and publishing each PR, the Developer fetches its latest base and merges it into the PR branch. A stacked PR uses its immediate parent. Only the Merger can land approved changes. Galère checks each delivery for merge conflicts against its current GitHub base. While GitHub computes mergeability, Galère retries the saved reply. Confirmed conflicts go back to the Developer for resolution, retesting and an update to the same PR before review. Pending checks and branch protections alone do not count as conflicts.</p>
 <p>Before integration or an approved plan update, the supervisor confirms consent again. A successful integration or application leads to <code>close</code>. A stale authorization follows the configured recovery route. Pending operations wait without a Worker slot. Invalid replies go to the same session for correction. A provider outage preserves the reply for <a href="/hermes-galere/docs/contracts/#scheduler-and-recovery">recovery</a>.</p>
 <h2 id="card-operations">Card operations<a class="permalink" href="#card-operations" aria-label="Link to Card operations">#</a></h2>
-<p>The core accepts a short title, integer priority, pipeline name and an opaque map of named links. For example, <code>{&quot;task&quot;:&quot;work:42&quot;,&quot;guide&quot;:&quot;wiki:release&quot;}</code> is valid. Only an adapter assigns external meaning. Each dependency is a prerequisite card ID in the same project. An edit replaces the entire set atomically. Cycles reject the edit. The effective priority of a prerequisite rises to the highest urgency propagated by its open, unheld dependents. Higher numbers run first, then position in the plan, creation order and ID.</p>
+<p>The core accepts an optional name, a short title, integer priority, pipeline name and an opaque map of named links. For example, <code>{&quot;task&quot;:&quot;work:42&quot;,&quot;guide&quot;:&quot;wiki:release&quot;}</code> is valid. Only an adapter assigns external meaning. Each dependency identifies a prerequisite in the same project by name or ID. An edit replaces the entire set atomically. Cycles reject the edit. The effective priority of a prerequisite rises to the highest urgency propagated by its open, unheld dependents. Higher numbers run first, then position in the plan, creation order and ID.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>

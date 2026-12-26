@@ -223,6 +223,16 @@ resources:
 <td>Relative weight from 1 to 9999 when the scheduler <a href="/hermes-galere/docs/schedules/#project-priority">chooses a project for a card start</a>.</td>
 </tr>
 <tr>
+<td><code>card_prefix</code></td>
+<td>String, empty</td>
+<td>Up to eight ASCII letters or digits. An empty value takes the first four ASCII letters or digits of the project name in uppercase, falling back to <code>CARD</code>. Galère adds the dash.</td>
+</tr>
+<tr>
+<td><code>github_card_name</code></td>
+<td><code>issue</code> or <code>repository-issue</code></td>
+<td>Use the issue number by default, or include the repository name before it. See <a href="/hermes-galere/docs/cards/#card-names">Card names</a>.</td>
+</tr>
+<tr>
 <td><code>project_scratch_directory</code></td>
 <td>Absolute folder path, empty</td>
 <td>Optional <a href="/hermes-galere/docs/configuration/#project-scratch-directory">project scratch directory</a> on the gateway.</td>
