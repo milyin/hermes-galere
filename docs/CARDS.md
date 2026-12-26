@@ -228,7 +228,7 @@ For the latest Galère run log only, use `hermes galere-session Developer abc123
 
 On a GitHub card, only the task link stays on the card. To review an existing delivery again, choose **review**. The Reviewer gets the previous PR links. Galère checks the original Developer’s signature and task link again. If the delivery changed or its signature is missing, send it back to development for a fresh publication.
 
-After a restart, wait for a fresh review of each current PR head and give new approval. This also applies when the Developer republishes the same revision or you request changes at a decision step.
+After a restart, wait for a fresh review of each current PR head and give new approval. This also applies when the Developer republishes the same revision or you request changes at a decision step. If a PR needs to be added or removed, request a revision so the Developer can publish the complete set for a new review.
 
 **Recover work after a restart.** Once the Worker stops, Galère renames the entire nonempty card folder on the same disk. This keeps local branches, reflogs, staged and unstaged edits, untracked files and temporary files even if GitHub is unreachable. Restart never pushes changes. If Galère cannot save the folder, the card stays in **Cleanup pending** and no new Worker starts. Check access to the disk and whether the destination already exists. Move any conflicting folder somewhere safe before the next retry.
 

@@ -192,27 +192,105 @@ def test_restart_review_republished_delivery_needs_new_operator_approval(tmp_pat
         manager.preflight(lab.board()[card])
 
 
-def test_restart_review_excludes_old_publications_on_a_pr_added_during_rework(tmp_path):
-    lab = Lab(tmp_path)
-    card = deliver(lab)
-    other = PR + "3"
-    pull = lab.forge.pulls[other] = deepcopy(lab.forge.pulls[PR])
-    pull["html_url"] = other
-    pull["comments_log"][0]["html_url"] = other + "#issuecomment-1"
-    lab.forge.approve(url=other)
+def deliver_pair(lab):
+    card = intake(lab)
+    refs = {"task": ISSUE, "delivery": PR, "delivery-2": OTHER}
+    heads = {PR: HEAD, OTHER: "b" * 40}
+    for url, head in heads.items():
+        lab.forge.publish(lab.active("Developer"), url=url, head=head)
+    lab.act("Developer", links=refs)
+    for url, head in heads.items():
+        lab.forge.report(lab.active("Reviewer"), url=url, head=head)
+    lab.act("Reviewer", "accept")
+    lab.forge.approve(url=OTHER, head="b" * 40)
+    return card, refs
 
-    restart_for_rework(lab, card, "review")
-    lab.act("Developer", links={"task": ISSUE, "delivery": PR, "delivery-2": other})
+
+@pytest.mark.parametrize("start", ["develop", None])
+@pytest.mark.parametrize("addition", ["reply", "edit", "preflight"])
+def test_restart_review_rejects_late_delivery(tmp_path, start, addition):
+    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/consumer")])
+    card, both = deliver_pair(lab)
+    restart_for_rework(lab, card, start)
+    republish(lab, HEAD)
+    lab.forge.report(lab.active("Reviewer"))
+    if addition == "reply":
+        lab.act("Reviewer", "accept", links=both)
+        assert lab.active("Reviewer")["purpose"] == "resend"
+        assert not lab.service.read("overview", {})["notices"]
+        lab.act("Reviewer", "decline", reason="Publish both PRs for review.")
+        assert lab.active("Developer")["generation"] == 2
+        return
+
+    lab.act("Reviewer", "accept")
+    lab.forge.approve()
+    if addition == "edit":
+        lab.operator("card.edit", card=card, links=both)
+        lab.boot()
+        with pytest.raises(InvalidAgreement, match="delivery set"):
+            lab.tool("confirm", card=card)
+        lab.engine.tick()
+        assert not lab.pending and not lab.board()[card]["acceptance"]
+        lab.operator("card.edit", card=card, links={"task": ISSUE})
+        with pytest.raises(InvalidAgreement, match="delivery set"):
+            lab.tool("confirm", card=card)
+        return
+
+    lab.tool("confirm", card=card)
+    lab.boot()
+    row = lab.board()[card]
+    manager = Manager(lab.store, lab.project, lab.forge)
+    manager.preflight(row)
+    # Model an approval saved before late additions were rejected.
+    row["links"] = both
+    with pytest.raises(InvalidAgreement, match="delivery set"):
+        manager.preflight(row)
+    row["acceptance"]["pulls"][OTHER] = dict(
+        head="b" * 40, approval=lab.forge.pulls[OTHER]["reviews"][0]["html_url"], target="main"
+    )
+    with pytest.raises(InvalidAgreement, match="delivery set"):
+        manager.preflight(row)
+
+
+def test_restart_review_cannot_restore_an_earlier_pr_after_republication(tmp_path):
+    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/consumer")])
+    card, both = deliver_pair(lab)
+    review = start_review_again(lab, card)
+    lab.forge.report(review, url=OTHER, head="b" * 40)
+    lab.forge.approve(url=OTHER, head="b" * 40)
+    lab.act("Reviewer", "decline", reason="Only the first PR belongs in this delivery.")
+    republish(lab, HEAD)
+    lab.forge.report(lab.active("Reviewer"))
+    lab.act("Reviewer", "accept", links=both)
+    assert lab.active("Reviewer")["purpose"] == "resend"
+    lab.act("Reviewer", "accept")
+    lab.forge.approve()
+    lab.operator("card.edit", card=card, links=both)
+    with pytest.raises(InvalidAgreement, match="delivery set"):
+        lab.tool("confirm", card=card)
+
+
+def test_restart_review_excludes_old_publications_on_a_pr_added_during_rework(tmp_path):
+    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/consumer")])
+    card, both = deliver_pair(lab)
+    restart_for_rework(lab, card, "develop")
+    republish(lab, HEAD)
+    lab.act("Reviewer", "decline", reason="Publish both PRs for review.")
+    lab.act("Developer", links=both)
     lab.forge.report(lab.active("Reviewer"))
     lab.act("Reviewer", "accept")
     assert lab.active("Reviewer")["purpose"] == "resend"
-    lab.forge.report(lab.active("Reviewer"), url=other)
+    lab.forge.report(lab.active("Reviewer"), url=OTHER, head="b" * 40)
     lab.act("Reviewer", "accept")
     lab.forge.approve()
     with pytest.raises(InvalidAgreement, match="fresh review"):
         lab.tool("confirm", card=card)
-    lab.forge.approve(url=other)
-    assert set(lab.tool("confirm", card=card)["pulls"]) == {PR, other}
+    lab.forge.approve(url=OTHER, head="b" * 40)
+    assert set(lab.tool("confirm", card=card)["pulls"]) == {PR, OTHER}
+    lab.boot()
+    Manager(lab.store, lab.project, lab.forge).preflight(lab.board()[card])
+    lab.engine.tick()
+    assert set(lab.active("Merger")["context"]["evidence"]["pulls"]) == {PR, OTHER}
 
 
 def test_repeated_restart_review_keeps_the_whole_delivery_and_requires_new_reviews(tmp_path):

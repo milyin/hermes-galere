@@ -345,7 +345,9 @@ def _publication(manager, run, result, raw, output, original, check):
             raise Error("A report discussion needs an external task.")
     elif output == "review":
         if ctx.get("source"):
-            manager.check_review(run, result.get("links", ctx["links"]))
+            urls = manager.check_review(run, result.get("links", ctx["links"]))
+            if urls and ctx.get("fresh_review"):
+                return {"reviewed_pulls": urls}
     elif output in {"proposal", "plan"}:
         return {"report_proof": reports.verify_reply(manager, run, raw, original=original, check=check)}
     elif steps.duty(output) == "assessment":

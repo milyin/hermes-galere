@@ -359,6 +359,42 @@ class Manager:
             return set(baseline["existing"])
         return None
 
+    def _check_restart_scope(self, card, generation, urls, *, review=None):
+        """Check the exact PR set at review, confirmation and Merger preflight."""
+        if generation == 1:
+            return
+        with self.store.transaction(read=True) as tx:
+            baseline = tx.option("restart-publications-" + card, {})
+            latest = tx.one(
+                """SELECT metrics FROM runs WHERE card=? AND generation=? AND state='finished'
+                   AND purpose!='dialogue' AND json_extract(metrics,'$.published') IN ('delivery','review')
+                   ORDER BY rowid DESC LIMIT 1""",
+                card,
+                generation,
+            )
+        receipt = latest["metrics"] if latest else {}
+        if not urls and not receipt.get("reviewed_pulls"):
+            return
+        if review is not None:
+            # A previous attempt may have seen more PRs than this Reviewer received.
+            dispatched = deliveries(self.cfg, review.get("restart_review", review["links"]))
+            expected = receipt.get("delivery_heads", receipt.get("reviewed_pulls", dispatched))
+            if set(urls) != set(dispatched):
+                raise Error("Return only the dispatched PRs or decline to request a new publication.")
+        elif not baseline and receipt.get("published") != "review":
+            # A custom pipeline may have no independent PR review.
+            return
+        else:
+            expected = receipt.get("reviewed_pulls", [])
+        if (
+            baseline.get("generation") != generation
+            or not set(urls).issubset(baseline.get("pulls", []))
+            or set(urls) != set(expected)
+        ):
+            raise InvalidAgreement(
+                "The delivery set changed. Request a Developer publication and fresh review of every PR."
+            )
+
     def _prior_delivery(self, row, url, pull, links, existing):
         """Recheck only the previous Developer's signed PR for this exact task."""
         with self.store.transaction(read=True) as tx:
@@ -406,6 +442,11 @@ class Manager:
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
             return
+        if run["context"].get("fresh_review"):
+            try:
+                self._check_restart_scope(run["card"], run["generation"], urls, review=run["context"])
+            except InvalidAgreement as exc:
+                raise Error(str(exc)) from exc
         existing = self._excluded_publications(run["card"], run["generation"])
         restarted = self.card(run["card"]) if "restart_review" in run["context"] else None
         for url in urls:
@@ -426,6 +467,7 @@ class Manager:
                 )
             except InvalidAgreement as exc:
                 raise Error(str(exc)) from exc
+        return urls
 
     def _delivery_evidence(self, row, url, pull, decision, comment):
         repo = reference(self.cfg, url)[0]["name"]
@@ -585,6 +627,7 @@ class Manager:
         issue = self.gh.issue(row["source"])
         urls = deliveries(self.cfg, row["links"])
         self._scope(row, issue, urls)
+        self._check_restart_scope(row["id"], row["generation"], urls)
         comment, selected = approval_links(urls, data.get("comment"))
         decision = self._decision(issue, comment)
         accepted = {"comment": comment, "operator": self.operator, "pulls": {}}
@@ -647,6 +690,10 @@ class Manager:
 
     def preflight(self, row):
         """Re-check after waiting on prerequisites, before the Merger receives any work."""
+        urls = deliveries(self.cfg, row["links"])
+        if set(urls) != row["acceptance"]["pulls"].keys():
+            raise InvalidAgreement("The delivery set changed after approval.")
+        self._check_restart_scope(row["id"], row["generation"], urls)
         issue = self.gh.issue(row["source"])
         decision = self._agreement(row, issue)
         for url, record in row["acceptance"]["pulls"].items():
