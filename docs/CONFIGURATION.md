@@ -103,6 +103,12 @@ Galère creates `cards/<card>/<Worker>` under the folder. Each card keeps the lo
 
 Each card Worker gets a private `.tmp` folder alongside its checkouts. Galère sets `TMPDIR`, `TMP` and `TEMP` to that folder, including on terminal resume. Park and Close remove it with the card directory once work stops. Tools that choose their own storage and files left in shared temporary folders by earlier runs are outside this cleanup.
 
+Before accepting a delivery or an umbrella, the Reviewer removes temporary files from **every Worker’s directory on that card**, including ignored build output and files in `.tmp`. Preserve unpublished work. If cleanup would discard changes or evidence, report the obstacle and leave the files in place.
+
+Galère checks the saved card directory before sending a positive review to you. Only tracked files and Git metadata may remain. Each checkout must have a clean index and worktree. The current branch must match its upstream branch on `origin` or the same branch name there. A detached checkout must match a published branch or tag. Galère also checks inactive local branches for unpublished commits. It reads live references from the configured repository and leaves the checkouts untouched.
+
+If a check fails or Galère cannot verify the files or origin, the same Reviewer receives the reason and a request to correct the result. The normal [retry limit](PIPELINES.md) applies. The card stays out of operator review until the check passes.
+
 The form checks the path as you type. Saving and starting check it again on the gateway. An invalid draft leaves the saved settings unchanged. If the configured directory becomes inaccessible, Galère pauses the project. Restore the mount or correct the directory, then start the project from **Overview**. If only a previous directory is unavailable, the cards still using it wait. Check **Stats → Events** and restore access for those cards. Cleanup retries on later scheduler checks.
 
 ## Repositories and identities

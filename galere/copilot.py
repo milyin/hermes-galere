@@ -139,7 +139,13 @@ def check_access(store, check=lambda: None):
 
 def environment(env):
     # The native terminal asks about the workspace unless this process trusts it.
-    return {**env, "COPILOT_ALLOW_ALL": "true", "COPILOT_DISABLE_LOGIN_SHELL_ENV": "1"}
+    # Node can write its compile cache to the card's .tmp after the Reviewer has finished cleanup.
+    return {
+        **env,
+        "COPILOT_ALLOW_ALL": "true",
+        "COPILOT_DISABLE_LOGIN_SHELL_ENV": "1",
+        "NODE_DISABLE_COMPILE_CACHE": "1",
+    }
 
 
 def arguments(config, thread, *, interactive=False):

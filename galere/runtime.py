@@ -371,7 +371,7 @@ def _publication(manager, run, result, raw, output, original, check):
     return {}
 
 
-def verify_worker(manager, run, raw, *, original=None, check=lambda: None):
+def verify_worker(manager, run, raw, *, original=None, check=lambda: None, store=None, access=None):
     """A Worker owns its conclusions. A valid reply follows one configured edge."""
     result = protocol.decode(raw, run)
     output = steps.publication(run["config"], result["status"])
@@ -384,6 +384,14 @@ def verify_worker(manager, run, raw, *, original=None, check=lambda: None):
             if isinstance(exc, GitHubResponseError) and exc.status != 404:
                 raise
             raise protocol.InvalidReply(steps.field_path(output), str(exc), "evidence") from exc
+        if output in {"review", "findings"}:
+            try:
+                workspace.verify_review(store or manager.store, run, access, check)
+            except harness.Interrupted:
+                raise
+            except Error as exc:
+                raise protocol.InvalidReply("/status", str(exc), "evidence") from exc
+            extra["scratch_clean"] = True
         return {"published": output, **extra}
     if result.get("updates"):
         return _updates(manager, run, result)
@@ -561,7 +569,9 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                         guard = _guard_shell_groups(on_abort, lambda: stopped or time.monotonic() > deadline)
                     with guard:
                         verified = verify_available(
-                            lambda: verify_worker(manager, run, raw, original=original, check=check),
+                            lambda: verify_worker(
+                                manager, run, raw, original=original, check=check, store=store, access=auth
+                            ),
                             check,
                             log,
                         )

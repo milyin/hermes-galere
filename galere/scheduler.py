@@ -996,6 +996,12 @@ class Scheduler:
                                     reply["metrics"].get("published") != publication
                                 ):
                                     raise Error("Missing the publication receipt for this reply.")
+                            if publication in {"review", "findings"} and not reply["metrics"].get(
+                                "scratch_clean"
+                            ):
+                                raise Error(
+                                    "Missing verification of the card scratch directory. Recheck all Workers."
+                                )
                             if publication in {"proposal", "plan"} and not proof:
                                 raise Error("Missing verified Architect publication")
                             if library.duty(publication) == "assessment" and not assessment:

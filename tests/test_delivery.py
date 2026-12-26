@@ -208,6 +208,7 @@ def worker_origin(tmp_path, monkeypatch, **config):
     with local_github(tmp_path) as api, endpoint(script) as (port, calls):
         script.api = api
         original = api.git.url
+        monkeypatch.setattr(workspace, "repository", lambda name: script.origins.get(name, original))
         monkeypatch.setattr(github, "API", api.base)
         if "codex" in tools:
             codex_home(home, port)
