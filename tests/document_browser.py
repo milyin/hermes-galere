@@ -197,9 +197,9 @@ def merge(w, history):
         expect(w.root.get_by_role("tab")).to_have_text(["General", "GitHub access", "Backup", "project.yaml"])
         w.field("Worker slots").fill("2")
         folder = str(w.home.path)
-        scratch = w.field("Cards scratch directory")
+        scratch = w.field("Project scratch directory")
         scratch.fill("relative")
-        w.contains("Enter an absolute cards scratch directory")
+        w.contains("Enter an absolute project scratch directory")
         expect(w.button("Save changes")).to_be_disabled()
         scratch.fill(str(w.home.path / "missing"))
         w.contains("mounted and accessible")
@@ -208,7 +208,7 @@ def merge(w, history):
         w.tab("project.yaml")
         area = textbox(w, "project")
         mine = original["project"].replace("slots: 1", "slots: 2")
-        mine = mine.replace("workspace_root: ''", f"workspace_root: '{folder}'")
+        mine = mine.replace("project_scratch_directory: ''", f"project_scratch_directory: '{folder}'")
         expect(area).to_have_value(mine)
         w.click("Merge")
         w.has("Resolve every conflict before saving")
@@ -247,7 +247,7 @@ def merge(w, history):
         assert history.files(templates=True)["project"] == old["project"]
         w.tab("General")
         expect(w.field("Worker slots")).to_have_value("4")
-        expect(w.field("Cards scratch directory")).to_have_value(folder)
+        expect(w.field("Project scratch directory")).to_have_value(folder)
         save(w)
         assert history.files() == {"project": expected_project, "workflow": expected}
         assert history.files(templates=True) == templates

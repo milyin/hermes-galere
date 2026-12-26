@@ -245,7 +245,7 @@ def test_local_checkout_preserved_worker_identity_and_environment(tmp_path, monk
 
     workers = mixed()
     workers["Developer"].update(harness=harness, model="sample", effort="high")
-    lab = Lab(tmp_path / "store", workers=workers, workspace_root=str(tmp_path))
+    lab = Lab(tmp_path / "store", workers=workers, project_scratch_directory=str(tmp_path))
     key, run = saved(lab)
     original = repo(tmp_path / "remote")
     grants = {"demo/project": "fixture-grant"}

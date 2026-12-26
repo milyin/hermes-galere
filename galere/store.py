@@ -14,6 +14,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
+from .resources import project_fields
+
 # Link events to a short-lived diagnostic record without storing log content
 # in permanent history. Nested operations restore the enclosing log on exit.
 event_log = ContextVar("galere_event_log", default=None)
@@ -49,10 +51,17 @@ _STRUCTURED = {
 
 
 def _row(cursor, values):
-    return {
+    row = {
         col[0]: (json.loads(value) if col[0] in _STRUCTURED and value is not None else value)
         for col, value in zip(cursor.description, values)
     }
+    # Read older projects and already-reserved turns without rewriting stored history.
+    if isinstance(row.get("config"), dict) and "repositories" in row["config"]:
+        row["config"] = project_fields(row["config"])
+    context = row.get("context")
+    if isinstance(context, dict) and isinstance(context.get("project"), dict):
+        context["project"] = project_fields(context["project"])
+    return row
 
 
 SCHEMA = """

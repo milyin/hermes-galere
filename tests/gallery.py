@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright
 
-from galere import VERSION, activation, diagnostics, host, staff_models, updates
+from galere import VERSION, activation, diagnostics, documents, host, staff_models, updates
 from galere.store import Error, encode
 
 from .browser_engine import add_browser_options, browser_target
@@ -97,7 +97,7 @@ def example(home, *, extra_repositories=(), label="ready"):
     advance(27)
     home.finish()
     advance(14)
-    develop(41, "Remember the selected workspace", 38, 17)
+    develop(41, "Remember the selected project", 38, 17)
     key_card = issue(42, "Support overlapping key rotation", 5)
     home.engine.dispatch()
     advance(30)
@@ -343,6 +343,26 @@ def gallery(w, folder):
     w.has("Saved to project Git")
     assert w.home.overview()["project"]["config"]["priority"] == 9
     capture("project-priority")
+    w.click("Add GitHub repository")
+    w.field("GitHub repository 2").fill("portside/docs")
+    w.field("Destination branch 2").fill("release/2")
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("project-resources")
+    w.root.locator(".gl-panel").filter(has_text="Project resources").screenshot(
+        path=folder / "project-resources.png"
+    )
+    w.tab("project.yaml")
+    area = w.root.get_by_role("textbox", name="project.yaml", exact=True)
+    typed = documents.parse({"project": area.input_value(), "workflow": documents.installed("workflow")})
+    assert [(r["type"], r["name"], r["branch"]) for r in typed["resources"]] == [
+        ("github_repository", "portside/example", "main"),
+        ("github_repository", "portside/docs", "release/2"),
+    ]
+    w.tab("General")
+    w.click("Remove repository 2")
+    assert w.field("Destination branch").input_value() == "main"
+    w.click("Discard")
+    w.click("Discard changes")
     w.nav("Forum")
     w.click("Worker question · Support overlapping key rotation")
     w.field("Your reply").fill(

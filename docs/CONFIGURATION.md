@@ -67,8 +67,9 @@ apps:
     id: 123456
     installation: 987654
     slug: acme-galere
-repositories:
-  - name: acme/widget
+resources:
+  - type: github_repository
+    name: acme/widget
     branch: main
     app: default
 ```
@@ -87,31 +88,39 @@ A name for an agent, App, operation, choice, pipeline, position or schedule star
 | `label` | Label, `galere` | [Intake label](CARDS.md#intake-label) on open issues. |
 | `slots` | Integer, `1` | 1–128 simultaneous Worker invocations in this project, subject to the [installation limit](#installation-settings). |
 | `priority` | Integer, `1` | Relative weight from 1 to 9999 when the scheduler [chooses a project for a card start](SCHEDULES.md#project-priority). |
-| `workspace_root` | Absolute folder path, empty | Optional [cards scratch directory](#cards-scratch-directory) on the gateway. |
+| `project_scratch_directory` | Absolute folder path, empty | Optional [project scratch directory](#project-scratch-directory) on the gateway. |
 | `external_issues` | `authorize` or `allow` | Defaults to requiring operator authorization for outside issues. |
 | `instructions` | Prompt, empty | Guidance shared by Workers in this project. |
 | `apps` | Required map | 1–100 named App registrations and installations. |
-| `repositories` | Required list | 1–50 distinct work repositories. |
+| `resources` | Required list | 1–50 distinct [project resources](#project-resources-and-identities). |
 | `worker_apps` | Name to App alias map, empty | Default identity by Worker across repositories. |
 | `backup` | Object or `null` | Optional [GitHub configuration backup](SETUP.md#7-back-up-or-restore-configuration). |
 
-## Cards scratch directory
+<a id="cards-scratch-directory"></a>
 
-To keep large checkouts off the Hermes disk, create a private folder on another volume and give the gateway account write access. In **Project → General → Cards scratch directory**, enter its absolute path without symbolic links. Leave the field blank to use Hermes storage. The path is part of `project.yaml` and its Git backup. Check it after restoring on another machine.
+## Project scratch directory
 
-Galère creates `cards/<card>/<Worker>` under the folder. Each card keeps the location it used at first start, including after a settings change, parking and unparking, or a terminal resume. New and restarted cards use the latest setting. [Restart saves the previous card directory](CARDS.md#retry-park-restart-or-delete) on its original disk and starts new sessions. Scheduled jobs, logs, project Git and the database stay in Hermes storage.
+To keep large checkouts off the Hermes disk, create a private folder on another volume and give the gateway account write access. In **Project → General → Project scratch directory**, enter its absolute path without symbolic links. Leave the field blank to use Hermes storage. The path is part of `project.yaml` and its Git backup. Check it after restoring on another machine.
 
-Each card Worker gets a private `.tmp` folder alongside its checkouts. Galère sets `TMPDIR`, `TMP` and `TEMP` to that folder, including on terminal resume. Park and Close remove it with the card directory once work stops. Tools that choose their own storage and files left in shared temporary folders by earlier runs are outside this cleanup.
+The **project scratch directory** is the local root for the project’s card scratch directories. Galère stores all local files for one card in its **card scratch directory** at `cards/<card>` under that root. Each Worker has a separate `<Worker>` subdirectory for its checkouts. Each card keeps the location it used at first start, including after a settings change, parking and unparking, or a terminal resume. New and restarted cards use the latest setting. [Restart saves the previous card scratch directory](CARDS.md#retry-park-restart-or-delete) on its original disk and starts new sessions. Scheduled jobs, logs, project Git and the database stay in Hermes storage.
+
+Each card Worker gets a private `.tmp` folder alongside its checkouts. Galère sets `TMPDIR`, `TMP` and `TEMP` to that folder, including on terminal resume. Park and Close remove it with the card scratch directory once work stops. Tools that choose their own storage and files left in shared temporary folders by earlier runs are outside this cleanup.
 
 The form checks the path as you type. Saving and starting check it again on the gateway. An invalid draft leaves the saved settings unchanged. If the configured directory becomes inaccessible, Galère pauses the project. Restore the mount or correct the directory, then start the project from **Overview**. If only a previous directory is unavailable, the cards still using it wait. Check **Stats → Events** and restore access for those cards. Cleanup retries on later scheduler checks.
 
-## Repositories and identities
+<a id="repositories-and-identities"></a>
+
+## Project resources and identities
+
+**Project resources** are the remote resources available to a project. Each entry has a `type`. The only supported type is **GitHub repository** (`github_repository`). Use one entry per repository and set its destination `branch` independently. See [several repositories or Apps](SETUP.md#several-repositories-or-apps) for an example.
+
+Older projects and backups with `repositories` and `workspace_root` still load. The next change to project settings through the form writes the new names and adds the type to each repository. When editing YAML directly, use only one spelling for each setting. To adopt updated Worker instructions, [merge the workflow template](#merge-a-template-update) and review any local edits.
 
 An App entry requires positive integer `id` and `installation` values and a `slug` string, the part after `github.com/apps/`. The alias is local to the project. Separate installations under different owners can use the same App key.
 
 A repository requires `name` in `owner/repository` form. Its `branch` defaults to `main` and its `app` alias defaults to `default`. Optional `identities` maps agent names to App aliases. Galère tries the repository’s assignment for that agent first, then `worker_apps` for a Worker, then the repository default. Each referenced alias must exist.
 
-A backup uses the same fields. Its `branch` is the base to merge from. Its additional `backup` field names the branch to push to and defaults to `galere/active`. The two branches must differ. Use a private, dedicated repository.
+A backup is separate from project resources and uses the repository fields without `type`. Its `branch` is the base to merge from. Its additional `backup` field names the branch to push to and defaults to `galere/active`. The two branches must differ. Use a private, dedicated repository.
 
 ## Workflow fields
 

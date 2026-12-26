@@ -177,27 +177,30 @@ def workspace_device(value):
     cards_dir = root / "cards"
     path = cards_dir if cards_dir.exists() else root
     if not path.is_dir() or not os.access(path, os.W_OK | os.X_OK):
-        raise Error("Check write access to the cards scratch directory.")
+        raise Error("Check write access to the project scratch directory.")
     return path, path.stat().st_dev
 
 
 def check_scratch(value):
     if not isinstance(value, str) or len(value) > 4096:
-        raise InvalidFields({"workspace_root": "Enter a cards scratch directory or leave it empty."})
+        raise InvalidFields(
+            {"project_scratch_directory": "Enter a project scratch directory or leave it empty."}
+        )
     try:
-        root = Project.validate_workspace_root(value)
+        root = Project.validate_project_scratch_directory(value)
         if root:
             workspace_device(root)
     except (ValueError, OSError) as exc:
-        reason = str(exc) if isinstance(exc, ValueError) else "Check access to the cards scratch directory."
-        raise InvalidFields({"workspace_root": reason}) from None
+        reason = str(exc) if isinstance(exc, ValueError) else "Check access to the project scratch directory."
+        raise InvalidFields({"project_scratch_directory": reason}) from None
 
 
 def pause_invalid_scratch(store, project=""):
     """Check current settings outside the write lock. Old card bindings are independent."""
     with store.transaction(read=True) as tx:
         rows = tx.all(
-            """SELECT id, revision, json_extract(config,'$.workspace_root') AS root
+            """SELECT id, revision, coalesce(json_extract(config,'$.project_scratch_directory'),
+                json_extract(config,'$.workspace_root')) AS root
             FROM projects WHERE removed IS NULL AND paused=0 AND (?='' OR id=?)""",
             project,
             project,
@@ -222,7 +225,8 @@ def workspace_readings(store, project=""):
     """Probe configured and retained folders outside the reservation transaction."""
     with store.transaction(read=True) as tx:
         roots = tx.all(
-            """SELECT id AS project, json_extract(config,'$.workspace_root') AS root
+            """SELECT id AS project, coalesce(json_extract(config,'$.project_scratch_directory'),
+                json_extract(config,'$.workspace_root')) AS root
             FROM projects WHERE removed IS NULL AND (?='' OR id=?)
             UNION SELECT json_extract(settings,'$.project'), json_extract(settings,'$.root')
             FROM options WHERE name GLOB 'workspace-*' AND (?='' OR json_extract(settings,'$.project')=?)""",
@@ -436,7 +440,7 @@ class Scheduler:
             tx.project(project)["revision"] if project else "installation"
         )
         agent["identity"] = (
-            {r["name"]: selected_app(cfg, r, name)["slug"] + "[bot]" for r in cfg.get("repositories", [])}
+            {r["name"]: selected_app(cfg, r, name)["slug"] + "[bot]" for r in cfg.get("resources", [])}
             if not staff or name == "GitHubManager"
             else {}
         )
@@ -459,7 +463,7 @@ class Scheduler:
             # Snapshot only non-secret execution inputs. Credentials are scoped
             # and exchanged at launch. No model prompt or raw output in events.
             context["project"] = {
-                k: cfg[k] for k in ("name", "repositories", "apps", "operator", "label", "instructions")
+                k: cfg[k] for k in ("name", "resources", "apps", "operator", "label", "instructions")
             }
             context["project"]["workers"] = {name: {"app": cfg["workers"].get(name, {}).get("app")}}
             if staff:
@@ -677,7 +681,9 @@ class Scheduler:
                     incident(tx, {"project": project, "id": source_run, "card": card["id"]}, reason)
                     continue
                 root = (
-                    workspace.card_root(tx, card["id"]) if card["snapshot"] else cfg.get("workspace_root", "")
+                    workspace.card_root(tx, card["id"])
+                    if card["snapshot"]
+                    else cfg.get("project_scratch_directory", "")
                 )
                 if root in refused:
                     continue

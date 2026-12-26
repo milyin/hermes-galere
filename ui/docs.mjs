@@ -35,7 +35,7 @@ export const topics = {
   status: 'cards/#understand-a-cards-status',
   approval: 'cards/#approval-and-delivery',
   reports: 'cards/#decide-what-to-do-with-a-report',
-  workspace: 'cards/#sessions-and-workspaces',
+  scratch: 'cards/#sessions-and-card-scratch-directories',
   conversation: 'cards/#talk-to-a-worker',
   restart: 'cards/#retry-park-restart-or-delete',
   model: 'pipelines/#choose-a-model-and-instructions',

@@ -21,13 +21,13 @@ def test_scratch_draft_save_and_start(tmp_path, monkeypatch):
     link.symlink_to(root)
     (root / "cards").touch()
     for value in (str(link), str(root), str(root / "missing"), "../work"):
-        assert lab.service.read("check_scratch", {"workspace_root": value})["error"]
+        assert lab.service.read("check_scratch", {"project_scratch_directory": value})["error"]
         with pytest.raises(Error):
-            change(lab, lambda cfg: cfg.update(workspace_root=value))
+            change(lab, lambda cfg: cfg.update(project_scratch_directory=value))
     assert not lab.service.read("overview", {})["project"]["paused"]
     (root / "cards").unlink()
-    assert lab.service.read("check_scratch", {"workspace_root": str(root)}) == {"ok": True}
-    revision = change(lab, lambda cfg: cfg.update(workspace_root=str(root)))
+    assert lab.service.read("check_scratch", {"project_scratch_directory": str(root)}) == {"ok": True}
+    revision = change(lab, lambda cfg: cfg.update(project_scratch_directory=str(root)))
     root.rmdir()
     lab.engine.timers()
     with pytest.raises(Error, match="mounted"):
@@ -280,10 +280,10 @@ def test_enabled_technician_needs_a_managed_profile(tmp_path):
 def test_lost_previous_directory_only_blocks_its_own_card(tmp_path):
     old = tmp_path / "previous"
     old.mkdir()
-    lab = Lab(tmp_path / "store", workspace_root=str(old))
+    lab = Lab(tmp_path / "store", project_scratch_directory=str(old))
     first = lab.create()
     lab.engine.tick()
-    change(lab, lambda cfg: cfg.update(workspace_root=""))
+    change(lab, lambda cfg: cfg.update(project_scratch_directory=""))
     old.rmdir()
     second = lab.create()
     lab.act("Developer")
@@ -357,9 +357,9 @@ def test_manager_choices_use_verified_project_assignments(tmp_path, monkeypatch)
         assign("ProjectManager", 2, rev)
     updated = assign("ProjectManager", 2, updated)
     cfg = project_state()["config"]
-    repo = cfg["repositories"][0]
+    repo = cfg["resources"][0]
     assert len(cfg["apps"]) == 2 and repo["app"] == "default"
     for role in ("GitHubManager", "ProjectManager"):
         assert github.selected_app(cfg, repo, role) == app
     assign("GitHubManager", None, updated)
-    assert project_state()["config"]["repositories"][0]["identities"] == {"ProjectManager": "app-2"}
+    assert project_state()["config"]["resources"][0]["identities"] == {"ProjectManager": "app-2"}

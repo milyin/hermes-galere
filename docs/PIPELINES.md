@@ -203,4 +203,4 @@ Open **Workflow → Team → Memory** for a Worker. Review its notes, correct ou
 
 Each named Worker in each project has a separate `memory/<Worker>.md` file. A Worker can add notes with its result. Only the last 12,000 characters enter work prompts. The file can hold up to 256 KB. Notes enter the project’s Git history and [optional backup](SETUP.md#7-back-up-or-restore-configuration). Editing the current file does not erase older commits.
 
-[Staff](TEAM.md#staff) use Hermes profile memory. A Worker’s notes are separate from its [per-card conversation](CARDS.md#sessions-and-workspaces).
+[Staff](TEAM.md#staff) use Hermes profile memory. A Worker’s notes are separate from its [per-card conversation](CARDS.md#sessions-and-card-scratch-directories).

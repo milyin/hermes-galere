@@ -27,7 +27,7 @@ def catalog(tx, ids):
     for row in tx.all("SELECT config FROM projects WHERE removed IS NULL ORDER BY created,id"):
         cfg = row["config"]
         used = {w.get("app") for w in cfg["workers"].values()}
-        for repo in cfg["repositories"]:
+        for repo in cfg["resources"]:
             used.add(repo["app"])
             used.update(repo["identities"].values())
         if cfg.get("backup"):
@@ -85,7 +85,7 @@ def assign(service, data):
         if saved["revision"] != data["revision"]:
             raise Error("Project settings changed. Refresh and review the App.")
         cfg = saved["config"]
-    repo = next((r for r in cfg["repositories"] if r["name"] == data["repository"]), None)
+    repo = next((r for r in cfg["resources"] if r["name"] == data["repository"]), None)
     if not repo or role not in cfg["staff"]:
         raise Error("Choose a project manager and repository.")
     if number is None:

@@ -587,7 +587,7 @@ def test_linking_existing_card_to_github_reserves_issue_and_requires_external_ev
         lab.operator("card.edit", card=other, links=refs)
     with pytest.raises(Error, match="original task"):
         lab.operator("card.edit", card=bound, links={"task": ISSUE + "2"})
-    with pytest.raises(Error, match="external workspace"):
+    with pytest.raises(Error, match="on GitHub"):
         lab.operator("card.accept", card=bound)
     assert lab.board()[other]["source"] is None
 

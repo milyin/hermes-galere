@@ -58,7 +58,7 @@ Workers are named coding agents. Galère starts the Worker’s chosen harness an
 | Worker | What it does | When it runs by default |
 | --- | --- | --- |
 | Developer | Implements and tests the requested change. Opens a pull request (PR) or publishes a report. | First step of `develop` |
-| Reviewer | Checks a proposed delivery in its own local checkout. After a positive review, the default prompt asks the Reviewer to clear temporary files left by any Worker in this card’s scratch directory and keep only work results and evidence. On an umbrella, independently tests the integrated goal and challenges the Architect’s decision, including for a whole release. | After proposed code or an Architect’s completion assessment |
+| Reviewer | Checks a proposed delivery in its own local checkout. After a positive review, the default prompt asks the Reviewer to clear temporary files left by any Worker in the card scratch directory and keep only work results and evidence. On an umbrella, independently tests the integrated goal and challenges the Architect’s decision, including for a whole release. | After proposed code or an Architect’s completion assessment |
 | Merger | Checks prerequisites, prepares integration locally and merges approved PRs. | After your approval, for code changes |
 | Architect | Maintains [umbrella issues](CARDS.md#umbrella-issues), ranks goals, checks for regressions and partial merges, assesses completed task lists and [discusses reports with you](CARDS.md#decide-what-to-do-with-a-report). | On reports, on individual goals and in a daily project-wide review with optional earlier checks |
 
@@ -66,7 +66,7 @@ A **harness** is the program Galère uses to start and resume a Worker. In [Work
 
 Ollama Workers start read-only. They can summarize text and the last five commit subjects from each of the first eight checkouts. Their dialogue uses recent redacted session logs and has no interactive CLI to resume. See [local setup and permissions](SETUP.md#how-ollama-runs).
 
-A Worker keeps a [session and local checkouts](CARDS.md#sessions-and-workspaces) for each active card. A scheduled Worker starts a new session each time. [Worker memory](PIPELINES.md#worker-memory) carries notes between tasks in the same project.
+A Worker keeps a [session and local checkouts](CARDS.md#sessions-and-card-scratch-directories) for each active card. A scheduled Worker starts a new session each time. [Worker memory](PIPELINES.md#worker-memory) carries notes between tasks in the same project.
 
 ## What runs with your permissions
 

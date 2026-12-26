@@ -233,7 +233,7 @@ def test_edited_steps_and_worker_settings_apply_only_at_first_dispatch(tmp_path)
     assert steps.ROLE_PROMPTS["Reviewer"] in lab.trace[-1]["prompt"]
     prompt = lab.trace[-1]["prompt"]
     assert "After publishing a positive review, remove all temporary files" in prompt
-    assert "this card’s scratch directory, regardless of who created them" in prompt
+    assert "the card scratch directory, regardless of who created them" in prompt
     assert "Leave only work results" in prompt
     assert old["config"]["effort"] == pinned["workers"]["Reviewer"]["effort"] == "high"
     assert pinned["steps"]["review"]["prompt"] == old["context"]["step_prompt"]
@@ -746,7 +746,7 @@ def test_verification_uses_old_step_duties_and_current_identities_for_open_cards
 
     def verify(cfg, **kwargs):
         captured.append(kwargs.get("captured", ()))
-        return {app["slug"]: roles for app, roles in assignments(cfg, cfg["repositories"][0], **kwargs)}
+        return {app["slug"]: roles for app, roles in assignments(cfg, cfg["resources"][0], **kwargs)}
 
     monkeypatch.setattr(lab.service.apps, "verify", verify)
     assert "Developer" in lab.operator("verify", config=edited)["current-code"]

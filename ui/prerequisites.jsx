@@ -307,7 +307,7 @@ export function projectReady(groups, cfg) {
         requiredChecks.every((key) => item.checks?.[key]?.status === 'ready') &&
         Object.values(item.checks).every((check) => check.status === 'ready'),
     ) &&
-    cfg.repositories.every((repo) =>
+    cfg.resources.every((repo) =>
       groups.some(
         (item) =>
           item.repository === repo.name &&
@@ -427,7 +427,7 @@ export function ProjectChecks({ groups, cfg, busy, retry, action = 'verify' }) {
       </div>
       {!busy &&
         groups?.map((group, i) => {
-          const repository = cfg.repositories.find((x) => x.name === group.repository)
+          const repository = cfg.resources.find((x) => x.name === group.repository)
           if (!repository || !group.checks) return null
           const caption = group.identity + ' · ' + group.repository
           return (

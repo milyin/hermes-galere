@@ -83,7 +83,7 @@ const activityNames = {
   'card.park': 'Card parked',
   'card.unpark': 'Card unparked',
   'card.restart': 'Card restarted',
-  'workspace.saved': 'Scratch directory saved on restart',
+  'workspace.saved': 'Card scratch directory saved on restart',
   'card.delete': 'Card deleted',
   'card.terminate': 'Stop requested',
   'card.retry': 'Retry requested',
@@ -401,7 +401,7 @@ function Intake() {
         the work. <Doc topic="planning">Follow a project plan</Doc>
       </p>
       <div className="gl-row">
-        {p.repositories.map((r) => (
+        {p.resources.map((r) => (
           <IssueList key={r.name} repository={r.name} intake={p.label} />
         ))}
       </div>
@@ -607,7 +607,7 @@ export function Overview() {
     <>
       <Heading
         name={p.name}
-        note={p.repositories.map((repo, index) => (
+        note={p.resources.map((repo, index) => (
           <React.Fragment key={repo.name}>
             {index > 0 && ' / '}
             <Link url={'https://github.com/' + repo.name}>{repo.name}</Link> · {repo.branch}
@@ -1836,7 +1836,7 @@ export function RestartCard({ row, restart }) {
             : 'The card keeps its links.'}
         </p>
         <p>
-          Galère saves the entire card directory on disk, including clean checkouts. Review the saved
+          Galère saves the entire card scratch directory on disk, including clean checkouts. Review the saved
           folder on the card and remove it when safe.
         </p>
       </div>
@@ -1889,7 +1889,7 @@ export function CardSheet({ card }) {
                 onClick={() =>
                   confirm(
                     'Park card',
-                    'Stop work, discard queued messages and remove the entire card folder, including unpublished files. The card still reserves the issue. Unpark to rebuild clean directories and reuse any available harness history.',
+                    'Stop work, discard queued messages and remove the entire card scratch directory, including unpublished files. The card still reserves the issue. Unpark to rebuild clean directories and reuse any available harness history.',
                     'park',
                   )
                 }
@@ -1941,7 +1941,7 @@ export function CardSheet({ card }) {
       </p>
       {saved.length > 0 && (
         <details>
-          <summary>Scratch directories saved on restart ({saved.length})</summary>
+          <summary>Card scratch directories saved on restart ({saved.length})</summary>
           {saved.map((event) => (
             <p key={event.seq}>{event.message}</p>
           ))}

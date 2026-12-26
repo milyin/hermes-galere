@@ -815,8 +815,8 @@ def test_workspace_aliases_must_be_unique():
 
 @pytest.mark.parametrize("value", ["relative", "~/work", "/", "/folder/../other", "/bad\x00name"])
 def test_workspace_requires_absolute_folder(value):
-    with pytest.raises(Error, match="absolute cards scratch"):
-        Project.parse(project(workspace_root=value))
+    with pytest.raises(Error, match="absolute project scratch"):
+        Project.parse(project(project_scratch_directory=value))
 
 
 @pytest.mark.parametrize("custom", [True, False])
@@ -827,10 +827,10 @@ def test_workspace_follows_card_through_edits_reboot_and_park(tmp_path, custom):
     first, second = tmp_path / "first", tmp_path / "second"
     first.mkdir()
     second.mkdir()
-    lab = Lab(tmp_path / "data", workspace_root=str(first) if custom else "")
+    lab = Lab(tmp_path / "data", project_scratch_directory=str(first) if custom else "")
     files = History(lab.store, lab.project).files()
-    assert documents.parse(files)["workspace_root"] == (str(first) if custom else "")
-    assert "workspace_root" not in files["workflow"]
+    assert documents.parse(files)["project_scratch_directory"] == (str(first) if custom else "")
+    assert "project_scratch_directory" not in files["workflow"]
     card = lab.create()
     lab.engine.tick()
     dev = lab.active("Developer")
@@ -839,7 +839,7 @@ def test_workspace_follows_card_through_edits_reboot_and_park(tmp_path, custom):
     assert folder == root / "cards" / card / "Developer"
     folder.mkdir(parents=True)
     (folder / "test").write_text("temporary")
-    change(lab, lambda cfg: cfg.update(workspace_root=str(second)))
+    change(lab, lambda cfg: cfg.update(project_scratch_directory=str(second)))
     lab.boot()
     lab.act("Developer")
     review = lab.active("Reviewer")
@@ -864,7 +864,7 @@ def test_workspace_follows_card_through_edits_reboot_and_park(tmp_path, custom):
 
 def test_workspace_unavailable_or_redirected(tmp_path):
     root = tmp_path / "volume"
-    lab = Lab(tmp_path / "data", workspace_root=str(root))
+    lab = Lab(tmp_path / "data", project_scratch_directory=str(root))
     card = lab.create()
     lab.engine.tick()
     assert not lab.pending and not root.exists()

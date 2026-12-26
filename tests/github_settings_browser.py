@@ -55,7 +55,7 @@ def scenarios(w):
     w.has("Profile assignment saved to project Git")
     expect(w.button("Remove App 1")).to_be_disabled()
     w.audit("github-settings")
-    repo = w.home.overview()["project"]["config"]["repositories"][0]
+    repo = w.home.overview()["project"]["config"]["resources"][0]
     assert repo["identities"] == {"GitHubManager": "default"}
 
 

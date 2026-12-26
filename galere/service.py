@@ -107,7 +107,7 @@ class Service:
 
     def verify_changes(self, project, old, cfg, actor):
         staff_models.validate_efforts(self.store, project, cfg["staff"])
-        check_scratch(cfg.get("workspace_root", ""))
+        check_scratch(cfg.get("project_scratch_directory", ""))
 
         # A running project can dispatch immediately after this commit, without
         # another start check. Only probe newly selected tools/model settings.
@@ -182,7 +182,7 @@ class Service:
             return prerequisites.cached_models(self.store, data.get("harness"))
         if action == "check_scratch":
             try:
-                check_scratch(data.get("workspace_root"))
+                check_scratch(data.get("project_scratch_directory", data.get("workspace_root")))
             except InvalidFields as exc:
                 return {"error": str(exc)}
             return {"ok": True}
@@ -253,7 +253,7 @@ class Service:
         )
 
     def check_project(self, project, cfg):
-        check_scratch(cfg.get("workspace_root", ""))
+        check_scratch(cfg.get("project_scratch_directory", ""))
         prerequisites.require_tools(self.store, cfg, captured=self.captured(project))
         require_access(cfg, self.verify_project(project, cfg))
 
@@ -313,7 +313,7 @@ class Service:
         if action == "create":
             cfg, files = documents.initial(data["config"], data.get("workflow"))
             document_text(cfg)
-            check_scratch(cfg.get("workspace_root", ""))
+            check_scratch(cfg.get("project_scratch_directory", ""))
             starter = data.get("workflow") is None and "workers" not in data["config"]
             available = prerequisites.require_tools(self.store, None if starter else cfg)
             if starter:
@@ -365,7 +365,7 @@ class Service:
                 project = tx.project(p)
                 enabled = bool(tx.option("cron", {}).get("enabled"))
                 active = tx.all("SELECT id FROM projects WHERE removed IS NULL AND paused=0")
-            check_scratch(project["config"].get("workspace_root", ""))
+            check_scratch(project["config"].get("project_scratch_directory", ""))
             affected = data.get("affected", [])
             if (
                 not project["paused"]
@@ -521,7 +521,7 @@ class Service:
                 ):
                     raise Error("Use Restart card to choose a starting step in the latest pipeline.")
                 if name in {"accept", "close"} and row["source"]:
-                    raise Error("Confirm this decision in the external workspace")
+                    raise Error("Confirm this decision on GitHub.")
                 if name == "accept":
                     data = {**data, "evidence": {"operator": "WebApp", "at": tx.at}}
                 return cards.command(tx, p, row["id"], name, data)

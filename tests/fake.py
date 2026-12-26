@@ -43,12 +43,13 @@ async def webapp_request(application, route, *, json=None):
 def project(**overrides):
     cfg = dict(
         name="Test",
-        repositories=[dict(name="demo/project")],
         operator="operator",
         label="build",
         schedules={},
         apps=dict(default=dict(id=1, installation=1, slug="example")),
     )
+    if "repositories" not in overrides:
+        cfg["resources"] = [dict(type="github_repository", name="demo/project", branch="main")]
     return {**cfg, **overrides}
 
 

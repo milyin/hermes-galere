@@ -78,7 +78,7 @@ def test_api_keeps_field_locations_without_raw_input(browser):
     result = client(
         "/action", json=dict(action="create", data={"config": project(repositories=[{"name": "bad url"}])})
     ).json()
-    assert set(result["fields"]) == {"repositories.0.name"}
+    assert set(result["fields"]) == {"resources.0.name"}
     assert "owner/repository" in result["error"]
     result = client("/view", json=dict(action="template", data={"config": project()})).json()
     assert result["value"]["default_pipeline"] == "develop"
@@ -208,7 +208,7 @@ def test_owner_side_field_errors_survive_a_profile_switch(browser, monkeypatch):
     monkeypatch.setattr(host, "hermes", lambda store, _cmd, _flag, nonce, **kw: owner.apply(store, nonce))
     payload = project(repositories=[dict(name="demo/project", branch="bad branch")])
     result = client("/action", json=dict(action="verify", data=dict(config=payload))).json()
-    assert not result["ok"] and "repositories.0.branch" in result["fields"]
+    assert not result["ok"] and "resources.0.branch" in result["fields"]
     with lab.store.transaction(read=True) as tx:
         assert not tx.one("SELECT 1 FROM options WHERE name LIKE 'owner-%'")
 
@@ -397,7 +397,9 @@ def test_published_read_examples_use_live_handlers(browser):
     initial = client("/view", json={"action": "overview"}).json()["value"]
     assert len(client("/view", json=preview).json()["value"]) == 3
     template = client("/view", json=form).json()["value"]
-    assert template["repositories"] == [dict(name="acme/widget", branch="main", app="default", identities={})]
+    assert template["resources"] == [
+        dict(type="github_repository", name="acme/widget", branch="main", app="default", identities={})
+    ]
     request = {
         "action": "preview",
         "data": {"config": template, "pipeline": "develop", "state": "develop", "reply": json.dumps(reply)},
@@ -454,7 +456,7 @@ def test_documented_configuration_matches_the_project_template():
     local = combined["workers"]["Librarian"]
     assert local["harness"] == "ollama" and local["model"] == "qwen2.5-coder:7b"
     assert local["effort"] == "none" and not local["ollama_shell"]
-    assert combined["repositories"][0]["identities"]["Reviewer"] == "review"
+    assert combined["resources"][0]["identities"]["Reviewer"] == "review"
     assert combined["pipelines"]["develop"]["states"]["review"]["step"] == "inspect"
     for section, fields in (
         ("Project fields", (*documents.PROJECT, "version")),
