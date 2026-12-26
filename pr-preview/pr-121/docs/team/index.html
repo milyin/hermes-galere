@@ -164,7 +164,7 @@
 </tr>
 <tr>
 <td>Reviewer</td>
-<td>Checks a proposed delivery in its own local checkout. After a positive review, the default prompt asks the Reviewer to clear temporary files left by any Worker in this card’s scratch directory and keep only work results and evidence. On an umbrella, independently tests the integrated goal and challenges the Architect’s decision, including for a whole release.</td>
+<td>Checks a proposed delivery in its own local checkout. Before accepting, clears temporary files across <a href="/hermes-galere/pr-preview/pr-121/docs/configuration/#project-scratch-directory">all Workers on the card</a> and preserves unpublished work. On an umbrella, independently tests the integrated goal and challenges the Architect’s decision, including for a whole release.</td>
 <td>After proposed code or an Architect’s completion assessment</td>
 </tr>
 <tr>
@@ -181,12 +181,12 @@
 </table></div>
 <p>A <strong>harness</strong> is the program Galère uses to start and resume a Worker. In <a href="/hermes-galere/pr-preview/pr-121/docs/pipelines/#choose-a-model-and-instructions">Workflow → Team</a>, you could choose Codex CLI for Developer and GitHub Copilot CLI for Reviewer. Each keeps a separate conversation on the same card. A <strong>model</strong> is the AI that program calls. <strong>Reasoning effort</strong> is a request to that model for how much reasoning to use. Check model support before overriding the default.</p>
 <p>Ollama Workers start read-only. They can summarize text and the last five commit subjects from each of the first eight checkouts. Their dialogue uses recent redacted session logs and has no interactive CLI to resume. See <a href="/hermes-galere/pr-preview/pr-121/docs/setup/#how-ollama-runs">local setup and permissions</a>.</p>
-<p>A Worker keeps a <a href="/hermes-galere/pr-preview/pr-121/docs/cards/#sessions-and-workspaces">session and local checkouts</a> for each active card. A scheduled Worker starts a new session each time. <a href="/hermes-galere/pr-preview/pr-121/docs/pipelines/#worker-memory">Worker memory</a> carries notes between tasks in the same project.</p>
+<p>A Worker keeps a <a href="/hermes-galere/pr-preview/pr-121/docs/cards/#sessions-and-card-scratch-directories">session and local checkouts</a> for each active card. A scheduled Worker starts a new session each time. <a href="/hermes-galere/pr-preview/pr-121/docs/pipelines/#worker-memory">Worker memory</a> carries notes between tasks in the same project.</p>
 <h2 id="what-runs-with-your-permissions">What runs with your permissions<a class="permalink" href="#what-runs-with-your-permissions" aria-label="Link to What runs with your permissions">#</a></h2>
 <p>Use trusted repositories and protect the gateway account. All Staff can run terminal commands under Hermes policy. On a local terminal, this can include host files and the network. Workers with shell access can run commands without asking, use the network and change any file the Hermes account can change, including files outside their checkouts. Galère requests full access for its <a href="/hermes-galere/pr-preview/pr-121/docs/setup/#how-codex-runs">Codex</a> and <a href="/hermes-galere/pr-preview/pr-121/docs/setup/#how-copilot-runs">Copilot</a> sessions. Workers publish through the App. Limit the App’s permissions and keep branch protections in place. Hermes and the coding tools can incur charges while the WebApp is closed.</p>
 <p><a href="/hermes-galere/pr-preview/pr-121/docs/setup/#check-gateway-tools">Prepare the accounts</a> or <a href="/hermes-galere/pr-preview/pr-121/docs/first-issue/">follow one issue through the team</a>.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/1565e834dfe3e30815ec8a74b737bdbd1b4c2f23/docs/TEAM.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/74d7146d7b81e9e2363b51caa3c0d98e3757493a/docs/TEAM.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-121/docs/"><span>Previous</span>Documentation</a><a href="/hermes-galere/pr-preview/pr-121/docs/setup/"><span>Next</span>Install Galère</a>
         </nav>
