@@ -66,10 +66,11 @@ Manual changes to GitHub cards can be reconciled on the next Manager check. Keep
 
 Choose **Cards → Tree** to see which tasks need each other. Follow the branches on the left from a prerequisite to its indented dependents. In the example below, #49 needs #46, which needs #42. Choose **List** to return to priority order. Galère remembers the view for this project on this device.
 
-![A search for rotation shows two branches under #42 and lists two filtered dependents](images/card-tree.png)
+![The rotation guide in #49 has a branch listing two filtered prerequisites, open #53 and closed #51](images/card-tree.png)
 
 - When several prerequisites are visible, the card appears once under the first in priority order. The other prerequisites link to it in a slim **Also needed by** row.
-- A slim **Filtered dependents** row lists direct dependents hidden by your search or workflow filters. **Filtered prerequisites** lists hidden prerequisites. A card with no visible prerequisite starts its own branch.
+- A card with no visible prerequisite starts its own branch. A search or filter can hide direct prerequisites and dependents. They appear in separate **Filtered** rows one level below the card. Hover over a row to see which relationship it shows.
+- Each filtered row lists open cards first. In the example, **Filtered open #53, closed #51** lists two prerequisites of #49.
 - Select an issue number or a short ID in a slim row to open that card without changing the filter. Matching issue numbers from different repositories include the repository name.
 
 In **Cards**, select the number in the **Priority** column, or open a card and choose **Edit priority**. Enter the new base priority and choose **Save priority**. This changes only the card’s priority. The list shows the effective priority used for scheduling, so a higher inherited priority or a plan can keep the card in the same position. Editing the base priority leaves the Architect’s plan unchanged.
@@ -102,15 +103,19 @@ In **Cards**, read across a row to see where work is, what is running and what m
 
 | Column | What it tells you |
 | --- | --- |
-| Current step | The assigned Worker, decision or automatic check, with the pipeline and step names underneath. A step that needs intervention also shows **Blocked**, **Stalled** or **Invalid pipeline**. |
+| Current step | The assigned Worker, decision or automatic check, followed by its route and step. A step that needs intervention also shows **Blocked**, **Stalled** or **Invalid pipeline**. |
 | Run | The Worker on the active run and whether the slot is reserved, the turn is running or Galère is verifying the reply. A chat may involve a different Worker from the step assignment. |
-| Last outcome | The last recorded result in this execution, including decisions and automatic checks. A dash means no result yet. Restarting starts a new execution. |
+| Last outcome | The Worker, decision or automatic check that produced the latest result in this execution, followed by its route and step and a badge with the result. A dash means no result yet. Restarting starts a new execution. |
 | Hold | **Operator control** freezes automation while you talk to a Worker. **Parked** keeps history and releases the checkouts. |
 | Unmet prerequisites | Each prerequisite that still prevents progress. Select a title to open that card. Open the dependent card to see all prerequisites and closure requirements. |
 
-For example, after you approve two stacked PRs, both cards can show `develop / merge` and the outcome `approve`. One row shows **Merger · Running**. The other shows **No active run** and names the first card under **Unmet prerequisites**. The Merger can start the second task once the first closes and capacity is available.
+In both columns, **Route / step** shows the pipeline name first and the step name second. Select the link to open that step in the card’s captured workflow, even if the card has moved to another route. While a card waits for a Worker slot, the links open previews from the current project settings.
 
-[View both approved cards at the merge step](images/merge-cards.png)
+An automatic check can move a queued card to another route. For example, if `gate / check` returns `satisfied` and sends the card to `develop / develop`, **Last outcome** opens the check on `gate` and **Current step** opens the Developer step on `develop`. [View both route previews](images/queued-route.png)
+
+For example, after you approve two stacked PRs, both cards can show **Merger** at `develop / merge`. Under **Last outcome**, **Delivery decision** at `develop / decision` shows `approve`. One row shows **Merger · Running**. The other shows **No active run** and names the first card under **Unmet prerequisites**. The Merger can start the second task once the first closes and capacity is available.
+
+[View both approved cards at the merge step](images/merge-cards.png) · [Open the decision that produced the outcome](images/outcome-route.png)
 
 ### Find cards by workflow details
 
