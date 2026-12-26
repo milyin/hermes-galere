@@ -134,7 +134,7 @@ def _thread(session):
 
 def resume_command(session):
     """Offer a shell command only for an existing Worker session, never a new conversation."""
-    if session["harness"] not in harness.NAMES or not NAME.fullmatch(session["worker"]):
+    if session["harness"] not in harness.INTERACTIVE or not NAME.fullmatch(session["worker"]):
         return None
     try:
         _thread(session)
@@ -213,7 +213,7 @@ def _resume(cwd, env, config, thread, descriptors):
         {k: os.environ[k] for k in ("TERM", "COLORTERM", "TERM_PROGRAM", "LANGUAGE") if k in os.environ}
     )
     name = config["harness"]
-    if name not in harness.NAMES:
+    if name not in harness.INTERACTIVE:
         raise Error("This Worker does not support direct terminal access.")
     if name == "copilot":
         args = copilot.arguments(config, thread, interactive=True)
@@ -236,7 +236,7 @@ def _resume(cwd, env, config, thread, descriptors):
 def _take(store, session):
     project, key, worker = session["project"], session["card"], session["worker"]
     name = session["harness"]
-    if name not in harness.NAMES:
+    if name not in harness.INTERACTIVE:
         raise Error("This Worker does not support direct terminal access.")
     label = harness.NAMES[name]
     if not sys.stdin.isatty() or not sys.stdout.isatty():

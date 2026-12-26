@@ -167,13 +167,22 @@ class Staff(Agent):
 
 
 class Worker(Agent):
-    harness: Literal["codex", "copilot"] = "codex"
+    harness: Literal["codex", "copilot", "ollama"] = "codex"
+    ollama_shell: bool = False
     effort: Effort | Literal["max"] = "high"
     role: Literal["Developer", "Reviewer", "Merger", "Architect", "Custom"] = "Custom"
     app: Name | None = None
 
     @model_validator(mode="after")
     def valid_effort(self):
+        if self.harness == "ollama":
+            from .ollama import local_tag
+
+            if self.model and not local_tag(self.model):
+                raise ValueError("Choose a local Ollama tag such as qwen2.5-coder:7b.")
+            self.effort = "none"
+        elif self.ollama_shell:
+            raise ValueError("Enable Ollama shell access only for an Ollama Worker.")
         if self.effort == "max" and self.harness != "copilot":
             raise ValueError("Choose max only for a Copilot model that supports it.")
         return self
@@ -330,6 +339,7 @@ class Settings(Document):
     memory_mib: int = Field(default=1024, ge=0)
     disk_mib: int = Field(default=2048, ge=0)
     cpu_percent: int = Field(default=95, ge=0, le=100)
+    cpu_temperature_c: int = Field(default=0, ge=0)
     retries: int = Field(default=2, ge=0, le=10)
     detail_days: int = Field(default=30, ge=1, le=3650)
     detail_mib: int = Field(default=512, ge=1)
@@ -351,7 +361,10 @@ class Settings(Document):
 
 
 def settings(tx):
-    return tx.option("settings") or Settings().model_dump()
+    value = tx.option("settings") or Settings().model_dump()
+    # Existing installations saved their limits before temperature monitoring.
+    value.setdefault("cpu_temperature_c", 0)
+    return value
 
 
 def selected_app(cfg, repo, agent):

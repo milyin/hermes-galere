@@ -7,6 +7,7 @@ export const topics = {
   tools: 'setup/#prerequisites',
   codex: 'setup/#how-codex-runs',
   copilot: 'setup/#how-copilot-runs',
+  ollama: 'setup/#how-ollama-runs',
   gateway: 'team/#gateway',
   operator: 'team/#operator',
   app: 'team/#github-app',

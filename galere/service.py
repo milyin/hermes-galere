@@ -305,6 +305,8 @@ class Service:
             if starter:
                 for worker in cfg["workers"].values():
                     worker["harness"] = next(iter(available))
+                    if worker["harness"] == "ollama":
+                        worker["effort"] = "none"
             # A fresh, repository-scoped grant is stronger than an earlier App readiness result.
             require_access(cfg, self.apps.verify(cfg))
             diagnostics.step("Save a paused project in local Git")

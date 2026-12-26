@@ -48,7 +48,7 @@ class BrowserHome:
         self.staff = None
         self.secret = ""
         self.tools = TOOLS.copy()
-        self.versions = {"codex": "0.180.0", "copilot": "1.0.129"}
+        self.versions = {"codex": "0.180.0", "copilot": "1.0.129", "ollama": "0.40.25"}
         self.login = True
         self.copilot_login = True
         self.suspended = False
@@ -82,6 +82,7 @@ class BrowserHome:
             ("galere.service", "Service", lambda store: self.service),
             ("galere.codex", "check_access", self.access),
             ("galere.copilot", "check_access", self.copilot_access),
+            ("galere.ollama", "check_access", self.ollama_access),
         ]:
             target = (
                 patch(module + "." + name, fn) if isinstance(module, str) else patch.object(module, name, fn)
@@ -99,6 +100,15 @@ class BrowserHome:
             models={"fixture-model": ["medium", "high"], "fast-codex": ["low"]},
             access="dangerFullAccess",
             approval="never",
+        )
+
+    def ollama_access(self, store):
+        return dict(
+            model="qwen2.5-coder:7b",
+            models={"qwen2.5-coder:7b": [], "example:3b": []},
+            access="local",
+            approval="never",
+            backend="http",
         )
 
     def copilot_access(self, store):
@@ -565,10 +575,10 @@ def prerequisites(w):
         ["Item", "Requirement", "Availability", "Configuration"]
     )
     expect(table.get_by_role("rowheader")).to_have_text(
-        ["Git", "GitHub CLI (gh)", "Codex CLI", "Copilot CLI", "GitHub App"]
+        ["Git", "GitHub CLI (gh)", "Codex CLI", "Copilot CLI", "Ollama", "GitHub App"]
     )
     expect(table.get_by_text("Required", exact=True)).to_have_count(2)
-    expect(table.get_by_text("Codex or Copilot", exact=True)).to_have_count(1)
+    expect(table.get_by_text("Codex, Copilot or Ollama", exact=True)).to_have_count(1)
     expect(table.get_by_text("Installed", exact=True)).to_have_count(3)
     w.has("At least one")
     w.has("No key")
@@ -923,9 +933,11 @@ def settings(w):
     w.click("Save installation settings")
     expect(w.field("CPU limit (%)")).to_be_focused()
     w.field("CPU limit (%)").fill("92")
+    w.field("CPU temperature limit (°C)").fill("85")
     w.click("Save installation settings")
     w.has("Changes saved")
     assert w.home.overview()["settings"]["cpu_percent"] == 92
+    assert w.home.overview()["settings"]["cpu_temperature_c"] == 85
     w.root.locator(".gl-message").get_by_role("button", name="View diagnostic log").click()
     expect(w.dialog("Diagnostic log")).to_contain_text("Saving installation settings")
     w.click("Close log")

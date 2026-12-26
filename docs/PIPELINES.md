@@ -85,7 +85,7 @@ Galère rejects missing destinations, unreachable positions, incompatible inputs
 Open **Workflow → Team** and choose **Edit** beside a project agent. Choose **Apply to draft** and **Save changes**. Staff and scheduled work use the new settings on their next run. Card work uses the settings saved when the card starts. For the shared Technician and Repair Service, use **Settings → Services → Installation Staff**.
 
 - **Role** selects scheduled duties and the default goal. **Role prompt** describes what the Worker should achieve across assignments. Use **Use default role prompt** to restore the supplied goal. The Merger role is reserved for approved integration.
-- **Harness** selects the CLI for this Worker. Choose [Codex](SETUP.md#how-codex-runs) or [GitHub Copilot](SETUP.md#how-copilot-runs) independently for each Worker. For a Staff profile, set its **Hermes provider** to override the profile default.
+- **Harness** selects how a Worker runs. Choose [Codex](SETUP.md#how-codex-runs), [GitHub Copilot](SETUP.md#how-copilot-runs) or [Ollama](SETUP.md#how-ollama-runs) independently for each Worker. For a Staff profile, set its **Hermes provider** to override the profile default.
 - **Model** accepts a model ID available to that account. Leave it empty for the default. Choose a supported **Reasoning** effort. Higher effort may increase cost and run time.
 - For a Staff member, **Prompt override** adds to the profile’s base instructions. For a Worker, **Operations → Operation prompt** defines what to do on that step. Keep task requirements in the issue. Galère generates the [result format](CONTRACTS.md#worker-protocol).
 - A Worker can use its own [GitHub App](SETUP.md#several-repositories-or-apps). A repository’s assignment for that agent takes precedence.
@@ -94,13 +94,17 @@ Open **Workflow → Team** and choose **Edit** beside a project agent. Choose **
 
 **Use Copilot for review.** Sign in on the [gateway](TEAM.md#gateway) with `copilot login`. In **Workflow → Team**, edit **Reviewer**. Choose **Copilot** under **Harness**, then **Load Copilot models**. Choose a model and a supported reasoning level. Use **Apply to draft → Save changes**. Leave **Developer** on Codex. The next card to start can run both tools in sequence without changing the pipeline.
 
-**Reuse or refresh a list.** After you load models, Galère saves the list, default model and reasoning levels on the gateway for all Workers and projects using that CLI. The next time you open a Worker or switch harnesses, **Saved list** identifies the stored choices. Choose **Check models again** at any time, especially after changing accounts, providers or defaults. A failed refresh leaves the last list available for the same CLI version.
+**Use Ollama for a routine.** Choose **Add Worker**, name it `Librarian` and keep **Role → Custom**. Set **Harness → Ollama**, choose **Load Ollama models** and select an installed tag. Leave **Allow shell commands** off. Write a narrow goal such as “Summarize the five most recent commits in three bullets. Include commit hashes for reference.” Choose **Apply to draft → Save changes**. Assign this Worker to a [routine](SCHEDULES.md#set-a-schedule) when the project needs it. Reasoning effort is managed by the local model.
 
-If Galère detects a different CLI version or can’t verify the version, it clears that CLI’s list. Load the models again or enter a model ID manually. The other CLI’s list stays available.
+[![The Add Worker form with Ollama, the local Qwen model and shell access turned off.](images/ollama-worker.png)](images/ollama-worker.png)
 
-**Enter a model manually.** A saved list marks missing model IDs and reasoning levels as **(not listed)**. You can still edit the Worker’s prompt and keep those settings. Choose **Enter model ID** to type an ID or select a different reasoning level, even after a failed refresh. **Choose from list** returns to the picker. Switching between the two keeps your model and reasoning level.
+**Reuse or refresh a list.** After you load models, Galère saves the list, default model and reasoning levels on the gateway for all Workers and projects using that harness. The next time you open a Worker or switch harnesses, **Saved list** identifies the stored choices. Choose **Check models again** at any time, especially after changing accounts, providers, defaults or locally installed tags. A failed refresh leaves the last list available for the same harness version.
 
-A running project checks new CLI, model and reasoning settings for either tool before saving. On a paused project, you can configure a tool first and sign in before starting.
+If Galère detects a different harness version or can’t verify the version, it clears that harness’s list. Load the models again or enter a model ID manually. The other lists stay available.
+
+**Enter a model manually.** A saved list marks missing model IDs and reasoning levels as **(not listed)**. You can still edit the Worker’s prompt and keep those settings. Choose **Enter model ID** to type an ID or a local Ollama tag, even after a failed refresh. **Choose from list** returns to the picker. Switching between the two keeps your model and reasoning level.
+
+A running project checks new harness, model and reasoning settings before saving. On a paused project, you can configure a tool first and sign in before starting.
 
 [![Reviewer using the saved Copilot list with options to check models again or enter a model ID.](images/copilot-models.png)](images/copilot-models.png)
 

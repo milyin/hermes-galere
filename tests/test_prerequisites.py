@@ -12,7 +12,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from galere import api, codex, copilot, github, host, keys, owner, prerequisites
+from galere import api, codex, copilot, github, host, keys, ollama, owner, prerequisites
 from galere.config import InvalidFields
 from galere.github import Apps
 from galere.service import Service
@@ -554,11 +554,15 @@ def both(gateway, monkeypatch):
     gateway.tools["copilot"] = True
     gateway.versions = {
         "codex": b"codex-cli 0.180.0\n",
+        "ollama": b"ollama version is 0.40.25\n",
         "copilot": b"GitHub Copilot CLI 1.0.129.\nRun 'copilot update' to check for updates.\n",
     }
 
     def version(folder, env, name, *args):
         assert args == (("--no-auto-update", "--version") if name == "copilot" else ("--version",))
+        if name == "ollama":
+            assert env["OLLAMA_HOST"] == ollama.URL and env["HOME"] == folder
+            assert set(env) == {"PATH", "LC_ALL", "HOME", "OLLAMA_HOST"}
         return gateway.versions[name]
 
     monkeypatch.setattr(prerequisites, "_command", version)
@@ -566,36 +570,59 @@ def both(gateway, monkeypatch):
     return gateway
 
 
-def test_worker_catalog_is_shared_by_version_and_only_refreshes_on_request(both, monkeypatch):
+@pytest.mark.parametrize(
+    "name,adapter,changed",
+    [
+        ("codex", codex, b"codex-cli 0.181.0"),
+        ("copilot", copilot, b"GitHub Copilot CLI 1.0.128."),
+        ("ollama", ollama, b"ollama version is 0.40.26"),
+        ("ollama", ollama, b"ollama version is 0.40.25\nWarning: client version is 0.40.26"),
+    ],
+)
+def test_worker_catalog_is_shared_by_version_and_only_refreshes_on_request(
+    both, monkeypatch, name, adapter, changed
+):
     service = both.service
-    codex_request = {"harness": "codex"}
-    copilot_request = {"harness": "copilot"}
-    with pytest.raises(InvalidFields, match="codex or copilot"):
+    both.tools["ollama"] = True
+    local = dict(model="local:7b", models={"local:7b": []}, backend="http")
+    monkeypatch.setattr(ollama, "check_access", lambda _: local)
+    request = {"harness": name}
+    with pytest.raises(InvalidFields, match="codex, copilot or ollama"):
         service.read("worker_models", {"harness": ["codex"]})
     both.inspect()
-    assert service.read("worker_models", codex_request) is None
-    first = service.operator("check_tools", codex_request)
-    service.operator("check_tools", copilot_request)
+    saved = {}
+    for tool in both.versions:
+        assert service.read("worker_models", {"harness": tool}) is None
+        result = service.operator("check_tools", {"harness": tool})
+        saved[tool] = {k: result[k] for k in ("model", "models")}
     reopened = Service(Store(service.store.root))
 
     def fail(_):
-        raise Error("Sign in again")
+        raise Error("Unavailable")
 
-    monkeypatch.setattr(codex, "check_access", fail)
-    with pytest.raises(InvalidFields, match="Sign in again"):
-        service.operator("check_tools", codex_request)
-    assert reopened.read("worker_models", codex_request) == {k: first[k] for k in ("model", "models")}
-    updated = dict(model="new", models={"new": ["low"]})
-    monkeypatch.setattr(codex, "check_access", lambda _: updated)
-    service.operator("check_tools", codex_request)
-    assert reopened.read("worker_models", codex_request) == updated
+    monkeypatch.setattr(adapter, "check_access", fail)
+    with pytest.raises(InvalidFields, match="Unavailable"):
+        service.operator("check_tools", request)
+    assert reopened.read("worker_models", request) == saved.pop(name)
+    updated = dict(model="new:7b", models={"new:7b": []})
+    monkeypatch.setattr(adapter, "check_access", lambda _: updated)
+    service.operator("check_tools", request)
+    assert reopened.read("worker_models", request) == updated
 
-    previous = both.versions["codex"]
-    both.versions["codex"] = b"codex-cli 0.181.0"
-    assert reopened.read("worker_models", codex_request) is None
-    both.versions["codex"] = previous
-    assert service.read("worker_models", codex_request) is None
-    assert service.read("worker_models", copilot_request) == {k: ACCESS[k] for k in ("model", "models")}
+    previous = both.versions[name]
+    both.versions[name] = changed
+    assert reopened.read("worker_models", request) is None
+    both.versions[name] = previous
+    assert service.read("worker_models", request) is None
+    for tool, catalog in saved.items():
+        assert service.read("worker_models", {"harness": tool}) == catalog
+
+
+def test_ollama_version_without_a_running_server(both):
+    both.versions["ollama"] = (
+        b"Warning: could not connect to a running Ollama instance\nWarning: client version is 0.40.25\n"
+    )
+    assert prerequisites._harness_version(both.service.store, "ollama") == "0.40.25"
 
 
 def test_unknown_version_never_reuses_a_catalog_or_prevents_live_load(both, monkeypatch):
@@ -620,10 +647,11 @@ def test_setup_either_cli_and_explicit_team_choices(both, monkeypatch):
     assert {key for key, row in report["checks"].items() if row.get("group") == "coding"} == {
         "codex",
         "copilot",
+        "ollama",
     }
     assert set(report["starter_workers"]) == set(mixed())
     assert do("check_tools", {"harness": "copilot"}) == ACCESS
-    with pytest.raises(Error, match="codex or copilot"):
+    with pytest.raises(Error, match="codex, copilot or ollama"):
         do("check_tools", {"harness": "custom"})
     first = do("create", {"config": project()})
     with both.service.store.transaction(read=True) as tx:
@@ -647,7 +675,7 @@ def test_setup_either_cli_and_explicit_team_choices(both, monkeypatch):
         do("create", {"config": project(name="No fallback", workers=mixed())})
     monkeypatch.setattr(copilot, "check_access", unavailable)
     assert not both.inspect()["ready"] and not both.inspect()["can_restore"]
-    with pytest.raises(InvalidFields, match="Set up Codex or Copilot"):
+    with pytest.raises(InvalidFields, match="Set up Codex, Copilot or Ollama"):
         do("create", {"config": project()})
 
 
@@ -760,4 +788,23 @@ def test_codex_model_edits_checked_when_active_or_at_start(both):
     service.projects.pause(pid, True)
     do("configure", update)
     with pytest.raises(InvalidFields, match="Codex model fast supports"):
+        do("resume", {"project": pid})
+
+
+def test_ollama_only_team_and_explicit_check_without_sign_in(both, monkeypatch):
+    access = dict(model="local:7b", models={"local:7b": []}, access="local", approval="never", backend="http")
+    monkeypatch.setattr(ollama, "check_access", lambda _: access)
+    both.tools.update(codex=False, copilot=False, ollama=True)
+    report = both.inspect()
+    assert report["ready"] and report["checks"]["ollama"]["model"] == "local:7b"
+    do = both.service.operator
+    assert do("check_tools", {"harness": "ollama"}) == access
+    pid = do("create", {"config": project(name="Local")})
+    assert do("check_tools", {"project": pid}) == access
+    with both.service.store.transaction(read=True) as tx:
+        team = tx.project(pid)["config"]["workers"]
+        assert all(w["harness"] == "ollama" and w["effort"] == "none" for w in team.values())
+        assert not any(w.get("ollama_shell") for w in team.values())
+    both.tools["ollama"] = False
+    with pytest.raises(InvalidFields, match="Ollama CLI"):
         do("resume", {"project": pid})

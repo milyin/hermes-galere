@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import tempfile
 import time
 
-from . import codex, copilot, diagnostics, documents, harness, host, keys
+from . import codex, copilot, diagnostics, documents, harness, host, keys, ollama
 from .config import InvalidFields
 from .github import git_auth
 from .store import Error
@@ -31,8 +32,18 @@ def _harness_version(store, name):
     args = ["--no-auto-update"] if name == "copilot" else []
     env = host.environment(host.home(store), worker=True)
     try:
+        if name == "ollama":
+            # Use the same loopback service as the tag probe, without account or proxy settings.
+            with tempfile.TemporaryDirectory(dir=store.root) as folder:
+                local = dict(
+                    PATH=env.get("PATH", os.defpath), HOME=folder, LC_ALL="C", OLLAMA_HOST=ollama.URL
+                )
+                output = _command(folder, local, name, "--version")
+            # A mismatched client or a stopped service adds a separate client version line.
+            versions = re.findall(rb"(?:ollama|client) version is (\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)", output)
+            return b"/".join(versions).decode("ascii") or None
         output = _command(store.root, env, name, *args, "--version")
-    except Error:
+    except (Error, OSError):
         return None
     # Keep only the version, never CLI diagnostics or update messages.
     match = re.search(rb"\b\d+\.\d+\.\d+(?:[-+][\w.+-]+)?", output.partition(b"\n")[0])
@@ -41,7 +52,7 @@ def _harness_version(store, name):
 
 def _check_harness(name):
     if not isinstance(name, str) or name not in harness.NAMES:
-        raise InvalidFields({"harness": "Choose codex or copilot."})
+        raise InvalidFields({"harness": "Choose codex, copilot or ollama."})
 
 
 def cached_models(store, name):
@@ -101,7 +112,13 @@ def tools(store, required=None):
     """Probe only the selected CLIs on a project start. Setup offers all alternatives."""
     present = host.prerequisites()
     checks, access = {}, {}
-    probes = {"git": _git, "gh": _gh, "codex": codex.check_access, "copilot": copilot.check_access}
+    probes = {
+        "git": _git,
+        "gh": _gh,
+        "codex": codex.check_access,
+        "copilot": copilot.check_access,
+        "ollama": ollama.check_access,
+    }
     for name, probe in probes.items():
         coding = name in harness.NAMES
         if coding and required is not None and name not in required:
@@ -132,7 +149,7 @@ def tools(store, required=None):
 
 
 def require_tools(store, cfg=None, *, captured=(), selected=None):
-    """An installation needs either CLI. A project needs each CLI its Workers will use."""
+    """An installation needs one harness. A project needs each harness its Workers will use."""
     workers = []
     if selected is not None:
         _check_harness(selected)
@@ -153,7 +170,7 @@ def require_tools(store, cfg=None, *, captured=(), selected=None):
             raise InvalidFields({"prerequisites": f"{label} needs attention. " + checks[name]["error"]})
     if not required and not access:
         errors = " ".join(checks[name]["error"] for name in harness.NAMES)
-        raise InvalidFields({"prerequisites": "Set up Codex or Copilot. " + errors})
+        raise InvalidFields({"prerequisites": "Set up Codex, Copilot or Ollama. " + errors})
     for name, label in harness.NAMES.items():
         if required and name in required and name not in access:
             users = sorted({who for who, worker, _ in workers if worker["harness"] == name})
