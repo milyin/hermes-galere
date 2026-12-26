@@ -327,6 +327,26 @@ def scenarios(w):
     expect(saved).to_contain_text(card + ".restart-1")
     expect(saved).to_contain_text("Developer (demo/project)")
     w.audit("restart-recovery")
+    w.close()
+    w.nav("Runs")
+    w.click("Event journal")
+    recovery = w.root.locator(".gl-event").filter(has_text="Scratch directory saved on restart")
+    expect(recovery).to_contain_text(card_name)
+    expect(w.root).not_to_contain_text(card)
+    w.audit("restart-journal")
+
+    app.operator("card.delete", dict(project=project, card=card_name))
+    w.click("Refresh")
+    expect(recovery).to_contain_text("Previous card")
+    w.click("Runs and skips")
+    w.click("View run")
+    session.get_by_text("Run events", exact=True).click()
+    archived = session.locator(".gl-event")
+    expect(archived.first).to_contain_text("Previous card")
+    for event in archived.all():
+        expect(event).to_contain_text(card_name)
+        expect(event).not_to_contain_text(card)
+    w.audit("archived-run-events")
 
 
 if __name__ == "__main__":

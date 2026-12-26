@@ -73,10 +73,10 @@ Galère counts scheduled failures and skips across services, excluding skips due
 
 Open **Runs**. **Runs and skips** lists the newest starts first, one row per actual turn or skipped occurrence. A retry or a conversation with a Worker can add another row to the same card. The latest page updates automatically. Choose **Earlier runs** to inspect older entries.
 
-- Choose **Filter** and use **Find runs** to search the history for a card title, ID, link, pipeline, operation, result or error. Narrow the list by agent, trigger, status, scope and scheduled job. Switching to **Event journal** or **Stats** and back keeps the run filters and page. **Filter → Clear** returns to the complete list.
+- Choose **Filter** and use **Find runs** to search the history for a card name, title, ID, link, pipeline, operation, result or error. Narrow the list by agent, trigger, status, scope and scheduled job. Switching to **Event journal** or **Stats** and back keeps the run filters and page. **Filter → Clear** returns to the complete list.
 - Use **Trigger → Repair reassessment** for automatic post-update tests. The [repair notebook](SETUP.md#review-a-local-repair) records the decision even when the run log expires.
 - Use **Trigger → Forum mention** for Staff turns requested through [Forum](FORUM.md). Select the topic title to read the discussion. A mention stays queued while the profile is busy. The run appears here once reserved.
-- Choose **View run** for the log, events, model, input and result details. Open a card from its title. **Skipped** means the job never started. Read the reason and follow **View log** if the diagnostic entry is still available.
+- Choose **View run** for the log, events, model, input and result details. Open a card from its title. After deletion, [**Run events**](images/archived-run-events.png) still shows the card name beside each event. **Skipped** means the job never started. Read the reason and follow **View log** if the diagnostic entry is still available.
 - Use **Event journal** for changes between runs, such as a card being parked, a dependency update or a backup. Choose **Filter** to search the events already loaded. Load earlier events to search further back.
 
 [![Runs and skipped starts for a simulated project, with the Filter button and log links](images/runs.png)](images/runs.png)

@@ -146,7 +146,9 @@ function EventList({ events }) {
                 {x.kind === 'pipeline.transition' &&
                   ' → ' + (x.details.target || x.details.destination + ' / ' + x.details.state)}
                 {x.details.revision ? ' · ' + id(x.details.revision) : ''}
-                {x.details.message ? ' · ' + x.details.message : ''}
+                {x.kind === 'workspace.saved'
+                  ? row && ' · See card details for the recovery location.'
+                  : x.details.message && ' · ' + x.details.message}
                 {x.kind === 'plan.updated' && x.details.url && (
                   <>
                     {' '}

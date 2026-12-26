@@ -8,7 +8,7 @@ Select a card name such as `PORT-42` to copy it. Select the title to open the ca
 
 For issue #42 in Portside, the default name is `PORT-42`. If another repository has a #42, the next card becomes `PORT-42_1`, then `PORT-42_2`. Names are unique across the installation, ignoring letter case. Deleted cards keep their names in history.
 
-Under **Project → General**, set **Card prefix** or choose **Repository and issue number** for names such as `PORT-example-42`. Changes apply to new cards. When you leave **Card name** blank on a new card without a GitHub issue, Galère supplies a local number such as `PORT-local-3`.
+Under **Project → General**, set **Card prefix** or choose **Repository and issue number** for names such as `PORT-example-42`. Changes apply to new cards. When you leave **Card name** blank on a new card without a GitHub issue, Galère supplies a local number such as `PORT-local-3`. It also uses a local number if the generated issue name exceeds 64 characters before the prefix.
 
 To rename a card, open **Edit**, enter a new **Card name** and choose **Save card**. Enter `rotation` or `PORT-rotation` to get `PORT-rotation`. Choose an unused name. The ID, sessions, dependencies and history stay with the card. Copy any saved terminal commands again after a rename.
 
@@ -248,7 +248,11 @@ After a restart, wait for a fresh review of each current PR head and give new ap
 
 **Recover work after a restart.** Once the Worker stops, Galère renames the entire nonempty card folder on the same disk. This keeps local branches, reflogs, staged and unstaged edits, untracked files and temporary files even if GitHub is unreachable. Restart never pushes changes. If Galère cannot save the folder, the card stays in **Cleanup pending** and no new Worker starts. Check access to the disk and whether the destination already exists. Move any conflicting folder somewhere safe before the next retry.
 
-1. Open the card and expand **Scratch directories saved on restart**. Find the Worker and repository in the relevant entry.
+In **Runs → Event journal**, find **Scratch directory saved on restart**. Select the card name and title to open its details.
+
+![Event journal showing the saved directory notice and the link to PROJ-local-1](images/restart-journal.png)
+
+1. Expand **Scratch directories saved on restart**. Find the Worker and repository in the relevant entry.
 2. On the gateway, look under the [cards scratch directory](CONFIGURATION.md#cards-scratch-directory) in use before restart. The default is `work` in Galère’s plugin data. Open `cards/<card>.restart-<generation>/<Worker>/<owner>--<repository>` there.
 3. Check `git status`, `git branch -vv` and `git reflog`. Compare local commits with the current remote before discarding anything. A clean working tree can still contain unpushed commits.
 4. Copy out anything you need, then remove the saved folder manually when safe. Galère keeps even fully published checkouts until you remove them. Saved folders consume disk space separately from **Card disk now**. The event remains in history after removal.

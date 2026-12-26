@@ -4,6 +4,8 @@ import re
 
 from .store import Error
 
+BASE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
+
 
 def prefix(cfg):
     return cfg.get("card_prefix") or re.sub("[^A-Za-z0-9]", "", cfg["name"])[:4].upper() or "CARD"
@@ -11,11 +13,14 @@ def prefix(cfg):
 
 def github_name(cfg, source):
     if source and (issue := re.fullmatch(r"https://github\.com/[^/]+/([^/]+)/issues/(\d+)", source)):
+        name = issue[2]
         if cfg.get("github_card_name") == "repository-issue":
             repo = issue[1].strip("._-")[:32]
             if repo:
-                return repo + "-" + issue[2]
-        return issue[2]
+                name = repo + "-" + name
+        # Older stores accepted issue URLs whose numbers cannot fit a card name.
+        if BASE_NAME.fullmatch(name):
+            return name
     return None
 
 
@@ -24,7 +29,7 @@ def allocate(conn, cfg, value, *, current=None, generated=False):
     start = prefix(cfg) + "-"
     if not generated and isinstance(value, str) and value.lower().startswith(start.lower()):
         value = value[len(start) :]
-    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", value):
+    if not isinstance(value, str) or not BASE_NAME.fullmatch(value):
         raise Error("Start the card name with a letter or digit. Use up to 64 letters, digits, dots, _ or -.")
     base = candidate = start + value
     suffix = 0

@@ -100,12 +100,30 @@ def test_forum_and_history_of_deleted_cards_keep_their_names(tmp_path):
     assert lab.board()[new]["name"] == "TEST-draft_1"
 
 
+def test_renaming_a_closed_card_preserves_its_end_time(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create(name="original")
+    lab.engine.tick()
+    lab.act("Developer")
+    lab.act("Reviewer", "accept")
+    lab.t = 10
+    lab.operator("card.accept", card=card)
+    lab.operator("card.close", card=card)
+    lab.t += 86400
+    lab.operator("card.edit", card="TEST-original", name="renamed")
+    assert not lab.service.read("stats", dict(start=lab.epoch + 20, end=lab.now()))["lanes"]
+    (lane,) = lab.service.read("stats", dict(start=lab.epoch, end=lab.now()))["lanes"]
+    assert lane["name"] == "TEST-renamed" and lane["to"] == lab.epoch + 10
+
+
 def test_upgrade_assigns_names_once_without_changing_existing_work(tmp_path):
     lab = Lab(tmp_path)
     first = lab.create(links={"task": ISSUE})
     second = lab.create(dependencies=[first])
     lab.engine.tick()
     run = lab.active("Developer")
+    oversized = ISSUE + "0" * 64
+    third = lab.create(links={"task": oversized})
     with lab.store.transaction() as tx:
         tx.execute("DROP INDEX card_name")
         tx.execute("ALTER TABLE cards DROP COLUMN name")
@@ -115,5 +133,7 @@ def test_upgrade_assigns_names_once_without_changing_existing_work(tmp_path):
         with Store(lab.store.root).transaction(read=True) as tx:
             assert tx.card("TEST-1")["id"] == tx.run(run["id"])["card"] == first
             assert tx.card("TEST-local-2")["id"] == second
+            legacy = tx.card("TEST-local-3")
+            assert legacy["id"] == third and legacy["source"] == oversized
             assert tx.one("SELECT * FROM dependencies") == dict(card=second, prerequisite=first)
             assert tx.project(lab.project)["config"]["github_card_name"] == "issue"

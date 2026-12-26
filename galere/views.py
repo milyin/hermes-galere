@@ -10,6 +10,8 @@ from .config import settings
 from .scheduler import slots
 from .store import Error
 
+EVENT_FIELDS = "e.*, (SELECT name FROM cards WHERE id=e.card) AS card_name"
+
 RUN_FIELDS = """id,request,project,card,generation,job,due,worker,kind,purpose,session,turn,state,
     start,finish,result,message,metrics,config,cancel,handled,heartbeat,
     (SELECT name FROM cards WHERE id=runs.card) AS card_name,
@@ -32,7 +34,7 @@ def event_views(rows):
 def activity(tx, project="", card=None, limit=120, before=None):
     card = tx.card_id(card)
     rows = tx.all(
-        """SELECT e.*, (SELECT name FROM cards WHERE id=e.card) AS card_name, json_extract(o.settings,'$.id') log_id,
+        f"""SELECT {EVENT_FIELDS}, json_extract(o.settings,'$.id') log_id,
                   json_extract(o.settings,'$.action') log_action
         FROM events e LEFT JOIN options o ON o.name=json_extract(e.details,'$._log')
         WHERE (?='' OR project=? OR project='')

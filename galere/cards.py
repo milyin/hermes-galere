@@ -532,7 +532,11 @@ def change(tx, row, **fields):
         encode(tx.cursor(v) if key == "snapshot" else v) if isinstance(v, dict) else v
         for key, v in fields.items()
     ]
-    tx.execute("UPDATE cards SET " + clause + ",changed=? WHERE id=?", *values, tx.at, row["id"])
+    # Stats uses changed as the closure time. Editing metadata must not extend a closed card's life.
+    if row["phase"] != "closed" or "phase" in fields:
+        clause += ",changed=?"
+        values.append(tx.at)
+    tx.execute("UPDATE cards SET " + clause + " WHERE id=?", *values, row["id"])
     if "snapshot" in fields:
         tx.release(row["snapshot"], fields["snapshot"])
     row.update(fields)
