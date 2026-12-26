@@ -28,22 +28,24 @@ def _command(folder, env, *args, data=b""):
         ) from None
 
 
-def _harness_version(store, name):
+def _harness_version(store, name, backend=None):
     args = ["--no-auto-update"] if name == "copilot" else []
     env = host.environment(host.home(store), worker=True)
     try:
         if name == "ollama":
-            try:
+            if backend != "cpu":
                 return ollama.service_version(store)
-            except ConnectionRefusedError:
-                if not ollama.cpu_available(store):
-                    return None
+            if not ollama.cpu_available(store):
+                return None
             # Only the optional offline runner uses the installed client version.
             with tempfile.TemporaryDirectory(dir=store.root) as folder:
                 local = dict(
                     PATH=env.get("PATH", os.defpath), HOME=folder, LC_ALL="C", OLLAMA_HOST=ollama.URL
                 )
                 output = _command(folder, local, name, "--version")
+            # A running service replaces the offline runner for the next discovery.
+            if b"ollama version is" in output:
+                return None
             match = re.search(rb"client version is (\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)", output)
             return "cpu:" + match[1].decode("ascii") if match else None
         output = _command(store.root, env, name, *args, "--version")
@@ -67,7 +69,7 @@ def cached_models(store, name):
         saved = tx.option(key)
     if not saved:
         return None
-    if saved["version"] == _harness_version(store, name):
+    if saved["version"] == _harness_version(store, name, saved.get("backend")):
         return saved["catalog"]
     # A concurrent refresh may have replaced the entry during the version probe.
     with store.transaction("operator") as tx:
@@ -162,7 +164,6 @@ def require_tools(store, cfg=None, *, captured=(), selected=None):
     workers = []
     if selected is not None:
         _check_harness(selected)
-        version = _harness_version(store, selected)
         required = {selected}
     elif cfg:
         workers = [
@@ -197,10 +198,12 @@ def require_tools(store, cfg=None, *, captured=(), selected=None):
             raise InvalidFields({"prerequisites": f"{name} · {exc}{note}"}) from None
     if selected is not None:
         key = "worker-models-" + selected
+        backend = access[selected].get("backend")
+        version = _harness_version(store, selected, backend)
         with store.transaction("operator") as tx:
             if version:
                 catalog = {k: access[selected][k] for k in ("model", "models")}
-                tx.set_option(key, dict(version=version, catalog=catalog))
+                tx.set_option(key, dict(version=version, backend=backend, catalog=catalog))
             else:
                 tx.execute("DELETE FROM options WHERE name=?", key)
     return access

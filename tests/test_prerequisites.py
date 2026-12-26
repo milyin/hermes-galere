@@ -623,6 +623,7 @@ def test_ollama_cpu_list_uses_client_version_only_with_offline_runner(both, monk
     runner = host.home(store) / "bin/galere-ollama-cpu"
     runner.parent.mkdir()
     runner.touch(mode=0o700)
+    assert prerequisites._harness_version(store, "ollama", "http") is None
 
     def version(folder, env, name, *args):
         assert name == "ollama" and args == ("--version",)
@@ -633,7 +634,7 @@ def test_ollama_cpu_list_uses_client_version_only_with_offline_runner(both, monk
         )
 
     monkeypatch.setattr(prerequisites, "_command", version)
-    assert prerequisites._harness_version(store, "ollama") == "cpu:0.40.25"
+    assert prerequisites._harness_version(store, "ollama", "cpu") == "cpu:0.40.25"
 
 
 def test_unknown_version_never_reuses_a_catalog_or_prevents_live_load(both, monkeypatch):
@@ -889,6 +890,7 @@ def test_ollama_unreachable_without_helper(both, monkeypatch):
 def test_ollama_cli_alone_cannot_replace_curl(gateway, monkeypatch):
     gateway.tools["ollama"] = True
     monkeypatch.setattr(ollama, "check_access", lambda _: pytest.fail("curl missing"))
+    monkeypatch.setattr(ollama, "service_version", lambda _: pytest.fail("curl missing"))
     row = gateway.inspect()["checks"]["ollama"]
     assert not row["available"] and not row["configured"]
     assert "Install curl" in row["error"]

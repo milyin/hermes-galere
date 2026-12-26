@@ -68,7 +68,7 @@ class BrowserHome:
         for module, name, fn in [
             (host, "installation", lambda: (self.store, self.staff)),
             (host, "prerequisites", lambda: self.tools),
-            ("galere.prerequisites", "_harness_version", lambda store, name: self.versions[name]),
+            ("galere.prerequisites", "_harness_version", lambda store, name, backend: self.versions[name]),
             ("galere.prerequisites", "_git", lambda store: None),
             ("galere.prerequisites", "_gh", lambda store: None),
             ("galere.owner", "request", lambda store, action, data: self.service.operator(action, data)),
