@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import os
 import selectors
+import signal
 import subprocess
 import tempfile
 import time
 
-from . import harness, logs, protocol
+import psutil
+
+from . import logs, protocol
 from .store import Error
 
 TOOL = {
@@ -54,6 +57,33 @@ def routine_call(message):
     return message
 
 
+def _group_running(pgid):
+    # Orphaned zombies cannot run, but keep the group visible until reaped.
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    for pid in psutil.pids():
+        try:
+            if os.getpgid(pid) == pgid and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE:
+                return True
+        except (ProcessLookupError, psutil.NoSuchProcess):
+            continue
+    return False
+
+
+def _stop_group(child):
+    # The shell may have exited while its descendants still hold the pipe.
+    # Its original PID remains the group ID even after they are reparented.
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return
+    child.wait()
+    while _group_running(child.pid):
+        time.sleep(0.01)
+
+
 def _command(command, workspace, check):
     cwd, env, _ = workspace
     # Keep scripts out of argv and drain output even after the context budget is full.
@@ -66,25 +96,29 @@ def _command(command, workspace, check):
             ["/bin/sh", "-s"],
             cwd=cwd,
             env=env,
+            start_new_session=True,
             stdin=script,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
         ) as child:
             try:
                 selector.register(child.stdout, selectors.EVENT_READ)
-                while selector.get_map() or child.poll() is None:
+                while True:
+                    # The final wait can deliver EOF and an interruption together.
                     check()
                     if time.monotonic() >= deadline:
                         raise Error("Ollama shell command timed out. Check the Worker log before retrying.")
+                    if not selector.get_map() and child.poll() is not None:
+                        break
                     for key, _ in selector.select(0.25):
                         block = os.read(key.fd, 8192)
                         if not block:
                             selector.unregister(key.fileobj)
                         elif len(output) < 16000:
                             output.extend(block)
-            finally:
-                if child.poll() is None:
-                    harness.shutdown(child)
+            except BaseException:
+                _stop_group(child)
+                raise
     return child.returncode, output.decode(errors="replace")
 
 

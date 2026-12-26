@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
+import psutil
 import pytest
 
 from galere import (
@@ -356,6 +357,69 @@ def test_shell_only_accepts_named_tool_and_redacts_grants(tmp_path, store):
     assert "fixture-grant" not in str(messages) + log.path.read_text()
 
 
+@pytest.mark.parametrize("interrupt", ["cancel", "timeout"])
+@pytest.mark.parametrize("redirect", [False, True], ids=["pipe-open", "final-eof"])
+def test_shell_stops_descendant_after_parent_exits(tmp_path, monkeypatch, interrupt, redirect):
+    command = """
+        echo $$ > parent
+        sh -c '
+            trap "" TERM
+            echo $$ > descendant
+            : > ready
+            while [ ! -f release ]; do sleep 0.01; done
+            if [ -f redirect ]; then exec >/dev/null 2>&1; fi
+            sleep 1
+            echo late > marker
+        ' &
+        exit 0
+    """
+    if redirect:
+        (tmp_path / "redirect").touch()
+
+    def running(name):
+        pid = int((tmp_path / name).read_text())
+        try:
+            return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+        except psutil.NoSuchProcess:
+            return False
+
+    interrupted = False
+
+    class InterruptingSelector(ollama_shell.selectors.DefaultSelector):
+        def select(self, timeout=None):
+            nonlocal interrupted
+            if not (tmp_path / "ready").exists() or running("parent"):
+                return super().select(timeout)
+            assert running("descendant")
+            interrupted = True
+            (tmp_path / "release").touch()
+            if redirect:
+                # Return the real EOF in this wait, without an intervening poll.
+                events = super().select(5)
+                assert events
+                return events
+            return super().select(timeout)
+
+    def check():
+        if interrupted and interrupt == "cancel":
+            raise harness.Interrupted("cancelled")
+
+    def monotonic():
+        return time.monotonic() + (121 if interrupted and interrupt == "timeout" else 0)
+
+    monkeypatch.setattr(ollama_shell, "time", SimpleNamespace(monotonic=monotonic, sleep=time.sleep))
+    monkeypatch.setattr(ollama_shell.selectors, "DefaultSelector", InterruptingSelector)
+    error, message = (harness.Interrupted, "cancelled") if interrupt == "cancel" else (Error, "timed out")
+    try:
+        with pytest.raises(error, match=message):
+            ollama_shell._command(command, (tmp_path, dict(PATH=os.defpath), []), check)
+    finally:
+        (tmp_path / "release").touch()
+    assert not running("descendant")
+    time.sleep(1.1)
+    assert not (tmp_path / "marker").exists()
+
+
 @pytest.mark.skipif(os.environ.get("GALERE_TEST_OLLAMA") not in {"1", "local"}, reason="opt-in Ollama test")
 def test_real_ollama(guarded_store):
     store = guarded_store
@@ -431,6 +495,45 @@ def test_project_shell_routine_uses_real_evidence(tmp_path, monkeypatch):
     assert run["metrics"] == dict(input=50, output=13, tokens=63, backend="http", commands=1)
     assert any(item["kind"] == "command" for item in items)
     assert "fixture-grant" not in str(items) + str(rounds)
+
+
+@pytest.mark.parametrize("extra_call", [False, True], ids=["final-reply", "command-13"])
+def test_shell_command_limit(tmp_path, monkeypatch, extra_call):
+    workers = Project.parse(project())["workers"]
+    workers["Architect"].update(harness="ollama", model=TAG, ollama_shell=True)
+    job = dict(agent="Architect", assignment="plan", cron="0 8 * * *")
+    lab = Lab(tmp_path / "store", workers=workers, schedules=dict(plan=job))
+    lab.engine.now(lab.project, "plan")
+    run = lab.active("Architect")
+    tools = []
+
+    def request(store, check, timeout, *, backend="http", payload=None):
+        if payload is None:
+            return installed(TAG)
+        tools.append("tools" in payload)
+        turn = len(tools)
+        assert turn <= 13
+        if turn == 13:
+            outputs = [m["content"] for m in payload["messages"] if m["role"] == "tool"]
+            assert outputs == [f"Exit code 0\n{i}\n" for i in range(1, 13)]
+            if not extra_call:
+                reply = json.dumps(dict(request=run["request"], status="ready", reason="Done"))
+                return dict(model=TAG, done=True, message=dict(role="assistant", content=reply))
+        command = f"echo {turn} >> executions && echo {turn}"
+        call = dict(function=dict(name="shell", arguments=dict(command=command)))
+        return dict(model=TAG, done=True, message=dict(role="assistant", tool_calls=[call]))
+
+    monkeypatch.setattr(ollama, "_request", request)
+    workspace = (tmp_path, dict(PATH=os.defpath), [])
+    log = logs.Log(lab.store, run)
+    if extra_call:
+        with pytest.raises(Error, match="tool call limit"):
+            ollama.execute(lab.store, run, workspace, log, lambda: None, 30)
+    else:
+        raw, metrics = ollama.execute(lab.store, run, workspace, log, lambda: None, 30)
+        assert json.loads(raw)["status"] == "ready" and metrics["commands"] == 12
+    assert tools == [True] * 12 + [False]
+    assert (tmp_path / "executions").read_text().splitlines() == [str(i) for i in range(1, 13)]
 
 
 def test_no_success_when_tool_was_skipped(tmp_path, monkeypatch):

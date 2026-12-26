@@ -7,6 +7,7 @@ import {
   Empty,
   Heading,
   Input,
+  ListDialog,
   Link,
   Panel,
   RunLink,
@@ -123,6 +124,60 @@ function Inbox({ params, change, choose, create, pages, page }) {
     <>
       <Heading name="Forum">
         <Doc topic="forum">How mentions work</Doc>
+        <ListDialog
+          active={filtered}
+          summary={data ? data.rows.length + (data.rows.length === 1 ? ' topic' : ' topics') : 'Loading topics…'}
+          clear={() => {
+            page([])
+            change({ status: 'open' })
+          }}
+        >
+          <Input
+            label="Search topics"
+            type="search"
+            maxLength={200}
+            placeholder="Title or message"
+            value={params.query}
+            onChange={(v) => patch({ query: v })}
+          />
+          <Input
+            label="Project"
+            value={params.project ?? '*'}
+            onChange={(v) => patch({ project: v === '*' ? undefined : v, card: undefined, repair: undefined })}
+            options={[
+              ['*', 'All projects and installation'],
+              ['', 'Installation only'],
+              ...state.projects.map((p) => [p.id, projectName(state, p.id)]),
+            ]}
+          />
+          <Input
+            label="Participants"
+            value={audience}
+            onChange={(v) =>
+              patch({
+                unread: v === 'unread',
+                mine: v === 'mine',
+                status: v === 'unread' ? 'all' : params.status,
+              })
+            }
+            options={[
+              ['all', 'Everyone'],
+              ['mine', 'My topics'],
+              ['unread', 'Unread for me'],
+            ]}
+          />
+          <Input
+            label="Status"
+            value={params.status}
+            onChange={(status) => patch({ status })}
+            options={[
+              ['open', 'Open'],
+              ['closed', 'Closed'],
+              ['all', 'All topics'],
+            ]}
+          />
+        </ListDialog>
+        {before && <Button onClick={() => page([])}>Latest topics</Button>}
         <Button
           tone="primary"
           icon="plus"
@@ -133,73 +188,10 @@ function Inbox({ params, change, choose, create, pages, page }) {
           New topic
         </Button>
       </Heading>
-      <div className="gl-forum-filters">
-        <Input
-          label="Search topics"
-          type="search"
-          maxLength={200}
-          placeholder="Title or message"
-          value={params.query}
-          onChange={(v) => patch({ query: v })}
-        />
-        <Input
-          label="Project"
-          value={params.project ?? '*'}
-          onChange={(v) => patch({ project: v === '*' ? undefined : v, card: undefined, repair: undefined })}
-          options={[
-            ['*', 'All projects and installation'],
-            ['', 'Installation only'],
-            ...state.projects.map((p) => [p.id, projectName(state, p.id)]),
-          ]}
-        />
-        <Input
-          label="Participants"
-          value={audience}
-          onChange={(v) =>
-            patch({
-              unread: v === 'unread',
-              mine: v === 'mine',
-              status: v === 'unread' ? 'all' : params.status,
-            })
-          }
-          options={[
-            ['all', 'Everyone'],
-            ['mine', 'My topics'],
-            ['unread', 'Unread for me'],
-          ]}
-        />
-        <Input
-          label="Status"
-          value={params.status}
-          onChange={(status) => patch({ status })}
-          options={[
-            ['open', 'Open'],
-            ['closed', 'Closed'],
-            ['all', 'All topics'],
-          ]}
-        />
-      </div>
-      {(filtered || before) && (
+      {link && (
         <div className="gl-row">
           {params.card && <Tag>Card <CardId card={params.card} /></Tag>}
           {params.repair && <Tag>Repair {id(params.repair)}</Tag>}
-          {filtered && (
-            <Button
-              tone="ghost small"
-              onClick={() => {
-                page([])
-                change({ status: 'open' })
-              }}
-            >
-              Clear filters
-            </Button>
-          )}
-          <span className="gl-spacer" />
-          {before && (
-            <Button tone="small" onClick={() => page([])}>
-              Latest topics
-            </Button>
-          )}
         </div>
       )}
       <Panel>
@@ -224,13 +216,11 @@ function Inbox({ params, change, choose, create, pages, page }) {
           </Empty>
         )}
       </Panel>
-      {(data?.before || before) && (
-        <div className="gl-row">
-          {before && <Button onClick={() => page(pages.slice(0, -1))}>Newer topics</Button>}
-          <span className="gl-spacer" />
-          {data?.before && <Button onClick={() => page([...pages, data.before])}>Older topics</Button>}
-        </div>
-      )}
+      <div className="gl-row gl-list-pages">
+        {before && <Button onClick={() => page(pages.slice(0, -1))}>Newer topics</Button>}
+        {data?.before && <span className="gl-spacer" />}
+        {data?.before && <Button onClick={() => page([...pages, data.before])}>Older topics</Button>}
+      </div>
     </>
   )
 }
