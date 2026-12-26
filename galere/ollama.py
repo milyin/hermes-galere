@@ -263,6 +263,17 @@ def _commits(workspace):
     return items
 
 
+def _transcript_items(store, run):
+    """A finished run can still have more pages. Stop when the byte offset stops advancing."""
+    offset = 0
+    while True:
+        page = logs.transcript(store, run, offset)
+        if page["offset"] <= offset:
+            return
+        yield from page["items"]
+        offset = page["offset"]
+
+
 def _history(store, run):
     """Replay only the bounded, redacted dialogue and final answers for this exact card session."""
     if not run["card"]:
@@ -275,7 +286,7 @@ def _history(store, run):
         )
     history = []
     for row in reversed(rows):
-        for item in logs.transcript(store, row)["items"]:
+        for item in _transcript_items(store, row):
             if item["kind"] == "operator":
                 history.append(dict(operator=item["text"][:1000]))
             elif item["kind"] in {"assistant", "result"}:
