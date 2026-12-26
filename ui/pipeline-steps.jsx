@@ -24,7 +24,7 @@ import {
   stepError,
 } from './pipeline-draft.mjs'
 
-const closed = (n) => ['prerequisites', 'close'].includes(n.operation)
+const closed = (n) => ['prerequisites', 'merge', 'close'].includes(n.operation)
 const at = (id) => '[data-node="' + id + '"] '
 const routeAt = (id, k) => at(id) + '[data-route="' + k + '"] '
 const kindOf = (n) => (n.step ? 'step' : n.operation ? 'operation' : 'wait')
@@ -108,7 +108,7 @@ function Choose({ id, result, replace = false }) {
   const commit = () => {
     if (!step || current || problem) return
     const target = old ? id : step.name
-    if (worker && cfg.workers[d.steps[key].worker].role === 'Merger') step.requires_closed = true
+    if (step.operation === 'merge' || (worker && cfg.workers[d.steps[key].worker].role === 'Merger')) step.requires_closed = true
     action(
       (next) => {
         const pipeline = next.pipelines[pipe]
@@ -322,9 +322,9 @@ function Route({ id, k, sequence }) {
   const hint = conditions(bound, k, catalog)
   const value = routeName(route)
   const loop = route.to && sequence.indexOf(route.to) <= sequence.indexOf(id)
-  const fixed = node.operation && (k === 'pending' || k === 'closed')
+  const fixed = node.operation && fixedRoute('operation', k)
   const invalid = problem?.pipe === pipe && problem.step === id && problem.result === k
-  const publication = bound?.choices?.[k]?.publish
+  const publication = node.operation === 'merge' && k === 'ready' ? 'integration' : bound?.choices?.[k]?.publish
   const allowed = (r) => connects(d, p, node, k, r)
   const destinations = sequence.filter((to) => allowed({ to }))
   const transferrable = Object.entries(d.pipelines).filter(([pipeline]) => allowed({ pipeline }))
@@ -369,7 +369,7 @@ function Route({ id, k, sequence }) {
         </div>
         <div className="gl-go">
           {fixed ? (
-            <span>{k === 'pending' ? 'Wait for a change' : 'Complete card'}</span>
+            <span>{k === 'blocked' ? 'Wait for resolution' : k === 'pending' ? 'Wait for a change' : 'Complete card'}</span>
           ) : (
             <select
               aria-label={'Destination for ' + key + ' on ' + label}

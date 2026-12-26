@@ -170,6 +170,7 @@ def require_tools(store, cfg=None, *, captured=(), selected=None):
             (name, worker, bool(index))
             for index, source in enumerate((cfg, *captured))
             for name, worker in source.get("workers", {}).items()
+            if worker.get("role") != "Merger"
         ]
         required = {worker["harness"] for _, worker, _ in workers}
     else:
@@ -178,7 +179,7 @@ def require_tools(store, cfg=None, *, captured=(), selected=None):
     for name, label in _REQUIRED.items():
         if not checks[name]["configured"]:
             raise InvalidFields({"prerequisites": f"{label} needs attention. " + checks[name]["error"]})
-    if not required and not access:
+    if required is None and not access:
         errors = " ".join(checks[name]["error"] for name in harness.NAMES)
         raise InvalidFields({"prerequisites": "Set up Codex, Copilot or Ollama. " + errors})
     for name in harness.NAMES:

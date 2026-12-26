@@ -714,6 +714,19 @@ def test_mixed_project_start_requires_both_and_captured_harness(both, monkeypatc
     assert do("check_tools", {"project": other})["model"] == "fixture"
 
 
+def test_legacy_merge_configuration_does_not_probe_its_model(both, monkeypatch):
+    legacy = {"workers": {"Integrator": {"role": "Merger", "harness": "ollama"}}}
+    both.tools["ollama"] = True
+    monkeypatch.setattr(ollama, "check_access", lambda _: pytest.fail("Legacy Merger probed"))
+    cfg = {
+        "workers": {
+            **legacy["workers"],
+            "Developer": {"role": "Developer", "harness": "codex", "model": "", "effort": "high"},
+        }
+    }
+    assert set(prerequisites.require_tools(both.service.store, cfg, captured=[legacy])) == {"codex"}
+
+
 def test_reject_unavailable_copilot_model_or_effort_at_creation(both):
     workers = mixed()
     workers["Reviewer"]["model"] = "unknown"

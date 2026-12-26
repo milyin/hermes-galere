@@ -411,7 +411,7 @@ def board(tx, project):
                 }
         row["eligible"] = bool(
             row["phase"] in RUNNABLE
-            and (not snap or current(row).get("worker"))
+            and (not snap or current(row).get("worker") and not flow.is_merge(current(row)))
             and not (row["run"] or row["hold"] or row["waiting"])
         )
     return rows
@@ -779,6 +779,19 @@ def settle(tx, project, *, before_advance, updating_plans=False):
         pos = live_position(row, cfg)
         node = flow.step(pos) if pos else {}
         op = node.get("operation")
+        # A manual approval saved by an earlier release has no verified PR
+        # revisions. Return it to the decision instead of waiting indefinitely.
+        if flow.is_merge(node) and not (row["acceptance"] or {}).get("pulls"):
+            reason = "The merge queue needs verified PR approvals. Review the delivery again."
+            if "stale" in node["on"]:
+                decision = before_advance(tx, row, "stale")
+                if decision is True:
+                    advance(tx, row, "stale", reason=reason)
+                elif decision is not False:
+                    return decision
+            else:
+                change(tx, row, phase="blocked", reason=reason, acceptance=None)
+            continue
         if op == "subtasks" and row["unfinished"]:
             loops.reset(tx, row["id"])
         if (

@@ -647,7 +647,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             successful(review)
             pulse()
             assert state("SELECT phase FROM cards WHERE id=?", card)["phase"] == "approval"
-            assert not state("SELECT id FROM runs WHERE worker='Merger'")
+            assert not state("SELECT id FROM runs WHERE kind='merge'")
             manager(
                 "forum.create",
                 {
@@ -681,14 +681,18 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             assert [p["author"] for p in posts] == ["GitHubManager", "Operator", "GitHubManager"]
             assert posts[-1]["closing"] and posts[1]["deliveries"][0]["state"] == "finished"
             assert state("SELECT phase FROM cards WHERE id=?", card)["phase"] == "approval"
-            assert not state("SELECT id FROM runs WHERE worker='Merger'")
+            assert not state("SELECT id FROM runs WHERE kind='merge'")
             print("PASS GitHub Manager received a Forum answer without changing approval or merging")
             api.forge.approve(head=api.head)
             manager("confirm", {"card": card})
             pulse()
-            merge = state("SELECT * FROM runs WHERE worker='Merger'")
+            merge = state("SELECT * FROM runs WHERE kind='merge'")
             successful(merge)
             pulse()
+            merged = state("SELECT * FROM runs WHERE id=?", merge["id"])
+            assert merged["result"] == "ready" and merged["session"] is None
+            assert "tokens" not in merged["metrics"]
+            assert merged["metrics"]["landings"][0]["commit"] == api.git.head("main")
             manager("close", {"card": card})
             pulse()
             assert state("SELECT phase FROM cards WHERE id=?", card)["phase"] == "closed"
@@ -697,10 +701,12 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
                 and api.merged == [api.git.head("main")]
                 and not api.unexpected
             )
-            assert len(calls) == 6 and len(script.results) == 3
+            assert len(calls) == 4 and len(script.results) == 2
             traffic = str(calls) + str(dialogs)
-            # Six delivery runs, two Manager discussion turns and the verification before activation.
-            assert api.issued == 9 and api.app_secret() not in traffic
+            # Six delivery runs, two Manager discussion turns, startup and the
+            # independent origin check on the way to operator approval.
+            assert api.issued == 10, api.issued
+            assert api.app_secret() not in traffic
             assert pem.name not in traffic and api.app_pem().decode().splitlines()[1] not in traffic
             assert not (workspace.directory(store, dev)).exists()
             print(
@@ -722,7 +728,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             assert replacement in scheduled[2][2]
             history = History(store, project_id)
             assert history.memory("Architect").strip() == history.memory("Reviewer").strip() == memory
-            assert len(calls) == 9 and api.issued == 12
+            assert len(calls) == 7 and api.issued == 13, (len(calls), api.issued)
             print("PASS separate fresh scheduled threads, cleanup and per-Worker project memory")
             if browser:
                 from .native_browser import check
@@ -784,7 +790,7 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
                     assert api.app_pem().splitlines()[1] not in contents
                 resumed = state("SELECT phase,hold FROM cards WHERE id=?", test_card)
                 assert resumed == {"phase": "blocked", "hold": ""}
-                assert len(calls) == 11 and api.issued >= 15 and not api.unexpected
+                assert len(calls) == 9 and api.issued >= 16 and not api.unexpected
                 assert state("SELECT count(*) AS n FROM projects WHERE removed is NULL")["n"] == 1
                 assert state("SELECT count(*) AS n FROM profiles WHERE managed=1")["n"] == 4
                 print("PASS operator conversation in the same Worker thread with explicit release")
@@ -828,7 +834,8 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
     native.command("plugins", "remove", "galere")
     assert not package.exists() and store.path.is_file()
     native.command("plugins", "install", local.as_uri(), "--enable", "--yes-deps")
-    assert api.merged == [api.head] and store.path.is_file()
+    assert api.merged == [api.git.head("main")] and store.path.is_file()
+    assert api.git.git("-C", api.git.name, "rev-parse", "main^2") == api.head
     assert state("SELECT count(*) AS n FROM profiles WHERE managed=1")["n"] == 2
     print("PASS plugin removed and reinstalled with installation data preserved")
 

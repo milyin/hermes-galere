@@ -34,6 +34,7 @@ export const topics = {
   priority: 'cards/#priority-and-dependencies',
   status: 'cards/#understand-a-cards-status',
   approval: 'cards/#approval-and-delivery',
+  queues: 'cards/#merge-queues',
   reports: 'cards/#decide-what-to-do-with-a-report',
   scratch: 'cards/#sessions-and-card-scratch-directories',
   conversation: 'cards/#talk-to-a-worker',

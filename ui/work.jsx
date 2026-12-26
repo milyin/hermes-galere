@@ -98,6 +98,12 @@ const activityNames = {
   'card.route': 'Card returned to a Worker',
   'card.repair': 'Pipeline repaired',
   'card.accept': 'Operator approval recorded',
+  'merge.publishing': 'Publishing approved revision',
+  'merge.landed': 'Merge verified',
+  'merge.returned': 'Merge returned for rework',
+  'merge.deferred': 'Merge deferred',
+  'merge.paused': 'Merge queue paused',
+  'merge.resumed': 'Merge queue resumed',
   'card.close': 'Card closed',
   'card.question': 'Question for the operator',
   'session.input': 'Message queued',
@@ -1584,10 +1590,9 @@ function NextAction({ row, queued, terminal }) {
   const applying = assigned(row, project.config, 'plan', 'approve')
   const assessor = assigned(row, project.config, 'assessment', 'done')
   const reviewer = assigned(row, project.config, 'findings')
-  const merger = assigned(row, project.config, 'integration', 'approve')
   const { wait, operation } = row.destination || {}
   const proposing = publishes(node, 'proposal')
-  const integrating = publishes(node, 'integration')
+  const integrating = operation === 'merge' || publishes(node, 'integration')
   function advice() {
     if (row.closed)
       return report
@@ -1607,6 +1612,7 @@ function NextAction({ row, queued, terminal }) {
     }
     if (row.run_state === 'verifying')
       return 'Galère saved the Worker’s reply. It will check the evidence again automatically when GitHub is available. The Worker slot is free. See the run log for details.'
+    if (integrating && row.run) return 'The merge queue is checking the approved delivery. Open the run log to follow its progress.'
     if (row.run_state === 'reserved') return 'A slot has been reserved for ' + row.run_worker + '.'
     if (row.run) return 'A turn is in progress. View the session to follow the work without interrupting it.'
     if (row.stop === 'invalid')
@@ -1632,7 +1638,7 @@ function NextAction({ row, queued, terminal }) {
       return row.source
         ? 'On GitHub, approve the current pull request or confirm agreement in the linked discussion as @' +
           project.config.operator + '. The GitHub Manager checks for that decision.'
-        : 'Review the linked result. Approve without delivery if there is nothing to merge. Otherwise authorize delivery by ' + merger + '.'
+        : 'Review the linked result. A local approval cannot authorize a remote merge.'
     if (operation === 'subtasks')
       return row.unfinished.length
         ? 'This card uses no Worker slot while waiting. After the last subtask closes or is deleted, ' +
@@ -1657,7 +1663,7 @@ function NextAction({ row, queued, terminal }) {
     if (publishes(node, 'plan'))
       return 'You approved the proposal. ' + step +
         ' will update the affected plans and return links to the signed comments. Galère checks those links and your approval before closing this investigation.'
-    if (integrating) return 'Approval recorded. ' + step + ' is next.'
+    if (integrating) return 'Approval recorded. See Merge Queues for the destination order and current checks.'
     if (publishes(node, 'findings'))
       return step + ' will independently verify the entire goal against the integrated project, including requirements shared by several subtasks.'
     if (publishes(node, 'assessment'))
@@ -1990,21 +1996,6 @@ export function CardSheet({ card, target }) {
             >
               Approve without delivery
             </Button>
-            <Button
-              tone="primary"
-              onClick={() =>
-                ask(
-                  'Authorize delivery',
-                  'This authorizes ' +
-                    assigned(row, state.project.config, 'merge', 'approve') +
-                    ' to change the repository once the prerequisites are closed and capacity is available.',
-                  () => send('accept', { delivery: true }),
-                  'primary',
-                )
-              }
-            >
-              Authorize delivery
-            </Button>
           </>
         )}
         {!held && !row.source && !row.stop && row.destination?.operation === 'close' && (
@@ -2209,7 +2200,7 @@ export function Session({ run, card, info }) {
                 ['Provider', cfg.provider || null],
                 [
                   'Model',
-                  (cfg.model || (cfg.harness === 'hermes' ? 'Model not recorded' : 'CLI default')) +
+                  meta.kind === 'merge' ? null : (cfg.model || (cfg.harness === 'hermes' ? 'Model not recorded' : 'CLI default')) +
                     ' · ' +
                     cfg.effort,
                 ],
@@ -2221,7 +2212,7 @@ export function Session({ run, card, info }) {
               ].filter(([, v]) => v != null)}
             />
           )}
-          {meta.message && <div className="gl-callout">{meta.message}</div>}
+          {(meta.message || meta.metrics?.detail) && <div className="gl-callout">{meta.message || meta.metrics.detail}</div>}
           <div className="gl-row">
             {row && (
               <Button tone="small" onClick={() => open('card', { card })}>

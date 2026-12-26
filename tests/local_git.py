@@ -54,7 +54,25 @@ class Repository:
     def integrate(self, sha):
         before = self.head("main")
         self.git("-C", self.name, "merge-base", "--is-ancestor", before, sha)
-        self.git("-C", self.name, "update-ref", "refs/heads/main", sha, before)
+        tree = self.git("-C", self.name, "rev-parse", sha + "^{tree}")
+        merged = self.git(
+            "-C",
+            self.name,
+            "-c",
+            "user.name=Forge",
+            "-c",
+            "user.email=forge@example.org",
+            "commit-tree",
+            tree,
+            "-p",
+            before,
+            "-p",
+            sha,
+            "-m",
+            "Merge pull request #2",
+        )
+        self.git("-C", self.name, "update-ref", "refs/heads/main", merged, before)
+        return merged
 
 
 @contextmanager

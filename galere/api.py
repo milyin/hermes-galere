@@ -189,7 +189,7 @@ def _call(envelope, *, write):
                         if operation:
                             operation.item["state"] = "attention"
                         diagnostics.step("Message saved. Check delivery on the next scheduler pass.")
-                if action.startswith("card.") or action in ("say", "resume", "remove"):
+                if action.startswith("card.") or action in ("say", "resume", "remove", "merge.pause"):
                     diagnostics.step("Reconcile runs and dispatch eligible work")
                     _wake(app)
         else:

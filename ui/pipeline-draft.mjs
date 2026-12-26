@@ -26,12 +26,15 @@ export function linkedOperation(p, route) {
   return route?.to && p.states[route.to]?.operation
 }
 export const integrates = (node, steps) =>
-  !!node.step && Object.values(steps[node.step]?.choices || {}).some((c) => c.publish === 'integration')
+  node.operation === 'merge' ||
+  (!!node.step && Object.values(steps[node.step]?.choices || {}).some((c) => c.publish === 'integration'))
 // One rule for the diagram, links from Operations and draft validation. Keep
 // incompatible destinations in the draft until the operator chooses a new one.
 export function connects(d, p, node, key, route) {
   if (!routeName(route)) return false
   const output = d.steps[node.step]?.choices[key]?.publish
+  if (node.operation === 'merge' && key === 'blocked') return route.wait === 'resolution'
+  if (node.operation === 'merge' && key === 'ready') return linkedOperation(p, route) === 'close'
   if (output === 'integration' || output === 'plan') return linkedOperation(p, route) === 'close'
   if (output === 'report') return !!route.pipeline && inputOf(d.pipelines[route.pipeline]) === 'report'
   if (output === 'worklist' || output === 'gaps') {
@@ -166,6 +169,7 @@ export function outcomes(kind, id, d, catalog) {
 
 export function fixedRoute(kind, key) {
   if (kind !== 'operation') return null
+  if (key === 'blocked') return { wait: 'resolution' }
   if (key === 'pending') return { wait: 'event' }
   if (key === 'closed') return { complete: true }
   return null

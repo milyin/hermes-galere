@@ -99,7 +99,7 @@ For example, issue 42 adds a feature that needs the API from issue 37. Make sure
 
 The GitHub Manager checks the issue before intake and follows later changes in issue and PR discussions. It can also interpret ordinary language and match a current PR URL to its card. A reference alone does not establish a dependency. Check **Prerequisites** on card 42. A card cannot depend on itself, a card in another project or a chain leading back to itself.
 
-Work on 42 can start when 37 reaches approval. This lets the team build a stack of related changes while you review them. A held prerequisite stops progression. The Merger must wait for 37 to close, even if you approved 42 first. Adding a dependency leaves a running Worker alone. Galère checks it at the next transition.
+Work on 42 can start when 37 reaches approval. This lets the team build a stack of related changes while you review them. A held prerequisite stops progression. The merge queue waits for 37 to close, even if you approved 42 first. Adding a dependency leaves a running Worker alone. Galère checks it at the next transition.
 
 Some tasks need an integrated result. For example, a benchmark might need the version that actually landed on the target branch. Say so on the dependent issue.
 
@@ -127,13 +127,13 @@ In both columns, **Route / step** shows the pipeline name first and the step nam
 
 An automatic check can move a queued card to another route. For example, if `gate / check` returns `satisfied` and sends the card to `develop / develop`, **Last outcome** opens the check on `gate` and **Current step** opens the Developer step on `develop`. [View both route previews](images/queued-route.png)
 
-For example, after you approve two stacked PRs, both cards can show **Merger** at `develop / merge`. Under **Last outcome**, **Delivery decision** at `develop / decision` shows `approve`. One row shows **Merger · Running**. The other shows **No active run** and names the first card under **Unmet prerequisites**. The Merger can start the second task once the first closes and capacity is available.
+After you approve two stacked PRs, both cards can show **Merge approved deliveries** at `develop / merge`. **Last outcome** shows `approve` from **Delivery decision** at `develop / decision`. One card can have a running merge while the other names the first card under **Unmet prerequisites**. The second can proceed once the first closes.
 
 [View both approved cards at the merge step](images/merge-cards.png) · [Open the decision that produced the outcome](images/outcome-route.png)
 
 ### Find cards by workflow details
 
-Open **Cards → Filter**. Search names, titles, IDs and links or combine filters. For the example above, select **Step** `merge`, **Assigned Worker** `Merger` and **Last outcome** `approve`. Add **Run state** → **Running** to see work in progress. Reset **Run state** and choose **Unmet prerequisites** → **One or more** to see the waiting card. Use **Waiting for** to find every card waiting on a specific prerequisite.
+Open **Cards → Filter**. Search names, titles, IDs and links or combine filters. For the example above, select **Step** `merge` and **Last outcome** `approve`. Add **Run state** → **Running** to see work in progress. Reset **Run state** and choose **Unmet prerequisites** → **One or more** to see the waiting card. Use **Waiting for** to find every card waiting on a specific prerequisite.
 
 You can also filter by pipeline, pending decision, automatic check, Worker on the run, hold or step interruption. **Open** and **Closed** control which cards to include. The default shows open cards except parked work. **Clear** clears the search and deselects both groups. **Select all** includes all cards while keeping your search. **Restore defaults** clears the search and returns to the default view.
 
@@ -183,9 +183,27 @@ For a GitHub card, follow the links in **Task and results**. Check the target br
 
 **Which revision does your approval cover?** A GitHub PR approval identifies a specific commit. For an issue comment, the Manager interprets your intent and records the reviewed heads it finds when it checks the comment. A commit mentioned in text is not an enforced restriction. Use PR approvals when you need to bind your decision to particular commits.
 
-The Manager checks evidence on subsequent passes. The Merger prepares related changes locally, follows dependency order and can make mechanical integration changes with a recorded explanation. Substantive changes go back for development. Branch rules still apply. The Manager checks what landed before closing. A partial failure across repositories can require follow-up work.
+The Manager checks agreement and records the exact PR revisions and destination branches. Follow [Merge Queues](#merge-queues) until the Manager verifies delivery and closes the issue.
 
-For a **manual card without a GitHub issue**, choose **Authorize delivery** for code or **Approve without delivery** for a result that needs no merge. Check the delivered result and use **Close card** after the prerequisites close.
+For a **manual card without a GitHub issue**, verify the result, choose **Approve without delivery** and use **Close card** after the prerequisites close. Remote integration requires a GitHub issue and verified PR approvals.
+
+## Merge queues
+
+Open **Merge Queues** for the installation or select a project’s **Merge Queues** tab. Each repository and destination branch has one queue. When several projects share a branch, the project view includes the other projects’ work on that branch. Select a card title for its workflow, a PR number for the change or **View run log** for the checks.
+
+[![Two destination queues with one running check and a card that requires both branches](images/merge-queues.png)](images/merge-queues.png)
+
+An approved card waits for all prerequisites to close. Numbered entries show the order of eligible cards. Within a project, [priority and plan order](#priority-and-dependencies) apply. When projects share a destination, the older approval among their leading cards goes first. A card with several PRs reserves all its destinations together. Other branches can progress independently. The queue uses no Worker slots or model calls.
+
+**Pause queue** affects every project using that destination. A running check can finish, but the queue checks the pause again before publishing. A write already sent to GitHub can still land. **Resume queue** lets the scheduler recheck the card. Use **Stats** for earlier runs.
+
+| What happened | What to do |
+| --- | --- |
+| The target moved | Galère retries on the new base. The approved PR branch stays unchanged. |
+| A source conflict or a failed check | The standard pipeline returns the card to the Developer with the revisions and diagnostics. Review and approve the new revision. |
+| A generated file conflicted | Galère can [rebuild declared outputs](CONFIGURATION.md#merge-checks-and-generated-files). If a command or permission is missing, fix the configuration and select **Retry step** on the card. |
+| Approval changed | Check the PR and the decision again. The old approval no longer authorizes delivery. |
+| Only some PRs landed | Publication across repositories takes several writes. Galère verifies previous landings on retry and continues with outstanding PRs. Inspect a blocked landing before intervening. |
 
 <a id="sessions-and-workspaces"></a>
 

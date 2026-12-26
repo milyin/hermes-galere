@@ -59,7 +59,13 @@ The [discussion tests](../tests/test_reports.py) accept ordinary prose, includin
 
 The [browser scenario](../tests/planning_browser.py) starts with an existing breakdown. It checks conversion, logs, priority ordering, planning settings, keyboard accessibility and navigation from an objective to its tasks at desktop and phone widths. It follows a held report through release, proposal, operator approval and the verified plan link.
 
-### Operator tasks and accessibility
+### Merge queues
+
+Run `python -m pytest -q tests/test_dispatch.py tests/test_delivery.py tests/test_manager.py`. The queue tests use temporary Git origins and a simulated forge. They cover destination reservations, generated outputs, stale approvals, competing pushes, protected branches, interrupted acknowledgements and recovery across repositories. Delivery tests run real coding CLIs against loopback fixtures, then check the queue’s merge commit without a third model session.
+
+Run `python -m tests.queues_browser --chrome /path/to/chrome` to check dispatch, queue order, project filtering, pause, resume, opening the log and keyboard-accessible controls at desktop and mobile widths.
+
+## Operator tasks and accessibility
 
 The [usability plan](USABILITY.md) records the first-run problems, review criteria and expected outcomes. Run the browser tasks after building `ui`. These checks use a local browser. They never install a browser or access a real account. Use the following commands with an installed Chromium binary.
 

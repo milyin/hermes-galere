@@ -37,9 +37,11 @@ INPUTS = {
     "github.publish": "request pr issue head",
     "github.report": "request pr head",
     "github.merge": "request pr head",
+    "merge.finish": "request",
     "staff.reply": "request script",
 }
 FIELDS = {
+    "merge.start": "at request run card",
     "worker.request": "at request worker run session purpose links harness model effort choices",
     "staff.request": "at request worker run",
     "worker.attach": "at run session",
@@ -364,7 +366,14 @@ class Scenario:
         if req and op != "worker.redeliver":
             require(req in lab.pending, "No pending request " + str(req))
             run = lab.pending[req]
-            require(run["kind"] == ("staff" if op.startswith("staff.") else "worker"), "Wrong actor")
+            kind = (
+                "merge"
+                if op in {"github.merge", "merge.finish"}
+                else "staff"
+                if op.startswith("staff.")
+                else "worker"
+            )
+            require(run["kind"] == kind, "Wrong actor")
         if op == "gateway.crash":
             require(self.online, "Gateway already offline")
             lab.engine = lab.service = None
@@ -392,6 +401,8 @@ class Scenario:
         elif op == "operator.track":
             require(self.online, "Cannot reach operator API")
             lab.operator("card.track", card=args["card"])
+        elif op == "merge.finish":
+            lab.reply(req)
         elif op == "worker.reply":
             result = args.get("result", "ready")
             require("raw" in args or result in run["context"].get("contract", {}), "Unknown result")
@@ -466,6 +477,7 @@ class Scenario:
             "operator.create",
             "worker.reply",
             "worker.redeliver",
+            "merge.finish",
             "staff.reply",
             "staff.post",
         }:
@@ -491,7 +503,7 @@ class Scenario:
                         r[key] = int(r[key])
             return r
 
-        if op in ("worker.request", "worker.attach", "staff.request", "github.writes"):
+        if op in ("worker.request", "worker.attach", "staff.request", "github.writes", "merge.start"):
             aliases = {v: k for k, v in SYMBOLS.items()}
             return [
                 {**i, "links": [aliases.get(k, k) for k in i.get("links", [])]}

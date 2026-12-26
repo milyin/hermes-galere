@@ -12,6 +12,7 @@ from .store import Error, encode
 OPERATIONS = {
     "subtasks": ["done", "pending"],
     "prerequisites": ["satisfied", "pending"],
+    "merge": ["ready", "decline", "stale", "blocked"],
     "close": ["closed", "pending", "stale"],
 }
 WAITS = {
@@ -37,6 +38,11 @@ CHECKS = {
         "Card engine",
         "All implementation prerequisites must be closed.",
     ),
+    "merge": (
+        "Merge approved deliveries",
+        "Merge queue",
+        "Exact approved pull requests, closed prerequisites and an available destination queue.",
+    ),
     "close": (
         "Close the source and card",
         "Applying Worker for reports, otherwise GitHub Manager",
@@ -58,7 +64,7 @@ CHECKS = {
         "A human decision after an independent review of every acceptance criterion.",
     ),
 }
-KINDS = {"proposal": "report", "objective": "objective", "delivery": "task"}
+KINDS = {"merge": "task", "proposal": "report", "objective": "objective", "delivery": "task"}
 
 
 def catalog():
@@ -66,7 +72,7 @@ def catalog():
         "role_prompts": steps.ROLE_PROMPTS,
         "inputs": INPUTS,
         "publications": steps.OUTPUTS,
-        "builtins": ["subtasks", "close"],
+        "builtins": ["subtasks", "merge", "close"],
         "waits": WAITS,
         "operations": OPERATIONS,
         "checks": {k: {"title": t, "actor": a, "inputs": i} for k, (t, a, i) in CHECKS.items()},
@@ -114,6 +120,11 @@ def _node(key, state, registry, kind):
                 )
         return
     action = state.get("operation", state.get("wait"))
+    if state.get("operation") == "merge":
+        if not state.get("requires_closed"):
+            raise ValueError(f"{key} · Wait for all prerequisites before integration.")
+        if routes.get("blocked") != {"wait": "resolution"}:
+            raise ValueError(f"{key} · Wait for resolution when a merge is blocked.")
     if KINDS.get(action, kind) != kind:
         raise ValueError(f"{key} · This step is incompatible with the pipeline input.")
     outcomes = OPERATIONS.get(action) if "operation" in state else WAITS.get(action)
@@ -173,7 +184,7 @@ def validate(pipes, registry, workers):
                     edges[name, id][signal] = (target, pipes[target]["entry"])
                 elif "wait" in route:
                     if not (
-                        "step" in state
+                        ("step" in state or state.get("operation") == "merge" and signal == "blocked")
                         and route["wait"] == "resolution"
                         or "operation" in state
                         and signal == "pending"
@@ -223,10 +234,15 @@ def _automatic_cycles(pipes, edges):
         raise ValueError(" / ".join(sorted(auto)[0]) + " · An automatic loop needs a Worker or event.")
 
 
+def is_merge(state):
+    """Existing projects can still have a captured integration publication."""
+    return state.get("operation") == "merge" or steps.has(state, "integration")
+
+
 def _required_evidence(state, proof=""):
     if state.get("operation") == "close":
         return proof if proof in {"local", "objective"} else "verified"
-    if steps.has(state, "integration"):
+    if is_merge(state):
         return "delivery"
     if steps.has(state, "plan"):
         return "proposal"
@@ -281,6 +297,8 @@ def _evidence_paths(pipes, edges, registry, workers):
         for choice, target in edges[key].items():
             op = states[target].get("operation")
             output = s.get("publications", {}).get(choice)
+            if s.get("operation") == "merge" and choice == "ready":
+                output = "integration"
             if output in {"plan", "integration"} and op != "close":
                 raise ValueError(f"{name} / {state} · Send the approved work directly to closure.")
             if output == "report" and pipes[target[0]].get("input") != "report":
@@ -309,6 +327,8 @@ def _evidence_paths(pipes, edges, registry, workers):
             owner = author
             if wait:
                 next_proof = wait if signal == "approve" else "local" if signal == "approve_local" else ""
+            elif op == "merge":
+                next_proof = "verified" if signal == "ready" else ""
             elif op == "close":
                 next_proof = ""
             elif "worker" in s:
@@ -429,12 +449,12 @@ def destination(snap, result):
 def phase(snap):
     """Internal scheduling and command guards. Display the graph position directly."""
     state = step(snap)
+    if is_merge(state):
+        return "delivery"
     if "operation" in state:
         return {"subtasks": "tracking", "prerequisites": "prerequisites"}.get(state["operation"], "verify")
     if "wait" in state:
         return "report_decision" if state["wait"] == "proposal" else "approval"
-    if steps.has(state, "integration"):
-        return "delivery"
     if steps.has(state, "proposal"):
         return "report_review"
     if steps.has(state, "plan"):

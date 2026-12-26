@@ -82,7 +82,7 @@ def scenarios(w):
     w.audit("projects-phone")
     w.button("Portside").press("Enter")
     tabs = w.root.get_by_role("tablist", name="Project pages").get_by_role("tab")
-    expect(tabs).to_have_text(["Overview", "Cards", "Workflow", "Settings"])
+    expect(tabs).to_have_text(["Overview", "Cards", "Merge Queues", "Workflow", "Settings"])
     expect(tabs.first).to_be_focused()
     tabs.first.press("ArrowRight")
     expect(tabs.nth(1)).to_be_focused()

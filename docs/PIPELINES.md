@@ -18,7 +18,7 @@ Open **Cards** to follow a particular task. **Stats → Runs and skips** shows w
 | `report` | A Worker finishes an investigation without a mergeable delivery and returns `report`. | Discuss the Architect’s proposal on the original issue. Approve the latest plan or explain what to change. |
 | `umbrella` | An open issue has your intake label and `umbrella`. | Read the independent review of the **whole goal**, then explicitly agree to closure or explain the gap on the umbrella issue. |
 
-**Development** follows `develop → review → decision → merge → close`. The Developer returns `ready` with the proposed delivery. The Reviewer can `decline` it for rework or `accept` it for your decision. After your approval the Merger waits for prerequisites to close. Galère checks that the approved changes landed before closing the task. The Merger can return work that needs substantive changes. A PR containing measurements or documentation still follows this path.
+**Development** follows `develop → review → decision → merge → close`. The Developer returns `ready` with the proposed delivery. The Reviewer can `decline` it for rework or `accept` it for your decision. After your approval the [merge queue](CARDS.md#merge-queues) waits for prerequisites to close. Galère verifies what landed before closing the task. Documentation and measurement PRs follow the same path.
 
 **Report** follows `propose → decision → apply → close`. A Developer can send the **same card** here by returning `report` with the signed comment link. The Architect reads the findings and explains the impact, alternatives and proposed plan changes. Questions, corrections and rejection repeat the discussion with the same Architect session. Approval lets the Architect record the decision in the affected plans, including an agreed decision to keep the current plan. The Architect decides when all agreed changes are in place. Galère verifies the signed comments the Architect links, rechecks your approval and closes only the investigation. See [decide what to do with a report](CARDS.md#decide-what-to-do-with-a-report).
 
@@ -70,6 +70,7 @@ Use **Undo** and **Redo** across all Workflow tabs. Outside text fields, use Ctr
 | Worker step | The Worker returns a choice. The diagram determines the next action. `blocked` normally waits for a decision, then retries the same position. A finished investigation can return `report`. |
 | Operator decision | The GitHub Manager checks for your decision on a specific delivery, proposal or objective. The card waits without occupying a Worker slot. |
 | Wait for subtasks | Galère checks whether every required task has closed or been deleted. An empty list passes immediately. |
+| Merge approved deliveries | The queue checks all PRs together. `ready` goes to closure, `decline` to development, `stale` to the decision and `blocked` waits for resolution in the supplied pipeline. |
 | Close the source and card | Galère confirms that approval is still current, checks the relevant links, revisions and dependencies. |
 
 Open **Inputs & outcomes** to inspect a built-in step. Its inputs, identity, behavior and outcomes are fixed. Configure its destinations in the diagram. A pending check waits for a change. Successful closure finishes the card.
@@ -84,7 +85,7 @@ Galère rejects missing destinations, unreachable positions, incompatible inputs
 
 Open **Workflow → Team** and choose **Edit** beside a project agent. Choose **Apply to draft** and **Save changes**. Staff and scheduled work use the new settings on their next run. Card work uses the settings saved when the card starts. For the shared Technician and Repair Service, use **Settings → Services → Installation Staff**.
 
-- **Role** selects scheduled duties and the default goal. **Role prompt** describes what the Worker should achieve across assignments. Use **Use default role prompt** to restore the supplied goal. The Merger role is reserved for approved integration.
+- **Role** selects scheduled duties and the default goal. **Role prompt** describes what the Worker should achieve across assignments. Use **Use default role prompt** to restore the supplied goal.
 - **Harness** selects how a Worker runs. Choose [Codex](SETUP.md#how-codex-runs), [GitHub Copilot](SETUP.md#how-copilot-runs) or [Ollama](SETUP.md#how-ollama-runs) independently for each Worker.
 - **Model** accepts a model ID available to that account. Leave it empty for the default. Choose a supported **Reasoning** effort. Higher effort may increase cost and run time.
 - For a Staff member, **Prompt override** adds to the profile’s base instructions. For a Worker, **Operations → Operation prompt** defines what to do on that step. Keep task requirements in the issue. Galère generates the [result format](CONTRACTS.md#worker-protocol).

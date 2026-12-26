@@ -501,7 +501,16 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             grants = apps.grants(run["context"]["project"], run["worker"])
             log = logs.Log(store, run, grants.values())
             auth = access.enter_context(cli_environment(grants, run["config"]["identity"]))
-        if run["worker"] == "GitHubManager":
+        if run["kind"] == "merge":
+            from . import integration
+
+            cfg = run["context"]["project"]
+            grants = apps.grants(cfg, run["context"]["identity"])
+            log = logs.Log(store, run, grants.values())
+            manager = Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg, apps=apps)
+            raw = ""
+            metrics = integration.execute(manager, run, check, log, prepare)
+        elif run["worker"] == "GitHubManager":
             gh = GitHub(run["context"]["project"], grants, apps.client)
             manager = Manager(store, run["project"], gh, run["context"]["project"], apps=apps)
             if "forum" not in run["context"]:
@@ -543,12 +552,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                 original = roadmap.before_assessment(manager, run)
                 check()
             if steps.has(run["config"], "integration") and run["purpose"] != "dialogue":
-                with store.transaction(read=True) as tx:
-                    row = tx.card(run["card"], run["project"])
-                if row["source"]:
-                    cfg = run["context"]["project"]
-                    Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg).preflight(row)
-                    check()
+                raise Error("This older reservation must be retried through the merge queue.")
             raw, metrics = worker_turn(store, run, checkout, log, check, duration, on_abort)
         raw = logs.redact(raw, grants.values())
         if local:
@@ -603,7 +607,10 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                         )
         if shell:
             check()
-        log.write("progress", "Reply received for scheduler processing.")
+        log.write(
+            "progress",
+            "Merge check complete." if run["kind"] == "merge" else "Reply received for scheduler processing.",
+        )
         if shell:
             # A Technician can cancel between heartbeats. Only release the groups
             # if the completion commits in the same transaction that checked cancel.

@@ -56,7 +56,7 @@ Suppose you label an issue asking for a way to correct a mistyped model name dur
 1. The **GitHub Manager** creates a card linked to the issue. Galère captures the selected pipeline at first dispatch.
 2. The **Developer** reproduces the problem, fixes the installer and opens a signed PR with test results.
 3. The **Reviewer** checks that exact revision in a separate local checkout. They deliberately mistype the model name, correct it and check the earlier answers. A failed check sends the card back to the Developer.
-4. You approve the PR or explicitly accept the work in the issue. The **Merger** checks prerequisites, prepares the integration locally and lands the approved work. The Manager verifies delivery before closing the issue.
+4. You approve the PR or explicitly accept the work in the issue. The [merge queue](docs/CARDS.md#merge-queues) checks the approved changes together and integrates them in order without calling a model. The Manager verifies delivery before closing the issue.
 
 If the Developer finishes without a PR and returns `report`, the same card moves to `report`. The **Architect** reviews it and proposes a course of action on the original issue. [Reply there](docs/CARDS.md#decide-what-to-do-with-a-report) to revise or approve the plan. After approval, the Architect records the decision in the relevant umbrellas and closes the investigation.
 

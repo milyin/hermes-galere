@@ -359,3 +359,18 @@ test('a draft points to the exact definition, choice or loop limit that needs at
   d.loop_limit = 1
   assert.equal(validate(d), undefined)
 })
+
+test('the built-in merge check has no Worker and keeps its closure and resolution rules', () => {
+  const d = draftFor(cfg)
+  const p = d.pipelines.build
+  const catalog = { operations: { merge: ['ready', 'decline', 'stale', 'blocked'] } }
+  const merge = placement('integrate', 'operation', 'merge', d, catalog)
+  p.states.integrate = merge
+  p.states.close = { name: 'close', operation: 'close', on: {} }
+  assert.equal(merge.worker, undefined)
+  assert.deepEqual(merge.on.blocked, { wait: 'resolution' })
+  assert.equal(connects(d, p, merge, 'blocked', { to: 'begin' }), false)
+  assert.equal(connects(d, p, merge, 'ready', { to: 'begin' }), false)
+  assert.equal(connects(d, p, merge, 'ready', { to: 'close' }), true)
+  assert.equal(materialize(d, cfg).config.pipelines.build.states.integrate.requires_closed, true)
+})
