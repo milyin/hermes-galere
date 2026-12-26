@@ -469,6 +469,64 @@ def scenarios(w):
     w.field("Project").select_option(idle)
     w.nav("Cards")
     card_tree(w, idle, long_card, title)
+    queued_transfer(w)
+
+
+def queued_transfer(w):
+    # An automatic check can transfer a queued card while the only Worker slot is occupied.
+    home = w.home
+    cfg = home.overview()["project"]["config"]
+    cfg.update(name="Preview routes", slots=1)
+    cfg["pipelines"]["gate"] = {
+        "entry": "check",
+        "states": {
+            "check": {
+                "operation": "prerequisites",
+                "on": {"satisfied": {"pipeline": "develop"}, "pending": {"wait": "event"}},
+            }
+        },
+    }
+    project = home.service.projects.create(cfg, paused=False)
+    home.service.operator(
+        "card.create", dict(project=project, title="Prepare release", links={"task": "work:prepare"})
+    )
+    home.engine.dispatch()
+    queued = home.service.operator(
+        "card.create",
+        dict(project=project, title="Publish release", links={"task": "work:publish"}, pipeline="gate"),
+    )
+    home.engine.dispatch()
+    card = home.service.read("detail", {"card": queued})["card"]
+    assert card["snapshot"] is None and card["active_pipeline"] == "develop"
+
+    w.page.set_viewport_size(dict(width=1280, height=860))
+    w.click("Refresh")
+    w.field("Project").select_option(project)
+    w.nav("Cards")
+    row = w.root.get_by_role("row").filter(has_text="Publish release")
+    expect(row.get_by_role("button", name="develop / develop")).to_be_visible()
+    outcome = row.locator(".gl-current-step").filter(has_text="gate / check")
+    expect(outcome).to_contain_text("Check prerequisites")
+    expect(outcome.locator(".gl-tag")).to_have_text("satisfied")
+    w.audit("queued-transfer")
+    outcome.get_by_role("button", name="gate / check").click()
+    dialog = w.dialog(f"Card {queued[:7]}")
+    expect(dialog.get_by_text("Waiting to start")).to_be_visible()
+    expect(dialog.get_by_text("develop · Preview")).to_be_visible()
+    previous = dialog.locator(".gl-current-step").filter(has_text="gate / check")
+    expect(previous).to_contain_text("Check prerequisites")
+    expect(previous.locator(".gl-tag")).to_have_text("satisfied")
+    gate = dialog.get_by_role("list", name="gate steps")
+    expect(gate.locator("li:focus .gl-map-id code")).to_have_text("check")
+    expect(gate.locator("li:focus")).to_be_in_viewport()
+    expect(gate.locator("[aria-current]")).to_have_count(0)
+    dialog.get_by_role("heading", name="Publish release").scroll_into_view_if_needed()
+    w.audit("queued-route")
+    dialog.get_by_role("button", name="develop / develop").click()
+    expect(dialog.locator(".gl-map .current")).to_be_focused()
+    dialog.get_by_role("button", name="gate / check").click()
+    expect(gate.locator("li")).to_be_focused()
+    w.close()
 
 
 def check_branch(parent, child):

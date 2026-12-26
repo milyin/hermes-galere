@@ -797,8 +797,14 @@ function CardStep({ row, outcome = false, onStep }) {
 function Captured({ row, events, target }) {
   const { project, go } = useApp()
   const snapshot = row.snapshot
-  if (!snapshot)
-    return row.closed ? null : (
+  if (!snapshot) {
+    if (row.closed) return null
+    const active = row.active_pipeline || row.pipeline
+    const source = row.last_outcome_pipeline
+    const previews = [active]
+    if (source && source !== active && routeStep(row, project.config, source, row.last_outcome_step))
+      previews.push(source)
+    return (
       <div className="gl-stack">
         <p>
           <b>Waiting to start</b> · Galère will capture the latest saved <Doc topic="snapshot">workflow</Doc>{' '}
@@ -809,19 +815,22 @@ function Captured({ row, events, target }) {
               ? ' This card follows the umbrella pipeline.'
               : ' This card follows the project default.'}
         </p>
-        <details className="gl-graph-details">
-          <summary>{row.active_pipeline || row.pipeline} · Preview</summary>
-          <Diagram
-            name={row.active_pipeline || row.pipeline}
-            pipe={project.config.pipelines[row.active_pipeline || row.pipeline]}
-            steps={project.config.steps}
-            workers={project.config.workers}
-            active={row.node}
-            target={target}
-          />
-        </details>
+        {previews.map((name) => (
+          <details className="gl-graph-details" key={name}>
+            <summary>{name} · Preview</summary>
+            <Diagram
+              name={name}
+              pipe={project.config.pipelines[name]}
+              steps={project.config.steps}
+              workers={project.config.workers}
+              active={name === active ? row.node : undefined}
+              target={target}
+            />
+          </details>
+        ))}
       </div>
     )
+  }
   const path = events
     .filter((e) => e.kind === 'pipeline.transition' && e.details.generation === row.generation)
     .map((e) => e.details)

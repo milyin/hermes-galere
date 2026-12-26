@@ -62,9 +62,8 @@ export function destinationTitle(row, catalog) {
 }
 
 export function routeStep(row, cfg, pipeline, step) {
-  // Only link to routes shown in this card's captured workflow or its pre-start preview.
-  const preview = !row.closed && pipeline === row.active_pipeline
-  const workflow = row.snapshot || (preview ? cfg : null)
+  // A queued check can finish on a different route before the workflow is captured.
+  const workflow = row.snapshot || (row.closed ? null : cfg)
   return workflow && resolve(workflow.pipelines?.[pipeline]?.states[step], workflow.steps)
 }
 

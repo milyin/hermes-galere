@@ -1,4 +1,4 @@
-const GALERE_BUILD = "adf6876315a3d3dc";
+const GALERE_BUILD = "9f0e110c9ff161b7";
 // main.jsx
 import React20, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState19, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -2666,8 +2666,7 @@ function destinationTitle(row, catalog) {
   return row.destination ? stepTitle(row.destination, catalog) : "Missing step";
 }
 function routeStep(row, cfg, pipeline, step) {
-  const preview = !row.closed && pipeline === row.active_pipeline;
-  const workflow = row.snapshot || (preview ? cfg : null);
+  const workflow = row.snapshot || (row.closed ? null : cfg);
   return workflow && resolve(workflow.pipelines?.[pipeline]?.states[step], workflow.steps);
 }
 var cardRoute = (row) => [row.active_pipeline, row.node].filter(Boolean).join(" / ");
@@ -3074,18 +3073,25 @@ function CardStep({ row, outcome = false, onStep }) {
 function Captured({ row, events, target }) {
   const { project, go } = useApp();
   const snapshot = row.snapshot;
-  if (!snapshot)
-    return row.closed ? null : /* @__PURE__ */ React7.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React7.createElement("p", null, /* @__PURE__ */ React7.createElement("b", null, "Waiting to start"), " \xB7 Gal\xE8re will capture the latest saved ", /* @__PURE__ */ React7.createElement(Doc, { topic: "snapshot" }, "workflow"), " ", "when this card starts.", row.selection?.manual ? " This card uses the selected pipeline." : isGoal(row) ? " This card follows the umbrella pipeline." : " This card follows the project default."), /* @__PURE__ */ React7.createElement("details", { className: "gl-graph-details" }, /* @__PURE__ */ React7.createElement("summary", null, row.active_pipeline || row.pipeline, " \xB7 Preview"), /* @__PURE__ */ React7.createElement(
+  if (!snapshot) {
+    if (row.closed) return null;
+    const active = row.active_pipeline || row.pipeline;
+    const source = row.last_outcome_pipeline;
+    const previews = [active];
+    if (source && source !== active && routeStep(row, project.config, source, row.last_outcome_step))
+      previews.push(source);
+    return /* @__PURE__ */ React7.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React7.createElement("p", null, /* @__PURE__ */ React7.createElement("b", null, "Waiting to start"), " \xB7 Gal\xE8re will capture the latest saved ", /* @__PURE__ */ React7.createElement(Doc, { topic: "snapshot" }, "workflow"), " ", "when this card starts.", row.selection?.manual ? " This card uses the selected pipeline." : isGoal(row) ? " This card follows the umbrella pipeline." : " This card follows the project default."), previews.map((name) => /* @__PURE__ */ React7.createElement("details", { className: "gl-graph-details", key: name }, /* @__PURE__ */ React7.createElement("summary", null, name, " \xB7 Preview"), /* @__PURE__ */ React7.createElement(
       Diagram,
       {
-        name: row.active_pipeline || row.pipeline,
-        pipe: project.config.pipelines[row.active_pipeline || row.pipeline],
+        name,
+        pipe: project.config.pipelines[name],
         steps: project.config.steps,
         workers: project.config.workers,
-        active: row.node,
+        active: name === active ? row.node : void 0,
         target
       }
-    )));
+    ))));
+  }
   const path = events.filter((e) => e.kind === "pipeline.transition" && e.details.generation === row.generation).map((e) => e.details);
   const current = snapshot.active;
   const origin = snapshot.origin;
