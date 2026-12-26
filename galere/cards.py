@@ -751,7 +751,7 @@ def advance(tx, row, result, *, links=None, reason="", run=None):
         enter(tx, row, new, links=links, reason=reason, approval=row["acceptance"] if keep else None, run=run)
 
 
-def settle(tx, project, *, updating_plans=False):
+def settle(tx, project, *, before_advance, updating_plans=False):
     """Resolve local wait conditions on the clock, even without any scheduled agent."""
     cfg = tx.project(project)["config"]
     for row in board(tx, project).values():
@@ -776,13 +776,21 @@ def settle(tx, project, *, updating_plans=False):
             # empty predecessor as done would reawaken the same writer on sync.
             if op == "subtasks" and (row["unfinished"] or updating_plans):
                 break
-            advance(tx, row, "done" if op == "subtasks" else "satisfied", reason=row["reason"])
+            result = "done" if op == "subtasks" else "satisfied"
+            # A correction reroutes this card. A pending check must leave
+            # the transaction before the scheduler can inspect Git.
+            decision = before_advance(tx, row, result)
+            if decision is False:
+                break
+            if decision is not True:
+                return decision
+            advance(tx, row, result, reason=row["reason"])
             op = current(row).get("operation")
             if op in {"subtasks", "prerequisites"} and row["dependencies"]:
                 row = board(tx, project)[row["id"]]
 
 
-def reject_evidence(tx, row, reason):
+def reject_evidence(tx, row, reason, *, before_enter=None):
     """An invalidated precondition has no Worker reply. Use the actual check's route."""
     snap = row["snapshot"]
     positions = [
@@ -804,6 +812,10 @@ def reject_evidence(tx, row, reason):
     if flow.step(dest).get("operation") != "close":
         raise Error("An approved write must lead to closure.")
     dest = flow.destination(dest, "stale")
+    if before_enter:
+        decision = before_enter(dest)
+        if decision is not True:
+            return decision
     tx.event(
         "pipeline.preflight",
         row["project"],
@@ -1022,7 +1034,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         if not tx.option("restart-" + card):
             tx.set_option(
                 "restart-" + card,
-                dict(generation=row["generation"], repositories=[r["name"] for r in cfg["repositories"]]),
+                dict(generation=row["generation"], repositories=[r["name"] for r in cfg["resources"]]),
             )
         _reset(tx, row, queued(cfg, name, manual=manual, target=target))
         tx.execute("UPDATE notices SET resolved=? WHERE card=? AND resolved IS NULL", tx.at, card)

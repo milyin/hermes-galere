@@ -169,11 +169,17 @@ The Manager checks evidence on subsequent passes. The Merger prepares related ch
 
 For a **manual card without a GitHub issue**, choose **Authorize delivery** for code or **Approve without delivery** for a result that needs no merge. Check the delivered result and use **Close card** after the prerequisites close.
 
-## Sessions and workspaces
+<a id="sessions-and-workspaces"></a>
 
-A **session** is one Worker’s conversation in Codex, Copilot or [local Ollama](SETUP.md#how-ollama-runs). A **turn** is one request and response. The project **workspace** is remote. It includes repositories, issues, pull requests and linked sources such as wikis. On the gateway, each Worker has separate local checkouts under the [cards scratch directory](CONFIGURATION.md#cards-scratch-directory). A Developer and a Reviewer have separate sessions and checkouts. Repeated turns normally reuse each Worker’s own session. Closing the WebApp leaves active runs alone.
+## Sessions and card scratch directories
 
-**Cards** shows the disk space used by each card folder, including checkouts and temporary files from all its Workers. Open a card to check its size after **Park**. Galère waits for active work to stop, removes the entire folder and checks that it is gone. **Cleanup pending** means removal is still queued. If removal fails, Galère retries on the next scheduler check. Check the scratch disk and permissions if the message persists.
+A **session** is one Worker’s conversation in Codex, Copilot or [local Ollama](SETUP.md#how-ollama-runs). A **turn** is one request and response. Repeated turns normally reuse each Worker’s own session. Closing the WebApp leaves active runs alone.
+
+**Project resources** are remote. A project can use [several GitHub repositories](SETUP.md#several-repositories-or-apps), each with its own destination branch. Issues and PRs stay on GitHub.
+
+On the gateway, the [project scratch directory](CONFIGURATION.md#project-scratch-directory) is the local root for the project’s cards. Each **card scratch directory** holds all the local files for one card. The Developer and Reviewer each have their own checkouts and temporary files inside it.
+
+**Cards** shows the disk space used by each card scratch directory, including checkouts and temporary files from all its Workers. Open a card to check its size after **Park**. Galère waits for active work to stop, removes the entire folder and checks that it is gone. **Cleanup pending** means removal is still queued. If removal fails, Galère retries on the next scheduler check. Check the scratch disk and permissions if the message persists.
 
 The reading uses allocated space, skips symbolic link targets and counts hard links within the folder once. A missing folder shows **0 B**. **Unavailable** means Galère could not measure it. Free space can increase by less than the reading if other programs still have files open or other folders share the same data.
 
@@ -225,8 +231,8 @@ For the latest Galère run log only, use `hermes galere-session Developer abc123
 | Your goal | Action | Result |
 | --- | --- | --- |
 | Repeat an interrupted step | **Retry step** | Clears the failure count and tries the saved step and Worker settings again. Fix the cause first. |
-| Free disk space and keep the issue reserved | **Park** | Stops work, drops queued messages and removes the entire card folder, including unpublished files. **Unpark** rebuilds clean checkouts on demand and can reuse retained CLI history. |
-| Start with an updated workflow | **Restart card** | Returns to the queue at the pipeline entry or the selected **Starting step**. Captures the [latest workflow](PIPELINES.md#change-a-running-pipeline) when work starts. Clears approval, holds, messages and session associations. Saves the old card directory and starts with fresh checkouts. Keeps the source, prerequisites and history. |
+| Free disk space and keep the issue reserved | **Park** | Stops work, drops queued messages and removes the entire card scratch directory, including unpublished files. **Unpark** rebuilds clean checkouts on demand and can reuse retained CLI history. |
+| Start with an updated workflow | **Restart card** | Returns to the queue at the pipeline entry or the selected **Starting step**. Captures the [latest workflow](PIPELINES.md#change-a-running-pipeline) when work starts. Clears approval, holds, messages and session associations. Saves the old card scratch directory and starts with fresh checkouts. Keeps the source, prerequisites and history. |
 | Release the issue entirely | **Delete** | Removes the card from use, clears dependency links and releases its issue. An open eligible issue may immediately get a new card. Historical statistics retain a deletion marker. |
 
 **Choose where to restart.** Open **Restart card** and check the pipeline name. If you need a different pipeline, cancel and change it under **Edit** first. Leave **Starting step** at its default to start from the beginning. To skip earlier steps, choose a step from the latest saved pipeline and confirm **Restart card**. The choice applies to this restart only. Steps that need prior evidence, such as a merge after approval, are unavailable.
@@ -237,10 +243,10 @@ On a GitHub card, only the task link stays on the card. To review an existing de
 
 After a restart, wait for a fresh review of each current PR head and give new approval. This also applies when the Developer republishes the same revision or you request changes at a decision step. If a PR needs to be added or removed, request a revision so the Developer can publish the complete set for a new review.
 
-**Recover work after a restart.** Once the Worker stops, Galère renames the entire nonempty card folder on the same disk. This keeps local branches, reflogs, staged and unstaged edits, untracked files and temporary files even if GitHub is unreachable. Restart never pushes changes. If Galère cannot save the folder, the card stays in **Cleanup pending** and no new Worker starts. Check access to the disk and whether the destination already exists. Move any conflicting folder somewhere safe before the next retry.
+**Recover work after a restart.** Once the Worker stops, Galère renames the entire nonempty card scratch directory on the same disk. This keeps local branches, reflogs, staged and unstaged edits, untracked files and temporary files even if GitHub is unreachable. Restart never pushes changes. If Galère cannot save the folder, the card stays in **Cleanup pending** and no new Worker starts. Check access to the disk and whether the destination already exists. Move any conflicting folder somewhere safe before the next retry.
 
-1. Open the card and expand **Scratch directories saved on restart**. Find the Worker and repository in the relevant entry.
-2. On the gateway, look under the [cards scratch directory](CONFIGURATION.md#cards-scratch-directory) in use before restart. The default is `work` in Galère’s plugin data. Open `cards/<card>.restart-<generation>/<Worker>/<owner>--<repository>` there.
+1. Open the card and expand **Card scratch directories saved on restart**. Find the Worker and repository in the relevant entry.
+2. On the gateway, look under the [project scratch directory](CONFIGURATION.md#project-scratch-directory) in use before restart. The default is `work` in Galère’s plugin data. Open `cards/<card>.restart-<generation>/<Worker>/<owner>--<repository>` there.
 3. Check `git status`, `git branch -vv` and `git reflog`. Compare local commits with the current remote before discarding anything. A clean working tree can still contain unpushed commits.
 4. Copy out anything you need, then remove the saved folder manually when safe. Galère keeps even fully published checkouts until you remove them. Saved folders consume disk space separately from **Card disk now**. The event remains in history after removal.
 

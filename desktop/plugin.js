@@ -1,4 +1,4 @@
-const GALERE_BUILD = "3f6f45d949ab68c0";
+const GALERE_BUILD = "6cda69931b7ce23d";
 // main.jsx
 import React20, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState19, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -42,7 +42,7 @@ var topics = {
   status: "cards/#understand-a-cards-status",
   approval: "cards/#approval-and-delivery",
   reports: "cards/#decide-what-to-do-with-a-report",
-  workspace: "cards/#sessions-and-workspaces",
+  scratch: "cards/#sessions-and-card-scratch-directories",
   conversation: "cards/#talk-to-a-worker",
   restart: "cards/#retry-park-restart-or-delete",
   model: "pipelines/#choose-a-model-and-instructions",
@@ -165,8 +165,8 @@ function skipReason(reason) {
     global_slots: "All global Worker slots were in use. Review the limit in Settings \u2192 System.",
     memory: "Available memory was below the installation minimum.",
     disk: "Free disk space was below the installation minimum.",
-    workspace_disk: "Free space on the cards scratch disk was below the installation minimum.",
-    workspace_unavailable: "Check the cards scratch directory, mount and write permissions on the gateway.",
+    workspace_disk: "Free space on the project scratch disk was below the installation minimum.",
+    workspace_unavailable: "Check the project scratch directory, mount and write permissions on the gateway.",
     cpu: "CPU usage reached the installation limit.",
     cpu_temperature: "CPU temperature reached the installation limit."
   };
@@ -800,7 +800,7 @@ var outcomes = {
 function projectReady(groups, cfg) {
   return Array.isArray(groups) && !!groups.length && groups.every(
     (item) => item?.ready === true && requiredChecks.every((key) => item.checks?.[key]?.status === "ready") && Object.values(item.checks).every((check) => check.status === "ready")
-  ) && cfg.repositories.every(
+  ) && cfg.resources.every(
     (repo) => groups.some(
       (item) => item.repository === repo.name && item.checks.label?.status === "ready" && item.checks.umbrella?.status === "ready"
     )
@@ -823,7 +823,7 @@ var checkNames = {
 function ProjectChecks({ groups, cfg, busy, retry, action = "verify" }) {
   const ready = projectReady(groups, cfg);
   return /* @__PURE__ */ React2.createElement("div", { className: "gl-stack gl-project-checks" }, /* @__PURE__ */ React2.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React2.createElement("h4", { className: "gl-grow" }, "Project prerequisites"), action !== "startup" && /* @__PURE__ */ React2.createElement(LogLink, { action })), /* @__PURE__ */ React2.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React2.createElement("span", { className: "gl-grow", role: "status" }, busy ? "Checking assigned Apps, permissions, branches, operator and both labels\u2026" : ready ? "Access verified" : "Fix the required items and check again to continue."), retry && /* @__PURE__ */ React2.createElement(Button, { tone: "small", icon: "refresh", disabled: busy, onClick: retry }, "Check again")), !busy && groups?.map((group, i) => {
-    const repository = cfg.repositories.find((x) => x.name === group.repository);
+    const repository = cfg.resources.find((x) => x.name === group.repository);
     if (!repository || !group.checks) return null;
     const caption = group.identity + " \xB7 " + group.repository;
     return /* @__PURE__ */ React2.createElement("section", { className: "gl-check-group", key: i }, /* @__PURE__ */ React2.createElement("strong", null, caption), /* @__PURE__ */ React2.createElement("div", { className: "gl-checklist" }, /* @__PURE__ */ React2.createElement("table", { "aria-label": "Project prerequisites \xB7 " + caption }, /* @__PURE__ */ React2.createElement("thead", null, /* @__PURE__ */ React2.createElement("tr", null, ["Required item", "Status", "Details and help"].map((name) => /* @__PURE__ */ React2.createElement("th", { key: name, scope: "col" }, name)))), /* @__PURE__ */ React2.createElement("tbody", null, Object.entries(group.checks).map(([name, result]) => {
@@ -1199,8 +1199,8 @@ var initial = {
 var fieldFor = {
   "backup.name": "repo",
   "backup.backup": "backup",
-  "repositories.0.name": "repo",
-  "repositories.0.branch": "branch",
+  "resources.0.name": "repo",
+  "resources.0.branch": "branch",
   "apps.default.id": "app",
   "apps.default.slug": "slug",
   "apps.default.installation": "install"
@@ -1350,7 +1350,7 @@ function Wizard({ restore = false, checked = false }) {
   } : {
     name: values.name.trim() || name.split("/")[1],
     operator,
-    repositories: [{ name, branch: values.branch.trim() }],
+    resources: [{ type: "github_repository", name, branch: values.branch.trim() }],
     label: values.label.trim(),
     apps: { default: app2 }
   };
@@ -1524,7 +1524,7 @@ function Wizard({ restore = false, checked = false }) {
       /* @__PURE__ */ React4.createElement("fieldset", { className: "gl-fields", disabled: pending && !recovery }, /* @__PURE__ */ React4.createElement("h3", { ref: heading, tabIndex: -1, className: "gl-step-title" }, titles2[step]), /* @__PURE__ */ React4.createElement(Problem, null, failure), failure && (step === 0 || restore) && /* @__PURE__ */ React4.createElement("div", { className: "gl-row" }, last === "discover_app" && /* @__PURE__ */ React4.createElement(Doc, { topic: "grant" }, "Check the App installation"), /* @__PURE__ */ React4.createElement(LogLink, { action: last })), step === 0 && /* @__PURE__ */ React4.createElement(React4.Fragment, null, restore && /* @__PURE__ */ React4.createElement("p", null, /* @__PURE__ */ React4.createElement(Doc, { topic: "backup" }, "Restore a backup"), " to recover the team, schedules, settings and Worker memory from Git. Cards, session history, Staff memory and secrets stay on the original machine."), input(
         "repo",
         restore ? "Configuration repository" : "Repository",
-        restore ? "Use the repository that stores your Gal\xE8re backup." : "Paste a GitHub URL or enter owner/repository. You can add other repositories later.",
+        restore ? "Use the repository that stores your Gal\xE8re backup." : "Enter owner/repo or a GitHub URL. Add more project resources later in Project \u2192 General.",
         restore ? "octocat/galere-config" : "octocat/widgets"
       ), restore ? /* @__PURE__ */ React4.createElement(React4.Fragment, null, input(
         "backup",
@@ -1764,7 +1764,7 @@ function Activation({ project, created = false, restore = false }) {
           attempt.target
         )
       }
-    ), attempt?.state === "failed" && current.paused && /* @__PURE__ */ React4.createElement("p", null, "This project is paused. Completed setup steps are kept.", " ", scheduler ? "The shared scheduler is enabled." : "The shared scheduler is off."), !running && !done && /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React4.createElement("h4", null, "Check which issues are eligible"), /* @__PURE__ */ React4.createElement("p", null, "Open issues labeled ", /* @__PURE__ */ React4.createElement("b", null, config.label), " can enter the queue. Issues also labeled", " ", /* @__PURE__ */ React4.createElement("b", null, "umbrella"), " become ", /* @__PURE__ */ React4.createElement(Doc, { topic: "planning" }, "project plans"), ".", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "workers" }, "Workers"), " run code on this machine, post comments and open pull requests. The Merger waits for ", /* @__PURE__ */ React4.createElement("b", null, "@", config.operator), " to approve."), !hasIntake(config) && /* @__PURE__ */ React4.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React4.createElement(IntakeOff, null)), /* @__PURE__ */ React4.createElement("div", { className: "gl-row" }, config.repositories.map((r) => /* @__PURE__ */ React4.createElement(IssueList, { key: r.name, repository: r.name, intake: config.label })))), /* @__PURE__ */ React4.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React4.createElement("h4", null, "What starts on this machine"), Object.values(config.schedules).some(
+    ), attempt?.state === "failed" && current.paused && /* @__PURE__ */ React4.createElement("p", null, "This project is paused. Completed setup steps are kept.", " ", scheduler ? "The shared scheduler is enabled." : "The shared scheduler is off."), !running && !done && /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React4.createElement("h4", null, "Check which issues are eligible"), /* @__PURE__ */ React4.createElement("p", null, "Open issues labeled ", /* @__PURE__ */ React4.createElement("b", null, config.label), " can enter the queue. Issues also labeled", " ", /* @__PURE__ */ React4.createElement("b", null, "umbrella"), " become ", /* @__PURE__ */ React4.createElement(Doc, { topic: "planning" }, "project plans"), ".", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "workers" }, "Workers"), " run code on this machine, post comments and open pull requests. The Merger waits for ", /* @__PURE__ */ React4.createElement("b", null, "@", config.operator), " to approve."), !hasIntake(config) && /* @__PURE__ */ React4.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React4.createElement(IntakeOff, null)), /* @__PURE__ */ React4.createElement("div", { className: "gl-row" }, config.resources.map((r) => /* @__PURE__ */ React4.createElement(IssueList, { key: r.name, repository: r.name, intake: config.label })))), /* @__PURE__ */ React4.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React4.createElement("h4", null, "What starts on this machine"), Object.values(config.schedules).some(
       (j) => j.enabled && config.workers[j.agent]?.role === "Architect"
     ) && /* @__PURE__ */ React4.createElement("p", null, "The Architect can publish plans, prioritize work and open follow-up issues. It runs on schedule and when new evidence arrives or the queue becomes idle."), /* @__PURE__ */ React4.createElement("p", null, enabled.length ? "Scheduled agents in this project include " + enabled.join(", ") + "." : "No project schedules are enabled.", " ", "Staff and Worker runs can incur charges, including after you close this page."), !!harnesses.length && /* @__PURE__ */ React4.createElement("p", null, cliNames, " can run commands without asking, with the Hermes account\u2019s", " ", /* @__PURE__ */ React4.createElement(HarnessGuide, { harness: harnesses.length === 1 ? harnesses[0] : null }, accessLabel), ". Start only with repositories you trust."), workers.some((w) => w.harness === "ollama" && !w.ollama_shell) && /* @__PURE__ */ React4.createElement("p", null, "Read-only ", /* @__PURE__ */ React4.createElement(Doc, { topic: "ollama" }, "Ollama Workers"), " can analyze text and recent commits. They cannot publish or merge changes."), scheduler ? /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re will use the existing ", /* @__PURE__ */ React4.createElement(Doc, { topic: "scheduler" }, "shared scheduler"), ". Other projects keep their current state.") : /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re will enable one ", /* @__PURE__ */ React4.createElement(Doc, { topic: "scheduler" }, "shared Hermes cron job"), " every minute.", " ", affected.length ? "Scheduling will also restart for " + affected.map((x) => x.name).join(", ") + "." : "Other paused projects stay paused."), /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re checks the selected tools and GitHub, then prepares the", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "staff" }, "Staff profiles"), " that manage this workflow. If your provider needs a key per profile, ", /* @__PURE__ */ React4.createElement(Doc, { topic: "profiles" }, "check model access in Team"), ".")), /* @__PURE__ */ React4.createElement("p", null, "Keep this project paused to edit its team and schedules. Start it later from Overview.")))
   );
@@ -2651,7 +2651,7 @@ function refactorWorker(cfg, old, name, agent) {
   cfg.workers[name] = agent;
   for (const node of Object.values(cfg.steps)) if (node.worker === old) node.worker = name;
   for (const job of Object.values(cfg.schedules)) if (job.agent === old) job.agent = name;
-  for (const repo of [...cfg.repositories, cfg.backup].filter(Boolean)) {
+  for (const repo of [...cfg.resources, cfg.backup].filter(Boolean)) {
     if (!Object.hasOwn(repo.identities, old)) continue;
     repo.identities = rekey(repo.identities, old, name);
   }
@@ -2747,7 +2747,7 @@ var activityNames = {
   "card.park": "Card parked",
   "card.unpark": "Card unparked",
   "card.restart": "Card restarted",
-  "workspace.saved": "Scratch directory saved on restart",
+  "workspace.saved": "Card scratch directory saved on restart",
   "card.delete": "Card deleted",
   "card.terminate": "Stop requested",
   "card.retry": "Retry requested",
@@ -2768,21 +2768,27 @@ var activityNames = {
   "project.label": "Issue labeled",
   "run.terminate": "Stop requested"
 };
-var eventName = (kind) => Object.hasOwn(activityNames, kind) ? activityNames[kind] : title(kind);
+function eventName({ kind, card }) {
+  if (kind === "workspace.cleaned" || kind === "workspace.cleanup_failed") {
+    const directory = card ? "Card scratch directory" : "Scheduled job directory";
+    return directory + (kind === "workspace.cleaned" ? " cleaned" : " cleanup failed");
+  }
+  return Object.hasOwn(activityNames, kind) ? activityNames[kind] : title(kind);
+}
 var eventReason = (event) => {
   const reason = event.details.reason;
-  return reason && ["admission.refused", "schedule.skipped"].includes(event.kind) ? skipReason(reason) : reason;
+  return reason && ["admission.refused", "schedule.skipped", "project.paused"].includes(event.kind) ? skipReason(reason) : reason;
 };
 function EventList({ events }) {
   const { state, open, showLogs } = useApp();
   return events.length ? /* @__PURE__ */ React7.createElement("div", null, events.map((x) => {
     const row = state.cards.find((c) => c.id === x.card);
-    return /* @__PURE__ */ React7.createElement("div", { key: x.seq, className: "gl-event" }, /* @__PURE__ */ React7.createElement("time", { dateTime: new Date(x.at * 1e3).toISOString() }, format(x.at, true)), /* @__PURE__ */ React7.createElement("span", { className: "gl-dot", style: { background: paint(x.details.worker || x.actor) } }), /* @__PURE__ */ React7.createElement("div", null, /* @__PURE__ */ React7.createElement("b", null, eventName(x.kind)), " ", (x.details.worker || x.details.role) && /* @__PURE__ */ React7.createElement("span", null, " \xB7 ", label(x.details.worker || x.details.role)), /* @__PURE__ */ React7.createElement("p", null, label(x.actor), !x.project ? " \xB7 Installation" : "", x.details.job ? " \xB7 " + x.details.job : "", x.details.pipeline && " \xB7 " + x.details.pipeline + (x.details.step ? " / " + x.details.step : ""), x.kind === "result.invalid" && " \xB7 " + x.details.category + " \xB7 " + x.details.field + " \xB7 Attempt " + x.details.attempt, x.card && !row && /* @__PURE__ */ React7.createElement(React7.Fragment, null, " \xB7 Previous card ", /* @__PURE__ */ React7.createElement(CardId, { card: x.card })), x.details.reason ? " \xB7 " + eventReason(x) : "", x.details.result ? " \xB7 " + x.details.result : "", x.kind === "pipeline.loop" && " \xB7 Limit " + x.details.limit + " \xB7 " + x.details.path.map((s) => s.at + " (" + s.choice + ")").join(" \u2192 "), x.kind === "pipeline.transition" && " \u2192 " + (x.details.target || x.details.destination + " / " + x.details.state), x.details.revision ? " \xB7 " + id(x.details.revision) : "", x.details.message ? " \xB7 " + x.details.message : "", x.kind === "plan.updated" && x.details.url && /* @__PURE__ */ React7.createElement(React7.Fragment, null, " ", "\xB7 Priority ", x.details.priority, " \xB7 ", /* @__PURE__ */ React7.createElement(Link, { url: x.details.url }, "Read plan")), x.kind === "card.tracking" && x.details.report && /* @__PURE__ */ React7.createElement(React7.Fragment, null, " ", "\xB7 ", /* @__PURE__ */ React7.createElement(Link, { url: x.details.report }, "Earlier report")))), row && /* @__PURE__ */ React7.createElement("button", { className: "gl-text-btn gl-truncate", onClick: () => open("card", { card: row.id }) }, row.title), x.run && /* @__PURE__ */ React7.createElement(
+    return /* @__PURE__ */ React7.createElement("div", { key: x.seq, className: "gl-event" }, /* @__PURE__ */ React7.createElement("time", { dateTime: new Date(x.at * 1e3).toISOString() }, format(x.at, true)), /* @__PURE__ */ React7.createElement("span", { className: "gl-dot", style: { background: paint(x.details.worker || x.actor) } }), /* @__PURE__ */ React7.createElement("div", null, /* @__PURE__ */ React7.createElement("b", null, eventName(x)), " ", (x.details.worker || x.details.role) && /* @__PURE__ */ React7.createElement("span", null, " \xB7 ", label(x.details.worker || x.details.role)), /* @__PURE__ */ React7.createElement("p", null, label(x.actor), !x.project ? " \xB7 Installation" : "", x.details.job ? " \xB7 " + x.details.job : "", x.details.pipeline && " \xB7 " + x.details.pipeline + (x.details.step ? " / " + x.details.step : ""), x.kind === "result.invalid" && " \xB7 " + x.details.category + " \xB7 " + x.details.field + " \xB7 Attempt " + x.details.attempt, x.card && !row && /* @__PURE__ */ React7.createElement(React7.Fragment, null, " \xB7 Previous card ", /* @__PURE__ */ React7.createElement(CardId, { card: x.card })), x.details.reason ? " \xB7 " + eventReason(x) : "", x.details.result ? " \xB7 " + x.details.result : "", x.kind === "pipeline.loop" && " \xB7 Limit " + x.details.limit + " \xB7 " + x.details.path.map((s) => s.at + " (" + s.choice + ")").join(" \u2192 "), x.kind === "pipeline.transition" && " \u2192 " + (x.details.target || x.details.destination + " / " + x.details.state), x.details.revision ? " \xB7 " + id(x.details.revision) : "", x.details.message ? " \xB7 " + x.details.message : "", x.kind === "plan.updated" && x.details.url && /* @__PURE__ */ React7.createElement(React7.Fragment, null, " ", "\xB7 Priority ", x.details.priority, " \xB7 ", /* @__PURE__ */ React7.createElement(Link, { url: x.details.url }, "Read plan")), x.kind === "card.tracking" && x.details.report && /* @__PURE__ */ React7.createElement(React7.Fragment, null, " ", "\xB7 ", /* @__PURE__ */ React7.createElement(Link, { url: x.details.report }, "Earlier report")))), row && /* @__PURE__ */ React7.createElement("button", { className: "gl-text-btn gl-truncate", onClick: () => open("card", { card: row.id }) }, row.title), x.run && /* @__PURE__ */ React7.createElement(
       Button,
       {
         tone: "ghost",
         title: "View session output",
-        "aria-label": "View log for " + (x.details.worker || row?.title || title(x.kind)),
+        "aria-label": "View log for " + (x.details.worker || row?.title || eventName(x)),
         onClick: () => open("session", { run: x.run, card: row?.id })
       },
       "Log"
@@ -2791,7 +2797,7 @@ function EventList({ events }) {
       {
         type: "button",
         className: "gl-btn ghost",
-        "aria-label": "View diagnostic log for " + eventName(x.kind),
+        "aria-label": "View diagnostic log for " + eventName(x),
         onClick: () => showLogs({ filter: x.log_action, entry: x.log_id })
       },
       "Log"
@@ -2804,7 +2810,7 @@ function Events({ search: [filter, set], windowSize: [limit, more] }) {
   const cards = new Map(state.cards.map((c) => [c.id, c.title]));
   const rows = events?.filter(
     (e) => [
-      eventName(e.kind),
+      eventName(e),
       eventReason(e),
       label(e.actor),
       label(e.details.worker),
@@ -2897,7 +2903,7 @@ function Intake() {
     (s) => s.project === project.id && p.schedules[s.job]?.agent === "GitHubManager"
   );
   const scanning = state.active.find((r) => r.project === project.id && r.worker === "GitHubManager");
-  return /* @__PURE__ */ React7.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React7.createElement("h3", null, state.cards.length ? "GitHub intake" : "Bring in your first issue"), /* @__PURE__ */ React7.createElement("p", null, "On GitHub, open an issue as ", /* @__PURE__ */ React7.createElement("b", null, "@", p.operator), " and add the ", /* @__PURE__ */ React7.createElement("b", null, p.label), " label. The GitHub Manager creates a ", /* @__PURE__ */ React7.createElement(Doc, { topic: "cards" }, "card"), " on its next scan. Removing the label later leaves the card in place. ", /* @__PURE__ */ React7.createElement(Doc, { topic: "first" }, "Follow your first issue")), /* @__PURE__ */ React7.createElement("p", null, "For a larger goal, add ", /* @__PURE__ */ React7.createElement("b", null, "umbrella"), " along with ", /* @__PURE__ */ React7.createElement("b", null, p.label), ". The Architect creates and orders the work. ", /* @__PURE__ */ React7.createElement(Doc, { topic: "planning" }, "Follow a project plan")), /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, p.repositories.map((r) => /* @__PURE__ */ React7.createElement(IssueList, { key: r.name, repository: r.name, intake: p.label }))), !scans.length && /* @__PURE__ */ React7.createElement(IntakeOff, null), /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React7.createElement("small", null, scanning ? "GitHub Manager is scanning now." : !scans.length ? null : project.paused ? "Scans begin after you start this project." : !live ? "Automatic scans require an active scheduler." : scans[0].due <= state.now ? "Scan due \xB7 waiting for the gateway." : "Next scan \xB7 " + format(scans[0].due, true) + " local time"), scanning && /* @__PURE__ */ React7.createElement(RunLink, { run: scanning.id }, "View scan log"), /* @__PURE__ */ React7.createElement("button", { className: "gl-text-btn", onClick: () => go("Workflow", "Schedules") }, "View schedules")));
+  return /* @__PURE__ */ React7.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React7.createElement("h3", null, state.cards.length ? "GitHub intake" : "Bring in your first issue"), /* @__PURE__ */ React7.createElement("p", null, "On GitHub, open an issue as ", /* @__PURE__ */ React7.createElement("b", null, "@", p.operator), " and add the ", /* @__PURE__ */ React7.createElement("b", null, p.label), " label. The GitHub Manager creates a ", /* @__PURE__ */ React7.createElement(Doc, { topic: "cards" }, "card"), " on its next scan. Removing the label later leaves the card in place. ", /* @__PURE__ */ React7.createElement(Doc, { topic: "first" }, "Follow your first issue")), /* @__PURE__ */ React7.createElement("p", null, "For a larger goal, add ", /* @__PURE__ */ React7.createElement("b", null, "umbrella"), " along with ", /* @__PURE__ */ React7.createElement("b", null, p.label), ". The Architect creates and orders the work. ", /* @__PURE__ */ React7.createElement(Doc, { topic: "planning" }, "Follow a project plan")), /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, p.resources.map((r) => /* @__PURE__ */ React7.createElement(IssueList, { key: r.name, repository: r.name, intake: p.label }))), !scans.length && /* @__PURE__ */ React7.createElement(IntakeOff, null), /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React7.createElement("small", null, scanning ? "GitHub Manager is scanning now." : !scans.length ? null : project.paused ? "Scans begin after you start this project." : !live ? "Automatic scans require an active scheduler." : scans[0].due <= state.now ? "Scan due \xB7 waiting for the gateway." : "Next scan \xB7 " + format(scans[0].due, true) + " local time"), scanning && /* @__PURE__ */ React7.createElement(RunLink, { run: scanning.id }, "View scan log"), /* @__PURE__ */ React7.createElement("button", { className: "gl-text-btn", onClick: () => go("Workflow", "Schedules") }, "View schedules")));
 }
 function ProjectStatus() {
   const { state, project, go, live } = useApp();
@@ -2962,7 +2968,7 @@ function Overview() {
     Heading,
     {
       name: p.name,
-      note: p.repositories.map((repo, index) => /* @__PURE__ */ React7.createElement(React7.Fragment, { key: repo.name }, index > 0 && " / ", /* @__PURE__ */ React7.createElement(Link, { url: "https://github.com/" + repo.name }, repo.name), " \xB7 ", repo.branch))
+      note: p.resources.map((repo, index) => /* @__PURE__ */ React7.createElement(React7.Fragment, { key: repo.name }, index > 0 && " / ", /* @__PURE__ */ React7.createElement(Link, { url: "https://github.com/" + repo.name }, repo.name), " \xB7 ", repo.branch))
     },
     /* @__PURE__ */ React7.createElement(Tag, { tone: project.paused || !live ? "amber" : "good" }, project.paused ? "Paused" : live ? "Active" : "Waiting for scheduler"),
     project.paused ? /* @__PURE__ */ React7.createElement(Button, { tone: "primary", icon: "play", onClick: () => open("activation", { project: project.id }) }, "Start automation") : /* @__PURE__ */ React7.createElement(
@@ -3726,7 +3732,7 @@ function RestartCard({ row, restart }) {
         onChange: setStep,
         note: "Steps that require prior approval or evidence are unavailable."
       }
-    ) : /* @__PURE__ */ React7.createElement("p", null, "Edit the card to select an existing pipeline before restarting."), /* @__PURE__ */ React7.createElement("p", null, "Restart clears approval, queued messages, operator control and sessions.", " ", row.source ? "Only the task link stays on the card. GitHub history is preserved." : "The card keeps its links."), /* @__PURE__ */ React7.createElement("p", null, "Gal\xE8re saves the entire card directory on disk, including clean checkouts. Review the saved folder on the card and remove it when safe."))
+    ) : /* @__PURE__ */ React7.createElement("p", null, "Edit the card to select an existing pipeline before restarting."), /* @__PURE__ */ React7.createElement("p", null, "Restart clears approval, queued messages, operator control and sessions.", " ", row.source ? "Only the task link stays on the card. GitHub history is preserved." : "The card keeps its links."), /* @__PURE__ */ React7.createElement("p", null, "Gal\xE8re saves the entire card scratch directory on disk, including clean checkouts. Review the saved folder on the card and remove it when safe."))
   );
 }
 function CardSheet({ card }) {
@@ -3766,7 +3772,7 @@ function CardSheet({ card }) {
           disabled: !!data.terminal,
           onClick: () => confirm(
             "Park card",
-            "Stop work, discard queued messages and remove the entire card folder, including unpublished files. The card still reserves the issue. Unpark to rebuild clean directories and reuse any available harness history.",
+            "Stop work, discard queued messages and remove the entire card scratch directory, including unpublished files. The card still reserves the issue. Unpark to rebuild clean directories and reuse any available harness history.",
             "park"
           )
         },
@@ -3793,7 +3799,7 @@ function CardSheet({ card }) {
     )),
     /* @__PURE__ */ React7.createElement("h2", null, row.title),
     /* @__PURE__ */ React7.createElement("p", null, "Card disk now \xB7 ", cardDisk(disk, card), data.cleanup_pending && " \xB7 Cleanup pending. Gal\xE8re retries after work stops on the next scheduler check."),
-    saved.length > 0 && /* @__PURE__ */ React7.createElement("details", null, /* @__PURE__ */ React7.createElement("summary", null, "Scratch directories saved on restart (", saved.length, ")"), saved.map((event) => /* @__PURE__ */ React7.createElement("p", { key: event.seq }, event.message)), /* @__PURE__ */ React7.createElement("p", null, "Saved folders are separate from the disk usage above. Check for unpublished work before removing them. ", /* @__PURE__ */ React7.createElement(Doc, { topic: "restart" }, "Recover local work"))),
+    saved.length > 0 && /* @__PURE__ */ React7.createElement("details", null, /* @__PURE__ */ React7.createElement("summary", null, "Card scratch directories saved on restart (", saved.length, ")"), saved.map((event) => /* @__PURE__ */ React7.createElement("p", { key: event.seq }, event.message)), /* @__PURE__ */ React7.createElement("p", null, "Saved folders are separate from the disk usage above. Check for unpublished work before removing them. ", /* @__PURE__ */ React7.createElement(Doc, { topic: "restart" }, "Recover local work"))),
     /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React7.createElement(Pipeline, { row }), row.run_state ? /* @__PURE__ */ React7.createElement(Tag, { value: row.run_state }, runTitle(row)) : /* @__PURE__ */ React7.createElement("small", null, "No active run"), /* @__PURE__ */ React7.createElement("span", null, "Last outcome \xB7 ", row.last_outcome || "\u2014"), row.hold && /* @__PURE__ */ React7.createElement(Tag, { value: row.hold })),
     /* @__PURE__ */ React7.createElement(Captured, { row, events: data.events }),
     /* @__PURE__ */ React7.createElement(NextAction, { row, queued: data.queued.length, terminal: data.terminal }),
@@ -4255,6 +4261,11 @@ var titles = {
   workspace_mib: "Scratch disk free space (MiB)",
   available_mib: "Available memory (MiB)"
 };
+function reasonLabel(reason) {
+  if (reason === "workspace_disk") return "Low free space on the project scratch disk";
+  if (reason === "workspace_unavailable") return "Project scratch directory unavailable";
+  return reason === "cpu" ? "CPU" : String(reason);
+}
 var hours = [
   ["15m", 900],
   ["1h", 3600],
@@ -4651,7 +4662,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
         const source = slot2 && (titlesByCard.get(r.card) || r.job || "Previous card");
         const short = Object.hasOwn(compact, r.worker) ? compact[r.worker] : r.worker;
         const measured = run && r.metrics?.tokens != null;
-        const text = (source ? source + " \xB7 " : "") + (run ? label(r.worker) + " \xB7 " + age((r.finish || stats.now) - r.start) + " \xB7 " + runUsage(r, stats.disk) : r.kind + " \xB7 " + r.reason) + " \xB7 " + format(r.at, true);
+        const text = (source ? source + " \xB7 " : "") + (run ? label(r.worker) + " \xB7 " + age((r.finish || stats.now) - r.start) + " \xB7 " + runUsage(r, stats.disk) : title(r.kind) + " \xB7 " + reasonLabel(r.reason)) + " \xB7 " + format(r.at, true);
         return /* @__PURE__ */ React9.createElement(
           "span",
           {
@@ -4703,7 +4714,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
       name: "Timeline",
       sub: "Select a block for details, a lane for nearby events or Events to search all runs."
     },
-    /* @__PURE__ */ React9.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-row", role: "group", "aria-label": "Show timeline rows" }, Object.entries({ tasks: "Tasks", jobs: "Scheduled runs", stats: "Stats" }).map(([key, name]) => /* @__PURE__ */ React9.createElement(Check, { key, checked: filters[key], onChange: (on) => setFilters({ ...filters, [key]: on }) }, name))), /* @__PURE__ */ React9.createElement(Help, { title: "How do I read this timeline?" }, /* @__PURE__ */ React9.createElement("p", null, "Choose Tasks for cards or Scheduled runs for jobs and Staff lanes. Stripes mark waiting time, diamonds mark refused starts and orange lines mark skipped schedules. A job can show both."), /* @__PURE__ */ React9.createElement("p", null, "Stats shows Worker slots, token use, quota and shared machine health. Overlapping Workers appear on separate tracks. Hiding a card or job keeps its runs in Stats. Staff use no slots."), /* @__PURE__ */ React9.createElement("p", null, "The second line shows the latest outcome, destination and status, even in a past interval. Select the ID to copy it. Hover over the title for work and wait times, disk usage and tokens for whole runs overlapping this interval. Card disk shows the latest size of the whole card folder across all Workers, even when viewing an earlier run."), /* @__PURE__ */ React9.createElement("p", null, "Token areas estimate consumption by spreading each reported total evenly over its run. Colors stack when agents overlap. Runs without reports are omitted. Codex percentages show the quota left in each account window."), /* @__PURE__ */ React9.createElement("p", null, "Machine charts show the latest value in the interval. Dashed red lines start with the current limits from Settings \u2192 System, even in earlier intervals. Point, tap or focus a chart and use the arrow keys to inspect readings. Home and End go to the first and last values. When CPU sensors are available, the temperature chart shows each sensor and reports the hottest reading at the selected time."))),
+    /* @__PURE__ */ React9.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-row", role: "group", "aria-label": "Show timeline rows" }, Object.entries({ tasks: "Tasks", jobs: "Scheduled runs", stats: "Stats" }).map(([key, name]) => /* @__PURE__ */ React9.createElement(Check, { key, checked: filters[key], onChange: (on) => setFilters({ ...filters, [key]: on }) }, name))), /* @__PURE__ */ React9.createElement(Help, { title: "How do I read this timeline?" }, /* @__PURE__ */ React9.createElement("p", null, "Choose Tasks for cards or Scheduled runs for jobs and Staff lanes. Stripes mark waiting time, diamonds mark refused starts and orange lines mark skipped schedules. A job can show both."), /* @__PURE__ */ React9.createElement("p", null, "Stats shows Worker slots, token use, quota and shared machine health. Overlapping Workers appear on separate tracks. Hiding a card or job keeps its runs in Stats. Staff use no slots."), /* @__PURE__ */ React9.createElement("p", null, "The second line shows the latest outcome, destination and status, even in a past interval. Select the ID to copy it. Hover over the title for work and wait times, disk usage and tokens for whole runs overlapping this interval. Card disk shows the latest size of the whole card scratch directory across all Workers, even when viewing an earlier run."), /* @__PURE__ */ React9.createElement("p", null, "Token areas estimate consumption by spreading each reported total evenly over its run. Colors stack when agents overlap. Runs without reports are omitted. Codex percentages show the quota left in each account window."), /* @__PURE__ */ React9.createElement("p", null, "Machine charts show the latest value in the interval. Dashed red lines start with the current limits from Settings \u2192 System, even in earlier intervals. Point, tap or focus a chart and use the arrow keys to inspect readings. Home and End go to the first and last values. When CPU sensors are available, the temperature chart shows each sensor and reports the hottest reading at the selected time."))),
     !filters.stats && !groups.some(Boolean) ? /* @__PURE__ */ React9.createElement(Empty, null, "Choose another row type to see activity in this interval.") : /* @__PURE__ */ React9.createElement(React9.Fragment, null, !stats.timeline.length && /* @__PURE__ */ React9.createElement("div", { className: "gl-line" }, /* @__PURE__ */ React9.createElement("p", null, "No runs or skips here yet. Try a longer interval or check the project\u2019s schedules.")), /* @__PURE__ */ React9.createElement("div", { className: "gl-legend" }, [...agents].map((name) => /* @__PURE__ */ React9.createElement("span", { key: name }, /* @__PURE__ */ React9.createElement("i", { style: { background: color(name) } }), label(name))), filters.tasks && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-stripe" }), "Waiting"), (filters.tasks || filters.jobs) && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-ref" }), "Refused"), filters.jobs && /* @__PURE__ */ React9.createElement("span", null, /* @__PURE__ */ React9.createElement("i", { className: "gl-skip" }), "Skipped")), /* @__PURE__ */ React9.createElement("div", { className: "gl-scroll", tabIndex: 0, role: "region", "aria-label": "Timeline and resource charts" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-timeline" }, /* @__PURE__ */ React9.createElement("div", { className: "gl-axis-row gl-axis" }, /* @__PURE__ */ React9.createElement("div", null, "Local time"), /* @__PURE__ */ React9.createElement("div", null, axis.map((n) => /* @__PURE__ */ React9.createElement("time", { key: n, style: { left: pct(100 * n), transform: "translateX(-" + 100 * n + "%)" } }, tick(stats.start + span * n))))), groups, filters.stats && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(TokenChart, { stats, color }), /* @__PURE__ */ React9.createElement(QuotaCharts, { stats }), /* @__PURE__ */ React9.createElement(HealthCharts, { stats, projects, limits: state.settings })))))
   );
 }
@@ -4764,7 +4775,7 @@ function Timeline({ stats: data, projects, list, filters, setFilters, project })
     ))) : /* @__PURE__ */ React9.createElement(
       Pairs,
       {
-        items: Object.entries(selected.details || { reason: selected.reason, job: selected.job }).filter(([, v]) => v != null).map(([k, v]) => [titles[k] || k, v === "cpu" ? "CPU" : String(v)])
+        items: Object.entries(selected.details || { reason: selected.reason, job: selected.job }).filter(([, v]) => v != null).map(([k, v]) => [titles[k] || k, k === "reason" ? reasonLabel(v) : String(v)])
       }
     ))
   ));
@@ -5550,7 +5561,7 @@ function assignments(cfg, name) {
   return [
     ...Object.entries(cfg.steps).filter(([, s]) => s.worker === name).map(([k]) => "Operation " + k),
     ...Object.entries(cfg.schedules).filter(([, j]) => j.agent === name).map(([k, j]) => "Schedule " + k + (j.enabled ? "" : " (off)")),
-    ...cfg.repositories.filter((r) => Object.hasOwn(r.identities, name)).map((r) => "Identity on " + r.name)
+    ...cfg.resources.filter((r) => Object.hasOwn(r.identities, name)).map((r) => "Identity on " + r.name)
   ];
 }
 function usedBy(d) {
@@ -5957,7 +5968,7 @@ function Team({ workflow, installation = false }) {
     Panel,
     {
       name: "Workers",
-      sub: /* @__PURE__ */ React13.createElement(React13.Fragment, null, "Each Worker has separate checkouts in the ", /* @__PURE__ */ React13.createElement(Doc, { topic: "workspace" }, "cards scratch directory"), ".", " ", /* @__PURE__ */ React13.createElement(Doc, { topic: "memory" }, "Memory"), " changes take effect next turn. Worker settings apply to new starts and scheduled runs.")
+      sub: /* @__PURE__ */ React13.createElement(React13.Fragment, null, "Each Worker has separate checkouts in the ", /* @__PURE__ */ React13.createElement(Doc, { topic: "scratch" }, "card scratch directory"), ".", " ", /* @__PURE__ */ React13.createElement(Doc, { topic: "memory" }, "Memory"), " changes take effect next turn. Worker settings apply to new starts and scheduled runs.")
     },
     agents(cfg.workers, false)
   ), /* @__PURE__ */ React13.createElement(
@@ -6910,7 +6921,7 @@ var pages = {
 };
 function identities(cfg) {
   return JSON.stringify([
-    cfg.repositories,
+    cfg.resources,
     cfg.backup,
     Object.entries(cfg.workers).filter(([, v]) => v.app).map(([k, v]) => [k, v.app])
   ]);
@@ -7046,10 +7057,10 @@ function Workflow() {
     cfg: tab === "Team" || tab === "Schedules" ? materialize(d, cfg).config : cfg,
     setPrompt: (key, text) => editor.update({ d, cfg: { ...cfg, base_prompts: { ...cfg.base_prompts, [key]: text } } }),
     apply: (next) => {
-      const { workers, staff, schedules, repositories, backup } = next;
+      const { workers, staff, schedules, resources, backup } = next;
       const draft = copy(d);
       for (const op of Object.values(draft.steps)) op.worker = next.steps[display(op)].worker;
-      editor.update({ cfg: { ...cfg, workers, staff, schedules, repositories, backup }, d: draft }, false);
+      editor.update({ cfg: { ...cfg, workers, staff, schedules, resources, backup }, d: draft }, false);
     }
   };
   const open = (dest) => show(dest, ".gl-design-section");
@@ -7338,7 +7349,7 @@ function ProjectTemplates({ project }) {
 // settings.jsx
 var tabs2 = ["General", "GitHub access", "Backup", "project.yaml"];
 var scopes = {
-  General: "Repository, operator and issue selection for this project.",
+  General: "Project resources, operator and issue selection for this project.",
   "GitHub access": "Choose the bot that acts for each repository. Private keys are shared by App ID on this installation.",
   Backup: "Sync this project\u2019s settings and Worker notes with a dedicated GitHub repository.",
   Services: "Manage the Technician and Repair Service for all projects.",
@@ -7394,7 +7405,7 @@ function normalize2(cfg) {
   next.name = next.name.trim();
   next.operator = next.operator.trim().replace(/^@/, "");
   next.label = next.label.trim();
-  for (const repo of [...next.repositories, ...next.backup ? [next.backup] : []]) {
+  for (const repo of [...next.resources, ...next.backup ? [next.backup] : []]) {
     repo.name = repoName(repo.name);
     repo.branch = repo.branch.trim();
   }
@@ -7449,8 +7460,8 @@ function ProjectPage() {
   }, []);
   const cfg = editor.form;
   const scratch = useQuery(
-    section === "General" && cfg.workspace_root ? "check_scratch" : null,
-    { workspace_root: cfg.workspace_root },
+    section === "General" && cfg.project_scratch_directory ? "check_scratch" : null,
+    { project_scratch_directory: cfg.project_scratch_directory },
     0,
     350
   );
@@ -7470,7 +7481,7 @@ function ProjectPage() {
   const model = {
     cfg,
     patch,
-    errors: { ...errors, workspace_root: scratch?.error || errors.workspace_root },
+    errors: { ...errors, project_scratch_directory: scratch?.error || errors.project_scratch_directory },
     dirty: editor.dirty,
     check,
     verify,
@@ -7558,9 +7569,9 @@ function Project({ cfg, patch, errors }) {
   )), cfg.external_issues === "allow" && /* @__PURE__ */ React19.createElement("div", { className: "gl-callout" }, "Anyone who can get an issue labeled can submit tasks. Workers can run code on the gateway. Use this only with trusted contributors."), /* @__PURE__ */ React19.createElement(
     Input,
     {
-      label: "Cards scratch directory",
-      ...bind("workspace_root"),
-      note: "Use an existing, writable absolute directory on the gateway without symbolic links. Loss of access pauses the project. Leave blank for Hermes storage. Applies when cards first start or restart. Saved in project Git."
+      label: "Project scratch directory",
+      ...bind("project_scratch_directory"),
+      note: "Local root for all card scratch directories. Use an existing, writable absolute directory on the gateway without symbolic links. Loss of access pauses the project. Leave blank for Hermes storage. Applies when cards first start or restart. Saved in project Git."
     }
   ), /* @__PURE__ */ React19.createElement(
     Input,
@@ -7574,30 +7585,30 @@ function Project({ cfg, patch, errors }) {
   ))), /* @__PURE__ */ React19.createElement(
     Panel,
     {
-      name: "Repositories",
-      sub: /* @__PURE__ */ React19.createElement(React19.Fragment, null, "The ", /* @__PURE__ */ React19.createElement(Doc, { topic: "manager" }, "GitHub Manager"), " checks all repositories here. Choose a target branch and a ", /* @__PURE__ */ React19.createElement(Doc, { topic: "repositories" }, "default bot"), " for each.")
+      name: "Project resources",
+      sub: /* @__PURE__ */ React19.createElement(React19.Fragment, null, "The ", /* @__PURE__ */ React19.createElement(Doc, { topic: "manager" }, "GitHub Manager"), " checks each remote repository. Choose a destination branch and a ", /* @__PURE__ */ React19.createElement(Doc, { topic: "repositories" }, "default bot"), " for each.")
     },
-    cfg.repositories.map((repo, i) => {
-      const change = (key, value) => patch({ repositories: cfg.repositories.map((r, j) => i === j ? { ...repo, [key]: value } : r) });
+    cfg.resources.map((repo, i) => {
+      const change = (key, value) => patch({ resources: cfg.resources.map((r, j) => i === j ? { ...repo, [key]: value } : r) });
       const field = (key) => ({
         value: repo[key],
         onChange: (v) => change(key, v),
-        error: errors["repositories." + i + "." + key]
+        error: errors["resources." + i + "." + key]
       });
       const assignment = repo.identities || {};
-      const suffix = cfg.repositories.length === 1 ? "" : " " + (i + 1);
+      const suffix = cfg.resources.length === 1 ? "" : " " + (i + 1);
       return /* @__PURE__ */ React19.createElement("div", { key: i, className: "gl-pad gl-rule" }, /* @__PURE__ */ React19.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React19.createElement(
         Input,
         {
-          label: "Repository" + suffix,
+          label: "GitHub repository" + suffix,
           placeholder: "octocat/widgets",
-          note: "GitHub URL or owner/repository",
+          note: "GitHub URL or owner/repo",
           ...field("name")
         }
       ), /* @__PURE__ */ React19.createElement(
         Input,
         {
-          label: "Target branch" + suffix,
+          label: "Destination branch" + suffix,
           note: "Existing branch for delivery",
           ...field("branch")
         }
@@ -7609,12 +7620,12 @@ function Project({ cfg, patch, errors }) {
           options: aliases,
           ...field("app")
         }
-      )), /* @__PURE__ */ React19.createElement("div", { className: "gl-row" }, validRepo(repoName(repo.name)) && /* @__PURE__ */ React19.createElement(Link, { url: "https://github.com/" + repoName(repo.name) + "/labels" }, "Check project labels"), /* @__PURE__ */ React19.createElement("span", { className: "gl-spacer" }), cfg.repositories.length > 1 && /* @__PURE__ */ React19.createElement(
+      )), /* @__PURE__ */ React19.createElement("div", { className: "gl-row" }, validRepo(repoName(repo.name)) && /* @__PURE__ */ React19.createElement(Link, { url: "https://github.com/" + repoName(repo.name) + "/labels" }, "Check project labels"), /* @__PURE__ */ React19.createElement("span", { className: "gl-spacer" }), cfg.resources.length > 1 && /* @__PURE__ */ React19.createElement(
         Button,
         {
           tone: "dangerText small",
           "aria-label": "Remove repository " + (i + 1),
-          onClick: () => patch({ repositories: cfg.repositories.filter((_, k) => k !== i) })
+          onClick: () => patch({ resources: cfg.resources.filter((_, k) => k !== i) })
         },
         "Remove repository"
       )), (aliases.length > 1 || !!Object.keys(assignment).length) && /* @__PURE__ */ React19.createElement(Help, { title: "Assign Apps by agent \xB7 " + Object.keys(assignment).length + " overrides" }, /* @__PURE__ */ React19.createElement("p", null, "These choices take precedence over the Worker\u2019s App and the repository default. Each selected App needs access to this repository."), /* @__PURE__ */ React19.createElement("div", { className: "gl-form" }, [...Object.keys(cfg.staff), ...Object.keys(cfg.workers)].map((agent) => /* @__PURE__ */ React19.createElement(
@@ -7637,15 +7648,15 @@ function Project({ cfg, patch, errors }) {
       Button,
       {
         icon: "plus",
-        disabled: cfg.repositories.length >= 50,
+        disabled: cfg.resources.length >= 50,
         onClick: () => patch({
-          repositories: [
-            ...cfg.repositories,
-            { name: "", branch: "main", app: aliases[0], identities: {} }
+          resources: [
+            ...cfg.resources,
+            { type: "github_repository", name: "", branch: "main", app: aliases[0], identities: {} }
           ]
         })
       },
-      "Add repository"
+      "Add GitHub repository"
     ), /* @__PURE__ */ React19.createElement("small", null, "Verify access in GitHub access before starting new work."))
   ), /* @__PURE__ */ React19.createElement(
     Panel,
@@ -7668,13 +7679,13 @@ function Project({ cfg, patch, errors }) {
 function AddApp({ cfg, patch, close }) {
   const { focusInvalid } = useApp();
   const [alias, set] = useState18("");
-  const repos = [...cfg.repositories, cfg.backup].filter(Boolean).map((r) => repoName(r.name)).filter(validRepo);
+  const repos = [...cfg.resources, cfg.backup].filter(Boolean).map((r) => repoName(r.name)).filter(validRepo);
   const [target, pick] = useState18("");
   const repo = target || repos[0];
   const owner = repo?.split("/")[0];
   const [org, selectOrg] = useState18();
   const [existing, choose] = useState18(true);
-  const backupOnly = cfg.backup && repo === repoName(cfg.backup.name) && !cfg.repositories.some((r) => repoName(r.name) === repo);
+  const backupOnly = cfg.backup && repo === repoName(cfg.backup.name) && !cfg.resources.some((r) => repoName(r.name) === repo);
   const [id2, enter] = useState18("");
   const [error, warn] = useState18({});
   const dismiss = useDismiss(!!alias || !!id2, close);
@@ -7757,10 +7768,10 @@ function AppIdentity({ model, name, added, initialRepo }) {
   const app = cfg.apps[name];
   const choices2 = [
     ...new Set(
-      [...cfg.repositories, cfg.backup].filter(Boolean).map((r) => repoName(r.name)).filter(validRepo)
+      [...cfg.resources, cfg.backup].filter(Boolean).map((r) => repoName(r.name)).filter(validRepo)
     )
   ];
-  const uses2 = cfg.repositories.filter(
+  const uses2 = cfg.resources.filter(
     (r) => r.app === name || Object.values(r.identities || {}).includes(name)
   );
   const backup = cfg.backup?.app === name;
@@ -8003,7 +8014,7 @@ var limits = {
     "Free disk minimum (MiB)",
     0,
     null,
-    "Applies to Hermes and cards scratch disks. Below this limit, each check can park one waiting card idle for at least 7 days on the affected disk and remove its checkouts, including unpublished changes."
+    "Applies to Hermes and project scratch disks. Below this limit, each check can park one waiting card idle for at least 7 days on the affected disk and remove its checkouts, including unpublished changes."
   ],
   cpu_percent: ["CPU limit (%)", 0, 100, "Wait when measured use reaches this percentage."],
   cpu_temperature_c: [
@@ -8138,7 +8149,7 @@ function GitHubSettings() {
       Input,
       {
         key: role,
-        label: repo && cfg.repositories.length > 1 ? label(role) + " \xB7 " + repo.name : label(role),
+        label: repo && cfg.resources.length > 1 ? label(role) + " \xB7 " + repo.name : label(role),
         value: app || "",
         options,
         onChange: (v) => act("assign_app", {
@@ -8184,7 +8195,7 @@ function GitHubSettings() {
       name: "Project profiles \xB7 " + cfg.name,
       sub: "Each choice saves a repository assignment to project Git. Manage Worker and repository defaults in Project \u2192 General."
     },
-    cfg.repositories.map((repo) => /* @__PURE__ */ React19.createElement("div", { className: "gl-pad gl-rule gl-stack", key: repo.name }, /* @__PURE__ */ React19.createElement("strong", null, repo.name), /* @__PURE__ */ React19.createElement("div", { className: "gl-form" }, select("GitHubManager", repo), select("ProjectManager", repo))))
+    cfg.resources.map((repo) => /* @__PURE__ */ React19.createElement("div", { className: "gl-pad gl-rule gl-stack", key: repo.name }, /* @__PURE__ */ React19.createElement("strong", null, repo.name), /* @__PURE__ */ React19.createElement("div", { className: "gl-form" }, select("GitHubManager", repo), select("ProjectManager", repo))))
   ));
 }
 function RepairAccess() {

@@ -83,7 +83,7 @@ const activityNames = {
   'card.park': 'Card parked',
   'card.unpark': 'Card unparked',
   'card.restart': 'Card restarted',
-  'workspace.saved': 'Scratch directory saved on restart',
+  'workspace.saved': 'Card scratch directory saved on restart',
   'card.delete': 'Card deleted',
   'card.terminate': 'Stop requested',
   'card.retry': 'Retry requested',
@@ -104,10 +104,16 @@ const activityNames = {
   'project.label': 'Issue labeled',
   'run.terminate': 'Stop requested',
 }
-const eventName = (kind) => (Object.hasOwn(activityNames, kind) ? activityNames[kind] : title(kind))
+function eventName({ kind, card }) {
+  if (kind === 'workspace.cleaned' || kind === 'workspace.cleanup_failed') {
+    const directory = card ? 'Card scratch directory' : 'Scheduled job directory'
+    return directory + (kind === 'workspace.cleaned' ? ' cleaned' : ' cleanup failed')
+  }
+  return Object.hasOwn(activityNames, kind) ? activityNames[kind] : title(kind)
+}
 const eventReason = (event) => {
   const reason = event.details.reason
-  return reason && ['admission.refused', 'schedule.skipped'].includes(event.kind)
+  return reason && ['admission.refused', 'schedule.skipped', 'project.paused'].includes(event.kind)
     ? skipReason(reason)
     : reason
 }
@@ -122,7 +128,7 @@ function EventList({ events }) {
             <time dateTime={new Date(x.at * 1000).toISOString()}>{format(x.at, true)}</time>
             <span className="gl-dot" style={{ background: paint(x.details.worker || x.actor) }} />
             <div>
-              <b>{eventName(x.kind)}</b>{' '}
+              <b>{eventName(x)}</b>{' '}
               {(x.details.worker || x.details.role) && (
                 <span> · {label(x.details.worker || x.details.role)}</span>
               )}
@@ -169,7 +175,7 @@ function EventList({ events }) {
               <Button
                 tone="ghost"
                 title="View session output"
-                aria-label={'View log for ' + (x.details.worker || row?.title || title(x.kind))}
+                aria-label={'View log for ' + (x.details.worker || row?.title || eventName(x))}
                 onClick={() => open('session', { run: x.run, card: row?.id })}
               >
                 Log
@@ -179,7 +185,7 @@ function EventList({ events }) {
               <button
                 type="button"
                 className="gl-btn ghost"
-                aria-label={'View diagnostic log for ' + eventName(x.kind)}
+                aria-label={'View diagnostic log for ' + eventName(x)}
                 onClick={() => showLogs({ filter: x.log_action, entry: x.log_id })}
               >
                 Log
@@ -199,7 +205,7 @@ export function Events({ search: [filter, set], windowSize: [limit, more] }) {
   const cards = new Map(state.cards.map((c) => [c.id, c.title]))
   const rows = events?.filter((e) =>
     [
-      eventName(e.kind),
+      eventName(e),
       eventReason(e),
       label(e.actor),
       label(e.details.worker),
@@ -401,7 +407,7 @@ function Intake() {
         the work. <Doc topic="planning">Follow a project plan</Doc>
       </p>
       <div className="gl-row">
-        {p.repositories.map((r) => (
+        {p.resources.map((r) => (
           <IssueList key={r.name} repository={r.name} intake={p.label} />
         ))}
       </div>
@@ -607,7 +613,7 @@ export function Overview() {
     <>
       <Heading
         name={p.name}
-        note={p.repositories.map((repo, index) => (
+        note={p.resources.map((repo, index) => (
           <React.Fragment key={repo.name}>
             {index > 0 && ' / '}
             <Link url={'https://github.com/' + repo.name}>{repo.name}</Link> · {repo.branch}
@@ -1851,7 +1857,7 @@ export function RestartCard({ row, restart }) {
             : 'The card keeps its links.'}
         </p>
         <p>
-          Galère saves the entire card directory on disk, including clean checkouts. Review the saved
+          Galère saves the entire card scratch directory on disk, including clean checkouts. Review the saved
           folder on the card and remove it when safe.
         </p>
       </div>
@@ -1904,7 +1910,7 @@ export function CardSheet({ card }) {
                 onClick={() =>
                   confirm(
                     'Park card',
-                    'Stop work, discard queued messages and remove the entire card folder, including unpublished files. The card still reserves the issue. Unpark to rebuild clean directories and reuse any available harness history.',
+                    'Stop work, discard queued messages and remove the entire card scratch directory, including unpublished files. The card still reserves the issue. Unpark to rebuild clean directories and reuse any available harness history.',
                     'park',
                   )
                 }
@@ -1956,7 +1962,7 @@ export function CardSheet({ card }) {
       </p>
       {saved.length > 0 && (
         <details>
-          <summary>Scratch directories saved on restart ({saved.length})</summary>
+          <summary>Card scratch directories saved on restart ({saved.length})</summary>
           {saved.map((event) => (
             <p key={event.seq}>{event.message}</p>
           ))}

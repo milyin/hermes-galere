@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import re
 
-from . import cards, reports, roadmap, steps
+from . import cards, reports, roadmap, scheduler, steps
 from . import pipelines as flow
 from .config import UMBRELLA
 from .github import (
+    Apps,
     InvalidAgreement,
     Unavailable,
     actor,
@@ -95,10 +96,11 @@ def dependency_fields(tx, project, data):
 
 
 class Manager:
-    def __init__(self, store, project, github, config=None):
+    def __init__(self, store, project, github, config=None, *, apps=None):
         self.store = store
         self.project = project
         self.gh = github
+        self.apps = apps or Apps()
         if config is None:
             with store.transaction(read=True) as tx:
                 config = tx.project(project)["config"]
@@ -144,8 +146,7 @@ class Manager:
             # the same lock as creation, while respecting the original grants.
             cfg = tx.project(self.project)["config"]
             if any(
-                self.cfg[k] != cfg[k]
-                for k in ("operator", "label", "external_issues", "apps", "repositories")
+                self.cfg[k] != cfg[k] for k in ("operator", "label", "external_issues", "apps", "resources")
             ):
                 raise Error("Intake settings changed during this turn. Retry with a fresh Manager run.")
             prerequisites = dependency_fields(tx, self.project, data)
@@ -797,10 +798,17 @@ class Manager:
         return issue
 
     def _outcome(self, row, result, reason=""):
-        with self.store.transaction("GitHubManager") as tx:
-            latest = self._check_closing(tx, row)
-            cards.advance(tx, latest, result, reason=reason)
-            return latest
+        def apply(checked):
+            with self.store.transaction("GitHubManager") as tx:
+                latest = self._check_closing(tx, row)
+                dest = flow.destination(latest["snapshot"], result)
+                decision = scheduler.before_approval(tx, self.store, latest, dest, checked, reason)
+                if decision is not True:
+                    return decision
+                cards.advance(tx, latest, result, reason=reason)
+                return latest
+
+        return scheduler.checked_transition(self.store, self.apps, apply)
 
     def _check_closing(self, tx, row):
         latest = cards.board(tx, self.project).get(row["id"])

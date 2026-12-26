@@ -54,6 +54,11 @@ const titles = {
   workspace_mib: 'Scratch disk free space (MiB)',
   available_mib: 'Available memory (MiB)',
 }
+function reasonLabel(reason) {
+  if (reason === 'workspace_disk') return 'Low free space on the project scratch disk'
+  if (reason === 'workspace_unavailable') return 'Project scratch directory unavailable'
+  return reason === 'cpu' ? 'CPU' : String(reason)
+}
 const hours = [
   ['15m', 900],
   ['1h', 3600],
@@ -561,7 +566,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
                 (source ? source + ' · ' : '') +
                 (run
                   ? label(r.worker) + ' · ' + age((r.finish || stats.now) - r.start) + ' · ' + runUsage(r, stats.disk)
-                  : r.kind + ' · ' + r.reason) +
+                  : title(r.kind) + ' · ' + reasonLabel(r.reason)) +
                 ' · ' +
                 format(r.at, true)
               return (
@@ -710,7 +715,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
             The second line shows the latest outcome, destination and status, even in a past interval.
             Select the ID to copy it. Hover over the title for work and wait times, disk usage and tokens
             for whole runs overlapping this interval. Card disk shows the latest size of the whole
-            card folder across all Workers, even when viewing an earlier run.
+            card scratch directory across all Workers, even when viewing an earlier run.
           </p>
           <p>
             Token areas estimate consumption by spreading each reported total evenly over its run.
@@ -877,7 +882,7 @@ function Timeline({ stats: data, projects, list, filters, setFilters, project })
               <Pairs
                 items={Object.entries(selected.details || { reason: selected.reason, job: selected.job })
                   .filter(([, v]) => v != null)
-                  .map(([k, v]) => [titles[k] || k, v === 'cpu' ? 'CPU' : String(v)])}
+                  .map(([k, v]) => [titles[k] || k, k === 'reason' ? reasonLabel(v) : String(v)])}
               />
             )}
           </div>

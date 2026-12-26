@@ -338,7 +338,7 @@ To [resume the Worker’s own conversation in Codex or Copilot](CARDS.md#connect
 
 To chat in the WebApp, open a card and choose **View log** for a Worker. Reading the log leaves the card in automation. Choose **Take control** to hold it, type your question and select **Queue message**. A message waits for the current turn to finish and a free project slot. The selected CLI reuses the same session when available. The Worker cannot advance a held card. Wait for the reply or discard a queued message, then choose **Return to workflow**. Closing the session alone leaves the card on hold.
 
-**Park** stops the work and removes its checkouts, including uncommitted changes. **Unpark** creates clean checkouts on demand and uses retained CLI history when available. **Restart card** clears session associations, [saves the old card directory for recovery](CARDS.md#retry-park-restart-or-delete) and returns the card to the queue. The next start captures the latest workflow. Keep the default entry or choose another **Starting step** when you restart. Existing issues, PRs and comments stay in GitHub. Restarting cannot undo a publication.
+**Park** stops the work and removes its checkouts, including uncommitted changes. **Unpark** creates clean checkouts on demand and uses retained CLI history when available. **Restart card** clears session associations, [saves the old card scratch directory for recovery](CARDS.md#retry-park-restart-or-delete) and returns the card to the queue. The next start captures the latest workflow. Keep the default entry or choose another **Starting step** when you restart. Existing issues, PRs and comments stay in GitHub. Restarting cannot undo a publication.
 
 ## 6. Configure a larger project
 
@@ -352,7 +352,11 @@ In **Workflow → Schedules**, use a preset or enter five numeric cron fields in
 
 ### Several repositories or Apps
 
-Add repositories in **Project → General**. A Worker receives a separate checkout for each repository under the cards scratch directory. Its prompt lists the target branches, checkout names, identities and environment variable names for Git and `gh`. A single issue can cover coordinated PRs in several repositories. Each PR body must include that issue's full URL. Use separate issues with explicit dependencies for separate tasks.
+Open **Project → General → Project resources** and choose **Add GitHub repository**. Enter the repository URL or `owner/repo`, choose its **Destination branch** and select its **Default App**. Repeat for each repository. The example below sends code changes to `main` and documentation changes to `release/2`.
+
+[![Two GitHub repositories with different destination branches](images/project-resources.png)](images/project-resources.png)
+
+Each Worker gets a separate checkout for each repository in the [card scratch directory](CARDS.md#sessions-and-card-scratch-directories). Its prompt lists the resource types, destination branches, checkout names, identities and environment variable names for Git and `gh`. A single issue can cover coordinated PRs in several repositories. Each PR body must include that issue's full URL. Use separate issues with explicit dependencies for separate tasks.
 
 To assign a separate identity to the Reviewer, open **Project → GitHub access → Add App**.
 
@@ -370,12 +374,16 @@ Open **Project → project.yaml**. Update these fields in your existing file usi
 apps:
   default: {id: 123456, installation: 111111, slug: acme-galere}
   review: {id: 987654, installation: 222222, slug: acme-review}
-repositories:
-  - name: acme/widget
+resources:
+  - type: github_repository
+    name: acme/widget
     branch: main
     app: default
     identities:
       Reviewer: review
+  - type: github_repository
+    name: acme/docs
+    branch: release/2
 ```
 
 </details>

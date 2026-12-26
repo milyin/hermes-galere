@@ -254,7 +254,7 @@ def _project_suffix(tx, project):
     if saved:
         return saved
     cfg = tx.project(project)["config"]
-    slug = _slug(cfg["name"]) or _slug(cfg["repositories"][0]["name"].split("/")[-1]) or "project"
+    slug = _slug(cfg["name"]) or _slug(cfg["resources"][0]["name"].split("/")[-1]) or "project"
     # Hermes allows 64 characters including the galere-gm- or galere-pm- prefix.
     limit = 64 - len("galere-gm-")
     suffix = slug[:limit].rstrip("-_")

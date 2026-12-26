@@ -19,7 +19,7 @@ TOOL = {
     "function": {
         "name": "shell",
         "description": (
-            "Run one POSIX shell script in the project workspace. Use git and gh for repository operations. "
+            "Run one POSIX shell script in the directory containing your local checkouts. Use git and gh for repository operations. "
             "Each call starts in the parent directory of the listed checkouts. Return one tool call at a time."
         ),
         "parameters": {
@@ -155,7 +155,7 @@ def apply(message, messages, workspace, log, check, on_abort=None):
     try:
         code, output = _command(command, workspace, check, on_abort)
     except OSError:
-        raise Error("Cannot run the Ollama shell tool. Check the Worker workspace.") from None
+        raise Error("Cannot run the Ollama shell tool. Check the Worker’s local directory.") from None
     content = logs.redact(f"Exit code {code}\n{output}", log.secrets)
     if len(content) > 4000:
         content = content[:4000] + "\n[truncated]"

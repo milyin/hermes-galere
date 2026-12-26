@@ -48,6 +48,7 @@ def worker(run, memory, directories, *, git_history=None):
         texts["github"],
         "Use only the supplied GitHub App bot access for all GitHub writes. Never use personal "
         "accounts, connectors, SSH or alternate credentials. Stop if the App grant is unavailable.",
+        "Project resources and local checkouts\n"
         "Git and gh use the listed App configurations. For a numbered config_variable, prefix commands "
         'with GH_CONFIG_DIR="$GH_CONFIG_DIR_2" using the listed number. No token variables are needed.\n'
         + encode(directories),
@@ -112,7 +113,7 @@ def worker(run, memory, directories, *, git_history=None):
             blocks.append("Reason the previous reply could not be accepted\n" + ctx["previous_error"])
         blocks.append(
             "The previous turn may have failed before any work began, stopped partway through, or "
-            "lost its reply. Check this session, the current workspace and existing publications first. "
+            "lost its reply. Check this session, the local checkouts and existing publications first. "
             "If this step is complete, resend its latest result with the new request ID. Otherwise "
             "perform the missing work now, starting the assigned step if it never ran. Preserve prior "
             "work and never duplicate comments, reviews, commits, pull requests or merges. If you "
@@ -218,7 +219,7 @@ def staff(run, *, github_commands=None):
         )
     if project:
         blocks.append(
-            "Project\n" + encode({k: project[k] for k in ("name", "operator", "label", "repositories")})
+            "Project\n" + encode({k: project[k] for k in ("name", "operator", "label", "resources")})
         )
     blocks.append(
         "Use galere_staff with action help first. Discover galere_staff with tool_search if deferred. "
