@@ -23,7 +23,7 @@ from .process_fixture import Local
 def supervise(root, run_id, phase):
     apps = Local()
     apps.client = None
-    fast_reply = phase in {"reply", "commit"}
+    fast_reply = phase in {"reply", "commit", "contention"}
     start = time.monotonic()
 
     def monotonic():
@@ -94,12 +94,27 @@ def supervise(root, run_id, phase):
 
     complete = runtime.complete
 
-    def save(*args, **kwargs):
-        if phase == "commit":
+    def save(store, *args, **kwargs):
+        if phase in {"commit", "contention"}:
             (root / "ready").touch()
             while not (root / "resume").exists():
                 time.sleep(0.01)
-        saved = complete(*args, **kwargs)
+        if phase == "contention":
+            connect = store.connect
+
+            def trace(statement):
+                if statement == "BEGIN IMMEDIATE":
+                    saving = root / "saving"
+                    (root / "retrying" if saving.exists() else saving).touch()
+
+            def traced_connect():
+                conn = connect()
+                conn.set_trace_callback(trace)
+                return conn
+
+            with patch.object(store, "connect", traced_connect):
+                return complete(store, *args, **kwargs)
+        saved = complete(store, *args, **kwargs)
         if saved:
             (root / "at-save").write_text(str(live_commands(root)))
         return saved

@@ -345,10 +345,19 @@ def session_for(tx, ident, project, card, name, harness):
 
 
 def complete(
-    store, request, raw=None, *, error="", metrics=None, at=None, observed=None, unless_cancelled=False
+    store,
+    request,
+    raw=None,
+    *,
+    error="",
+    metrics=None,
+    at=None,
+    observed=None,
+    unless_cancelled=False,
+    check_wait=None,
 ):
     """Durably publish a terminal result, even if the gateway is down."""
-    with store.transaction("supervisor", at=at) as tx:
+    with store.transaction("supervisor", at=at, check_wait=check_wait) as tx:
         run = tx.one("SELECT state,owner,heartbeat,cancel FROM runs WHERE request=? AND handled=0", request)
         if not run or (unless_cancelled and run["cancel"]):
             return False

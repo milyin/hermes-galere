@@ -631,7 +631,7 @@ def test_shell_stops_writer_during_blocked_pr_read(tmp_path, monkeypatch, interr
     assert not (tmp_path / "marker").exists()
 
 
-@pytest.mark.parametrize("phase", ["reply", "commit"])
+@pytest.mark.parametrize("phase", ["reply", "commit", "contention"])
 def test_technician_termination_before_shell_completion(tmp_path, monkeypatch, phase):
     workers = Project.parse(project())["workers"]
     workers["Developer"].update(harness="ollama", model=TAG, ollama_shell=True)
@@ -655,15 +655,32 @@ def test_technician_termination_before_shell_completion(tmp_path, monkeypatch, p
             with lab.store.transaction(read=True) as tx:
                 assert tx.run(turn["id"])["cancel"] == "terminate"
                 assert not tx.one("SELECT 1 FROM completions WHERE request=?", turn["request"])
-            (tmp_path / "resume").touch()
-            assert owner.wait(timeout=10) == 0
+            engine = runtime.engine(lab.store)
+            if phase == "contention":
+                stop = engine.transport.stop
 
-            with lab.store.transaction(read=True) as tx:
-                saved = tx.one("SELECT raw FROM completions WHERE request=?", turn["request"])
-                assert json.loads(saved["raw"]) == dict(request=turn["request"], status="ready")
+                def stop_during_save(run):
+                    # The scheduler has checked for a completion. Block the supervisor's
+                    # BEGIN IMMEDIATE until the real stop has exhausted its grace period.
+                    with lab.store.transaction() as tx:
+                        tx.event("fixture.busy")
+                        (tmp_path / "resume").touch()
+                        until(lambda: (tmp_path / "saving").exists(), seconds=5)
+                        assert writer in live_commands(tmp_path)
+                        stop(run)
 
-            # Reconcile only after exit. No scheduler signal can help the supervisor.
-            runtime.engine(lab.store).reconcile()
+                monkeypatch.setattr(engine.transport, "stop", stop_during_save)
+                engine.reconcile()
+                owner.wait(timeout=10)
+            else:
+                (tmp_path / "resume").touch()
+                assert owner.wait(timeout=10) == 0
+                with lab.store.transaction(read=True) as tx:
+                    saved = tx.one("SELECT raw FROM completions WHERE request=?", turn["request"])
+                    assert json.loads(saved["raw"]) == dict(request=turn["request"], status="ready")
+
+                # Reconcile only after exit. No scheduler signal can help the supervisor.
+                engine.reconcile()
             with lab.store.transaction(read=True) as tx:
                 assert tx.run(turn["id"])["state"] == "cancelled"
             lab.operator("card.retry", card=card)
@@ -688,7 +705,8 @@ def test_technician_termination_before_shell_completion(tmp_path, monkeypatch, p
         f"{label}-{i}" for label in ("retry", "dialogue") for i in range(1, 13)
     ]
     assert not survivors
-    assert (tmp_path / "at-save").read_text() == "[]"
+    if phase != "contention":
+        assert (tmp_path / "at-save").read_text() == "[]"
 
 
 def run_twelve_commands(lab, tmp_path, monkeypatch, run, label):
@@ -718,6 +736,33 @@ def run_twelve_commands(lab, tmp_path, monkeypatch, run, label):
         result = tx.run(run["id"])
         assert result["result"] == ("dialogue" if label == "dialogue" else "ready"), result["message"]
         assert result["metrics"]["commands"] == 12
+
+
+def test_shell_preserves_background_work_after_save_contention(tmp_path):
+    workers = Project.parse(project())["workers"]
+    workers["Developer"].update(harness="ollama", model=TAG, ollama_shell=True)
+    lab = Lab(tmp_path / "store", workers=workers)
+    lab.create()
+    turn = lab.engine.reserve_next(lab.project)
+    args = [sys.executable, "-m", "tests.ollama_fixture", str(tmp_path), turn["id"], "contention"]
+    with subprocess.Popen(args) as owner:
+        try:
+            until(lambda: (tmp_path / "ready").exists() or owner.poll() is not None, seconds=10)
+            assert owner.poll() is None
+            with lab.store.transaction():
+                (tmp_path / "resume").touch()
+                until(lambda: (tmp_path / "retrying").exists(), seconds=5)
+            assert owner.wait(timeout=10) == 0
+            lab.engine.reconcile()
+            with lab.store.transaction(read=True) as tx:
+                assert tx.run(turn["id"])["result"] == "ready"
+            assert int((tmp_path / "pid").read_text()) in live_commands(tmp_path)
+        finally:
+            (tmp_path / "resume").touch()
+            (tmp_path / "release").touch()
+            if owner.poll() is None:
+                owner.terminate()
+    until(lambda: (tmp_path / "marker").exists() and (tmp_path / "marker").read_text() == "late\n")
 
 
 def test_shell_preserves_background_work_after_successful_verification(tmp_path):
