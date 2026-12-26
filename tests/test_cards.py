@@ -120,8 +120,11 @@ def test_transitive_inheritance_and_replacing_edges(tmp_path):
     assert lab.board()[other]["effective"] == 50
 
 
-def test_project_slots_under_parallel_pulses(tmp_path):
+@pytest.mark.parametrize("limit, total, priorities", [(0, 3, {3, 4}), (2, 2, {4})])
+def test_project_slots_under_parallel_pulses(tmp_path, limit, total, priorities):
     lab = Lab(tmp_path)
+    if limit:
+        lab.operator("settings", settings={"global_slots": limit})
     other = lab.service.projects.create(project(name="B", slots=2), paused=False)
     for p in (lab.project, other):
         for i in range(5):
@@ -131,9 +134,64 @@ def test_project_slots_under_parallel_pulses(tmp_path):
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(lambda _: Scheduler(lab.store, lab, probe=lambda: lab.metrics).dispatch(), range(4)))
     with lab.store.transaction(read=True) as tx:
-        assert slots(tx, lab.project) == 1 and slots(tx, other) == 2
-        assert {tx.card(r["card"])["priority"] for r in lab.pending.values()} == {3, 4}
-    assert len(lab.pending) == 3
+        assert slots(tx, lab.project) == 1 and slots(tx, other) == total - 1
+        assert slots(tx) == len(lab.pending) == total
+        assert {tx.card(r["card"])["priority"] for r in lab.pending.values()} == priorities
+
+
+def test_global_slots_upgrade_and_live_changes(tmp_path):
+    lab = Lab(tmp_path, slots=3)
+    saved = Settings(cpu_percent=85).model_dump(exclude={"global_slots"})
+    with lab.store.transaction() as tx:
+        tx.set_option("settings", saved)
+    current = lab.service.read("overview", {})["settings"]
+    assert current == {**saved, "global_slots": 0}
+    for invalid in (-1, 1.5, True):
+        with pytest.raises(Error):
+            lab.operator("settings", settings={**current, "global_slots": invalid})
+    for _ in range(3):
+        lab.create()
+    lab.operator("settings", expected=current, settings={**current, "global_slots": 2})
+    lab.engine.dispatch()
+    first, second = lab.pending
+    lab.operator("settings", settings={**current, "global_slots": 1})
+    lab.boot()
+    lab.engine.tick()
+    assert set(lab.pending) == {first, second}
+    lab.reply(first, "blocked")
+    lab.engine.tick()
+    assert list(lab.pending) == [second]
+    lab.operator("settings", settings=current)
+    lab.engine.dispatch()
+    assert len(lab.pending) == 2 and second in lab.pending
+
+
+def test_global_slots_shared_by_jobs_and_cards_across_projects(tmp_path):
+    jobs = {"check": dict(agent="Reviewer", cron="* * * * *")}
+    lab = Lab(tmp_path)
+    other = lab.service.projects.create(project(name="B", schedules=jobs), paused=False)
+    lab.operator("settings", settings={"global_slots": 1})
+    card = lab.create()
+    reserved = lab.engine.reserve_next(lab.project)
+    assert not lab.engine.now(other, "check")
+    lab.engine.launch(reserved)
+    lab.operator("pause")
+    lab.t = 60
+    lab.engine.tick()
+    with lab.store.transaction(read=True) as tx:
+        assert (
+            tx.all("SELECT outcome,reason FROM occurrences WHERE project=?", other)
+            == [{"outcome": "skipped", "reason": "global_slots"}] * 2
+        )
+    lab.reply(reserved["request"])
+    lab.engine.reconcile()
+    lab.t += 1
+    assert lab.engine.now(other, "check")
+    lab.service.projects.pause(lab.project, False)
+    lab.engine.dispatch()
+    assert len(lab.pending) == 1 and lab.active("Reviewer")["project"] == other
+    lab.act("Reviewer")
+    assert lab.active("Reviewer")["card"] == card
 
 
 @pytest.mark.parametrize("action", ["take", "restart", "park", "delete"])
@@ -507,7 +565,7 @@ def test_staff_obey_machine_limits_without_consuming_project_slots(tmp_path):
     assert lab.active("Developer")
     with lab.store.transaction() as tx:
         tx.execute("INSERT INTO profiles VALUES('repair','RepairService','',1)")
-        tx.set_option("settings", Settings(miss_limit=2).model_dump())
+        tx.set_option("settings", Settings(miss_limit=2, global_slots=1).model_dump())
     lab.metrics["available_mib"] = 16
     for lab.t in (60, 120):
         lab.engine.tick()
@@ -523,7 +581,7 @@ def test_staff_obey_machine_limits_without_consuming_project_slots(tmp_path):
     lab.engine.tick()
     assert lab.active("GitHubManager") and len(lab.pending) == 3
     with lab.store.transaction(read=True) as tx:
-        assert slots(tx, lab.project) == 1 and slots(tx, "") == 0
+        assert slots(tx) == slots(tx, lab.project) == 1 and slots(tx, "") == 0
         assert not tx.one("SELECT 1 FROM forum_deliveries WHERE member='RepairService' AND run IS NULL")
 
 

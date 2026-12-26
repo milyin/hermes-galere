@@ -593,9 +593,11 @@ export function Overview() {
   const p = project.config
   const active = state.active.filter((r) => !r.project || r.project === project.id)
   const background = (state.background || []).filter((x) => !x.project || x.project === project.id)
+  const limit = state.settings.global_slots
+  const shared = limit > 0 ? `All projects · ${state.projects.reduce((sum, p) => sum + p.used, 0)} / ${limit}` : ''
   const metrics = [
     ['Open cards', cards.filter(currentCard).length, 'Cards', 'Current'],
-    ['Worker slots', project.used + ' / ' + p.slots, 'Stats'],
+    ['Worker slots', project.used + ' / ' + p.slots, 'Stats', undefined, shared],
     ['Awaiting approval', cards.filter(needsApproval).length, 'Cards', 'Decisions'],
     ['Blocked or waiting', cards.filter(blockedCard).length, 'Cards', 'Blocked or waiting'],
   ]
@@ -624,10 +626,11 @@ export function Overview() {
       </Heading>
       <ProjectStatus />
       <div className="gl-metrics">
-        {metrics.map(([k, v, page, filter]) => (
+        {metrics.map(([k, v, page, filter, note]) => (
           <button key={k} onClick={() => go(page, filter)}>
             <span>{k}</span>
             <strong>{v}</strong>
+            {note && <span>{note}</span>}
           </button>
         ))}
       </div>

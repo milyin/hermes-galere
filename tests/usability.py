@@ -917,6 +917,11 @@ def settings(w):
     w.nav("System")
     w.has("Key saved")
     w.audit("installation")
+    expect(w.field("Global Worker slots")).to_have_value("0")
+    w.field("Global Worker slots").fill("-1")
+    w.click("Save installation settings")
+    expect(w.field("Global Worker slots")).to_be_focused()
+    w.field("Global Worker slots").fill("3")
     w.field("CPU limit (%)").fill("101")
     w.click("Save installation settings")
     expect(w.field("CPU limit (%)")).to_be_focused()
@@ -924,6 +929,7 @@ def settings(w):
     w.click("Save installation settings")
     w.has("Changes saved")
     assert w.home.overview()["settings"]["cpu_percent"] == 92
+    assert w.home.overview()["settings"]["global_slots"] == 3
     w.root.locator(".gl-message").get_by_role("button", name="View diagnostic log").click()
     expect(w.dialog("Diagnostic log")).to_contain_text("Saving installation settings")
     w.click("Close log")

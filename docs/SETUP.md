@@ -520,7 +520,7 @@ The latest reply must still authorize each write. Withdrawing approval stops sub
 | Manager sees no task | Check open state, exact repository, intake label and external authorization. Read **Runs** and the last Manager run. Test the managed profile's model access. |
 | Waiting for delivery | Check the operator account, current PR heads, signed review comments and outstanding dependencies. The issue URL must be present in each PR body. |
 | A run stalled | Inspect its session and events. Check resource floors, access, model reasoning support, approvals and the checkout. Retry keeps the original workflow. To use edited settings, restart the card after preserving unpublished work or have the Technician repair it. |
-| Project is active but no Worker starts | Check the project slot count and **Stats** for CPU, memory or disk refusal markers. Also check operator holds, missing Workers and the project's next due Manager pass. |
+| Project is active but no Worker starts | Check **Overview → Worker slots** for [project and global usage](SCHEDULES.md#worker-slots) and **Stats** for CPU, memory or disk refusal markers. Also check operator holds, missing Workers and the project's next due Manager pass. |
 | Staff have not answered a Forum message | Check the selected recipients and the status beside each mention. [Check delivery](FORUM.md#what-happens-after-a-mention) and open the linked run log. |
 | Frequent missed runs | Check **Runs** for overlap, slow invocations and resource pressure. Adjust intervals or project slots before increasing the alert threshold. |
 

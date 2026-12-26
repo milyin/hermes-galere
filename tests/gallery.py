@@ -226,6 +226,18 @@ def gallery(w, folder):
     example(w.home)
     w.click("Refresh")
     w.has("Active")
+    w.nav("System")
+    w.field("Global Worker slots").fill("3")
+    w.click("Save installation settings")
+    w.has("Changes saved")
+    w.page.set_viewport_size(dict(width=1280, height=1100))
+    w.page.mouse.move(1, 1)
+    w.audit("machine-limits")
+    w.root.locator(".gl-panel").filter(has_text="Global Worker slots").screenshot(
+        path=folder / "machine-limits.png"
+    )
+    w.nav("Overview")
+    w.has("All projects · 2 / 3")
     capture("overview")
     w.nav("Forum")
     w.click("Worker question · Support overlapping key rotation")

@@ -1,4 +1,4 @@
-const GALERE_BUILD = "22e1026fc8bacef7";
+const GALERE_BUILD = "f781a4ba2a7fbb63";
 // main.jsx
 import React19, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState18, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -171,6 +171,7 @@ function skipReason(reason) {
     running: "A previous turn was still running. Check Runs.",
     missed: "The scheduler missed this time. Check gateway status in Settings \u2192 System.",
     slots: "All Worker slots were in use. Wait for a slot or review the project limit.",
+    global_slots: "All global Worker slots were in use. Review the limit in Settings \u2192 System.",
     memory: "Available memory was below the installation minimum.",
     disk: "Free disk space was below the installation minimum.",
     workspace_disk: "Free space on the cards scratch disk was below the installation minimum.",
@@ -2831,9 +2832,11 @@ function Overview() {
   const p = project.config;
   const active = state.active.filter((r) => !r.project || r.project === project.id);
   const background = (state.background || []).filter((x) => !x.project || x.project === project.id);
+  const limit = state.settings.global_slots;
+  const shared = limit > 0 ? `All projects \xB7 ${state.projects.reduce((sum, p2) => sum + p2.used, 0)} / ${limit}` : "";
   const metrics = [
     ["Open cards", cards.filter(currentCard).length, "Cards", "Current"],
-    ["Worker slots", project.used + " / " + p.slots, "Stats"],
+    ["Worker slots", project.used + " / " + p.slots, "Stats", void 0, shared],
     ["Awaiting approval", cards.filter(needsApproval).length, "Cards", "Decisions"],
     ["Blocked or waiting", cards.filter(blockedCard).length, "Cards", "Blocked or waiting"]
   ];
@@ -2845,7 +2848,7 @@ function Overview() {
       title: "Stop new work on this project and let active turns finish"
     },
     "Pause project"
-  ), /* @__PURE__ */ React7.createElement(Button, { icon: "plus", onClick: () => open("edit") }, "New card")), /* @__PURE__ */ React7.createElement(ProjectStatus, null), /* @__PURE__ */ React7.createElement("div", { className: "gl-metrics" }, metrics.map(([k, v, page, filter]) => /* @__PURE__ */ React7.createElement("button", { key: k, onClick: () => go(page, filter) }, /* @__PURE__ */ React7.createElement("span", null, k), /* @__PURE__ */ React7.createElement("strong", null, v)))), state.forum.rows.length > 0 && /* @__PURE__ */ React7.createElement(
+  ), /* @__PURE__ */ React7.createElement(Button, { icon: "plus", onClick: () => open("edit") }, "New card")), /* @__PURE__ */ React7.createElement(ProjectStatus, null), /* @__PURE__ */ React7.createElement("div", { className: "gl-metrics" }, metrics.map(([k, v, page, filter, note]) => /* @__PURE__ */ React7.createElement("button", { key: k, onClick: () => go(page, filter) }, /* @__PURE__ */ React7.createElement("span", null, k), /* @__PURE__ */ React7.createElement("strong", null, v), note && /* @__PURE__ */ React7.createElement("span", null, note)))), state.forum.rows.length > 0 && /* @__PURE__ */ React7.createElement(
     Panel,
     {
       name: "Your Forum topics",
@@ -7413,6 +7416,12 @@ function Scheduler() {
   );
 }
 var limits = {
+  global_slots: [
+    "Global Worker slots",
+    0,
+    null,
+    "Maximum simultaneous Workers across all projects. Zero keeps only project limits. Staff use no slots."
+  ],
   memory_mib: ["Available memory minimum (MiB)", 0, null, "Free memory required before starting work."],
   disk_mib: [
     "Free disk minimum (MiB)",
@@ -7515,7 +7524,7 @@ function Limits() {
       name: "Machine limits and recovery",
       sub: /* @__PURE__ */ React18.createElement(React18.Fragment, null, /* @__PURE__ */ React18.createElement(Doc, { topic: "limits" }, "Machine limits"), " and ", /* @__PURE__ */ React18.createElement(Doc, { topic: "retention" }, "log retention"), " apply to all projects. Active work can finish when the machine is busy.")
     },
-    /* @__PURE__ */ React18.createElement("div", { className: "gl-pad" }, stale && /* @__PURE__ */ React18.createElement(Problem, null, "Installation settings changed. Reload them before saving a new value."), /* @__PURE__ */ React18.createElement("div", null, /* @__PURE__ */ React18.createElement("h4", null, "Before starting work"), /* @__PURE__ */ React18.createElement("p", null, "Set a resource threshold to zero to disable that check. See Stats for machine readings.")), fields("memory_mib", "disk_mib", "cpu_percent"), /* @__PURE__ */ React18.createElement("h4", null, "Recovery"), fields("retries", "run_minutes", "miss_limit", "miss_minutes"), value.run_minutes > 55 && /* @__PURE__ */ React18.createElement("p", null, "Long runs may lose repository access when the GitHub App token expires after one hour."), /* @__PURE__ */ React18.createElement(Check, { checked: tech.enabled, onChange: (enabled) => changeTech({ enabled }) }, "Run periodic Technician checks in addition to incident recovery"), tech.enabled && /* @__PURE__ */ React18.createElement(React18.Fragment, null, /* @__PURE__ */ React18.createElement(Cron, { value: tech.cron, onChange: (cron) => changeTech({ cron }) }), /* @__PURE__ */ React18.createElement(
+    /* @__PURE__ */ React18.createElement("div", { className: "gl-pad" }, stale && /* @__PURE__ */ React18.createElement(Problem, null, "Installation settings changed. Reload them before saving a new value."), /* @__PURE__ */ React18.createElement("div", null, /* @__PURE__ */ React18.createElement("h4", null, "Before starting work"), /* @__PURE__ */ React18.createElement("p", null, "Set a resource threshold to zero to disable that check. See Stats for machine readings.")), fields("global_slots", "memory_mib", "disk_mib", "cpu_percent"), /* @__PURE__ */ React18.createElement("h4", null, "Recovery"), fields("retries", "run_minutes", "miss_limit", "miss_minutes"), value.run_minutes > 55 && /* @__PURE__ */ React18.createElement("p", null, "Long runs may lose repository access when the GitHub App token expires after one hour."), /* @__PURE__ */ React18.createElement(Check, { checked: tech.enabled, onChange: (enabled) => changeTech({ enabled }) }, "Run periodic Technician checks in addition to incident recovery"), tech.enabled && /* @__PURE__ */ React18.createElement(React18.Fragment, null, /* @__PURE__ */ React18.createElement(Cron, { value: tech.cron, onChange: (cron) => changeTech({ cron }) }), /* @__PURE__ */ React18.createElement(
       Input,
       {
         label: "Technician scheduled prompt",

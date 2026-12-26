@@ -117,6 +117,7 @@ export function skipReason(reason) {
     running: 'A previous turn was still running. Check Runs.',
     missed: 'The scheduler missed this time. Check gateway status in Settings → System.',
     slots: 'All Worker slots were in use. Wait for a slot or review the project limit.',
+    global_slots: 'All global Worker slots were in use. Review the limit in Settings → System.',
     memory: 'Available memory was below the installation minimum.',
     disk: 'Free disk space was below the installation minimum.',
     workspace_disk: 'Free space on the cards scratch disk was below the installation minimum.',
