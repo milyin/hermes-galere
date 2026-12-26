@@ -19,7 +19,7 @@ import httpx
 from fastapi import FastAPI
 from playwright.sync_api import expect, sync_playwright
 
-from galere import api, diagnostics, host, runs, workspace
+from galere import api, diagnostics, host, local, runs, workspace
 from galere.github import Apps
 from galere.logs import Log
 from galere.scheduler import Scheduler, complete
@@ -578,6 +578,9 @@ def prerequisites(w):
     expect(table.get_by_text("Required", exact=True)).to_have_count(2)
     expect(table.get_by_text("Codex, Copilot or Ollama", exact=True)).to_have_count(1)
     expect(table.get_by_text("Installed", exact=True)).to_have_count(3)
+    ollama = table.get_by_role("row", name=re.compile("^Ollama "))
+    expect(ollama).to_contain_text("curl missing")
+    expect(ollama.get_by_role("link", name="Install curl")).to_be_visible()
     w.has("At least one")
     w.has("No key")
     assert all(
@@ -822,6 +825,8 @@ def connect(w):
 def settings(w):
     w.nav("Project")
     w.audit("project")
+    expect(w.field("Project priority")).to_have_value("1")
+    w.field("Project priority").fill("9")
     w.field("Project name").fill("Edited project")
     w.nav("Overview")
     w.dialog("Discard changes").wait_for()
@@ -831,6 +836,7 @@ def settings(w):
     w.tab("project.yaml")
     f = w.root.get_by_role("textbox", name="project.yaml", exact=True)
     raw = f.input_value()
+    assert "priority: 9" in raw
     invalid = raw + "\nbad: ["
     f.fill(invalid)
     w.tab("General")
@@ -886,7 +892,8 @@ def settings(w):
     w.click("Remove alias")
     w.click("Save changes")
     w.has("Saved to project Git")
-    assert w.home.overview()["project"]["config"]["name"] == "Edited via YAML"
+    saved = w.home.overview()["project"]["config"]
+    assert saved["name"] == "Edited via YAML" and saved["priority"] == 9
     w.tab("General")
     w.field("Project name").fill("Keep this draft")
     p = w.home.overview()["project"]
@@ -927,6 +934,11 @@ def settings(w):
     w.nav("System")
     w.has("Key saved")
     w.audit("installation")
+    expect(w.field("Global Worker slots")).to_have_value("0")
+    w.field("Global Worker slots").fill("-1")
+    w.click("Save installation settings")
+    expect(w.field("Global Worker slots")).to_be_focused()
+    w.field("Global Worker slots").fill("3")
     w.field("CPU limit (%)").fill("101")
     w.click("Save installation settings")
     expect(w.field("CPU limit (%)")).to_be_focused()
@@ -935,6 +947,7 @@ def settings(w):
     w.click("Save installation settings")
     w.has("Changes saved")
     assert w.home.overview()["settings"]["cpu_percent"] == 92
+    assert w.home.overview()["settings"]["global_slots"] == 3
     assert w.home.overview()["settings"]["cpu_temperature_c"] == 85
     w.root.locator(".gl-message").get_by_role("button", name="View diagnostic log").click()
     expect(w.dialog("Diagnostic log")).to_contain_text("Saving installation settings")
@@ -1047,6 +1060,14 @@ def activation(w):
     assert len(w.home.overview()["profiles"]) == 4
     assert w.home.actions.count("scheduler") == scheduler_changes
     w.audit("active")
+    w.has("Global · 0 / 3")
+    w.home.engine.reserve_local("Standalone task")
+    w.click("Refresh")
+    w.has("Global · 1 / 3")
+    assert w.home.overview()["project"]["used"] == 0
+    assert local.status(w.home.store, cancel=True)["state"] == "cancelled"
+    w.click("Refresh")
+    w.has("Global · 0 / 3")
 
 
 def team_and_routes(w):

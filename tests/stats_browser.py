@@ -8,6 +8,21 @@ from .fake import Forge
 from .usability import run_browser_tasks
 
 
+def check_limit(chart, y, value):
+    line = chart.locator("line")
+    expect(line).to_have_count(1)
+    assert float(line.get_attribute("y1")) == float(line.get_attribute("y2")) == y
+    assert line.get_attribute("stroke-dasharray")
+    label = chart.locator(".gl-chart-limit")
+    expect(label).to_have_count(1)
+    expect(label).to_have_text(value)
+    expect(chart).to_have_accessible_description("Current limit " + value)
+    start = line.bounding_box()
+    box = label.bounding_box()
+    assert abs(box["x"] - start["x"]) <= 2
+    assert abs(box["y"] + box["height"] / 2 - start["y"]) <= 1
+
+
 def scenarios(w):
     home = w.home
     home.service.github = Forge(lambda *args, **kw: None)
@@ -100,10 +115,10 @@ def scenarios(w):
     expect(limits.locator("b")).to_have_text(
         ["Available memory", "CPU", "Hermes free disk", "Scratch disk free space · Portside"]
     )
-    for row, y in zip(limits.all(), [22.5, 12, 31.25, 5], strict=True):
-        line = row.locator("line")
-        assert float(line.get_attribute("y1")) == float(line.get_attribute("y2")) == y
-    expect(primary.locator("line")).to_have_count(0)
+    values = ["4,096 MiB", "80 %", "16,384 MiB", "16,384 MiB"]
+    for row, y, value in zip(limits.all(), [22.5, 12, 31.25, 5], values, strict=True):
+        check_limit(row.get_by_role("slider"), y, value)
+    expect(primary.locator("line, .gl-chart-limit")).to_have_count(0)
     temperature = w.root.get_by_role("slider", name="CPU temperature readings")
     expect(temperature).to_have_count(0)
     w.audit("timeline")
@@ -188,9 +203,7 @@ def scenarios(w):
         home.metrics["cpu_temperatures_c"] = readings
         home.engine.sample()
     w.click("Refresh")
-    expect(temperature).to_have_accessible_description("Current limit 90 °C")
-    expect(temperature.locator("line")).to_have_count(1)
-    expect(temperature.locator("line")).to_have_attribute("y1", "5")
+    check_limit(temperature, 5, "90 °C")
     paths = temperature.locator("path")
     expect(paths).to_have_count(2)
     assert paths.first.get_attribute("stroke") != paths.last.get_attribute("stroke")
@@ -207,10 +220,22 @@ def scenarios(w):
     temperature.press("End")
     w.has("Core 0 · 81.5 °C")
     w.audit("cpu-temperature")
-    home.service.operator("settings", dict(settings=dict(memory_mib=0, cpu_percent=0, disk_mib=0)))
+    # With readings below zero and above the limit, both ends of the scale affect its position.
+    home.now += 1
+    home.metrics["cpu_temperatures_c"] = {"Package": 115, "Core 0": -10}
+    home.engine.sample()
+    w.click("Refresh")
+    expect(temperature).to_have_attribute("aria-valuetext", re.compile("115 °C"))
+    check_limit(temperature, 12, "90 °C")
+    home.service.operator(
+        "settings", dict(settings=dict(memory_mib=0, cpu_percent=0, disk_mib=0, cpu_temperature_c=0))
+    )
     w.click("Refresh")
     expect(limits).to_have_count(0)
+    expect(w.root.locator(".gl-chart-limit")).to_have_count(0)
     expect(temperature).to_be_visible()
+    expect(temperature).to_have_accessible_description("")
+    expect(paths).to_have_count(2)
     expect(primary).to_be_visible()
     home.now += 750
     w.click("Refresh")

@@ -232,7 +232,26 @@ def gallery(w, folder):
     example(w.home)
     w.click("Refresh")
     w.has("Active")
+    w.nav("System")
+    w.field("Global Worker slots").fill("3")
+    w.field("CPU temperature limit (°C)").fill("85")
+    w.click("Save installation settings")
+    w.has("Changes saved")
+    w.page.set_viewport_size(dict(width=1280, height=1100))
+    w.page.mouse.move(1, 1)
+    w.audit("machine-limits")
+    w.root.locator(".gl-panel").filter(has_text="Global Worker slots").screenshot(
+        path=folder / "machine-limits.png"
+    )
+    w.nav("Overview")
+    w.has("Global · 2 / 3")
     capture("overview")
+    w.nav("Project")
+    w.field("Project priority").fill("9")
+    w.click("Save changes")
+    w.has("Saved to project Git")
+    assert w.home.overview()["project"]["config"]["priority"] == 9
+    capture("project-priority")
     w.nav("Forum")
     w.click("Worker question · Support overlapping key rotation")
     w.field("Your reply").fill(
@@ -263,15 +282,6 @@ def gallery(w, folder):
     w.click("Cancel")
     w.close()
     w.page.set_viewport_size(viewport)
-    w.nav("System")
-    w.field("CPU temperature limit (°C)").fill("85")
-    w.click("Save installation settings")
-    w.has("Changes saved")
-    w.page.mouse.move(1, 1)
-    w.audit("machine-limits")
-    w.root.locator(".gl-panel").filter(has_text="Machine limits and recovery").screenshot(
-        path=folder / "machine-limits.png"
-    )
     w.nav("Stats")
     w.has("Machine health · shared")
     w.root.get_by_role("slider", name="CPU temperature readings").wait_for()

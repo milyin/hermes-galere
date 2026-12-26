@@ -2,18 +2,22 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
+import psutil
 import pytest
 
 from galere import (
     codex,
     copilot,
+    github,
     harness,
     host,
     local,
@@ -31,6 +35,7 @@ from galere.store import Error, Store
 
 from .fake import Lab, project
 from .test_codex import repo
+from .test_projects import git
 
 TAG = ollama.PREFERRED
 
@@ -185,6 +190,60 @@ def test_api_error_does_not_echo_body_or_redirect(store, monkeypatch, status):
     assert len(calls) == 1 and "private-prompt" not in str(err.value)
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux CPU installer")
+@pytest.mark.parametrize("custom_name", ["custom home", ".local"])
+def test_cpu_installer_uses_active_hermes_home(tmp_path, monkeypatch, custom_name):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("HERMES_HOME", raising=False)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.defpath}")
+    # Simulate a refused connection and build without Ollama libraries or model files.
+    compiler = tmp_path / "g++"
+    compiler.write_text(
+        '#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\nprintf %s "${HERMES_HOME-default}" > "$2"\n'
+    )
+    curl = tmp_path / "curl"
+    curl.write_text("#!/bin/sh\nexit 7\n")
+    for tool in (compiler, curl):
+        tool.chmod(0o755)
+    source = Path(__file__).resolve().parents[1] / "contrib/ollama-cpu"
+    build = shutil.copy(source / "build.sh", tmp_path)
+
+    def install(tag):
+        (tmp_path / "runner.py").write_text(
+            f"#!/bin/sh\n[ \"$1\" = /api/tags ] || exit 1\necho '{json.dumps(installed(tag))}'\n"
+        )
+        subprocess.run([build, tmp_path], check=True)
+
+    def discover(home):
+        access = ollama.check_access(Store(home / "plugin-data/galere"))
+        assert access["backend"] == "cpu"
+        return access["model"]
+
+    default = tmp_path / ".hermes"
+    install("default:7b")
+    runner = default / "bin/galere-ollama-cpu"
+    out = tmp_path / ".local/libexec/galere-ollama-cpu"
+
+    def check_default():
+        assert runner.readlink() == out / "runner.py"
+        assert (out / "infer").read_text() == "default"
+        assert discover(default) == "default:7b"
+
+    check_default()
+    custom = tmp_path / custom_name
+    monkeypatch.setenv("HERMES_HOME", str(custom))
+    for tag in ("custom:7b", "rebuilt:7b"):
+        install(tag)
+        assert discover(custom) == tag
+        assert (custom / "libexec/galere/ollama-cpu/infer").read_text() == str(custom)
+        check_default()
+
+    (custom / "bin/galere-ollama-cpu").unlink()
+    with pytest.raises(Error, match="Cannot reach"):
+        discover(custom)
+    check_default()
+
+
 def test_opt_in_offline_runner_is_only_selected_during_discovery(store, monkeypatch):
     calls = []
 
@@ -273,34 +332,61 @@ def test_project_routine_real_checkout_no_credentials_in_request(tmp_path, api, 
     assert "Start fixture" in str(api) and "tools" not in api[0]
     system, task = api[0]["messages"]
     assert "Start fixture" not in system["content"]
+    assert "tip of the configured target branch fetched from origin" in task["content"]
     assert task["content"].index("newest_commit") < task["content"].index("Summarize recent commits.")
     assert "fixture-grant" not in str(logs.transcript(lab.store, run))
 
 
-def test_read_only_history_identifies_head_and_bounds_older_subjects(tmp_path):
-    root = Path(repo(tmp_path / "source"))
+def test_read_only_history_follows_fetched_target_in_reused_checkout(tmp_path):
+    original = repo(tmp_path / "remote")
+    git(original, "branch", "release")
+    workers = Project.parse(project())["workers"]
+    workers["Developer"].update(harness="ollama", model=TAG)
+    lab = Lab(tmp_path / "store", workers=workers, repositories=[dict(name="demo/project", branch="release")])
+    lab.create()
+    lab.engine.tick()
+    run = lab.active("Developer")
+    log = logs.Log(lab.store, run)
+
+    def refresh():
+        with github.cli_environment({"demo/project": "fixture"}, run["config"]["identity"]) as access:
+            checkout = workspace.prepare(lab.store, run, access, remote=lambda _: original)
+        _, message = ollama._messages(lab.store, run, checkout, log, shell=False)
+        history = next(line for line in message["content"].splitlines() if '"newest_commit"' in line)
+        folder, _, (directory,) = checkout
+        return folder / directory["directory"], json.loads(history)[0]
+
+    work, initial = refresh()
+    head = git(work, "rev-parse", "HEAD")
+    assert initial["newest_commit"]["subject"] == "Start fixture"
+    draft = work / "draft"
+    draft.write_text("staged")
+    git(work, "add", draft.name)
+    draft.write_text("unfinished")
+
+    git(original, "switch", "release")
+    git(original, "commit", "--allow-empty", "-m", "Release update")
+    tip = git(original, "rev-parse", "--short", "HEAD")
+    reused, current = refresh()
+    assert reused == work
+    assert current["newest_commit"] == dict(hash=tip, subject="Release update")
+    assert current["older_commits"] == [initial["newest_commit"]]
+    assert git(work, "rev-parse", "HEAD") == head
+    assert git(work, "branch", "--show-current") == "release"
+    assert git(work, "show", ":draft") == "staged"
+    assert draft.read_text() == "unfinished"
+
+
+def test_read_only_history_identifies_target_tip_and_bounds_older_subjects(tmp_path):
+    root = repo(tmp_path / "source")
     env = {"PATH": os.defpath, "HOME": str(tmp_path), "GIT_CONFIG_NOSYSTEM": "1"}
     for title in ["Old", "One", "Two", "Three", "Four", 'Report "done" password=private-example']:
-        subprocess.run(
-            [
-                "git",
-                "-c",
-                "user.name=Test",
-                "-c",
-                "user.email=t@example.org",
-                "commit",
-                "-q",
-                "--allow-empty",
-                "-m",
-                title,
-            ],
-            cwd=root,
-            env=env,
-            check=True,
-        )
-    head = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=root, env=env, text=True)
-    (history,) = ollama._commits((tmp_path, env, [dict(name="org/repo", directory="source")]))
-    assert history["repository"] == "org/repo" and history["newest_commit"]["hash"] == head.strip()
+        git(root, "commit", "--allow-empty", "-m", title)
+    git(tmp_path, "clone", root, "checkout")
+    head = git(root, "rev-parse", "--short", "HEAD")
+    directory = dict(name="org/repo", branch="main", directory="checkout")
+    (history,) = ollama._commits((tmp_path, env, [directory]))
+    assert history["repository"] == "org/repo" and history["newest_commit"]["hash"] == head
     assert history["newest_commit"]["subject"] == 'Report "done" [redacted]'
     assert [item["subject"] for item in history["older_commits"]] == ["Four", "Three", "Two", "One"]
 
@@ -310,6 +396,21 @@ def test_ollama_no_terminal_fallthrough(store):
     assert terminal.resume_command(session) is None
     with pytest.raises(Error, match="does not support direct terminal"):
         terminal._take(store, session)
+
+
+@pytest.mark.parametrize("shell", ["bash", "dash"])
+def test_shell_commands_cannot_read_later_script_lines(shell, tmp_path, monkeypatch):
+    executable = shutil.which(shell)
+    if not executable:
+        pytest.skip(f"requires {shell}")
+    # Exercise both implementations of /bin/sh with the production arguments.
+    monkeypatch.setattr(subprocess, "Popen", partial(subprocess.Popen, executable=executable))
+    workspace = (tmp_path, dict(PATH=os.defpath), [])
+    script = "cat\necho ran >> marker; echo out; echo err >&2; exit 7\n"
+    code, output = ollama_shell._command(script, workspace, lambda: None)
+    assert output == "out\nerr\n"
+    assert (tmp_path / "marker").read_text() == "ran\n"
+    assert code == 7
 
 
 def test_shell_only_accepts_named_tool_and_redacts_grants(tmp_path, store):
@@ -328,6 +429,69 @@ def test_shell_only_accepts_named_tool_and_redacts_grants(tmp_path, store):
     assert "fixture-grant" not in str(messages) + log.path.read_text()
 
 
+@pytest.mark.parametrize("interrupt", ["cancel", "timeout"])
+@pytest.mark.parametrize("redirect", [False, True], ids=["pipe-open", "final-eof"])
+def test_shell_stops_descendant_after_parent_exits(tmp_path, monkeypatch, interrupt, redirect):
+    command = """
+        echo $$ > parent
+        sh -c '
+            trap "" TERM
+            echo $$ > descendant
+            : > ready
+            while [ ! -f release ]; do sleep 0.01; done
+            if [ -f redirect ]; then exec >/dev/null 2>&1; fi
+            sleep 1
+            echo late > marker
+        ' &
+        exit 0
+    """
+    if redirect:
+        (tmp_path / "redirect").touch()
+
+    def running(name):
+        pid = int((tmp_path / name).read_text())
+        try:
+            return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+        except psutil.NoSuchProcess:
+            return False
+
+    interrupted = False
+
+    class InterruptingSelector(ollama_shell.selectors.DefaultSelector):
+        def select(self, timeout=None):
+            nonlocal interrupted
+            if not (tmp_path / "ready").exists() or running("parent"):
+                return super().select(timeout)
+            assert running("descendant")
+            interrupted = True
+            (tmp_path / "release").touch()
+            if redirect:
+                # Return the real EOF in this wait, without an intervening poll.
+                events = super().select(5)
+                assert events
+                return events
+            return super().select(timeout)
+
+    def check():
+        if interrupted and interrupt == "cancel":
+            raise harness.Interrupted("cancelled")
+
+    def monotonic():
+        return time.monotonic() + (121 if interrupted and interrupt == "timeout" else 0)
+
+    monkeypatch.setattr(ollama_shell, "time", SimpleNamespace(monotonic=monotonic, sleep=time.sleep))
+    monkeypatch.setattr(ollama_shell.selectors, "DefaultSelector", InterruptingSelector)
+    error, message = (harness.Interrupted, "cancelled") if interrupt == "cancel" else (Error, "timed out")
+    try:
+        with pytest.raises(error, match=message):
+            ollama_shell._command(command, (tmp_path, dict(PATH=os.defpath), []), check)
+    finally:
+        (tmp_path / "release").touch()
+    assert not running("descendant")
+    time.sleep(1.1)
+    assert not (tmp_path / "marker").exists()
+
+
 @pytest.mark.skipif(os.environ.get("GALERE_TEST_OLLAMA") not in {"1", "local"}, reason="opt-in Ollama test")
 def test_real_ollama(guarded_store):
     store = guarded_store
@@ -335,7 +499,8 @@ def test_real_ollama(guarded_store):
     if not http_only:
         runner = host.home(store) / "bin" / "galere-ollama-cpu"
         runner.parent.mkdir()
-        runner.symlink_to(Path.home() / ".hermes" / "bin" / runner.name)
+        home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
+        runner.symlink_to(home.resolve() / "bin" / runner.name)
     result = local.run_task(
         store,
         "Read this test list: app PASS, export FAIL, login PASS. Give only the failing component name.",
@@ -403,6 +568,45 @@ def test_project_shell_routine_uses_real_evidence(tmp_path, monkeypatch):
     assert run["metrics"] == dict(input=50, output=13, tokens=63, backend="http", commands=1)
     assert any(item["kind"] == "command" for item in items)
     assert "fixture-grant" not in str(items) + str(rounds)
+
+
+@pytest.mark.parametrize("extra_call", [False, True], ids=["final-reply", "command-13"])
+def test_shell_command_limit(tmp_path, monkeypatch, extra_call):
+    workers = Project.parse(project())["workers"]
+    workers["Architect"].update(harness="ollama", model=TAG, ollama_shell=True)
+    job = dict(agent="Architect", assignment="plan", cron="0 8 * * *")
+    lab = Lab(tmp_path / "store", workers=workers, schedules=dict(plan=job))
+    lab.engine.now(lab.project, "plan")
+    run = lab.active("Architect")
+    tools = []
+
+    def request(store, check, timeout, *, backend="http", payload=None):
+        if payload is None:
+            return installed(TAG)
+        tools.append("tools" in payload)
+        turn = len(tools)
+        assert turn <= 13
+        if turn == 13:
+            outputs = [m["content"] for m in payload["messages"] if m["role"] == "tool"]
+            assert outputs == [f"Exit code 0\n{i}\n" for i in range(1, 13)]
+            if not extra_call:
+                reply = json.dumps(dict(request=run["request"], status="ready", reason="Done"))
+                return dict(model=TAG, done=True, message=dict(role="assistant", content=reply))
+        command = f"echo {turn} >> executions && echo {turn}"
+        call = dict(function=dict(name="shell", arguments=dict(command=command)))
+        return dict(model=TAG, done=True, message=dict(role="assistant", tool_calls=[call]))
+
+    monkeypatch.setattr(ollama, "_request", request)
+    workspace = (tmp_path, dict(PATH=os.defpath), [])
+    log = logs.Log(lab.store, run)
+    if extra_call:
+        with pytest.raises(Error, match="tool call limit"):
+            ollama.execute(lab.store, run, workspace, log, lambda: None, 30)
+    else:
+        raw, metrics = ollama.execute(lab.store, run, workspace, log, lambda: None, 30)
+        assert json.loads(raw)["status"] == "ready" and metrics["commands"] == 12
+    assert tools == [True] * 12 + [False]
+    assert (tmp_path / "executions").read_text().splitlines() == [str(i) for i in range(1, 13)]
 
 
 def test_no_success_when_tool_was_skipped(tmp_path, monkeypatch):
@@ -591,6 +795,43 @@ def test_read_only_card_and_dialogue_share_bounded_context(tmp_path, monkeypatch
     lab.operator("say", card=card, session=fresh["id"], text="New question")
     invoke()
     assert "Which change?" not in str(messages[-1]) and "New question" in str(messages[-1])
+
+
+def test_next_turn_replays_later_transcript_pages_in_order(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    lab.engine.tick()
+    session = lab.active("Developer")["session"]
+    lab.operator("card.take", card=card)
+    oldest = lab.act("Developer")
+    logs.Log(lab.store, oldest).write("result", json.dumps({"reason": "outside the last four runs"}))
+
+    expected = []
+    for i in range(4):
+        question = f"Question {i}"
+        answer = f"Answer {i} password=private-example " + "x" * 1000
+        lab.operator("say", card=card, session=session, text=question)
+        lab.engine.tick()
+        turn = lab.act("Developer", raw=answer)
+        log = logs.Log(lab.store, turn)
+        log.write("operator", question)
+        if i == 2:
+            log.prompt("p" * 135000)
+            for _ in range(9):
+                log.write("output", "o" * 15000)
+        log.write("assistant", answer)
+        expected.append(dict(operator=question))
+        expected.append(dict(worker=(f"Answer {i} [redacted] " + "x" * 1000)[:1000]))
+
+    lab.create(links={"task": "work:other"})
+    lab.engine.tick()
+    other = lab.act("Developer", "blocked")
+    logs.Log(lab.store, other).write("result", json.dumps({"reason": "unrelated session"}))
+    lab.operator("say", card=card, session=session, text="Recap")
+    lab.engine.tick()
+    run = lab.active("Developer")
+    _, user = ollama._messages(lab.store, run, (tmp_path, {}, []), logs.Log(lab.store, run), shell=False)
+    assert json.loads(user["content"].splitlines()[1]) == expected
 
 
 def test_routine_rejects_mixed_plan_and_native_tool():

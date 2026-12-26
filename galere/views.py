@@ -117,6 +117,7 @@ def summary(tx, project="", staff=None, *, compact=False):
         "pulse": tx.option("pulse"),
         "background": diagnostics.active(tx),
         "projects": projects,
+        "global_used": slots(tx),
         "project": current,
         "profiles": tx.all("SELECT * FROM profiles ORDER BY role"),
         "cards": rows,

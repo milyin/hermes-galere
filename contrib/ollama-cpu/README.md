@@ -10,7 +10,7 @@ Use the native service for GPU acceleration and other models. The helper is spec
 
 ## Install
 
-Run these commands from the Galère checkout as the user running Hermes. Use an existing checkout of the exact header revision if one is available.
+Run these commands from the Galère checkout as the user running Hermes. If Hermes uses a custom home, export `HERMES_HOME` with that same directory before running the build and verification commands. Leave it unset for the default `~/.hermes`. Use an existing checkout of the exact header revision if one is available.
 
 ```sh
 git clone --filter=blob:none --no-checkout https://github.com/ggml-org/llama.cpp ../llama.cpp
@@ -20,14 +20,16 @@ hermes galere-local --list --json
 hermes galere-local --json "Return only the failing test name. Login PASS, Export FAIL."
 ```
 
-The build writes to `~/.local/libexec/galere-ollama-cpu/` and adds a symlink under `~/.hermes/bin/`. The helper checks the manifest, template digest, model family, file sizes and GGUF header before use. After an Ollama update, check library compatibility before rebuilding. Using headers from a different revision can cause a crash.
+The installer adds the `galere-ollama-cpu` symlink to the active Hermes home’s `bin/` directory, where Galère looks for it. The default installation keeps the runner and binary in `~/.local/libexec/galere-ollama-cpu/`. A custom home keeps its own copies in `$HERMES_HOME/libexec/galere/ollama-cpu/`. This keeps the builds separate even when `HERMES_HOME` is `$HOME/.local`.
+
+The helper checks the manifest, template digest, model family, file sizes and GGUF header before use. After an Ollama update, check library compatibility before rebuilding. Using headers from a different revision can cause a crash.
 
 ## Check the backend
 
 The list command reports `backend`. A completed task reports `metrics.backend`. A value of `http` means Ollama handled the request. A value of `cpu` means the helper used the local Ollama libraries directly. The Worker only selects the helper on a connection failure during model discovery. An error response, missing tag or failed generation stops the task. Use `--http-only` to require the service.
 
-To disable the helper, remove just its symlink.
+To disable the helper for one installation, use the same `HERMES_HOME` setting you used for the build and remove just its symlink.
 
 ```sh
-unlink "$HOME/.hermes/bin/galere-ollama-cpu"
+unlink "${HERMES_HOME:-$HOME/.hermes}/bin/galere-ollama-cpu"
 ```

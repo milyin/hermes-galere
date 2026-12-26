@@ -559,7 +559,7 @@ def test_supervised_reply_survives_provider_outage_and_gateway_restart(tmp_path,
     launch(run)
     lab.boot()
     with lab.store.transaction(read=True) as tx:
-        assert tx.run(run["id"])["state"] == "verifying" and slots(tx, lab.project) == 0
+        assert tx.run(run["id"])["state"] == "verifying" and slots(tx, lab.project) == slots(tx) == 0
     assert lab.board()[card]["state"] == "verifying" and not lab.board()[card]["failures"]
     view = lab.service.read("overview", {})
     assert "pending_check" not in encode(view) and "raw" not in view["active"][0]

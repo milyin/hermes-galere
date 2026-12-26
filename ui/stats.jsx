@@ -93,7 +93,10 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
   const gap = 180
   const x = (at) => ((at - stats.start) * 1000) / span
   const scale = max ?? Math.max(1, threshold, ...points.map(([, value]) => value))
+  const height = 46
   const y = (v) => 40 - (35 * (v - min)) / (scale - min)
+  const limit = threshold > 0 ? count(threshold) + ' ' + unit : null
+  const limitY = y(threshold)
   // Moving the cursor should not redraw a month of readings for every core.
   const paths = React.useMemo(() => {
     if (areas) return areas
@@ -159,7 +162,7 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
               role: 'slider',
               tabIndex: 0,
               'aria-label': caption + ' readings',
-              'aria-description': threshold > 0 ? 'Current limit ' + count(threshold) + ' ' + unit : undefined,
+              'aria-description': limit ? 'Current limit ' + limit : undefined,
               'aria-valuemin': 1,
               'aria-valuemax': points.length,
               'aria-valuenow': cursor < 0 ? points.length : cursor + 1,
@@ -189,13 +192,14 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
             }
           : {})}
       >
-        <svg viewBox="0 0 1000 46" preserveAspectRatio="none" height="46" width="100%" aria-hidden="true">
-          {threshold > 0 && (
+        <svg viewBox={`0 0 1000 ${height}`} preserveAspectRatio="none" height={height} width="100%" aria-hidden="true">
+          {limit && (
             <line
               x1="0"
               x2="1000"
-              y1={y(threshold)}
-              y2={y(threshold)}
+              y1={limitY}
+              y2={limitY}
+              strokeDasharray="4 3"
               stroke="var(--gl-red)"
               strokeOpacity="0.6"
               strokeWidth="1"
@@ -204,6 +208,11 @@ function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, colo
           )}
           {paths}
         </svg>
+        {limit && (
+          <span className="gl-chart-limit" aria-hidden="true" style={{ top: pct((limitY * 100) / height) }}>
+            {limit}
+          </span>
+        )}
         {cursor >= 0 && last && (
           <>
             <span className="gl-marker-line" style={{ left: pct(x(last[0]) / 10) }} />
@@ -712,8 +721,8 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
             show the quota left in each account window.
           </p>
           <p>
-            Machine charts show the latest value in the interval. Thin red lines mark the current
-            limits in Settings → System, even in earlier intervals. Point, tap or focus a chart and use
+            Machine charts show the latest value in the interval. Dashed red lines start with the current
+            limits from Settings → System, even in earlier intervals. Point, tap or focus a chart and use
             the arrow keys to inspect readings. Home and End go to the first and last values.
             When CPU sensors are available, the temperature chart shows each sensor and reports
             the hottest reading at the selected time.
