@@ -311,31 +311,45 @@ class Manager:
     def before_review(self, run):
         """Identical signatures can recur. Exclude publications predating this review."""
         key = "restart-review-" + run["card"]
+        publications = "restart-publications-" + run["card"]
         with self.store.transaction(read=True) as tx:
             prior = tx.option(key)
-        if not prior or prior["generation"] != run["generation"]:
+            baseline = tx.option(publications, {})
+        ctx = run["context"]
+        if prior and prior["generation"] != run["generation"]:
             raise Error("This review was superseded.")
-        if "heads" in prior or not prior["run"] or not prior["links"]:
+        # A Developer may have published before the first review of this
+        # generation. In that case the current links replace the old delivery.
+        urls = deliveries(self.cfg, prior["links"] if prior else ctx["links"])
+        seen = baseline.get("pulls", [])
+        pending = [url for url in urls if url not in seen]
+        if not pending:
             return
-        issue = self.gh.issue(prior["source"])
-        existing = [c["html_url"] for c in issue["comments_log"] if c.get("html_url")]
+        existing = list(baseline.get("existing", []))
+        if not baseline:
+            issue = self.gh.issue(ctx["source"])
+            existing.extend(c["html_url"] for c in issue["comments_log"] if c.get("html_url"))
         heads = {}
-        for url in deliveries(self.cfg, prior["links"]):
+        for url in pending:
             pull = self.gh.pull(url)
             heads[url] = pull["head"]["sha"]
             existing.extend(
                 c["html_url"] for c in pull["comments_log"] + pull["reviews"] if c.get("html_url")
             )
-        # Preserve the first baseline across retries, including a lost reply.
+        # Keep the first observation of each PR across retries and rework.
         with self.store.transaction("supervisor") as tx:
-            if tx.option(key) != prior or tx.run(run["id"])["cancel"]:
+            if (
+                tx.card(run["card"])["generation"] != run["generation"]
+                or tx.run(run["id"])["cancel"]
+                or tx.option(key) != prior
+                or tx.option(publications, {}) != baseline
+            ):
                 raise Error("This review was superseded.")
-            tx.set_option(key, {**prior, "heads": heads})
-            # A new Developer publication replaces the prior delivery, but the
-            # same exclusions apply until the next reset, even after rework.
+            if prior:
+                tx.set_option(key, {**prior, "heads": heads})
             tx.set_option(
-                "restart-publications-" + run["card"],
-                dict(generation=run["generation"], existing=existing),
+                publications,
+                dict(generation=run["generation"], existing=existing, pulls=seen + pending),
             )
 
     def _excluded_publications(self, card, generation):

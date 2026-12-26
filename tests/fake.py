@@ -47,7 +47,7 @@ def item(user, url, body="", **attrs):
 
 def begin_turn(store, run, gh):
     """Run supervisor preflight before opening a simulated Architect session."""
-    if "restart_review" in run["context"]:
+    if run["context"].get("fresh_review"):
         Manager(store, run["project"], gh, run["context"]["project"]).before_review(run)
     report = run["config"].get("report_stage")
     assess = "assessment" in run["context"] and "publications" in run["config"]

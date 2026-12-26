@@ -470,7 +470,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log.write("progress", "Preparing local checkouts")
             checkout = prepare(store, run, auth)
             check()
-            if "restart_review" in run["context"]:
+            if run["context"].get("fresh_review"):
                 cfg = run["context"]["project"]
                 Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg).before_review(run)
                 check()

@@ -103,9 +103,7 @@ def test_restart_review_of_operator_pr_needs_new_comment_and_review(tmp_path):
     Manager(lab.store, lab.project, lab.forge).preflight(lab.board()[card])
 
 
-def republish_after_decline(lab, card, head):
-    start_review_again(lab, card)
-    lab.act("Reviewer", "decline", reason="Please revise.")
+def republish(lab, head):
     pull = lab.forge.pulls[PR]
     pull["head"]["sha"] = head
     update = item(
@@ -117,10 +115,22 @@ def republish_after_decline(lab, card, head):
     return update
 
 
-def test_restart_review_republished_same_head_needs_a_new_signed_review(tmp_path):
+def restart_for_rework(lab, card, start):
+    if start == "review":
+        start_review_again(lab, card)
+        lab.act("Reviewer", "decline", reason="Please revise.")
+    else:
+        lab.operator("card.restart", card=card, **({"step": start} if start else {}))
+        workspace.clean(lab.store)
+        lab.engine.tick()
+
+
+@pytest.mark.parametrize("start", ["review", "develop", None])
+def test_restart_review_republished_same_head_needs_a_new_signed_review(tmp_path, start):
     lab = Lab(tmp_path)
     card = deliver(lab)
-    republish_after_decline(lab, card, HEAD)
+    restart_for_rework(lab, card, start)
+    republish(lab, HEAD)
     lab.act("Reviewer", "accept")
     assert lab.active("Reviewer")["purpose"] == "resend"
     assert not lab.service.read("overview", {})["notices"]
@@ -132,8 +142,9 @@ def test_restart_review_republished_same_head_needs_a_new_signed_review(tmp_path
         Manager(lab.store, lab.project, lab.forge).preflight(lab.board()[card])
 
 
+@pytest.mark.parametrize("start", ["review", "develop", None])
 @pytest.mark.parametrize("approval", ["review", "issue", "own_pr"])
-def test_restart_review_republished_delivery_needs_new_operator_approval(tmp_path, approval):
+def test_restart_review_republished_delivery_needs_new_operator_approval(tmp_path, approval, start):
     lab = Lab(tmp_path)
     card = deliver(lab)
     pull = lab.forge.pulls[PR]
@@ -150,7 +161,8 @@ def test_restart_review_republished_delivery_needs_new_operator_approval(tmp_pat
         old = operator_comment(pull, PR)["html_url"]
 
     change(lab, lambda cfg: cfg["workers"]["Developer"].update(model="new-model"))
-    update = republish_after_decline(lab, card, head)
+    restart_for_rework(lab, card, start)
+    update = republish(lab, head)
     lab.forge.report(lab.active("Reviewer"), head=head)
     lab.act("Reviewer", "accept")
     lab.boot()
@@ -178,6 +190,29 @@ def test_restart_review_republished_delivery_needs_new_operator_approval(tmp_pat
     pull["comments_log"].remove(update)
     with pytest.raises(InvalidAgreement, match="signed Developer"):
         manager.preflight(lab.board()[card])
+
+
+def test_restart_review_excludes_old_publications_on_a_pr_added_during_rework(tmp_path):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    other = PR + "3"
+    pull = lab.forge.pulls[other] = deepcopy(lab.forge.pulls[PR])
+    pull["html_url"] = other
+    pull["comments_log"][0]["html_url"] = other + "#issuecomment-1"
+    lab.forge.approve(url=other)
+
+    restart_for_rework(lab, card, "review")
+    lab.act("Developer", links={"task": ISSUE, "delivery": PR, "delivery-2": other})
+    lab.forge.report(lab.active("Reviewer"))
+    lab.act("Reviewer", "accept")
+    assert lab.active("Reviewer")["purpose"] == "resend"
+    lab.forge.report(lab.active("Reviewer"), url=other)
+    lab.act("Reviewer", "accept")
+    lab.forge.approve()
+    with pytest.raises(InvalidAgreement, match="fresh review"):
+        lab.tool("confirm", card=card)
+    lab.forge.approve(url=other)
+    assert set(lab.tool("confirm", card=card)["pulls"]) == {PR, other}
 
 
 def test_repeated_restart_review_keeps_the_whole_delivery_and_requires_new_reviews(tmp_path):
@@ -247,6 +282,10 @@ def test_restart_review_rejects_bad_evidence_before_asking_for_approval(tmp_path
 def test_restart_decision_feedback_survives_settings_save_before_dispatch(tmp_path, transfer):
     lab = Lab(tmp_path)
     card = deliver(lab)
+    comments = lab.forge.issues[ISSUE]["comments_log"]
+    old = ISSUE + "#issuecomment-8"
+    comments.append(item("operator", old, "Approved"))
+    lab.forge.approve()
     if transfer:
 
         def revise_elsewhere(cfg):
@@ -257,7 +296,7 @@ def test_restart_decision_feedback_survives_settings_save_before_dispatch(tmp_pa
         change(lab, revise_elsewhere)
     lab.operator("card.restart", card=card, step="decision")
     feedback = ISSUE + "#issuecomment-9"
-    lab.forge.issues[ISSUE]["comments_log"].append(item("operator", feedback, "Please revise."))
+    comments.append(item("operator", feedback, "Please revise."))
     assert lab.tool("feedback", card=card, evidence=feedback) == "routed"
     assert lab.board()[card]["node"] == "develop"
     change(lab, lambda cfg: cfg["workers"]["Developer"].update(model="revised-model"))
@@ -270,6 +309,28 @@ def test_restart_decision_feedback_survives_settings_save_before_dispatch(tmp_pa
     assert run["config"]["model"] == "revised-model"
     assert run["config"]["pipeline"] == ("rework" if transfer else "develop")
     assert run["context"]["links"]["feedback"] == feedback
+
+    head = HEAD if transfer else "b" * 40
+    republish(lab, head)
+    lab.forge.report(lab.active("Reviewer"), head=head)
+    lab.act("Reviewer", "accept")
+    lab.boot()
+    with pytest.raises(InvalidAgreement, match="fresh review"):
+        lab.tool("confirm", card=card, comment=old)
+    if head == HEAD:
+        with pytest.raises(InvalidAgreement, match="fresh review"):
+            lab.tool("confirm", card=card)
+    assert not lab.board()[card]["acceptance"]
+    fresh = ISSUE + "#issuecomment-11"
+    comments.append(item("operator", fresh, "Approved again"))
+    lab.tool("confirm", card=card, comment=fresh)
+    lab.engine.tick()
+    assert lab.active("Merger")["context"]["evidence"]["pulls"][PR]["head"] == head
+    manager = Manager(lab.store, lab.project, lab.forge)
+    manager.preflight(lab.board()[card])
+    lab.forge.pulls[PR]["comments_log"].pop()
+    with pytest.raises(InvalidAgreement, match="signed Reviewer"):
+        manager.preflight(lab.board()[card])
     lab.operator("card.restart", card=card)
     assert lab.board()[card]["pipeline"] == "develop"
 
