@@ -365,9 +365,11 @@ class Manager:
             return
         with self.store.transaction(read=True) as tx:
             baseline = tx.option("restart-publications-" + card, {})
+            # A verified report supersedes a PR review. Editing links alone cannot do so.
             latest = tx.one(
                 """SELECT metrics FROM runs WHERE card=? AND generation=? AND state='finished'
-                   AND purpose!='dialogue' AND json_extract(metrics,'$.published') IN ('delivery','review')
+                   AND purpose!='dialogue'
+                   AND json_extract(metrics,'$.published') IN ('delivery','review','report')
                    ORDER BY rowid DESC LIMIT 1""",
                 card,
                 generation,

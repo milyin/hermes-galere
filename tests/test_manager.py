@@ -126,6 +126,39 @@ def restart_for_rework(lab, card, start):
 
 
 @pytest.mark.parametrize("start", ["review", "develop", None])
+def test_restart_review_superseded_by_report_dispatches_architect(tmp_path, start):
+    from .test_reports import approve, comment, propose, reply
+
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    if start == "review":
+        review_again(lab, card)
+    else:
+        restart_for_rework(lab, card, start)
+        republish(lab, HEAD)
+        lab.forge.report(lab.active("Reviewer"))
+        lab.act("Reviewer", "accept")
+
+    feedback = reply(lab, 1, text="Please investigate and report instead of delivering code.")
+    assert lab.tool("feedback", card=card, evidence=feedback) == "routed"
+    lab.engine.tick()
+    developer = lab.active("Developer")
+    report = ISSUE + "#issuecomment-2"
+    comment(lab, report, "example[bot]", "Evidence\n" + prompts.signature(developer), 2)
+    lab.act("Developer", "report", links=dict(task=ISSUE, report=report))
+    proposal = propose(lab, 3, targets=())["html_url"]
+    assert lab.board()[card]["phase"] == "report_decision"
+    lab.boot()
+    with pytest.raises(InvalidAgreement):
+        lab.tool("confirm", card=card, comment=feedback)
+    decision = approve(lab, card, 4)
+    run = lab.active("Architect")
+    assert run["config"]["report_stage"] == "apply"
+    assert run["context"]["links"] == dict(task=ISSUE, report=report, proposal=proposal, approval=decision)
+    assert "pulls" not in run["context"]["evidence"]
+
+
+@pytest.mark.parametrize("start", ["review", "develop", None])
 def test_restart_review_republished_same_head_needs_a_new_signed_review(tmp_path, start):
     lab = Lab(tmp_path)
     card = deliver(lab)
