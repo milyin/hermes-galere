@@ -20,6 +20,86 @@ def compact_navigation(w):
     w.page.set_viewport_size(viewport)
 
 
+def visible_focus(control):
+    expect(control).to_be_focused()
+    expect(control).to_be_in_viewport(ratio=1)
+    assert control.evaluate("el => el.matches(':focus-visible')")
+
+
+def recover_card(w, card, project, query, replacement, opener, view):
+    """Continue from Escape without focusing anything through Playwright."""
+    keyboard = w.page.keyboard
+    w.has("No cards match this view.")
+    visible_focus(w.button("Edit"))
+    keyboard.press("Escape")
+    visible_focus(w.button("Filter"))
+    expect(w.button(view)).to_have_attribute("aria-pressed", "true")
+    if not project:
+        expect(w.root.locator(".gl-breadcrumb strong")).to_have_text("Handbook")
+        w.audit("card-filter-focus")
+
+    keyboard.press("Enter")
+    search = w.field("Search cards")
+    expect(search).to_have_value(query)
+    if project:
+        expect(w.field("Project")).to_have_value(project)
+    # Firefox also tabs through the scrollable dialog body on small screens.
+    for _ in range(3):
+        keyboard.press("Tab")
+        if search.evaluate("el => el === document.activeElement"):
+            break
+    visible_focus(search)
+    keyboard.press("ControlOrMeta+a")
+    keyboard.type(replacement)
+    keyboard.press("Escape")
+    visible_focus(w.button("Filter"))
+    for _ in range(4):  # Columns, New card, scroll region, card title
+        keyboard.press("Tab")
+    visible_focus(opener)
+    keyboard.press("Enter")
+    expect(w.root.get_by_role("dialog")).to_contain_text(card)
+
+
+def phone_edits(w, card, project, name, renamed, title, revised):
+    keyboard = w.page.keyboard
+    w.button("Filter").press("Enter")
+    if project:
+        w.field("Project").select_option(project)
+    w.field("Search cards").fill(name)
+    keyboard.press("Escape")
+    opener = w.button("Open card " + title)
+    opener.press("Enter")
+    expect(w.dialog("Card " + name)).to_contain_text(card)
+    w.button("Edit").press("Enter")
+    w.field("Title").fill(revised)
+    w.button("Save card").press("Enter")
+    w.has("Card updated")
+    visible_focus(w.button("Edit"))
+    keyboard.press("Escape")
+    updated = w.button("Open card " + revised)
+    visible_focus(updated)
+
+    keyboard.press("Enter")
+    w.button("Edit").press("Enter")
+    w.field("Card name").fill(renamed)
+    keyboard.press("Escape")
+    w.button("Discard changes").press("Enter")
+    visible_focus(w.button("Edit"))
+    keyboard.press("Escape")
+    visible_focus(updated)
+
+    keyboard.press("Enter")
+    w.button("Edit").press("Enter")
+    expect(w.field("Card name")).to_have_value(name)
+    w.field("Card name").fill(renamed)
+    w.button("Save card").press("Enter")
+    w.has("Card updated")
+    expect(w.dialog("Card " + renamed)).to_contain_text(card)
+    recover_card(w, card, project, name, renamed, updated, "List")
+    keyboard.press("Escape")
+    visible_focus(updated)
+
+
 def scenarios(w):
     def press(name):
         w.button(name).press("Enter")
@@ -113,8 +193,16 @@ def scenarios(w):
     press("Continue")
     expect(w.dialog("New card")).to_contain_text("Handbook")
     w.page.keyboard.press("Escape")
+    press("List")
+    phone_edits(w, cards[second], second, "HAND-42", "HAND-edited", "Write the guide", "Draft the guide")
+    navigate("Projects")
+    press("Open cards · Handbook · 1")
+    phone_edits(w, cards[second], None, "HAND-edited", "HAND-42", "Draft the guide", "Write the guide")
+    navigate("Cards")
+    w.page.set_viewport_size(dict(width=1280, height=860))
+    press("Tree")
     w.button("Filter").press("Enter")
-    w.field("Project").select_option(second)
+    expect(w.field("Project")).to_have_value(second)
     w.field("Search cards").fill("Write")
     expect(w.dialog("Filter")).to_contain_text("1 of 2 cards")
     w.page.keyboard.press("Escape")
@@ -127,11 +215,11 @@ def scenarios(w):
     w.field("Title").fill("Publish the guide")
     press("Save card")
     w.has("Card updated")
+    published = w.button("Open card team/guide#42 Publish the guide")
+    recover_card(w, cards[second], second, "Write", "Publish", published, "Tree")
     w.page.keyboard.press("Escape")
-    press("Filter")
-    w.field("Search cards").fill("")
-    press("Done")
-    w.button("Open card team/guide#42 Publish the guide").wait_for()
+    visible_focus(published)
+    w.page.set_viewport_size(dict(width=320, height=610))
     navigate("Stats")
     w.has("Timeline")
     w.has("Machine health · shared")

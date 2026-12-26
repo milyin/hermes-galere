@@ -1,4 +1,4 @@
-const GALERE_BUILD = "91a37b19089f8111";
+const GALERE_BUILD = "fa3102bbdca7b31c";
 // main.jsx
 import React22, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -562,12 +562,36 @@ function EditSheet({ name, dirty, close, save, action, disabled, wide, children 
     children
   );
 }
-function ListDialog({ name = "Filter", active, summary, clear, selectAll, restore, children }) {
+function useListFocus() {
+  const filter = useRef();
+  const focused = useRef();
+  useLayoutEffect(() => {
+    if (!focused.current || focused.current.isConnected) return;
+    if (filter.current?.closest("[inert]")) return;
+    focused.current = null;
+    if (document.activeElement === document.body) filter.current?.focus();
+  });
+  function onFocus(event) {
+    focused.current = event.target;
+  }
+  return { filter, onFocus };
+}
+function ListDialog({
+  name = "Filter",
+  active,
+  summary,
+  clear,
+  selectAll,
+  restore,
+  buttonRef,
+  children
+}) {
   const [visible, show] = useState(false);
   const close = () => show(false);
   return /* @__PURE__ */ React.createElement(React.Fragment, null, summary && /* @__PURE__ */ React.createElement("small", { className: "gl-list-count", role: "status" }, summary), /* @__PURE__ */ React.createElement(
     Button,
     {
+      ref: buttonRef,
       "aria-haspopup": "dialog",
       "aria-description": active ? "Custom settings active" : void 0,
       tone: active ? "gl-list-custom" : "",
@@ -3414,6 +3438,7 @@ function FactFilters({ filters, change, cards, scoped }) {
 }
 function Cards({ scoped = false }) {
   const { state, open, destination, ctx } = useApp();
+  const focus = useListFocus();
   const cards = scoped ? state.cards : state.allCards;
   const disk = useQuery("workspace_usage", { project: scoped ? state.project.id : "" }, 6e4);
   const [query, search] = useState7("");
@@ -3456,6 +3481,7 @@ function Cards({ scoped = false }) {
     /* @__PURE__ */ React9.createElement(
       ListDialog,
       {
+        buttonRef: focus.filter,
         active,
         summary: rows.length + " of " + cards.length + " cards",
         clear: () => {
@@ -3514,6 +3540,7 @@ function Cards({ scoped = false }) {
     ListTable,
     {
       name: "Cards",
+      onFocus: focus.onFocus,
       region: tree ? "Cards by dependency" : "Cards by priority",
       className: tree ? "gl-card-table gl-card-tree" : "gl-card-table",
       style: tree ? { "--columns": span - 1, "--levels": levels2 } : void 0,

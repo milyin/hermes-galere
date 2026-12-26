@@ -718,15 +718,35 @@ export function EditSheet({ name, dirty, close, save, action, disabled, wide, ch
   )
 }
 
+// A refresh can remove the focused row before or after its sheet closes.
+// Leave focus with the sheet or any other control the user has moved to.
+export function useListFocus() {
+  const filter = useRef()
+  const focused = useRef()
+  useLayoutEffect(() => {
+    if (!focused.current || focused.current.isConnected) return
+    if (filter.current?.closest('[inert]')) return
+    focused.current = null
+    if (document.activeElement === document.body) filter.current?.focus()
+  })
+  function onFocus(event) {
+    focused.current = event.target
+  }
+  return { filter, onFocus }
+}
+
 // Keep the list mounted and apply changes immediately. Repeat the result
 // count inside the sheet for narrow screens and assistive technology.
-export function ListDialog({ name = 'Filter', active, summary, clear, selectAll, restore, children }) {
+export function ListDialog({
+  name = 'Filter', active, summary, clear, selectAll, restore, buttonRef, children,
+}) {
   const [visible, show] = useState(false)
   const close = () => show(false)
   return (
     <>
       {summary && <small className="gl-list-count" role="status">{summary}</small>}
       <Button
+        ref={buttonRef}
         aria-haspopup="dialog"
         aria-description={active ? 'Custom settings active' : undefined}
         tone={active ? 'gl-list-custom' : ''}

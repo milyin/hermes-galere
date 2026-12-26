@@ -14,6 +14,10 @@ To rename a card, open **Edit**, enter a new **Card name** and choose **Save car
 
 ![Editing the name PORT-42 separately from the card title](images/card-name.png)
 
+Press **Escape** to close card details and return to the control that opened them. If your edit removes the card from the results, focus moves to **Filter**. Press **Enter**, then tab to **Search cards** and replace the old name with the new one. Press **Escape**, tab to the card title and press **Enter** to reopen it. The project and List or Tree view stay the same.
+
+![Handbook’s Cards tab with no matches and keyboard focus on Filter](images/card-filter-focus.png)
+
 ## Intake label
 
 The **intake label** is the GitHub label that selects open issues for this installation. The default is `galere`. [Create it in every project repository](SETUP.md#enter-repository-details) before verifying access. The label must exist even when no issue carries it. The [GitHub Manager](TEAM.md#github-manager) checks all repositories configured for the project. Each eligible issue gets one card in that project.

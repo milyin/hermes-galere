@@ -11,6 +11,7 @@ import {
   IssueList,
   Problem,
   useDismiss,
+  useListFocus,
   Input,
   IntakeOff,
   hasIntake,
@@ -978,6 +979,7 @@ function FactFilters({ filters, change, cards, scoped }) {
 
 export function Cards({ scoped = false }) {
   const { state, open, destination, ctx } = useApp()
+  const focus = useListFocus()
   const cards = scoped ? state.cards : state.allCards
   const disk = useQuery('workspace_usage', { project: scoped ? state.project.id : '' }, 60000)
   const [query, search] = useState('')
@@ -1028,6 +1030,7 @@ export function Cards({ scoped = false }) {
           <button aria-pressed={tree} onClick={() => update({ tree: true })}>Tree</button>
         </div>
         <ListDialog
+          buttonRef={focus.filter}
           active={active}
           summary={rows.length + ' of ' + cards.length + ' cards'}
           clear={() => {
@@ -1083,6 +1086,7 @@ export function Cards({ scoped = false }) {
         {rows.length ? (
           <ListTable
             name="Cards"
+            onFocus={focus.onFocus}
             region={tree ? 'Cards by dependency' : 'Cards by priority'}
             className={tree ? 'gl-card-table gl-card-tree' : 'gl-card-table'}
             style={tree ? { '--columns': span - 1, '--levels': levels } : undefined}
