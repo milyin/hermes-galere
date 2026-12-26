@@ -100,7 +100,7 @@ Open **Workflow → Team** and choose **Edit** beside a project agent. Choose **
 
 **Reuse or refresh a list.** After you load models, Galère saves the list, default model and reasoning levels on the gateway for all Workers and projects using that harness. The next time you open a Worker or switch harnesses, **Saved list** identifies the stored choices. Choose **Check models again** at any time, especially after changing accounts, providers, defaults or locally installed tags. A failed refresh leaves the last list available for the same harness version.
 
-If Galère detects a different harness version or can’t verify the version, it clears that harness’s list. Load the models again or enter a model ID manually. The other lists stay available.
+For Ollama, Galère checks the local service version through curl. The optional offline CPU runner uses the installed client version. If Galère detects a different harness version or can’t verify the version, it clears that harness’s list. Load the models again or enter a model ID manually. The other lists stay available.
 
 **Enter a model manually.** A saved list marks missing model IDs and reasoning levels as **(not listed)**. You can still edit the Worker’s prompt and keep those settings. Choose **Enter model ID** to type an ID or a local Ollama tag, even after a failed refresh. **Choose from list** returns to the picker. Switching between the two keeps your model and reasoning level.
 

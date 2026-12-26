@@ -36,7 +36,7 @@ def gateway(tmp_path, monkeypatch):
         umbrella_status=200,
     )
     monkeypatch.setattr(host, "installation", lambda: (store, None))
-    monkeypatch.setattr(host, "prerequisites", lambda: dict(settings.tools))
+    monkeypatch.setattr(host, "shutil", SimpleNamespace(which=settings.tools.get))
     monkeypatch.setattr(prerequisites, "_git", lambda store: None)
     monkeypatch.setattr(prerequisites, "_gh", lambda store: None)
     monkeypatch.setattr(
@@ -108,7 +108,7 @@ def test_overview_never_launches_probes_or_requests_tokens(gateway, monkeypatch)
     monkeypatch.setattr(codex, "check_access", lambda store: pytest.fail("unexpected probe"))
     for _ in range(3):
         overview = gateway.service.read("overview", {})
-        assert overview["prerequisites"] == gateway.tools
+        assert overview["prerequisites"] == dict(gateway.tools, copilot=False, ollama=False)
     assert not gateway.calls
 
 
@@ -554,15 +554,13 @@ def both(gateway, monkeypatch):
     gateway.tools["copilot"] = True
     gateway.versions = {
         "codex": b"codex-cli 0.180.0\n",
-        "ollama": b"ollama version is 0.40.25\n",
+        "ollama": "0.40.25",
         "copilot": b"GitHub Copilot CLI 1.0.129.\nRun 'copilot update' to check for updates.\n",
     }
 
     def version(folder, env, name, *args):
         assert args == (("--no-auto-update", "--version") if name == "copilot" else ("--version",))
-        if name == "ollama":
-            assert env["OLLAMA_HOST"] == ollama.URL and env["HOME"] == folder
-            assert set(env) == {"PATH", "LC_ALL", "HOME", "OLLAMA_HOST"}
+        assert name != "ollama", "HTTP model lists must not require the Ollama CLI"
         return gateway.versions[name]
 
     monkeypatch.setattr(prerequisites, "_command", version)
@@ -575,15 +573,15 @@ def both(gateway, monkeypatch):
     [
         ("codex", codex, b"codex-cli 0.181.0"),
         ("copilot", copilot, b"GitHub Copilot CLI 1.0.128."),
-        ("ollama", ollama, b"ollama version is 0.40.26"),
-        ("ollama", ollama, b"ollama version is 0.40.25\nWarning: client version is 0.40.26"),
+        ("ollama", ollama, "0.40.26"),
     ],
 )
 def test_worker_catalog_is_shared_by_version_and_only_refreshes_on_request(
     both, monkeypatch, name, adapter, changed
 ):
     service = both.service
-    both.tools["ollama"] = True
+    both.tools["curl"] = True
+    monkeypatch.setattr(ollama, "service_version", lambda _: both.versions["ollama"])
     local = dict(model="local:7b", models={"local:7b": []}, backend="http")
     monkeypatch.setattr(ollama, "check_access", lambda _: local)
     request = {"harness": name}
@@ -618,11 +616,24 @@ def test_worker_catalog_is_shared_by_version_and_only_refreshes_on_request(
         assert service.read("worker_models", {"harness": tool}) == catalog
 
 
-def test_ollama_version_without_a_running_server(both):
-    both.versions["ollama"] = (
-        b"Warning: could not connect to a running Ollama instance\nWarning: client version is 0.40.25\n"
-    )
-    assert prerequisites._harness_version(both.service.store, "ollama") == "0.40.25"
+def test_ollama_cpu_list_uses_client_version_only_with_offline_runner(both, monkeypatch):
+    store = both.service.store
+    monkeypatch.setattr(ollama, "_call", lambda *args: (7, b"", b"000"))
+    assert prerequisites._harness_version(store, "ollama") is None
+    runner = host.home(store) / "bin/galere-ollama-cpu"
+    runner.parent.mkdir()
+    runner.touch(mode=0o700)
+
+    def version(folder, env, name, *args):
+        assert name == "ollama" and args == ("--version",)
+        assert env["OLLAMA_HOST"] == ollama.URL and env["HOME"] == folder
+        assert set(env) == {"PATH", "LC_ALL", "HOME", "OLLAMA_HOST"}
+        return (
+            b"Warning: could not connect to a running Ollama instance\nWarning: client version is 0.40.25\n"
+        )
+
+    monkeypatch.setattr(prerequisites, "_command", version)
+    assert prerequisites._harness_version(store, "ollama") == "cpu:0.40.25"
 
 
 def test_unknown_version_never_reuses_a_catalog_or_prevents_live_load(both, monkeypatch):
@@ -791,20 +802,95 @@ def test_codex_model_edits_checked_when_active_or_at_start(both):
         do("resume", {"project": pid})
 
 
-def test_ollama_only_team_and_explicit_check_without_sign_in(both, monkeypatch):
-    access = dict(model="local:7b", models={"local:7b": []}, access="local", approval="never", backend="http")
-    monkeypatch.setattr(ollama, "check_access", lambda _: access)
-    both.tools.update(codex=False, copilot=False, ollama=True)
+def test_ollama_setup_and_resume_with_curl_without_ollama_cli(both, monkeypatch):
+    both.tools.update(codex=False, copilot=False, curl=True)
+    models = [{"name": "local:7b"}, {"name": "other:cloud"}, {"name": "alias:1", "remote_host": "remote"}]
+
+    version = "0.40.25"
+    calls = []
+
+    def discover(args, data, check, timeout):
+        assert args[:2] == ["curl", "--disable"] and not data
+        assert "--location" not in args and args[args.index("--noproxy") + 1] == "*"
+        calls.append(args[-1])
+        if args[-1] == "http://127.0.0.1:11434/api/version":
+            return 0, json.dumps({"version": version}).encode(), b"200"
+        assert args[-1] == "http://127.0.0.1:11434/api/tags"
+        return 0, json.dumps({"models": models}).encode(), b"200"
+
+    monkeypatch.setattr(ollama, "_call", discover)
     report = both.inspect()
     assert report["ready"] and report["checks"]["ollama"]["model"] == "local:7b"
     do = both.service.operator
-    assert do("check_tools", {"harness": "ollama"}) == access
+    access = dict(model="local:7b", models={"local:7b": []}, access="local", approval="never", backend="http")
+    request = {"harness": "ollama"}
+    assert do("check_tools", request) == access
+    reopened = Service(Store(both.service.store.root))
+    calls.clear()
+    assert reopened.read("worker_models", request) == dict(model="local:7b", models={"local:7b": []})
+    assert calls == [ollama.URL + "/api/version"]
+    models.append({"name": "new:3b"})
+    refreshed = do("check_tools", request)
+    assert refreshed["models"] == {"local:7b": [], "new:3b": []}
+    assert reopened.read("worker_models", request)["models"] == refreshed["models"]
+    assert calls.count(ollama.URL + "/api/tags") == 1
+    version = "0.40.26"
+    assert reopened.read("worker_models", request) is None
+    version = "0.40.25"
+    assert reopened.read("worker_models", request) is None
+    models.pop()
     pid = do("create", {"config": project(name="Local")})
     assert do("check_tools", {"project": pid}) == access
     with both.service.store.transaction(read=True) as tx:
         team = tx.project(pid)["config"]["workers"]
         assert all(w["harness"] == "ollama" and w["effort"] == "none" for w in team.values())
         assert not any(w.get("ollama_shell") for w in team.values())
-    both.tools["ollama"] = False
-    with pytest.raises(InvalidFields, match="Ollama CLI"):
+    local = models.pop(0)
+    with pytest.raises(InvalidFields, match="Ollama needs attention for .*No local chat model"):
         do("resume", {"project": pid})
+    models.append(local)
+    assert do("resume", {"project": pid})
+
+
+@pytest.mark.parametrize(
+    "reply", [(0, b'{"version":"invalid"}', b"200"), (0, b"{}", b"404"), (7, b"", b"000")]
+)
+def test_unverified_ollama_version_allows_live_tags_but_clears_saved_list(both, monkeypatch, reply):
+    both.tools["curl"] = True
+    request = {"harness": "ollama"}
+    version = (0, b'{"version":"0.40.25"}', b"200")
+
+    def discover(args, *rest):
+        if args[-1] == ollama.URL + "/api/version":
+            return version
+        assert args[-1] == ollama.URL + "/api/tags"
+        return 0, b'{"models":[{"name":"local:7b"}]}', b"200"
+
+    monkeypatch.setattr(ollama, "_call", discover)
+    both.service.operator("check_tools", request)
+    assert both.service.read("worker_models", request)["model"] == "local:7b"
+    version = reply
+    assert both.service.read("worker_models", request) is None
+    assert both.service.operator("check_tools", request)["model"] == "local:7b"
+    assert both.service.read("worker_models", request) is None
+
+
+def test_ollama_unreachable_without_helper(both, monkeypatch):
+    both.tools.update(codex=False, copilot=False, curl=True)
+    monkeypatch.setattr(ollama, "_call", lambda *args: (7, b"", b"000"))
+    report = both.inspect()
+    row = report["checks"]["ollama"]
+    assert not report["ready"] and row["available"] and not row["configured"]
+    assert "Cannot reach local Ollama" in row["error"]
+    with pytest.raises(InvalidFields, match="Ollama needs attention.*Cannot reach local Ollama"):
+        both.service.operator("check_tools", {"harness": "ollama"})
+
+
+def test_ollama_cli_alone_cannot_replace_curl(gateway, monkeypatch):
+    gateway.tools["ollama"] = True
+    monkeypatch.setattr(ollama, "check_access", lambda _: pytest.fail("curl missing"))
+    row = gateway.inspect()["checks"]["ollama"]
+    assert not row["available"] and not row["configured"]
+    assert "Install curl" in row["error"]
+    with pytest.raises(InvalidFields, match="Ollama needs attention.*Install curl"):
+        gateway.service.operator("check_tools", {"harness": "ollama"})

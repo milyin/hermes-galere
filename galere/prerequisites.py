@@ -33,15 +33,19 @@ def _harness_version(store, name):
     env = host.environment(host.home(store), worker=True)
     try:
         if name == "ollama":
-            # Use the same loopback service as the tag probe, without account or proxy settings.
+            try:
+                return ollama.service_version(store)
+            except ConnectionRefusedError:
+                if not ollama.cpu_available(store):
+                    return None
+            # Only the optional offline runner uses the installed client version.
             with tempfile.TemporaryDirectory(dir=store.root) as folder:
                 local = dict(
                     PATH=env.get("PATH", os.defpath), HOME=folder, LC_ALL="C", OLLAMA_HOST=ollama.URL
                 )
                 output = _command(folder, local, name, "--version")
-            # A mismatched client or a stopped service adds a separate client version line.
-            versions = re.findall(rb"(?:ollama|client) version is (\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)", output)
-            return b"/".join(versions).decode("ascii") or None
+            match = re.search(rb"client version is (\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)", output)
+            return "cpu:" + match[1].decode("ascii") if match else None
         output = _command(store.root, env, name, *args, "--version")
     except (Error, OSError):
         return None
@@ -108,8 +112,12 @@ def _gh(store):
             raise Error("GitHub CLI could not use an App token. Update gh and check again.")
 
 
+def _harness_label(name):
+    return harness.NAMES[name] + ("" if name == "ollama" else " CLI")
+
+
 def tools(store, required=None):
-    """Probe only the selected CLIs on a project start. Setup offers all alternatives."""
+    """Probe only the selected harnesses on a project start. Setup offers all alternatives."""
     present = host.prerequisites()
     checks, access = {}, {}
     probes = {
@@ -123,7 +131,7 @@ def tools(store, required=None):
         coding = name in harness.NAMES
         if coding and required is not None and name not in required:
             continue
-        label = harness.NAMES[name] + " CLI" if coding else _REQUIRED[name]
+        label = _harness_label(name) if coding else _REQUIRED[name]
         diagnostics.step("Check " + label)
         row = checks[name] = dict(
             requirement="at_least_one" if coding and required is None else "required",
@@ -133,7 +141,8 @@ def tools(store, required=None):
         if coding:
             row["group"] = "coding"
         if not row["available"]:
-            row["error"] = f"Install {label} on the gateway and check its PATH."
+            client = "curl" if name == "ollama" else label
+            row["error"] = f"Install {client} on the gateway and check its PATH."
             continue
         try:
             result = probe(store)
@@ -171,14 +180,14 @@ def require_tools(store, cfg=None, *, captured=(), selected=None):
     if not required and not access:
         errors = " ".join(checks[name]["error"] for name in harness.NAMES)
         raise InvalidFields({"prerequisites": "Set up Codex, Copilot or Ollama. " + errors})
-    for name, label in harness.NAMES.items():
+    for name in harness.NAMES:
         if required and name in required and name not in access:
             users = sorted({who for who, worker, _ in workers if worker["harness"] == name})
             reason = " for " + ", ".join(users) if users else ""
             if any(saved and worker["harness"] == name for _, worker, saved in workers):
                 reason += " (including started cards)"
             raise InvalidFields(
-                {"prerequisites": f"{label} CLI needs attention{reason}. " + checks[name]["error"]}
+                {"prerequisites": f"{_harness_label(name)} needs attention{reason}. " + checks[name]["error"]}
             )
     for name, worker, saved in workers:
         try:

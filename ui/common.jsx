@@ -117,6 +117,7 @@ export function skipReason(reason) {
     running: 'A previous turn was still running. Check Runs.',
     missed: 'The scheduler missed this time. Check gateway status in Settings → System.',
     slots: 'All Worker slots were in use. Wait for a slot or review the project limit.',
+    global_slots: 'All global Worker slots were in use. Review the limit in Settings → System.',
     memory: 'Available memory was below the installation minimum.',
     disk: 'Free disk space was below the installation minimum.',
     workspace_disk: 'Free space on the cards scratch disk was below the installation minimum.',
@@ -629,7 +630,9 @@ export function Sheet({ name, heading, close, children, footer, wide = false, in
           other.inert = true
           muted.push(other)
         }
-        if (other === child) break
+        // A list dialog can open from a heading before the list. Only the
+        // root stacks later dialogs above this one.
+        if (other === child && child.parentElement.classList.contains('gl-root')) break
       }
       // Deactivate an older sheet when a confirmation opens.
       if (child.classList.contains('gl-overlay')) {
@@ -704,6 +707,45 @@ export function Sheet({ name, heading, close, children, footer, wide = false, in
     </div>
   )
 }
+// Keep the list mounted and apply changes immediately. Repeat the result
+// count inside the sheet for narrow screens and assistive technology.
+export function ListDialog({ name = 'Filter', active, summary, clear, selectAll, restore, children }) {
+  const [visible, show] = useState(false)
+  const close = () => show(false)
+  return (
+    <>
+      {summary && <small className="gl-list-count" role="status">{summary}</small>}
+      <Button
+        aria-haspopup="dialog"
+        aria-description={active ? 'Custom settings active' : undefined}
+        tone={active ? 'gl-list-custom' : ''}
+        onClick={() => show(true)}
+      >
+        {name}
+      </Button>
+      {visible && (
+        <Sheet
+          name={name}
+          close={close}
+          footer={
+            <>
+              {summary && <small role="status" className="gl-grow">{summary}</small>}
+              <Button tone="primary" onClick={close}>Done</Button>
+            </>
+          }
+        >
+          {children}
+          <div className="gl-row">
+            <Button onClick={clear}>Clear</Button>
+            {selectAll && <Button onClick={selectAll}>Select all</Button>}
+            {restore && <Button onClick={restore}>Restore defaults</Button>}
+          </div>
+        </Sheet>
+      )}
+    </>
+  )
+}
+
 export function useQuery(action, params, interval = 0, delay = 0) {
   const { read, revision, fail, retryRead } = useApp()
   const [data, setData] = useState()

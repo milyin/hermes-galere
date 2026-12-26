@@ -93,7 +93,7 @@ One GitHub Manager covers all repositories in a project. A project specifies its
 
 ## Scheduling and health
 
-Each project has its own Worker slots. Scheduled Workers consume slots. Staff do not. Project priorities never compete in one global queue. Machine-wide CPU, available memory and disk checks can prevent new starts even with slots free. Eligible card work proceeds automatically when resources permit.
+Each project has its own Worker slots. An optional installation limit caps simultaneous Workers across all projects and standalone Ollama tasks. Scheduled Workers consume slots. Staff do not. Project priorities never compete in one global queue. Machine-wide CPU, available memory and disk checks can prevent new starts even with slots free. Eligible card work proceeds automatically when resources permit.
 
 Skip a scheduled occurrence if its previous run is active or the new run cannot start. Record the reason and keep no backlog. Scripted health checks count missed runs across services. Sustained misses trigger repair even if each individual service looks healthy. The Technician handles routine recovery and invokes the Repair Service when necessary.
 

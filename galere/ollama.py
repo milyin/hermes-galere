@@ -16,6 +16,7 @@ URL = "http://127.0.0.1:11434"
 PREFERRED = "qwen2.5-coder:7b"
 TAG = re.compile(r"(?:[a-zA-Z0-9][a-zA-Z0-9_.-]*/)*[a-zA-Z0-9][a-zA-Z0-9_.-]*:[a-zA-Z0-9][a-zA-Z0-9_.-]*")
 MAX_BODY = 2_000_000
+MAX_COMMANDS = 12
 
 
 def local_tag(name):
@@ -59,9 +60,10 @@ def _call(args, data, check, timeout):
         raise Error("Could not start the Ollama client. Check curl and the local installation.") from None
 
 
-def _request(store, check, timeout, *, backend="http", payload=None):
+def _request(store, check, timeout, *, backend="http", payload=None, endpoint="/api/tags"):
     """Use only the native loopback API. No redirects, proxies, pulls or cloud authentication."""
-    endpoint = "/api/tags" if payload is None else "/api/chat"
+    if payload is not None:
+        endpoint = "/api/chat"
     data = b"" if payload is None else encode(payload).encode()
     if backend == "cpu":
         args = [host.home(store) / "bin" / "galere-ollama-cpu", endpoint]
@@ -103,6 +105,18 @@ def _request(store, check, timeout, *, backend="http", payload=None):
         raise Error("Invalid response from local Ollama.") from None
 
 
+def service_version(store):
+    """Check the same local server that supplies the tags, without loading the tags again."""
+    version = _request(store, lambda: None, 5, endpoint="/api/version").get("version")
+    if isinstance(version, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][a-zA-Z0-9_.+-]+)?", version):
+        return version
+    return None
+
+
+def cpu_available(store):
+    return os.access(host.home(store) / "bin" / "galere-ollama-cpu", os.X_OK)
+
+
 def check_access(store, check=lambda: None, *, http_only=False):
     """Read installed tags without loading a model. Pin one transport for the entire turn."""
     backend = "http"
@@ -111,9 +125,9 @@ def check_access(store, check=lambda: None, *, http_only=False):
     except ConnectionRefusedError:
         # An optional, owner-installed CPU runner can use the same local weights
         # on machines where the service is stopped or loopback is unavailable.
-        if http_only or not os.access(host.home(store) / "bin" / "galere-ollama-cpu", os.X_OK):
+        if http_only or not cpu_available(store):
             raise Error(
-                f"Cannot reach local Ollama at {URL}. Start ollama serve and check ollama list."
+                f"Cannot reach local Ollama at {URL}. Start the service and retry discovery."
             ) from None
         backend = "cpu"
         response = _request(store, check, 6, backend=backend)
@@ -236,7 +250,7 @@ def _commits(workspace):
                     "--no-show-signature",
                     "--no-color",
                     "--format=%h %s",
-                    "HEAD",
+                    "refs/remotes/origin/" + repo["branch"],
                     "--",
                 ],
                 cwd=root / repo["directory"],
@@ -262,6 +276,17 @@ def _commits(workspace):
     return items
 
 
+def _transcript_items(store, run):
+    """A finished run can still have more pages. Stop when the byte offset stops advancing."""
+    offset = 0
+    while True:
+        page = logs.transcript(store, run, offset)
+        if page["offset"] <= offset:
+            return
+        yield from page["items"]
+        offset = page["offset"]
+
+
 def _history(store, run):
     """Replay only the bounded, redacted dialogue and final answers for this exact card session."""
     if not run["card"]:
@@ -274,7 +299,7 @@ def _history(store, run):
         )
     history = []
     for row in reversed(rows):
-        for item in logs.transcript(store, row)["items"]:
+        for item in _transcript_items(store, row):
             if item["kind"] == "operator":
                 history.append(dict(operator=item["text"][:1000]))
             elif item["kind"] in {"assistant", "result"}:
@@ -337,8 +362,14 @@ def execute(store, run, workspace, log, check, timeout):
         payload["format"] = _schema(run)
     deadline = time.monotonic() + timeout
     successful_command = False
-    for _ in range(12):
+    for turn in range(MAX_COMMANDS + 1):
         check()
+        final_only = turn == MAX_COMMANDS
+        if final_only:
+            del payload["tools"]
+            messages.append(
+                dict(role="user", content="The shell command limit is reached. Give your final reply now.")
+            )
         if len(encode(messages).encode()) > 6000:
             payload["options"]["num_ctx"] = 8192
         response = _request(store, check, deadline - time.monotonic(), backend=backend, payload=payload)
@@ -366,6 +397,8 @@ def execute(store, run, workspace, log, check, timeout):
         if planning_command:
             message = ollama_shell.routine_call(message)
         if message.get("tool_calls"):
+            if final_only:
+                break
             if not planning_command and "tools" not in payload:
                 raise Error("This Ollama Worker has no shell access.")
             code = ollama_shell.apply(message, messages, workspace, log, check)

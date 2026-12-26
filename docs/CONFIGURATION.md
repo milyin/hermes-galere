@@ -85,7 +85,7 @@ A name for an agent, App, operation, choice, pipeline, position or schedule star
 | `name` | Required string | Display name, 1–100 characters. |
 | `operator` | Required string | Personal GitHub username without `@`. |
 | `label` | Label, `galere` | [Intake label](CARDS.md#intake-label) on open issues. |
-| `slots` | Integer, `1` | 1–128 simultaneous Worker invocations in this project. |
+| `slots` | Integer, `1` | 1–128 simultaneous Worker invocations in this project, subject to the [installation limit](#installation-settings). |
 | `workspace_root` | Absolute folder path, empty | Optional [cards scratch directory](#cards-scratch-directory) on the gateway. |
 | `external_issues` | `authorize` or `allow` | Defaults to requiring operator authorization for outside issues. |
 | `instructions` | Prompt, empty | Guidance shared by Workers in this project. |
@@ -216,6 +216,7 @@ These settings apply across projects and stay on this installation. Edit them in
 
 | Key | Default | Meaning |
 | --- | --- | --- |
+| `global_slots` | 0 | Maximum simultaneous [Workers on this installation](SCHEDULES.md#worker-slots), including one-off Ollama tasks. Zero disables the shared limit. |
 | `memory_mib` | 1024 | Minimum available memory in MiB, 0 or greater. |
 | `disk_mib` | 2048 | Minimum free disk space in MiB. Below this limit Galère can [park old cards and remove their checkouts](CARDS.md#automatic-parking-when-disk-space-is-low). Zero disables both the disk check and automatic parking. |
 | `cpu_percent` | 95 | Wait at or above this percentage, 1–100. Zero disables the CPU check. |

@@ -6,10 +6,17 @@ if [ "$#" -ne 1 ]; then
     exit 2
 fi
 headers=$(realpath "$1")
+hermes_home=$(realpath -m "${HERMES_HOME:-$HOME/.hermes}")
 cd "$(dirname "$0")"
 lib=/usr/local/lib/ollama
-out="$HOME/.local/libexec/galere-ollama-cpu"
-bin="$HOME/.hermes/bin"
+# Keep existing default symlinks valid and isolate custom builds from them.
+if [ "$hermes_home" = "$(realpath -m "$HOME/.hermes")" ]; then
+    out="$HOME/.local/libexec/galere-ollama-cpu"
+else
+    # The custom home itself can be $HOME/.local, so use a distinct suffix.
+    out="$hermes_home/libexec/galere/ollama-cpu"
+fi
+bin="$hermes_home/bin"
 dest="$bin/galere-ollama-cpu"
 if { [ -e "$dest" ] || [ -L "$dest" ]; } && [ "$(readlink "$dest")" != "$out/runner.py" ]; then
     printf 'Refusing to overwrite %s\n' "$dest" >&2
