@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -185,6 +186,51 @@ def test_api_error_does_not_echo_body_or_redirect(store, monkeypatch, status):
     assert len(calls) == 1 and "private-prompt" not in str(err.value)
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux CPU installer")
+def test_cpu_installer_uses_active_hermes_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("HERMES_HOME", raising=False)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.defpath}")
+    # Simulate a refused connection and build without Ollama libraries or model files.
+    compiler = tmp_path / "g++"
+    compiler.write_text(
+        '#!/bin/sh\nwhile [ "$1" != -o ]; do shift; done\nprintf %s "${HERMES_HOME-default}" > "$2"\n'
+    )
+    curl = tmp_path / "curl"
+    curl.write_text("#!/bin/sh\nexit 7\n")
+    for tool in (compiler, curl):
+        tool.chmod(0o755)
+    source = Path(__file__).resolve().parents[1] / "contrib/ollama-cpu"
+    build = shutil.copy(source / "build.sh", tmp_path)
+
+    def install(tag):
+        (tmp_path / "runner.py").write_text(
+            f"#!/bin/sh\n[ \"$1\" = /api/tags ] || exit 1\necho '{json.dumps(installed(tag))}'\n"
+        )
+        subprocess.run([build, tmp_path], check=True)
+
+    def discover(home):
+        access = ollama.check_access(Store(home / "plugin-data/galere"))
+        assert access["backend"] == "cpu"
+        return access["model"]
+
+    default = tmp_path / ".hermes"
+    install("default:7b")
+    runner = default / "bin/galere-ollama-cpu"
+    out = tmp_path / ".local/libexec/galere-ollama-cpu"
+    assert runner.readlink() == out / "runner.py"
+    assert discover(default) == "default:7b"
+
+    custom = tmp_path / "custom home"
+    monkeypatch.setenv("HERMES_HOME", str(custom))
+    install("custom:7b")
+    assert discover(custom) == "custom:7b"
+    assert (custom / "libexec/galere-ollama-cpu/infer").read_text() == str(custom)
+    assert runner.readlink() == out / "runner.py"
+    assert (out / "infer").read_text() == "default"
+    assert discover(default) == "default:7b"
+
+
 def test_opt_in_offline_runner_is_only_selected_during_discovery(store, monkeypatch):
     calls = []
 
@@ -335,7 +381,8 @@ def test_real_ollama(guarded_store):
     if not http_only:
         runner = host.home(store) / "bin" / "galere-ollama-cpu"
         runner.parent.mkdir()
-        runner.symlink_to(Path.home() / ".hermes" / "bin" / runner.name)
+        home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
+        runner.symlink_to(home.resolve() / "bin" / runner.name)
     result = local.run_task(
         store,
         "Read this test list: app PASS, export FAIL, login PASS. Give only the failing component name.",
