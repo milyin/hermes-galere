@@ -34,6 +34,7 @@ from galere.config import InvalidFields, Project, Worker
 from galere.store import Error, Store
 
 from .fake import ISSUE, PR, Lab, project
+from .ollama_fixture import live_commands
 from .test_cards import change
 from .test_codex import repo
 from .test_projects import git
@@ -578,6 +579,56 @@ def resume_saved_delivery(lab, run, monkeypatch):
     lab.engine.reconcile()
     with lab.store.transaction(read=True) as tx:
         assert tx.run(run["id"])["result"] == "ready"
+
+
+@pytest.mark.parametrize("interrupt", ["cancel", "timeout"])
+def test_shell_stops_writer_during_blocked_pr_read(tmp_path, monkeypatch, interrupt):
+    workers = Project.parse(project())["workers"]
+    workers["Developer"].update(harness="ollama", model=TAG, ollama_shell=True)
+    lab = Lab(tmp_path / "store", workers=workers)
+    lab.forge.open()
+    lab.tool("intake", issue=ISSUE)
+    turn = lab.engine.reserve_next(lab.project)
+    engine = runtime.engine(lab.store)
+    args = [sys.executable, "-m", "tests.ollama_fixture", str(tmp_path), turn["id"], "read"]
+    with (
+        subprocess.Popen(["sleep", "30"], start_new_session=True) as unrelated,
+        subprocess.Popen(args, env=dict(os.environ, TMPDIR=str(tmp_path))) as owner,
+    ):
+        try:
+            until(lambda: (tmp_path / "reading").exists() or owner.poll() is not None, seconds=10)
+            assert owner.poll() is None
+            writer = int((tmp_path / "pid").read_text())
+            assert writer in live_commands(tmp_path)
+            if interrupt == "cancel":
+                with lab.store.transaction() as tx:
+                    tx.execute("UPDATE runs SET cancel='terminate' WHERE id=?", turn["id"])
+                engine.reconcile()
+                survivors = live_commands(tmp_path)
+                with lab.store.transaction(read=True) as tx:
+                    assert tx.run(turn["id"])["state"] == "cancelled"
+                lab.operator("card.retry", card=turn["card"])
+                retry = lab.engine.reserve_next(lab.project)
+                assert (retry["card"], retry["worker"]) == (turn["card"], turn["worker"])
+            else:
+                (tmp_path / "expire").touch()
+                # Stop the writer while the HTTP response is still outstanding.
+                until(lambda: not live_commands(tmp_path), seconds=3)
+                assert owner.wait(timeout=15) == 0
+                with lab.store.transaction(read=True) as tx:
+                    run = tx.run(turn["id"])
+                assert run["state"] == "verifying"
+                survivors = live_commands(tmp_path)
+                resume_saved_delivery(lab, run, monkeypatch)
+            assert unrelated.poll() is None
+        finally:
+            (tmp_path / "release").touch()
+            unrelated.terminate()
+            if owner.poll() is None:
+                owner.terminate()
+    time.sleep(0.5)
+    assert not survivors
+    assert not (tmp_path / "marker").exists()
 
 
 def test_shell_preserves_background_work_after_successful_verification(tmp_path):

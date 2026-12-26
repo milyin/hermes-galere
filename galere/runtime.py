@@ -12,8 +12,10 @@ import signal
 import subprocess
 import sys
 import time
-from contextlib import ExitStack
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
+from threading import Event
 
 import psutil
 
@@ -403,6 +405,33 @@ def verify_available(verify, check, log):
             delay = min(delay * 2, 30)
 
 
+@contextmanager
+def _guard_shell_groups(on_abort, interrupted):
+    """Stop reparented writers even if a provider call outlasts the scheduler's SIGTERM grace."""
+    finished = Event()
+
+    def watch():
+        while not finished.wait(0.1):
+            if interrupted():
+                on_abort.close()
+                return
+
+    # Only the watcher touches the cleanup stack during verification. Join it
+    # before the supervisor can register more commands, defer or accept a reply.
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        watcher = executor.submit(watch)
+        try:
+            yield
+        finally:
+            finished.set()
+            watcher.result()
+
+    # Even a successful response can arrive after the turn deadline. Save the
+    # original reply for rechecking instead of running the shell again.
+    if interrupted():
+        raise Unavailable("Verification interrupted after the Worker replied.")
+
+
 def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
     """Claim once before any external write. A saved completion outlives this process."""
     run = runs.claim(
@@ -513,9 +542,15 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log.write("progress", "Validating the reply and its publications")
             while True:
                 try:
-                    verified = verify_available(
-                        lambda: verify_worker(manager, run, raw, original=original, check=check), check, log
-                    )
+                    guard = nullcontext()
+                    if manager and run["config"].get("ollama_shell") and not pending:
+                        guard = _guard_shell_groups(on_abort, lambda: stopped or time.monotonic() > deadline)
+                    with guard:
+                        verified = verify_available(
+                            lambda: verify_worker(manager, run, raw, original=original, check=check),
+                            check,
+                            log,
+                        )
                     metrics.update(verified)
                     break
                 except (roadmap.Reassess, InvalidAgreement, harness.Interrupted, Unavailable):

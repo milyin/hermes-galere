@@ -1,23 +1,26 @@
 """Isolated supervisor for scheduler interruptions after Ollama shell calls."""
 
 import os
+import ssl
 import sys
 import time
+from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import httpx
 import psutil
 
-from galere import ollama, runs, runtime
+from galere import github, ollama, runs, runtime
 from galere.store import Store, encode
 
 from .fake import ISSUE, PR, Forge
+from .local_github import local_github
 from .process_fixture import Local
 
 
 def supervise(root, run_id, phase):
-    forge = Forge(lambda *args, **kwargs: None)
     apps = Local()
     apps.client = None
 
@@ -39,12 +42,12 @@ def supervise(root, run_id, phase):
         last = payload["messages"][-1]
         if last["role"] == "tool":
             assert last["content"] == "Exit code 0\n"
-            if phase in {"verification", "recovery"}:
+            if phase in {"verification", "recovery", "read"}:
                 with store.transaction(read=True) as tx:
                     run = tx.run(run_id)
-                forge.open()
                 forge.publish(run)
-                forge.pulls[PR]["mergeable"] = None
+                if phase != "read":
+                    forge.pulls[PR]["mergeable"] = None
                 raw = encode(
                     dict(request=run["request"], status="ready", links=dict(task=ISSUE, delivery=PR))
                 )
@@ -56,10 +59,11 @@ def supervise(root, run_id, phase):
                 raise AssertionError("Expected the model request to be interrupted")
             command = "echo $$ > second; touch ready; sleep 1.8; echo late > second-marker"
         else:
-            command = """
+            delay = "while [ ! -f release ]; do sleep 0.05; done" if phase == "read" else "sleep 1.8"
+            command = f"""
                 cat
                 echo $$ > parent
-                sh -c 'echo $$ > pid; sleep 1.8; echo late > marker' >/dev/null 2>&1 &
+                sh -c 'echo $$ > pid; {delay}; echo late > marker' >/dev/null 2>&1 &
                 while [ ! -s pid ]; do sleep 0.01; done
                 exit 0
             """
@@ -77,9 +81,30 @@ def supervise(root, run_id, phase):
     with (
         patch.object(ollama, "_request", request),
         patch.object(runtime, "time", SimpleNamespace(monotonic=monotonic, sleep=sleep)),
-        patch.object(runtime, "GitHub", return_value=forge),
+        ExitStack() as stack,
         patch.object(runs, "defer_check", defer_check),
     ):
+        if phase == "read":
+            api = stack.enter_context(local_github(root))
+            forge = api.forge
+            stack.enter_context(patch.object(github, "API", api.base))
+            tls = ssl.create_default_context(cafile=api.env["SSL_CERT_FILE"])
+            apps.client = stack.enter_context(httpx.Client(verify=tls, trust_env=False))
+            respond = api.request
+
+            def slow_read(method, path, *args):
+                if method == "GET" and path.endswith("/pulls/2"):
+                    # Outlast the scheduler's four-second grace while remaining
+                    # within the production GitHub client's request timeout.
+                    (root / "reading").touch()
+                    time.sleep(8)
+                return respond(method, path, *args)
+
+            api.request = slow_read
+        else:
+            forge = Forge(lambda *args, **kwargs: None)
+            forge.open()
+            stack.enter_context(patch.object(runtime, "GitHub", return_value=forge))
         runtime.supervise(Store(root / "store"), run_id, apps=apps, prepare=lambda *_: checkout)
 
     # Snapshot before scheduler reconciliation or process exit can hide a survivor.
