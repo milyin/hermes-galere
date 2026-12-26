@@ -80,6 +80,7 @@ class BrowserHome:
             ("galere.service", "Service", lambda store: self.service),
             ("galere.codex", "check_access", self.access),
             ("galere.copilot", "check_access", self.copilot_access),
+            ("galere.ollama", "check_access", self.ollama_access),
         ]:
             target = (
                 patch(module + "." + name, fn) if isinstance(module, str) else patch.object(module, name, fn)
@@ -97,6 +98,15 @@ class BrowserHome:
             models={"fixture-model": ["medium", "high"], "fast-codex": ["low"]},
             access="dangerFullAccess",
             approval="never",
+        )
+
+    def ollama_access(self, store):
+        return dict(
+            model="qwen2.5-coder:7b",
+            models={"qwen2.5-coder:7b": [], "example:3b": []},
+            access="local",
+            approval="never",
+            backend="http",
         )
 
     def copilot_access(self, store):
@@ -563,10 +573,10 @@ def prerequisites(w):
         ["Item", "Requirement", "Availability", "Configuration"]
     )
     expect(table.get_by_role("rowheader")).to_have_text(
-        ["Git", "GitHub CLI (gh)", "Codex CLI", "Copilot CLI", "GitHub App"]
+        ["Git", "GitHub CLI (gh)", "Codex CLI", "Copilot CLI", "Ollama", "GitHub App"]
     )
     expect(table.get_by_text("Required", exact=True)).to_have_count(2)
-    expect(table.get_by_text("Codex or Copilot", exact=True)).to_have_count(1)
+    expect(table.get_by_text("Codex, Copilot or Ollama", exact=True)).to_have_count(1)
     expect(table.get_by_text("Installed", exact=True)).to_have_count(3)
     w.has("At least one")
     w.has("No key")
@@ -921,9 +931,11 @@ def settings(w):
     w.click("Save installation settings")
     expect(w.field("CPU limit (%)")).to_be_focused()
     w.field("CPU limit (%)").fill("92")
+    w.field("CPU temperature limit (°C)").fill("85")
     w.click("Save installation settings")
     w.has("Changes saved")
     assert w.home.overview()["settings"]["cpu_percent"] == 92
+    assert w.home.overview()["settings"]["cpu_temperature_c"] == 85
     w.root.locator(".gl-message").get_by_role("button", name="View diagnostic log").click()
     expect(w.dialog("Diagnostic log")).to_contain_text("Saving installation settings")
     w.click("Close log")
@@ -1205,27 +1217,42 @@ def schedules(w):
     w.click("Run history · weekly")
     w.contains("Free disk space was below")
     w.contains("A previous turn was still running.")
+    w.click("Filter")
     expect(w.field("Scheduled job")).to_have_value("weekly")
+    w.audit("run-filters")
+    w.close()
     w.audit("runs")
     w.click("View run")
     w.contains("Scheduled runs start a new session")
     w.audit("schedule-log")
     w.close()
+    w.click("Filter")
     w.field("Status").select_option("skipped")
+    expect(w.dialog("Filter")).to_contain_text("2 entries")
+    w.click("Done")
     expect(w.root.locator(".gl-history-table tbody tr")).to_have_count(2)
     w.click("Event journal")
+    w.click("Filter")
     w.field("Filter activity").fill("Tester")
+    w.click("Done")
     w.nav("Stats")
     w.nav("Runs")
+    w.click("Filter")
     expect(w.field("Filter activity")).to_have_value("Tester")
-    w.click("Clear filter")
+    w.click("Clear")
+    w.close()
     w.click("Runs and skips")
+    w.click("Filter")
     expect(w.field("Status")).to_have_value("skipped")
     expect(w.field("Scheduled job")).to_have_value("weekly")
     expect(w.root.locator(".gl-history-table tbody tr")).to_have_count(2)
     w.field("Find runs").fill("NOTHING-FITS")
+    expect(w.dialog("Filter")).to_contain_text("0 entries")
+    w.close()
     w.contains("No runs match these filters")
-    w.click("Clear filters")
+    w.click("Filter")
+    w.click("Clear")
+    w.click("Done")
     w.click("View log")
     expect(w.dialog("Diagnostic log")).to_contain_text("Skipped")
     w.click("Close log")
@@ -1236,10 +1263,12 @@ def schedules(w):
     expect(skipped.locator(".gl-log > li")).to_have_count(1)
     expect(skipped).to_contain_text("Skipped")
     w.click("Close log")
+    w.click("Filter")
     w.field("Filter activity").fill("NOTHING-FITS")
     w.contains("Nothing matches")
-    w.click("Clear filter")
+    w.click("Clear")
     w.field("Filter activity").fill("Tester")
+    w.click("Done")
     w.contains("Run finished")
     w.audit("activity")
 
@@ -1328,9 +1357,11 @@ def cards_and_sessions(w):
     assert drag_text(activity, "documentation") == "documentation"
     expect(w.root.get_by_role("dialog")).to_have_count(0)
     w.click("Blocked or waiting 1")
-    expect(w.field("Card status")).to_have_value("Blocked or waiting")
     expect(w.button("Open card Collect notes")).not_to_be_visible()
-    w.click("Reset filters")
+    w.click("Filter")
+    expect(w.button("Blocked or waiting")).to_have_attribute("aria-pressed", "true")
+    w.click("Restore defaults")
+    w.close()
     w.audit("cards")
     assert drag_text(w.button("Open card Collect notes"), "Collect notes") == "Collect notes"
     expect(w.root.get_by_role("dialog")).to_have_count(0)
@@ -1429,7 +1460,9 @@ def cards_and_sessions(w):
     w.click("Restart card")
     w.contains("Ready for Developer")
     w.close()
-    w.click("Reset filters")
+    w.click("Filter")
+    w.click("Restore defaults")
+    w.close()
     w.click("Open card Propose documentation")
     w.click("Delete")
     w.click("Delete card")
@@ -1456,20 +1489,26 @@ def statistics(w):
     expect(chart).to_have_attribute("aria-valuenow", "2")
     w.audit("inspect-health")
     w.click("Events")
+    w.click("Filter")
     w.field("Find a timeline event").fill("refused")
+    w.close()
     w.root.get_by_role("button", name="Inspect weekly").first.click()
     w.has("Launch refused")
     w.contains("Free disk space was below")
     w.audit("refused")
     w.close()
+    w.click("Filter")
     w.field("Find a timeline event").fill("developer")
+    w.close()
     w.root.get_by_role("button", name="Inspect Collect notes").first.click()
     w.click("View session")
     w.has("Working on the test task")
     w.audit("event-log")
     w.close()
     w.close()
-    w.click("Clear filter")
+    w.click("Filter")
+    w.click("Clear")
+    w.close()
     w.audit("events")
     w.click("Earlier")
     w.contains("No events here")
@@ -1520,7 +1559,13 @@ def narrow(w):
             w.audit("worker-phone")
             w.page.keyboard.press("Escape")
         if section == "Cards":
-            w.field("Card status").select_option("All")
+            w.click("Filter")
+            w.click("Select all")
+            w.audit("card-filter-phone")
+            w.click("Done")
+            w.click("Columns")
+            w.audit("card-columns-phone")
+            w.close()
             w.audit("cards-list-phone")
             assert w.root.locator(".gl-card-table").evaluate(
                 "(e)=>e.scrollWidth<=e.parentElement.clientWidth+1"

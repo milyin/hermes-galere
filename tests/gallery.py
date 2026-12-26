@@ -43,8 +43,14 @@ def example(home, *, extra_repositories=(), label="ready"):
             home.now += 60
             t = (home.now - start) / 60
             slots = len(home.pending)
+            temperature = 40 + slots * 15 + 3 * math.sin(t / 4)
             home.metrics.update(
                 cpu_percent=round(8 + slots * (27 + 12 * math.sin(t / 6) + 7 * math.sin(t / 2))),
+                cpu_temperatures_c={
+                    "coretemp · Package id 0": round(temperature + 3),
+                    "coretemp · Core 0": round(temperature - 3 + 4 * math.sin(t / 3)),
+                    "coretemp · Core 1": round(temperature - 5 + 6 * math.cos(t / 5)),
+                },
                 available_mib=round(12500 - slots * (2300 + 540 * math.sin(t / 19))),
                 disk_mib=round(47000 - slots * 3350 - t * 7),
                 workspace_disks={"7": dict(free_mib=12500 - slots * 2200 - t * 12, projects=[project])},
@@ -237,12 +243,34 @@ def gallery(w, folder):
     w.click("Discard changes")
     w.nav("Cards")
     w.page.emulate_media(color_scheme="dark")
-    w.root.get_by_text("Local settings", exact=True).click()
     capture("cards")
+    w.click("Filter")
+    capture("card-filter")
+    w.close()
+    w.click("Columns")
+    capture("card-columns")
+    w.close()
     w.page.emulate_media(color_scheme="light")
+    w.nav("System")
+    w.field("CPU temperature limit (°C)").fill("85")
+    w.click("Save installation settings")
+    w.has("Changes saved")
+    w.page.mouse.move(1, 1)
+    w.audit("machine-limits")
+    w.root.locator(".gl-panel").filter(has_text="Machine limits and recovery").screenshot(
+        path=folder / "machine-limits.png"
+    )
     w.nav("Stats")
     w.has("Machine health · shared")
+    w.root.get_by_role("slider", name="CPU temperature readings").wait_for()
     capture("stats")
+    w.click("Events")
+    w.click("Filter")
+    w.field("Find a timeline event").fill("zzzz-missing")
+    w.contains("Clear the filter or try a different term.")
+    w.click("Clear")
+    capture("event-filter")
+    w.click("Done")
     project_id = w.home.overview()["project"]["id"]
     with diagnostics.operation(w.home.store, "run", {"project": project_id, "job": "plan"}) as operation:
         assert not w.home.engine.now(project_id, "plan")
@@ -290,6 +318,17 @@ def pipeline_guide(w, folder):
     capture("step")
     w.nav("Team")
     w.click("Add Worker")
+    w.field("Name").fill("Librarian")
+    w.field("Harness").select_option("ollama")
+    w.field("Model").fill("qwen2.5-coder:7b")
+    w.field("Role prompt").fill(
+        "Summarize the five most recent commits in three bullets. Include commit hashes for reference."
+    )
+    w.page.set_viewport_size(dict(width=1280, height=1030))
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("ollama-worker")
+    w.root.get_by_role("dialog", name="Add Worker").screenshot(path=folder / "ollama-worker.png")
+    w.field("Harness").select_option("codex")
     w.field("Name").fill("Tester")
     w.field("Role prompt").fill("Run benchmarks and publish evidence.")
     w.click("Apply to draft")

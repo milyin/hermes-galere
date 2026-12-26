@@ -9,6 +9,7 @@ import {
   Empty,
   Heading,
   Input,
+  ListDialog,
   Help,
   statusLabel,
   skipReason,
@@ -48,6 +49,8 @@ const titles = {
   disk_floor_mib: 'Free disk floor (MiB)',
   ceiling: 'CPU ceiling (%)',
   cpu_percent: 'CPU usage (%)',
+  hottest_cpu_c: 'Hottest CPU sensor (°C)',
+  temperature_limit_c: 'CPU temperature limit (°C)',
   disk_mib: 'Hermes free disk (MiB)',
   workspace_mib: 'Scratch disk free space (MiB)',
   available_mib: 'Available memory (MiB)',
@@ -84,23 +87,46 @@ function taskHint(card, events, disk) {
   return lines.join('\n')
 }
 
-function Chart({ stats, points, max, threshold = 0, caption, unit, color, areas, describe }) {
+function Chart({ stats, points, min = 0, max, threshold = 0, caption, unit, color, areas, describe, lines }) {
   const [selected, select] = useState()
   const span = stats.end - stats.start
   const gap = 180
   const x = (at) => ((at - stats.start) * 1000) / span
   const scale = max ?? Math.max(1, threshold, ...points.map(([, value]) => value))
   const height = 46
-  const y = (v) => 40 - (35 * v) / scale
+  const y = (v) => 40 - (35 * (v - min)) / (scale - min)
   const limit = threshold > 0 ? count(threshold) + ' ' + unit : null
   const limitY = y(threshold)
-  let d = ''
-  for (let i = 0; !areas && i < points.length; i++) {
-    const [at, v, gapBefore] = points[i],
-      previous = points[i - 1]
-    if (!previous || gapBefore || at - previous[0] > gap) d += 'M' + x(at) + ' ' + y(v) + 'h0.3'
-    else d += 'L' + x(at) + ' ' + y(v)
-  }
+  // Moving the cursor should not redraw a month of readings for every core.
+  const paths = React.useMemo(() => {
+    if (areas) return areas
+    return (lines || [{ color }]).map(({ name, color }) => {
+      let d = ''
+      let previous
+      for (const [at, value, gapBefore, channels] of points) {
+        const v = name ? channels[name] : value
+        if (v == null) {
+          previous = undefined
+          continue
+        }
+        if (previous == null || gapBefore || at - previous > gap) d += 'M' + x(at) + ' ' + y(v) + 'h0.3'
+        else d += 'L' + x(at) + ' ' + y(v)
+        previous = at
+      }
+      return (
+        <path
+          key={name || caption}
+          d={d}
+          fill="none"
+          stroke={color}
+          strokeWidth="1.8"
+          vectorEffect="non-scaling-stroke"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+      )
+    })
+  }, [areas, lines, color, caption, points, stats.start, span, min, scale])
   const cursor = selected == null ? -1 : Math.min(points.length - 1, selected)
   const last = points[cursor] || points.at(-1)
   const reading = describe
@@ -109,6 +135,10 @@ function Chart({ stats, points, max, threshold = 0, caption, unit, color, areas,
       ? count(Math.round(last[1] * 10) / 10) + ' ' + unit
       : 'No sample'
   const stamp = last && format(last[0], !areas || span >= 86400)
+  const legend = lines?.map(({ name, color }) => {
+    const value = last[3][name]
+    return { name, color, text: name + ' · ' + (value == null ? '—' : count(value) + ' ' + unit) }
+  })
   const point = (e) => {
     if (!points.length) return
     const rect = e.currentTarget.getBoundingClientRect()
@@ -123,10 +153,10 @@ function Chart({ stats, points, max, threshold = 0, caption, unit, color, areas,
     <div className="gl-axis-row">
       <div>
         <b>{caption}</b>
-        <p>{reading}</p>
+        <p>{lines ? 'Max ' + reading : reading}</p>
       </div>
       <div
-        className="gl-track"
+        className={lines ? 'gl-track gl-sensor-track' : 'gl-track'}
         {...(points.length
           ? {
               role: 'slider',
@@ -136,7 +166,7 @@ function Chart({ stats, points, max, threshold = 0, caption, unit, color, areas,
               'aria-valuemin': 1,
               'aria-valuemax': points.length,
               'aria-valuenow': cursor < 0 ? points.length : cursor + 1,
-              'aria-valuetext': reading + ' · ' + stamp,
+              'aria-valuetext': [reading, stamp, ...(legend || []).map((s) => s.text)].join(' · '),
               onPointerMove: point,
               onPointerDown: point,
               onMouseLeave: () => select(),
@@ -176,17 +206,7 @@ function Chart({ stats, points, max, threshold = 0, caption, unit, color, areas,
               vectorEffect="non-scaling-stroke"
             />
           )}
-          {areas || (
-            <path
-              d={d}
-              fill="none"
-              stroke={color}
-              strokeWidth="1.8"
-              vectorEffect="non-scaling-stroke"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-            />
-          )}
+          {paths}
         </svg>
         {limit && (
           <span className="gl-chart-limit" aria-hidden="true" style={{ top: pct((limitY * 100) / height) }}>
@@ -205,6 +225,16 @@ function Chart({ stats, points, max, threshold = 0, caption, unit, color, areas,
           </>
         )}
       </div>
+      {legend && (
+        <div className="gl-legend gl-sensors">
+          {legend.map(({ name, color, text }) => (
+            <span key={name}>
+              <i style={{ background: color }} />
+              {text}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -245,47 +275,52 @@ function TimelineList({ stats, projects, select }) {
     <Panel
       name="Timeline events"
       sub="Newest first. Select an event to inspect the run, its session or a reason work did not start."
+      action={
+        <div className="gl-row">
+          <ListDialog active={q} summary={rows.length + ' events'} clear={() => set('')}>
+            <Input
+              type="search"
+              label="Find a timeline event"
+              value={q}
+              placeholder="Agent, card or reason"
+              onChange={(v) => {
+                set(v)
+                more(40)
+              }}
+            />
+          </ListDialog>
+        </div>
+      }
     >
-      <div className="gl-line">
-        <Input
-          type="search"
-          label="Find a timeline event"
-          value={q}
-          placeholder="Agent, card or reason"
-          onChange={(v) => {
-            set(v)
-            more(40)
-          }}
-        />
-        <small role="status">{rows.length} events</small>
-        {q && <Button onClick={() => set('')}>Clear filter</Button>}
-      </div>
-      {rows.slice(0, limit).map(({ r, source, project, summary }, i) => (
-        <div key={r.id || r.at + '-' + i} className="gl-line">
-          <time>{format(r.at, true)}</time>
-          <div className="gl-grow">
-            <b>{source}</b>
-            <p>
-              {project} · {summary}
-            </p>
+      {/* Keep the same inert ancestor as Filter replaces the event rows. */}
+      <div className="gl-timeline-events">
+        {rows.slice(0, limit).map(({ r, source, project, summary }, i) => (
+          <div key={r.id || r.at + '-' + i} className="gl-line">
+            <time>{format(r.at, true)}</time>
+            <div className="gl-grow">
+              <b>{source}</b>
+              <p>
+                {project} · {summary}
+              </p>
+            </div>
+            <Button aria-label={'Inspect ' + source + ' · ' + summary} onClick={() => select(r)}>
+              Inspect
+            </Button>
           </div>
-          <Button aria-label={'Inspect ' + source + ' · ' + summary} onClick={() => select(r)}>
-            Inspect
-          </Button>
-        </div>
-      ))}
-      {!rows.length && (
-        <Empty>
-          {q
-            ? 'Clear the filter or try a different term.'
-            : 'No events here. Choose a longer interval or check Schedules.'}
-        </Empty>
-      )}
-      {rows.length > limit && (
-        <div className="gl-line">
-          <Button onClick={() => more(limit + 40)}>Show more events</Button>
-        </div>
-      )}
+        ))}
+        {!rows.length && (
+          <Empty>
+            {q
+              ? 'Clear the filter or try a different term.'
+              : 'No events here. Choose a longer interval or check Schedules.'}
+          </Empty>
+        )}
+        {rows.length > limit && (
+          <div className="gl-line">
+            <Button onClick={() => more(limit + 40)}>Show more events</Button>
+          </div>
+        )}
+      </div>
     </Panel>
   )
 }
@@ -372,6 +407,41 @@ function QuotaCharts({ stats }) {
   )
 }
 
+function TemperatureChart({ stats, threshold }) {
+  const sensors = new Map()
+  const points = []
+  let min = 0
+  let missing = false
+  for (const { at, cpu_temperatures_c: readings } of stats.samples) {
+    if (!readings || !Object.keys(readings).length) {
+      missing = true
+      continue
+    }
+    const values = Object.values(readings)
+    min = Math.min(min, ...values)
+    points.push([at, Math.max(...values), missing, readings])
+    missing = false
+    for (const name of Object.keys(readings)) {
+      if (!sensors.has(name)) {
+        const color = 'hsl(' + ((sensors.size * 137.5 + 205) % 360) + ' 65% 45%)'
+        sensors.set(name, { name, color })
+      }
+    }
+  }
+  if (!points.length) return null
+  return (
+    <Chart
+      stats={stats}
+      points={points}
+      min={min}
+      lines={[...sensors.values()]}
+      caption="CPU temperature"
+      unit="°C"
+      threshold={threshold}
+    />
+  )
+}
+
 function HealthCharts({ stats, projects, limits }) {
   const disks = new Map()
   for (const sample of stats.samples) {
@@ -419,6 +489,7 @@ function HealthCharts({ stats, projects, limits }) {
           threshold={limits.disk_mib}
         />
       ))}
+      <TemperatureChart stats={stats} threshold={limits.cpu_temperature_c} />
     </>
   )
 }
@@ -650,9 +721,11 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
             show the quota left in each account window.
           </p>
           <p>
-            Machine charts show the latest value in the interval. Thin red lines mark the current
-            limits in Settings → System, even in earlier intervals. Point, tap or focus a chart and use
+            Machine charts show the latest value in the interval. Dashed red lines start with the current
+            limits from Settings → System, even in earlier intervals. Point, tap or focus a chart and use
             the arrow keys to inspect readings. Home and End go to the first and last values.
+            When CPU sensors are available, the temperature chart shows each sensor and reports
+            the hottest reading at the selected time.
           </p>
         </Help>
       </div>

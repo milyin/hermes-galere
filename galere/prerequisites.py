@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import time
 
-from . import codex, copilot, diagnostics, documents, harness, host, keys
+from . import codex, copilot, diagnostics, documents, harness, host, keys, ollama
 from .config import InvalidFields
 from .github import git_auth
 from .store import Error
@@ -66,7 +66,13 @@ def tools(store, required=None):
     """Probe only the selected CLIs on a project start. Setup offers all alternatives."""
     present = host.prerequisites()
     checks, access = {}, {}
-    probes = {"git": _git, "gh": _gh, "codex": codex.check_access, "copilot": copilot.check_access}
+    probes = {
+        "git": _git,
+        "gh": _gh,
+        "codex": codex.check_access,
+        "copilot": copilot.check_access,
+        "ollama": ollama.check_access,
+    }
     for name, probe in probes.items():
         coding = name in harness.NAMES
         if coding and required is not None and name not in required:
@@ -97,11 +103,11 @@ def tools(store, required=None):
 
 
 def require_tools(store, cfg=None, *, captured=(), selected=None):
-    """An installation needs either CLI. A project needs each CLI its Workers will use."""
+    """An installation needs one harness. A project needs each harness its Workers will use."""
     workers = []
     if selected is not None:
         if not isinstance(selected, str) or selected not in harness.NAMES:
-            raise InvalidFields({"harness": "Choose codex or copilot."})
+            raise InvalidFields({"harness": "Choose codex, copilot or ollama."})
         required = {selected}
     elif cfg:
         workers = [
@@ -118,7 +124,7 @@ def require_tools(store, cfg=None, *, captured=(), selected=None):
             raise InvalidFields({"prerequisites": f"{label} needs attention. " + checks[name]["error"]})
     if not required and not access:
         errors = " ".join(checks[name]["error"] for name in harness.NAMES)
-        raise InvalidFields({"prerequisites": "Set up Codex or Copilot. " + errors})
+        raise InvalidFields({"prerequisites": "Set up Codex, Copilot or Ollama. " + errors})
     for name, label in harness.NAMES.items():
         if required and name in required and name not in access:
             users = sorted({who for who, worker, _ in workers if worker["harness"] == name})
