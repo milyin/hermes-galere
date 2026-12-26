@@ -109,25 +109,57 @@ def _group_running(pgid, *, after_kill=False):
     return False
 
 
-def remember_groups(tx, project, groups):
+class BackgroundCommand(Error):
+    """Scratch cleanup must wait for a successful turn's shell group."""
+
+
+def _group_owners(tx, key):
+    owners = tx.option(key, {})
+    if isinstance(owners, list):
+        # Older supervisors stored only project membership. Until those groups
+        # exit we cannot exclude any card. New project jobs have a null owner.
+        return dict.fromkeys(owners, "*")
+    return {int(pgid): card for pgid, card in owners.items()}
+
+
+def remember_groups(tx, project, card, groups):
     """Keep the groups released by successful turns across scheduler restarts."""
     key = "ollama-groups-" + project
-    previous = tx.option(key, [])
-    remaining = {pgid for pgid in previous if not psutil.pid_exists(pgid) and _group_exists(pgid)}
-    tx.set_option(key, sorted(remaining.union(groups)))
+    remaining = {
+        pgid: owner
+        for pgid, owner in _group_owners(tx, key).items()
+        if not psutil.pid_exists(pgid) and _group_exists(pgid)
+    }
+    remaining.update(dict.fromkeys(groups, card))
+    tx.set_option(key, remaining)
 
 
-def check_removal(tx, project):
+def check_cleanup(tx, project, card=None):
+    """Forget finished groups only for the card or project being released."""
     key = "ollama-groups-" + project
-    for pgid in tx.option(key, []):
+    owners = _group_owners(tx, key)
+    if not owners:
+        return
+    remaining = {}
+    for pgid, owner in owners.items():
+        if card is not None and owner not in (card, "*"):
+            remaining[pgid] = owner
+            continue
         # The leader was reaped before registration. Never signal a stored
         # group number, which may have been reused since the turn finished.
         try:
             if not psutil.pid_exists(pgid) and _group_running(pgid):
-                raise Error("An Ollama background command is still running. Retry removal after it exits.")
+                raise BackgroundCommand(
+                    "An Ollama background command is still running. Retry after it exits."
+                )
         except (OSError, psutil.AccessDenied):
-            raise Error("Cannot verify that the project's Ollama background commands have exited.") from None
-    tx.execute("DELETE FROM options WHERE name=?", key)
+            raise BackgroundCommand(
+                "Cannot verify that the Ollama background commands have exited. Retry later."
+            ) from None
+    if not remaining:
+        tx.execute("DELETE FROM options WHERE name=?", key)
+    elif remaining != owners:
+        tx.set_option(key, remaining)
 
 
 def _stop_group(child):
