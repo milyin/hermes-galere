@@ -161,33 +161,40 @@ def _check_checkout(path, env, url, refs):
     ):
         raise Error("Staged, unstaged, untracked or ignored files remain. Inspect git status --ignored.")
 
+    _check_revisions(path, env, refs)
+
+
+def _check_revisions(path, env, refs):
     head = _git(path, env, "rev-parse", "--verify", "HEAD")
     published = set(refs.values())
     if head not in published:
         raise Error("HEAD has no matching revision on origin. Check for unpushed commits.")
-    branches = _git(
+    lines = _git(
         path,
         env,
         "for-each-ref",
-        "--format=%(objectname)%09%(HEAD)%(refname)%09%(upstream:remoteref)",
+        "--format=%(objectname)%09%(upstream:remoteref)%09%(HEAD)%09%(refname)",
         "refs/heads",
+        "refs/tags",
+        "refs/stash",
+        "refs/remotes/origin",
         strict=True,
     )
-    # An attached HEAD must match its upstream or the same branch name on origin.
-    local = set()
-    for line in branches.splitlines():
-        commit, branch, *upstream = line.split("\t")
-        local.add(commit)
-        if branch.startswith("*"):
-            target = (upstream and upstream[0]) or branch[1:]
-            if refs.get(target) != head:
-                raise Error("The checked-out branch does not match its branch on origin.")
-    # An inactive branch may already be included in a newer published revision.
-    if local - published:
-        cached = _git(path, env, "for-each-ref", "--format=%(objectname)", "refs/remotes/origin")
-        known = published.intersection(local | {head} | set(cached.splitlines()))
-        if _git(path, env, "rev-list", "-1", "--branches", "--not", *known):
-            raise Error("A local branch has commits that cannot be verified on origin.")
+    local, known = set(), {head}
+    for line in lines.split("\n"):
+        if not line:
+            continue
+        commit, upstream, current, ref = line.split("\t")
+        if current == "*" and refs.get(upstream or ref) != head:
+            raise Error("The checked-out branch does not match its branch on origin.")
+        if commit in published:
+            known.add(commit)
+        elif not ref.startswith("refs/remotes/"):
+            local.add(commit)
+    # Older local tips may be included in newer published revisions. Only use
+    # cached refs as evidence when the live origin still advertises their IDs.
+    if local and _git(path, env, "rev-list", "-1", *local, "--not", *known, strict=True):
+        raise Error("A local branch, tag or stash has commits that cannot be verified on origin.")
 
 
 def _checkouts(root, repos):
@@ -227,7 +234,7 @@ def verify_review(store, run, access, check):
                     remote_env = {**env, **auth, "GH_CONFIG_DIR": auth[names[name]]}
                     refs = _git(store.root, remote_env, "ls-remote", "--heads", "--tags", url)
                     origins[name] = {
-                        ref: sha for sha, ref in (line.split("\t") for line in refs.splitlines())
+                        ref: sha for sha, ref in (line.split("\t") for line in refs.split("\n") if line)
                     }
                 _check_checkout(path, env, url, origins[name])
             except Error as exc:

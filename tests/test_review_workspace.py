@@ -28,6 +28,8 @@ from .test_steps import defaults, rename_choice
         "hidden",
         "ahead",
         "inactive",
+        "stash",
+        "local-tag",
         "detached",
         "deleted",
         "wrong-branch",
@@ -90,6 +92,14 @@ def test_review_checks_whole_card_and_preserves_work(tmp_path, monkeypatch, case
     elif case == "ignored":
         (work / "build").mkdir()
         (work / "build" / "output").touch()
+    elif case == "stash":
+        source.write_text("unpublished")
+        git(work, "stash", "push")
+    elif case == "local-tag":
+        git(work, "switch", "--detach")
+        git(work, "commit", "--allow-empty", "-m", "Unpublished")
+        git(work, "tag", "local")
+        git(work, "switch", "feature")
     elif case in {"ahead", "inactive", "detached"}:
         if case == "detached":
             git(work, "switch", "--detach")

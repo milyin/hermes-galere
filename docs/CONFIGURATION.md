@@ -105,7 +105,7 @@ Each card Worker gets a private `.tmp` folder alongside its checkouts. Galère s
 
 Before accepting a delivery or an umbrella, the Reviewer removes temporary files from **every Worker’s directory on that card**, including ignored build output and files in `.tmp`. Preserve unpublished work. If cleanup would discard changes or evidence, report the obstacle and leave the files in place.
 
-Galère checks the saved card directory before sending a positive review to you. Only tracked files and Git metadata may remain. Each checkout must have a clean index and worktree. The current branch must match its upstream branch on `origin` or the same branch name there. A detached checkout must match a published branch or tag. Galère also checks inactive local branches for unpublished commits. It reads live references from the configured repository and leaves the checkouts untouched.
+Galère checks the saved card directory before sending a positive review to you. Only tracked files and Git metadata may remain. Each checkout must have a clean index and worktree. The current branch must match its upstream branch on `origin` or the same branch name there. A detached checkout must match a published branch or tag. Galère also checks inactive local branches, tags and the current stash for unpublished commits. It reads live references from the configured repository and leaves the checkouts untouched.
 
 If a check fails or Galère cannot verify the files or origin, the same Reviewer receives the reason and a request to correct the result. The normal [retry limit](PIPELINES.md) applies. The card stays out of operator review until the check passes.
 
