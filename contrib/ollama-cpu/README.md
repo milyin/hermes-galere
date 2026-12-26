@@ -20,7 +20,7 @@ hermes galere-local --list --json
 hermes galere-local --json "Return only the failing test name. Login PASS, Export FAIL."
 ```
 
-The installer adds the `galere-ollama-cpu` symlink to the active Hermes home’s `bin/` directory, where Galère looks for it. The default installation keeps the runner and binary in `~/.local/libexec/galere-ollama-cpu/`. A custom home keeps its own copies in `$HERMES_HOME/libexec/galere-ollama-cpu/`, so rebuilding there leaves the default installation untouched.
+The installer adds the `galere-ollama-cpu` symlink to the active Hermes home’s `bin/` directory, where Galère looks for it. The default installation keeps the runner and binary in `~/.local/libexec/galere-ollama-cpu/`. A custom home keeps its own copies in `$HERMES_HOME/libexec/galere/ollama-cpu/`. This keeps the builds separate even when `HERMES_HOME` is `$HOME/.local`.
 
 The helper checks the manifest, template digest, model family, file sizes and GGUF header before use. After an Ollama update, check library compatibility before rebuilding. Using headers from a different revision can cause a crash.
 

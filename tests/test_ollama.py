@@ -187,7 +187,8 @@ def test_api_error_does_not_echo_body_or_redirect(store, monkeypatch, status):
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux CPU installer")
-def test_cpu_installer_uses_active_hermes_home(tmp_path, monkeypatch):
+@pytest.mark.parametrize("custom_name", ["custom home", ".local"])
+def test_cpu_installer_uses_active_hermes_home(tmp_path, monkeypatch, custom_name):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("HERMES_HOME", raising=False)
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.defpath}")
@@ -218,17 +219,25 @@ def test_cpu_installer_uses_active_hermes_home(tmp_path, monkeypatch):
     install("default:7b")
     runner = default / "bin/galere-ollama-cpu"
     out = tmp_path / ".local/libexec/galere-ollama-cpu"
-    assert runner.readlink() == out / "runner.py"
-    assert discover(default) == "default:7b"
 
-    custom = tmp_path / "custom home"
+    def check_default():
+        assert runner.readlink() == out / "runner.py"
+        assert (out / "infer").read_text() == "default"
+        assert discover(default) == "default:7b"
+
+    check_default()
+    custom = tmp_path / custom_name
     monkeypatch.setenv("HERMES_HOME", str(custom))
-    install("custom:7b")
-    assert discover(custom) == "custom:7b"
-    assert (custom / "libexec/galere-ollama-cpu/infer").read_text() == str(custom)
-    assert runner.readlink() == out / "runner.py"
-    assert (out / "infer").read_text() == "default"
-    assert discover(default) == "default:7b"
+    for tag in ("custom:7b", "rebuilt:7b"):
+        install(tag)
+        assert discover(custom) == tag
+        assert (custom / "libexec/galere/ollama-cpu/infer").read_text() == str(custom)
+        check_default()
+
+    (custom / "bin/galere-ollama-cpu").unlink()
+    with pytest.raises(Error, match="Cannot reach"):
+        discover(custom)
+    check_default()
 
 
 def test_opt_in_offline_runner_is_only_selected_during_discovery(store, monkeypatch):

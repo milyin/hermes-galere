@@ -13,7 +13,8 @@ lib=/usr/local/lib/ollama
 if [ "$hermes_home" = "$(realpath -m "$HOME/.hermes")" ]; then
     out="$HOME/.local/libexec/galere-ollama-cpu"
 else
-    out="$hermes_home/libexec/galere-ollama-cpu"
+    # The custom home itself can be $HOME/.local, so use a distinct suffix.
+    out="$hermes_home/libexec/galere/ollama-cpu"
 fi
 bin="$hermes_home/bin"
 dest="$bin/galere-ollama-cpu"
