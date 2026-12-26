@@ -302,6 +302,7 @@
 </ol>
 <h2 id="retry-park-restart-or-delete">Retry, park, restart or delete<a class="permalink" href="#retry-park-restart-or-delete" aria-label="Link to Retry, park, restart or delete">#</a></h2>
 <p><strong>Before parking or deleting</strong>, preserve unpublished work you need. Park, restart and delete can stop an active run. None undoes GitHub changes.</p>
+<p>If Galère reports a saved reply, let the scheduler collect it and check the new step before retrying. An Ollama command can keep running after a successful turn. If <strong>Park</strong>, <strong>Restart card</strong> or <strong>Delete</strong> reports a background command, let it finish or stop it on the host, then retry. Galère leaves the card and its files in place while you wait.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -346,7 +347,7 @@
 </ol>
 <p>For a project-wide break, <a href="/hermes-galere/docs/maintenance/#8-maintenance-and-repair">pause the project</a>. This lets active work finish.</p>
 <h3 id="automatic-parking-when-disk-space-is-low">Automatic parking when disk space is low<a class="permalink" href="#automatic-parking-when-disk-space-is-low" aria-label="Link to Automatic parking when disk space is low">#</a></h3>
-<p>After routine cleanup, if free space on the Hermes or scratch disk falls below the <a href="/hermes-galere/docs/configuration/#installation-settings">free space minimum</a>, Galère parks at most one card per scheduler check across all running projects. It considers cards unchanged for at least seven days, oldest change first. The card must be blocked or waiting for approval, a proposal decision, prerequisites or subtasks. Its saved directory must be nonempty and on an affected disk, even if the project now uses a different folder. Galère skips cards with a hold, an active run, queued messages or pending cleanup.</p>
+<p>After routine cleanup, if free space on the Hermes or scratch disk falls below the <a href="/hermes-galere/docs/configuration/#installation-settings">free space minimum</a>, Galère parks at most one card per scheduler check across all running projects. It considers cards unchanged for at least seven days, oldest change first. The card must be blocked or waiting for approval, a proposal decision, prerequisites or subtasks. Its saved directory must be nonempty and on an affected disk, even if the project now uses a different folder. Galère skips cards with a hold, an active run, a tracked Ollama background command, queued messages or pending cleanup.</p>
 <p><strong>Parking removes all of the card’s checkouts, including unpublished changes.</strong> The issue stays reserved. Check <strong>Overview → Needs your decision</strong> for the low disk space notice. Choose <strong>View card → Unpark</strong> to resume from the saved step. Recovering disk space alone leaves the card parked.</p>
 </article>
         <a class="source" href="https://github.com/milyin/hermes-galere/blob/main/docs/CARDS.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
