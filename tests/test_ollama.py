@@ -973,6 +973,78 @@ def test_deferred_card_action_preserves_following_run(tmp_path, shell_action, wo
     until(lambda: not live_commands(tmp_path))
 
 
+@pytest.mark.parametrize("action", ["close"])
+@pytest.mark.parametrize("case", ["same-scheduler", "after-reboot", "already-exited"])
+def test_closed_card_waits_for_background_command(tmp_path, case, shell_action, workspace_writer):
+    lab, turn, close = shell_action
+    folder, _, writer = workspace_writer
+    card = turn["card"]
+    collect_shell_reply(tmp_path, shell_action, workspace_writer, retry=False)
+    if case == "after-reboot":
+        lab.boot()
+
+    # A surviving command must neither bypass review nor prevent a clean retry.
+    lab.engine.tick()
+    review = lab.act("Reviewer", "accept")
+    assert lab.active("Reviewer")["session"] == review["session"]
+    assert "outside the card checkouts" in lab.board()[card]["reason"]
+    (folder / "edit").unlink()
+    lab.act("Reviewer", "accept")
+    assert lab.board()[card]["phase"] == "approval"
+    assert writer in live_commands(tmp_path)
+
+    def release():
+        (tmp_path / "release").touch()
+        until(lambda: not live_commands(tmp_path))
+        assert (folder / "marker").read_text() == "late\n"
+
+    lab.operator("card.accept", card=card)
+    if case == "already-exited":
+        release()
+    close()
+    assert lab.board()[card]["phase"] == "closed"
+
+    # The same pass can still release another card in this project.
+    other, other_folder = waiting_workspace(lab)
+    lab.operator("card.accept", card=other)
+    lab.operator("card.close", card=other)
+    active = lab.create()
+    lab.engine.tick()
+    run = lab.active("Developer")
+    assert run["card"] == active
+    live = workspace.directory(lab.store, run)
+    live.mkdir(parents=True)
+    (live / "edit").write_text("keep")
+    workspace.clean(lab.store)
+    assert not other_folder.parent.exists()
+
+    if case != "already-exited":
+        if case == "after-reboot":
+            lab.boot()
+        lab.engine.reconcile()
+        workspace.clean(lab.store)
+        with lab.store.transaction(read=True) as tx:
+            assert tx.one("SELECT 1 FROM cleanup WHERE card=?", card)
+            assert not tx.one("SELECT 1 FROM events WHERE card=? AND kind='workspace.cleaned'", card)
+        assert folder.is_dir() and writer in live_commands(tmp_path)
+        release()
+        workspace.clean(lab.store)
+
+    assert not folder.parent.exists()
+    lab.engine.reconcile()
+    workspace.clean(lab.store)
+    assert not folder.parent.exists()
+    assert lab.active("Developer")["id"] == run["id"]
+    assert (live / "edit").read_text() == "keep"
+    with lab.store.transaction(read=True) as tx:
+        assert tx.card(card)["phase"] == "closed"
+        assert not tx.one("SELECT 1 FROM cleanup WHERE card=?", card)
+        assert len(tx.all("SELECT 1 FROM events WHERE run=? AND kind='result.applied'", turn["id"])) == 1
+        for kind in ("card.close", "workspace.cleaned"):
+            assert len(tx.all("SELECT 1 FROM events WHERE card=? AND kind=?", card, kind)) == 1
+        assert not tx.one("SELECT 1 FROM events WHERE card=? AND kind='workspace.cleanup_failed'", card)
+
+
 @pytest.mark.parametrize("action", ["park"])
 def test_automatic_park_skips_only_card_with_background_command(tmp_path, shell_action, workspace_writer):
     lab, turn, _ = shell_action
