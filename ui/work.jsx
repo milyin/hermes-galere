@@ -37,6 +37,7 @@ import {
   useApp,
   useQuery,
 } from './common'
+import { cardTree } from './card-tree.mjs'
 import { operationName } from './diagnostics'
 import { Topics } from './forum'
 import {
@@ -871,6 +872,58 @@ function CardChoices({ options, selected, change }) {
   )
 }
 
+function TreeLines({ depth, guides, branch = true }) {
+  if (!depth) return null
+  return (
+    <span aria-hidden="true" className="gl-tree-lines">
+      {guides.map((level) => <span key={level} style={{ '--level': level }} />)}
+      {branch && (
+        <span className={guides.at(-1) === depth ? 'gl-tree-join' : 'gl-tree-elbow'} />
+      )}
+    </span>
+  )
+}
+
+function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, span }) {
+  const { open } = useApp()
+  // Hidden prerequisites belong to this card. Dependent links are branches
+  // before the visible children, so their lines may need to continue below.
+  function line(name, refs, { dependent = false, more = false } = {}) {
+    if (!refs.length) return null
+    const level = dependent ? depth + 1 : depth
+    return (
+      <tr className="gl-card-references" style={{ '--depth': level }}>
+        <td colSpan={span}>
+          <TreeLines depth={level} guides={more ? [...guides, level] : guides} branch={dependent} />
+          <p>
+            {name}{' '}
+            {refs.map(({ row, label }, i) => (
+              <React.Fragment key={row.id}>
+                {i > 0 && ', '}
+                <button
+                  className="gl-text-btn"
+                  title={row.title}
+                  aria-label={'Open ' + (label || id(row.id)) + ' · ' + row.title}
+                  onClick={() => open('card', { card: row.id })}
+                >
+                  {label || id(row.id)}
+                </button>
+              </React.Fragment>
+            ))}
+          </p>
+        </td>
+      </tr>
+    )
+  }
+  return (
+    <>
+      {line('Filtered prerequisites', needs.filter((ref) => ref.hidden))}
+      {line('Also needed by', shared, { dependent: true, more: filtered.length > 0 || hasChildren })}
+      {line('Filtered dependents', filtered, { dependent: true, more: hasChildren })}
+    </>
+  )
+}
+
 const byFact = {
   pipeline: (r) => r.active_pipeline,
   step: (r) => r.node,
@@ -998,6 +1051,11 @@ export function Cards() {
           .includes(query.toLowerCase()),
     )
     .sort(priorityOrder)
+  const tree = !!view.tree
+  const span = columns.length + 3
+  const entries = tree ? cardTree(state.cards, rows) : rows.map((row) => ({ row }))
+  // Allow one more level for a filtered or shared dependent below the deepest card.
+  const levels = tree ? entries.reduce((max, entry) => Math.max(max, entry.depth + 1), 1) : 1
   return (
     <>
       <Heading
@@ -1005,10 +1063,15 @@ export function Cards() {
         note={
           <>
             Open a card to check its <Doc topic="status">workflow</Doc> or{' '}
-            <Doc topic="conversation">talk to a Worker</Doc>. Higher priorities run first.
+            <Doc topic="conversation">talk to a Worker</Doc>.{' '}
+            {tree ? 'Each branch starts with a prerequisite.' : 'Higher priorities run first.'}
           </>
         }
       >
+        <div className="gl-switch" role="group" aria-label="Cards view">
+          <button aria-pressed={!tree} onClick={() => update({ tree: false })}>List</button>
+          <button aria-pressed={tree} onClick={() => update({ tree: true })}>Tree</button>
+        </div>
         <ListDialog
           active={!!(query || special || customFilters)}
           summary={rows.length + ' of ' + state.cards.length + ' cards'}
@@ -1066,8 +1129,17 @@ export function Cards() {
       </Heading>
       <Panel>
         {rows.length ? (
-          <div className="gl-scroll" tabIndex={0} role="region" aria-label="Cards by priority">
-            <table className="gl-card-table" aria-label="Cards">
+          <div
+            className="gl-scroll"
+            tabIndex={0}
+            role="region"
+            aria-label={tree ? 'Cards by dependency' : 'Cards by priority'}
+          >
+            <table
+              className={tree ? 'gl-card-table gl-card-tree' : 'gl-card-table'}
+              style={tree ? { '--columns': span - 1, '--levels': levels } : undefined}
+              aria-label="Cards"
+            >
               <thead>
                 <tr>
                   <th>Card</th>
@@ -1077,70 +1149,91 @@ export function Cards() {
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id} onClick={() => open('card', { card: row.id })}>
-                    <td>
-                      <button className="gl-name" aria-label={'Open card ' + row.title}>
-                        {row.title}
-                      </button>
-                      <p>
-                        <CardId card={row.id} /> · Disk {cardDisk(disk, row.id)}
-                        {isGoal(row) ? ' · Umbrella' : row.position ? ' · Plan item ' + row.position : ''}
-                        {row.dependencies.length
-                          ? ' · ' +
-                            row.dependencies.length +
-                            (row.dependencies.length === 1 ? ' prerequisite' : ' prerequisites')
-                          : ''}
-                      </p>
-                    </td>
-                    {columns.map((key) => (
-                      <td key={key}>
-                        <small className="gl-narrow-only">{cardColumns[key]} </small>
-                        {key === 'run' && (row.run_state
-                          ? <Tag value={row.run_state}>{runTitle(row)}</Tag>
-                          : <small>No active run</small>)}
-                        {key === 'outcome' && (row.last_outcome || '—')}
-                        {key === 'destination' && <Pipeline row={row} />}
-                        {key === 'hold' && (row.hold ? <Tag value={row.hold} /> : '—')}
-                        {key === 'unmet' && (row.unmet.length ? row.unmet.map((p) => (
-                          <div key={p.id}>
-                            <button className="gl-text-btn" onClick={(event) => {
-                              event.stopPropagation()
-                              open('card', { card: p.id })
-                            }}>
-                              {p.title} · {id(p.id)}
-                            </button>
-                          </div>
-                        )) : '—')}
+                {entries.map(({ row, label, depth, needs, guides, shared, filtered, children }) => (
+                  <React.Fragment key={row.id}>
+                    <tr
+                      style={tree ? { '--depth': depth } : undefined}
+                      onClick={() => open('card', { card: row.id })}
+                    >
+                      <td>
+                        {tree && <TreeLines depth={depth} guides={guides} />}
+                        <button
+                          className="gl-name"
+                          aria-label={'Open card ' + (label ? label + ' ' : '') + row.title}
+                          aria-description={
+                            needs?.length
+                              ? 'Depends on ' + needs.map((ref) => ref.row.title).join(', ')
+                              : undefined
+                          }
+                        >
+                          {label && <span className="gl-issue-number">{label} </span>}
+                          {row.title}
+                        </button>
+                        <p>
+                          <CardId card={row.id} /> · Disk {cardDisk(disk, row.id)}
+                          {isGoal(row) ? ' · Umbrella' : row.position ? ' · Plan item ' + row.position : ''}
+                          {!tree && row.dependencies.length
+                            ? ' · ' +
+                              row.dependencies.length +
+                              (row.dependencies.length === 1 ? ' prerequisite' : ' prerequisites')
+                            : ''}
+                        </p>
                       </td>
-                    ))}
-                    <td>
-                      <small className="gl-narrow-only">Priority </small>
-                      <Button
-                        tone="small"
-                        icon="edit"
-                        aria-label={`Edit priority for ${row.title}, effective priority ${row.effective}`}
-                        title="Edit priority"
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          open('priority', { row })
-                        }}
-                      >
-                        {row.effective}
-                      </Button>
-                      {hasPlanPriority(row) ? (
-                        <small> · plan</small>
-                      ) : row.effective !== row.priority ? (
-                        <small> (base {row.priority})</small>
-                      ) : null}
-                    </td>
-                    <td>
-                      <small>
-                        <span className="gl-narrow-only">Updated </span>
-                        {format(row.changed, true)}
-                      </small>
-                    </td>
-                  </tr>
+                      {columns.map((key) => (
+                        <td key={key}>
+                          <small className="gl-narrow-only">{cardColumns[key]} </small>
+                          {key === 'run' && (row.run_state
+                            ? <Tag value={row.run_state}>{runTitle(row)}</Tag>
+                            : <small>No active run</small>)}
+                          {key === 'outcome' && (row.last_outcome || '—')}
+                          {key === 'destination' && <Pipeline row={row} />}
+                          {key === 'hold' && (row.hold ? <Tag value={row.hold} /> : '—')}
+                          {key === 'unmet' && (row.unmet.length ? row.unmet.map((p) => (
+                            <div key={p.id}>
+                              <button className="gl-text-btn" onClick={(event) => {
+                                event.stopPropagation()
+                                open('card', { card: p.id })
+                              }}>
+                                {p.title} · {id(p.id)}
+                              </button>
+                            </div>
+                          )) : '—')}
+                        </td>
+                      ))}
+                      <td>
+                        <small className="gl-narrow-only">Priority </small>
+                        <Button
+                          tone="small"
+                          icon="edit"
+                          aria-label={`Edit priority for ${row.title}, effective priority ${row.effective}`}
+                          title="Edit priority"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            open('priority', { row })
+                          }}
+                        >
+                          {row.effective}
+                        </Button>
+                        {hasPlanPriority(row) ? (
+                          <small> · plan</small>
+                        ) : row.effective !== row.priority ? (
+                          <small> (base {row.priority})</small>
+                        ) : null}
+                      </td>
+                      <td>
+                        <small>
+                          <span className="gl-narrow-only">Updated </span>
+                          {format(row.changed, true)}
+                        </small>
+                      </td>
+                    </tr>
+                    {tree && (
+                      <CardReferences
+                        {...{ depth, guides, needs, shared, filtered, span }}
+                        hasChildren={children.length > 0}
+                      />
+                    )}
+                  </React.Fragment>
                 ))}
               </tbody>
             </table>

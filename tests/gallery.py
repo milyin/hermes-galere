@@ -405,6 +405,32 @@ def gallery(w, folder):
     w.home.secret = ""
     w.home.service.operator("assign_app", dict(role="RepairService", app_id=None, expected=24))
     pipeline_guide(w, folder)
+
+    # Show a branch, a second level and the references left by a search.
+    issues = {row["source"].split("/")[-1]: row["id"] for row in w.home.overview()["cards"]}
+    for number, title, parent in (
+        (49, "Publish the rotation guide", "46"),
+        (50, "Test key rotation during a deployment", "42"),
+        (51, "Remove expired keys", "42"),
+        (52, "Update the audit log", "42"),
+    ):
+        w.home.service.operator(
+            "card.create",
+            dict(
+                project=project_id,
+                title=title,
+                links=dict(task=f"https://github.com/portside/example/issues/{number}"),
+                dependencies=[issues[parent]],
+            ),
+        )
+    w.click("Refresh")
+    w.nav("Cards")
+    w.click("Tree")
+    w.click("Filter")
+    w.field("Search cards").fill("rotation")
+    w.click("Done")
+    w.contains("Filtered dependents")
+    capture("card-tree")
     assert not w.failures
 
 
