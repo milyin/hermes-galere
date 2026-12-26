@@ -9,7 +9,7 @@ Click a short card ID to select and copy the full ID. If the browser denies clip
 The **intake label** is the GitHub label that selects open issues for this installation. The default is `galere`. [Create it in every project repository](SETUP.md#enter-repository-details) before verifying access. The label must exist even when no issue carries it. The [GitHub Manager](TEAM.md#github-manager) checks all repositories configured for the project. Each eligible issue gets one card in that project.
 
 - For your own issues or issues from the configured bots, apply the label when you are ready. Check issues already carrying it before you start the project.
-- For an outside issue, review it and add a comment from your operator account explicitly authorizing work. For example, “I authorize Galère to work on this issue.” The label is still required. **Project → General → Outside contributions** can relax the comment requirement. Only allow this for trusted contributors.
+- For an outside issue, review it and add a comment from your operator account explicitly authorizing work. For example, “I authorize Galère to work on this issue.” The label is still required. **Projects → project name → Settings → General → Outside contributions** can relax the comment requirement. Only allow this for trusted contributors.
 - Removing the label after intake leaves the card active. **Park** it to stop work and reserve the issue. Closed issues cannot enter. If you reopen a closed issue with the label, the Manager can restart its closed card with fresh sessions.
 - Choose a pipeline explicitly when creating or editing a waiting card to override the [default](PIPELINES.md#route-issues-by-label). If [several installations](SETUP.md#two-installations-on-the-same-repository) share a repository, use one intake label per issue.
 
@@ -56,7 +56,11 @@ For an existing ordinary card, add `umbrella` on GitHub, then choose **Track as 
 
 ## Create or edit a card
 
-1. Choose **New card**, or open a card and choose **Edit**. A new card can start as soon as the project is active and capacity is available.
+The top-level **Cards** page combines projects. Each row shows the owning project. **Filter → Project** restricts the board to one project. For a permanent single-project view, open its name under **Projects** and use its **Cards** tab.
+
+[![Cards from multiple projects on one board](images/all-cards.png)](images/all-cards.png)
+
+1. Choose **New card**, or open a card and choose **Edit**. If several projects are available and the board is unfiltered by project, choose the project first. Pipelines and prerequisites belong to that project. A new card can start as soon as the project is active and capacity is available.
 2. Enter a recognizable title and priority. In **Pipeline**, keep **Project default** or **Umbrella pipeline** to follow changes while waiting. Choose a specific name to keep that pipeline. Its definition can still change until work starts. Use `task` for the main source and distinct names such as `design` for other links. A configured GitHub issue used as the task binds the card to that issue. Keep its original task URL.
 3. Select any prerequisites and save. Check the links and next step on the card. Links are locked during a turn, throughout a report discussion and after acceptance.
 
@@ -64,12 +68,13 @@ Manual changes to GitHub cards can be reconciled on the next Manager check. Keep
 
 ## Priority and dependencies
 
-Choose **Cards → Tree** to see which tasks need each other. Follow the branches on the left from a prerequisite to its indented dependents. In the example below, #49 needs #46, which needs #42. Choose **List** to return to priority order. Galère remembers the view for this project on this device.
+Choose **Cards → Tree** to see which tasks need each other. Follow the branches on the left from a prerequisite to its indented dependents. In the example below, #49 needs #46, which needs #42. Choose **List** to return to priority order. Galère remembers the view for this board on this device.
 
-![A search for rotation shows two branches under #42 and lists two filtered dependents](images/card-tree.png)
+![The rotation guide in #49 has a branch listing two filtered prerequisites, open #53 and closed #51](images/card-tree.png)
 
 - When several prerequisites are visible, the card appears once under the first in priority order. The other prerequisites link to it in a slim **Also needed by** row.
-- A slim **Filtered dependents** row lists direct dependents hidden by your search or workflow filters. **Filtered prerequisites** lists hidden prerequisites. A card with no visible prerequisite starts its own branch.
+- A card with no visible prerequisite starts its own branch. A search or filter can hide direct prerequisites and dependents. They appear in separate **Filtered** rows one level below the card. Hover over a row to see which relationship it shows.
+- Each filtered row lists open cards first. In the example, **Filtered open #53, closed #51** lists two prerequisites of #49.
 - Select an issue number or a short ID in a slim row to open that card without changing the filter. Matching issue numbers from different repositories include the repository name.
 
 In **Cards**, select the number in the **Priority** column, or open a card and choose **Edit priority**. Enter the new base priority and choose **Save priority**. This changes only the card’s priority. The list shows the effective priority used for scheduling, so a higher inherited priority or a plan can keep the card in the same position. Editing the base priority leaves the Architect’s plan unchanged.
@@ -102,15 +107,19 @@ In **Cards**, read across a row to see where work is, what is running and what m
 
 | Column | What it tells you |
 | --- | --- |
-| Current step | The assigned Worker, decision or automatic check, with the pipeline and step names underneath. A step that needs intervention also shows **Blocked**, **Stalled** or **Invalid pipeline**. |
+| Current step | The assigned Worker, decision or automatic check, followed by its route and step. A step that needs intervention also shows **Blocked**, **Stalled** or **Invalid pipeline**. |
 | Run | The Worker on the active run and whether the slot is reserved, the turn is running or Galère is verifying the reply. A chat may involve a different Worker from the step assignment. |
-| Last outcome | The last recorded result in this execution, including decisions and automatic checks. A dash means no result yet. Restarting starts a new execution. |
+| Last outcome | The Worker, decision or automatic check that produced the latest result in this execution, followed by its route and step and a badge with the result. A dash means no result yet. Restarting starts a new execution. |
 | Hold | **Operator control** freezes automation while you talk to a Worker. **Parked** keeps history and releases the checkouts. |
 | Unmet prerequisites | Each prerequisite that still prevents progress. Select a title to open that card. Open the dependent card to see all prerequisites and closure requirements. |
 
-For example, after you approve two stacked PRs, both cards can show `develop / merge` and the outcome `approve`. One row shows **Merger · Running**. The other shows **No active run** and names the first card under **Unmet prerequisites**. The Merger can start the second task once the first closes and capacity is available.
+In both columns, **Route / step** shows the pipeline name first and the step name second. Select the link to open that step in the card’s captured workflow, even if the card has moved to another route. While a card waits for a Worker slot, the links open previews from the current project settings.
 
-[View both approved cards at the merge step](images/merge-cards.png)
+An automatic check can move a queued card to another route. For example, if `gate / check` returns `satisfied` and sends the card to `develop / develop`, **Last outcome** opens the check on `gate` and **Current step** opens the Developer step on `develop`. [View both route previews](images/queued-route.png)
+
+For example, after you approve two stacked PRs, both cards can show **Merger** at `develop / merge`. Under **Last outcome**, **Delivery decision** at `develop / decision` shows `approve`. One row shows **Merger · Running**. The other shows **No active run** and names the first card under **Unmet prerequisites**. The Merger can start the second task once the first closes and capacity is available.
+
+[View both approved cards at the merge step](images/merge-cards.png) · [Open the decision that produced the outcome](images/outcome-route.png)
 
 ### Find cards by workflow details
 
@@ -120,7 +129,7 @@ You can also filter by pipeline, pending decision, automatic check, Worker on th
 
 Under **Columns**, **Clear** keeps just the card, priority and update time. **Select all** and **Restore defaults** show every column. Hiding a column leaves the filters in effect.
 
-Changes apply immediately and stay on this device for this project. A dot marks a custom view. Search text and Overview shortcuts are temporary. Changing a filter replaces the shortcut. These settings have no effect on scheduling.
+Changes apply immediately. This device remembers the combined board and each project’s board separately. A dot marks a custom view. Search text and Overview shortcuts are temporary. Changing a filter replaces the shortcut. These settings have no effect on scheduling.
 
 [View the Filter dialog](images/card-filter.png) · [View the Columns dialog](images/card-columns.png)
 

@@ -176,7 +176,7 @@ export function Diagnostics({ filter, trace, entry }) {
           Latest first · local time · Galère {state.version} · build <code>{state.build}</code>
         </p>
         <p>
-          Refreshes automatically. Go to Runs for agent output. <Doc topic="logs">Using these logs</Doc>
+          Refreshes automatically. Go to Stats → Runs and skips for agent output. <Doc topic="logs">Using these logs</Doc>
         </p>
       </div>
       {offline && (

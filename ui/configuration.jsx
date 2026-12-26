@@ -18,6 +18,7 @@ import {
   Panel,
   Problem,
   Sheet,
+  EditSheet,
   Tag,
   copy,
   format,
@@ -175,7 +176,7 @@ function References({ draft }) {
     <div className="gl-advice">
       <b>In use · {uses.join(' · ')}</b>
       <p>
-        Before deleting this Worker, change its assignments in Operations, Schedules or Project → General.
+        Before deleting this Worker, change its assignments in Operations, Schedules or project Settings → General.
       </p>
     </div>
   ) : null
@@ -542,24 +543,15 @@ function MemoryEdit({ text, name, close }) {
   const { act } = useApp()
   const [base] = useState(text)
   const [value, set] = useState(text)
-  const dismiss = useDismiss(base !== value, close)
   const size = new TextEncoder().encode(value).length
   return (
-    <Sheet
+    <EditSheet
       name={name + ' memory'}
-      close={dismiss}
-      footer={
-        <>
-          <Button onClick={dismiss}>Cancel</Button>
-          <Button
-            tone="primary"
-            disabled={base === value || size > 256000}
-            onClick={() => act('memory', { worker: name, text: value, expected: base }, close)}
-          >
-            Save to Git
-          </Button>
-        </>
-      }
+      action="Save to Git"
+      dirty={base !== value}
+      disabled={base === value || size > 256000}
+      close={close}
+      save={() => act('memory', { worker: name, text: value, expected: base }, close)}
     >
       <p>
         <Doc topic="memory">Worker memory</Doc> follows {name} across tasks in this project. Saving replaces
@@ -573,7 +565,7 @@ function MemoryEdit({ text, name, close }) {
         note="Only the last 12,000 characters go into task and scheduled prompts. The file can hold up to 256 KB."
         error={size > 256000 ? 'Shorten these notes to 256 KB or less.' : undefined}
       />
-    </Sheet>
+    </EditSheet>
   )
 }
 
@@ -1030,7 +1022,7 @@ export function Schedules({ workflow }) {
               <Button
                 tone="small ghost"
                 aria-label={'Run history · ' + name}
-                onClick={() => go('Runs', { job: name })}
+                onClick={() => go('Stats', { tab: 'Runs and skips', project: project.id, job: name })}
               >
                 History
               </Button>
@@ -1067,7 +1059,7 @@ export function Schedules({ workflow }) {
         })}
       </Panel>
       <div className="gl-row">
-        <Button tone="ghost" onClick={() => go('Runs')}>
+        <Button tone="ghost" onClick={() => go('Stats', { tab: 'Runs and skips', project: project.id })}>
           View all runs and skips
         </Button>
       </div>

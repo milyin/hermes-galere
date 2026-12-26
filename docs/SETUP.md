@@ -201,7 +201,7 @@ A separate App used only for configuration backup needs **Contents** read and wr
 First [download the App’s private key](#download-the-private-key). You can select the file directly from Downloads. Hermes keeps the key itself and discards the path.
 
 1. In **Prerequisites → Set up GitHub App**, enter the numeric **App ID** and choose **Continue to access**. Use the default Hermes profile over localhost or HTTPS. If the key is already in Hermes, go straight to **Check App**.
-2. Choose **Import .pem** and select the file. The browser sends the contents without the filename or path. The same button is available under **Project → GitHub access** for an existing project.
+2. Choose **Import .pem** and select the file. The browser sends the contents without the filename or path. The same button is available under **Projects → project name → Settings → GitHub access** for an existing project.
 3. Wait for **Key imported**. Galère checks that Hermes can read the saved key back. You can now delete the downloaded file. Import saves the key immediately, even if you close the form without saving a project.
 4. Select **Check App**. Galère tests the key and installation permissions on GitHub. Once the other [prerequisites](#prerequisites) are ready, choose **Connect a project**. You’ll verify the specific repository, branch and account there.
 
@@ -230,7 +230,7 @@ The key store requires a JSON map of App IDs to base64 keys. An unsupported sett
 Open [**Settings → GitHub**](images/github-settings.png) in the default Hermes profile. **Add App** opens the setup guide. The list includes keys imported from the command line and from project setup. Each row shows the App ID, the bot name when known and the services and projects that use the key.
 
 - **Service profiles** apply across projects. Choose an App for the Repair Service before [enabling publication](#review-a-local-repair). The Technician can have an App assigned but has no GitHub actions.
-- **Project profiles** apply to the selected project. Choose a GitHub Manager or Project Manager App for each repository. Galère looks up the installation, reuses a matching alias or adds one, and saves the assignment to project Git. Choose **Repository default** to clear an override. [Worker assignments](#several-repositories-or-apps) stay in **Project → General**.
+- In **Project profiles**, select the project to configure. Choose a GitHub Manager or Project Manager App for each repository. Galère looks up the installation, reuses a matching alias or adds one, and saves the assignment to project Git. Choose **Repository default** to clear an override. [Worker assignments](#several-repositories-or-apps) stay in **Projects → project name → Settings → General**.
 
 To remove a key, clear or change its assignments first, including any backup. Choose **Remove** and confirm. Keep a secure backup if you plan to use the key again. Removing it from Hermes leaves the GitHub App, its installations and unused project aliases in place.
 
@@ -240,7 +240,7 @@ Complete [Prerequisites](#prerequisites) first. Connecting creates a paused proj
 
 ### Enter repository details
 
-Open **Galère → Connect a project**. For additional projects use **Add project** in the header or **Settings → System → Connect a project**. To recover a previous configuration, choose [Restore backup](#7-back-up-or-restore-configuration) instead.
+Open **Galère → Connect a project**. For additional projects use **Projects → Add project** or **Settings → System → Connect a project**. To recover a previous configuration, choose [Restore backup](#7-back-up-or-restore-configuration) instead.
 
 | Field | Example | How Galère uses it |
 |---|---|---|
@@ -271,7 +271,7 @@ Choose **Verify access**. **Back** preserves answers in the current dialog. Clos
 | Unverified | Check the key, installation, network and reported error. A failed request leaves the check unresolved. |
 | Not checked | Fix the App connection first so Galère can read the repository. |
 
-Choose **Check again** after a fix. To test changes later, open **Project → GitHub access → Verify access**. This checks the draft. Saving changes to repository access, the target branch, operator or label runs fresh checks before activating them. If a check fails, keep your draft open and use **View diagnostic log** to [trace the attempt](SCHEDULES.md#diagnostic-log).
+Choose **Check again** after a fix. To test changes later, open **Projects → project name → Settings → GitHub access → Verify access**. This checks the draft. Saving changes to repository access, the target branch, operator or label runs fresh checks before activating them. If a check fails, keep your draft open and use **View diagnostic log** to [trace the attempt](SCHEDULES.md#diagnostic-log).
 
 For a first project, keep the supplied workflow. If you already have a trusted team and pipeline definition, select **Use an existing workflow.yaml** on the review page. Choose a file or paste the text and select **Validate workflow**. [Reusing a workflow](CONFIGURATION.md#reuse-a-workflow) leaves the repository, operator and credentials on this installation.
 
@@ -287,7 +287,7 @@ Choose **Enter App details manually** under the GitHub App selector. Paste the p
 Under **Coding tools**, select a CLI for each Worker if both are ready. For example, choose **Copilot** for Reviewer and leave Developer on **Codex**. With only one CLI ready, all new Workers use it. If you supply a `workflow.yaml`, its settings take precedence.
 
 1. Choose **Create project → Keep paused** to customize it first. Galère rechecks the tools and the selected repository access before saving. If a check fails, keep the dialog open, fix the problem and retry with your existing answers.
-2. In **Workflow → Team**, review the Workers' models and reasoning settings. A blank model uses the [default for that CLI or profile](PIPELINES.md#choose-a-model-and-instructions). Add build and test commands, repository conventions and project boundaries under **Project → General → Project instructions**. Role-specific prompt overrides belong in **Workflow → Team → Edit**. Put the task itself in the issue.
+2. In **Workflow → Team**, review the Workers' models and reasoning settings. A blank model uses the [default for that CLI or profile](PIPELINES.md#choose-a-model-and-instructions). Add build and test commands, repository conventions and project boundaries under **Projects → project name → Settings → General → Project instructions**. Role-specific prompt overrides belong in **Workflow → Team → Edit**. Put the task itself in the issue.
 3. Check **Workflow → Schedules**. The GitHub Manager's `intake` pass runs every ten minutes in UTC. The Architect runs daily at 08:00 UTC and [reacts to new evidence](SCHEDULES.md#scheduler-and-schedules). It can create issues and label them for work. Review the project direction and costs before enabling automation. The Technician schedule starts disabled. The Reviewer independently checks the whole goal on each umbrella card. The Project Manager is interactive. One Worker slot is allocated to the project by default.
 
 ### Give Staff access to models
@@ -320,7 +320,7 @@ For a complete exercise, [follow your first issue](FIRST-ISSUE.md). For question
 
 Start with a small, testable issue that you write as the configured operator. For example, document a missing command in the repository README and check that it works in a clean checkout. State the expected evidence. Apply the intake label.
 
-1. Wait for the next Manager pass or select **Workflow → Schedules → intake → Run now**. **Runs** records intake. **Cards** shows a single card for the issue. If a Manager pass is already running, the next occurrence is skipped.
+1. Wait for the next Manager pass or select **Workflow → Schedules → intake → Run now**. **Stats → Runs and skips** records intake. **Cards** shows a single card for the issue. If a Manager pass is already running, the next occurrence is skipped.
 2. The Developer works from the issue, publishes a branch and signed PR and checks the published revision. The Reviewer checks it in a separate checkout. Open the card to follow each invocation and its transcript. Requested changes return to development.
 3. When **Overview** asks for approval, review the PR, its base branch, automated checks and the independent review. Approve the current PR head from the operator account to tie your approval to that commit. For several PRs, approve each current head. You can also explicitly accept the complete set in an [issue comment](CARDS.md#approval-and-delivery). Give change requests on GitHub if more work is needed.
 4. On the next Manager pass the operator's agreement is checked. The Merger waits for unresolved prerequisites. It checks the integration locally before pushing. The Manager verifies delivery and closes the issue on a later pass.
@@ -330,7 +330,7 @@ Start with a small, testable issue that you write as the configured operator. Fo
 
 Use ordinary issue URLs in PRs. Avoid closing keywords such as `Fixes #12`, automatic merge rules and competing automations that could close issues before the Manager verifies all deliveries. Keep your repository's own protections. Bot role boundaries are instructions and workflow checks. A Worker that has repository write access can act directly through GitHub.
 
-An issue from an outside contributor needs an explicit comment from the configured operator authorizing intake by default. Labeling alone does not grant that authorization. Use **Project → General → Outside contributions** only if you intend to change that policy. Removing an intake label leaves an existing card in place. Closed issues are ignored for intake. A parked card reserves its issue. Deleting the card permits a new intake with fresh context if the issue is still eligible.
+An issue from an outside contributor needs an explicit comment from the configured operator authorizing intake by default. Labeling alone does not grant that authorization. Use **Projects → project name → Settings → General → Outside contributions** only if you intend to change that policy. Removing an intake label leaves an existing card in place. Closed issues are ignored for intake. A parked card reserves its issue. Deleting the card permits a new intake with fresh context if the issue is still eligible.
 
 ### Taking control
 
@@ -344,21 +344,21 @@ To chat in the WebApp, open a card and choose **View log** for a Worker. Reading
 
 Start with a connected project. You can [define the team and pipelines](PIPELINES.md), [change schedules](SCHEDULES.md) and assign separate Apps to roles. See the [configuration reference](CONFIGURATION.md) for all fields and defaults.
 
-Use **Workflow → Team** for named Workers, their role, harness, model, reasoning level, instructions and memory. Assign Apps in **Project → General**. Scheduled Workers get a new thread each time. The most recent 12,000 characters of their own project memory are included in work prompts. Use **Memory** to review, correct or shorten the notes. Each Worker has a separate file in the project's configuration Git. A Worker can also return a short memory update with a result.
+Use **Workflow → Team** for named Workers, their role, harness, model, reasoning level, instructions and memory. Assign Apps in **Projects → project name → Settings → General**. Scheduled Workers get a new thread each time. The most recent 12,000 characters of their own project memory are included in work prompts. Use **Memory** to review, correct or shorten the notes. Each Worker has a separate file in the project's configuration Git. A Worker can also return a short memory update with a result.
 
 In [**Workflow**](PIPELINES.md), open **Operations** to review each Worker’s prompt, choices and evidence requirements. Open **Pipelines** to follow the routes. `develop` takes a delivery through development, review, your decision and integration. A `report` result transfers the card to `report` for discussion. The `umbrella` label selects the objective pipeline for goals. Ordinary tasks use the default pipeline. The first dispatch captures the routes, Worker settings and prompts for the whole card. Waiting cards still pick up changes. See [when workflow edits apply](PIPELINES.md#change-a-running-pipeline).
 
-In **Workflow → Schedules**, use a preset or enter five numeric cron fields in UTC. Check the preview of the next three times in your local time zone. For example, `0 8 * * 1-5` runs at 08:00 UTC on weekdays. Customize the Architect’s instructions, choose when to revisit plans or add other Worker jobs. Choose **Apply to draft** and **Save changes**. **Run now** works on disabled schedules when the project is active. Each Worker consumes one project slot. Staff use their own Hermes processes. Read skip reasons under **Runs**. Skipped occurrences create no backlog. Keep the one-minute Hermes scheduler enabled for dispatch, result collection, maintenance and sync.
+In **Workflow → Schedules**, use a preset or enter five numeric cron fields in UTC. Check the preview of the next three times in your local time zone. For example, `0 8 * * 1-5` runs at 08:00 UTC on weekdays. Customize the Architect’s instructions, choose when to revisit plans or add other Worker jobs. Choose **Apply to draft** and **Save changes**. **Run now** works on disabled schedules when the project is active. Each Worker consumes one project slot. Staff use their own Hermes processes. Read skip reasons under **Stats → Runs and skips**. Skipped occurrences create no backlog. Keep the one-minute Hermes scheduler enabled for dispatch, result collection, maintenance and sync.
 
 ### Several repositories or Apps
 
-Open **Project → General → Project resources** and choose **Add GitHub repository**. Enter the repository URL or `owner/repo`, choose its **Destination branch** and select its **Default App**. Repeat for each repository. The example below sends code changes to `main` and documentation changes to `release/2`.
+Open **Projects → project name → Settings → General → Project resources** and choose **Add GitHub repository**. Enter the repository URL or `owner/repo`, choose its **Destination branch** and select its **Default App**. Repeat for each repository. The example below sends code changes to `main` and documentation changes to `release/2`.
 
 [![Two GitHub repositories with different destination branches](images/project-resources.png)](images/project-resources.png)
 
 Each Worker gets a separate checkout for each repository in the [card scratch directory](CARDS.md#sessions-and-card-scratch-directories). Its prompt lists the resource types, destination branches, checkout names, identities and environment variable names for Git and `gh`. A single issue can cover coordinated PRs in several repositories. Each PR body must include that issue's full URL. Use separate issues with explicit dependencies for separate tasks.
 
-To assign a separate identity to the Reviewer, open **Project → GitHub access → Add App**.
+To assign a separate identity to the Reviewer, open **Projects → project name → Settings → GitHub access → Add App**.
 
 1. Choose a local alias such as `review`. Register a separate App or choose an existing one, enter its numeric **App ID** and select **Add to draft**.
 2. Install the App on the repository, import its key if needed and use **Find installation** with the correct lookup repository. Each App ID needs one key. Installation IDs and aliases can differ across repository owners.
@@ -368,7 +368,7 @@ To assign a separate identity to the Reviewer, open **Project → GitHub access 
 <details>
 <summary>Make the same change in project.yaml</summary>
 
-Open **Project → project.yaml**. Update these fields in your existing file using your own App and installation IDs. Keep unrelated entries. Choose **Validate**, then **GitHub access → Verify access** and **Save changes**.
+Open **Projects → project name → Settings → project.yaml**. Update these fields in your existing file using your own App and installation IDs. Keep unrelated entries. Choose **Validate**, then **GitHub access → Verify access** and **Save changes**.
 
 ```yaml
 apps:
@@ -402,18 +402,18 @@ Each project has an independent local Git repository under the owner's `plugin-d
 
 To set up automatic synchronization, create a **dedicated, private GitHub repository** that you trust. Initialize its base branch with a README and grant the backup App read and write access to contents. Limit who can update the base. Its configuration can change the operator, repositories, prompts and schedules that drive future work.
 
-1. In **Project → Backup**, check **Sync this project with GitHub**. Enter the repository, App, **Merge from** branch (usually `main`) and **Back up to** branch (for example `galere/active`). Choose a fresh backup branch. Choose **Save changes**, then **Sync now**. An enabled scheduler can sync even while a project is paused.
+1. In **Projects → project name → Settings → Backup**, check **Sync this project with GitHub**. Enter the repository, App, **Merge from** branch (usually `main`) and **Back up to** branch (for example `galere/active`). Choose a fresh backup branch. Choose **Save changes**, then **Sync now**. An enabled scheduler can sync even while a project is paused.
 2. Check that the backup branch contains `workflow.yaml`, `project.yaml` and both files under `.galere/templates/`. The local branch pushes there without force. Galère fetches and merges only the specified base branch. It pushes the merged revision to the backup and leaves the base untouched. The scheduler checks for a project due for sync about every ten minutes, one project per pulse.
 3. If you want to maintain upstream defaults, start from the synchronized backup contents. Publish reviewed changes to the base branch. Keep both YAML files and their template bases. Optional files include `memory/<Worker>.md`, `README.md` and `LICENSE`. Keep GitHub Actions, symlinks, executable files, credentials and unrelated content out of the backup. Make App and backup connection changes locally.
 4. A conflict or invalid document raises an Overview notice and leaves the last working settings active. Reconcile conflicting edits in the base branch using the current backup as a reference. Run **Sync now** again. If someone edited the backup branch directly, preserve the divergent history and choose a fresh backup branch.
 
-To restore on another installation, first stop the old installation from writing to the backup branch. Install Galère and open [Prerequisites](#prerequisites). Set up the backup App and check its key. A backup-only App needs **Contents** read and write access. Choose **Restore backup** on the first page or in **Project → General**. Enter the configuration repository and backup branch. Select the backup App and choose **Find installation → Restore project**. The backup supplies its own base branch. The restored project is paused. Import keys for other Apps in **Project → GitHub access**. Review the saved operator, Apps, labels, branches, models and schedules. Give parallel installations different backup branches and intake labels.
+To restore on another installation, first stop the old installation from writing to the backup branch. Install Galère and open [Prerequisites](#prerequisites). Set up the backup App and check its key. A backup-only App needs **Contents** read and write access. Choose **Restore backup** on the first page or in **Projects**. Enter the configuration repository and backup branch. Select the backup App and choose **Find installation → Restore project**. The backup supplies its own base branch. The restored project is paused. Import keys for other Apps in **Projects → project name → Settings → GitHub access**. Review the saved operator, Apps, labels, branches, models and schedules. Give parallel installations different backup branches and intake labels.
 
 This restores project settings and Worker memory. Local cards, histories, holds, Staff memory, sessions, repair records and credentials remain machine-specific. The next Manager pass can reconstruct cards from open eligible issues. Parked issues with the label can therefore reappear.
 
 ## 8. Maintenance and repair
 
-**Overview → Pause project** stops new work on one project and lets active turns finish. Leave the scheduler enabled until outstanding turns have been collected. **Settings → System → Stop Galère** removes the installation-wide cron job and managed script. It does not terminate running Workers. **Project → General → Remove project** stops the project's work, removes its checkouts, local configuration Git and managed project profiles and retires its cards. Verify the backup first. Remote code and backups stay in place. The shared Technician and Repair Service remain available on the installation.
+**Overview → Pause project** stops new work on one project and lets active turns finish. Leave the scheduler enabled until outstanding turns have been collected. **Settings → System → Stop Galère** removes the installation-wide cron job and managed script. It does not terminate running Workers. **Projects → project name → Settings → General → Remove project** stops the project's work, removes its checkouts, local configuration Git and managed project profiles and retires its cards. Verify the backup first. Remote code and backups stay in place. The shared Technician and Repair Service remain available on the installation.
 
 If removal reports a saved result, leave the scheduler enabled so it can collect the reply. A successful Ollama turn can leave a background command running. If Galère reports one, let it finish or stop it on the host before retrying removal. In either case the deferred request leaves the project and its other runs unchanged.
 
@@ -451,7 +451,7 @@ hermes galere-check --refresh-staff
 
 This requests a plugin reload for each outdated, idle managed profile, then checks the response from that profile. It leaves other profiles and project settings alone.
 
-If work was running during the update, check **Overview → In progress** and **View log**. A running turn can finish on the earlier build. **Reply received** means Galère is waiting for the next scheduler check to apply its result. Follow **Runs** to confirm the next step. Avoid retrying a turn just because you reloaded the WebApp. Use [the scheduler log](SCHEDULES.md#diagnostic-log) if results stop arriving.
+If work was running during the update, check **Overview → In progress** and **View log**. A running turn can finish on the earlier build. **Reply received** means Galère is waiting for the next scheduler check to apply its result. Follow **Stats → Runs and skips** to confirm the next step. Avoid retrying a turn just because you reloaded the WebApp. Use [the scheduler log](SCHEDULES.md#diagnostic-log) if results stop arriving.
 
 | What the check reports | What to do |
 |---|---|
@@ -505,7 +505,7 @@ The Technician reports unresolved faults in [Forum](FORUM.md) to `@RepairService
 | Still exhibits the fault | **Reassessing** while Repair Service adapts the patch in a fresh checkout and retests it. The corrected patch becomes **Applied** and the earlier record becomes **Superseded**. |
 | May have fixed the problem, or a safe correction cannot be verified | **Postponed**. A new incident mentioning Repair Service can prompt a fresh reproduction and a linked correction. Routine updates leave postponed fixes alone. |
 
-Retests run one at a time under the normal machine limits and can use model tokens. A paused scheduler keeps the queue until it resumes. After three inconclusive attempts Galère postpones the fix. A failed review leaves the release running. Follow **Runs → Filter → Trigger → Repair reassessment** and **Settings → Repairs** for the evidence and decision history.
+Retests run one at a time under the normal machine limits and can use model tokens. A paused scheduler keeps the queue until it resumes. After three inconclusive attempts Galère postpones the fix. A failed review leaves the release running. Follow **Stats → Runs and skips → Filter → Trigger → Repair reassessment** and **Settings → Repairs** for the evidence and decision history.
 
 **How a local repair works.** Galère verifies the patch against a separate Git index, checks the Python files and browser build and associates the resulting tree with just the current Git commit using a local Git replacement. Hermes keeps the original branch, remote and revision. The next upstream commit checks out cleanly, even for overlapping edits. An exact older in-place repair can be recognized from its recorded patch. Galère preserves unrelated edits. See [the installation details](HERMES.md#local-repairs-and-hermes-updates) for Git inspection commands.
 
@@ -558,11 +558,11 @@ The latest reply must still authorize each write. Withdrawing approval stops sub
 | No progress after a group of tasks | Open [Project direction](CARDS.md#umbrella-issues). Check outstanding links, holds and dependencies on the umbrella card. Its assessment runs without a schedule. For a project-wide review inspect the planning log, schedule and optional triggers. |
 | Verifying reply | Open the card’s run log. Galère keeps the answer and retries verification automatically. Check access and connectivity if it persists. |
 | A Worker keeps returning invalid replies | Open **Stats → Replies**. Inspect the field and the correction in **View log**, then try a sample in [Test reply](PIPELINES.md#test-a-reply). A running card keeps its captured contract. |
-| Manager sees no task | Check open state, exact repository, intake label and external authorization. Read **Runs** and the last Manager run. Test the managed profile's model access. |
+| Manager sees no task | Check open state, exact repository, intake label and external authorization. Read **Stats → Runs and skips** and the last Manager run. Test the managed profile's model access. |
 | Waiting for delivery | Check the operator account, current PR heads, signed review comments and outstanding dependencies. The issue URL must be present in each PR body. |
 | A run stalled | Inspect its session and events. Check resource floors, access, model reasoning support, approvals and the checkout. Retry keeps the original workflow. To use edited settings, restart the card after preserving unpublished work or have the Technician repair it. |
 | Project is active but no Worker starts | Check **Overview → Worker slots** for [project and global usage](SCHEDULES.md#worker-slots) and **Stats** for CPU, memory or disk refusal markers. Also check operator holds, missing Workers and the project's next due Manager pass. |
 | Staff have not answered a Forum message | Check the selected recipients and the status beside each mention. [Check delivery](FORUM.md#what-happens-after-a-mention) and open the linked run log. |
-| Frequent missed runs | Check **Runs** for overlap, slow invocations and resource pressure. Adjust intervals or project slots before increasing the alert threshold. |
+| Frequent missed runs | Check **Stats → Runs and skips** for overlap, slow invocations and resource pressure. Adjust intervals or project slots before increasing the alert threshold. |
 
 Use the [WebApp API and Staff reference](API.md) for request formats, [the contracts](CONTRACTS.md) to interpret recorded states and [the test guide](TESTING.md) to reproduce an incident without real credentials. Redact private links, transcripts, local paths and customer material before sharing a report.
