@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import re
 import subprocess
 import tempfile
 import time
@@ -24,6 +26,56 @@ def _command(folder, env, *args, data=b""):
         raise Error(
             f"Could not run {args[0]} on the gateway. Check its installation and permissions."
         ) from None
+
+
+def _harness_version(store, name, backend=None):
+    args = ["--no-auto-update"] if name == "copilot" else []
+    env = host.environment(host.home(store), worker=True)
+    try:
+        if name == "ollama":
+            if backend != "cpu":
+                return ollama.service_version(store)
+            if not ollama.cpu_available(store):
+                return None
+            # Only the optional offline runner uses the installed client version.
+            with tempfile.TemporaryDirectory(dir=store.root) as folder:
+                local = dict(
+                    PATH=env.get("PATH", os.defpath), HOME=folder, LC_ALL="C", OLLAMA_HOST=ollama.URL
+                )
+                output = _command(folder, local, name, "--version")
+            # A running service replaces the offline runner for the next discovery.
+            if b"ollama version is" in output:
+                return None
+            match = re.search(rb"client version is (\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)", output)
+            return "cpu:" + match[1].decode("ascii") if match else None
+        output = _command(store.root, env, name, *args, "--version")
+    except (Error, OSError):
+        return None
+    # Keep only the version, never CLI diagnostics or update messages.
+    match = re.search(rb"\b\d+\.\d+\.\d+(?:[-+][\w.+-]+)?", output.partition(b"\n")[0])
+    return match[0].decode("ascii") if match else None
+
+
+def _check_harness(name):
+    if not isinstance(name, str) or name not in harness.NAMES:
+        raise InvalidFields({"harness": "Choose codex, copilot or ollama."})
+
+
+def cached_models(store, name):
+    """Picker hints only. Setup, project validation and runs still check live access."""
+    _check_harness(name)
+    key = "worker-models-" + name
+    with store.transaction(read=True) as tx:
+        saved = tx.option(key)
+    if not saved:
+        return None
+    if saved["version"] == _harness_version(store, name, saved.get("backend")):
+        return saved["catalog"]
+    # A concurrent refresh may have replaced the entry during the version probe.
+    with store.transaction("operator") as tx:
+        if tx.option(key) == saved:
+            tx.execute("DELETE FROM options WHERE name=?", key)
+    return None
 
 
 def _git(store):
@@ -111,8 +163,7 @@ def require_tools(store, cfg=None, *, captured=(), selected=None):
     """An installation needs one harness. A project needs each harness its Workers will use."""
     workers = []
     if selected is not None:
-        if not isinstance(selected, str) or selected not in harness.NAMES:
-            raise InvalidFields({"harness": "Choose codex, copilot or ollama."})
+        _check_harness(selected)
         required = {selected}
     elif cfg:
         workers = [
@@ -145,6 +196,16 @@ def require_tools(store, cfg=None, *, captured=(), selected=None):
         except Error as exc:
             note = " Started cards keep their settings until restarted." if saved else ""
             raise InvalidFields({"prerequisites": f"{name} · {exc}{note}"}) from None
+    if selected is not None:
+        key = "worker-models-" + selected
+        backend = access[selected].get("backend")
+        version = _harness_version(store, selected, backend)
+        with store.transaction("operator") as tx:
+            if version:
+                catalog = {k: access[selected][k] for k in ("model", "models")}
+                tx.set_option(key, dict(version=version, backend=backend, catalog=catalog))
+            else:
+                tx.execute("DELETE FROM options WHERE name=?", key)
     return access
 
 

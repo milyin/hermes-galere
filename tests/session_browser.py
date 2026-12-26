@@ -14,6 +14,65 @@ from .test_github import key
 from .usability import run_browser_tasks
 
 
+def manual_models(w):
+    def save():
+        w.click("Apply to draft")
+        w.click("Save changes")
+        expect(w.button("Save changes")).to_have_count(0)
+        return w.home.overview()["project"]["config"]["workers"]["Architect"]
+
+    # A paused project can be prepared before the target account is available.
+    w.click("Edit Architect")
+    w.field("Model").fill("provider-model")
+    w.field("Reasoning").select_option("xhigh")
+    save()
+    w.click("Edit Developer")
+    w.click("Load Codex models")
+    w.contains("Default · fixture-model")
+    w.click("Cancel")
+
+    w.click("Edit Architect")
+    w.contains("Saved list · 2 models")
+    expect(w.field("Model").locator("option:checked")).to_have_text("provider-model (not listed)")
+    w.field("Role prompt").fill("Review project priorities.")
+    expect(w.button("Apply to draft")).to_be_enabled()
+    w.home.login = False
+    w.click("Check models again")
+    w.contains("codex login")
+    w.contains("Saved list · 2 models")
+    saved = save()
+    assert saved["prompt"] == "Review project priorities."
+    assert saved["model"] == "provider-model" and saved["effort"] == "xhigh"
+
+    w.click("Edit Architect")
+    w.click("Enter model ID")
+    expect(w.field("Model")).to_have_value("provider-model")
+    expect(w.field("Reasoning")).to_have_value("xhigh")
+    w.field("Model").fill("another-provider-model")
+    w.click("Choose from list")
+    expect(w.field("Model")).to_have_value("another-provider-model")
+    expect(w.field("Reasoning")).to_have_value("xhigh")
+    w.click("Enter model ID")
+    w.field("Model").fill("fast-codex")
+    w.click("Check models again")
+    w.contains("codex login")
+    w.contains("Saved list · 2 models")
+    expect(w.field("Model")).to_be_editable()
+    expect(w.field("Reasoning")).to_have_value("xhigh")
+    w.audit("manual-model-after-failed-refresh")
+    saved = save()
+    assert saved["model"] == "fast-codex" and saved["effort"] == "xhigh"
+
+    w.home.login = True
+    w.click("Edit Architect")
+    w.contains("Saved list · 2 models")
+    expect(w.field("Reasoning").locator("option:checked")).to_have_text("xhigh (not listed)")
+    expect(w.button("Apply to draft")).to_be_enabled()
+    w.field("Model").select_option("fixture-model")
+    expect(w.field("Reasoning")).to_have_value("high")
+    save()
+
+
 def scenarios(w):
     home = w.home
     app = home.service
@@ -81,10 +140,30 @@ def scenarios(w):
     shell.check()
     w.contains("publish to GitHub without asking")
     w.audit("ollama-models")
+    checks = home.actions.count("check_tools")
+    w.field("Harness").select_option("codex")
+    w.contains("Saved list · 2 models available. Default · fixture-model")
+    expect(shell).to_have_count(0)
+    w.field("Harness").select_option("ollama")
+    w.contains("Saved list · 2 models available. Default · qwen2.5-coder:7b")
+    assert home.actions.count("check_tools") == checks
+    expect(shell).not_to_be_checked()
+    w.click("Enter model ID")
+    expect(w.field("Model")).to_have_value("example:3b")
+    w.field("Model").fill("custom:7b")
+    expect(w.root.get_by_label("Reasoning", exact=True)).to_have_count(0)
+    w.click("Choose from list")
+    expect(w.field("Model")).to_have_value("custom:7b")
+    expect(w.button("Apply to draft")).to_be_enabled()
+    w.field("Model").select_option("example:3b")
+    w.click("Check models again")
+    w.has("2 models available. Default · qwen2.5-coder:7b")
+    assert home.actions.count("check_tools") == checks + 1
+    expect(shell).not_to_be_checked()
     w.field("Harness").select_option("copilot")
     expect(w.field("Model")).to_have_value("fixture-copilot")
     expect(w.field("Reasoning")).to_have_value("max")
-    w.audit("copilot-models")
+    w.contains("Saved list · 2 models")
     w.click("Apply to draft")
     w.tab("workflow.yaml")
     raw = w.root.get_by_role("textbox", name="workflow.yaml", exact=True).input_value()
@@ -92,6 +171,47 @@ def scenarios(w):
     w.click("Save changes")
     expect(w.button("Save changes")).to_have_count(0)
     assert home.overview()["project"]["config"]["workers"]["Reviewer"]["effort"] == "max"
+    w.tab("Team")
+    checks = home.actions.count("check_tools")
+    w.click("Edit Developer")
+    w.contains("Saved list · 2 models available. Default · fixture-model")
+    w.click("Cancel")
+    w.click("Edit Reviewer")
+    w.contains("Saved list · 2 models available. Default · fixture-copilot")
+    expect(w.field("Reasoning")).to_have_value("max")
+    assert home.actions.count("check_tools") == checks
+    w.audit("copilot-models")
+    home.copilot_login = False
+    w.click("Check models again")
+    w.contains("copilot login")
+    w.contains("Saved list · 2 models")
+    home.copilot_login = True
+    w.click("Check models again")
+    w.has("2 models available. Default · fixture-copilot")
+    assert home.actions.count("check_tools") == checks + 2
+    w.field("Harness").select_option("codex")
+    w.contains("Saved list · 2 models available. Default · fixture-model")
+    w.click("Check models again")
+    w.has("2 models available. Default · fixture-model")
+    assert home.actions.count("check_tools") == checks + 3
+    home.versions["ollama"] = "0.40.26"
+    w.field("Harness").select_option("ollama")
+    expect(w.button("Load Ollama models")).to_be_enabled()
+    expect(shell).not_to_be_checked()
+    expect(w.root.get_by_label("Reasoning", exact=True)).to_have_count(0)
+    home.versions["codex"] = "0.181.0"
+    w.field("Harness").select_option("codex")
+    expect(w.button("Load Codex models")).to_be_enabled()
+    expect(w.field("Model")).to_be_editable()
+    w.field("Harness").select_option("copilot")
+    w.contains("Saved list · 2 models available. Default · fixture-copilot")
+    w.click("Cancel")
+    home.versions["copilot"] = "1.0.130"
+    w.click("Edit Reviewer")
+    expect(w.button("Load Copilot models")).to_be_enabled()
+    expect(w.field("Reasoning")).to_have_value("max")
+    w.click("Cancel")
+    manual_models(w)
     app.projects.pause(project, False)
     home.scheduler(None, True, 1)
     card = app.operator(
