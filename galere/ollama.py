@@ -60,9 +60,10 @@ def _call(args, data, check, timeout):
         raise Error("Could not start the Ollama client. Check curl and the local installation.") from None
 
 
-def _request(store, check, timeout, *, backend="http", payload=None):
+def _request(store, check, timeout, *, backend="http", payload=None, endpoint="/api/tags"):
     """Use only the native loopback API. No redirects, proxies, pulls or cloud authentication."""
-    endpoint = "/api/tags" if payload is None else "/api/chat"
+    if payload is not None:
+        endpoint = "/api/chat"
     data = b"" if payload is None else encode(payload).encode()
     if backend == "cpu":
         args = [host.home(store) / "bin" / "galere-ollama-cpu", endpoint]
@@ -104,6 +105,18 @@ def _request(store, check, timeout, *, backend="http", payload=None):
         raise Error("Invalid response from local Ollama.") from None
 
 
+def service_version(store):
+    """Check the same local server that supplies the tags, without loading the tags again."""
+    version = _request(store, lambda: None, 5, endpoint="/api/version").get("version")
+    if isinstance(version, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:[-+][a-zA-Z0-9_.+-]+)?", version):
+        return version
+    return None
+
+
+def cpu_available(store):
+    return os.access(host.home(store) / "bin" / "galere-ollama-cpu", os.X_OK)
+
+
 def check_access(store, check=lambda: None, *, http_only=False):
     """Read installed tags without loading a model. Pin one transport for the entire turn."""
     backend = "http"
@@ -112,7 +125,7 @@ def check_access(store, check=lambda: None, *, http_only=False):
     except ConnectionRefusedError:
         # An optional, owner-installed CPU runner can use the same local weights
         # on machines where the service is stopped or loopback is unavailable.
-        if http_only or not os.access(host.home(store) / "bin" / "galere-ollama-cpu", os.X_OK):
+        if http_only or not cpu_available(store):
             raise Error(
                 f"Cannot reach local Ollama at {URL}. Start the service and retry discovery."
             ) from None

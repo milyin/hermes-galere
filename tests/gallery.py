@@ -329,8 +329,11 @@ def pipeline_guide(w, folder):
     w.nav("Team")
     w.click("Add Worker")
     w.field("Name").fill("Librarian")
+    w.home.tools["ollama"] = True
+    w.home.service.operator("check_tools", {"harness": "ollama"})
     w.field("Harness").select_option("ollama")
-    w.field("Model").fill("qwen2.5-coder:7b")
+    w.contains("Saved list · 2 models available. Default · qwen2.5-coder:7b")
+    w.field("Model").select_option("qwen2.5-coder:7b")
     w.field("Role prompt").fill(
         "Summarize the five most recent commits in three bullets. Include commit hashes for reference."
     )
