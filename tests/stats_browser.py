@@ -39,7 +39,8 @@ def scenarios(w):
     home.engine.dispatch()
     folder = home.store.root / "work/cards" / card / "Developer"
     folder.mkdir(parents=True)
-    (folder / "test").write_bytes(b"x" * 1024 * 1024)
+    disk_sample = folder / "test"
+    disk_sample.write_bytes(b"x" * 1024 * 1024)
     home.now += 120
     plan = home.engine.now(project, "plan")
     assert plan and home.engine.now(project, "intake")
@@ -265,6 +266,8 @@ def scenarios(w):
     w.field("Stats").check()
     w.has("Machine health · shared")
     home.finish()  # GitHub Manager
+    # The disk usage checks are complete. Review requires a clean card workspace.
+    disk_sample.unlink()
     home.finish("accept")  # Reviewer
     deleted = home.service.operator(
         "card.create", dict(project=project, title="Discarded", links={"task": "work:discarded"})
