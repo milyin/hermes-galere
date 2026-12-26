@@ -3,11 +3,12 @@ from copy import deepcopy
 import pytest
 
 from galere import documents, prompts, runtime, workspace
+from galere.config import Project
 from galere.github import canonical, reference
 from galere.manager import InvalidAgreement, Manager
 from galere.store import Error
 
-from .fake import HEAD, ISSUE, PR, Lab, item
+from .fake import HEAD, ISSUE, PR, Lab, item, project
 from .test_cards import change
 
 A = dict(id=1, installation=1, slug="example")
@@ -587,7 +588,7 @@ def test_linking_existing_card_to_github_reserves_issue_and_requires_external_ev
         lab.operator("card.edit", card=other, links=refs)
     with pytest.raises(Error, match="original task"):
         lab.operator("card.edit", card=bound, links={"task": ISSUE + "2"})
-    with pytest.raises(Error, match="external workspace"):
+    with pytest.raises(Error, match="on GitHub"):
         lab.operator("card.accept", card=bound)
     assert lab.board()[other]["source"] is None
 
@@ -896,9 +897,7 @@ def test_operator_pr_comment_rechecked_before_integration_and_closure(tmp_path, 
     assert lab.forge.issues[ISSUE]["state"] == "open"
 
 
-def test_stale_after_wait_returns_to_approval_without_invoking_codex(tmp_path, monkeypatch):
-    lab = Lab(tmp_path)
-    card = deliver(lab)
+def invalidate_preflight(lab, card, monkeypatch, prepare):
     lab.forge.approve()
     lab.tool("confirm", card=card)
     r = lab.engine.reserve_next(lab.project)
@@ -912,11 +911,78 @@ def test_stale_after_wait_returns_to_approval_without_invoking_codex(tmp_path, m
         def grants(self, *_):
             return {"demo/project": "fixture"}
 
-    runtime.supervise(lab.store, r["id"], apps=Apps(), prepare=lambda *_: ())
+    runtime.supervise(lab.store, r["id"], apps=Apps(), prepare=prepare)
     assert lab.engine.collect(r["request"])
-    assert lab.board()[card]["phase"] == "approval" and not lab.board()[card]["acceptance"]
-    assert lab.service.read("overview", {})["notices"][0]["kind"] == "approval"
     assert "approval.invalidated" in [e["kind"] for e in lab.service.read("activity", {})]
+
+
+@pytest.mark.parametrize("stage", ["preflight", "closure"])
+@pytest.mark.parametrize("case", ["clean", "dirty", "custom"])
+def test_stale_approval_rechecks_card_scratch(tmp_path, monkeypatch, stage, case):
+    cfg = Project.parse(project())
+    if case == "custom":
+        cfg["pipelines"]["develop"]["states"]["close"]["on"]["stale"] = {"to": "develop"}
+    lab = Lab(tmp_path, **cfg)
+    card = deliver(lab)
+    session = next(e["session"] for e in lab.trace if e.get("worker") == "Reviewer")
+    artifact = None
+
+    def prepare(store, run, *_):
+        nonlocal artifact
+        artifact = workspace.directory(store, run) / ".tmp" / "output"
+        artifact.parent.mkdir(parents=True, exist_ok=True)
+        if case != "clean":
+            artifact.write_text("keep")
+        return ()
+
+    if stage == "preflight":
+        invalidate_preflight(lab, card, monkeypatch, prepare)
+        reason = "Delivery changed while waiting for integration"
+    else:
+        run = agreement(lab, card)
+        prepare(lab.store, run)
+        lab.forge.merge(run)
+        lab.act("Merger")
+        lab.forge.pulls[PR]["reviews"][-1]["state"] = "DISMISSED"
+        with pytest.raises(InvalidAgreement) as exc:
+            lab.tool("close", card=card)
+        reason = str(exc.value)
+
+    row = lab.board()[card]
+    assert not row["acceptance"] and reason in row["reason"]
+    assert lab.forge.issues[ISSUE]["state"] == "open"
+    notices = [n for n in lab.service.read("overview", {})["notices"] if n["kind"] == "approval"]
+    if case == "clean":
+        assert row["phase"] == "approval" and len(notices) == 1
+        return
+    assert artifact.read_text() == "keep" and not notices
+    if case == "custom":
+        assert row["node"] == "develop" and row["reason"] == reason
+        return
+    assert row["phase"] == "work" and row["node"] == "review" and row["purpose"] == "resend"
+    lab.engine.tick()
+    retry = lab.active("Reviewer")
+    assert retry["session"] == session
+    assert "outside the card checkouts" in retry["context"]["previous_error"]
+    assert reason in retry["context"]["previous_error"]
+
+
+def test_restart_during_stale_closure_check_supersedes_approval(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    land(lab, card)
+    lab.forge.pulls[PR]["reviews"][-1]["state"] = "DISMISSED"
+
+    def restart(store, review, cfg, apps):
+        assert review["worker"] == "Reviewer" and apps is lab.service.apps
+        lab.operator("card.restart", card=card)
+
+    monkeypatch.setattr(workspace, "verify_review", restart)
+    with pytest.raises(Error, match="Card changed during verification"):
+        lab.tool("close", card=card)
+    row = lab.board()[card]
+    assert row["generation"] == 2 and row["phase"] != "approval"
+    assert lab.forge.issues[ISSUE]["state"] == "open"
 
 
 def test_coordinated_repositories_and_mechanical_change(tmp_path):

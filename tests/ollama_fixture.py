@@ -23,8 +23,13 @@ from .process_fixture import Local
 def supervise(root, run_id, phase):
     apps = Local()
     apps.client = None
+    fast_reply = phase in {"reply", "commit", "contention"}
+    start = time.monotonic()
 
     def monotonic():
+        if fast_reply:
+            # Keep both barriers inside one supervisor heartbeat even on a busy host.
+            return start
         # Advance only the supervisor's turn deadline, never the command clock.
         return time.monotonic() + (86400 if (root / "expire").exists() else 0)
 
@@ -42,6 +47,14 @@ def supervise(root, run_id, phase):
         last = payload["messages"][-1]
         if last["role"] == "tool":
             assert last["content"] == "Exit code 0\n"
+            if fast_reply:
+                if phase == "reply":
+                    script = 'touch "$1/ready"; while [ ! -f "$1/resume" ]; do sleep 0.01; done'
+                    code, _, _ = ollama._call(["sh", "-c", script, "model", str(root)], b"", check, timeout)
+                    assert code == 0
+                with store.transaction(read=True) as tx:
+                    raw = encode(dict(request=tx.run(run_id)["request"], status="ready"))
+                return dict(model=ollama.PREFERRED, done=True, message=dict(role="assistant", content=raw))
             if phase in {"verification", "recovery", "read"}:
                 with store.transaction(read=True) as tx:
                     run = tx.run(run_id)
@@ -59,11 +72,13 @@ def supervise(root, run_id, phase):
                 raise AssertionError("Expected the model request to be interrupted")
             command = "echo $$ > second; touch ready; sleep 1.8; echo late > second-marker"
         else:
-            delay = "while [ ! -f release ]; do sleep 0.05; done" if phase == "read" else "sleep 1.8"
+            delay = "sleep 1.8"
+            if phase == "read" or fast_reply:
+                delay = "while [ ! -f release ]; do sleep 0.05; done"
             command = f"""
                 cat
                 echo $$ > parent
-                sh -c 'echo $$ > pid; {delay}; echo late > marker' >/dev/null 2>&1 &
+                sh -c 'echo $$ > pid; {delay}; echo late >> marker' >/dev/null 2>&1 &
                 while [ ! -s pid ]; do sleep 0.01; done
                 exit 0
             """
@@ -77,6 +92,33 @@ def supervise(root, run_id, phase):
         (root / "before-defer").write_text(str(live_commands(root)))
         return defer(*args, **kwargs)
 
+    complete = runtime.complete
+
+    def save(store, *args, **kwargs):
+        if phase in {"commit", "contention"}:
+            (root / "ready").touch()
+            while not (root / "resume").exists():
+                time.sleep(0.01)
+        if phase == "contention":
+            connect = store.connect
+
+            def trace(statement):
+                if statement == "BEGIN IMMEDIATE":
+                    saving = root / "saving"
+                    (root / "retrying" if saving.exists() else saving).touch()
+
+            def traced_connect():
+                conn = connect()
+                conn.set_trace_callback(trace)
+                return conn
+
+            with patch.object(store, "connect", traced_connect):
+                return complete(store, *args, **kwargs)
+        saved = complete(store, *args, **kwargs)
+        if saved:
+            (root / "at-save").write_text(str(live_commands(root)))
+        return saved
+
     checkout = (root, dict(PATH=os.defpath), [])
     with (
         patch.object(ollama, "_request", request),
@@ -84,6 +126,8 @@ def supervise(root, run_id, phase):
         ExitStack() as stack,
         patch.object(runs, "defer_check", defer_check),
     ):
+        if fast_reply:
+            stack.enter_context(patch.object(runtime, "complete", save))
         if phase == "read":
             api = stack.enter_context(local_github(root))
             forge = api.forge

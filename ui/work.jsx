@@ -85,7 +85,7 @@ const activityNames = {
   'card.park': 'Card parked',
   'card.unpark': 'Card unparked',
   'card.restart': 'Card restarted',
-  'workspace.saved': 'Scratch directory saved on restart',
+  'workspace.saved': 'Card scratch directory saved on restart',
   'card.delete': 'Card deleted',
   'card.terminate': 'Stop requested',
   'card.retry': 'Retry requested',
@@ -106,10 +106,16 @@ const activityNames = {
   'project.label': 'Issue labeled',
   'run.terminate': 'Stop requested',
 }
-const eventName = (kind) => (Object.hasOwn(activityNames, kind) ? activityNames[kind] : title(kind))
+function eventName({ kind, card }) {
+  if (kind === 'workspace.cleaned' || kind === 'workspace.cleanup_failed') {
+    const directory = card ? 'Card scratch directory' : 'Scheduled job directory'
+    return directory + (kind === 'workspace.cleaned' ? ' cleaned' : ' cleanup failed')
+  }
+  return Object.hasOwn(activityNames, kind) ? activityNames[kind] : title(kind)
+}
 const eventReason = (event) => {
   const reason = event.details.reason
-  return reason && ['admission.refused', 'schedule.skipped'].includes(event.kind)
+  return reason && ['admission.refused', 'schedule.skipped', 'project.paused'].includes(event.kind)
     ? skipReason(reason)
     : reason
 }
@@ -124,7 +130,7 @@ function EventList({ events }) {
             <time dateTime={new Date(x.at * 1000).toISOString()}>{format(x.at, true)}</time>
             <span className="gl-dot" style={{ background: paint(x.details.worker || x.actor) }} />
             <div>
-              <b>{eventName(x.kind)}</b>{' '}
+              <b>{eventName(x)}</b>{' '}
               {(x.details.worker || x.details.role) && (
                 <span> · {label(x.details.worker || x.details.role)}</span>
               )}
@@ -171,7 +177,7 @@ function EventList({ events }) {
               <Button
                 tone="ghost"
                 title="View session output"
-                aria-label={'View log for ' + (x.details.worker || row?.title || title(x.kind))}
+                aria-label={'View log for ' + (x.details.worker || row?.title || eventName(x))}
                 onClick={() => open('session', { run: x.run, card: row?.id })}
               >
                 Log
@@ -181,7 +187,7 @@ function EventList({ events }) {
               <button
                 type="button"
                 className="gl-btn ghost"
-                aria-label={'View diagnostic log for ' + eventName(x.kind)}
+                aria-label={'View diagnostic log for ' + eventName(x)}
                 onClick={() => showLogs({ filter: x.log_action, entry: x.log_id })}
               >
                 Log
@@ -201,7 +207,7 @@ export function Events({ search: [filter, set], windowSize: [limit, more] }) {
   const cards = new Map(state.cards.map((c) => [c.id, c.title]))
   const rows = events?.filter((e) =>
     [
-      eventName(e.kind),
+      eventName(e),
       eventReason(e),
       label(e.actor),
       label(e.details.worker),
@@ -403,7 +409,7 @@ function Intake() {
         the work. <Doc topic="planning">Follow a project plan</Doc>
       </p>
       <div className="gl-row">
-        {p.repositories.map((r) => (
+        {p.resources.map((r) => (
           <IssueList key={r.name} repository={r.name} intake={p.label} />
         ))}
       </div>
@@ -609,7 +615,7 @@ export function Overview() {
     <>
       <Heading
         name={p.name}
-        note={p.repositories.map((repo, index) => (
+        note={p.resources.map((repo, index) => (
           <React.Fragment key={repo.name}>
             {index > 0 && ' / '}
             <Link url={'https://github.com/' + repo.name}>{repo.name}</Link> · {repo.branch}
@@ -884,56 +890,71 @@ function CardChoices({ options, selected, change }) {
   )
 }
 
-function TreeLines({ depth, guides, branch = true }) {
+function TreeLines({ depth, guides }) {
   if (!depth) return null
   return (
     <span aria-hidden="true" className="gl-tree-lines">
       {guides.map((level) => <span key={level} style={{ '--level': level }} />)}
-      {branch && (
-        <span className={guides.at(-1) === depth ? 'gl-tree-join' : 'gl-tree-elbow'} />
-      )}
+      <span className={guides.at(-1) === depth ? 'gl-tree-join' : 'gl-tree-elbow'} />
     </span>
   )
 }
 
 function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, span }) {
   const { open } = useApp()
-  // Hidden prerequisites belong to this card. Dependent links are branches
-  // before the visible children, so their lines may need to continue below.
-  function line(name, refs, { dependent = false, more = false } = {}) {
-    if (!refs.length) return null
-    const level = dependent ? depth + 1 : depth
+  const level = depth + 1
+  const lines = [
+    { relation: 'Prerequisites', refs: needs.filter((ref) => ref.hidden) },
+    { relation: 'Also needed by', refs: shared, visible: true },
+    { relation: 'Dependents', refs: filtered },
+  ].filter(({ refs }) => refs.length)
+
+  function links(refs) {
+    return refs.map(({ row, label }, i) => (
+      <React.Fragment key={row.id}>
+        {i > 0 && ', '}
+        <button
+          className="gl-text-btn"
+          title={row.title}
+          aria-label={'Open ' + (label || id(row.id)) + ' · ' + row.title}
+          onClick={() => open('card', { card: row.id })}
+        >
+          {label || id(row.id)}
+        </button>
+      </React.Fragment>
+    ))
+  }
+
+  function filteredLinks(refs) {
+    const active = refs.filter(({ row }) => !row.closed)
+    const closed = refs.filter(({ row }) => row.closed)
     return (
-      <tr className="gl-card-references" style={{ '--depth': level }}>
+      <>
+        Filtered {active.length > 0 && <>open {links(active)}</>}
+        {active.length > 0 && closed.length > 0 && ', '}
+        {closed.length > 0 && <>closed {links(closed)}</>}
+      </>
+    )
+  }
+
+  return lines.map(({ relation, refs, visible }, i) => {
+    // All reference rows are leaves before the visible children.
+    const more = i < lines.length - 1 || hasChildren
+    return (
+      <tr
+        key={relation}
+        className="gl-card-references"
+        style={{ '--depth': level }}
+        title={relation}
+        aria-description={relation}
+      >
         <td colSpan={span}>
-          <TreeLines depth={level} guides={more ? [...guides, level] : guides} branch={dependent} />
-          <p>
-            {name}{' '}
-            {refs.map(({ row, label }, i) => (
-              <React.Fragment key={row.id}>
-                {i > 0 && ', '}
-                <button
-                  className="gl-text-btn"
-                  title={row.title}
-                  aria-label={'Open ' + (label || id(row.id)) + ' · ' + row.title}
-                  onClick={() => open('card', { card: row.id })}
-                >
-                  {label || id(row.id)}
-                </button>
-              </React.Fragment>
-            ))}
-          </p>
+          <TreeLines depth={level} guides={more ? [...guides, level] : guides} />
+          <p>{visible ? <>{relation} {links(refs)}</> : filteredLinks(refs)}</p>
         </td>
       </tr>
     )
-  }
-  return (
-    <>
-      {line('Filtered prerequisites', needs.filter((ref) => ref.hidden))}
-      {line('Also needed by', shared, { dependent: true, more: filtered.length > 0 || hasChildren })}
-      {line('Filtered dependents', filtered, { dependent: true, more: hasChildren })}
-    </>
-  )
+  })
 }
 
 const byFact = {
@@ -1848,7 +1869,7 @@ export function RestartCard({ row, restart }) {
             : 'The card keeps its links.'}
         </p>
         <p>
-          Galère saves the entire card directory on disk, including clean checkouts. Review the saved
+          Galère saves the entire card scratch directory on disk, including clean checkouts. Review the saved
           folder on the card and remove it when safe.
         </p>
       </div>
@@ -1901,7 +1922,7 @@ export function CardSheet({ card }) {
                 onClick={() =>
                   confirm(
                     'Park card',
-                    'Stop work, discard queued messages and remove the entire card folder, including unpublished files. The card still reserves the issue. Unpark to rebuild clean directories and reuse any available harness history.',
+                    'Stop work, discard queued messages and remove the entire card scratch directory, including unpublished files. The card still reserves the issue. Unpark to rebuild clean directories and reuse any available harness history.',
                     'park',
                   )
                 }
@@ -1953,7 +1974,7 @@ export function CardSheet({ card }) {
       </p>
       {saved.length > 0 && (
         <details>
-          <summary>Scratch directories saved on restart ({saved.length})</summary>
+          <summary>Card scratch directories saved on restart ({saved.length})</summary>
           {saved.map((event) => (
             <p key={event.seq}>{event.message}</p>
           ))}

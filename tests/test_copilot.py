@@ -41,6 +41,7 @@ def test_real_mixed_pipeline_and_held_conversation(tmp_path, monkeypatch):
     """Use the production supervisor, real Git, gh and both native session stores."""
     lab = Lab(tmp_path / "store", workers=mixed())
     original = repo(tmp_path / "repo")
+    monkeypatch.setattr(workspace, "repository", lambda _: original)
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / ".codex"))
     monkeypatch.setenv("COPILOT_HOME", str(tmp_path / ".copilot"))
@@ -60,6 +61,7 @@ for cmd in (['gh','auth','git-credential','get'],['git','credential','fill']):
 Path(sys.argv[2]).write_text(os.environ['GH_CONFIG_DIR'])
 """)
     apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture-grant"})
+    lab.engine.apps = apps
     turns = []
 
     def respond(body):

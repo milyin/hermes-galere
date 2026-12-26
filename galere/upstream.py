@@ -18,7 +18,7 @@ def _target(tx, project):
     if row["paused"]:
         raise Error("This project is paused")
     cfg = row["config"]
-    for repo in cfg["repositories"]:
+    for repo in cfg["resources"]:
         if repo["name"].casefold() == REPOSITORY.casefold():
             return repo["branch"], cfg["apps"][repo["app"]]
     raise Error(f"Choose a project configured for {REPOSITORY}")

@@ -496,8 +496,8 @@ const initial = {
 const fieldFor = {
   'backup.name': 'repo',
   'backup.backup': 'backup',
-  'repositories.0.name': 'repo',
-  'repositories.0.branch': 'branch',
+  'resources.0.name': 'repo',
+  'resources.0.branch': 'branch',
   'apps.default.id': 'app',
   'apps.default.slug': 'slug',
   'apps.default.installation': 'install',
@@ -685,7 +685,7 @@ export function Wizard({ restore = false, checked = false }) {
       : {
           name: values.name.trim() || name.split('/')[1],
           operator,
-          repositories: [{ name, branch: values.branch.trim() }],
+          resources: [{ type: 'github_repository', name, branch: values.branch.trim() }],
           label: values.label.trim(),
           apps: { default: app },
         }
@@ -907,7 +907,7 @@ export function Wizard({ restore = false, checked = false }) {
                     restore ? 'Configuration repository' : 'Repository',
                     restore
                       ? 'Use the repository that stores your Galère backup.'
-                      : 'Paste a GitHub URL or enter owner/repository. You can add other repositories later.',
+                      : 'Enter owner/repo or a GitHub URL. Add more project resources later in Project → General.',
                     restore ? 'octocat/galere-config' : 'octocat/widgets',
                   )}
                   {restore ? (
@@ -1398,7 +1398,7 @@ export function Activation({ project, created = false, restore = false }) {
                   </div>
                 )}
                 <div className="gl-row">
-                  {config.repositories.map((r) => (
+                  {config.resources.map((r) => (
                     <IssueList key={r.name} repository={r.name} intake={config.label} />
                   ))}
                 </div>

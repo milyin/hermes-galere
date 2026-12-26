@@ -14,6 +14,10 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from pathlib import Path
 
+from .resources import project_fields
+
+_LOCK_TIMEOUT = 15
+
 # Link events to a short-lived diagnostic record without storing log content
 # in permanent history. Nested operations restore the enclosing log on exit.
 event_log = ContextVar("galere_event_log", default=None)
@@ -49,10 +53,17 @@ _STRUCTURED = {
 
 
 def _row(cursor, values):
-    return {
+    row = {
         col[0]: (json.loads(value) if col[0] in _STRUCTURED and value is not None else value)
         for col, value in zip(cursor.description, values)
     }
+    # Read older projects and already-reserved turns without rewriting stored history.
+    if isinstance(row.get("config"), dict) and "repositories" in row["config"]:
+        row["config"] = project_fields(row["config"])
+    context = row.get("context")
+    if isinstance(context, dict) and isinstance(context.get("project"), dict):
+        context["project"] = project_fields(context["project"])
+    return row
 
 
 SCHEMA = """
@@ -273,6 +284,22 @@ class Tx:
         return row
 
 
+def _begin_write(conn, check_wait):
+    # A single long SQLite busy wait can delay Python's SIGTERM handler past
+    # the scheduler's grace period. Retry only acquisition, never the body.
+    deadline = time.monotonic() + _LOCK_TIMEOUT
+    conn.execute("PRAGMA busy_timeout=100")
+    while True:
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            break
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode != sqlite3.SQLITE_BUSY or time.monotonic() >= deadline:
+                raise
+            check_wait()
+    conn.execute(f"PRAGMA busy_timeout={_LOCK_TIMEOUT * 1000}")
+
+
 class Store:
     def __init__(self, root, *, now=time.time, new_id=None):
         self.root = Path(root)
@@ -308,17 +335,20 @@ class Store:
             conn.close()
 
     def connect(self):
-        conn = sqlite3.connect(self.path, isolation_level=None, timeout=15)
+        conn = sqlite3.connect(self.path, isolation_level=None, timeout=_LOCK_TIMEOUT)
         conn.row_factory = _row
         conn.execute("PRAGMA foreign_keys=ON")
         return conn
 
     @contextmanager
-    def transaction(self, actor="scheduler", *, read=False, at=None):
+    def transaction(self, actor="scheduler", *, read=False, at=None, check_wait=None):
         conn = self.connect()
         try:
             with conn:
-                conn.execute("BEGIN" if read else "BEGIN IMMEDIATE")
+                if check_wait is not None and not read:
+                    _begin_write(conn, check_wait)
+                else:
+                    conn.execute("BEGIN" if read else "BEGIN IMMEDIATE")
                 yield Tx(conn, self.now() if at is None else at, actor, self.ident, root=self.root)
         finally:
             conn.close()

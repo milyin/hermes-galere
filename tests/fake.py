@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import httpx
 
-from galere import cards, prompts, reports, roadmap, runs, runtime
+from galere import cards, prompts, reports, roadmap, runs, runtime, steps, workspace
 from galere.manager import InvalidAgreement, Manager
 from galere.projects import History
 from galere.scheduler import Scheduler, complete
@@ -43,12 +43,13 @@ async def webapp_request(application, route, *, json=None):
 def project(**overrides):
     cfg = dict(
         name="Test",
-        repositories=[dict(name="demo/project")],
         operator="operator",
         label="build",
         schedules={},
         apps=dict(default=dict(id=1, installation=1, slug="example")),
     )
+    if "repositories" not in overrides:
+        cfg["resources"] = [dict(type="github_repository", name="demo/project", branch="main")]
     return {**cfg, **overrides}
 
 
@@ -82,6 +83,9 @@ def reply_evidence(store, run, gh, raw):
         return "", {}
     manager = Manager(store, run["project"], gh, run["context"]["project"])
     try:
+        if steps.has(run["config"], "review", "findings"):
+            # Synthetic turns have no checkout preparation. Provide the empty card directory.
+            workspace.directory(store, run).parent.mkdir(parents=True, exist_ok=True)
         return "", runtime.verify_worker(manager, run, raw, original=run.get("original"))
     except InvalidAgreement as exc:
         return str(exc), {"approval_invalidated": True}

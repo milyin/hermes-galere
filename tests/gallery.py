@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright
 
-from galere import VERSION, activation, diagnostics, host, staff_models, updates
+from galere import VERSION, activation, cards, diagnostics, documents, host, staff_models, updates
 from galere.store import Error, encode
 
 from .browser_engine import add_browser_options, browser_target
@@ -97,7 +97,7 @@ def example(home, *, extra_repositories=(), label="ready"):
     advance(27)
     home.finish()
     advance(14)
-    develop(41, "Remember the selected workspace", 38, 17)
+    develop(41, "Remember the selected project", 38, 17)
     key_card = issue(42, "Support overlapping key rotation", 5)
     home.engine.dispatch()
     advance(30)
@@ -343,6 +343,26 @@ def gallery(w, folder):
     w.has("Saved to project Git")
     assert w.home.overview()["project"]["config"]["priority"] == 9
     capture("project-priority")
+    w.click("Add GitHub repository")
+    w.field("GitHub repository 2").fill("portside/docs")
+    w.field("Destination branch 2").fill("release/2")
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("project-resources")
+    w.root.locator(".gl-panel").filter(has_text="Project resources").screenshot(
+        path=folder / "project-resources.png"
+    )
+    w.tab("project.yaml")
+    area = w.root.get_by_role("textbox", name="project.yaml", exact=True)
+    typed = documents.parse({"project": area.input_value(), "workflow": documents.installed("workflow")})
+    assert [(r["type"], r["name"], r["branch"]) for r in typed["resources"]] == [
+        ("github_repository", "portside/example", "main"),
+        ("github_repository", "portside/docs", "release/2"),
+    ]
+    w.tab("General")
+    w.click("Remove repository 2")
+    assert w.field("Destination branch").input_value() == "main"
+    w.click("Discard")
+    w.click("Discard changes")
     w.nav("Forum")
     w.click("Worker question · Support overlapping key rotation")
     w.field("Your reply").fill(
@@ -408,28 +428,32 @@ def gallery(w, folder):
 
     # Show a branch, a second level and the references left by a search.
     issues = {row["source"].split("/")[-1]: row["id"] for row in w.home.overview()["cards"]}
-    for number, title, parent in (
-        (49, "Publish the rotation guide", "46"),
-        (50, "Test key rotation during a deployment", "42"),
-        (51, "Remove expired keys", "42"),
-        (52, "Update the audit log", "42"),
+    for number, title, parents in (
+        ("51", "Remove expired keys", []),
+        ("52", "Update the audit log", ["42"]),
+        ("53", "Review the examples", []),
+        ("49", "Publish the rotation guide", ["46", "51", "53"]),
+        ("50", "Test key rotation during a deployment", ["42"]),
     ):
-        w.home.service.operator(
+        issues[number] = w.home.service.operator(
             "card.create",
             dict(
                 project=project_id,
                 title=title,
                 links=dict(task=f"https://github.com/portside/example/issues/{number}"),
-                dependencies=[issues[parent]],
+                dependencies=[issues[parent] for parent in parents],
             ),
         )
+    with w.home.store.transaction() as tx:
+        cards.finish(tx, tx.card(issues["51"]))
     w.click("Refresh")
     w.nav("Cards")
     w.click("Tree")
     w.click("Filter")
     w.field("Search cards").fill("rotation")
     w.click("Done")
-    w.contains("Filtered dependents")
+    w.has("Filtered open #52")
+    w.has("Filtered open #53, closed #51")
     capture("card-tree")
     assert not w.failures
 

@@ -1075,10 +1075,10 @@ def test_workspace_devices_and_card_admission(tmp_path, monkeypatch):
     volume.mkdir()
     lab = Lab(
         tmp_path / "data",
-        workspace_root=str(volume),
+        project_scratch_directory=str(volume),
         schedules={"job": {"agent": "Reviewer", "cron": "* * * * *"}},
     )
-    other = lab.service.projects.create(project(name="Other", workspace_root=str(volume)))
+    other = lab.service.projects.create(project(name="Other", project_scratch_directory=str(volume)))
     assert "workspace_disks" not in lab.engine.sample()
     device = lab.store.root.stat().st_dev + 1
     monkeypatch.setattr(scheduler, "workspace_device", lambda root: (volume, device))
@@ -1110,7 +1110,7 @@ def test_park_action_releases_measured_card_folder(tmp_path, monkeypatch, custom
 
     volume = tmp_path / "volume"
     volume.mkdir()
-    lab = Lab(tmp_path / "data", workspace_root=str(volume) if custom else "")
+    lab = Lab(tmp_path / "data", project_scratch_directory=str(volume) if custom else "")
     monkeypatch.setattr(host, "installation", lambda: (lab.store, None))
     monkeypatch.setattr("galere.service.Service", lambda store: lab.service)
     card = lab.create()
@@ -1130,7 +1130,7 @@ def test_park_action_releases_measured_card_folder(tmp_path, monkeypatch, custom
     (outside / "data").write_bytes(os.urandom(2 * 1024 * 1024))
     link = reviewer / "link"
     link.symlink_to(outside, target_is_directory=True)
-    change(lab, lambda cfg: cfg.update(workspace_root=str(outside)))
+    change(lab, lambda cfg: cfg.update(project_scratch_directory=str(outside)))
     queued = lab.create()
 
     def usage(**data):
@@ -1185,10 +1185,10 @@ def test_disk_pressure_only_parks_cards_on_the_affected_volume(tmp_path, second_
     lab = Lab(tmp_path)
     older, healthy = waiting_workspace(lab)
     lab.t += 60
-    change(lab, lambda cfg: cfg.update(workspace_root=second_volume))
+    change(lab, lambda cfg: cfg.update(project_scratch_directory=second_volume))
     monkeypatch.setattr(scheduler, "disk_free", lambda path: 8192)
     newer, affected = waiting_workspace(lab)
-    change(lab, lambda cfg: cfg.update(workspace_root=""))
+    change(lab, lambda cfg: cfg.update(project_scratch_directory=""))
     lab.boot()
     lab.t += 7 * 86400
     monkeypatch.setattr(scheduler, "disk_free", lambda path: 100)
@@ -1204,7 +1204,7 @@ def test_workspace_on_another_filesystem(tmp_path, second_volume):
 
     from .test_cards import change
 
-    lab = Lab(tmp_path, workspace_root=second_volume)
+    lab = Lab(tmp_path, project_scratch_directory=second_volume)
     with lab.store.transaction() as tx:
         tx.set_option("settings", Settings(disk_mib=0).model_dump())
     card = lab.create()
@@ -1212,7 +1212,7 @@ def test_workspace_on_another_filesystem(tmp_path, second_volume):
     folder = workspace.directory(lab.store, lab.active("Developer"))
     folder.mkdir(parents=True)
     device = str(folder.stat().st_dev)
-    change(lab, lambda cfg: cfg.update(workspace_root=""))
+    change(lab, lambda cfg: cfg.update(project_scratch_directory=""))
     sample = lab.engine.sample()
     assert sample["disk_mib"] == lab.metrics["disk_mib"]
     disk = sample["workspace_disks"][device]

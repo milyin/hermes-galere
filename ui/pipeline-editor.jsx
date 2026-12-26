@@ -34,7 +34,7 @@ const pages = {
 }
 function identities(cfg) {
   return JSON.stringify([
-    cfg.repositories,
+    cfg.resources,
     cfg.backup,
     Object.entries(cfg.workers)
       .filter(([, v]) => v.app)
@@ -192,10 +192,10 @@ export function Workflow() {
     setPrompt: (key, text) =>
       editor.update({ d, cfg: { ...cfg, base_prompts: { ...cfg.base_prompts, [key]: text } } }),
     apply: (next) => {
-      const { workers, staff, schedules, repositories, backup } = next
+      const { workers, staff, schedules, resources, backup } = next
       const draft = copy(d)
       for (const op of Object.values(draft.steps)) op.worker = next.steps[display(op)].worker
-      editor.update({ cfg: { ...cfg, workers, staff, schedules, repositories, backup }, d: draft }, false)
+      editor.update({ cfg: { ...cfg, workers, staff, schedules, resources, backup }, d: draft }, false)
     },
   }
   const open = (dest) => show(dest, '.gl-design-section')

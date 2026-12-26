@@ -33,7 +33,7 @@ export function refactorWorker(cfg, old, name, agent) {
   cfg.workers[name] = agent
   for (const node of Object.values(cfg.steps)) if (node.worker === old) node.worker = name
   for (const job of Object.values(cfg.schedules)) if (job.agent === old) job.agent = name
-  for (const repo of [...cfg.repositories, cfg.backup].filter(Boolean)) {
+  for (const repo of [...cfg.resources, cfg.backup].filter(Boolean)) {
     if (!Object.hasOwn(repo.identities, old)) continue
     repo.identities = rekey(repo.identities, old, name)
   }
