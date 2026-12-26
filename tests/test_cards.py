@@ -468,9 +468,9 @@ def waiting_workspace(lab):
     lab.engine.tick()
     folder = workspace.directory(lab.store, lab.active("Developer"))
     folder.mkdir(parents=True)
-    (folder / "artifact").write_text("temporary")
     lab.act("Developer")
     lab.act("Reviewer", "accept")
+    (folder / "artifact").write_text("temporary")
     return card, folder
 
 
@@ -705,15 +705,22 @@ def test_worker_pytest_files_follow_the_card_through_park_and_close(tmp_path, mo
     reviewer = fixture(lab.active("Reviewer"))
     second = lab.create()
     lab.engine.tick()
-    active = fixture(lab.active("Developer"))
+    second_run = lab.active("Developer")
+    active = fixture(second_run)
 
     lab.operator("card.park", card=first)
     lab.engine.reconcile()
     workspace.clean(lab.store)
     assert not developer.exists() and not reviewer.exists()
     assert active.is_dir()
+    # Save the second card's fixtures during review, then restore them to test closure.
+    saved = tmp_path / "saved"
+    second_folder = workspace.directory(lab.store, second_run)
+    second_folder.rename(saved)
     lab.act("Developer")
     lab.act("Reviewer", "accept")
+    saved.rename(second_folder)
+    assert active.is_dir()
     lab.operator("card.accept", card=second)
     lab.operator("card.close", card=second)
     workspace.clean(lab.store)

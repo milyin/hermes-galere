@@ -210,6 +210,7 @@ def worker_origin(tmp_path, monkeypatch, **config):
     with local_github(tmp_path) as api, endpoint(script) as (port, calls):
         script.api = api
         original = api.git.url
+        monkeypatch.setattr(workspace, "repository", lambda name: script.origins.get(name, original))
         monkeypatch.setattr(github, "API", api.base)
         if "codex" in tools:
             codex_home(home, port)
@@ -242,7 +243,8 @@ def worker_origin(tmp_path, monkeypatch, **config):
             lab.service.github = GitHub(
                 lab.tool("configuration")["config"], {"demo/project": "fixture-manager"}, http
             )
-            yield lab, api, script, calls, Apps(), checkout
+            lab.engine.apps = Apps()
+            yield lab, api, script, calls, lab.engine.apps, checkout
 
 
 @pytest.mark.parametrize(
