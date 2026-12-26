@@ -25,7 +25,7 @@ def save(w):
 
 def workflow(w, history):
     w.nav("Workflow")
-    expect(w.root.get_by_role("tab")).to_have_text(
+    expect(w.root.get_by_role("tablist", name="Workflow").get_by_role("tab")).to_have_text(
         ["Team", "Operations", "Pipelines", "Schedules", "workflow.yaml"]
     )
     original = history.files()
@@ -194,7 +194,9 @@ def merge(w, history):
         assert history.files() == {**original, "workflow": expected}
 
         w.nav("Project")
-        expect(w.root.get_by_role("tab")).to_have_text(["General", "GitHub access", "Backup", "project.yaml"])
+        expect(w.root.get_by_role("tablist", name="Project", exact=True).get_by_role("tab")).to_have_text(
+            ["General", "GitHub access", "Backup", "project.yaml"]
+        )
         w.field("Worker slots").fill("2")
         folder = str(w.home.path)
         scratch = w.field("Project scratch directory")
@@ -350,27 +352,27 @@ def scenarios(w):
     w.click("Edit Technician")
     w.contains("Shared across every project")
     w.click("Cancel")
-    w.nav("Overview")
+    w.nav("Projects")
     project = home.create(name="Test configuration")
     home.scheduler(None, True, 1)
     home.provision(None, "RepairService", "")
     history = History(home.store, project)
     w.click("Refresh")
     w.has("Test configuration")
-    expect(w.root.locator(".gl-nav button")).to_have_text(
-        ["Overview", "Cards", "Runs", "Stats", "Forum", "Workflow", "Project"]
-    )
-    expect(w.root.locator(".gl-global button")).to_have_text(["Settings"])
+    expect(w.root.locator(".gl-nav button")).to_have_text(["Projects", "Cards", "Stats", "Forum", "Settings"])
+    expect(w.root.locator("nav")).to_have_count(1)
     workflow(w, history)
     repeat_saves(w, history)
     merge(w, history)
     w.nav("Runs")
-    expect(w.root.get_by_role("tab")).to_have_count(0)
+    expect(w.root.get_by_role("tab")).to_have_text(
+        ["Timeline", "Events", "Usage", "Replies", "Runs and skips", "Event journal"]
+    )
     w.click("Filter")
     w.field("Trigger").select_option("template")
     w.click("Done")
     w.contains("Template merge")
-    w.has("Repair Service")
+    w.contains("Repair Service")
     w.audit("template-run")
     w.click("View run")
     w.audit("repair-log")

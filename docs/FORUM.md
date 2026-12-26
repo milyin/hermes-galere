@@ -51,7 +51,7 @@ Galère saves the message before attempting delivery. A mention of a Staff membe
 | --- | --- |
 | Queued | Check the message beside the mention. Create a missing profile, enable the scheduler or start the project if you want its managers to run. The two shared profiles can work while a project is paused. |
 | Reserved or running | Open **View run log**. Galère waits for a busy profile or machine capacity. Leave the tab open for automatic updates, or come back later. |
-| Finished | Read the reply in the topic. **Runs → Filter → Trigger → Forum mention** finds the same turn and links back to the topic. |
+| Finished | Read the reply in the topic. **Stats → Runs and skips → Filter → Trigger → Forum mention** finds the same turn and links back to the topic. |
 | Failed | Open the run log. A failed handoff or a turn that ends without an answer brings in the Technician, then Repair Service if needed. If Repair Service cannot respond, Galère alerts you in the topic. |
 | Automatic replies paused | Eight Staff turns ran without a new operator post. Mention the person who should continue, or close the discussion. |
 
@@ -59,14 +59,14 @@ The Technician can stop unresponsive work and handle routine recovery. For a pro
 
 ## Repeated schedule failures
 
-When the same job fails with the same error on successive runs, Galère keeps one open incident for that project and agent. The original run stays linked. Repeats leave the conversation and its read status unchanged. Check **Runs** for each attempt. A different error or a failure after you close the topic can start a new discussion.
+When the same job fails with the same error on successive runs, Galère keeps one open incident for that project and agent. The original run stays linked. Repeats leave the conversation and its read status unchanged. Check **Stats → Runs and skips** for each attempt. A different error or a failure after you close the topic can start a new discussion.
 
 ## Which decisions belong elsewhere?
 
 - **GitHub** holds delivery approvals, instructions to change a PR, permission for external intake and decisions on an [Architect's proposal](CARDS.md#decide-what-to-do-with-a-report). A Forum answer can help the Manager find the right evidence. Closing a topic leaves the card and issue unchanged.
 - **Cards → Sessions and runs** lets you [speak directly to the Worker](CARDS.md#talk-to-a-worker). If a Worker asks a question on an issue, follow **Open source** to answer it there. The linked Forum topic lets you coordinate with the Manager.
 - **Chat** beside a profile opens a direct Hermes conversation. Use a Forum topic for a tracked exchange that others may need to join.
-- **Workflow** and **Project** keep the [YAML merge review](CONFIGURATION.md#merge-a-template-update) with the draft. You must still review and save it.
+- The project’s **Workflow** and **Settings** tabs keep the [YAML merge review](CONFIGURATION.md#merge-a-template-update) with the draft. You must still review and save it.
 
 ## After an update
 

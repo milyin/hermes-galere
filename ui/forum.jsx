@@ -1,3 +1,4 @@
+import { FilterFields, ListPages, projectOptions } from './lists'
 import React, { useEffect, useId, useRef, useState } from 'react'
 import {
   Button,
@@ -112,10 +113,6 @@ function Inbox({ params, change, choose, create, pages, page }) {
     before ? 0 : 5000,
     params.query ? 200 : 0,
   )
-  const patch = (changes) => {
-    page([])
-    change({ ...params, ...changes })
-  }
   const link = params.card || params.repair
   const audience = params.unread ? 'unread' : params.mine ? 'mine' : 'all'
   const filtered =
@@ -132,48 +129,33 @@ function Inbox({ params, change, choose, create, pages, page }) {
             change({ status: 'open' })
           }}
         >
-          <Input
-            label="Search topics"
-            type="search"
-            maxLength={200}
-            placeholder="Title or message"
-            value={params.query}
-            onChange={(v) => patch({ query: v })}
-          />
-          <Input
-            label="Project"
-            value={params.project ?? '*'}
-            onChange={(v) => patch({ project: v === '*' ? undefined : v, card: undefined, repair: undefined })}
-            options={[
-              ['*', 'All projects and installation'],
-              ['', 'Installation only'],
-              ...state.projects.map((p) => [p.id, projectName(state, p.id)]),
-            ]}
-          />
-          <Input
-            label="Participants"
-            value={audience}
-            onChange={(v) =>
-              patch({
-                unread: v === 'unread',
-                mine: v === 'mine',
-                status: v === 'unread' ? 'all' : params.status,
+          <FilterFields
+            values={{ ...params, audience, project: params.project ?? '*' }}
+            change={({ audience, project, ...filters }) => {
+              page([])
+              change({
+                ...filters,
+                unread: audience === 'unread',
+                mine: audience === 'mine',
+                project: project === '*' ? undefined : project,
               })
-            }
-            options={[
-              ['all', 'Everyone'],
-              ['mine', 'My topics'],
-              ['unread', 'Unread for me'],
-            ]}
-          />
-          <Input
-            label="Status"
-            value={params.status}
-            onChange={(status) => patch({ status })}
-            options={[
-              ['open', 'Open'],
-              ['closed', 'Closed'],
-              ['all', 'All topics'],
+            }}
+            fields={[
+              { key: 'query', label: 'Search topics', type: 'search', maxLength: 200, placeholder: 'Title or message' },
+              {
+                key: 'project', label: 'Project',
+                patch: (project) => ({ project, card: undefined, repair: undefined }),
+                options: [['*', 'All projects and installation'], ['', 'Installation only'], ...projectOptions(state)],
+              },
+              {
+                key: 'audience', label: 'Participants',
+                patch: (audience) => ({ audience, status: audience === 'unread' ? 'all' : params.status }),
+                options: [['all', 'Everyone'], ['mine', 'My topics'], ['unread', 'Unread for me']],
+              },
+              {
+                key: 'status', label: 'Status',
+                options: [['open', 'Open'], ['closed', 'Closed'], ['all', 'All topics']],
+              },
             ]}
           />
         </ListDialog>
@@ -216,11 +198,7 @@ function Inbox({ params, change, choose, create, pages, page }) {
           </Empty>
         )}
       </Panel>
-      <div className="gl-row gl-list-pages">
-        {before && <Button onClick={() => page(pages.slice(0, -1))}>Newer topics</Button>}
-        {data?.before && <span className="gl-spacer" />}
-        {data?.before && <Button onClick={() => page([...pages, data.before])}>Older topics</Button>}
-      </div>
+      <ListPages noun="topics" pages={pages} move={page} next={data?.before} />
     </>
   )
 }
@@ -426,7 +404,7 @@ function Composer({ thread, context = {}, back, show }) {
             value={scope}
             options={[
               ['', 'Installation Staff only'],
-              ...state.projects.map((p) => [p.id, projectName(state, p.id)]),
+              ...projectOptions(state),
             ]}
             note={
               scope
@@ -445,7 +423,7 @@ function Composer({ thread, context = {}, back, show }) {
                 value={scope}
                 options={[
                   ['', 'Installation'],
-                  ...state.projects.map((p) => [p.id, projectName(state, p.id)]),
+                  ...projectOptions(state),
                 ]}
                 onChange={(v) => {
                   setScope(v)

@@ -65,7 +65,7 @@ def scenarios(w):
     # One page draft spans the library, diagrams and routing. Simulate an
     # operator changing their mind before publishing anything.
     w.audit("inline-diagram")
-    tabs = w.root.get_by_role("tab")
+    tabs = w.root.get_by_role("tablist", name="Workflow").get_by_role("tab")
     expect(tabs).to_have_text(["Team", "Operations", "Pipelines", "Schedules", "workflow.yaml"])
     expect(w.root.get_by_role("button", name="Edit pipeline develop")).to_have_count(0)
     w.click("Open pipeline report from develop")
@@ -385,7 +385,7 @@ def scenarios(w):
     w.click("Discard")
     w.click("Discard changes")
     w.nav("Stats")
-    w.click("Replies")
+    w.tab("Replies")
     w.contains("Invalid replies")
     table = w.root.get_by_role("table", name="Reply validation")
     expect(table).to_contain_text("needs_benchmark")

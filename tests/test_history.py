@@ -28,6 +28,23 @@ def test_run_feed_matches_events_with_occurrences_and_scope(tmp_path):
     assert len(skip) == 1 and skip[0]["reason"] == "slots" and skip[0]["worker"] == "Reviewer"
     assert skip[0]["log_action"] == "run" and skip[0]["log_id"]
     assert not feed(query="Other work")["rows"]
+    combined = feed(project="", scope="project")["rows"]
+    assert {r["project"] for r in combined} == {other, lab.project}
+    assert [r for r in combined if r["project"] == lab.project] == rows
+    assert feed(project="", query="Other work")["rows"][0]["project"] == other
+    latest = feed(project="", limit=1)
+    assert latest["rows"] + feed(project="", before=latest["before"])["rows"] == combined
+    assert not feed(project="", scope="installation")["rows"]
+    local = lab.service.read("overview", {"project": lab.project})
+    assert "boards" not in local
+    overview = lab.service.read("overview", {"project": lab.project, "compact": True, "installation": True})
+    assert "cards" not in overview["boards"][lab.project]
+    board = overview["boards"][other]
+    assert board["resources"] == [{"name": "demo/project", "branch": "main"}]
+    assert "snapshot" not in board["cards"][0]
+    assert board["cards"][0]["step_links"] == {"current": {"worker": "Developer"}, "outcome": None}
+    assert board["cards"][0]["destination"]["worker"] == "Developer"
+    assert board["cards"][0]["run_state"] == "running"
     assert not feed(scope="installation")["rows"]
     first = feed(limit=1)
     assert first["rows"] + feed(before=first["before"])["rows"] == rows

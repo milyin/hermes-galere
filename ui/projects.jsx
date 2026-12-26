@@ -1,0 +1,196 @@
+import React, { useState } from 'react'
+import {
+  Button, Empty, Icon, Heading, Input, Link, ListDialog, Panel, Sheet, Tag, projectName, useApp,
+} from './common'
+import { FilterFields, ListTable, projectOptions } from './lists'
+import { matchesSearch } from './search.mjs'
+import { metrics } from './card-board.mjs'
+
+export function Metric({ metric, project, cards, compact }) {
+  const { state, go } = useApp()
+  const { label, match, shortcut, slots } = metric
+  const limit = state.settings.global_slots
+  const count = slots ? project.used + ' / ' + (project.slots ?? project.config.slots) : cards.filter(match).length
+  const visit = () => slots
+    ? go('Stats', { project: project.id })
+    : go('ProjectCards', shortcut, project.id)
+  return compact ? (
+    <button className="gl-text-btn" aria-label={label + ' · ' + projectName(state, project.id) + ' · ' + count}
+      onClick={visit}>{count}</button>
+  ) : (
+    <button onClick={visit}>
+      <span>{label}</span>
+      <strong>{count}</strong>
+      {slots && limit > 0 && <span>Global · {state.global_used} / {limit}</span>}
+    </button>
+  )
+}
+
+export function Resources({ items }) {
+  return items.map(({ name, branch }, index) => (
+    <React.Fragment key={name}>
+      {index > 0 && ' / '}
+      <Link url={'https://github.com/' + name}>{name}</Link> · {branch}
+    </React.Fragment>
+  ))
+}
+
+export function Automation({ project }) {
+  const { act, open, live } = useApp()
+  return (
+    <>
+      <Tag tone={project.paused || !live ? 'amber' : 'good'}>
+        {project.paused ? 'Paused' : live ? 'Active' : 'Waiting for scheduler'}
+      </Tag>
+      {project.paused ? (
+        <Button tone="primary" icon="play" onClick={() => open('activation', { project: project.id })}>
+          Start automation
+        </Button>
+      ) : (
+        <Button
+          icon="pause"
+          onClick={() => act('pause', { project: project.id })}
+          title="Stop new work on this project and let active turns finish"
+        >
+          Pause project
+        </Button>
+      )}
+    </>
+  )
+}
+
+export function ChooseProject() {
+  const { state, open, close } = useApp()
+  const [project, select] = useState('')
+  return (
+    <Sheet
+      name="New card"
+      close={close}
+      footer={
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button tone="primary" disabled={!project} onClick={() => {
+            close()
+            open('edit', { project })
+          }}>Continue</Button>
+        </>
+      }
+    >
+      <Input label="Project" options={[[ '', 'Choose a project' ], ...projectOptions(state)]}
+        value={project} onChange={select} />
+    </Sheet>
+  )
+}
+
+export function Projects() {
+  const { state, go, open } = useApp()
+  const [filters, change] = useState({})
+  const rows = state.projects.filter((p) =>
+    (!filters.status || filters.status === (p.paused ? 'paused' : 'enabled')) &&
+    matchesSearch(filters.query || '', p.name, ...state.boards[p.id].resources.flatMap((r) => [r.name, r.branch]))
+  )
+  const visit = (p) => go('Overview', '', p.id)
+  const columns = [
+    {
+      label: 'Project',
+      render: (p) => (
+        <>
+          <button className="gl-name" onClick={() => visit(p)}>{projectName(state, p.id)}</button>
+          <p><Resources items={state.boards[p.id].resources} /></p>
+        </>
+      ),
+    },
+    ...metrics.map((metric) => ({
+      label: metric.label,
+      narrow: true,
+      render: (p) => <Metric metric={metric} project={p} cards={state.boards[p.id].cards} compact />,
+    })),
+    { label: 'Automation', render: (p) => <div className="gl-row"><Automation project={p} /></div> },
+  ]
+  const limit = state.settings.global_slots
+  return (
+    <>
+      <Heading name="Projects" note={limit > 0 && 'Global Worker slots · ' + state.global_used + ' / ' + limit}>
+        <ListDialog
+          active={Object.values(filters).some(Boolean)}
+          summary={rows.length + ' of ' + state.projects.length + ' projects'}
+          clear={() => change({})}
+        >
+          <FilterFields values={filters} change={change} fields={[
+            { key: 'query', label: 'Search projects', type: 'search', placeholder: 'Name, repository or branch' },
+            { key: 'status', label: 'Automation', options: [
+              ['', 'All projects'], ['enabled', 'Not paused'], ['paused', 'Paused'],
+            ] },
+          ]} />
+        </ListDialog>
+        <Button onClick={() => open('wizard', { restore: true })}>Restore backup</Button>
+        <Button tone="primary" icon="plus" onClick={() => open('wizard')}>Add project</Button>
+      </Heading>
+      <Panel>
+        {rows.length ? (
+          <ListTable
+            className="gl-card-table gl-projects"
+            name="Projects"
+            rows={rows}
+            rowKey={(p) => p.id}
+            columns={columns}
+            activate={visit}
+          />
+        ) : <Empty>No projects match these filters.</Empty>}
+      </Panel>
+      {state.notices.length > 0 && <Decisions />}
+    </>
+  )
+}
+
+export function Decisions({ scoped = false }) {
+  const { state, project, select, open } = useApp()
+  return (
+    <Panel name="Needs your decision" sub="Across all projects">
+      {state.notices.map((n) => {
+        const other = state.projects.find((x) => x.id === n.project)
+        return (
+          <div className="gl-line" key={n.id}>
+            <div className="gl-grow">
+              <span className="gl-eyebrow">
+                {projectName(state, n.project)} · {n.kind}
+              </span>
+              <h4>{n.title}</h4>
+              {n.kind === 'proposal' && (
+                <p>Reply on the issue to approve the plan, ask a question or suggest changes.</p>
+              )}
+              <div className="gl-row">
+                {n.url && (
+                  <Link url={n.url}>
+                    {n.kind === 'proposal'
+                      ? 'Read proposal and reply'
+                      : n.kind === 'approval'
+                        ? 'Review result'
+                        : 'Open source'}
+                  </Link>
+                )}
+                {n.card && (
+                  <button
+                    className="gl-text-btn"
+                    onClick={() => {
+                      if (scoped && other && other.id !== project.id) select(other.id)
+                      open('card', { card: n.card })
+                    }}
+                  >
+                    View card
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )
+      })}
+      {!state.notices.length && (
+        <Empty>
+          <Icon name="check" size={22} />
+          No decisions pending.
+        </Empty>
+      )}
+    </Panel>
+  )
+}

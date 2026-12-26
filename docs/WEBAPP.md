@@ -4,13 +4,27 @@ Open **Galère** in the Hermes sidebar. On your first visit, complete [Prerequis
 
 ## What belongs to a project?
 
-Use **Overview** for decisions and progress, **Cards** for the work queue, **Runs** for individual turns and **Stats** for the timeline and usage. [**Forum**](FORUM.md) shows conversations across projects and the installation. **Workflow** defines how the team works. **Project** connects that workflow to repositories.
+The menu stays the same across the installation.
 
-**Settings** in the header applies across projects. Use **System** to check prerequisites, start or stop Galère and change machine limits. **Services** manages the shared Technician and Repair Service profiles. **Repairs** lists proposed fixes and controls publication. Open **Updates** to [update Galère](SETUP.md#verify-an-update) and review each project’s prompts and templates. The last tab, **Developer settings**, controls text selection in this browser.
+| Page | What you can do |
+| --- | --- |
+| **Projects** | Compare repository branches, open cards, Worker slots, approvals and blocked work. Select a count to inspect it. Pause or start automation on the same row. |
+| **Cards** | Search the combined board. Use **Filter → Project** to narrow the list or tree. |
+| **Stats** | Choose a project or compare them all. Inspect the timeline, events, usage, invalid replies, runs and skips, and the event journal. |
+| [**Forum**](FORUM.md) | Follow conversations across projects and the installation. |
+| **Settings** | Manage shared services, GitHub Apps, updates, limits and browser preferences. |
+
+[![Three projects with their repositories, Worker slots, decisions and automation controls](images/projects.png)](images/projects.png)
+
+Select a name in **Projects** to open its four tabs. **Overview** shows decisions and progress. **Cards** stays within that project. **Workflow** defines the team, operations, pipelines and schedules. The project’s **Settings** tab contains its resources, access rules, backup and YAML. Use **All projects** to return to the list.
+
+Use Tab and Shift+Tab to reach controls. Enter or Space activates a button. Within a tab list, use Left and Right to switch tabs or Home and End to jump to the first and last. Escape closes a dialog. A draft prompts you before discarding changes.
+
+The top-level **Settings** page applies across projects. Use **System** to check prerequisites, start or stop Galère and change machine limits. **Services** manages the shared Technician and Repair Service profiles. **Repairs** lists proposed fixes and controls publication. Open **Updates** to [update Galère](SETUP.md#verify-an-update) and review each project’s prompts and templates. The last tab, **Developer settings**, controls text selection in this browser.
 
 ## Is this the right project?
 
-Choose the project at the top. Check the repository names and target branches under its name. One project can cover several repositories. Projects with identical names show a short ID in the selector.
+Use **Projects → Filter** to search names, repository paths and branches or show only paused projects. One project can cover several repositories. Projects with identical names show a short ID. Check the [project name beside the tabs](images/project-navigation.png) before editing. In [Stats](images/stats-navigation.png), the project selector applies to all six tabs. Choose **All projects** to compare them. In narrow panes, controls wrap onto more lines.
 
 Use **Logs** at the top for [recent checks and background operations](SCHEDULES.md#diagnostic-log). In a dialog, **View diagnostic log** opens matching entries. Close the log to return to the same draft or progress checklist.
 
@@ -28,7 +42,7 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 
 **Your Forum topics** shows open or unread discussions involving you. Select a topic title to read the conversation and reply. A card link takes you directly to the affected task. To involve someone else, [mention them in your reply](FORUM.md#invite-someone).
 
-**Needs your decision** collects requests from **all projects**. Check the project name above the request. **View card** can switch the selected project.
+**Needs your decision** on Projects and Overview collects requests from **all projects**. Check the project name above the request. **View card** can switch the selected project.
 
 - Choose **Review result** to inspect a proposed change or read the [independent review of an umbrella goal](CARDS.md#umbrella-issues). [Approve or request changes](CARDS.md#approval-and-delivery) on GitHub with your operator account.
 - Choose **Read proposal and reply** to [discuss an investigation](CARDS.md#decide-what-to-do-with-a-report). Reply on the issue. Approving the plan lets the team apply it and close the investigation.
@@ -41,17 +55,19 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 1. In **Overview**, select **Open cards** for current work, **Awaiting approval** for results or plans awaiting your decision, or **Blocked or waiting** for tasks with an obstacle. **Worker slots** opens **Stats**.
 2. Open **Cards → Filter** and search for a title, card ID or issue URL. Choose **Select all** to include closed and parked work in the search. **Restore defaults** clears the search and returns to open cards.
 3. Open a card. Check its [workflow details](CARDS.md#understand-a-cards-status), links and prerequisites. While a card waits to start, **Preview** shows what it would run now. Once work begins, expand **Current route** to see the [captured pipeline](PIPELINES.md#change-a-running-pipeline), the current step and each result. Expand **Instructions** to check the saved Worker, model and prompts. A transferred card also shows its original route. Under **Sessions and runs**, choose **View log** to read an agent’s work. [Take control](CARDS.md#talk-to-a-worker) only if you intend to hold the card and send a message.
-4. If there is no card, check the [issue’s label and author](CARDS.md#intake-label). Open **Runs → Filter** and choose `intake` in **Scheduled job**. A new check can take several minutes.
+4. If there is no card, check the [issue’s label and author](CARDS.md#intake-label). Open **Stats → Runs and skips → Filter** and choose `intake` in **Scheduled job**. A new check can take several minutes.
 
 [![Cards in a simulated project, including a task waiting on a prerequisite](images/cards.png)](images/cards.png)
 
 ## Why did work stop?
 
-- In **Runs → Filter**, narrow the list by **Status**, **Agent** or **Scheduled job**. Choose **View run** to inspect the result, session and log. Skips explain why no run began. Open **View log** beside a skip for the scheduling decision if it is still available.
+- In **Stats → Runs and skips → Filter**, narrow the list by **Status**, **Agent** or **Scheduled job**. Choose **View run** to inspect the result, session and log. Skips explain why no run began. Open **View log** beside a skip for the scheduling decision if it is still available.
 - Switch to **Event journal** to see card transitions, human decisions and service actions. Choose **Filter** to search the loaded events. Try the card name or agent. Choose **Show earlier events** when available. Choose **Log** beside an event to inspect the operation that produced it.
-- **Workflow → Schedules** shows the next run time for each job. **History** opens Runs for that job. **Run now** can use model credits and publish to GitHub.
+- **Workflow → Schedules** shows the next run time for each job. **History** opens **Stats → Runs and skips** for that job. **Run now** can use model credits and publish to GitHub.
 - **Stats** shows the [timeline, events and usage](SCHEDULES.md#activity-and-stats). Select **All projects** to compare busy periods. Machine readings cover the gateway and the selected projects’ scratch disks.
 - **Stats → Replies** lists invalid replies by Worker, model, step, field and attempt, including ones corrected on retry. Open the log for details. Use [Test reply](PIPELINES.md#test-a-reply) on a sample to reproduce a validation problem without running an agent.
+
+From a run log in **Stats** or **Forum**, check **Project** and **Pipeline**. [**Current pipeline**](images/run-pipeline.png) opens that project’s editable workflow. The shortcut disappears if the project is removed or the pipeline name no longer exists there. The run log still shows what the Worker used.
 
 ## Where do I change a setting?
 
@@ -61,15 +77,15 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 | Change who works on certain issues | **Workflow → Pipelines** for [steps and pipeline defaults](PIPELINES.md#route-issues-by-label) |
 | Change what happens after a Worker returns a result | **Workflow → Pipelines** → choose a pipeline and change the [destination beside that result](PIPELINES.md#results-and-destinations). |
 | Change a Worker’s instructions or available replies | **Workflow → Operations** for [prompts, choices and required fields](PIPELINES.md#edit-a-worker-step) |
-| Use an updated template | **Workflow → workflow.yaml** or **Project → project.yaml** for [three-way merge and conflict help](CONFIGURATION.md#merge-a-template-update) |
+| Use an updated template | **Workflow → workflow.yaml** or **Projects → project name → Settings → project.yaml** for [three-way merge and conflict help](CONFIGURATION.md#merge-a-template-update) |
 | Change how often GitHub is checked | **Workflow → Schedules** for the [`intake` schedule](SCHEDULES.md#set-a-schedule) |
-| Add a repository or change its destination branch | **Project → General → [Project resources](SETUP.md#several-repositories-or-apps)** |
-| Change the operator, label or project Worker slots | **Project → General** for the [project configuration](CONFIGURATION.md) |
+| Add a repository or change its destination branch | **Projects → project name → Settings → General → [Project resources](SETUP.md#several-repositories-or-apps)** |
+| Change the operator, label or project Worker slots | **Projects → project name → Settings → General** for the [project configuration](CONFIGURATION.md) |
 | Limit concurrent Workers across projects and one-off local tasks | [**Settings → System → Global Worker slots**](images/machine-limits.png) for the [shared limit](SCHEDULES.md#worker-slots) |
-| Verify repository access or replace a key | **Project → GitHub access** for [App identities](SETUP.md#several-repositories-or-apps) and [key rotation](SETUP.md#storage-and-rotation) |
-| Keep a remote copy of settings and Worker notes | **Project → Backup** for [Git sync](SETUP.md#7-back-up-or-restore-configuration) |
-| Give a project a higher chance of starting the next card | **Project → General → [Project priority](SCHEDULES.md#project-priority)** |
-| Change where new cards store their local checkouts | **Project → General** for the [project scratch directory](CONFIGURATION.md#project-scratch-directory) |
+| Verify repository access or replace a key | **Projects → project name → Settings → GitHub access** for [App identities](SETUP.md#several-repositories-or-apps) and [key rotation](SETUP.md#storage-and-rotation) |
+| Keep a remote copy of settings and Worker notes | **Projects → project name → Settings → Backup** for [Git sync](SETUP.md#7-back-up-or-restore-configuration) |
+| Give a project a higher chance of starting the next card | **Projects → project name → Settings → General → [Project priority](SCHEDULES.md#project-priority)** |
+| Change where new cards store their local checkouts | **Projects → project name → Settings → General** for the [project scratch directory](CONFIGURATION.md#project-scratch-directory) |
 | Start or stop automation across projects | [**Settings → System**](images/system.png) for the [shared scheduler](SETUP.md#8-maintenance-and-repair) |
 | Add or remove a GitHub App or assign a bot to a profile | [**Settings → GitHub**](images/github-settings.png) for [profile assignments](SETUP.md#assign-apps-to-profiles) |
 | Change the shared Technician or Repair Service profile | **Settings → Services** for [installation Staff](TEAM.md#staff) |

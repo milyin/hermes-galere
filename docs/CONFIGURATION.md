@@ -5,14 +5,14 @@ Galère stores two files in each project’s private Git history. The visual edi
 | To change | Open | File |
 | --- | --- | --- |
 | The people and agents assigned to work, instructions, replies, routing or timers | **Workflow** → Team, Operations, Pipelines or Schedules | [workflow.yaml](#workflow-fields) |
-| The project name, repositories, operator, intake label, capacity, identity assignments or backup | **Project** → General, GitHub access or Backup | [project.yaml](#project-fields) |
+| The project name, repositories, operator, intake label, capacity, identity assignments or backup | Project **Settings** → General, GitHub access or Backup | [project.yaml](#project-fields) |
 | The shared scheduler, Technician, Repair Service, limits or log retention | **Settings → System** and **Settings → Services** | [Installation settings](#installation-settings) on this machine |
 | The installed plugin and the templates available to projects | **Settings → Updates** | [Update Galère](SETUP.md#verify-an-update) and [review each project](#merge-a-template-update) |
 | Text selection on all Galère pages | **Settings** | [Developer settings](#developer-settings) in this browser |
 
 ## Edit and save
 
-1. Choose a project in the header. Open **Workflow** or **Project**. A change stays in that editor’s draft until you save. In a team or schedule form, choose **Apply to draft** first.
+1. Choose a name under **Projects**. Open the **Workflow** or **Settings** tab. A change stays in that editor’s draft until you save. In a team or schedule form, choose **Apply to draft** first.
 2. Select **workflow.yaml** or **project.yaml** to inspect the text. **Go to section** finds a group of settings. **Wrap long lines** lets you read prompts without scrolling sideways. **Compare** shows edits since the last save and changes in the installed template. Expand the comparison to see every difference from the template.
 3. Edit the text or return to a visual tab. **Validate** checks both files, including references between them. Selecting a visual tab also validates the draft. If a check fails, use **Go to line** when available, correct the field and validate again.
 4. Choose **Save changes**. Galère checks permissions when access has changed, commits the files together and activates the new revision. **Undo**, **Redo** and **Discard** affect unsaved changes. If another editor saved first, copy your draft before choosing **Reload**.
@@ -28,7 +28,7 @@ Open **Workflow → workflow.yaml** in the source project and choose **Copy YAML
 - **New project**. Connect the repository and [verify access](SETUP.md#review-the-connection). On the review page, select **Use an existing workflow.yaml**. Paste the text or choose the file. Select **Validate workflow**, check the default pipeline and the number of enabled schedules, then choose **Create project**. Review the team and routes while the project is paused. The chosen file defines the workflow from the first commit.
 - **Existing project**. Replace the text in **Workflow → workflow.yaml**. Validate the draft, compare it with the saved version, then save. The same [rules for operations in use](PIPELINES.md) apply as in the visual editor. The receiving project keeps its own operator, repositories, credentials, intake label and Worker notes.
 
-To use an identity override, keep the corresponding Worker name in the workflow or remove its override in **Project → General** before replacing the workflow. The same applies to a repository-specific assignment. Review prompts you wrote for project-specific details before sharing them.
+To use an identity override, keep the corresponding Worker name in the workflow or remove its override in **Projects → project name → Settings → General** before replacing the workflow. The same applies to a repository-specific assignment. Review prompts you wrote for project-specific details before sharing them.
 
 ## Merge a template update
 
@@ -100,7 +100,7 @@ A name for an agent, App, operation, choice, pipeline, position or schedule star
 
 ## Project scratch directory
 
-To keep large checkouts off the Hermes disk, create a private folder on another volume and give the gateway account write access. In **Project → General → Project scratch directory**, enter its absolute path without symbolic links. Leave the field blank to use Hermes storage. The path is part of `project.yaml` and its Git backup. Check it after restoring on another machine.
+To keep large checkouts off the Hermes disk, create a private folder on another volume and give the gateway account write access. In **Projects → project name → Settings → General → Project scratch directory**, enter its absolute path without symbolic links. Leave the field blank to use Hermes storage. The path is part of `project.yaml` and its Git backup. Check it after restoring on another machine.
 
 The **project scratch directory** is the local root for the project’s card scratch directories. Galère stores all local files for one card in its **card scratch directory** at `cards/<card>` under that root. Each Worker has a separate `<Worker>` subdirectory for its checkouts. Each card keeps the location it used at first start, including after a settings change, parking and unparking, or a terminal resume. New and restarted cards use the latest setting. [Restart saves the previous card scratch directory](CARDS.md#retry-park-restart-or-delete) on its original disk and starts new sessions. Scheduled jobs, logs, project Git and the database stay in Hermes storage.
 

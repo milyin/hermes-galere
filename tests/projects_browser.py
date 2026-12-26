@@ -1,0 +1,224 @@
+"""Navigate two projects, edit the other board and inspect history with the keyboard."""
+
+from unittest.mock import patch
+
+from playwright.sync_api import expect
+
+from .usability import run_browser_tasks
+
+
+def compact_navigation(w):
+    """Check that the menu, context and section fit three rows at normal zoom."""
+    viewport = w.page.viewport_size
+    for width in (668, 1280):
+        w.page.set_viewport_size(dict(width=width, height=388))
+        bars = w.root.locator(".gl-head, .gl-tab-bar, .gl-time-window, .gl-history-tools")
+        expect(bars).to_have_count(3)
+        heights = bars.evaluate_all("bars => bars.map(b => b.offsetHeight)")
+        assert max(heights) <= 56 and sum(heights) <= 140, (width, heights)
+        print("Navigation heights", width, heights)
+    w.page.set_viewport_size(viewport)
+
+
+def scenarios(w):
+    def press(name):
+        w.button(name).press("Enter")
+
+    def navigate(name):
+        w.root.locator("nav").get_by_role("button", name=name, exact=True).press("Enter")
+
+    home = w.home
+    first = home.create(name="Portside")
+    home.now += 1
+    second = home.create(
+        name="Handbook",
+        repositories=[{"name": "team/guide"}, {"name": "team/docs", "branch": "release"}],
+    )
+    home.scheduler(None, True, 1)
+    for project, repo, title in (
+        (first, "demo/project", "Write the feature"),
+        (second, "team/guide", "Write the guide"),
+    ):
+        home.service.projects.pause(project, False)
+        home.service.operator(
+            "card.create",
+            dict(project=project, title=title, links={"task": f"https://github.com/{repo}/issues/42"}),
+        )
+    home.engine.dispatch()
+    press("Refresh")
+    table = w.root.get_by_role("table", name="Projects")
+    row = table.get_by_role("row").filter(has_text="Handbook")
+    expect(row.get_by_role("link", name="team/docs")).to_have_attribute(
+        "href", "https://github.com/team/docs"
+    )
+    expect(row).to_contain_text("release")
+    expect(row.get_by_role("cell").nth(1).get_by_role("button")).to_have_text("1")
+    row.get_by_role("button", name="Pause project").press("Enter")
+    row.get_by_role("button", name="Start automation").press("Enter")
+    expect(w.dialog("Start automation")).to_contain_text("Handbook")
+    w.page.keyboard.press("Escape")
+    assert [p["paused"] for p in home.overview()["projects"]] == [False, True]
+    press("Filter")
+    w.field("Search projects").fill("team/docs")
+    expect(table.locator("tbody tr")).to_have_count(1)
+    press("Clear")
+    w.page.keyboard.press("Escape")
+    w.page.set_viewport_size(dict(width=320, height=610))
+    w.audit("projects-phone")
+    w.button("Portside").press("Enter")
+    tabs = w.root.get_by_role("tablist", name="Project pages").get_by_role("tab")
+    expect(tabs).to_have_text(["Overview", "Cards", "Workflow", "Settings"])
+    expect(tabs.first).to_be_focused()
+    tabs.first.press("ArrowRight")
+    expect(tabs.nth(1)).to_be_focused()
+    expect(w.button("Open card Write the guide")).to_have_count(0)
+    w.button("Open card Write the feature").wait_for()
+    tabs.nth(1).press("End")
+    expect(w.field("Project name")).to_have_value("Portside")
+    compact_navigation(w)
+    w.field("Project name").fill("Draft")
+    tabs.last.press("Home")
+    w.dialog("Discard changes").wait_for()
+    press("Cancel")
+    expect(w.field("Project name")).to_have_value("Draft")
+    navigate("Cards")
+    press("Discard changes")
+    w.button("Open card Write the feature").wait_for()
+    w.button("Open card Write the guide").wait_for()
+    w.button("Tree").press("Enter")
+    feature = w.button("Open card demo/project#42 Write the feature")
+    guide = w.button("Open card team/guide#42 Write the guide")
+    expect(feature).to_be_visible()
+    expect(guide).to_be_visible()
+    press("New card")
+    w.field("Project").select_option(second)
+    press("Continue")
+    expect(w.dialog("New card")).to_contain_text("Handbook")
+    w.page.keyboard.press("Escape")
+    w.button("Filter").press("Enter")
+    w.field("Project").select_option(second)
+    w.field("Search cards").fill("Write")
+    expect(w.dialog("Filter")).to_contain_text("1 of 2 cards")
+    w.page.keyboard.press("Escape")
+    expect(w.button("Filter")).to_be_focused()
+    expect(feature).to_have_count(0)
+    guide.press("Enter")
+    press("Edit")
+    expect(w.dialog("Edit card")).to_contain_text("once another card exists in this project")
+    w.field("Title").fill("Publish the guide")
+    press("Save card")
+    w.has("Card updated")
+    w.page.keyboard.press("Escape")
+    press("Filter")
+    w.field("Search cards").fill("")
+    press("Done")
+    w.button("Open card team/guide#42 Publish the guide").wait_for()
+    navigate("Stats")
+    w.has("Timeline")
+    w.has("Machine health · shared")
+    compact_navigation(w)
+    w.root.get_by_role("tab", name="Timeline").press("End")
+    w.root.get_by_role("tab", name="Event journal").press("ArrowLeft")
+    history = w.root.locator(".gl-history-table tbody tr")
+    expect(history).to_have_count(2)
+    compact_navigation(w)
+    w.field("Project").select_option(first)
+    expect(history).to_have_count(1)
+    expect(history).to_contain_text("Write the feature")
+    inspect = history.get_by_role("button", name="View run")
+    inspect.press("Enter")
+    expect(w.root.get_by_role("dialog")).to_contain_text("Write the feature")
+    w.page.keyboard.press("Escape")
+    expect(inspect).to_be_focused()
+    w.root.get_by_role("tab", name="Runs and skips").press("ArrowRight")
+    expect(w.field("Project")).to_have_value(first)
+    navigate("Cards")
+    expect(feature).to_have_count(0)
+    w.button("Open card team/guide#42 Publish the guide").wait_for()
+    navigate("Projects")
+    w.button("Open cards · Portside · 1").press("Enter")
+    w.button("Open card Write the feature").wait_for()
+    expect(w.button("Open card Publish the guide")).to_have_count(0)
+    w.audit("project-cards-phone")
+
+    # Both projects use develop. A run opened from Forum has no board selection.
+    turns = {}
+    while home.pending:
+        turn = home.finish("blocked", reason="Waiting for instructions")
+        turns[turn["project"]] = turn
+    assert turns[first]["config"]["pipeline"] == turns[second]["config"]["pipeline"] == "develop"
+    topic = "Check the Handbook turn"
+    home.service.operator(
+        "forum.create",
+        dict(project=second, run=turns[second]["id"], title=topic, body="@Technician Check the run."),
+    )
+
+    def check_run(owner):
+        dialog = w.root.get_by_role("dialog")
+        expect(dialog).to_contain_text("Result for Developer")
+        expect(dialog).to_contain_text(owner)
+        expect(dialog).to_contain_text("develop")
+
+    def original_run():
+        navigate("Forum")
+        press(topic)
+        press("Original run log")
+        check_run("Handbook")
+
+    original_run()
+    press("Current pipeline")
+    expect(w.root.locator(".gl-breadcrumb strong")).to_have_text("Handbook")
+    expect(w.root.get_by_role("region", name="Pipeline develop")).to_be_visible()
+
+    # Retained evidence must never link to Portside's same-named pipeline.
+    project = home.service.read("overview", {"project": second})["project"]
+    cfg = project["config"]
+    cfg["pipelines"]["build"] = cfg["pipelines"].pop("develop")
+    cfg["default_pipeline"] = "build"
+    home.service.operator(
+        "configure",
+        dict(project=second, revision=project["revision"], config=cfg, rename_pipelines={"develop": "build"}),
+    )
+    navigate("Projects")
+    press("Portside")
+    expect(w.root.locator(".gl-breadcrumb strong")).to_have_text("Portside")
+    original_run()
+    expect(w.button("Current pipeline")).to_have_count(0)
+    w.page.keyboard.press("Escape")
+
+    # The combined board must still open Handbook's captured develop route,
+    # even with Portside selected and Handbook's saved route renamed.
+    navigate("Cards")
+    row = w.root.get_by_role("row").filter(has_text="Publish the guide")
+    links = row.get_by_role("button", name="develop / develop")
+    expect(links).to_have_count(2)
+    for link in (links.last, links.first):
+        link.press("Enter")
+        dialog = w.root.get_by_role("dialog")
+        expect(dialog).to_contain_text("Publish the guide")
+        expect(dialog.locator(".gl-map li:focus .gl-map-id code")).to_have_text("develop")
+        w.page.keyboard.press("Escape")
+        expect(link).to_be_focused()
+
+    navigate("Projects")
+    press("Portside")
+    expect(w.root.locator(".gl-breadcrumb strong")).to_have_text("Portside")
+    with patch("galere.host.unregister"):
+        home.service.remove(second)
+    press("Refresh")
+    navigate("Stats")
+    w.root.get_by_role("tab", name="Runs and skips").press("Enter")
+    removed = history.filter(has_text="Removed project")
+    removed.get_by_role("button", name="View run").press("Enter")
+    check_run("Removed project")
+    expect(w.button("Current pipeline")).to_have_count(0)
+    w.page.keyboard.press("Escape")
+    w.root.get_by_role("tab", name="Event journal").press("Enter")
+    events = w.root.locator(".gl-event").filter(has_text="Removed project")
+    events.get_by_title("View session output").first.press("Enter")
+    check_run("Removed project")
+    expect(w.button("Current pipeline")).to_have_count(0)
+
+
+if __name__ == "__main__":
+    run_browser_tasks(scenarios, __doc__)

@@ -44,7 +44,7 @@ def scenarios(w):
     w.click("Refresh")
     w.has("Portside")
     w.nav("Runs")
-    w.click("Event journal")
+    w.tab("Event journal")
     journal = w.root.locator(".gl-event")
     for subject in ("Card scratch directory", "Scheduled job directory"):
         for outcome in ("cleanup failed", "cleaned"):
@@ -60,7 +60,7 @@ def scenarios(w):
     w.click("Done")
     expect(journal).to_have_count(2)
 
-    w.nav("Stats")
+    w.tab("Timeline")
     blocks = w.root.locator(".gl-block.refusal")
     expect(blocks).to_have_count(2)
     reasons = [
@@ -69,7 +69,7 @@ def scenarios(w):
     ]
     for label, _ in reasons:
         expect(w.root.locator(f'.gl-block.refusal[title*="{label}"]')).to_have_count(1)
-    w.click("Events")
+    w.tab("Events")
     for label, guidance in reasons:
         w.root.get_by_role("button", name=re.compile("Inspect Collect notes .*" + guidance)).click()
         dialog = w.dialog("Launch refused")
