@@ -155,10 +155,11 @@
 <p>Manual changes to GitHub cards can be reconciled on the next Manager check. Keep lasting changes in the issue discussion as well. A manual card without a GitHub issue uses local approval controls. It still gives Workers access to the project.</p>
 <h2 id="priority-and-dependencies">Priority and dependencies<a class="permalink" href="#priority-and-dependencies" aria-label="Link to Priority and dependencies">#</a></h2>
 <p>Choose <strong>Cards → Tree</strong> to see which tasks need each other. Follow the branches on the left from a prerequisite to its indented dependents. In the example below, #49 needs #46, which needs #42. Choose <strong>List</strong> to return to priority order. Galère remembers the view for this project on this device.</p>
-<p><img src="/hermes-galere/pr-preview/pr-130/docs/images/card-tree.png" alt="A search for rotation shows two branches under #42 and lists two filtered dependents" width="1280" height="900" loading="lazy"></p>
+<p><img src="/hermes-galere/pr-preview/pr-130/docs/images/card-tree.png" alt="The rotation guide in #49 has a branch listing two filtered prerequisites, open #53 and closed #51" width="1280" height="900" loading="lazy"></p>
 <ul>
 <li>When several prerequisites are visible, the card appears once under the first in priority order. The other prerequisites link to it in a slim <strong>Also needed by</strong> row.</li>
-<li>A slim <strong>Filtered dependents</strong> row lists direct dependents hidden by your search or workflow filters. <strong>Filtered prerequisites</strong> lists hidden prerequisites. A card with no visible prerequisite starts its own branch.</li>
+<li>A card with no visible prerequisite starts its own branch. A search or filter can hide direct prerequisites and dependents. They appear in separate <strong>Filtered</strong> rows one level below the card. Hover over a row to see which relationship it shows.</li>
+<li>Each filtered row lists open cards first. In the example, <strong>Filtered open #53, closed #51</strong> lists two prerequisites of #49.</li>
 <li>Select an issue number or a short ID in a slim row to open that card without changing the filter. Matching issue numbers from different repositories include the repository name.</li>
 </ul>
 <p>In <strong>Cards</strong>, select the number in the <strong>Priority</strong> column, or open a card and choose <strong>Edit priority</strong>. Enter the new base priority and choose <strong>Save priority</strong>. This changes only the card’s priority. The list shows the effective priority used for scheduling, so a higher inherited priority or a plan can keep the card in the same position. Editing the base priority leaves the Architect’s plan unchanged.</p>
@@ -189,7 +190,7 @@
 <tbody>
 <tr>
 <td>Current step</td>
-<td>The assigned Worker, decision or automatic check, with the pipeline and step names underneath. A step that needs intervention also shows <strong>Blocked</strong>, <strong>Stalled</strong> or <strong>Invalid pipeline</strong>.</td>
+<td>The assigned Worker, decision or automatic check, followed by its route and step. A step that needs intervention also shows <strong>Blocked</strong>, <strong>Stalled</strong> or <strong>Invalid pipeline</strong>.</td>
 </tr>
 <tr>
 <td>Run</td>
@@ -197,7 +198,7 @@
 </tr>
 <tr>
 <td>Last outcome</td>
-<td>The last recorded result in this execution, including decisions and automatic checks. A dash means no result yet. Restarting starts a new execution.</td>
+<td>The Worker, decision or automatic check that produced the latest result in this execution, followed by its route and step and a badge with the result. A dash means no result yet. Restarting starts a new execution.</td>
 </tr>
 <tr>
 <td>Hold</td>
@@ -209,8 +210,10 @@
 </tr>
 </tbody>
 </table></div>
-<p>For example, after you approve two stacked PRs, both cards can show <code>develop / merge</code> and the outcome <code>approve</code>. One row shows <strong>Merger · Running</strong>. The other shows <strong>No active run</strong> and names the first card under <strong>Unmet prerequisites</strong>. The Merger can start the second task once the first closes and capacity is available.</p>
-<p><a href="/hermes-galere/pr-preview/pr-130/docs/images/merge-cards.png">View both approved cards at the merge step</a></p>
+<p>In both columns, <strong>Route / step</strong> shows the pipeline name first and the step name second. Select the link to open that step in the card’s captured workflow, even if the card has moved to another route. While a card waits for a Worker slot, the links open previews from the current project settings.</p>
+<p>An automatic check can move a queued card to another route. For example, if <code>gate / check</code> returns <code>satisfied</code> and sends the card to <code>develop / develop</code>, <strong>Last outcome</strong> opens the check on <code>gate</code> and <strong>Current step</strong> opens the Developer step on <code>develop</code>. <a href="/hermes-galere/pr-preview/pr-130/docs/images/queued-route.png">View both route previews</a></p>
+<p>For example, after you approve two stacked PRs, both cards can show <strong>Merger</strong> at <code>develop / merge</code>. Under <strong>Last outcome</strong>, <strong>Delivery decision</strong> at <code>develop / decision</code> shows <code>approve</code>. One row shows <strong>Merger · Running</strong>. The other shows <strong>No active run</strong> and names the first card under <strong>Unmet prerequisites</strong>. The Merger can start the second task once the first closes and capacity is available.</p>
+<p><a href="/hermes-galere/pr-preview/pr-130/docs/images/merge-cards.png">View both approved cards at the merge step</a> · <a href="/hermes-galere/pr-preview/pr-130/docs/images/outcome-route.png">Open the decision that produced the outcome</a></p>
 <h3 id="find-cards-by-workflow-details">Find cards by workflow details<a class="permalink" href="#find-cards-by-workflow-details" aria-label="Link to Find cards by workflow details">#</a></h3>
 <p>Open <strong>Cards → Filter</strong>. Search titles, IDs and links or combine filters. For the example above, select <strong>Step</strong> <code>merge</code>, <strong>Assigned Worker</strong> <code>Merger</code> and <strong>Last outcome</strong> <code>approve</code>. Add <strong>Run state</strong> → <strong>Running</strong> to see work in progress. Reset <strong>Run state</strong> and choose <strong>Unmet prerequisites</strong> → <strong>One or more</strong> to see the waiting card. Use <strong>Waiting for</strong> to find every card waiting on a specific prerequisite.</p>
 <p>You can also filter by pipeline, pending decision, automatic check, Worker on the run, hold or step interruption. <strong>Open</strong> and <strong>Closed</strong> control which cards to include. The default shows open cards except parked work. <strong>Clear</strong> clears the search and deselects both groups. <strong>Select all</strong> includes all cards while keeping your search. <strong>Restore defaults</strong> clears the search and returns to the default view.</p>
@@ -344,7 +347,7 @@
 <p>After routine cleanup, if free space on the Hermes or scratch disk falls below the <a href="/hermes-galere/pr-preview/pr-130/docs/configuration/#installation-settings">free space minimum</a>, Galère parks at most one card per scheduler check across all running projects. It considers cards unchanged for at least seven days, oldest change first. The card must be blocked or waiting for approval, a proposal decision, prerequisites or subtasks. Its saved directory must be nonempty and on an affected disk, even if the project now uses a different folder. Galère skips cards with a hold, an active run, queued messages or pending cleanup.</p>
 <p><strong>Parking removes all of the card’s checkouts, including unpublished changes.</strong> The issue stays reserved. Check <strong>Overview → Needs your decision</strong> for the low disk space notice. Choose <strong>View card → Unpark</strong> to resume from the saved step. Recovering disk space alone leaves the card parked.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/6241eca64201e7b26cb663cd98d1ebc6a4972cdc/docs/CARDS.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/10b31bd2a61ad2d761c1ea50c15819d23fb1c920/docs/CARDS.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-130/docs/webapp/"><span>Previous</span>WebApp tour</a><a href="/hermes-galere/pr-preview/pr-130/docs/forum/"><span>Next</span>Forum and Staff messages</a>
         </nav>
