@@ -610,6 +610,75 @@
   font-weight: 560;
   overflow-wrap: anywhere;
 }
+.gl-card-table tbody tr:hover {
+  --dim: var(--ink);
+}
+/* Keep the column headers aligned while each card has its own inset surface. */
+.gl-panel:has(.gl-card-tree) {
+  background: var(--bg);
+  border: 0;
+  box-shadow: none;
+}
+.gl-card-tree tbody tr {
+  --indent: min(28px, 18cqw / var(--levels));
+  --row-gap: 6px;
+  position: relative;
+  margin-inline-start: calc(var(--depth) * var(--indent));
+  margin-bottom: var(--row-gap);
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+}
+/* Draw in the gutter, spanning the gap and the row's 1px border. */
+.gl-tree-lines {
+  position: absolute;
+  inset: calc(-1px - var(--row-gap)) 0 -1px -1px;
+  pointer-events: none;
+}
+.gl-tree-lines > span {
+  --level: var(--depth);
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc((var(--level) - var(--depth) - 0.5) * var(--indent));
+  border-inline-start: 1px solid var(--edge);
+}
+.gl-tree-lines > :is(.gl-tree-join, .gl-tree-elbow) {
+  width: calc(var(--indent) / 2);
+  bottom: calc((100% - var(--row-gap)) / 2);
+  border-bottom: 1px solid var(--edge);
+  border-end-start-radius: 5px;
+}
+.gl-tree-lines > .gl-tree-join {
+  border-inline-start: 0;
+  border-radius: 0;
+}
+.gl-root .gl-card-tree :is(td, th) {
+  border-bottom: 0;
+}
+.gl-root .gl-card-tree .gl-card-references td {
+  grid-column: 1 / -1;
+  max-width: none;
+  padding: 3px 16px;
+}
+@container (width > 680px) {
+  .gl-root .gl-card-tree {
+    display: grid;
+    min-width: min-content;
+    grid-template-columns: 1fr repeat(var(--columns), auto);
+  }
+  .gl-card-tree :is(thead, tbody, tr) {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+  }
+  .gl-root .gl-card-tree td:first-child {
+    max-width: none;
+  }
+}
+.gl-issue-number {
+  color: var(--accent);
+}
 .gl-progress {
   display: flex;
   align-items: center;
@@ -1669,6 +1738,12 @@
     align-items: center;
     padding: 14px;
     gap: 6px 12px;
+  }
+  .gl-card-tree tbody tr {
+    --indent: min(18px, 28cqw / var(--levels));
+  }
+  .gl-card-tree .gl-card-references {
+    padding: 0;
   }
   .gl-root .gl-card-table tbody tr + tr {
     border-top: 1px solid var(--edge);

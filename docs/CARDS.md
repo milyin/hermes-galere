@@ -64,6 +64,14 @@ Manual changes to GitHub cards can be reconciled on the next Manager check. Keep
 
 ## Priority and dependencies
 
+Choose **Cards → Tree** to see which tasks need each other. Follow the branches on the left from a prerequisite to its indented dependents. In the example below, #49 needs #46, which needs #42. Choose **List** to return to priority order. Galère remembers the view for this project on this device.
+
+![A search for rotation shows two branches under #42 and lists two filtered dependents](images/card-tree.png)
+
+- When several prerequisites are visible, the card appears once under the first in priority order. The other prerequisites link to it in a slim **Also needed by** row.
+- A slim **Filtered dependents** row lists direct dependents hidden by your search or workflow filters. **Filtered prerequisites** lists hidden prerequisites. A card with no visible prerequisite starts its own branch.
+- Select an issue number or a short ID in a slim row to open that card without changing the filter. Matching issue numbers from different repositories include the repository name.
+
 In **Cards**, select the number in the **Priority** column, or open a card and choose **Edit priority**. Enter the new base priority and choose **Save priority**. This changes only the card’s priority. The list shows the effective priority used for scheduling, so a higher inherited priority or a plan can keep the card in the same position. Editing the base priority leaves the Architect’s plan unchanged.
 
 The **priority** is an integer from −9999 to 9999. Zero is normal. Higher values run first within a project. The Architect gives each active umbrella a distinct priority from 1 to 9999. Its required tasks follow that priority and their checklist order. When several active plans share a task, the highest priority wins. A prerequisite inherits the highest priority of its open, unheld dependents, even through several dependencies. This is its **effective priority**. Remaining ties use creation order, then card ID. When several projects have free [Worker slots](SCHEDULES.md#worker-slots), [project priority](SCHEDULES.md#project-priority) sets each project’s chance of starting the next card.
