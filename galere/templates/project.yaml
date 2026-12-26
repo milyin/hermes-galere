@@ -9,6 +9,9 @@ label: galere
 slots: 1
 external_issues: authorize
 
+# Relative weight when choosing a project for each card start (1–9999).
+priority: 1
+
 # Cards scratch directory. Use an existing writable absolute directory. Leave empty to use Hermes storage.
 workspace_root: ''
 

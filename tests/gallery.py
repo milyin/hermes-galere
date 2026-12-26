@@ -246,6 +246,12 @@ def gallery(w, folder):
     w.nav("Overview")
     w.has("Global · 2 / 3")
     capture("overview")
+    w.nav("Project")
+    w.field("Project priority").fill("9")
+    w.click("Save changes")
+    w.has("Saved to project Git")
+    assert w.home.overview()["project"]["config"]["priority"] == 9
+    capture("project-priority")
     w.nav("Forum")
     w.click("Worker question · Support overlapping key rotation")
     w.field("Your reply").fill(

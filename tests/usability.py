@@ -825,6 +825,8 @@ def connect(w):
 def settings(w):
     w.nav("Project")
     w.audit("project")
+    expect(w.field("Project priority")).to_have_value("1")
+    w.field("Project priority").fill("9")
     w.field("Project name").fill("Edited project")
     w.nav("Overview")
     w.dialog("Discard changes").wait_for()
@@ -834,6 +836,7 @@ def settings(w):
     w.tab("project.yaml")
     f = w.root.get_by_role("textbox", name="project.yaml", exact=True)
     raw = f.input_value()
+    assert "priority: 9" in raw
     invalid = raw + "\nbad: ["
     f.fill(invalid)
     w.tab("General")
@@ -889,7 +892,8 @@ def settings(w):
     w.click("Remove alias")
     w.click("Save changes")
     w.has("Saved to project Git")
-    assert w.home.overview()["project"]["config"]["name"] == "Edited via YAML"
+    saved = w.home.overview()["project"]["config"]
+    assert saved["name"] == "Edited via YAML" and saved["priority"] == 9
     w.tab("General")
     w.field("Project name").fill("Keep this draft")
     p = w.home.overview()["project"]

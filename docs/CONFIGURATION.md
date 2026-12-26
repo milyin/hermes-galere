@@ -86,6 +86,7 @@ A name for an agent, App, operation, choice, pipeline, position or schedule star
 | `operator` | Required string | Personal GitHub username without `@`. |
 | `label` | Label, `galere` | [Intake label](CARDS.md#intake-label) on open issues. |
 | `slots` | Integer, `1` | 1–128 simultaneous Worker invocations in this project, subject to the [installation limit](#installation-settings). |
+| `priority` | Integer, `1` | Relative weight from 1 to 9999 when the scheduler [chooses a project for a card start](SCHEDULES.md#project-priority). |
 | `workspace_root` | Absolute folder path, empty | Optional [cards scratch directory](#cards-scratch-directory) on the gateway. |
 | `external_issues` | `authorize` or `allow` | Defaults to requiring operator authorization for outside issues. |
 | `instructions` | Prompt, empty | Guidance shared by Workers in this project. |

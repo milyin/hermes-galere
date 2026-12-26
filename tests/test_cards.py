@@ -3,6 +3,7 @@ import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from random import Random
 
 import pytest
 
@@ -120,8 +121,31 @@ def test_transitive_inheritance_and_replacing_edges(tmp_path):
     assert lab.board()[other]["effective"] == 50
 
 
-@pytest.mark.parametrize("limit, total, priorities", [(0, 3, {3, 4}), (2, 2, {4})])
-def test_project_slots_under_parallel_pulses(tmp_path, limit, total, priorities):
+def test_project_priority_draws_again_for_each_card(tmp_path, monkeypatch):
+    lab = Lab(tmp_path, slots=2, priority=9)
+    other = lab.service.projects.create(project(name="B", slots=2), paused=False)
+    # Simulate a project cached before the priority setting existed.
+    with lab.store.transaction() as tx:
+        tx.execute("UPDATE projects SET config=json_remove(config, '$.priority') WHERE id=?", other)
+    low = lab.create()
+    high = lab.create(priority=10)
+    lab.create(priority=-1)
+    first, second = (
+        lab.service.operator("card.create", dict(project=other, title=str(i), links={"task": "work:t"}))
+        for i in range(2)
+    )
+
+    # Exercise both sides of the 9:1 boundary with the real weighted sampler.
+    # A third draw for the full project must still let B take its remaining slot.
+    rng = Random()
+    rng.random = iter([0.90, 0.899, 0.5, 0.1, 0.5, 0.5]).__next__
+    monkeypatch.setattr("galere.scheduler.choices", rng.choices)
+    lab.engine.dispatch()
+    assert [r["card"] for r in lab.pending.values()] == [first, high, low, second]
+
+
+@pytest.mark.parametrize("limit, total", [(0, 3), (2, 2)])
+def test_project_slots_under_parallel_pulses(tmp_path, limit, total):
     lab = Lab(tmp_path)
     if limit:
         lab.operator("settings", settings={"global_slots": limit})
@@ -134,9 +158,14 @@ def test_project_slots_under_parallel_pulses(tmp_path, limit, total, priorities)
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(lambda _: Scheduler(lab.store, lab, probe=lambda: lab.metrics).dispatch(), range(4)))
     with lab.store.transaction(read=True) as tx:
-        assert slots(tx, lab.project) == 1 and slots(tx, other) == total - 1
         assert slots(tx) == len(lab.pending) == total
-        assert {tx.card(r["card"])["priority"] for r in lab.pending.values()} == priorities
+        for project_id, capacity in ((lab.project, 1), (other, 2)):
+            used = slots(tx, project_id)
+            assert used <= capacity
+            priorities = sorted(
+                tx.card(r["card"])["priority"] for r in lab.pending.values() if r["project"] == project_id
+            )
+            assert priorities == list(range(5 - used, 5))
 
 
 def test_global_slots_upgrade_and_live_changes(tmp_path):
