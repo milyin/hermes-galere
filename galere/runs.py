@@ -115,6 +115,13 @@ def identify(store, run, model, *, thread=None, turn=None):
             tx.execute("UPDATE sessions SET thread=? WHERE id=?", thread, run["session"])
 
 
+def terminate(tx, run):
+    """Check for a terminal result and request termination in the same write transaction."""
+    if tx.one("SELECT 1 FROM completions WHERE request=?", run["request"]):
+        raise Error("The result is already saved. Wait for the scheduler to collect it.")
+    tx.execute("UPDATE runs SET cancel='terminate' WHERE id=?", run["id"])
+
+
 def cancel_local(tx, run):
     """Cancel only this standalone invocation, once, before its reply is collected."""
     cursor = tx.execute(
