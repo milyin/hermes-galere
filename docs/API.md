@@ -37,7 +37,7 @@ Send JSON to `POST /view` or `POST /action`. The top-level object must contain a
 
 - A successful call returns `{"ok":true,"value":...}`. Check the value too. For example, `run` can skip an occurrence and `sync` can report a conflict.
 - An optional top-level `trace` on `/action` groups related calls in the [diagnostic log](SCHEDULES.md#diagnostic-log). Use 20 random lowercase hexadecimal characters for each attempt. A retry should get a fresh value. This field only helps filter the log. It gives no authority and does not prevent duplicate execution.
-- A refused operation returns `ok: false` and an actionable `error`. Optional `fields` maps dotted paths such as `repositories.0.branch` to corrections. Array indices start at zero. Retain the draft, display the hint beside its field and focus the first invalid control.
+- A refused operation returns `ok: false` and an actionable `error`. Optional `fields` maps dotted paths such as `resources.0.branch` to corrections. Array indices start at zero. Retain the draft, display the hint beside its field and focus the first invalid control.
 - An invalid request envelope returns HTTP 422 with `detail`. Use JSON numbers for IDs supplied by GitHub and real booleans for switches. Internal Galère IDs are strings.
 - If the connection fails during a change, reread the state before repeating the request. Creating a project, queueing a message and running a schedule can have effects even if the reply is lost.
 - Responses can include private links, code, transcripts and prompts. Keep them out of public logs. Never include a key in an action, project document, chat or Staff call.
@@ -82,16 +82,18 @@ Times are Unix seconds. Cron expressions use five numeric fields in UTC. Convert
 | `documents` | `project`, `revision` and `op`, default `open`. [Read or preview the YAML pair](#preview-a-configuration-edit) without touching Git. |
 | `merge_proposal` | `project`, `run` and original conflicted `text`. Returns `status` of `running` or `ready`. The latter includes `reason` and proposed `text`. A stale revision or draft is rejected. |
 | `schedule_preview` | `cron`. Next three timestamps. No job is scheduled. |
-| `detail` | `card`. Card workflow details, dependencies, events, sessions, runs, queued message IDs and `topics` linked to the card. `cleanup_pending` stays true until the active card directory is released. `saved_workspaces` lists recovery events (`seq`, `message`) newest first, including entries older than the recent activity window. `terminal` names the Worker in control or is null. A current Codex or Copilot session can include `command` for the operator to copy. It contains no credentials. |
+| `detail` | `card`. Card workflow details, dependencies, events, sessions, runs, queued message IDs and `topics` linked to the card. `cleanup_pending` stays true until the active card scratch directory is released. `saved_workspaces` lists recovery events (`seq`, `message`) newest first, including entries older than the recent activity window. `terminal` names the Worker in control or is null. A current Codex or Copilot session can include `command` for the operator to copy. It contains no credentials. |
 | `session` | `run` and optional byte `offset`, initially 0. Append `items`, then pass the returned `offset` on the next read. Drain remaining items after `done`. An expired log may be empty. Reading never takes control. |
 | `runs` | Required `project`. Returns `rows` for the project and shared jobs, with one entry per execution or skipped occurrence. Optional `scope` is `project` or `installation`. See [run filters](#read-run-history). |
 | `activity` | Optional `project`, `card`, `limit` (default 120, maximum 500) and `before` (exclusive event sequence). Newest first. A background event can carry `log_id` and `log_action` while the matching entry remains in `diagnostics`. Use `run` for agent session logs. |
 | `diagnostics` | No fields. Recent operation logs across the installation. Each entry has an ID, action, state, build, start time, update time and steps. Completed operations include a finish time. A failed update can include a fixed local `reason` without CLI output. A manual job can include its run ID. See [Diagnostic log](SCHEDULES.md#diagnostic-log). |
-| `check_scratch` | Supply `workspace_root` as an absolute directory or an empty string for Hermes storage. Returns `ok` or a field `error` without changing the project. |
+| `check_scratch` | Supply `project_scratch_directory` as an absolute directory or an empty string for Hermes storage. Returns `ok` or a field `error` without changing the project. |
 | `workspace_usage` | Optional `project` and `card` filters. Returns a map from non-deleted card IDs to allocated bytes across all Workers in each card’s saved folder. Uses `du -sk` (KiB precision) and caches measurements for up to a minute. A missing folder returns zero even if a previous size was cached. An inaccessible root or failed measurement returns null. |
 | `stats` | Optional `project`, otherwise all. Use `start` and `end` or `span` in seconds and `step` windows back (0 for current). Returns timeline, usage and `validation` data. Each rejected reply records the field, category, attempt, Worker settings, pipeline revision, step, run and eventual outcome. Timeline runs can include a whole-run count in `metrics.tokens`. Samples retain `disk_mib` for Hermes storage. Optional `cpu_temperatures_c` maps each recognized CPU sensor name to its reading in °C. A temperature refusal has `reason` set to `cpu_temperature` and records `hottest_cpu_c` and `temperature_limit_c`. Optional `workspace_disks` maps each additional device ID to `free_mib` and the IDs of its `projects`. Shared devices appear once. Machine samples can also include `quotas.codex.primary` and `quotas.codex.secondary` with `remaining` (0–100 percent) and optional `minutes` (window length). A missing window has no reading. |
 | `forum.list`, `forum.read`, `forum.members` | [Forum topics, posts and participants](#forum). |
 | `memory` | `project` and `worker` name. Returns that Worker’s local project notes. |
+
+Project configuration uses a `resources` list. Each GitHub repository has `type: github_repository`, a `name` in `owner/repo` form and its own destination `branch`. The [project scratch directory](CONFIGURATION.md#project-scratch-directory) is configured separately. Older configuration inputs are [accepted on read](CONFIGURATION.md#project-resources-and-identities). Responses and field errors use the current names.
 
 Try this minimal `template` request without credentials. It validates the document without contacting GitHub. All values are illustrative.
 
@@ -103,7 +105,7 @@ Try this minimal `template` request without credentials. It validates the docume
       "name": "Widget",
       "operator": "alex",
       "label": "galere-main",
-      "repositories": [{"name": "acme/widget", "branch": "main"}],
+      "resources": [{"type": "github_repository", "name": "acme/widget", "branch": "main"}],
       "apps": {"default": {"id": 123456, "slug": "galere-acme", "installation": 987654}}
     }
   }
@@ -190,7 +192,7 @@ The `apps` list contains numeric IDs. An inspected entry can include a verified 
 | `repair_apply`, `repair_publish` | Default profile and current envelope `build` only. Send the Galère repair `id` and its exact candidate `revision`. Manual application of a draft requires stopped automation and no outstanding runs. To publish a proposed or applied patch, include the verified `repair_app` as `app`. [Review the patch and publication contents first](SETUP.md#review-a-local-repair). |
 | `settings` | Complete installation `settings`. Supply `expected` with the previous settings to prevent overwrites. Changes affect all projects. |
 | `profile` | `role`, plus `project` for `GitHubManager` and `ProjectManager`. `Technician` and `RepairService` are shared. Provisions a managed Hermes profile. |
-| `scheduler` | `enabled` and optional `minutes` (1, 2, 5, 10, 15 or 30). Controls the shared Hermes cron job, including backups and maintenance. Starting checks prerequisites and unpaused projects. An unavailable configured cards scratch directory pauses the affected project. Stopping preserves individual pause flags. |
+| `scheduler` | `enabled` and optional `minutes` (1, 2, 5, 10, 15 or 30). Controls the shared Hermes cron job, including backups and maintenance. Starting checks prerequisites and unpaused projects. An unavailable configured project scratch directory pauses the affected project. Stopping preserves individual pause flags. |
 | `pause`, `resume` | `project`. Pause stops new turns. Existing turns can finish. Resume requires a paused project, current tools and fresh repository checks. Supply the reviewed `revision` to reject concurrent edits. The WebApp also sets `require_scheduler: true` to keep the project paused if scheduling was disabled during startup. Use the WebApp for provisioning. |
 | `run` | `project` and `job` schedule name. Requests one turn, even on a disabled schedule. Returns the run ID or null on a skip. Check occurrences for the reason. |
 | `remove` | `project`. Stops its work and removes local checkouts, configuration and managed project profiles. Verify backup first. If still stopping, wait for the runs to exit before retrying. |
@@ -213,7 +215,7 @@ Supply `project` and, except when creating, `card`. Use IDs from `overview` and 
 | `card.route` | Request revision at a delivery decision or reassessment of an umbrella. To choose a step, use `card.restart`. |
 | `card.repair` | Replace an interrupted pipeline with `pipeline` and optional `worker`. This clears ordinary acceptance. A report discussion stays with the Architect. Repair can restore that assignment without bypassing the decision. Repairing an invalid entry before the first reservation keeps the card in the live queue. |
 | `card.accept`, `card.close` | Local cards only. After review, choose `delivery: true` for a Merger or `false` for a report. Close after verification. GitHub-linked cards require approval and closure through the external process. |
-| `card.restart` | Clear sessions and approval, save the previous nonempty card directory and queue the latest workflow. Omit `step` to use the entry. To select a starting step, use a key from `detail` → `restart.steps`. Pass `restart.pipeline` as `pipeline` alongside `step` to reject a changed pipeline name. The `workspace.saved` event identifies the recovery folder and checkouts. |
+| `card.restart` | Clear sessions and approval, save the previous nonempty card scratch directory and queue the latest workflow. Omit `step` to use the entry. To select a starting step, use a key from `detail` → `restart.steps`. Pass `restart.pipeline` as `pipeline` alongside `step` to reject a changed pipeline name. The `workspace.saved` event identifies the recovery folder and checkouts. |
 | `card.delete` | Clear session associations, remove active checkouts and release the issue for fresh intake. Neither restart nor deletion undoes a published change. |
 
 ### Coding tool checks

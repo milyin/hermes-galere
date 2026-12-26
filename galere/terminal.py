@@ -185,7 +185,7 @@ def _launch_data(store, session):
     run["context"] = {"project": cfg}
     run["config"]["identity"] = {
         repo["name"]: selected_app(cfg, repo, current["worker"])["slug"] + "[bot]"
-        for repo in cfg["repositories"]
+        for repo in cfg["resources"]
     }
     return run, _thread(current)
 

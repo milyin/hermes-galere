@@ -259,6 +259,7 @@ def scenarios(w):
     w.field("Stats").check()
     w.has("Machine health · shared")
     home.finish()  # GitHub Manager
+    (folder / "test").unlink()  # The Reviewer clears the synthetic disk usage file before accepting.
     home.finish("accept")  # Reviewer
     deleted = home.service.operator(
         "card.create", dict(project=project, title="Discarded", links={"task": "work:discarded"})

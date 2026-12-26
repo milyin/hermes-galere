@@ -146,7 +146,7 @@ def layout(w):
     w.click("Refresh")
     w.contains("A" * 65)
     subtitle = w.root.locator(".gl-heading p")
-    for repo in cfg["repositories"]:
+    for repo in cfg["resources"]:
         link = subtitle.get_by_role("link", name=repo["name"], exact=True)
         expect(link).to_have_attribute("href", f"https://github.com/{repo['name']}")
         expect(subtitle).to_contain_text(f"{repo['name']} · {repo['branch']}")

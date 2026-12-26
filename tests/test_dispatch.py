@@ -40,7 +40,7 @@ def test_one_shared_definition_distinct_positions_and_compact_board(tmp_path):
         assert set(snap["workers"]) == {"Developer", "Reviewer", "Merger", "Architect"}
         assert "assess" not in snap["steps"]
         assert "github" in snap["base_prompts"] and "common" in snap["base_prompts"]
-        assert not any(key in snap for key in ("apps", "repositories", "settings", "links"))
+        assert not any(key in snap for key in ("apps", "resources", "settings", "links"))
         assert all("app" not in w for w in snap["workers"].values())
     assert all("steps" not in row["snapshot"] for row in lab.tool("cards"))
     with lab.store.transaction(read=True) as tx:

@@ -252,7 +252,7 @@ def test_removal_checks_assignments_across_paused_projects(tmp_path, monkeypatch
     for number, name in enumerate(("worker", "manager", "backup", "unused"), 2):
         cfg["apps"][name] = dict(id=number, slug=name, installation=number)
     cfg["workers"]["Developer"]["app"] = "worker"
-    cfg["repositories"][0]["identities"]["ProjectManager"] = "manager"
+    cfg["resources"][0]["identities"]["ProjectManager"] = "manager"
     cfg["backup"] = dict(name="demo/config", app="backup")
     lab.service.projects.create(cfg)
     monkeypatch.setattr(lab.service.apps, "credentials", lambda: '{"2":"a","3":"b","4":"c","5":"d"}')

@@ -146,7 +146,7 @@ export function homepage(options) {
     [
       '03',
       'A Reviewer checks the change',
-      'A second agent tests the proposed revision in a separate workspace. It can send the work back for changes.',
+      'A second agent tests the proposed revision in its own checkout. It can send the work back for changes.',
       'pipelines/',
       'How to change the pipeline',
     ],

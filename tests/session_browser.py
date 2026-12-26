@@ -321,8 +321,8 @@ def scenarios(w):
     assert restarted["card"]["node"] == "review" and restarted["card"]["generation"] == 2
     assert not restarted["sessions"] and not restarted["card"]["snapshot"]
     workspace.clean(home.store)
-    w.root.get_by_text("Scratch directories saved on restart (1)", exact=True).click()
-    saved = w.root.locator("details[open]").filter(has_text="Scratch directories saved on restart")
+    w.root.get_by_text("Card scratch directories saved on restart (1)", exact=True).click()
+    saved = w.root.locator("details[open]").filter(has_text="Card scratch directories saved on restart")
     expect(saved).to_contain_text(card + ".restart-1")
     expect(saved).to_contain_text("Developer (demo/project)")
     w.audit("restart-recovery")

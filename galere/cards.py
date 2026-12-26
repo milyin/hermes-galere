@@ -1034,7 +1034,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         if not tx.option("restart-" + card):
             tx.set_option(
                 "restart-" + card,
-                dict(generation=row["generation"], repositories=[r["name"] for r in cfg["repositories"]]),
+                dict(generation=row["generation"], repositories=[r["name"] for r in cfg["resources"]]),
             )
         _reset(tx, row, queued(cfg, name, manual=manual, target=target))
         tx.execute("UPDATE notices SET resolved=? WHERE card=? AND resolved IS NULL", tx.at, card)
