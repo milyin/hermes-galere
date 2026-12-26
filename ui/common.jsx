@@ -3,7 +3,7 @@ import { documentation, topics } from './docs.mjs'
 
 export const Context = createContext(null)
 export const useApp = () => useContext(Context)
-export const harnessNames = { codex: 'Codex', copilot: 'Copilot' }
+export const harnessNames = { codex: 'Codex', copilot: 'Copilot', ollama: 'Ollama' }
 export const roles = {
   GitHubManager: 'GitHub Manager',
   ProjectManager: 'Project Manager',
@@ -201,6 +201,13 @@ export function Button({ children, icon, tone = '', ...props }) {
     </button>
   )
 }
+export function HarnessGuide({ harness, children }) {
+  if (harness === 'ollama') return <Doc topic="ollama">{children}</Doc>
+  if (harness === 'copilot') return <Doc topic="copilot">{children}</Doc>
+  if (harness === 'codex') return <Doc topic="codex">{children}</Doc>
+  return <Doc topic="tools">{children}</Doc>
+}
+
 export function Doc({ topic, children, standalone = false }) {
   return (
     <Link url={documentation + topics[topic]} inline={!standalone}>

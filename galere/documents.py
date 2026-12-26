@@ -214,7 +214,8 @@ def separate(cfg):
     workflow = {"version": 1, **{k: cfg[k] for k in WORKFLOW if k != "operations"}}
     project["worker_apps"] = {name: w["app"] for name, w in cfg["workers"].items() if w.get("app")}
     workflow["workers"] = {
-        name: {k: v for k, v in w.items() if k != "app"} for name, w in cfg["workers"].items()
+        name: {k: v for k, v in w.items() if k != "app" and (k != "ollama_shell" or v)}
+        for name, w in cfg["workers"].items()
     }
     workflow["operations"] = cfg["steps"]
     workflow["pipelines"] = deepcopy(workflow["pipelines"])

@@ -80,6 +80,7 @@ class BrowserHome:
             ("galere.service", "Service", lambda store: self.service),
             ("galere.codex", "check_access", self.access),
             ("galere.copilot", "check_access", self.copilot_access),
+            ("galere.ollama", "check_access", self.ollama_access),
         ]:
             target = (
                 patch(module + "." + name, fn) if isinstance(module, str) else patch.object(module, name, fn)
@@ -97,6 +98,15 @@ class BrowserHome:
             models={"fixture-model": ["medium", "high"], "fast-codex": ["low"]},
             access="dangerFullAccess",
             approval="never",
+        )
+
+    def ollama_access(self, store):
+        return dict(
+            model="qwen2.5-coder:7b",
+            models={"qwen2.5-coder:7b": [], "example:3b": []},
+            access="local",
+            approval="never",
+            backend="http",
         )
 
     def copilot_access(self, store):
@@ -563,10 +573,10 @@ def prerequisites(w):
         ["Item", "Requirement", "Availability", "Configuration"]
     )
     expect(table.get_by_role("rowheader")).to_have_text(
-        ["Git", "GitHub CLI (gh)", "Codex CLI", "Copilot CLI", "GitHub App"]
+        ["Git", "GitHub CLI (gh)", "Codex CLI", "Copilot CLI", "Ollama", "GitHub App"]
     )
     expect(table.get_by_text("Required", exact=True)).to_have_count(2)
-    expect(table.get_by_text("Codex or Copilot", exact=True)).to_have_count(1)
+    expect(table.get_by_text("Codex, Copilot or Ollama", exact=True)).to_have_count(1)
     expect(table.get_by_text("Installed", exact=True)).to_have_count(3)
     w.has("At least one")
     w.has("No key")

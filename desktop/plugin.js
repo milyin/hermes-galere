@@ -1,4 +1,4 @@
-const GALERE_BUILD = "7eb728983cd49c29";
+const GALERE_BUILD = "f0e9a574998c188c";
 // main.jsx
 import React19, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState18, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -14,6 +14,7 @@ var topics = {
   tools: "setup/#prerequisites",
   codex: "setup/#how-codex-runs",
   copilot: "setup/#how-copilot-runs",
+  ollama: "setup/#how-ollama-runs",
   gateway: "team/#gateway",
   operator: "team/#operator",
   app: "team/#github-app",
@@ -74,7 +75,7 @@ var topics = {
 // common.jsx
 var Context = createContext(null);
 var useApp = () => useContext(Context);
-var harnessNames = { codex: "Codex", copilot: "Copilot" };
+var harnessNames = { codex: "Codex", copilot: "Copilot", ollama: "Ollama" };
 var roles = {
   GitHubManager: "GitHub Manager",
   ProjectManager: "Project Manager",
@@ -241,6 +242,12 @@ function Button({ children, icon, tone = "", ...props }) {
     icon && /* @__PURE__ */ React.createElement(Icon, { name: icon }),
     children != null && /* @__PURE__ */ React.createElement("span", null, children)
   );
+}
+function HarnessGuide({ harness, children }) {
+  if (harness === "ollama") return /* @__PURE__ */ React.createElement(Doc, { topic: "ollama" }, children);
+  if (harness === "copilot") return /* @__PURE__ */ React.createElement(Doc, { topic: "copilot" }, children);
+  if (harness === "codex") return /* @__PURE__ */ React.createElement(Doc, { topic: "codex" }, children);
+  return /* @__PURE__ */ React.createElement(Doc, { topic: "tools" }, children);
 }
 function Doc({ topic, children, standalone = false }) {
   return /* @__PURE__ */ React.createElement(Link, { url: documentation + topics[topic], inline: !standalone }, children);
@@ -634,7 +641,7 @@ function usePrerequisites(call) {
       try {
         const report = await call("action", "check_prerequisites", id2 ? { app_id: Number(id2) } : {});
         if (n !== request.current) return;
-        if (!Array.isArray(report?.apps) || !Array.isArray(report.starter_workers) || !report.starter_workers.length || typeof report.ready !== "boolean" || typeof report.can_restore !== "boolean" || ["git", "gh", "codex", "copilot", "github"].some((key) => {
+        if (!Array.isArray(report?.apps) || !Array.isArray(report.starter_workers) || !report.starter_workers.length || typeof report.ready !== "boolean" || typeof report.can_restore !== "boolean" || ["git", "gh", ...Object.keys(harnessNames), "github"].some((key) => {
           const row = report.checks?.[key];
           return typeof row?.available !== "boolean" || typeof row.configured !== "boolean";
         }))
@@ -669,11 +676,17 @@ var tools = {
     "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli",
     /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Uses the Hermes account\u2019s ", /* @__PURE__ */ React2.createElement(Doc, { topic: "copilot" }, "Copilot sign-in"), " and full access."),
     /* @__PURE__ */ React2.createElement(Doc, { topic: "copilot" }, "Sign-in help")
+  ],
+  ollama: [
+    "Ollama",
+    "https://ollama.com/download",
+    /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Runs a ", /* @__PURE__ */ React2.createElement(Doc, { topic: "ollama" }, "local model"), " on the gateway. Shell access starts off."),
+    /* @__PURE__ */ React2.createElement(Doc, { topic: "ollama" }, "Local setup")
   ]
 };
 function Row({ name, item, requirement, available, missing, children, ready, action }) {
   const level = requirement === "optional" ? requirement : item?.requirement || requirement;
-  return /* @__PURE__ */ React2.createElement("tr", null, /* @__PURE__ */ React2.createElement("th", { scope: "row" }, name), /* @__PURE__ */ React2.createElement("td", { "data-label": "Requirement" }, level === "coding" || item?.group === "coding" && level !== "optional" ? "Codex or Copilot" : levels[level]), /* @__PURE__ */ React2.createElement("td", { "data-label": "Availability" }, item ? /* @__PURE__ */ React2.createElement(Tag, { tone: item.available ? "good" : level === "optional" ? "dim" : "amber" }, item.available ? available : missing) : "\u2014"), /* @__PURE__ */ React2.createElement("td", { "data-label": "Configuration" }, /* @__PURE__ */ React2.createElement("div", { className: "gl-check-result" }, /* @__PURE__ */ React2.createElement("div", { className: "gl-grow" }, item ? /* @__PURE__ */ React2.createElement(React2.Fragment, null, item.configured ? /* @__PURE__ */ React2.createElement("strong", { className: "gl-ready" }, "Ready") : level !== "optional" && /* @__PURE__ */ React2.createElement("strong", null, "Action needed"), item.configured ? ready : children) : "\u2014"), action)));
+  return /* @__PURE__ */ React2.createElement("tr", null, /* @__PURE__ */ React2.createElement("th", { scope: "row" }, name), /* @__PURE__ */ React2.createElement("td", { "data-label": "Requirement" }, level === "coding" || item?.group === "coding" && level !== "optional" ? "Codex, Copilot or Ollama" : levels[level]), /* @__PURE__ */ React2.createElement("td", { "data-label": "Availability" }, item ? /* @__PURE__ */ React2.createElement(Tag, { tone: item.available ? "good" : level === "optional" ? "dim" : "amber" }, item.available ? available : missing) : "\u2014"), /* @__PURE__ */ React2.createElement("td", { "data-label": "Configuration" }, /* @__PURE__ */ React2.createElement("div", { className: "gl-check-result" }, /* @__PURE__ */ React2.createElement("div", { className: "gl-grow" }, item ? /* @__PURE__ */ React2.createElement(React2.Fragment, null, item.configured ? /* @__PURE__ */ React2.createElement("strong", { className: "gl-ready" }, "Ready") : level !== "optional" && /* @__PURE__ */ React2.createElement("strong", null, "Action needed"), item.configured ? ready : children) : "\u2014"), action)));
 }
 function Prerequisites({ inWizard = false, restore = false }) {
   const { setup, open, defaultProfile } = useApp();
@@ -695,13 +708,13 @@ function Prerequisites({ inWizard = false, restore = false }) {
     Panel,
     {
       name: "Prerequisites",
-      sub: /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Checks run on the ", /* @__PURE__ */ React2.createElement(Doc, { topic: "gateway" }, "computer running Hermes"), ". Set up at least one coding CLI. You can use both in a project. ", /* @__PURE__ */ React2.createElement(Doc, { topic: "tools" }, "What\u2019s checked")),
+      sub: /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Checks run on the ", /* @__PURE__ */ React2.createElement(Doc, { topic: "gateway" }, "computer running Hermes"), ". Set up at least one Worker harness. You can mix them in a project. ", /* @__PURE__ */ React2.createElement(Doc, { topic: "tools" }, "What\u2019s checked")),
       action: /* @__PURE__ */ React2.createElement(Button, { icon: "refresh", disabled: checking, onClick: retry }, checking ? "Checking\u2026" : "Check again")
     },
     /* @__PURE__ */ React2.createElement("div", { className: "gl-checklist" }, /* @__PURE__ */ React2.createElement("table", { "aria-label": "Prerequisites", "aria-busy": !!checking }, /* @__PURE__ */ React2.createElement("thead", null, /* @__PURE__ */ React2.createElement("tr", null, ["Item", "Requirement", "Availability", "Configuration"].map((head) => /* @__PURE__ */ React2.createElement("th", { key: head, scope: "col" }, head)))), /* @__PURE__ */ React2.createElement("tbody", null, Object.entries(tools).map(([key, [title2, url, detail, help2]]) => {
       const item = checks?.[key];
-      const coding = key === "codex" || key === "copilot";
-      const optional = coding && !item?.configured && (checks?.codex.configured || checks?.copilot.configured);
+      const coding = Object.hasOwn(harnessNames, key);
+      const optional = coding && !item?.configured && Object.keys(harnessNames).some((k) => checks?.[k]?.configured);
       return /* @__PURE__ */ React2.createElement(
         Row,
         {
@@ -1600,7 +1613,7 @@ function Wizard({ restore = false, checked = false }) {
             ["Installation ID", app.installation]
           ]
         }
-      ), restore ? /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re will fetch the backup and load its saved settings into a new local project. Import any other required App keys under Project \u2192 GitHub access."), /* @__PURE__ */ React4.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React4.createElement("h4", null, "Check which installation will sync this backup"), /* @__PURE__ */ React4.createElement("p", null, "The shared scheduler can sync settings even while automation is paused. Stop the old installation from writing to this branch before restoring. To keep both copies, give them separate backup branches."))) : canCreate ? /* @__PURE__ */ React4.createElement(React4.Fragment, null, !workflow.enabled && /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re checks for labeled issues every 10 minutes by default. It creates a", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "cards" }, "card"), " for each task and waits for", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "approval" }, "your approval on GitHub"), " before merging."), /* @__PURE__ */ React4.createElement("h4", null, "Coding tools"), available.length === 1 && starters.every(([, key]) => available.includes(key)) ? /* @__PURE__ */ React4.createElement("p", null, harnessNames[available[0]], " will run each ", /* @__PURE__ */ React4.createElement(Doc, { topic: "workers" }, "Worker"), ". You can change them individually in Workflow \u2192 Team.") : /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement("p", null, "Choose a CLI for each ", /* @__PURE__ */ React4.createElement(Doc, { topic: "workers" }, "Worker"), ". You can set models and reasoning levels in Workflow \u2192 Team before starting."), /* @__PURE__ */ React4.createElement("div", { className: "gl-form" }, starters.map(([name2, value]) => /* @__PURE__ */ React4.createElement(
+      ), restore ? /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re will fetch the backup and load its saved settings into a new local project. Import any other required App keys under Project \u2192 GitHub access."), /* @__PURE__ */ React4.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React4.createElement("h4", null, "Check which installation will sync this backup"), /* @__PURE__ */ React4.createElement("p", null, "The shared scheduler can sync settings even while automation is paused. Stop the old installation from writing to this branch before restoring. To keep both copies, give them separate backup branches."))) : canCreate ? /* @__PURE__ */ React4.createElement(React4.Fragment, null, !workflow.enabled && /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re checks for labeled issues every 10 minutes by default. It creates a", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "cards" }, "card"), " for each task and waits for", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "approval" }, "your approval on GitHub"), " before merging."), /* @__PURE__ */ React4.createElement("h4", null, "Coding tools"), starters.some(([, key]) => key === "ollama") && /* @__PURE__ */ React4.createElement("p", null, /* @__PURE__ */ React4.createElement(Doc, { topic: "ollama" }, "Ollama Workers"), " start read-only. For development or publishing, enable shell commands in Workflow \u2192 Team before starting."), available.length === 1 && starters.every(([, key]) => available.includes(key)) ? /* @__PURE__ */ React4.createElement("p", null, harnessNames[available[0]], " will run each ", /* @__PURE__ */ React4.createElement(Doc, { topic: "workers" }, "Worker"), ". You can change them individually in Workflow \u2192 Team.") : /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement("p", null, "Choose a CLI for each ", /* @__PURE__ */ React4.createElement(Doc, { topic: "workers" }, "Worker"), ". You can set models and reasoning levels in Workflow \u2192 Team before starting."), /* @__PURE__ */ React4.createElement("div", { className: "gl-form" }, starters.map(([name2, value]) => /* @__PURE__ */ React4.createElement(
         Input,
         {
           key: name2,
@@ -1650,7 +1663,10 @@ function Activation({ project, created = false, restore = false }) {
   const [attempt, update] = useState4();
   const current = state.project?.id === project ? state.project : null;
   const config = current?.config;
-  const harnesses = [...new Set(Object.values(config?.workers || {}).map((w) => w.harness))];
+  const workers = Object.values(config?.workers || {});
+  const harnesses = [
+    ...new Set(workers.filter((w) => w.harness !== "ollama" || w.ollama_shell).map((w) => w.harness))
+  ];
   const cliNames = harnesses.map((key) => harnessNames[key]).join(" and ");
   const accessLabel = "full file and network access";
   const scheduler = !!state.cron.enabled;
@@ -1735,7 +1751,7 @@ function Activation({ project, created = false, restore = false }) {
       }
     ), attempt?.state === "failed" && current.paused && /* @__PURE__ */ React4.createElement("p", null, "This project is paused. Completed setup steps are kept.", " ", scheduler ? "The shared scheduler is enabled." : "The shared scheduler is off."), !running && !done && /* @__PURE__ */ React4.createElement(React4.Fragment, null, /* @__PURE__ */ React4.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React4.createElement("h4", null, "Check which issues are eligible"), /* @__PURE__ */ React4.createElement("p", null, "Open issues labeled ", /* @__PURE__ */ React4.createElement("b", null, config.label), " can enter the queue. Issues also labeled", " ", /* @__PURE__ */ React4.createElement("b", null, "umbrella"), " become ", /* @__PURE__ */ React4.createElement(Doc, { topic: "planning" }, "project plans"), ".", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "workers" }, "Workers"), " run code on this machine, post comments and open pull requests. The Merger waits for ", /* @__PURE__ */ React4.createElement("b", null, "@", config.operator), " to approve."), !hasIntake(config) && /* @__PURE__ */ React4.createElement("div", { className: "gl-advice" }, /* @__PURE__ */ React4.createElement(IntakeOff, null)), /* @__PURE__ */ React4.createElement("div", { className: "gl-row" }, config.repositories.map((r) => /* @__PURE__ */ React4.createElement(IssueList, { key: r.name, repository: r.name, intake: config.label })))), /* @__PURE__ */ React4.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React4.createElement("h4", null, "What starts on this machine"), Object.values(config.schedules).some(
       (j) => j.enabled && config.workers[j.agent]?.role === "Architect"
-    ) && /* @__PURE__ */ React4.createElement("p", null, "The Architect can publish plans, prioritize work and open follow-up issues. It runs on schedule and when new evidence arrives or the queue becomes idle."), /* @__PURE__ */ React4.createElement("p", null, enabled.length ? "Scheduled agents in this project include " + enabled.join(", ") + "." : "No project schedules are enabled.", " ", "Staff and Worker runs can incur charges, including after you close this page."), /* @__PURE__ */ React4.createElement("p", null, cliNames, " can run commands without asking, with the Hermes account\u2019s", " ", harnesses.length > 1 ? /* @__PURE__ */ React4.createElement(Doc, { topic: "tools" }, accessLabel) : harnesses[0] === "copilot" ? /* @__PURE__ */ React4.createElement(Doc, { topic: "copilot" }, accessLabel) : /* @__PURE__ */ React4.createElement(Doc, { topic: "codex" }, accessLabel), ". Start only with repositories you trust."), scheduler ? /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re will use the existing ", /* @__PURE__ */ React4.createElement(Doc, { topic: "scheduler" }, "shared scheduler"), ". Other projects keep their current state.") : /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re will enable one ", /* @__PURE__ */ React4.createElement(Doc, { topic: "scheduler" }, "shared Hermes cron job"), " every minute.", " ", affected.length ? "Scheduling will also restart for " + affected.map((x) => x.name).join(", ") + "." : "Other paused projects stay paused."), /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re checks the selected tools and GitHub, then prepares the", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "staff" }, "Staff profiles"), " that manage this workflow. If your provider needs a key per profile, ", /* @__PURE__ */ React4.createElement(Doc, { topic: "profiles" }, "check model access in Team"), ".")), /* @__PURE__ */ React4.createElement("p", null, "Keep this project paused to edit its team and schedules. Start it later from Overview.")))
+    ) && /* @__PURE__ */ React4.createElement("p", null, "The Architect can publish plans, prioritize work and open follow-up issues. It runs on schedule and when new evidence arrives or the queue becomes idle."), /* @__PURE__ */ React4.createElement("p", null, enabled.length ? "Scheduled agents in this project include " + enabled.join(", ") + "." : "No project schedules are enabled.", " ", "Staff and Worker runs can incur charges, including after you close this page."), !!harnesses.length && /* @__PURE__ */ React4.createElement("p", null, cliNames, " can run commands without asking, with the Hermes account\u2019s", " ", /* @__PURE__ */ React4.createElement(HarnessGuide, { harness: harnesses.length === 1 ? harnesses[0] : null }, accessLabel), ". Start only with repositories you trust."), workers.some((w) => w.harness === "ollama" && !w.ollama_shell) && /* @__PURE__ */ React4.createElement("p", null, "Read-only ", /* @__PURE__ */ React4.createElement(Doc, { topic: "ollama" }, "Ollama Workers"), " can analyze text and recent commits. They cannot publish or merge changes."), scheduler ? /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re will use the existing ", /* @__PURE__ */ React4.createElement(Doc, { topic: "scheduler" }, "shared scheduler"), ". Other projects keep their current state.") : /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re will enable one ", /* @__PURE__ */ React4.createElement(Doc, { topic: "scheduler" }, "shared Hermes cron job"), " every minute.", " ", affected.length ? "Scheduling will also restart for " + affected.map((x) => x.name).join(", ") + "." : "Other paused projects stay paused."), /* @__PURE__ */ React4.createElement("p", null, "Gal\xE8re checks the selected tools and GitHub, then prepares the", " ", /* @__PURE__ */ React4.createElement(Doc, { topic: "staff" }, "Staff profiles"), " that manage this workflow. If your provider needs a key per profile, ", /* @__PURE__ */ React4.createElement(Doc, { topic: "profiles" }, "check model access in Team"), ".")), /* @__PURE__ */ React4.createElement("p", null, "Keep this project paused to edit its team and schedules. Start it later from Overview.")))
   );
 }
 
@@ -5125,6 +5141,7 @@ function AgentForm({ model }) {
   const [catalogs, setCatalogs] = useState11({});
   const { harness, model: chosen2, effort } = d.value;
   const copilot = harness === "copilot";
+  const ollama = harness === "ollama";
   const cli = harnessNames[harness];
   const catalog = catalogs[harness];
   const access = catalog?.models ? catalog : null;
@@ -5135,10 +5152,14 @@ function AgentForm({ model }) {
   const available = efforts(chosen2);
   const unsupported = access && !!chosen2 && !available;
   const levels2 = available ? available.length ? available : ["none"] : ["none", "minimal", "low", "medium", "high", "xhigh", ...copilot ? ["max"] : []];
-  const invalidEffort = !levels2.includes(effort);
+  const invalidEffort = !ollama && !levels2.includes(effort);
   const switchCli = (next) => {
     remember({ ...preferences, [harness]: { model: chosen2, effort } });
-    update({ harness: next, ...preferences[next] || { model: "", effort: "high" } });
+    update({
+      harness: next,
+      ollama_shell: false,
+      ...preferences[next] || { model: "", effort: next === "ollama" ? "none" : "high" }
+    });
   };
   const checkCatalog = () => {
     const report = (result) => setCatalogs((old) => ({ ...old, [harness]: result }));
@@ -5210,16 +5231,16 @@ function AgentForm({ model }) {
       Input,
       {
         label: "Harness",
-        note: /* @__PURE__ */ React12.createElement(React12.Fragment, null, "Choose the ", /* @__PURE__ */ React12.createElement(Doc, { topic: "workers" }, "CLI for this Worker"), ". Each CLI uses its own model settings."),
+        note: /* @__PURE__ */ React12.createElement(React12.Fragment, null, "Choose how ", /* @__PURE__ */ React12.createElement(Doc, { topic: "workers" }, "this Worker"), " runs. Each harness has its own models."),
         options: Object.entries(harnessNames),
         ...bind("harness"),
         onChange: switchCli
       }
-    ), !isStaff && /* @__PURE__ */ React12.createElement("div", { className: "gl-stack gl-span" }, /* @__PURE__ */ React12.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React12.createElement(Button, { tone: "small", onClick: checkCatalog, disabled: catalog?.loading }, catalog?.loading ? "Checking " + cli + "\u2026" : access ? "Check models again" : "Load " + cli + " models"), copilot ? /* @__PURE__ */ React12.createElement(Doc, { topic: "copilot" }, "Copilot setup") : /* @__PURE__ */ React12.createElement(Doc, { topic: "codex" }, "Codex setup"), catalog && /* @__PURE__ */ React12.createElement(LogLink, { action: "check_tools" })), catalog?.error ? /* @__PURE__ */ React12.createElement(Problem, null, catalog.error) : /* @__PURE__ */ React12.createElement("small", { role: "status" }, access ? Object.keys(access.models).length + " models available. Default \xB7 " + access.model : "Check sign-in and list the models available on the gateway. This sends no prompt.")), /* @__PURE__ */ React12.createElement(
+    ), !isStaff && /* @__PURE__ */ React12.createElement("div", { className: "gl-stack gl-span" }, /* @__PURE__ */ React12.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React12.createElement(Button, { tone: "small", onClick: checkCatalog, disabled: catalog?.loading }, catalog?.loading ? "Checking " + cli + "\u2026" : access ? "Check models again" : "Load " + cli + " models"), /* @__PURE__ */ React12.createElement(HarnessGuide, { harness }, cli, " setup"), catalog && /* @__PURE__ */ React12.createElement(LogLink, { action: "check_tools" })), catalog?.error ? /* @__PURE__ */ React12.createElement(Problem, null, catalog.error) : /* @__PURE__ */ React12.createElement("small", { role: "status" }, access ? Object.keys(access.models).length + " models available. Default \xB7 " + access.model : ollama ? "List models already installed on the gateway. This sends no prompt." : "Check sign-in and list the models available on the gateway. This sends no prompt.")), /* @__PURE__ */ React12.createElement(
       Input,
       {
         label: "Model",
-        note: /* @__PURE__ */ React12.createElement(React12.Fragment, null, "Use a ", /* @__PURE__ */ React12.createElement(Doc, { topic: "model" }, "model ID"), " or leave blank for the default."),
+        note: /* @__PURE__ */ React12.createElement(React12.Fragment, null, ollama ? /* @__PURE__ */ React12.createElement(React12.Fragment, null, "Use an installed tag such as qwen2.5-coder:7b. Inference stays on this computer.") : /* @__PURE__ */ React12.createElement(React12.Fragment, null, "Use a ", /* @__PURE__ */ React12.createElement(Doc, { topic: "model" }, "model ID"), " or leave blank for the default.")),
         placeholder: isStaff ? "Profile default" : harnessNames[harness] + " default",
         ...bind("model"),
         options: access ? [
@@ -5230,7 +5251,7 @@ function AgentForm({ model }) {
         onChange: chooseModel,
         error: unsupported ? "This model is unavailable on the gateway. Choose another model." : bind("model").error
       }
-    ), /* @__PURE__ */ React12.createElement(
+    ), ollama ? /* @__PURE__ */ React12.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React12.createElement(Check, { checked: !!d.value.ollama_shell, onChange: (v) => update({ ollama_shell: v }) }, "Allow shell commands"), /* @__PURE__ */ React12.createElement("small", null, d.value.ollama_shell ? "This Worker can change files and publish to GitHub without asking. Use trusted repositories only." : "Read-only. This Worker can summarize supplied text and recent commits. Publishing requires shell access.")) : /* @__PURE__ */ React12.createElement(
       Input,
       {
         label: "Reasoning",
@@ -5367,11 +5388,12 @@ function Team({ workflow, installation = false }) {
   const { cfg, edit, draft } = model;
   const [memory, view] = useState11();
   const tools2 = new Set(Object.values(cfg?.workers || {}).map((worker) => worker.harness));
+  const preferred = tools2.size === 1 ? [...tools2][0] : Object.keys(harnessNames).find((key) => state.prerequisites?.[key]);
   const fresh2 = {
-    harness: tools2.size === 1 && tools2.has("copilot") || state.prerequisites?.copilot && !state.prerequisites?.codex ? "copilot" : "codex",
+    harness: preferred || "codex",
     role: "Custom",
     model: "",
-    effort: "high",
+    effort: preferred === "ollama" ? "none" : "high",
     prompt: state.catalog.role_prompts.Custom,
     app: null
   };
@@ -5437,7 +5459,7 @@ function Team({ workflow, installation = false }) {
     Heading,
     {
       name: "Team",
-      note: /* @__PURE__ */ React12.createElement(React12.Fragment, null, /* @__PURE__ */ React12.createElement(Doc, { topic: "workers" }, "Workers"), " can use Codex or Copilot, independently of one another.", " ", /* @__PURE__ */ React12.createElement(Doc, { topic: "staff" }, "Staff"), " are Hermes profiles that manage the workflow.")
+      note: /* @__PURE__ */ React12.createElement(React12.Fragment, null, /* @__PURE__ */ React12.createElement(Doc, { topic: "workers" }, "Workers"), " can use Codex, Copilot or a local Ollama model.", " ", /* @__PURE__ */ React12.createElement(Doc, { topic: "staff" }, "Staff"), " are Hermes profiles that manage the workflow.")
     },
     /* @__PURE__ */ React12.createElement(Button, { tone: "primary", icon: "plus", onClick: () => edit("workers", "", fresh2) }, "Add Worker")
   ), /* @__PURE__ */ React12.createElement(

@@ -1,6 +1,6 @@
 # Who does what in Galère?
 
-You give Galère work through GitHub issues. Two kinds of agent take it from there. **Staff** run the workflow in Hermes. **Workers** use Codex or GitHub Copilot to do the work in your repositories. You pick the tool for each Worker. You decide whether to accept the result.
+You give Galère work through GitHub issues. Two kinds of agent take it from there. **Staff** run the workflow in Hermes. **Workers** use Codex, GitHub Copilot or [local Ollama](SETUP.md#how-ollama-runs) to do the work in your repositories. You pick the tool for each Worker. You decide whether to accept the result.
 
 ## Accounts at a glance
 
@@ -9,7 +9,7 @@ You give Galère work through GitHub issues. Two kinds of agent take it from the
 | Give instructions and approve work | Your personal GitHub account, the **operator** | Compare your GitHub username with **Project → General → Operator account**. |
 | Publish issues, commits, reviews and pull requests as a bot | A **GitHub App** you install on selected repositories | Choose **Check App** during setup and **Verify access** for the selected repository. Check the returned bot name. |
 | Run Staff | Model access for the managed Hermes profiles | Check chat in the default Hermes profile, then [test the Staff profiles](SETUP.md#give-staff-access-to-models). |
-| Run Workers | A sign-in for each coding CLI your team uses | As the user running Hermes, sign in with `codex login`, `copilot login` or both. In **Settings → System → [Prerequisites](SETUP.md#prerequisites)** choose **Check again**. |
+| Run Workers | Access to each selected harness | As the user running Hermes, check `hermes galere-local --list` for Ollama or sign in with `codex login` or `copilot login` as needed. In **Settings → System → [Prerequisites](SETUP.md#prerequisites)** choose **Check again**. |
 
 Hermes chat, the coding tools and the GitHub App have separate credentials. For example, signing in to Copilot lets a Worker call a model. The App identifies its pull requests on GitHub.
 
@@ -53,7 +53,7 @@ Shared by all projects. Investigates faults in Galère, can apply an exact local
 
 ## Workers
 
-Workers are named coding agents. Galère starts the Worker’s chosen CLI and passes links to the issue and relevant material. A Worker reads the sources, works in its own local checkout and uses regular project tools such as Git, `gh` and your test commands. It returns a result and links. Galère updates the card.
+Workers are named coding agents. Galère starts the Worker’s chosen harness and passes links to the issue and relevant material. A Worker reads the sources, works in its own local checkout and uses regular project tools such as Git, `gh` and your test commands. It returns a result and links. Galère updates the card.
 
 | Worker | What it does | When it runs by default |
 | --- | --- | --- |
@@ -64,10 +64,12 @@ Workers are named coding agents. Galère starts the Worker’s chosen CLI and pa
 
 A **harness** is the program Galère uses to start and resume a Worker. In [Workflow → Team](PIPELINES.md#choose-a-model-and-instructions), you could choose Codex CLI for Developer and GitHub Copilot CLI for Reviewer. Each keeps a separate conversation on the same card. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.
 
+Ollama Workers start read-only. They can summarize text and the last five commit subjects from each of the first eight checkouts. Their dialogue uses recent redacted session logs and has no interactive CLI to resume. See [local setup and permissions](SETUP.md#how-ollama-runs).
+
 A Worker keeps a [session and local checkouts](CARDS.md#sessions-and-workspaces) for each active card. A scheduled Worker starts a new session each time. [Worker memory](PIPELINES.md#worker-memory) carries notes between tasks in the same project.
 
 ## What runs with your permissions
 
-Use trusted repositories and protect the gateway account. All Staff can run terminal commands under Hermes policy. On a local terminal, this can include host files and the network. Workers can run commands without asking, use the network and change any file the Hermes account can change, including files outside their checkouts. Galère requests full access for its [Codex](SETUP.md#how-codex-runs) and [Copilot](SETUP.md#how-copilot-runs) sessions. Workers publish through the App. Limit the App’s permissions and keep branch protections in place. Hermes and the coding tools can incur charges while the WebApp is closed.
+Use trusted repositories and protect the gateway account. All Staff can run terminal commands under Hermes policy. On a local terminal, this can include host files and the network. Workers with shell access can run commands without asking, use the network and change any file the Hermes account can change, including files outside their checkouts. Galère requests full access for its [Codex](SETUP.md#how-codex-runs) and [Copilot](SETUP.md#how-copilot-runs) sessions. Workers publish through the App. Limit the App’s permissions and keep branch protections in place. Hermes and the coding tools can incur charges while the WebApp is closed.
 
 [Prepare the accounts](SETUP.md#check-gateway-tools) or [follow one issue through the team](FIRST-ISSUE.md).
