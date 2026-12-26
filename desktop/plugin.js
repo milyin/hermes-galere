@@ -1,4 +1,4 @@
-const GALERE_BUILD = "f0e9a574998c188c";
+const GALERE_BUILD = "bde5bc13c82f4926";
 // main.jsx
 import React19, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState18, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -679,9 +679,10 @@ var tools = {
   ],
   ollama: [
     "Ollama",
-    "https://ollama.com/download",
+    "https://curl.se/download.html",
     /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Runs a ", /* @__PURE__ */ React2.createElement(Doc, { topic: "ollama" }, "local model"), " on the gateway. Shell access starts off."),
-    /* @__PURE__ */ React2.createElement(Doc, { topic: "ollama" }, "Local setup")
+    /* @__PURE__ */ React2.createElement(Doc, { topic: "ollama" }, "Local setup"),
+    "curl"
   ]
 };
 function Row({ name, item, requirement, available, missing, children, ready, action }) {
@@ -711,7 +712,7 @@ function Prerequisites({ inWizard = false, restore = false }) {
       sub: /* @__PURE__ */ React2.createElement(React2.Fragment, null, "Checks run on the ", /* @__PURE__ */ React2.createElement(Doc, { topic: "gateway" }, "computer running Hermes"), ". Set up at least one Worker harness. You can mix them in a project. ", /* @__PURE__ */ React2.createElement(Doc, { topic: "tools" }, "What\u2019s checked")),
       action: /* @__PURE__ */ React2.createElement(Button, { icon: "refresh", disabled: checking, onClick: retry }, checking ? "Checking\u2026" : "Check again")
     },
-    /* @__PURE__ */ React2.createElement("div", { className: "gl-checklist" }, /* @__PURE__ */ React2.createElement("table", { "aria-label": "Prerequisites", "aria-busy": !!checking }, /* @__PURE__ */ React2.createElement("thead", null, /* @__PURE__ */ React2.createElement("tr", null, ["Item", "Requirement", "Availability", "Configuration"].map((head) => /* @__PURE__ */ React2.createElement("th", { key: head, scope: "col" }, head)))), /* @__PURE__ */ React2.createElement("tbody", null, Object.entries(tools).map(([key, [title2, url, detail, help2]]) => {
+    /* @__PURE__ */ React2.createElement("div", { className: "gl-checklist" }, /* @__PURE__ */ React2.createElement("table", { "aria-label": "Prerequisites", "aria-busy": !!checking }, /* @__PURE__ */ React2.createElement("thead", null, /* @__PURE__ */ React2.createElement("tr", null, ["Item", "Requirement", "Availability", "Configuration"].map((head) => /* @__PURE__ */ React2.createElement("th", { key: head, scope: "col" }, head)))), /* @__PURE__ */ React2.createElement("tbody", null, Object.entries(tools).map(([key, [title2, url, detail, help2, client]]) => {
       const item = checks?.[key];
       const coding = Object.hasOwn(harnessNames, key);
       const optional = coding && !item?.configured && Object.keys(harnessNames).some((k) => checks?.[k]?.configured);
@@ -722,11 +723,11 @@ function Prerequisites({ inWizard = false, restore = false }) {
           name: title2,
           item,
           requirement: coding ? optional ? "optional" : "coding" : "required",
-          available: "Installed",
-          missing: "Missing",
+          available: client ? `${client} installed` : "Installed",
+          missing: client ? `${client} missing` : "Missing",
           ready: detail
         },
-        item?.available ? /* @__PURE__ */ React2.createElement(React2.Fragment, null, item.error, " ", help2 || /* @__PURE__ */ React2.createElement(Doc, { topic: "tools" }, "Troubleshoot")) : /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement(Link, { inline: true, url }, "Install ", title2), " ", "for the account running Hermes, then check again.")
+        item?.available ? /* @__PURE__ */ React2.createElement(React2.Fragment, null, item.error, " ", help2 || /* @__PURE__ */ React2.createElement(Doc, { topic: "tools" }, "Troubleshoot")) : /* @__PURE__ */ React2.createElement(React2.Fragment, null, /* @__PURE__ */ React2.createElement(Link, { inline: true, url }, "Install ", client || title2), " ", "for the account running Hermes, then check again.")
       );
     }), /* @__PURE__ */ React2.createElement(
       Row,

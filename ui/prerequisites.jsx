@@ -66,11 +66,12 @@ const tools = {
   ],
   ollama: [
     'Ollama',
-    'https://ollama.com/download',
+    'https://curl.se/download.html',
     <>
       Runs a <Doc topic="ollama">local model</Doc> on the gateway. Shell access starts off.
     </>,
     <Doc topic="ollama">Local setup</Doc>,
+    'curl',
   ],
 }
 
@@ -172,7 +173,7 @@ export function Prerequisites({ inWizard = false, restore = false }) {
             </tr>
           </thead>
           <tbody>
-            {Object.entries(tools).map(([key, [title, url, detail, help]]) => {
+            {Object.entries(tools).map(([key, [title, url, detail, help, client]]) => {
               const item = checks?.[key]
               const coding = Object.hasOwn(harnessNames, key)
               const optional =
@@ -183,8 +184,8 @@ export function Prerequisites({ inWizard = false, restore = false }) {
                   name={title}
                   item={item}
                   requirement={coding ? (optional ? 'optional' : 'coding') : 'required'}
-                  available="Installed"
-                  missing="Missing"
+                  available={client ? `${client} installed` : 'Installed'}
+                  missing={client ? `${client} missing` : 'Missing'}
                   ready={detail}
                 >
                   {item?.available ? (
@@ -194,7 +195,7 @@ export function Prerequisites({ inWizard = false, restore = false }) {
                   ) : (
                     <>
                       <Link inline url={url}>
-                        Install {title}
+                        Install {client || title}
                       </Link>{' '}
                       for the account running Hermes, then check again.
                     </>
