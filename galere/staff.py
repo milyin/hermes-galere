@@ -174,7 +174,7 @@ COMMANDS = {
 
 
 def execute(service, staff, action, data):
-    from . import cards, forum, views
+    from . import cards, forum, runs, views
     from .manager import dependency_fields
 
     role = staff["role"]
@@ -305,7 +305,7 @@ def execute(service, staff, action, data):
             run = tx.run(data["run"])
             if run["handled"] or run["worker"] in ("Technician", "RepairService"):
                 raise Error("Choose an active project invocation")
-            tx.execute("UPDATE runs SET cancel='terminate' WHERE id=?", run["id"])
+            runs.terminate(tx, run)
             tx.event("run.terminate", run["project"], card=run["card"], run=run["id"])
         else:
             if action == "dependencies":
