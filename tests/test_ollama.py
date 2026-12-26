@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
+import psutil
 import pytest
 
 from galere import (
@@ -326,6 +327,69 @@ def test_shell_only_accepts_named_tool_and_redacts_grants(tmp_path, store):
     assert messages[-1]["role"] == "tool"
     assert "Exit code 0" in str(messages) and "[redacted]" in str(messages)
     assert "fixture-grant" not in str(messages) + log.path.read_text()
+
+
+@pytest.mark.parametrize("interrupt", ["cancel", "timeout"])
+@pytest.mark.parametrize("redirect", [False, True], ids=["pipe-open", "final-eof"])
+def test_shell_stops_descendant_after_parent_exits(tmp_path, monkeypatch, interrupt, redirect):
+    command = """
+        echo $$ > parent
+        sh -c '
+            trap "" TERM
+            echo $$ > descendant
+            : > ready
+            while [ ! -f release ]; do sleep 0.01; done
+            if [ -f redirect ]; then exec >/dev/null 2>&1; fi
+            sleep 1
+            echo late > marker
+        ' &
+        exit 0
+    """
+    if redirect:
+        (tmp_path / "redirect").touch()
+
+    def running(name):
+        pid = int((tmp_path / name).read_text())
+        try:
+            return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+        except psutil.NoSuchProcess:
+            return False
+
+    interrupted = False
+
+    class InterruptingSelector(ollama_shell.selectors.DefaultSelector):
+        def select(self, timeout=None):
+            nonlocal interrupted
+            if not (tmp_path / "ready").exists() or running("parent"):
+                return super().select(timeout)
+            assert running("descendant")
+            interrupted = True
+            (tmp_path / "release").touch()
+            if redirect:
+                # Return the real EOF in this wait, without an intervening poll.
+                events = super().select(5)
+                assert events
+                return events
+            return super().select(timeout)
+
+    def check():
+        if interrupted and interrupt == "cancel":
+            raise harness.Interrupted("cancelled")
+
+    def monotonic():
+        return time.monotonic() + (121 if interrupted and interrupt == "timeout" else 0)
+
+    monkeypatch.setattr(ollama_shell, "time", SimpleNamespace(monotonic=monotonic, sleep=time.sleep))
+    monkeypatch.setattr(ollama_shell.selectors, "DefaultSelector", InterruptingSelector)
+    error, message = (harness.Interrupted, "cancelled") if interrupt == "cancel" else (Error, "timed out")
+    try:
+        with pytest.raises(error, match=message):
+            ollama_shell._command(command, (tmp_path, dict(PATH=os.defpath), []), check)
+    finally:
+        (tmp_path / "release").touch()
+    assert not running("descendant")
+    time.sleep(1.1)
+    assert not (tmp_path / "marker").exists()
 
 
 @pytest.mark.skipif(os.environ.get("GALERE_TEST_OLLAMA") not in {"1", "local"}, reason="opt-in Ollama test")
