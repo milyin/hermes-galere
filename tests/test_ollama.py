@@ -34,6 +34,7 @@ from galere.config import InvalidFields, Project, Worker
 from galere.store import Error, Store
 
 from .fake import Lab, project
+from .test_cards import change
 from .test_codex import repo
 from .test_projects import git
 
@@ -739,6 +740,70 @@ def test_reclaim_interrupted_local_worker_without_gateway(store, api):
         failed = tx.run(task["id"])
         assert failed["handled"] and failed["state"] == "failed"
         assert not tx.one("SELECT 1 FROM sessions")
+
+
+@pytest.mark.parametrize("shell", [True, False, None], ids=["enabled", "disabled", "default"])
+def test_card_and_dialogue_keep_captured_shell_access(tmp_path, monkeypatch, shell):
+    workers = Project.parse(project())["workers"]
+    workers["Developer"] = dict(role="Developer", harness="ollama", model=TAG)
+    if shell is not None:
+        workers["Developer"]["ollama_shell"] = shell
+    lab = Lab(tmp_path / "store", workers=workers)
+    card = lab.create()
+    apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture-grant"})
+    marker = tmp_path / "executions"
+    offered = []
+
+    def invoke(label):
+        turn = lab.engine.reserve_next(lab.project)
+
+        def request(store, check, timeout, *, backend="http", payload=None):
+            if payload is None:
+                return installed(TAG)
+            last = payload["messages"][-1]
+            if last["role"] == "tool":
+                assert last["content"] == f"Exit code 0\n{label}\n"
+                reply = (
+                    "Done"
+                    if label == "dialogue"
+                    else json.dumps(dict(request=turn["request"], status="ready"))
+                )
+                return dict(model=TAG, done=True, message=dict(role="assistant", content=reply))
+            offered.append("tools" in payload)
+            # Even an unsolicited tool call must be harmless in a read-only dialogue.
+            command = f"echo {label} >> executions && echo {label}"
+            call = dict(function=dict(name="shell", arguments=dict(command=command)))
+            return dict(model=TAG, done=True, message=dict(role="assistant", tool_calls=[call]))
+
+        monkeypatch.setattr(ollama, "_request", request)
+        runtime.supervise(
+            lab.store, turn["id"], apps=apps, prepare=lambda *_: (tmp_path, dict(PATH=os.defpath), [])
+        )
+        lab.engine.reconcile()
+        with lab.store.transaction(read=True) as tx:
+            return tx.run(turn["id"])
+
+    first = invoke("dispatch")
+    if shell:
+        assert first["result"] == "ready", first["message"]
+        assert marker.read_text() == "dispatch\n"
+    else:
+        assert first["result"] == "blocked" and first["metrics"]["tokens"] == 0
+        assert "read-only" in lab.board()[card]["reason"]
+        assert not offered and not marker.exists()
+
+    change(lab, lambda cfg: cfg["workers"]["Developer"].update(ollama_shell=not shell))
+    lab.operator("card.take", card=card)
+    lab.operator("say", card=card, session=first["session"], text="Run the check again.")
+    second = invoke("dialogue")
+    assert second["session"] == first["session"]
+    if shell:
+        assert second["state"] == "finished" and second["result"] == "dialogue"
+        assert offered == [True, True]
+        assert marker.read_text() == "dispatch\ndialogue\n"
+    else:
+        assert second["state"] == "failed" and "no shell access" in second["message"]
+        assert offered == [False] and not marker.exists()
 
 
 def test_read_only_card_and_dialogue_share_bounded_context(tmp_path, monkeypatch):

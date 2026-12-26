@@ -346,6 +346,8 @@ def prepare(cfg, snap, project, version):
     for name in sorted(names):
         worker = cfg["workers"][name]
         team[name] = {key: worker[key] for key in ("role", "model", "effort", "harness")}
+        if worker.get("ollama_shell") is True:
+            team[name]["ollama_shell"] = True
         team[name]["prompt"] = steps.role_prompt(worker)
     body = {
         **snap,
