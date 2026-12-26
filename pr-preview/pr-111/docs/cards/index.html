@@ -107,7 +107,7 @@
 <p>Use an <strong>umbrella issue</strong> for a goal that needs several deliveries or repeated investigation. For example, “Let existing customers migrate to the new storage format without losing data or slowing down writes.” Describe the users, constraints, success criteria and any priorities you want to set. The Architect determines the intermediate goals, technical priorities and sequence of work.</p>
 <ol>
 <li><a href="/hermes-galere/pr-preview/pr-111/docs/connect/#enter-repository-details">Create two labels</a> in each participating repository. Apply <strong>both</strong> the intake label and <code>umbrella</code> to the open goal before the next scan. The intake label selects this installation. The reserved <code>umbrella</code> label selects the <a href="/hermes-galere/pr-preview/pr-111/docs/pipelines/#follow-the-three-supplied-pipelines">umbrella pipeline</a>.</li>
-<li>Open <strong>Overview → Project direction</strong>. Follow <strong>Read plan</strong> for the strategy, evidence and next decisions. Open the card to see required issues in execution order and inspect their current status. <strong>Waiting for subtasks</strong> uses no Worker slot. The ordinary tasks can proceed independently.</li>
+<li>Open <strong>Overview → Project direction</strong>. Follow <strong>Read plan</strong> for the strategy, evidence and next decisions. Open the card to see required issues in execution order and inspect their current steps. <strong>Wait for subtasks</strong> uses no Worker slot. The ordinary tasks can proceed independently.</li>
 <li>Use <strong>Latest planning log</strong> to see how the Architect assessed the project. The <a href="/hermes-galere/pr-preview/pr-111/docs/schedules/#scheduler-and-schedules">planning schedule</a> also responds to changes. For a project-wide review choose <strong>Workflow → Schedules → plan → Run now</strong>. Galère records verified changes to waiting plans before it starts another assessment. The GitHub Manager’s next scan picks up new issues and checks for external edits.</li>
 <li>Put lasting direction in a GitHub comment from your operator account. Use <strong>Request reassessment</strong> on the card to withdraw an existing closure decision and ask for another assessment. The card’s own assessment works even when the scheduled job is off.</li>
 </ol>
@@ -171,105 +171,53 @@
 <p>The card shows <strong>waiting for closure</strong> and uses no Worker slot. Work resumes automatically after the prerequisite closes and the other dependencies are ready. If a Worker already reported this blocker, the Manager records the dependency and retries the step once to put it in this wait. Resolve any separate questions first.</p>
 <p>A Developer who discovers a prerequisite includes its URL and any merge requirement in the blocked result as well as the issue comment. During a health check the Technician can use this reason to add the missing prerequisites and put the card into the same wait. If a link is ambiguous or has no card, the Technician can ask the GitHub Manager to check the source and intake eligibility.</p>
 <h2 id="understand-a-cards-status">Understand a card’s status<a class="permalink" href="#understand-a-cards-status" aria-label="Link to Understand a card’s status">#</a></h2>
-<p>In <strong>Cards</strong>, choose <strong>Filter</strong> or <strong>Columns</strong> beside <strong>New card</strong>. The list changes immediately. <strong>Done</strong>, the close button and Escape all keep your changes. A dot marks a custom view. Galère remembers status and column selections for this project on this device. These choices have no effect on scheduling.</p>
-<ul>
-<li><strong>Filter</strong> searches titles, card IDs and links. <strong>Select all</strong> includes closed and parked work while keeping the search text. To find just one status, choose <strong>Clear</strong> and check that status. You can select a status even when it has no cards. <strong>Restore defaults</strong> clears the search and shows open cards. Search text and the shortcuts from Overview are temporary.</li>
-<li><strong>Columns</strong> controls the optional columns. <strong>Clear</strong> leaves just the card, priority and update time. <strong>Select all</strong> shows every column. <strong>Restore defaults</strong> hides only the pipeline phase and leaves the filter alone.</li>
-</ul>
-<p><a href="/hermes-galere/pr-preview/pr-111/docs/images/card-filter.png">View the Filter dialog</a> · <a href="/hermes-galere/pr-preview/pr-111/docs/images/card-columns.png">View the Columns dialog</a></p>
-<p>The optional columns describe different stages of the work.</p>
-<ul>
-<li><strong>Status</strong> shows what is happening now. Operator control and parking take precedence over a running turn, a wait or the pipeline phase.</li>
-<li><strong>Last outcome</strong> shows the most recent operation result in this execution, including decisions and automatic checks. A dash means no result yet. Restarting a card starts a new execution.</li>
-<li><strong>Current step</strong> shows the Worker, decision or check at the current destination, with the pipeline and step names underneath. A blocked card keeps its step until you resolve the block.</li>
-<li><strong>Pipeline phase</strong> shows the underlying phase even while the status reflects a run or hold. For example, a card can show <strong>Running</strong> during the <strong>Merge queued</strong> phase.</li>
-</ul>
+<p>In <strong>Cards</strong>, read across a row to see where work is, what is running and what might prevent the next turn. Open the card for the reason, the relevant links and the next action.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
-<th>Status</th>
-<th>What to do</th>
+<th>Column</th>
+<th>What it tells you</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>Ready</td>
-<td>Allow time for the scheduler. Check project pause, available slots and <a href="/hermes-galere/pr-preview/pr-111/docs/schedules/#machine-limits">machine limits</a> if the wait persists.</td>
+<td>Current step</td>
+<td>The assigned Worker, decision or automatic check, with the pipeline and step names underneath. A step that needs intervention also shows <strong>Blocked</strong>, <strong>Stalled</strong> or <strong>Invalid pipeline</strong>.</td>
 </tr>
 <tr>
-<td>Running</td>
-<td>Open <strong>View log</strong> to follow the work.</td>
+<td>Run</td>
+<td>The Worker on the active run and whether the slot is reserved, the turn is running or Galère is verifying the reply. A chat may involve a different Worker from the step assignment.</td>
 </tr>
 <tr>
-<td>Waiting for subtasks</td>
-<td>Open the <a href="/hermes-galere/pr-preview/pr-111/docs/cards/#umbrella-issues">umbrella plan</a>. Check outstanding tasks and their status.</td>
+<td>Last outcome</td>
+<td>The last recorded result in this execution, including decisions and automatic checks. A dash means no result yet. Restarting starts a new execution.</td>
 </tr>
 <tr>
-<td>Checking targets</td>
-<td>Galère checks that the integrated revisions match the assessment before review.</td>
+<td>Hold</td>
+<td><strong>Operator control</strong> freezes automation while you talk to a Worker. <strong>Parked</strong> keeps history and releases the checkouts.</td>
 </tr>
 <tr>
-<td>Waiting for prerequisites</td>
-<td>Check which prerequisites still need to close. Your decision is recorded.</td>
-</tr>
-<tr>
-<td>Waiting for GitHub</td>
-<td>A reply is saved. Check the log for the reason. Verification retries automatically without repeating the Worker’s turn.</td>
-</tr>
-<tr>
-<td>Waiting on a card</td>
-<td>Check the listed prerequisites and any holds.</td>
-</tr>
-<tr>
-<td>Blocked</td>
-<td>Read the reason and answer any linked question at its source. Correct the cause before retrying.</td>
-</tr>
-<tr>
-<td>Stalled after repeated visits</td>
-<td>Compare recent choices and replies. Resolve the cause and use <strong>Retry step</strong> to start a new count. If the route needs to change, <a href="/hermes-galere/pr-preview/pr-111/docs/pipelines/#stop-repeated-work">check the loop limit</a> and review the consequences before restarting.</td>
-</tr>
-<tr>
-<td>Stalled or Invalid pipeline</td>
-<td>Inspect <strong>History</strong>. Restore missing Workers or let the <a href="/hermes-galere/pr-preview/pr-111/docs/team/#technician">Technician</a> investigate.</td>
-</tr>
-<tr>
-<td>Operator control</td>
-<td>Finish the conversation and choose <strong>Return to workflow</strong>.</td>
-</tr>
-<tr>
-<td>Report review</td>
-<td>Wait for the Architect’s comment on the report. Open the session to follow the review.</td>
-</tr>
-<tr>
-<td>Needs plan decision</td>
-<td><a href="/hermes-galere/pr-preview/pr-111/docs/cards/#decide-what-to-do-with-a-report">Reply to the latest proposal</a> in a new issue comment.</td>
-</tr>
-<tr>
-<td>Plan update</td>
-<td>The Architect checks the decision, updates the listed plans and closes the investigation.</td>
-</tr>
-<tr>
-<td>Needs approval</td>
-<td>Check the latest work on GitHub and explicitly approve or request changes.</td>
-</tr>
-<tr>
-<td>Merge queued</td>
-<td>Check prerequisites, available slots and the Merger’s run.</td>
-</tr>
-<tr>
-<td>Verifying</td>
-<td>The Manager checks delivery and closure.</td>
-</tr>
-<tr>
-<td>Parked</td>
-<td>Choose <strong>Unpark</strong> to allow work again.</td>
-</tr>
-<tr>
-<td>Closed</td>
-<td>Check the final result at its source. The card keeps its history.</td>
+<td>Unmet prerequisites</td>
+<td>Each prerequisite that still prevents progress. Select a title to open that card. Open the dependent card to see all prerequisites and closure requirements.</td>
 </tr>
 </tbody>
 </table></div>
+<p>For example, after you approve two stacked PRs, both cards can show <code>develop / merge</code> and the outcome <code>approve</code>. One row shows <strong>Merger · Running</strong>. The other shows <strong>No active run</strong> and names the first card under <strong>Unmet prerequisites</strong>. The Merger can start the second task once the first closes and capacity is available.</p>
+<p><a href="/hermes-galere/pr-preview/pr-111/docs/images/merge-cards.png">View both approved cards at the merge step</a></p>
+<h3 id="find-cards-by-workflow-details">Find cards by workflow details<a class="permalink" href="#find-cards-by-workflow-details" aria-label="Link to Find cards by workflow details">#</a></h3>
+<p>Open <strong>Cards → Filter</strong>. Search titles, IDs and links or combine filters. For the example above, select <strong>Step</strong> <code>merge</code>, <strong>Assigned Worker</strong> <code>Merger</code> and <strong>Last outcome</strong> <code>approve</code>. Add <strong>Run state</strong> → <strong>Running</strong> to see work in progress. Reset <strong>Run state</strong> and choose <strong>Unmet prerequisites</strong> → <strong>One or more</strong> to see the waiting card. Use <strong>Waiting for</strong> to find every card waiting on a specific prerequisite.</p>
+<p>You can also filter by pipeline, pending decision, automatic check, Worker on the run, hold or step interruption. <strong>Open</strong> and <strong>Closed</strong> control which cards to include. The default shows open cards except parked work. <strong>Clear</strong> clears the search and deselects both groups. <strong>Select all</strong> includes all cards while keeping your search. <strong>Restore defaults</strong> clears the search and returns to the default view.</p>
+<p>Under <strong>Columns</strong>, <strong>Clear</strong> keeps just the card, priority and update time. <strong>Select all</strong> and <strong>Restore defaults</strong> show every column. Hiding a column leaves the filters in effect.</p>
+<p>Changes apply immediately and stay on this device for this project. A dot marks a custom view. Search text and Overview shortcuts are temporary. Changing a filter replaces the shortcut. These settings have no effect on scheduling.</p>
+<p><a href="/hermes-galere/pr-preview/pr-111/docs/images/card-filter.png">View the Filter dialog</a> · <a href="/hermes-galere/pr-preview/pr-111/docs/images/card-columns.png">View the Columns dialog</a></p>
+<h3 id="check-what-needs-attention">Check what needs attention<a class="permalink" href="#check-what-needs-attention" aria-label="Link to Check what needs attention">#</a></h3>
+<ul>
+<li>With <strong>No active run</strong>, check for a decision, hold, interruption or unmet prerequisite. For an assigned Worker, check the project pause, available slots and <a href="/hermes-galere/pr-preview/pr-111/docs/schedules/#machine-limits">machine limits</a>.</li>
+<li>At <strong>Delivery decision</strong>, check the latest revision and <a href="/hermes-galere/pr-preview/pr-111/docs/cards/#approval-and-delivery">approve or request changes</a>. At <strong>Proposal decision</strong>, <a href="/hermes-galere/pr-preview/pr-111/docs/cards/#decide-what-to-do-with-a-report">reply to the Architect</a>. For <strong>Wait for subtasks</strong> or <strong>Whole goal decision</strong>, open the <a href="/hermes-galere/pr-preview/pr-111/docs/cards/#umbrella-issues">umbrella plan</a>.</li>
+<li>For <strong>Verifying reply</strong>, check the run log. Galère keeps the reply and retries verification without repeating the turn.</li>
+<li>For <strong>Blocked</strong>, read the reason and answer any linked question at its source before retrying. For <strong>Stalled</strong>, compare recent choices and replies. Resolve the cause and use <strong>Retry step</strong> to reset the <a href="/hermes-galere/pr-preview/pr-111/docs/pipelines/#stop-repeated-work">visit count</a>. For <strong>Invalid pipeline</strong>, inspect the captured step and have the <a href="/hermes-galere/pr-preview/pr-111/docs/team/#technician">Technician</a> check the configuration.</li>
+<li>Finish an operator conversation with <strong>Return to workflow</strong>. Choose <strong>Unpark</strong> to allow parked work to resume.</li>
+</ul>
 <p>Use <strong>Forum → New topic</strong> on a card to ask Staff for help. Existing conversations are listed on the card. <a href="/hermes-galere/pr-preview/pr-111/docs/forum/#answer-a-question">Reply in Forum</a> to coordinate with the Manager. A Worker’s linked question stays on the external issue. Record delivery and plan decisions there or on the relevant pull request.</p>
 <h2 id="decide-what-to-do-with-a-report">Decide what to do with a report<a class="permalink" href="#decide-what-to-do-with-a-report" aria-label="Link to Decide what to do with a report">#</a></h2>
 <p>An investigation can finish with measurements, an audit or an explanation. In the supplied <code>develop</code> pipeline, the Developer publishes findings and returns <code>report</code> to transfer the same card to <code>report</code>. The Architect reviews the evidence and comments on the <strong>original GitHub issue</strong>. You decide what to do with the findings. The card skips the code review and merge steps.</p>
@@ -354,19 +302,14 @@
 <td>Clears the failure count and tries the saved step and Worker settings again. Fix the cause first.</td>
 </tr>
 <tr>
-<td>Ask for another pass</td>
-<td><strong>Return to step</strong></td>
-<td>Goes to the selected step in the captured pipeline and clears approval.</td>
-</tr>
-<tr>
 <td>Free disk space and keep the issue reserved</td>
 <td><strong>Park</strong></td>
 <td>Stops work, drops queued messages and removes the entire card folder, including unpublished files. <strong>Unpark</strong> rebuilds clean checkouts on demand and can reuse retained CLI history.</td>
 </tr>
 <tr>
-<td>Start the card from step one</td>
+<td>Start with an updated workflow</td>
 <td><strong>Restart card</strong></td>
-<td>Returns to the queue. Captures the <a href="/hermes-galere/pr-preview/pr-111/docs/pipelines/#change-a-running-pipeline">latest workflow</a> when work starts. Clears approval, holds, messages and session associations. Saves the old card directory and starts with fresh checkouts. Keeps the source, prerequisites and history.</td>
+<td>Returns to the queue at the pipeline entry or the selected <strong>Starting step</strong>. Captures the <a href="/hermes-galere/pr-preview/pr-111/docs/pipelines/#change-a-running-pipeline">latest workflow</a> when work starts. Clears approval, holds, messages and session associations. Saves the old card directory and starts with fresh checkouts. Keeps the source, prerequisites and history.</td>
 </tr>
 <tr>
 <td>Release the issue entirely</td>
@@ -375,6 +318,10 @@
 </tr>
 </tbody>
 </table></div>
+<p><strong>Choose where to restart.</strong> Open <strong>Restart card</strong> and check the pipeline name. If you need a different pipeline, cancel and change it under <strong>Edit</strong> first. Leave <strong>Starting step</strong> at its default to start from the beginning. To skip earlier steps, choose a step from the latest saved pipeline and confirm <strong>Restart card</strong>. The choice applies to this restart only. Steps that need prior evidence, such as a merge after approval, are unavailable.</p>
+<p><img src="/hermes-galere/pr-preview/pr-111/docs/images/restart-card.png" alt="Restart card with review selected as the starting step in the develop pipeline" width="520" height="440" loading="lazy"></p>
+<p>On a GitHub card, only the task link stays on the card. To review an existing delivery again, choose <strong>review</strong>. The Reviewer gets the previous PR links. Galère checks the original Developer’s signature and task link again. If the delivery changed or its signature is missing, send it back to development for a fresh publication.</p>
+<p>After a restart, wait for a fresh review of each current PR head and give new approval. This also applies when the Developer republishes the same revision or you request changes at a decision step. If a PR needs to be added or removed, request a revision so the Developer can publish the complete set for a new review.</p>
 <p><strong>Recover work after a restart.</strong> Once the Worker stops, Galère renames the entire nonempty card folder on the same disk. This keeps local branches, reflogs, staged and unstaged edits, untracked files and temporary files even if GitHub is unreachable. Restart never pushes changes. If Galère cannot save the folder, the card stays in <strong>Cleanup pending</strong> and no new Worker starts. Check access to the disk and whether the destination already exists. Move any conflicting folder somewhere safe before the next retry.</p>
 <ol>
 <li>Open the card and expand <strong>Scratch directories saved on restart</strong>. Find the Worker and repository in the relevant entry.</li>
@@ -387,12 +334,12 @@
 <p>After routine cleanup, if free space on the Hermes or scratch disk falls below the <a href="/hermes-galere/pr-preview/pr-111/docs/configuration/#installation-settings">free space minimum</a>, Galère parks at most one card per scheduler check across all running projects. It considers cards unchanged for at least seven days, oldest change first. The card must be blocked or waiting for approval, a proposal decision, prerequisites or subtasks. Its saved directory must be nonempty and on an affected disk, even if the project now uses a different folder. Galère skips cards with a hold, an active run, queued messages or pending cleanup.</p>
 <p><strong>Parking removes all of the card’s checkouts, including unpublished changes.</strong> The issue stays reserved. Check <strong>Overview → Needs your decision</strong> for the low disk space notice. Choose <strong>View card → Unpark</strong> to resume from the saved step. Recovering disk space alone leaves the card parked.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/940272c8832a1fe36ac6af9b30100f87a74b5e99/docs/CARDS.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/94d42fd8dbc30a155c2935dda8783dbf7cc43811/docs/CARDS.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-111/docs/webapp/"><span>Previous</span>WebApp tour</a><a href="/hermes-galere/pr-preview/pr-111/docs/forum/"><span>Next</span>Forum and Staff messages</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#intake-label">Intake label</a><a class="h2" href="#umbrella-issues">Umbrella issues</a><a class="h3" href="#why-a-required-issue-has-no-card">Why a required issue has no card</a><a class="h3" href="#when-can-i-close-a-goal">When can I close a goal?</a><a class="h3" href="#convert-a-task-to-an-umbrella">Convert a task to an umbrella</a><a class="h2" href="#create-or-edit-a-card">Create or edit a card</a><a class="h2" href="#priority-and-dependencies">Priority and dependencies</a><a class="h2" href="#understand-a-cards-status">Understand a card’s status</a><a class="h2" href="#decide-what-to-do-with-a-report">Decide what to do with a report</a><a class="h2" href="#approval-and-delivery">Approval and delivery</a><a class="h2" href="#sessions-and-workspaces">Sessions and workspaces</a><a class="h2" href="#talk-to-a-worker">Talk to a Worker</a><a class="h3" href="#connect-in-a-terminal">Connect in a terminal</a><a class="h3" href="#send-a-message-from-the-webapp">Send a message from the WebApp</a><a class="h2" href="#retry-park-restart-or-delete">Retry, park, restart or delete</a><a class="h3" href="#automatic-parking-when-disk-space-is-low">Automatic parking when disk space is low</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#intake-label">Intake label</a><a class="h2" href="#umbrella-issues">Umbrella issues</a><a class="h3" href="#why-a-required-issue-has-no-card">Why a required issue has no card</a><a class="h3" href="#when-can-i-close-a-goal">When can I close a goal?</a><a class="h3" href="#convert-a-task-to-an-umbrella">Convert a task to an umbrella</a><a class="h2" href="#create-or-edit-a-card">Create or edit a card</a><a class="h2" href="#priority-and-dependencies">Priority and dependencies</a><a class="h2" href="#understand-a-cards-status">Understand a card’s status</a><a class="h3" href="#find-cards-by-workflow-details">Find cards by workflow details</a><a class="h3" href="#check-what-needs-attention">Check what needs attention</a><a class="h2" href="#decide-what-to-do-with-a-report">Decide what to do with a report</a><a class="h2" href="#approval-and-delivery">Approval and delivery</a><a class="h2" href="#sessions-and-workspaces">Sessions and workspaces</a><a class="h2" href="#talk-to-a-worker">Talk to a Worker</a><a class="h3" href="#connect-in-a-terminal">Connect in a terminal</a><a class="h3" href="#send-a-message-from-the-webapp">Send a message from the WebApp</a><a class="h2" href="#retry-park-restart-or-delete">Retry, park, restart or delete</a><a class="h3" href="#automatic-parking-when-disk-space-is-low">Automatic parking when disk space is low</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">

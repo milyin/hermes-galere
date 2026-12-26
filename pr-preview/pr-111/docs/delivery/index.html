@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Follow the first delivery · Galère</title>
-  <meta name="description" content="For a complete exercise, follow your first issue. For questions about an existing task, see card states and approvals.">
+  <meta name="description" content="For a complete exercise, follow your first issue. For questions about an existing task, see card steps and approvals.">
   <meta name="theme-color" content="#105d55">
   <meta name="robots" content="noindex,nofollow">
   <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/delivery/">
   <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/delivery/">
   <meta property="og:title" content="Follow the first delivery">
-  <meta property="og:description" content="For a complete exercise, follow your first issue. For questions about an existing task, see card states and approvals.">
+  <meta property="og:description" content="For a complete exercise, follow your first issue. For questions about an existing task, see card steps and approvals.">
   <meta property="og:site_name" content="Galère">
   <meta property="og:type" content="article">
   <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
@@ -93,7 +93,7 @@
       <main id="content" tabindex="-1">
         <div class="crumb"><a href="/hermes-galere/pr-preview/pr-111/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Run a project</div>
         <article class=""><h1 id="5-follow-the-first-delivery">Follow the first delivery</h1>
-<p>For a complete exercise, <a href="/hermes-galere/pr-preview/pr-111/docs/first-issue/">follow your first issue</a>. For questions about an existing task, see <a href="/hermes-galere/pr-preview/pr-111/docs/cards/#understand-a-cards-status">card states and approvals</a>.</p>
+<p>For a complete exercise, <a href="/hermes-galere/pr-preview/pr-111/docs/first-issue/">follow your first issue</a>. For questions about an existing task, see <a href="/hermes-galere/pr-preview/pr-111/docs/cards/#understand-a-cards-status">card steps and approvals</a>.</p>
 <p>Start with a small, testable issue that you write as the configured operator. For example, document a missing command in the repository README and check that it works in a clean checkout. State the expected evidence. Apply the intake label.</p>
 <ol>
 <li>Wait for the next Manager pass or select <strong>Workflow → Schedules → intake → Run now</strong>. <strong>Runs</strong> records intake. <strong>Cards</strong> shows a single card for the issue. If a Manager pass is already running, the next occurrence is skipped.</li>
@@ -108,9 +108,9 @@
 <h2 id="taking-control">Taking control<a class="permalink" href="#taking-control" aria-label="Link to Taking control">#</a></h2>
 <p>To <a href="/hermes-galere/pr-preview/pr-111/docs/cards/#connect-in-a-terminal">resume the Worker’s own conversation in Codex or Copilot</a>, open the card, choose <strong>Sessions and runs ↓</strong> and copy the command beside the Worker. Run it in a terminal as the gateway user. Exit the CLI and choose <strong>Return to workflow</strong> when you want automation to resume.</p>
 <p>To chat in the WebApp, open a card and choose <strong>View log</strong> for a Worker. Reading the log leaves the card in automation. Choose <strong>Take control</strong> to hold it, type your question and select <strong>Queue message</strong>. A message waits for the current turn to finish and a free project slot. The selected CLI reuses the same session when available. The Worker cannot advance a held card. Wait for the reply or discard a queued message, then choose <strong>Return to workflow</strong>. Closing the session alone leaves the card on hold.</p>
-<p><strong>Park</strong> stops the work and removes its checkouts, including uncommitted changes. <strong>Unpark</strong> creates clean checkouts on demand and uses retained CLI history when available. <strong>Restart card</strong> clears session associations, <a href="/hermes-galere/pr-preview/pr-111/docs/cards/#retry-park-restart-or-delete">saves the old card directory for recovery</a> and returns the card to the queue. The next start captures the latest workflow at step one. Existing issues, PRs and comments stay in GitHub. Restarting cannot undo a publication.</p>
+<p><strong>Park</strong> stops the work and removes its checkouts, including uncommitted changes. <strong>Unpark</strong> creates clean checkouts on demand and uses retained CLI history when available. <strong>Restart card</strong> clears session associations, <a href="/hermes-galere/pr-preview/pr-111/docs/cards/#retry-park-restart-or-delete">saves the old card directory for recovery</a> and returns the card to the queue. The next start captures the latest workflow. Keep the default entry or choose another <strong>Starting step</strong> when you restart. Existing issues, PRs and comments stay in GitHub. Restarting cannot undo a publication.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/940272c8832a1fe36ac6af9b30100f87a74b5e99/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/94d42fd8dbc30a155c2935dda8783dbf7cc43811/docs/SETUP.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-111/docs/forum/"><span>Previous</span>Forum and Staff messages</a><a href="/hermes-galere/pr-preview/pr-111/docs/pipelines/"><span>Next</span>Team and pipelines</a>
         </nav>
