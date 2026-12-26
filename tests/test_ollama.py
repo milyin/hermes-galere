@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
+import psutil
 import pytest
 
 from galere import (
@@ -326,6 +327,39 @@ def test_shell_only_accepts_named_tool_and_redacts_grants(tmp_path, store):
     assert messages[-1]["role"] == "tool"
     assert "Exit code 0" in str(messages) and "[redacted]" in str(messages)
     assert "fixture-grant" not in str(messages) + log.path.read_text()
+
+
+@pytest.mark.parametrize("interrupt", ["cancel", "timeout"])
+def test_shell_stops_descendant_after_parent_exits(tmp_path, monkeypatch, interrupt):
+    command = """
+        echo $$ > parent
+        sh -c 'trap "" TERM; echo $$ > descendant; : > ready; sleep 1; echo late > marker' &
+        exit 0
+    """
+
+    def running(name):
+        pid = int((tmp_path / name).read_text())
+        try:
+            return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+        except psutil.NoSuchProcess:
+            return False
+
+    def check():
+        if not (tmp_path / "ready").exists() or running("parent"):
+            return
+        assert running("descendant")
+        if interrupt == "cancel":
+            raise harness.Interrupted("cancelled")
+        # Expire the command deadline only once the descendant owns the output pipe.
+        clock = SimpleNamespace(monotonic=lambda: time.monotonic() + 121, sleep=time.sleep)
+        monkeypatch.setattr(ollama_shell, "time", clock)
+
+    error, message = (harness.Interrupted, "cancelled") if interrupt == "cancel" else (Error, "timed out")
+    with pytest.raises(error, match=message):
+        ollama_shell._command(command, (tmp_path, dict(PATH=os.defpath), []), check)
+    assert not running("descendant")
+    time.sleep(1.1)
+    assert not (tmp_path / "marker").exists()
 
 
 @pytest.mark.skipif(os.environ.get("GALERE_TEST_OLLAMA") not in {"1", "local"}, reason="opt-in Ollama test")
