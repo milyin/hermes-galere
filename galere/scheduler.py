@@ -344,11 +344,13 @@ def session_for(tx, ident, project, card, name, harness):
     return session
 
 
-def complete(store, request, raw=None, *, error="", metrics=None, at=None, observed=None):
+def complete(
+    store, request, raw=None, *, error="", metrics=None, at=None, observed=None, unless_cancelled=False
+):
     """Durably publish a terminal result, even if the gateway is down."""
     with store.transaction("supervisor", at=at) as tx:
-        run = tx.one("SELECT id,state,owner,heartbeat FROM runs WHERE request=? AND handled=0", request)
-        if not run:
+        run = tx.one("SELECT state,owner,heartbeat,cancel FROM runs WHERE request=? AND handled=0", request)
+        if not run or (unless_cancelled and run["cancel"]):
             return False
         if observed and any(run[k] != observed[k] for k in ("state", "owner", "heartbeat")):
             # A supervisor claimed the reservation or checked in while we probed.

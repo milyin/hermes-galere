@@ -631,6 +631,95 @@ def test_shell_stops_writer_during_blocked_pr_read(tmp_path, monkeypatch, interr
     assert not (tmp_path / "marker").exists()
 
 
+@pytest.mark.parametrize("phase", ["reply", "commit"])
+def test_technician_termination_before_shell_completion(tmp_path, monkeypatch, phase):
+    workers = Project.parse(project())["workers"]
+    workers["Developer"].update(harness="ollama", model=TAG, ollama_shell=True)
+    lab = Lab(tmp_path / "store", workers=workers)
+    card = lab.create()
+    turn = lab.engine.reserve_next(lab.project)
+    with lab.store.transaction() as tx:
+        tx.execute("INSERT INTO profiles VALUES('tech','Technician','',1)")
+        tech = tx.one("SELECT * FROM profiles WHERE name='tech'")
+
+    args = [sys.executable, "-m", "tests.ollama_fixture", str(tmp_path), turn["id"], phase]
+    with subprocess.Popen(args) as owner:
+        try:
+            until(lambda: (tmp_path / "ready").exists() or owner.poll() is not None, seconds=10)
+            assert owner.poll() is None
+            parent = int((tmp_path / "parent").read_text())
+            writer = int((tmp_path / "pid").read_text())
+            assert not psutil.pid_exists(parent)
+            assert os.getpgid(writer) == parent and writer in live_commands(tmp_path)
+            lab.service.staff(tech, "terminate", {"run": turn["id"]})
+            with lab.store.transaction(read=True) as tx:
+                assert tx.run(turn["id"])["cancel"] == "terminate"
+                assert not tx.one("SELECT 1 FROM completions WHERE request=?", turn["request"])
+            (tmp_path / "resume").touch()
+            assert owner.wait(timeout=10) == 0
+
+            with lab.store.transaction(read=True) as tx:
+                saved = tx.one("SELECT raw FROM completions WHERE request=?", turn["request"])
+                assert json.loads(saved["raw"]) == dict(request=turn["request"], status="ready")
+
+            # Reconcile only after exit. No scheduler signal can help the supervisor.
+            runtime.engine(lab.store).reconcile()
+            with lab.store.transaction(read=True) as tx:
+                assert tx.run(turn["id"])["state"] == "cancelled"
+            lab.operator("card.retry", card=card)
+            retry = lab.engine.reserve_next(lab.project)
+            assert (retry["card"], retry["worker"]) == (card, turn["worker"])
+            survivors = live_commands(tmp_path)
+        finally:
+            (tmp_path / "resume").touch()
+            (tmp_path / "release").touch()
+            if owner.poll() is None:
+                owner.terminate()
+
+    run_twelve_commands(lab, tmp_path, monkeypatch, retry, "retry")
+    change(lab, lambda cfg: cfg["workers"]["Developer"].update(ollama_shell=False))
+    lab.boot()
+    lab.operator("card.take", card=card)
+    lab.operator("say", card=card, session=retry["session"], text="Run the check again.")
+    dialogue = lab.engine.reserve_next(lab.project)
+    assert dialogue["session"] == retry["session"]
+    run_twelve_commands(lab, tmp_path, monkeypatch, dialogue, "dialogue")
+    assert (tmp_path / "marker").read_text().splitlines() == [
+        f"{label}-{i}" for label in ("retry", "dialogue") for i in range(1, 13)
+    ]
+    assert not survivors
+    assert (tmp_path / "at-save").read_text() == "[]"
+
+
+def run_twelve_commands(lab, tmp_path, monkeypatch, run, label):
+    def request(store, check, timeout, *, backend="http", payload=None):
+        if payload is None:
+            return installed(TAG)
+        results = [m["content"] for m in payload["messages"] if m["role"] == "tool"]
+        assert all(result == "Exit code 0\n" for result in results)
+        if len(results) == 12:
+            assert "tools" not in payload
+            reply = (
+                "Done" if label == "dialogue" else json.dumps(dict(request=run["request"], status="ready"))
+            )
+            return dict(model=TAG, done=True, message=dict(role="assistant", content=reply))
+        assert "tools" in payload
+        command = f"cat\necho {label}-{len(results) + 1} >> marker"
+        call = dict(function=dict(name="shell", arguments=dict(command=command)))
+        return dict(model=TAG, done=True, message=dict(role="assistant", tool_calls=[call]))
+
+    monkeypatch.setattr(ollama, "_request", request)
+    apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture-grant"})
+    runtime.supervise(
+        lab.store, run["id"], apps=apps, prepare=lambda *_: (tmp_path, dict(PATH=os.defpath), [])
+    )
+    lab.engine.reconcile()
+    with lab.store.transaction(read=True) as tx:
+        result = tx.run(run["id"])
+        assert result["result"] == ("dialogue" if label == "dialogue" else "ready"), result["message"]
+        assert result["metrics"]["commands"] == 12
+
+
 def test_shell_preserves_background_work_after_successful_verification(tmp_path):
     workers = Project.parse(project())["workers"]
     workers["Developer"].update(harness="ollama", model=TAG, ollama_shell=True)
