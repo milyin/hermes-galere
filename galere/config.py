@@ -64,6 +64,7 @@ def _explain(item):
         "model": "Use the model identifier without spaces or leave it empty for the default.",
         "provider": "Use the Hermes provider identifier without spaces or leave it empty for the default.",
         "slots": "Choose 1–128 simultaneous Workers.",
+        "priority": "Choose a project priority from 1 to 9999 using whole numbers.",
         "loop_limit": "Allow 1–100 visits to a Worker step before pausing a loop.",
         "steps": "Use up to 4,096 named Worker steps.",
         "cron": "Use five numeric UTC cron fields, for example 0 8 * * 1-5.",
@@ -241,6 +242,7 @@ class Project(Document):
     operator: Account
     label: Label = "galere"
     slots: int = Field(default=1, ge=1, le=128)
+    priority: int = Field(default=1, ge=1, le=9999)
     workspace_root: str = Field(default="", max_length=4096)
     loop_limit: int = Field(default=3, ge=1, le=100)
     repositories: list[Repository] = Field(min_length=1, max_length=50)
