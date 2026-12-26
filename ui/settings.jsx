@@ -13,7 +13,7 @@ import {
   Pairs,
   Panel,
   Problem,
-  Sheet,
+  EditSheet,
   Tag,
   LogLink,
   copy,
@@ -25,9 +25,9 @@ import {
   useApp,
   useDirty,
   useQuery,
-  useDismiss,
   validId,
 } from './common'
+import { projectOptions } from './lists'
 import { Cron, Team, validName } from './configuration'
 import { useDocument, SaveBar } from './document-draft'
 import { YamlEditor } from './yaml-editor'
@@ -298,7 +298,7 @@ function Project({ cfg, patch, errors }) {
       <Panel name="Project and intake">
         <div className="gl-pad">
           <div className="gl-form">
-            <Input label="Project name" note="Shown in the project selector." {...bind('name')} />
+            <Input label="Project name" note="Shown in Projects and on cards." {...bind('name')} />
             <Input
               label="Operator account"
               note={
@@ -518,7 +518,6 @@ function AddApp({ cfg, patch, close }) {
     !cfg.resources.some((r) => repoName(r.name) === repo)
   const [id, enter] = useState('')
   const [error, warn] = useState({})
-  const dismiss = useDismiss(!!alias || !!id, close)
   const add = () => {
     const name = alias.trim()
     const issues = {}
@@ -536,18 +535,13 @@ function AddApp({ cfg, patch, close }) {
     close(name, repo)
   }
   return (
-    <Sheet
+    <EditSheet
       name="Add GitHub App"
+      action="Add to draft"
+      dirty={!!alias || !!id}
+      close={close}
+      save={add}
       wide
-      close={dismiss}
-      footer={
-        <>
-          <Button onClick={dismiss}>Cancel</Button>
-          <Button tone="primary" onClick={add}>
-            Add to draft
-          </Button>
-        </>
-      }
     >
       <p>
         Use another bot for a repository, a Worker or the backup. A new alias can also point to a different
@@ -596,7 +590,7 @@ function AddApp({ cfg, patch, close }) {
         Next, import a key if needed and find the installation. Assign the alias in General or Backup before
         verifying.
       </p>
-    </Sheet>
+    </EditSheet>
   )
 }
 
@@ -1192,7 +1186,13 @@ function Limits() {
 }
 
 function GitHubSettings() {
-  const { state, project, act, ask, open, defaultProfile, setup } = useApp()
+  const { state, act, ask, open, defaultProfile, setup } = useApp()
+  const [selected, choose] = useState('')
+  const owner = state.projects.find((p) => p.id === selected) || state.project
+  const local = owner?.id === state.project?.id
+  const other = useQuery(defaultProfile && !local ? 'overview' : null,
+    { project: owner?.id, compact: true, revision: owner?.revision })
+  const project = local ? state.project : other?.project
   const apps = useQuery(defaultProfile ? 'github_apps' : null, {})
   if (!defaultProfile) return <p>Open the default Hermes profile to manage GitHub Apps.</p>
   if (!apps) return <p role="status">Loading GitHub Apps…</p>
@@ -1217,7 +1217,7 @@ function GitHubSettings() {
           act('assign_app', {
             role,
             app_id: v ? Number(v) : null,
-            ...(repo ? { repository: repo.name, revision: project.revision } : { expected: app ?? null }),
+            ...(repo ? { project: project.id, repository: repo.name, revision: project.revision } : { expected: app ?? null }),
           })
         }
       />
@@ -1273,12 +1273,14 @@ function GitHubSettings() {
           </small>
         </div>
       </Panel>
-      {project && (
+      {owner && (
         <Panel
-          name={'Project profiles · ' + cfg.name}
-          sub="Each choice saves a repository assignment to project Git. Manage Worker and repository defaults in Project → General."
+          name="Project profiles"
+          action={<Input label="Project" options={projectOptions(state)} value={owner.id} onChange={choose} />}
+          sub="Each choice saves a repository assignment to project Git. Manage Worker and repository defaults in project Settings → General."
         >
-          {cfg.resources.map((repo) => (
+          {!cfg && <Empty>Loading project…</Empty>}
+          {cfg?.resources.map((repo) => (
             <div className="gl-pad gl-rule gl-stack" key={repo.name}>
               <strong>{repo.name}</strong>
               <div className="gl-form">

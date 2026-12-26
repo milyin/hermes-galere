@@ -145,6 +145,7 @@ def layout(w):
     )
     w.click("Refresh")
     w.contains("A" * 65)
+    w.nav("Overview")
     subtitle = w.root.locator(".gl-heading p")
     for repo in cfg["resources"]:
         link = subtitle.get_by_role("link", name=repo["name"], exact=True)
@@ -152,6 +153,7 @@ def layout(w):
         expect(subtitle).to_contain_text(f"{repo['name']} · {repo['branch']}")
     navigation_widths(w)
     for name in (
+        "Projects",
         "Overview",
         "Cards",
         "Team",
@@ -175,13 +177,14 @@ def layout(w):
             w.page.set_viewport_size(dict(width=width, height=height))
             w.audit(f"{name}-{width}")
             clipped = w.page.evaluate("""() => [...document.querySelectorAll(
-                '.gl-nav,.gl-global,.gl-subtabs,.gl-sheet-body,.gl-overlay,.gl-card-table,.gl-setup-progress,.gl-form'
+                '.gl-nav,.gl-subtabs,.gl-sheet-body,.gl-overlay,.gl-card-table,.gl-setup-progress,.gl-form'
             )].filter(e => e.offsetWidth > 0 && e.scrollWidth > e.clientWidth+1).map(e => e.className)""")
             assert not clipped, (name, width, clipped)
         tab_through(w)
         if name == "Project":
             w.click("Discard")
             w.click("Discard changes")
+    w.nav("Projects")
     setup(w, 320, 320)
 
 

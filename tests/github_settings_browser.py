@@ -45,17 +45,19 @@ def scenarios(w):
     w.has("No GitHub Apps saved.")
 
     w.home.secret = '{"1":"' + key()[1] + '"}'
-    w.home.create(apps={"default": dict(id=1, installation=2, slug="example")})
+    w.home.create(name="First")
+    w.home.now += 1
+    other = w.home.create(name="Second", apps={"default": dict(id=1, installation=2, slug="example")})
     w.click("Refresh")
-    w.has("System automation")
-    w.tab("GitHub")
+    w.field("Project").select_option(other)
     w.has("demo/project")
     w.field("GitHub Manager").select_option("1")
     expect(w.field("GitHub Manager")).to_have_value("1")
     w.has("Profile assignment saved to project Git")
     expect(w.button("Remove App 1")).to_be_disabled()
     w.audit("github-settings")
-    repo = w.home.overview()["project"]["config"]["resources"][0]
+    assert not w.home.overview()["project"]["config"]["resources"][0]["identities"]
+    repo = w.home.service.read("overview", {"project": other})["project"]["config"]["resources"][0]
     assert repo["identities"] == {"GitHubManager": "default"}
 
 

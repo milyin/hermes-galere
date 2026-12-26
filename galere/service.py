@@ -198,7 +198,11 @@ class Service:
             if action == "overview":
                 return {
                     **views.summary(
-                        tx, data.get("project", ""), profile, compact=data.get("compact") is True
+                        tx,
+                        data.get("project", ""),
+                        profile,
+                        compact=data.get("compact") is True,
+                        installation=data.get("installation") is True,
                     ),
                     "hermes_paused": host.paused(self.store),
                 }

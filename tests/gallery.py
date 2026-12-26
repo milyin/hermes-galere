@@ -300,10 +300,10 @@ def staff_gallery(w, capture):
 
 
 def gallery(w, folder):
-    def capture(name, height=900):
+    def capture(name, height=900, *, width=1280):
         w.page.mouse.move(1, 1)
-        w.page.set_viewport_size(dict(width=1280, height=height))
-        if name not in ("setup", "workflow-yaml", "staff-models", "staff-persistent"):
+        w.page.set_viewport_size(dict(width=width, height=height))
+        if width == 1280 and name not in ("setup", "workflow-yaml", "staff-models", "staff-persistent"):
             frame = w.root.locator(".gl-frame")
             full = frame.evaluate("(e)=>e.scrollHeight")
             w.page.set_viewport_size(dict(width=1280, height=max(full, height)))
@@ -338,6 +338,7 @@ def gallery(w, folder):
     w.has("Global · 2 / 3")
     capture("overview")
     w.nav("Project")
+    capture("project-navigation", 388, width=668)
     w.field("Project priority").fill("9")
     w.click("Save changes")
     w.has("Saved to project Git")
@@ -396,8 +397,9 @@ def gallery(w, folder):
     w.nav("Stats")
     w.has("Machine health · shared")
     w.root.get_by_role("slider", name="CPU temperature readings").wait_for()
+    capture("stats-navigation", 388, width=668)
     capture("stats")
-    w.click("Events")
+    w.tab("Events")
     w.click("Filter")
     w.field("Find a timeline event").fill("zzzz-missing")
     w.contains("Clear the filter or try a different term.")
@@ -411,6 +413,12 @@ def gallery(w, folder):
     w.nav("Runs")
     w.contains("All Worker slots")
     capture("runs")
+    history = w.root.locator(".gl-history-table tbody tr")
+    history.filter(has_text="Support overlapping key rotation").get_by_role("button", name="View run").click()
+    w.has("Current pipeline")
+    w.contains("Result for Developer")
+    capture("run-pipeline", 1120)
+    w.close()
     w.nav("workflow.yaml")
     w.has("Current template")
     capture("workflow-yaml", 970)
@@ -455,6 +463,35 @@ def gallery(w, folder):
     w.has("Filtered open #52")
     w.has("Filtered open #53, closed #51")
     capture("card-tree")
+
+    w.home.now += 1
+    handbook = w.home.create(
+        name="Handbook",
+        repositories=[{"name": "portside/docs"}, {"name": "portside/examples", "branch": "release/2"}],
+    )
+    w.home.service.operator(
+        "card.create",
+        dict(
+            project=handbook,
+            title="Publish the migration checklist",
+            priority=10,
+            links={"task": "https://github.com/portside/docs/issues/73"},
+        ),
+    )
+    w.home.now += 1
+    tools = w.home.create(name="Build tools", repositories=[{"name": "portside/tools"}])
+    w.home.service.projects.pause(tools, False)
+    w.click("Refresh")
+    w.nav("Projects")
+    w.has("Build tools")
+    capture("projects", 640)
+    w.nav("Cards")
+    w.click("List")
+    w.click("Filter")
+    w.click("Restore defaults")
+    w.click("Done")
+    w.has("Publish the migration checklist")
+    capture("all-cards")
     assert not w.failures
 
 

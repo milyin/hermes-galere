@@ -9,15 +9,16 @@ import {
   Message,
   Problem,
   Sheet,
-  kinds,
+  Tabs,
   projectName,
   revealFocus,
   useInvalidFocus,
+  useApp,
 } from './common'
 import { Activation, AppSetup, Wizard } from './setup'
 import { usePrerequisites, Welcome } from './prerequisites'
 import { CardEditor, CardSheet, Cards, Overview, PriorityEditor, RestartCard, Session } from './work'
-import { Runs } from './runs'
+import { Projects, ChooseProject } from './projects'
 import { Stats } from './stats'
 import { Forum } from './forum'
 import { Workflow } from './pipeline-editor'
@@ -25,7 +26,36 @@ import { DeveloperSettings, ProjectPage, Settings } from './settings'
 import { Diagnostics, operationName, traceId } from './diagnostics'
 import styles from './styles.css'
 
-const pages = { Overview, Cards, Runs, Stats, Forum, Workflow, Project: ProjectPage, Settings }
+const pages = { Projects, Cards, Stats, Forum, Settings }
+const projectPages = {
+  Overview: { label: 'Overview', component: Overview },
+  ProjectCards: { label: 'Cards', component: Cards },
+  Workflow: { label: 'Workflow', component: Workflow },
+  Project: { label: 'Settings', component: ProjectPage },
+}
+const projectTabs = Object.fromEntries(Object.entries(projectPages).map(([id, page]) => [page.label, id]))
+
+function ProjectView({ page, visit }) {
+  const { state, project, go } = useApp()
+  const { label, component: Page } = projectPages[page]
+  return (
+    <Tabs
+      label="Project pages"
+      context={
+        <div className="gl-row gl-breadcrumb">
+          <Button tone="ghost" icon="left" onClick={() => go('Projects')}>All projects</Button>
+          <strong>{projectName(state, project.id)}</strong>
+        </div>
+      }
+      focusOnMount
+      items={Object.keys(projectTabs)}
+      selected={label}
+      choose={(next) => go(projectTabs[next])}
+    >
+      <Page key={visit} scoped />
+    </Tabs>
+  )
+}
 
 // GALERE_BUILD is stamped into the installed bundle by build.mjs. Pre-0.1.1
 // routers have no build identity and may not know the new action names.
@@ -72,6 +102,7 @@ async function ownerRequest(route, body, timeoutMs) {
 
 const sheets = {
   wizard: Wizard,
+  chooseProject: ChooseProject,
   appSetup: AppSetup,
   activation: Activation,
   card: CardSheet,
@@ -105,7 +136,8 @@ function App({ ctx, selection }) {
   const pointer = useRef()
   const [state, setState] = useState()
   const [project, setProject] = useState('')
-  const [page, setPage] = useState('Overview')
+  const [page, setPage] = useState('Projects')
+  const installation = ['Projects', 'Cards', 'Stats'].includes(page)
   const [{ destination, visit }, jump] = useState({ destination: '', visit: 0 })
   const [stack, setStack] = useState([])
   const [pending, busy] = useState(false)
@@ -240,7 +272,7 @@ function App({ ctx, selection }) {
         warn('Waiting for updated data from Hermes. Check your connection if this continues.')
     }, 5000)
     try {
-      const data = await read('overview', { project, compact: true })
+      const data = await read('overview', { project, compact: true, installation })
       if (seq.current === n) {
         warn('')
         const reason = recoveryFor(data)
@@ -253,6 +285,10 @@ function App({ ctx, selection }) {
             const position = card.snapshot
             if (position?.prepared) card.snapshot = { ...data.workflows[position.revision], ...position }
           }
+        if (data.boards) {
+          if (data.project) data.boards[data.project.id].cards = data.cards
+          data.allCards = Object.values(data.boards).flatMap((board) => board.cards)
+        }
         setState(data)
       }
     } catch (e) {
@@ -286,7 +322,7 @@ function App({ ctx, selection }) {
       ++seq.current
       clearTimeout(timer)
     }
-  }, [project, revision])
+  }, [project, revision, installation])
   useEffect(() => {
     if (!notice || notice.error) return
     const t = setTimeout(() => announce(), 5000)
@@ -300,10 +336,17 @@ function App({ ctx, selection }) {
     else work()
   }
   const go = (next, target = '', projectId) => {
-    if (page === next && !target) return
+    if (page === next && !target && !projectId) return
     guard(() => {
       announce()
       if (projectId) setProject(projectId)
+      if (next === 'Stats' && target.tab) {
+        const scope = target.project || ''
+        const saved = runFilters.current.get(scope)
+        runFilters.current.set(scope, target.tab === 'Event journal'
+          ? { ...saved, eventFilter: '', eventLimit: 80 }
+          : { ...saved, filters: { job: target.job || '' }, pages: [] })
+      }
       setPage(next)
       jump({ destination: target, visit: visit + 1 })
       setStack([])
@@ -312,7 +355,7 @@ function App({ ctx, selection }) {
   const select = (id) => {
     announce()
     setProject(id)
-    setPage('Overview')
+    setPage(id ? 'Overview' : 'Projects')
     jump({ destination: '', visit: visit + 1 })
     setStack([])
   }
@@ -320,9 +363,14 @@ function App({ ctx, selection }) {
     const show = () => {
       announce()
       if (kind === 'wizard' && drafts.current.size) {
-        setPage('Overview')
+        setPage('Projects')
         jump({ destination: '', visit: visit + 1 })
       }
+      // A global list stays mounted while a sheet loads the owning project.
+      // Nested editors then use the same local config and dependency choices as Overview.
+      const owner = data.project || data.row?.project ||
+        (data.card && state.allCards?.find((row) => row.id === data.card)?.project)
+      if (installation && owner && state.boards?.[owner]) setProject(owner)
       setStack((s) => [...s, { kind, ...data }])
     }
     if (kind === 'wizard') guard(show)
@@ -354,7 +402,7 @@ function App({ ctx, selection }) {
       then?.(reply)
       const messages = {
         check_tools: reply?.model ? 'CLI ready · ' + reply.model : 'Project tools are ready',
-        run: reply ? 'Run started · follow it in Runs' : 'Run skipped · see Runs for the reason',
+        run: reply ? 'Run started · follow it in Stats → Runs and skips' : 'Run skipped · see Stats → Runs and skips for the reason',
         sync: reply || 'Configuration synchronized',
         configure: 'Saved to project Git',
         say: 'Message queued · the card stays under your control',
@@ -388,10 +436,11 @@ function App({ ctx, selection }) {
       })
     }, onError)
   const Page = pages[page]
+  const activePage = projectPages[page] ? 'Projects' : page
   const current = state?.project
   useEffect(() => {
     frame.current?.scrollTo(0, 0)
-  }, [page, current?.id])
+  }, [page, visit])
   const live = !!(
     state?.cron.enabled &&
     !state.hermes_paused &&
@@ -487,7 +536,7 @@ function App({ ctx, selection }) {
               <Doc topic="troubleshooting" standalone>
                 Troubleshooting
               </Doc>
-              {project && <Button onClick={() => guard(() => select(''))}>Open first project</Button>}
+              {project && <Button onClick={() => guard(() => select(''))}>All projects</Button>}
             </div>
           </Problem>
         )}
@@ -495,35 +544,35 @@ function App({ ctx, selection }) {
           <div className="gl-frame" ref={frame} onFocus={revealFocus}>
             <div className="gl-head">
               <Brand />
-              {current && (
-                <>
-                  <span className="gl-divider" />
-                  <select
-                    aria-label="Project"
-                    className="gl-project"
-                    value={current.id}
-                    disabled={pending || !!recovery}
-                    onChange={(e) => {
-                      const id = e.target.value
-                      guard(() => select(id))
-                    }}
+              <nav className="gl-nav" aria-label="Galère">
+                {Object.keys(pages).map((k) => (
+                  <button
+                    key={k}
+                    aria-current={activePage === k ? 'page' : undefined}
+                    disabled={pending}
+                    onClick={() => go(k)}
                   >
-                    {state.projects.map((x) => (
-                      <option key={x.id} value={x.id}>
-                        {projectName(state, x.id)}
-                      </option>
-                    ))}
-                  </select>
-                  <Button
-                    tone="ghost"
-                    title="Add project"
-                    aria-label="Add project"
-                    icon="plus"
-                    onClick={() => open('wizard')}
-                  />
-                </>
-              )}
-              <span className="gl-spacer" />
+                    <Icon name={k} />
+                    <span>{k}</span>
+                    {k === 'Forum' && state.forum.unread > 0 && (
+                      <span className="gl-nav-count">
+                        {state.forum.unread}
+                        <i className="gl-sr">
+                          {state.forum.unread === 1 ? ' unread topic' : ' unread topics'}
+                        </i>
+                      </span>
+                    )}
+                    {k === 'Projects' && state.notices.length > 0 && (
+                      <span className="gl-nav-count">
+                        {state.notices.length}
+                        <i className="gl-sr">
+                          {state.notices.length === 1 ? ' pending decision' : ' pending decisions'}
+                        </i>
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </nav>
               <div className="gl-head-tools">
                 <button type="button" className="gl-text-btn" onClick={() => showLogs({ filter: 'all' })}>
                   Logs
@@ -548,56 +597,16 @@ function App({ ctx, selection }) {
                   onClick={retryRead}
                 />
               </div>
-              <nav className="gl-global" aria-label="Galère installation">
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => go('Settings')}
-                  aria-current={page === 'Settings' ? 'page' : undefined}
-                >
-                  <Icon name="Settings" />
-                  Settings
-                </button>
-              </nav>
             </div>
-            <nav className="gl-nav" aria-label="Galère">
-              {kinds
-                .filter((k) => current || k === 'Overview' || k === 'Forum')
-                .map((k) => (
-                  <button
-                    key={k}
-                    aria-current={page === k ? 'page' : undefined}
-                    disabled={pending}
-                    onClick={() => go(k)}
-                  >
-                    <Icon name={k} />
-                    <span>{k}</span>
-                    {k === 'Forum' && state.forum.unread > 0 && (
-                      <span className="gl-nav-count">
-                        {state.forum.unread}
-                        <i className="gl-sr">
-                          {state.forum.unread === 1 ? ' unread topic' : ' unread topics'}
-                        </i>
-                      </span>
-                    )}
-                    {k === 'Overview' && state.notices.length > 0 && (
-                      <span className="gl-nav-count">
-                        {state.notices.length}
-                        <i className="gl-sr">
-                          {state.notices.length === 1 ? ' pending decision' : ' pending decisions'}
-                        </i>
-                      </span>
-                    )}
-                  </button>
-                ))}
-            </nav>
-            <main className="gl-body" key={visit + '-' + page + current?.id}>
-              {project && current?.id !== project ? (
-                <p role="status">Opening project…</p>
-              ) : !current && kinds.includes(page) && page !== 'Forum' ? (
+            <main className="gl-body">
+              {(!installation && project && current?.id !== project) || (installation && !state.boards) ? (
+                <p role="status">Loading…</p>
+              ) : !current && (projectPages[page] || page === 'Projects' || page === 'Cards') ? (
                 <Welcome />
+              ) : projectPages[page] ? (
+                <ProjectView key={current.id} page={page} visit={visit} />
               ) : (
-                <Page />
+                <Page key={visit} />
               )}
             </main>
           </div>
@@ -609,7 +618,11 @@ function App({ ctx, selection }) {
             </div>
           )
         )}
-        {stack.map(({ kind, ...props }, index) => {
+        {stack.length > 0 && project && current?.id !== project ? (
+          <Sheet name="Opening project" close={() => select('')}>
+            {unreachable ? <Problem>{unreachable}</Problem> : <p role="status">Loading…</p>}
+          </Sheet>
+        ) : stack.map(({ kind, ...props }, index) => {
           const Component = sheets[kind]
           return <Component key={kind + index} {...props} />
         })}
