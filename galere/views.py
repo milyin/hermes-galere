@@ -101,7 +101,6 @@ def _installation(choices, selected, tx):
             "workers": list(cfg["workers"]),
             "staff": list(cfg["staff"]),
             "jobs": list(cfg["schedules"]),
-            "pipelines": list(cfg["pipelines"]),
             "steps": sorted({key for pipe in cfg["pipelines"].values() for key in pipe["states"]}),
             "outcomes": sorted({key for step in steps for key in step["on"]}),
         }
@@ -128,6 +127,7 @@ def summary(tx, project="", staff=None, *, compact=False, installation=False):
         dict(
             id=p["id"],
             name=p["config"]["name"],
+            pipelines=list(p["config"]["pipelines"]),
             revision=p["revision"],
             slots=p["config"]["slots"],
             backup=bool(p["config"].get("backup")),

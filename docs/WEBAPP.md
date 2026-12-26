@@ -67,6 +67,8 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 - **Stats** shows the [timeline, events and usage](SCHEDULES.md#activity-and-stats). Select **All projects** to compare busy periods. Machine readings cover the gateway and the selected projects’ scratch disks.
 - **Stats → Replies** lists invalid replies by Worker, model, step, field and attempt, including ones corrected on retry. Open the log for details. Use [Test reply](PIPELINES.md#test-a-reply) on a sample to reproduce a validation problem without running an agent.
 
+From a run log in **Stats** or **Forum**, check **Project** and **Pipeline**. [**Current pipeline**](images/run-pipeline.png) opens that project’s editable workflow. The shortcut disappears if the project is removed or the pipeline name no longer exists there. The run log still shows what the Worker used.
+
 ## Where do I change a setting?
 
 | I want to… | Open |

@@ -1,4 +1,4 @@
-const GALERE_BUILD = "5e4ab70fe3afd0d1";
+const GALERE_BUILD = "cede0116539a442a";
 // main.jsx
 import React22, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState20, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -3282,6 +3282,7 @@ function FactFilters({ filters, change, cards, scoped }) {
   }
   const check = (v) => state.catalog.checks[v]?.title || v;
   const workers = scoped ? Object.keys(cfg.workers) : names3("workers");
+  const pipelines = scoped ? Object.keys(cfg.pipelines) : state.projects.flatMap((p) => p.pipelines);
   const placements = Object.values(cfg.pipelines).flatMap((p) => Object.entries(p.states));
   const steps = !scoped ? names3("steps") : placements.map(([key]) => key);
   const outcomes3 = !scoped ? names3("outcomes") : placements.flatMap(([, node]) => Object.keys(node.on));
@@ -3301,7 +3302,7 @@ function FactFilters({ filters, change, cards, scoped }) {
     ],
     { key: "pipeline", label: "Pipeline", options: [
       ["", "All pipelines"],
-      ...choices2("pipeline", scoped ? Object.keys(cfg.pipelines) : names3("pipelines"))
+      ...choices2("pipeline", pipelines)
     ] },
     { key: "step", label: "Step", options: [
       ["", "All steps"],
@@ -4054,7 +4055,7 @@ function Session({ run, card, info }) {
     close,
     "This message hasn\u2019t been queued. Discard the draft and close this session?"
   );
-  const detail = useQuery(card ? "detail" : "overview", card ? { card } : {}, card ? 2400 : 0);
+  const detail = useQuery(card ? "detail" : null, { card }, 2400);
   const disk = useQuery(card ? "workspace_usage" : null, { card }, 6e4);
   const row = detail?.card;
   const base = detail?.runs?.find((x) => x.id === run) || info;
@@ -4103,6 +4104,7 @@ function Session({ run, card, info }) {
     setWatch(true);
   });
   const cfg = meta?.config;
+  const owner = state.projects.find((p) => p.id === meta?.project);
   const prompt = lines.filter((x) => x.run === active && x.kind === "prompt").map((x) => x.text).join("");
   const output = lines.filter((x) => x.kind !== "prompt");
   return /* @__PURE__ */ React9.createElement(Sheet, { name: label(meta?.worker || "Session") + " \xB7 " + id(active), close: dismiss, wide: true }, row && /* @__PURE__ */ React9.createElement("h3", null, row.title), session && /* @__PURE__ */ React9.createElement(WorkerTerminal, { detail, selected: session }), meta && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(Tag, { value: meta.state }), !!meta.awaiting_collection && /* @__PURE__ */ React9.createElement("span", null, "Reply received \xB7 awaiting scheduler"), meta.result && /* @__PURE__ */ React9.createElement("b", null, meta.result), format(meta.start, true), /* @__PURE__ */ React9.createElement("small", null, age((meta.finish || state.now) - meta.start))), cfg && /* @__PURE__ */ React9.createElement(
@@ -4115,6 +4117,7 @@ function Session({ run, card, info }) {
         ],
         ["Scheduled job", !cfg.topic && meta.job],
         ["Due", !cfg.topic && meta.due && format(meta.due, true)],
+        ["Project", projectName(state, meta.project)],
         ["Pipeline", cfg.pipeline],
         ["Position", cfg.step],
         ["Operation", cfg.definition || cfg.assignment || cfg.template_file],
@@ -4132,7 +4135,7 @@ function Session({ run, card, info }) {
         ["Card disk now", card ? cardDisk(disk, card) : null]
       ].filter(([, v]) => v != null)
     }
-  ), meta.message && /* @__PURE__ */ React9.createElement("div", { className: "gl-callout" }, meta.message), /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, row && /* @__PURE__ */ React9.createElement(Button, { tone: "small", onClick: () => open("card", { card }) }, "Open card"), cfg?.pipeline && project && Object.hasOwn(project.config.pipelines, cfg.pipeline) && /* @__PURE__ */ React9.createElement(Button, { tone: "small", onClick: () => go("Workflow", { pipeline: cfg.pipeline }) }, "Current pipeline"), meta.job && project && Object.hasOwn(project.config.schedules, meta.job) && meta.project === project.id && /* @__PURE__ */ React9.createElement(Button, { tone: "small", onClick: () => go("Workflow", "Schedules") }, "Current schedule")), prompt && /* @__PURE__ */ React9.createElement(Help, { title: "Prompt sent to the agent" }, /* @__PURE__ */ React9.createElement("pre", { className: "gl-run-prompt", tabIndex: 0 }, prompt)), meta.events?.length > 0 && /* @__PURE__ */ React9.createElement(Help, { title: "Run events" }, /* @__PURE__ */ React9.createElement(EventList, { events: meta.events.map((x) => ({ ...x, run: null })) }))), /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement("h3", null, "Session output"), /* @__PURE__ */ React9.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React9.createElement(Check, { checked: following, onChange: auto }, "Follow latest output")), /* @__PURE__ */ React9.createElement(
+  ), meta.message && /* @__PURE__ */ React9.createElement("div", { className: "gl-callout" }, meta.message), /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, row && /* @__PURE__ */ React9.createElement(Button, { tone: "small", onClick: () => open("card", { card }) }, "Open card"), cfg?.pipeline && owner?.pipelines.includes(cfg.pipeline) && /* @__PURE__ */ React9.createElement(Button, { tone: "small", onClick: () => go("Workflow", { pipeline: cfg.pipeline }, owner.id) }, "Current pipeline"), meta.job && project && Object.hasOwn(project.config.schedules, meta.job) && meta.project === project.id && /* @__PURE__ */ React9.createElement(Button, { tone: "small", onClick: () => go("Workflow", "Schedules") }, "Current schedule")), prompt && /* @__PURE__ */ React9.createElement(Help, { title: "Prompt sent to the agent" }, /* @__PURE__ */ React9.createElement("pre", { className: "gl-run-prompt", tabIndex: 0 }, prompt)), meta.events?.length > 0 && /* @__PURE__ */ React9.createElement(Help, { title: "Run events" }, /* @__PURE__ */ React9.createElement(EventList, { events: meta.events.map((x) => ({ ...x, run: null })) }))), /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement("h3", null, "Session output"), /* @__PURE__ */ React9.createElement("span", { className: "gl-spacer" }), /* @__PURE__ */ React9.createElement(Check, { checked: following, onChange: auto }, "Follow latest output")), /* @__PURE__ */ React9.createElement(
     "div",
     {
       className: "gl-transcript",
@@ -4147,7 +4150,7 @@ function Session({ run, card, info }) {
       }
     },
     output.length ? output.map((x, i) => /* @__PURE__ */ React9.createElement("div", { key: i }, /* @__PURE__ */ React9.createElement("span", null, format(x.at), " \xB7 ", x.kind, " \xB7 ", id(x.run)), /* @__PURE__ */ React9.createElement("pre", null, x.text))) : /* @__PURE__ */ React9.createElement("span", null, meta?.finish ? "No saved output for this run. Check the result and the card history." : "Waiting for the first output\u2026")
-  ), disconnected && /* @__PURE__ */ React9.createElement("p", { role: "status" }, "Connection lost. Retrying in four seconds. Check Hermes if this continues."), meta?.config?.topic ? /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(Button, { onClick: () => go("Forum", { topic: meta.config.topic }) }, "Open Forum topic"), /* @__PURE__ */ React9.createElement(Doc, { topic: "retention" }, "How long logs are kept")) : !card && /* @__PURE__ */ React9.createElement("p", null, "Scheduled runs start a new session each time. This view is read-only.", " ", /* @__PURE__ */ React9.createElement(Doc, { topic: "retention" }, "How long logs are kept")), meta && !cfg?.topic && !text.trim() && (!meta.project || state.projects.some((p) => p.id === meta.project)) && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(
+  ), disconnected && /* @__PURE__ */ React9.createElement("p", { role: "status" }, "Connection lost. Retrying in four seconds. Check Hermes if this continues."), meta?.config?.topic ? /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(Button, { onClick: () => go("Forum", { topic: meta.config.topic }) }, "Open Forum topic"), /* @__PURE__ */ React9.createElement(Doc, { topic: "retention" }, "How long logs are kept")) : !card && /* @__PURE__ */ React9.createElement("p", null, meta?.job && "Scheduled runs start a new session each time. ", "This view is read-only.", " ", /* @__PURE__ */ React9.createElement(Doc, { topic: "retention" }, "How long logs are kept")), meta && !cfg?.topic && !text.trim() && (!meta.project || owner) && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(
     Button,
     {
       tone: "small",

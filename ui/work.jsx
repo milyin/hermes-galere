@@ -867,6 +867,7 @@ function FactFilters({ filters, change, cards, scoped }) {
   }
   const check = (v) => state.catalog.checks[v]?.title || v
   const workers = scoped ? Object.keys(cfg.workers) : names('workers')
+  const pipelines = scoped ? Object.keys(cfg.pipelines) : state.projects.flatMap((p) => p.pipelines)
   const placements = Object.values(cfg.pipelines).flatMap((p) => Object.entries(p.states))
   const steps = !scoped ? names('steps') : placements.map(([key]) => key)
   const outcomes = !scoped ? names('outcomes') : placements.flatMap(([, node]) => Object.keys(node.on))
@@ -886,7 +887,7 @@ function FactFilters({ filters, change, cards, scoped }) {
             { key: 'project', label: 'Project', options: [['', 'All projects'], ...projectOptions(state)] },
           ]),
           { key: 'pipeline', label: 'Pipeline', options: [
-            ['', 'All pipelines'], ...choices('pipeline', scoped ? Object.keys(cfg.pipelines) : names('pipelines')),
+            ['', 'All pipelines'], ...choices('pipeline', pipelines),
           ] },
           { key: 'step', label: 'Step', options: [
             ['', 'All steps'], ...choices('step', steps),
@@ -2043,7 +2044,7 @@ export function Session({ run, card, info }) {
     close,
     'This message hasn’t been queued. Discard the draft and close this session?',
   )
-  const detail = useQuery(card ? 'detail' : 'overview', card ? { card } : {}, card ? 2400 : 0)
+  const detail = useQuery(card ? 'detail' : null, { card }, 2400)
   const disk = useQuery(card ? 'workspace_usage' : null, { card }, 60000)
   const row = detail?.card
   const base = detail?.runs?.find((x) => x.id === run) || info
@@ -2095,6 +2096,8 @@ export function Session({ run, card, info }) {
       setWatch(true)
     })
   const cfg = meta?.config
+  // Forum and retained logs can belong to a different project than the selected board.
+  const owner = state.projects.find((p) => p.id === meta?.project)
   const prompt = lines
     .filter((x) => x.run === active && x.kind === 'prompt')
     .map((x) => x.text)
@@ -2128,6 +2131,7 @@ export function Session({ run, card, info }) {
                 ],
                 ['Scheduled job', !cfg.topic && meta.job],
                 ['Due', !cfg.topic && meta.due && format(meta.due, true)],
+                ['Project', projectName(state, meta.project)],
                 ['Pipeline', cfg.pipeline],
                 ['Position', cfg.step],
                 ['Operation', cfg.definition || cfg.assignment || cfg.template_file],
@@ -2155,8 +2159,8 @@ export function Session({ run, card, info }) {
                 Open card
               </Button>
             )}
-            {cfg?.pipeline && project && Object.hasOwn(project.config.pipelines, cfg.pipeline) && (
-              <Button tone="small" onClick={() => go('Workflow', { pipeline: cfg.pipeline })}>
+            {cfg?.pipeline && owner?.pipelines.includes(cfg.pipeline) && (
+              <Button tone="small" onClick={() => go('Workflow', { pipeline: cfg.pipeline }, owner.id)}>
                 Current pipeline
               </Button>
             )}
@@ -2230,7 +2234,7 @@ export function Session({ run, card, info }) {
       ) : (
         !card && (
           <p>
-            Scheduled runs start a new session each time. This view is read-only.{' '}
+            {meta?.job && 'Scheduled runs start a new session each time. '}This view is read-only.{' '}
             <Doc topic="retention">How long logs are kept</Doc>
           </p>
         )
@@ -2238,7 +2242,7 @@ export function Session({ run, card, info }) {
       {meta &&
         !cfg?.topic &&
         !text.trim() &&
-        (!meta.project || state.projects.some((p) => p.id === meta.project)) && (
+        (!meta.project || owner) && (
           <div className="gl-row">
             <Button
               tone="small"

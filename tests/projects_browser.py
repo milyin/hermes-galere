@@ -1,5 +1,7 @@
 """Navigate two projects, edit the other board and inspect history with the keyboard."""
 
+from unittest.mock import patch
+
 from playwright.sync_api import expect
 
 from .usability import run_browser_tasks
@@ -120,6 +122,67 @@ def scenarios(w):
     w.button("Open card Write the feature").wait_for()
     expect(w.button("Open card Publish the guide")).to_have_count(0)
     w.audit("project-cards-phone")
+
+    # Both projects use develop. A run opened from Forum has no board selection.
+    turns = {}
+    while home.pending:
+        turn = home.finish("blocked", reason="Waiting for instructions")
+        turns[turn["project"]] = turn
+    assert turns[first]["config"]["pipeline"] == turns[second]["config"]["pipeline"] == "develop"
+    topic = "Check the Handbook turn"
+    home.service.operator(
+        "forum.create",
+        dict(project=second, run=turns[second]["id"], title=topic, body="@Technician Check the run."),
+    )
+
+    def check_run(owner):
+        dialog = w.root.get_by_role("dialog")
+        expect(dialog).to_contain_text("Result for Developer")
+        expect(dialog).to_contain_text(owner)
+        expect(dialog).to_contain_text("develop")
+
+    def original_run():
+        navigate("Forum")
+        press(topic)
+        press("Original run log")
+        check_run("Handbook")
+
+    original_run()
+    press("Current pipeline")
+    expect(w.root.locator(".gl-breadcrumb strong")).to_have_text("Handbook")
+    expect(w.root.get_by_role("region", name="Pipeline develop")).to_be_visible()
+
+    # Retained evidence must never link to Portside's same-named pipeline.
+    project = home.service.read("overview", {"project": second})["project"]
+    cfg = project["config"]
+    cfg["pipelines"]["build"] = cfg["pipelines"].pop("develop")
+    cfg["default_pipeline"] = "build"
+    home.service.operator(
+        "configure",
+        dict(project=second, revision=project["revision"], config=cfg, rename_pipelines={"develop": "build"}),
+    )
+    navigate("Projects")
+    press("Portside")
+    expect(w.root.locator(".gl-breadcrumb strong")).to_have_text("Portside")
+    original_run()
+    expect(w.button("Current pipeline")).to_have_count(0)
+    w.page.keyboard.press("Escape")
+
+    with patch("galere.host.unregister"):
+        home.service.remove(second)
+    press("Refresh")
+    navigate("Stats")
+    w.root.get_by_role("tab", name="Runs and skips").press("Enter")
+    removed = history.filter(has_text="Removed project")
+    removed.get_by_role("button", name="View run").press("Enter")
+    check_run("Removed project")
+    expect(w.button("Current pipeline")).to_have_count(0)
+    w.page.keyboard.press("Escape")
+    w.root.get_by_role("tab", name="Event journal").press("Enter")
+    events = w.root.locator(".gl-event").filter(has_text="Removed project")
+    events.get_by_title("View session output").first.press("Enter")
+    check_run("Removed project")
+    expect(w.button("Current pipeline")).to_have_count(0)
 
 
 if __name__ == "__main__":
