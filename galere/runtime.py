@@ -348,12 +348,14 @@ def _publication(manager, run, result, raw, output, original, check):
                 for name, link in refs.items():
                     if re.fullmatch(r"delivery(?:-\d+)?", name):
                         canonical(manager.cfg, link, "pull")
-                manager.check_delivery(run, refs)
+                return {"delivery_heads": manager.check_delivery(run, refs)}
         elif output == "report":
             raise Error("A report discussion needs an external task.")
     elif output == "review":
         if ctx.get("source"):
-            manager.check_review(run, result.get("links", ctx["links"]))
+            urls = manager.check_review(run, result.get("links", ctx["links"]))
+            if urls and ctx.get("fresh_review"):
+                return {"reviewed_pulls": urls}
     elif output in {"proposal", "plan"}:
         return {"report_proof": reports.verify_reply(manager, run, raw, original=original, check=check)}
     elif steps.duty(output) == "assessment":
@@ -478,6 +480,10 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log.write("progress", "Preparing local checkouts")
             checkout = prepare(store, run, auth)
             check()
+            if run["context"].get("fresh_review"):
+                cfg = run["context"]["project"]
+                Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg).before_review(run)
+                check()
             if report_stage:
                 log.write(
                     "progress",

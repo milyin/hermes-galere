@@ -301,10 +301,25 @@ def scenarios(w):
     checkout = home.store.root / "work/cards" / card / "Developer/demo--project"
     checkout.mkdir(parents=True)
     (checkout / "new.py").write_text("local source")
+    expect(w.root.get_by_role("combobox", name="Return to step")).to_have_count(0)
     w.click("Restart card")
+    start = w.field("Starting step")
+    expect(start).to_have_value("")
+    expect(start.locator("option:checked")).to_have_text("develop · Developer (default)")
+    expect(start.locator("option[value=merge], option[value=close]")).to_have_count(0)
+    start.select_option("review")
+    w.audit("restart-step")
+    w.click("Cancel")
+    assert details()["card"]["generation"] == 1
+    w.click("Restart card")
+    expect(start).to_have_value("")
+    start.select_option("review")
     w.contains("including clean checkouts")
     w.click("Restart card")
     w.contains("Cleanup pending")
+    restarted = details()
+    assert restarted["card"]["node"] == "review" and restarted["card"]["generation"] == 2
+    assert not restarted["sessions"] and not restarted["card"]["snapshot"]
     workspace.clean(home.store)
     w.root.get_by_text("Scratch directories saved on restart (1)", exact=True).click()
     saved = w.root.locator("details[open]").filter(has_text="Scratch directories saved on restart")

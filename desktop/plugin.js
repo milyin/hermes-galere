@@ -1,4 +1,4 @@
-const GALERE_BUILD = "89bd6fdab67c845a";
+const GALERE_BUILD = "301681a472cf1da9";
 // main.jsx
 import React20, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState19, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -3425,6 +3425,34 @@ function NextAction({ row, queued, terminal }) {
   }[row.state];
   return /* @__PURE__ */ React7.createElement("div", { className: "gl-stack gl-advice" }, /* @__PURE__ */ React7.createElement("h4", null, "What happens next"), /* @__PURE__ */ React7.createElement("div", null, description2, " ", ["approval", "delivery", "verify"].includes(row.state) && /* @__PURE__ */ React7.createElement(Doc, { topic: "approval" }, "Approval and delivery rules"), ["stalled", "invalid", "parked", "blocked", "closed"].includes(row.state) && /* @__PURE__ */ React7.createElement(Doc, { topic: "restart" }, "When to retry, park or restart"), row.state === "waiting" && /* @__PURE__ */ React7.createElement(Doc, { topic: "priority" }, "How dependencies work"), row.state === "tracking" && /* @__PURE__ */ React7.createElement(Doc, { topic: "planning" }, "Planning and independent review"), report && /* @__PURE__ */ React7.createElement(Doc, { topic: "reports" }, "How report decisions work")), report && /* @__PURE__ */ React7.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React7.createElement(Link, { url: row.links.report }, "Read report"), row.links.proposal && /* @__PURE__ */ React7.createElement(Link, { url: row.links.proposal }, row.state === "report_decision" ? "Read proposal and reply" : "Read proposal"), row.links.approval && /* @__PURE__ */ React7.createElement(Link, { url: row.links.approval }, "Your approval"), row.closed && Object.entries(row.links).filter(([name]) => name.startsWith("plan")).map(([name, url]) => /* @__PURE__ */ React7.createElement(Link, { key: name, url }, "Read updated ", name.replace("-", " ")))), row.waiting.length > 0 && row.state !== "waiting" && !row.closed && /* @__PURE__ */ React7.createElement("p", null, "Some prerequisites are still unresolved. Check them below before delivery or closure."), row.eligible && (owner?.paused || !live) && /* @__PURE__ */ React7.createElement("p", null, owner?.paused ? "Start this project from Overview to run new work." : "Check the shared scheduler in Settings \u2192 System."), row.reason && /* @__PURE__ */ React7.createElement("div", null, /* @__PURE__ */ React7.createElement("b", null, "Last result"), " \xB7 ", row.reason));
 }
+function RestartCard({ row, restart }) {
+  const { act, close } = useApp();
+  const [step, setStep] = useState6("");
+  const { pipeline, entry, steps } = restart;
+  const options = Object.keys(steps).filter((key) => key !== entry).map((key) => [key, key + " \xB7 " + steps[key]]);
+  const submit = () => {
+    const target = step ? { pipeline, step } : {};
+    act("card.restart", { project: row.project, card: row.id, ...target }, close);
+  };
+  return /* @__PURE__ */ React7.createElement(
+    Sheet,
+    {
+      name: "Restart card",
+      close,
+      footer: /* @__PURE__ */ React7.createElement(React7.Fragment, null, /* @__PURE__ */ React7.createElement(Button, { onClick: close }, "Cancel"), /* @__PURE__ */ React7.createElement(Button, { tone: "danger", disabled: !steps[entry], onClick: submit }, "Restart card"))
+    },
+    /* @__PURE__ */ React7.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React7.createElement("p", null, "Stop work on ", /* @__PURE__ */ React7.createElement("b", null, row.title), " and return it to the queue. When work starts, Gal\xE8re loads the latest version of ", /* @__PURE__ */ React7.createElement("b", null, pipeline), row.selection?.manual === false && " (project default)", "."), steps[entry] ? /* @__PURE__ */ React7.createElement(
+      Input,
+      {
+        label: "Starting step",
+        options: [["", entry + " \xB7 " + steps[entry] + " (default)"], ...options],
+        value: step,
+        onChange: setStep,
+        note: "Steps that require prior approval or evidence are unavailable."
+      }
+    ) : /* @__PURE__ */ React7.createElement("p", null, "Edit the card to select an existing pipeline before restarting."), /* @__PURE__ */ React7.createElement("p", null, "Restart clears approval, queued messages, operator control and sessions.", " ", row.source ? "Only the task link stays on the card. GitHub history is preserved." : "The card keeps its links."), /* @__PURE__ */ React7.createElement("p", null, "Gal\xE8re saves the entire card directory on disk, including clean checkouts. Review the saved folder on the card and remove it when safe."))
+  );
+}
 function CardSheet({ card }) {
   const { state, open, close, act, ask, go } = useApp();
   const sessions = useRef5();
@@ -3471,11 +3499,7 @@ function CardSheet({ card }) {
         Button,
         {
           disabled: !!data.terminal,
-          onClick: () => confirm(
-            "Restart card",
-            "Stop work and return this card to the queue. " + (row.selection?.manual === false ? "The current default is " + row.automatic_pipeline + ". " : "The card will use " + row.pipeline + ". ") + "Restart clears approval, queued messages, operator control and sessions. Gal\xE8re saves the entire card directory on disk, including clean checkouts. Review the saved folder on the card and remove it when safe. " + (row.source ? "Only the task link stays on the card. GitHub history is preserved." : "The card keeps its links."),
-            "restart"
-          )
+          onClick: () => open("restart", { row, restart: data.restart })
         },
         "Restart card"
       ), /* @__PURE__ */ React7.createElement(Button, { tone: "primary", icon: "edit", onClick: () => open("edit", { row }) }, "Edit"))
@@ -3567,23 +3591,6 @@ function CardSheet({ card }) {
         )
       },
       "Request reassessment"
-    ), !held && !row.run && !row.closed && row.snapshot?.pipelines && !isGoal(row) && !isReport(row) && /* @__PURE__ */ React7.createElement(
-      "select",
-      {
-        "aria-label": "Return to step",
-        value: "",
-        onChange: (e) => {
-          const step = e.target.value;
-          if (step)
-            ask(
-              "Return to " + step,
-              "Send the card back to this step. This clears any previous delivery approval.",
-              () => send("route", { step })
-            );
-        }
-      },
-      /* @__PURE__ */ React7.createElement("option", { value: "" }, "Return to step\u2026"),
-      Object.entries(definition(row).states).filter(([, s]) => s.worker && !publishes(s, "integration", "plan")).map(([id2, node]) => /* @__PURE__ */ React7.createElement("option", { key: id2, value: id2 }, id2, " \xB7 ", node.worker))
     )),
     /* @__PURE__ */ React7.createElement(
       Panel,
@@ -8028,6 +8035,7 @@ var sheets = {
   appSetup: AppSetup,
   activation: Activation,
   card: CardSheet,
+  restart: RestartCard,
   edit: CardEditor,
   priority: PriorityEditor,
   session: Session
