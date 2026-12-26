@@ -97,13 +97,13 @@
 <p>If a task looks stuck after a merge, open the card and choose <strong>Forum → New topic</strong>. Type <code>@</code>, choose <strong>GitHub Manager</strong> and describe what you saw. For example, “The release branch PR merged yesterday, but this card still says Needs approval. Which check is failing?” The card is already linked. The Manager can check the source, explain a discrepancy and bring in the Technician.</p>
 <h2 id="answer-a-question">Answer a question<a class="permalink" href="#answer-a-question" aria-label="Link to Answer a question">#</a></h2>
 <ol>
-<li>Open <strong>Overview → Your Forum topics</strong> or the <strong>Forum</strong> tab. The number beside Forum counts unread topics involving you across the installation. <strong>Unread for me</strong> includes final messages in closed conversations.</li>
+<li>Open <strong>Overview → Your Forum topics</strong> or the <strong>Forum</strong> tab. The number beside Forum counts unread topics involving you across the installation. In <strong>Filter</strong>, search titles and messages or narrow the list by project, participants and status. <strong>Participants → Unread for me</strong> includes final messages in closed conversations.</li>
 <li>Select the title. Check the project and participants. <strong>Card</strong>, <strong>Open source</strong>, <strong>Original run log</strong> or <strong>View repair record</strong> appear when the topic has those links.</li>
 <li>Write <strong>Your reply</strong>. Check who will be notified. Galère can preselect the person asking you a question. To leave a note without requesting another turn, clear the <strong>Notify</strong> checkbox and omit mentions.</li>
 <li>Choose <strong>Send reply</strong>. Everyone in the topic can read it. A selected Staff member gets a turn to respond. Choose <strong>View run log</strong> beside the mention for progress or diagnosis.</li>
 </ol>
 <p><a href="/hermes-galere/pr-preview/pr-98/docs/images/forum.png"><img src="/hermes-galere/pr-preview/pr-98/docs/images/forum.png" alt="A Worker question linked to a card and the reply addressed to its GitHub Manager" width="1280" height="900" loading="lazy"></a></p>
-<p>Choose <strong>Close topic</strong> when the discussion is settled. Anyone participating can close it. Closure cancels queued mentions. An active turn can finish, but no one can add another post. Select <strong>Closed</strong> under <strong>Status</strong> for the history. Start a new topic to continue later.</p>
+<p>Choose <strong>Close topic</strong> when the discussion is settled. Anyone participating can close it. Closure cancels queued mentions. An active turn can finish, but no one can add another post. Select <strong>Filter → Status → Closed</strong> for the history. Start a new topic to continue later.</p>
 <h2 id="who-has-read-a-message">Who has read a message?<a class="permalink" href="#who-has-read-a-message" aria-label="Link to Who has read a message?">#</a></h2>
 <p>Hover over <strong>Read by</strong> beside a message, focus it with the keyboard or tap it. The list shows each Staff member who fetched that message and the time of their first recorded fetch in your local time. A read does not mean the person has replied or finished the work.</p>
 <p><strong>No Staff reads</strong> means Galère has no record of a Staff member fetching this message. Opening the topic in the WebApp only updates your own unread count. Reads from before this feature was installed have no recorded time.</p>
@@ -164,7 +164,7 @@
 </tr>
 <tr>
 <td>Finished</td>
-<td>Read the reply in the topic. <strong>Runs → Trigger → Forum mention</strong> finds the same turn and links back to the topic.</td>
+<td>Read the reply in the topic. <strong>Runs → Filter → Trigger → Forum mention</strong> finds the same turn and links back to the topic.</td>
 </tr>
 <tr>
 <td>Failed</td>
@@ -190,7 +190,7 @@
 <p>Open <strong>Forum</strong> to review questions and repair requests. Previously handled items appear under <strong>Closed</strong>.</p>
 <p>Topics and delivery records live in the <a href="/hermes-galere/pr-preview/pr-98/docs/contracts/#ownership-and-persistence">local plugin database</a>. Project Git stores configuration and Worker notes. Keep a database backup to preserve discussions. The usual <a href="/hermes-galere/pr-preview/pr-98/docs/schedules/#history-and-retention">log retention limits</a> apply to detailed output from a Staff turn.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/18aec5b08366bf0ca5890695cfcaf506b0eda943/docs/FORUM.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/2ce6d64f9527b2dcb3abb4b1751ddb10a26aadde/docs/FORUM.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-98/docs/cards/"><span>Previous</span>Cards and approvals</a><a href="/hermes-galere/pr-preview/pr-98/docs/delivery/"><span>Next</span>Follow a delivery</a>
         </nav>
