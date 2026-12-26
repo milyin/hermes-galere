@@ -868,30 +868,30 @@ function CardChoices({ options, selected, change }) {
   )
 }
 
-function CardReferences({ name, refs, markFiltered = false }) {
+function CardReferences({ name, refs, depth, span }) {
   const { open } = useApp()
   if (!refs.length) return null
   return (
-    <p>
-      {name}{' '}
-      {refs.map(({ row, label, hidden }, i) => (
-        <React.Fragment key={row.id}>
-          {i > 0 && ', '}
-          <button
-            className="gl-text-btn"
-            title={row.title}
-            aria-label={'Open ' + (label || id(row.id)) + ' · ' + row.title}
-            onClick={(event) => {
-              event.stopPropagation()
-              open('card', { card: row.id })
-            }}
-          >
-            {label || id(row.id)}
-          </button>
-          {markFiltered && hidden && ' (filtered)'}
-        </React.Fragment>
-      ))}
-    </p>
+    <tr className="gl-card-references" style={{ '--depth': depth }}>
+      <td colSpan={span}>
+        <p>
+          {name}{' '}
+          {refs.map(({ row, label }, i) => (
+            <React.Fragment key={row.id}>
+              {i > 0 && ', '}
+              <button
+                className="gl-text-btn"
+                title={row.title}
+                aria-label={'Open ' + (label || id(row.id)) + ' · ' + row.title}
+                onClick={() => open('card', { card: row.id })}
+              >
+                {label || id(row.id)}
+              </button>
+            </React.Fragment>
+          ))}
+        </p>
+      </td>
+    </tr>
   )
 }
 
@@ -934,7 +934,10 @@ export function Cards() {
     )
     .sort(priorityOrder)
   const tree = !!view.tree
+  const span = columns.length + 3
   const entries = tree ? cardTree(state.cards, rows) : rows.map((row) => ({ row }))
+  // Allow one more level for a filtered or shared dependent below the deepest card.
+  const levels = tree ? entries.reduce((max, entry) => Math.max(max, entry.depth + 1), 1) : 1
   return (
     <>
       <Heading
@@ -1021,7 +1024,11 @@ export function Cards() {
             role="region"
             aria-label={tree ? 'Cards by dependency' : 'Cards by priority'}
           >
-            <table className="gl-card-table" aria-label="Cards">
+            <table
+              className={tree ? 'gl-card-table gl-card-tree' : 'gl-card-table'}
+              style={tree ? { '--columns': span - 1, '--levels': levels } : undefined}
+              aria-label="Cards"
+            >
               <thead>
                 <tr>
                   <th>Card</th>
@@ -1032,15 +1039,20 @@ export function Cards() {
               </thead>
               <tbody>
                 {entries.map(({ row, label, depth, needs, shared, filtered }) => (
-                  <tr key={row.id} onClick={() => open('card', { card: row.id })}>
-                    <td>
-                      <div
-                        className={depth ? 'gl-card-branch' : undefined}
-                        style={depth ? { '--depth': depth } : undefined}
-                      >
+                  <React.Fragment key={row.id}>
+                    <tr
+                      style={tree ? { '--depth': depth } : undefined}
+                      onClick={() => open('card', { card: row.id })}
+                    >
+                      <td>
                         <button
                           className="gl-name"
                           aria-label={'Open card ' + (label ? label + ' ' : '') + row.title}
+                          aria-description={
+                            needs?.length
+                              ? 'Depends on ' + needs.map((ref) => ref.row.title).join(', ')
+                              : undefined
+                          }
                         >
                           {label && <span className="gl-issue-number">{label} </span>}
                           {row.title}
@@ -1054,51 +1066,56 @@ export function Cards() {
                               (row.dependencies.length === 1 ? ' prerequisite' : ' prerequisites')
                             : ''}
                         </p>
-                        {tree && (
-                          <>
-                            <CardReferences name="Needs" refs={needs} markFiltered />
-                            <CardReferences name="Also needed by" refs={shared} />
-                            <CardReferences name="Filtered dependents" refs={filtered} />
-                          </>
-                        )}
-                      </div>
-                    </td>
-                    {columns.map((key) => (
-                      <td key={key}>
-                        <small className="gl-narrow-only">{cardColumns[key]} </small>
-                        {key === 'status' && <Tag value={row.state} />}
-                        {key === 'outcome' && (row.last_outcome || '—')}
-                        {key === 'destination' && <Pipeline row={row} />}
-                        {key === 'phase' && <Tag value={row.phase} />}
                       </td>
-                    ))}
-                    <td>
-                      <small className="gl-narrow-only">Priority </small>
-                      <Button
-                        tone="small"
-                        icon="edit"
-                        aria-label={`Edit priority for ${row.title}, effective priority ${row.effective}`}
-                        title="Edit priority"
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          open('priority', { row })
-                        }}
-                      >
-                        {row.effective}
-                      </Button>
-                      {hasPlanPriority(row) ? (
-                        <small> · plan</small>
-                      ) : row.effective !== row.priority ? (
-                        <small> (base {row.priority})</small>
-                      ) : null}
-                    </td>
-                    <td>
-                      <small>
-                        <span className="gl-narrow-only">Updated </span>
-                        {format(row.changed, true)}
-                      </small>
-                    </td>
-                  </tr>
+                      {columns.map((key) => (
+                        <td key={key}>
+                          <small className="gl-narrow-only">{cardColumns[key]} </small>
+                          {key === 'status' && <Tag value={row.state} />}
+                          {key === 'outcome' && (row.last_outcome || '—')}
+                          {key === 'destination' && <Pipeline row={row} />}
+                          {key === 'phase' && <Tag value={row.phase} />}
+                        </td>
+                      ))}
+                      <td>
+                        <small className="gl-narrow-only">Priority </small>
+                        <Button
+                          tone="small"
+                          icon="edit"
+                          aria-label={`Edit priority for ${row.title}, effective priority ${row.effective}`}
+                          title="Edit priority"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            open('priority', { row })
+                          }}
+                        >
+                          {row.effective}
+                        </Button>
+                        {hasPlanPriority(row) ? (
+                          <small> · plan</small>
+                        ) : row.effective !== row.priority ? (
+                          <small> (base {row.priority})</small>
+                        ) : null}
+                      </td>
+                      <td>
+                        <small>
+                          <span className="gl-narrow-only">Updated </span>
+                          {format(row.changed, true)}
+                        </small>
+                      </td>
+                    </tr>
+                    {tree && (
+                      <>
+                        <CardReferences
+                          name="Filtered prerequisites"
+                          refs={needs.filter((ref) => ref.hidden)}
+                          depth={depth}
+                          span={span}
+                        />
+                        <CardReferences name="Also needed by" refs={shared} depth={depth + 1} span={span} />
+                        <CardReferences name="Filtered dependents" refs={filtered} depth={depth + 1} span={span} />
+                      </>
+                    )}
+                  </React.Fragment>
                 ))}
               </tbody>
             </table>

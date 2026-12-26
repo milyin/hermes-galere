@@ -613,20 +613,43 @@
 .gl-card-table tbody tr:hover {
   --dim: var(--ink);
 }
-.gl-card-branch {
-  position: relative;
-  margin-inline-start: min(calc(var(--depth) * 22px), 35%);
+/* Keep the column headers aligned while each card has its own inset surface. */
+.gl-panel:has(.gl-card-tree) {
+  background: var(--bg);
+  border: 0;
+  box-shadow: none;
 }
-.gl-card-branch::before {
-  content: '';
-  position: absolute;
-  left: -17px;
-  top: -13px;
-  height: 26px;
-  width: 10px;
-  border: solid var(--dim);
-  border-width: 0 0 1px 1px;
-  border-bottom-left-radius: 4px;
+.gl-card-tree tbody tr {
+  --indent: min(28px, 18cqw / var(--levels));
+  margin-inline-start: calc(var(--depth) * var(--indent));
+  margin-bottom: 6px;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+}
+.gl-root .gl-card-tree :is(td, th) {
+  border-bottom: 0;
+}
+.gl-root .gl-card-tree .gl-card-references td {
+  grid-column: 1 / -1;
+  max-width: none;
+  padding: 3px 16px;
+}
+@container (width > 680px) {
+  .gl-root .gl-card-tree {
+    display: grid;
+    min-width: min-content;
+    grid-template-columns: 1fr repeat(var(--columns), auto);
+  }
+  .gl-card-tree :is(thead, tbody, tr) {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+  }
+  .gl-root .gl-card-tree td:first-child {
+    max-width: none;
+  }
 }
 .gl-issue-number {
   color: var(--accent);
@@ -1690,6 +1713,12 @@
     align-items: center;
     padding: 14px;
     gap: 6px 12px;
+  }
+  .gl-card-tree tbody tr {
+    --indent: min(18px, 28cqw / var(--levels));
+  }
+  .gl-card-tree .gl-card-references {
+    padding: 0;
   }
   .gl-root .gl-card-table tbody tr + tr {
     border-top: 1px solid var(--edge);

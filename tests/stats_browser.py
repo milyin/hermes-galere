@@ -390,18 +390,21 @@ def card_tree(w, project, manual):
 
     draft = issue(48, "Draft notes", priority=5)
     review = issue(49, "Check the draft", manual, draft)
-    issue(50, "Publish notes", review, priority=-1)
+    release = issue(50, "Publish notes", review, priority=-1)
     w.click("Refresh")
     expect(w.button("List")).to_have_attribute("aria-pressed", "true")
     w.button("Tree").press("Enter")
-    rows = w.root.locator(".gl-card-table tbody tr")
+    rows = w.root.locator(".gl-card-table tbody tr:has(.gl-name)")
+    references = w.root.locator(".gl-card-references")
     expect(rows.locator(".gl-name")).to_have_text(
         ["#48 Draft notes", "#49 Check the draft", "#50 Publish notes", "Collect notes"]
     )
-    expect(rows.last).to_contain_text("Also needed by #49")
-    expect(rows.nth(1)).to_contain_text(manual[:7])
-    left = [button.bounding_box()["x"] for button in rows.locator(".gl-name").all()]
+    expect(references).to_have_text("Also needed by #49")
+    expect(rows.nth(1)).not_to_contain_text("Needs")
+    expect(rows.nth(1).locator(".gl-name")).to_have_accessible_description(re.compile("Collect notes"))
+    left = [row.bounding_box()["x"] for row in rows.all()]
     assert left[0] == left[3] < left[1] < left[2]
+    assert rows.first.bounding_box()["width"] > rows.nth(1).bounding_box()["width"]
     w.audit("card-tree")
     w.nav("Overview")
     w.nav("Cards")
@@ -411,23 +414,35 @@ def card_tree(w, project, manual):
     w.field("Needs approval").uncheck()
     w.click("Done")
     expect(rows).to_have_count(2)
-    expect(rows.first).to_contain_text("Filtered dependents #49")
-    expect(rows.last).to_contain_text("Needs #49 (filtered)")
-    expect(rows.locator(".gl-card-branch")).to_have_count(0)
-    rows.first.get_by_role("button", name="Open #49 · Check the draft").click()
+    expect(references).to_have_text(["Filtered dependents #49", "Filtered prerequisites #49"])
+    assert rows.first.bounding_box()["x"] == rows.last.bounding_box()["x"]
+    assert references.first.bounding_box()["x"] > rows.first.bounding_box()["x"]
+    assert references.first.bounding_box()["height"] < rows.first.bounding_box()["height"]
+    references.first.get_by_role("button", name="Open #49 · Check the draft").press("Enter")
     expect(w.dialog(f"Card {review[:7]}")).to_contain_text("Check the draft")
     w.close()
     w.page.set_viewport_size(dict(width=320, height=700))
     w.click("Filter")
     w.click("Restore defaults")
     w.click("Done")
+    assert rows.first.bounding_box()["x"] < rows.nth(1).bounding_box()["x"]
     w.audit("card-tree-phone")
     assert w.root.locator(".gl-card-table").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
     w.click("List")
-    expect(rows.locator(".gl-card-branch")).to_have_count(0)
+    expect(references).to_have_count(0)
     expect(rows.locator(".gl-name")).to_have_text(
         ["Draft notes", "Collect notes", "Check the draft", "Publish notes"]
     )
+
+    # A deep branch must keep moving right without pushing controls off the phone.
+    for number in range(51, 57):
+        release = issue(number, f"Follow-up {number}", release)
+    w.click("Refresh")
+    w.click("Tree")
+    expect(rows).to_have_count(10)
+    left = [row.bounding_box()["x"] for row in rows.all()]
+    assert all(a < b for a, b in zip(left, left[1:-1]))
+    assert w.root.locator(".gl-card-table").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
 
 
 if __name__ == "__main__":

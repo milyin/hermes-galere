@@ -64,13 +64,13 @@ Manual changes to GitHub cards can be reconciled on the next Manager check. Keep
 
 ## Priority and dependencies
 
-Choose **Cards → Tree** to see which tasks need each other. Each indented card depends on the card one level above it. In the example below, #49 needs #46, which needs #42. Choose **List** to return to priority order. Galère remembers the view for this project on this device.
+Choose **Cards → Tree** to see which tasks need each other. Each dependent card sits one level to the right of its prerequisite. In the example below, #49 needs #46, which needs #42. Choose **List** to return to priority order. Galère remembers the view for this project on this device.
 
 ![A search for rotation shows two branches under #42 and lists two filtered dependents](images/card-tree.png)
 
-- **Needs** lists all direct prerequisites. When several are visible, the card appears once under the first in priority order. The others link to it under **Also needed by**.
-- **Filtered dependents** lists direct dependents hidden by your search or status filter. Hidden prerequisites appear under **Needs** with a **(filtered)** mark. A card with no visible prerequisite starts its own branch.
-- Select an issue number or a short ID in a dependency line to open that card without changing the filter. Matching issue numbers from different repositories include the repository name.
+- When several prerequisites are visible, the card appears once under the first in priority order. The other prerequisites link to it in a slim **Also needed by** row.
+- A slim **Filtered dependents** row lists direct dependents hidden by your search or status filter. **Filtered prerequisites** lists hidden prerequisites. A card with no visible prerequisite starts its own branch.
+- Select an issue number or a short ID in a slim row to open that card without changing the filter. Matching issue numbers from different repositories include the repository name.
 
 In **Cards**, select the number in the **Priority** column, or open a card and choose **Edit priority**. Enter the new base priority and choose **Save priority**. This changes only the card’s priority. The list shows the effective priority used for scheduling, so a higher inherited priority or a plan can keep the card in the same position. Editing the base priority leaves the Architect’s plan unchanged.
 
