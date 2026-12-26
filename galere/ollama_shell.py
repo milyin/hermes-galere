@@ -59,14 +59,14 @@ def _command(command, workspace, check):
     # Keep scripts out of argv and drain output even after the context budget is full.
     output = bytearray()
     deadline = time.monotonic() + 120
-    with tempfile.TemporaryFile() as script, selectors.DefaultSelector() as selector:
+    with tempfile.NamedTemporaryFile() as script, selectors.DefaultSelector() as selector:
         script.write(command.encode())
-        script.seek(0)
+        script.flush()
         with subprocess.Popen(
-            ["/bin/sh", "-s"],
+            ["/bin/sh", script.name],
             cwd=cwd,
             env=env,
-            stdin=script,
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
         ) as child:

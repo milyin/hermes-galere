@@ -2,9 +2,11 @@
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -310,6 +312,21 @@ def test_ollama_no_terminal_fallthrough(store):
     assert terminal.resume_command(session) is None
     with pytest.raises(Error, match="does not support direct terminal"):
         terminal._take(store, session)
+
+
+@pytest.mark.parametrize("shell", ["bash", "dash"])
+def test_shell_commands_cannot_read_later_script_lines(shell, tmp_path, monkeypatch):
+    executable = shutil.which(shell)
+    if not executable:
+        pytest.skip(f"requires {shell}")
+    # Exercise both implementations of /bin/sh with the production arguments.
+    monkeypatch.setattr(subprocess, "Popen", partial(subprocess.Popen, executable=executable))
+    workspace = (tmp_path, dict(PATH=os.defpath), [])
+    script = "cat\necho ran >> marker; echo out; echo err >&2; exit 7\n"
+    code, output = ollama_shell._command(script, workspace, lambda: None)
+    assert output == "out\nerr\n"
+    assert (tmp_path / "marker").read_text() == "ran\n"
+    assert code == 7
 
 
 def test_shell_only_accepts_named_tool_and_redacts_grants(tmp_path, store):
