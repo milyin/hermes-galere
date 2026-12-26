@@ -301,7 +301,7 @@ Use stable names for generated IDs and paths while preserving identity, actor, o
 Check these properties after every settled step and examine the entire trace for prohibited actions.
 
 - A card step has at most one active owner. A stale reply cannot progress a restarted, parked, deleted or operator-controlled card.
-- Worker slots equal the active card and scheduled Workers per project. Staff, refusals and skipped occurrences contribute zero. A gateway outage preserves the occupancy of surviving Workers.
+- Worker slots equal the active card and scheduled Workers per project. The installation total also includes standalone Ollama Workers. Staff, refusals and skipped occurrences contribute zero. A gateway outage preserves the occupancy of surviving Workers.
 - No dependency cycle is committed. A dependency can stop a transition after a successful Worker reply.
 - A missed cron occurrence leaves no pending run. A refused card stays eligible for a later attempt. Neither event creates a runtime block.
 - In GitHub cases, require evidence of the operator's agreement before closure and verify delivery where a merge is required. Inspect the simulated external records as well as the card.

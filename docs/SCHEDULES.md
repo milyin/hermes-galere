@@ -32,9 +32,18 @@ For a local digest, [add an Ollama Worker](PIPELINES.md#choose-a-model-and-instr
 
 ## Worker slots
 
-A **slot** is capacity for one Worker invocation in a project. **Project → General → Worker slots** defaults to one. Card turns, scheduled Workers and conversations use slots. Staff run separately. Projects have independent limits. Extra slots can increase machine use and cost.
+A **slot** lets one Worker run at a time. Card turns, replies to queued messages and scheduled Workers each use one slot while they run. Staff run separately.
 
-If all slots are busy, a ready card waits. A scheduled occurrence that cannot start is skipped. When the previous instance of a job is still running, Galère also skips the next occurrence. Skips create no backlog. Check the reason before choosing **Run now**.
+- **Project → General → Worker slots** limits one project. The default is one.
+- **Settings → System → Global Worker slots** limits the total across all projects and [one-off Ollama tasks](SETUP.md#how-ollama-runs) on this installation. Zero disables the shared limit. Enter a positive whole number and choose **Save installation settings** to set a shared limit.
+
+Both limits apply. Suppose each project has two slots and the global limit is three. If one project is using two slots, a second project can use one. **Overview → Worker slots** shows project usage and, when enabled, the installation total. Lowering a limit lets active turns finish. New project Workers need room under both limits.
+
+Card priorities apply within each project. The scheduler checks projects in creation order, so a busy project can keep using all the shared slots. Set that project’s limit below the global limit to leave room for other projects.
+
+[![System settings with a shared limit of three Workers](images/machine-limits.png)](images/machine-limits.png)
+
+If either limit is full, ready cards and queued messages wait. A standalone Ollama task uses one global slot and no project slot. If the global limit is full, retry the command when a slot is free. A scheduled occurrence or **Run now** request that cannot start is skipped. When the previous instance of a job is still running, Galère also skips the next occurrence. Skips create no backlog. Check the reason in **Runs** before trying again.
 
 The gateway can check just before a job becomes due. Galère allows the next check to start the latest occurrence up to one polling interval plus 15 seconds late. With one-minute polling, a 10:00 intake can still start at 10:01:04. If the job runs every minute, only the 10:01 occurrence is eligible at that time. Earlier ones appear as missed. A profile reload or cleanup during the same check does not shorten this window.
 
