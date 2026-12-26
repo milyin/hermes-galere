@@ -12,8 +12,10 @@ import signal
 import subprocess
 import sys
 import time
-from contextlib import ExitStack
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager, nullcontext
 from pathlib import Path
+from threading import Event
 
 import psutil
 
@@ -56,12 +58,14 @@ from .scheduler import Scheduler, complete
 from .store import Error
 
 
-def worker_turn(store, run, checkout, log, check, duration):
+def worker_turn(store, run, checkout, log, check, duration, on_abort):
     name = run["config"]["harness"]
     adapter = {"codex": codex, "copilot": copilot, "ollama": ollama}.get(name)
     if not adapter:
         raise Error("Unsupported Worker CLI. Check Workflow → Team.")
     log.write("progress", f"Opening the {harness.NAMES[name]} session")
+    if adapter is ollama:
+        return ollama.execute(store, run, checkout, log, check, duration, supervisor_abort=on_abort)
     return adapter.execute(store, run, checkout, log, check, duration)
 
 
@@ -411,6 +415,33 @@ def verify_available(verify, check, log):
             delay = min(delay * 2, 30)
 
 
+@contextmanager
+def _guard_shell_groups(on_abort, interrupted):
+    """Stop reparented writers even if a provider call outlasts the scheduler's SIGTERM grace."""
+    finished = Event()
+
+    def watch():
+        while not finished.wait(0.1):
+            if interrupted():
+                on_abort.close()
+                return
+
+    # Only the watcher touches the cleanup stack during verification. Join it
+    # before the supervisor can register more commands, defer or accept a reply.
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        watcher = executor.submit(watch)
+        try:
+            yield
+        finally:
+            finished.set()
+            watcher.result()
+
+    # Even a successful response can arrive after the turn deadline. Save the
+    # original reply for rechecking instead of running the shell again.
+    if interrupted():
+        raise Unavailable("Verification interrupted after the Worker replied.")
+
+
 def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
     """Claim once before any external write. A saved completion outlives this process."""
     run = runs.claim(
@@ -428,6 +459,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
     deferred = False
     checkout = None
     access = ExitStack()
+    on_abort = access.enter_context(ExitStack())
     log = logs.Log(store, run)
     stopped = False
 
@@ -475,7 +507,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log.write("progress", "Rechecking the saved reply without starting another Worker turn")
         elif local:
             checkout = (None, {}, [])
-            raw, metrics = worker_turn(store, run, checkout, log, check, duration)
+            raw, metrics = worker_turn(store, run, checkout, log, check, duration, on_abort)
         else:
             log.write("progress", "Preparing local checkouts")
             checkout = prepare(store, run, auth)
@@ -509,7 +541,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                     cfg = run["context"]["project"]
                     Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg).preflight(row)
                     check()
-            raw, metrics = worker_turn(store, run, checkout, log, check, duration)
+            raw, metrics = worker_turn(store, run, checkout, log, check, duration, on_abort)
         raw = logs.redact(raw, grants.values())
         if local:
             check()
@@ -524,9 +556,15 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log.write("progress", "Validating the reply and its publications")
             while True:
                 try:
-                    verified = verify_available(
-                        lambda: verify_worker(manager, run, raw, original=original, check=check), check, log
-                    )
+                    guard = nullcontext()
+                    if manager and run["config"].get("ollama_shell") and not pending:
+                        guard = _guard_shell_groups(on_abort, lambda: stopped or time.monotonic() > deadline)
+                    with guard:
+                        verified = verify_available(
+                            lambda: verify_worker(manager, run, raw, original=original, check=check),
+                            check,
+                            log,
+                        )
                     metrics.update(verified)
                     break
                 except (roadmap.Reassess, InvalidAgreement, harness.Interrupted, Unavailable):
@@ -549,13 +587,16 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                     run["purpose"] = "resend"
                     if checkout is None:
                         checkout = prepare(store, run, auth)
-                    raw, usage = worker_turn(store, run, checkout, log, check, duration)
+                    raw, usage = worker_turn(store, run, checkout, log, check, duration, on_abort)
                     raw = logs.redact(raw, grants.values())
                     for key, value in usage.items():
                         metrics[key] = (
                             metrics.get(key, 0) + value if isinstance(value, (int, float)) else value
                         )
+        if run["config"].get("ollama_shell"):
+            check()
         log.write("progress", "Reply received for scheduler processing.")
+        on_abort.pop_all()
     except KeyboardInterrupt:
         error = "Interrupted by operator"
         if local:
@@ -576,6 +617,8 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             and run["kind"] == "worker"
             and run["purpose"] != "dialogue"
         ):
+            # Deferral releases the slot immediately, before the finally block.
+            on_abort.close()
             deferred = runs.defer_check(store, run, raw, metrics, original, reason=error)
     except Error as exc:
         error = logs.redact(str(exc))

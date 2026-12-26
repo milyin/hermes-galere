@@ -1,0 +1,127 @@
+"""Isolated supervisor for scheduler interruptions after Ollama shell calls."""
+
+import os
+import ssl
+import sys
+import time
+from contextlib import ExitStack
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import httpx
+import psutil
+
+from galere import github, ollama, runs, runtime
+from galere.store import Store, encode
+
+from .fake import ISSUE, PR, Forge
+from .local_github import local_github
+from .process_fixture import Local
+
+
+def supervise(root, run_id, phase):
+    apps = Local()
+    apps.client = None
+
+    def monotonic():
+        # Advance only the supervisor's turn deadline, never the command clock.
+        return time.monotonic() + (86400 if (root / "expire").exists() else 0)
+
+    def sleep(seconds):
+        # The supervisor has checked for interruption and entered the verification wait.
+        if phase == "recovery":
+            forge.pulls[PR]["mergeable"] = True
+            return
+        (root / "ready").touch()
+        time.sleep(seconds)
+
+    def request(store, check, timeout, *, backend="http", payload=None):
+        if payload is None:
+            return dict(models=[dict(name=ollama.PREFERRED)])
+        last = payload["messages"][-1]
+        if last["role"] == "tool":
+            assert last["content"] == "Exit code 0\n"
+            if phase in {"verification", "recovery", "read"}:
+                with store.transaction(read=True) as tx:
+                    run = tx.run(run_id)
+                forge.publish(run)
+                if phase != "read":
+                    forge.pulls[PR]["mergeable"] = None
+                raw = encode(
+                    dict(request=run["request"], status="ready", links=dict(task=ISSUE, delivery=PR))
+                )
+                return dict(model=ollama.PREFERRED, done=True, message=dict(role="assistant", content=raw))
+            if phase == "model":
+                # Exercise the actual client wait and shutdown with a local stand-in.
+                args = ["sh", "-c", 'touch "$1"; exec sleep 15', "model", str(root / "ready")]
+                ollama._call(args, b"", check, timeout)
+                raise AssertionError("Expected the model request to be interrupted")
+            command = "echo $$ > second; touch ready; sleep 1.8; echo late > second-marker"
+        else:
+            delay = "while [ ! -f release ]; do sleep 0.05; done" if phase == "read" else "sleep 1.8"
+            command = f"""
+                cat
+                echo $$ > parent
+                sh -c 'echo $$ > pid; {delay}; echo late > marker' >/dev/null 2>&1 &
+                while [ ! -s pid ]; do sleep 0.01; done
+                exit 0
+            """
+        call = dict(function=dict(name="shell", arguments=dict(command=command)))
+        return dict(model=ollama.PREFERRED, done=True, message=dict(role="assistant", tool_calls=[call]))
+
+    defer = runs.defer_check
+
+    def defer_check(*args, **kwargs):
+        # The slot is available to other work as soon as the saved reply commits.
+        (root / "before-defer").write_text(str(live_commands(root)))
+        return defer(*args, **kwargs)
+
+    checkout = (root, dict(PATH=os.defpath), [])
+    with (
+        patch.object(ollama, "_request", request),
+        patch.object(runtime, "time", SimpleNamespace(monotonic=monotonic, sleep=sleep)),
+        ExitStack() as stack,
+        patch.object(runs, "defer_check", defer_check),
+    ):
+        if phase == "read":
+            api = stack.enter_context(local_github(root))
+            forge = api.forge
+            stack.enter_context(patch.object(github, "API", api.base))
+            tls = ssl.create_default_context(cafile=api.env["SSL_CERT_FILE"])
+            apps.client = stack.enter_context(httpx.Client(verify=tls, trust_env=False))
+            respond = api.request
+
+            def slow_read(method, path, *args):
+                if method == "GET" and path.endswith("/pulls/2"):
+                    # Outlast the scheduler's four-second grace while remaining
+                    # within the production GitHub client's request timeout.
+                    (root / "reading").touch()
+                    time.sleep(8)
+                return respond(method, path, *args)
+
+            api.request = slow_read
+        else:
+            forge = Forge(lambda *args, **kwargs: None)
+            forge.open()
+            stack.enter_context(patch.object(runtime, "GitHub", return_value=forge))
+        runtime.supervise(Store(root / "store"), run_id, apps=apps, prepare=lambda *_: checkout)
+
+    # Snapshot before scheduler reconciliation or process exit can hide a survivor.
+    (root / "survivors").write_text(str(live_commands(root)))
+
+
+def live_commands(root):
+    groups = {int(path.read_text()) for path in (root / "parent", root / "second") if path.exists()}
+    live = []
+    for proc in psutil.process_iter():
+        try:
+            if os.getpgid(proc.pid) in groups and proc.status() != psutil.STATUS_ZOMBIE:
+                live.append(proc.pid)
+        except (ProcessLookupError, psutil.NoSuchProcess):
+            pass
+    return live
+
+
+if __name__ == "__main__":
+    supervise(Path(sys.argv[1]), sys.argv[2], sys.argv[3])

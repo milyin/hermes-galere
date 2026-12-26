@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import time
+from contextlib import ExitStack
 from uuid import uuid4
 
 from . import harness, host, logs, protocol, runs, steps
@@ -50,6 +51,8 @@ def _call(args, data, check, timeout):
                         )
                     try:
                         body, status = child.communicate(data, timeout=0.5)
+                        # Scheduler cancellation can also terminate the client.
+                        check()
                         return child.returncode, body, status
                     except subprocess.TimeoutExpired:
                         data = None
@@ -319,7 +322,26 @@ def _history(store, run):
     return history
 
 
-def execute(store, run, workspace, log, check, timeout):
+def execute(store, run, workspace, log, check, timeout, *, supervisor_abort=None):
+    def check_turn():
+        try:
+            check()
+        except harness.Interrupted:
+            # Stop earlier writers before waiting for a slow model client to shut down.
+            on_abort.close()
+            raise
+
+    with ExitStack() as on_abort:
+        result = _execute(store, run, workspace, log, check_turn, timeout, on_abort)
+        check()
+        # A valid model reply can still be interrupted during publication checks.
+        cleanup = on_abort.pop_all()
+        if supervisor_abort is not None:
+            supervisor_abort.callback(cleanup.close)
+        return result
+
+
+def _execute(store, run, workspace, log, check, timeout, on_abort):
     config = run["config"]
     thread = harness.saved_thread(store, run) or str(uuid4())
     access = (
@@ -401,7 +423,7 @@ def execute(store, run, workspace, log, check, timeout):
                 break
             if not planning_command and "tools" not in payload:
                 raise Error("This Ollama Worker has no shell access.")
-            code = ollama_shell.apply(message, messages, workspace, log, check)
+            code = ollama_shell.apply(message, messages, workspace, log, check, on_abort)
             successful_command |= code == 0
             metrics["commands"] = metrics.get("commands", 0) + 1
             if planning_command:
