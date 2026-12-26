@@ -140,7 +140,7 @@
 <p>A Worker rename can also change <code>project.yaml</code> if it updates an identity assignment. The save bar lists both files in that case. Key imports and saved <a href="/hermes-galere/pr-preview/pr-85/docs/pipelines/#worker-memory">Worker notes</a> take effect independently.</p>
 <p><a href="/hermes-galere/pr-preview/pr-85/docs/images/workflow-yaml.png"><img src="/hermes-galere/pr-preview/pr-85/docs/images/workflow-yaml.png" alt="Workflow editor showing the same team, operations and schedules as YAML" width="1280" height="970" loading="lazy"></a></p>
 <h2 id="reuse-a-workflow">Reuse a workflow<a class="permalink" href="#reuse-a-workflow" aria-label="Link to Reuse a workflow">#</a></h2>
-<p>Open <strong>Workflow → workflow.yaml</strong> in the source project and choose <strong>Copy YAML</strong>. You can also start with the <a href="https://github.com/milyin/hermes-galere/blob/827a12d5d5df2e5fd784c04cfb91aa846950effc/galere/templates/workflow.yaml">installed workflow template</a>. Only use workflows you trust. The prompts direct agents with access to the project.</p>
+<p>Open <strong>Workflow → workflow.yaml</strong> in the source project and choose <strong>Copy YAML</strong>. You can also start with the <a href="https://github.com/milyin/hermes-galere/blob/73451afee9aeab135f2641e373703da948fb9e41/galere/templates/workflow.yaml">installed workflow template</a>. Only use workflows you trust. The prompts direct agents with access to the project.</p>
 <ul>
 <li><strong>New project</strong>. Connect the repository and <a href="/hermes-galere/pr-preview/pr-85/docs/connect/#review-the-connection">verify access</a>. On the review page, select <strong>Use an existing workflow.yaml</strong>. Paste the text or choose the file. Select <strong>Validate workflow</strong>, check the default pipeline and the number of enabled schedules, then choose <strong>Create project</strong>. Review the team and routes while the project is paused. The chosen file defines the workflow from the first commit.</li>
 <li><strong>Existing project</strong>. Replace the text in <strong>Workflow → workflow.yaml</strong>. Validate the draft, compare it with the saved version, then save. The same <a href="/hermes-galere/pr-preview/pr-85/docs/pipelines/">rules for operations in use</a> apply as in the visual editor. The receiving project keeps its own operator, repositories, credentials, intake label and Worker notes.</li>
@@ -214,7 +214,12 @@ repositories:
 <tr>
 <td><code>slots</code></td>
 <td>Integer, <code>1</code></td>
-<td>1–128 simultaneous Worker invocations in this project.</td>
+<td>1–128 simultaneous Worker invocations in this project, subject to the <a href="/hermes-galere/pr-preview/pr-85/docs/configuration/#installation-settings">installation limit</a>.</td>
+</tr>
+<tr>
+<td><code>priority</code></td>
+<td>Integer, <code>1</code></td>
+<td>Relative weight from 1 to 9999 when the scheduler <a href="/hermes-galere/pr-preview/pr-85/docs/schedules/#project-priority">chooses a project for a card start</a>.</td>
 </tr>
 <tr>
 <td><code>workspace_root</code></td>
@@ -351,7 +356,7 @@ repositories:
 </tr>
 <tr>
 <td>Worker</td>
-<td><code>harness</code> is <code>codex</code> (default) or <code>copilot</code>. Copilot also accepts <code>effort: max</code> when the model offers it. <code>role</code> is <code>Developer</code>, <code>Reviewer</code>, <code>Merger</code>, <code>Architect</code> or <code>Custom</code>. The <code>prompt</code> describes the role’s goals. An empty prompt uses its default goal. Assign Apps in <code>project.yaml</code>.</td>
+<td><code>harness</code> is <code>codex</code> (default), <code>copilot</code> or <code>ollama</code>. Ollama uses an installed tag and normalizes <code>effort</code> to <code>none</code>. Only Ollama accepts <code>ollama_shell: true</code> for <a href="/hermes-galere/pr-preview/pr-85/docs/setup/#how-ollama-runs">full command access</a>. It defaults to false. Copilot also accepts <code>effort: max</code> when the model offers it. <code>role</code> is <code>Developer</code>, <code>Reviewer</code>, <code>Merger</code>, <code>Architect</code> or <code>Custom</code>. The <code>prompt</code> describes the role’s goals. An empty prompt uses its default goal. Assign Apps in <code>project.yaml</code>.</td>
 </tr>
 <tr>
 <td>Pipeline</td>
@@ -363,7 +368,7 @@ repositories:
 </tr>
 </tbody>
 </table></div>
-<p>To mix tools, edit the existing <code>workers</code> entries in <code>workflow.yaml</code>. This fragment shows just the two Workers involved. Keep the remaining Workers, role prompts and other workflow fields.</p>
+<p>To mix tools, edit <code>Developer</code> and <code>Reviewer</code> under <code>workers</code> in <code>workflow.yaml</code>. Add <code>Librarian</code> as a new Worker for local text tasks. Keep the remaining Workers, role prompts and other workflow fields.</p>
 <pre><code class="language-yaml">workers:
   Developer:
     role: Developer
@@ -375,8 +380,14 @@ repositories:
     harness: copilot
     model: &quot;&quot;
     effort: high
+  Librarian:
+    role: Custom
+    harness: ollama
+    model: qwen2.5-coder:7b
+    effort: none
+    prompt: Summarize recent commits. Keep the commit hashes.
 </code></pre>
-<p>An empty model uses the <a href="/hermes-galere/pr-preview/pr-85/docs/pipelines/#choose-a-model-and-instructions">CLI default</a>. In <strong>Workflow → Team</strong>, choose <strong>Load Codex models</strong> or <strong>Load Copilot models</strong> to check model names and available effort levels. The wizard can start a new team entirely on Copilot when that is the only CLI ready. Existing files that omit <code>harness</code> continue to use Codex.</p>
+<p>An empty model uses the <a href="/hermes-galere/pr-preview/pr-85/docs/pipelines/#choose-a-model-and-instructions">harness default</a>. In <strong>Workflow → Team</strong>, choose <strong>Load Codex models</strong>, <strong>Load Copilot models</strong> or <strong>Load Ollama models</strong> to check model names and available effort levels. The wizard can start a new team on the only available harness. Ollama starts with shell access off. Existing files that omit <code>harness</code> continue to use Codex.</p>
 <h3 id="step-and-placement">Step and placement<a class="permalink" href="#step-and-placement" aria-label="Link to Step and placement">#</a></h3>
 <p>A Worker operation describes the work. A pipeline step places that operation in a route. The operation prompt accepts up to 65,536 characters. Include <code>{{choices}}</code> once. Write <code>\{{choices}}</code> to show that text literally in an example. Each of the 1–64 choices has a prompt up to 4,096 characters. Set <code>publish</code> to a <a href="/hermes-galere/pr-preview/pr-85/docs/contracts/#built-in-operations">publication type</a> to require an attributed GitHub publication. For example, <code>publish: proposal</code> supplies the <code>links.proposal</code> requirement. The optional <code>require</code> list adds <code>reason</code> or other named links such as <code>links.benchmark</code>.</p>
 <p>This excerpt defines a reusable operation and a position that uses it. The other positions in this example already exist in the supplied <code>develop</code> pipeline.</p>
@@ -420,6 +431,11 @@ pipelines:
 </thead>
 <tbody>
 <tr>
+<td><code>global_slots</code></td>
+<td>0</td>
+<td>Maximum simultaneous <a href="/hermes-galere/pr-preview/pr-85/docs/schedules/#worker-slots">Workers on this installation</a>, including one-off Ollama tasks. Zero disables the shared limit.</td>
+</tr>
+<tr>
 <td><code>memory_mib</code></td>
 <td>1024</td>
 <td>Minimum available memory in MiB, 0 or greater.</td>
@@ -433,6 +449,11 @@ pipelines:
 <td><code>cpu_percent</code></td>
 <td>95</td>
 <td>Wait at or above this percentage, 1–100. Zero disables the CPU check.</td>
+</tr>
+<tr>
+<td><code>cpu_temperature_c</code></td>
+<td>0</td>
+<td>Wait when any available CPU sensor reaches or exceeds this temperature in °C. Zero disables the check. <a href="/hermes-galere/pr-preview/pr-85/docs/schedules/#activity-and-stats">Stats</a> still shows readings.</td>
 </tr>
 <tr>
 <td><code>retries</code></td>
@@ -479,7 +500,7 @@ pipelines:
 <h2 id="developer-settings">Developer settings<a class="permalink" href="#developer-settings" aria-label="Link to Developer settings">#</a></h2>
 <p><strong>Allow text selection</strong> lets you select and copy text on Galère pages. Open <strong>Galère → Settings → Developer settings</strong> or <strong>Hermes Settings → Plugins → Galère</strong>. To keep an open form, press <strong>Ctrl+K</strong> or <strong>⌘K</strong> in Hermes and choose <strong>Toggle Galère text selection</strong>. The choice applies to Galère projects in this browser. Check selected text for sensitive information before sharing it.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/827a12d5d5df2e5fd784c04cfb91aa846950effc/docs/CONFIGURATION.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/73451afee9aeab135f2641e373703da948fb9e41/docs/CONFIGURATION.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-85/docs/troubleshooting/"><span>Previous</span>Troubleshooting</a><a href="/hermes-galere/pr-preview/pr-85/docs/api/"><span>Next</span>WebApp, CLI and Staff API</a>
         </nav>
