@@ -631,26 +631,27 @@ def test_shell_stops_writer_during_blocked_pr_read(tmp_path, monkeypatch, interr
     assert not (tmp_path / "marker").exists()
 
 
-@pytest.fixture(params=["technician", "operator"])
-def shell_termination(tmp_path, request):
+@pytest.fixture
+def shell_action(tmp_path, action):
     workers = Project.parse(project())["workers"]
     workers["Developer"].update(harness="ollama", model=TAG, ollama_shell=True)
     lab = Lab(tmp_path / "store", workers=workers)
     card = lab.create()
     turn = lab.engine.reserve_next(lab.project)
-    if request.param == "operator":
-        terminate = partial(lab.operator, "card.terminate", card=card)
-    else:
+    if action == "technician":
         with lab.store.transaction() as tx:
             tx.execute("INSERT INTO profiles VALUES('tech','Technician','',1)")
             tech = tx.one("SELECT * FROM profiles WHERE name='tech'")
-        terminate = partial(lab.service.staff, tech, "terminate", {"run": turn["id"]})
-    return lab, turn, terminate
+        stop = partial(lab.service.staff, tech, "terminate", {"run": turn["id"]})
+    else:
+        stop = partial(lab.operator, "card." + action, card=card)
+    return lab, turn, stop
 
 
+@pytest.mark.parametrize("action", ["technician", "terminate"])
 @pytest.mark.parametrize("phase", ["reply", "commit", "contention"])
-def test_termination_before_shell_completion(tmp_path, monkeypatch, shell_termination, phase):
-    lab, turn, terminate = shell_termination
+def test_termination_before_shell_completion(tmp_path, monkeypatch, shell_action, phase):
+    lab, turn, terminate = shell_action
     card = turn["card"]
     args = [sys.executable, "-m", "tests.ollama_fixture", str(tmp_path), turn["id"], phase]
     with subprocess.Popen(args) as owner:
@@ -748,42 +749,128 @@ def run_twelve_commands(lab, tmp_path, monkeypatch, run, label):
         assert result["metrics"]["commands"] == 12
 
 
-def test_termination_after_shell_completion(tmp_path, shell_termination):
-    lab, turn, terminate = shell_termination
-    args = [sys.executable, "-m", "tests.ollama_fixture", str(tmp_path), turn["id"], "commit"]
+@pytest.fixture
+def workspace_writer(tmp_path, shell_action):
+    """Pause just before the supervisor attempts to save a valid reply."""
+    lab, turn, _ = shell_action
+    folder = workspace.directory(lab.store, turn)
+    folder.mkdir(parents=True)
+    (folder / "edit").write_text("unpublished")
+    args = [sys.executable, "-m", "tests.ollama_fixture", str(tmp_path), turn["id"], "workspace"]
+    with (
+        subprocess.Popen(["sleep", "30"], start_new_session=True) as unrelated,
+        subprocess.Popen(args) as owner,
+    ):
+        try:
+            until(lambda: (tmp_path / "ready").exists() or owner.poll() is not None, seconds=10)
+            assert owner.poll() is None
+            writer = int((tmp_path / "pid").read_text())
+            assert writer in live_commands(tmp_path)
+            assert not psutil.pid_exists(int((tmp_path / "parent").read_text()))
+            yield folder, owner, writer
+            assert unrelated.poll() is None
+        finally:
+            (tmp_path / "resume").touch()
+            (tmp_path / "release").touch()
+            unrelated.terminate()
+            if owner.poll() is None:
+                owner.terminate()
+
+
+@pytest.mark.parametrize("action", ["park", "restart", "delete"])
+def test_card_action_before_shell_completion(tmp_path, action, shell_action, workspace_writer):
+    lab, turn, stop = shell_action
+    folder, owner, writer = workspace_writer
+    card = turn["card"]
+    stop()
+    with lab.store.transaction(read=True) as tx:
+        assert tx.run(turn["id"])["cancel"] == action
+        assert not tx.one("SELECT 1 FROM completions WHERE request=?", turn["request"])
+    workspace.clean(lab.store)
+    assert (folder / "edit").exists()
     (tmp_path / "resume").touch()
-    try:
-        subprocess.run(args, check=True, timeout=10)
-        writer = int((tmp_path / "pid").read_text())
-        assert writer in live_commands(tmp_path)
-        with lab.store.transaction(read=True) as tx:
-            saved = tx.one("SELECT * FROM completions WHERE request=?", turn["request"])
-            assert not saved["error"]
-            assert json.loads(saved["raw"]) == dict(request=turn["request"], status="ready")
-            assert not tx.run(turn["id"])["handled"]
+    assert owner.wait(timeout=10) == 0
+    assert (tmp_path / "at-save").read_text() == "[]"
+    lab.engine.reconcile()
+    with lab.store.transaction(read=True) as tx:
+        assert tx.run(turn["id"])["state"] == "cancelled"
+        assert not tx.one("SELECT 1 FROM events WHERE run=? AND kind='result.applied'", turn["id"])
+        assert tx.one("SELECT 1 FROM cleanup WHERE card=?", card)
+    assert not live_commands(tmp_path)
+    workspace.clean(lab.store)
+    assert not folder.parent.exists()
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.one("SELECT 1 FROM cleanup WHERE card=?", card)
 
-        with pytest.raises(Error, match="already saved"):
-            terminate()
-        with lab.store.transaction(read=True) as tx:
-            assert not tx.run(turn["id"])["cancel"]
-            assert tx.one("SELECT * FROM completions WHERE request=?", turn["request"]) == saved
-            assert not tx.one("SELECT 1 FROM events WHERE kind IN ('run.terminate','card.terminate')")
+    if action == "park":
+        lab.operator("card.unpark", card=card)
+    if action == "delete":
+        assert not lab.board()
+    else:
+        fresh = lab.engine.reserve_next(lab.project)
+        assert fresh["card"] == card and fresh["worker"] == turn["worker"]
+        if action == "park":
+            assert fresh["session"] == turn["session"] and fresh["generation"] == turn["generation"]
+        else:
+            assert fresh["session"] != turn["session"] and fresh["generation"] == turn["generation"] + 1
+            saved = folder.parent.with_name(f"{card}.restart-{turn['generation']}") / turn["worker"]
+            assert (saved / "edit").read_text() == "unpublished"
+        assert workspace.directory(lab.store, fresh) == folder
+        folder.mkdir(parents=True)
+        (folder / "marker").write_text("new\n")
 
-        lab.engine.reconcile()
-        lab.engine.reconcile()
-        with lab.store.transaction(read=True) as tx:
-            run = tx.run(turn["id"])
-            assert run["handled"] and run["state"] == "finished" and run["result"] == "ready"
-            assert not tx.one("SELECT 1 FROM completions WHERE request=?", turn["request"])
-            assert len(tx.all("SELECT 1 FROM events WHERE run=? AND kind='result.applied'", turn["id"])) == 1
-        with pytest.raises(Error, match="not waiting for a retry"):
-            lab.operator("card.retry", card=turn["card"])
-        following = lab.engine.reserve_next(lab.project)
-        assert following["card"] == turn["card"] and following["worker"] == "Reviewer"
-        assert writer in live_commands(tmp_path)
-    finally:
-        (tmp_path / "release").touch()
-    until(lambda: (tmp_path / "marker").exists() and (tmp_path / "marker").read_text() == "late\n")
+    (tmp_path / "release").touch()
+    assert writer not in live_commands(tmp_path)
+    if action == "delete":
+        assert not folder.parent.exists()
+    else:
+        assert (folder / "marker").read_text() == "new\n"
+
+
+@pytest.mark.parametrize("action", ["technician", "terminate", "park", "restart", "delete"])
+def test_termination_after_shell_completion(tmp_path, shell_action, workspace_writer):
+    lab, turn, stop = shell_action
+    folder, owner, writer = workspace_writer
+    card = turn["card"]
+    (tmp_path / "resume").touch()
+    assert owner.wait(timeout=10) == 0
+    assert writer in live_commands(tmp_path)
+    with lab.store.transaction(read=True) as tx:
+        saved = tx.one("SELECT * FROM completions WHERE request=?", turn["request"])
+        assert not saved["error"]
+        assert json.loads(saved["raw"]) == dict(request=turn["request"], status="ready")
+        assert not tx.run(turn["id"])["handled"]
+        before = tx.card(card)
+
+    with pytest.raises(Error, match="already saved"):
+        stop()
+    with lab.store.transaction(read=True) as tx:
+        assert not tx.run(turn["id"])["cancel"]
+        assert tx.one("SELECT * FROM completions WHERE request=?", turn["request"]) == saved
+        assert tx.card(card) == before
+        assert not tx.one("SELECT 1 FROM cleanup WHERE card=?", card)
+        assert not tx.option("restart-" + card)
+        assert not tx.one(
+            "SELECT 1 FROM events WHERE kind IN ('run.terminate','card.terminate','card.park',"
+            "'card.restart','card.delete')"
+        )
+
+    lab.engine.reconcile()
+    lab.engine.reconcile()
+    workspace.clean(lab.store)
+    with lab.store.transaction(read=True) as tx:
+        run = tx.run(turn["id"])
+        assert run["handled"] and run["state"] == "finished" and run["result"] == "ready"
+        assert not tx.one("SELECT 1 FROM completions WHERE request=?", turn["request"])
+        assert len(tx.all("SELECT 1 FROM events WHERE run=? AND kind='result.applied'", turn["id"])) == 1
+    with pytest.raises(Error, match="not waiting for a retry"):
+        lab.operator("card.retry", card=card)
+    following = lab.engine.reserve_next(lab.project)
+    assert following["card"] == card and following["worker"] == "Reviewer"
+    assert (folder / "edit").read_text() == "unpublished"
+    assert writer in live_commands(tmp_path)
+    (tmp_path / "release").touch()
+    until(lambda: (folder / "marker").exists() and (folder / "marker").read_text() == "late\n")
 
 
 def test_shell_preserves_background_work_after_save_contention(tmp_path):
