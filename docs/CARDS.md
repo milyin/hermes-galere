@@ -1,8 +1,18 @@
 # Manage cards and approvals
 
-Open **Cards** to find a task, check its next step or intervene. A **card** is Galère’s record of a task. It holds a title, links, priority, prerequisites and a [pipeline](PIPELINES.md). Keep requirements, decisions and deliverables in the linked sources so every Worker can find them.
+Open **Cards** to find a task, check its next step or intervene. A **card** is Galère’s record of a task. It holds a name, title, links, priority, prerequisites and a [pipeline](PIPELINES.md). Keep requirements, decisions and deliverables in the linked sources so every Worker can find them.
 
-Click a short card ID to select and copy the full ID. If the browser denies clipboard access, use **Copy** on the selection. Select the title to open the card.
+Select a card name such as `PORT-42` to copy it. Select the title to open the card and see its permanent ID. You can use either the name or the ID to find a card or connect to its Worker. If the browser denies clipboard access, use **Copy** on the selection.
+
+## Card names
+
+For issue #42 in Portside, the default name is `PORT-42`. If another repository has a #42, the next card becomes `PORT-42_1`, then `PORT-42_2`. Names are unique across the installation, ignoring letter case. Deleted cards keep their names in history.
+
+Under **Project → General**, set **Card prefix** or choose **Repository and issue number** for names such as `PORT-example-42`. Changes apply to new cards. When you leave **Card name** blank on a new card without a GitHub issue, Galère supplies a local number such as `PORT-local-3`.
+
+To rename a card, open **Edit**, enter a new **Card name** and choose **Save card**. Enter `rotation` or `PORT-rotation` to get `PORT-rotation`. Choose an unused name. The ID, sessions, dependencies and history stay with the card. Copy any saved terminal commands again after a rename.
+
+![Editing the name PORT-42 separately from the card title](images/card-name.png)
 
 ## Intake label
 
@@ -70,7 +80,7 @@ Choose **Cards → Tree** to see which tasks need each other. Follow the branche
 
 - When several prerequisites are visible, the card appears once under the first in priority order. The other prerequisites link to it in a slim **Also needed by** row.
 - A slim **Filtered dependents** row lists direct dependents hidden by your search or workflow filters. **Filtered prerequisites** lists hidden prerequisites. A card with no visible prerequisite starts its own branch.
-- Select an issue number or a short ID in a slim row to open that card without changing the filter. Matching issue numbers from different repositories include the repository name.
+- Select a card name in a slim row to open that card without changing the filter. Matching issue numbers from different repositories include the repository name.
 
 In **Cards**, select the number in the **Priority** column, or open a card and choose **Edit priority**. Enter the new base priority and choose **Save priority**. This changes only the card’s priority. The list shows the effective priority used for scheduling, so a higher inherited priority or a plan can keep the card in the same position. Editing the base priority leaves the Architect’s plan unchanged.
 
@@ -114,7 +124,7 @@ For example, after you approve two stacked PRs, both cards can show `develop / m
 
 ### Find cards by workflow details
 
-Open **Cards → Filter**. Search titles, IDs and links or combine filters. For the example above, select **Step** `merge`, **Assigned Worker** `Merger` and **Last outcome** `approve`. Add **Run state** → **Running** to see work in progress. Reset **Run state** and choose **Unmet prerequisites** → **One or more** to see the waiting card. Use **Waiting for** to find every card waiting on a specific prerequisite.
+Open **Cards → Filter**. Search names, titles, IDs and links or combine filters. For the example above, select **Step** `merge`, **Assigned Worker** `Merger` and **Last outcome** `approve`. Add **Run state** → **Running** to see work in progress. Reset **Run state** and choose **Unmet prerequisites** → **One or more** to see the waiting card. Use **Waiting for** to find every card waiting on a specific prerequisite.
 
 You can also filter by pipeline, pending decision, automatic check, Worker on the run, hold or step interruption. **Open** and **Closed** control which cards to include. The default shows open cards except parked work. **Clear** clears the search and deselects both groups. **Select all** includes all cards while keeping your search. **Restore defaults** clears the search and returns to the default view.
 
@@ -188,25 +198,25 @@ For an Ollama session, use WebApp chat. Galère supplies up to four previous fin
 
 ### Connect in a terminal
 
-For Codex and Copilot, Galère shows the CLI beside the Worker. Use the same command format for both programs. If the Developer used Codex and the Reviewer used Copilot, `hermes galere-session Reviewer abc1234 --take` opens Copilot.
+For Codex and Copilot, Galère shows the CLI beside the Worker. Use the same command format for both programs. If the Developer used Codex and the Reviewer used Copilot, `hermes galere-session Reviewer PORT-42 --take` opens Copilot.
 
 1. Choose **Copy command** next to the Worker. You can also find the command above that Worker’s log. If your browser blocks clipboard access, the command is selected so you can press Ctrl+C or ⌘C.
-2. On the [computer running Hermes](TEAM.md#gateway), open a terminal as the gateway user with the default Hermes profile and the same CLI home as the gateway. Paste the command. Here `abc1234` is an example of a unique card ID prefix. The button copies the full ID.
+2. On the [computer running Hermes](TEAM.md#gateway), open a terminal as the gateway user with the default Hermes profile and the same CLI home as the gateway. Paste the command. Here `PORT-42` is the card name. You can also use its full ID or a unique ID prefix.
 
    ```sh
-   hermes galere-session Developer abc1234 --take
+   hermes galere-session Developer PORT-42 --take
    ```
 
 3. Galère holds the entire card immediately. If a turn is running, it finishes first. Then the selected CLI opens the Developer’s existing conversation in its local checkouts. Ask your question directly. This uses the Worker’s GitHub App access and full permissions on the host. Model calls may cost money.
 4. Exit the CLI when you finish. **The card stays on hold**, even if you disconnect or cancel while waiting. Run the same command to reconnect. To let automation continue, choose **Return to workflow** on the card or run this command.
 
    ```sh
-   hermes galere-session Developer abc1234 --release
+   hermes galere-session Developer PORT-42 --release
    ```
 
 **Working past the first hour** is automatic for Git over HTTPS and `gh` in both terminals. Use the usual commands and keep the terminal’s PATH. Galère renews the Worker’s [GitHub App access](SETUP.md#why-galère-needs-an-app) on demand. A command already in progress keeps its original grant. If it fails, check what reached GitHub before retrying. If the project’s repositories or App assignments change, exit and reconnect with the same command.
 
-For the latest Galère run log only, use `hermes galere-session Developer abc1234`. It follows an active run until it finishes. Ctrl+C stops viewing. Direct conversations stay in the CLI’s own history. Galère records the connection and disconnection in card history without copying your discussion into a run.
+For the latest Galère run log only, use `hermes galere-session Developer PORT-42`. It follows an active run until it finishes. Ctrl+C stops viewing. Direct conversations stay in the CLI’s own history. Galère records the connection and disconnection in card history without copying your discussion into a run.
 
 **If you can’t connect**, check that you have a current saved session for that Worker. Unpark a parked card first. A restart clears the old session link. If the ID matches several cards, copy the full command again. If WebApp messages are queued, let them finish or discard them. Only one terminal can control a card at a time. Exit it before using WebApp chat, returning the card or removing its local checkouts. If Codex cannot find the saved conversation, check `codex login status` and `CODEX_HOME` as the gateway user. For Copilot, check the account used with `copilot login` and the `COPILOT_HOME` directory. You can still return a held card after an unsuccessful connection.
 

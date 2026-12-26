@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from . import VERSION, cards, diagnostics, forum, host, pipelines, terminal
+from . import VERSION, card_names, cards, diagnostics, forum, host, pipelines, terminal
 from .app_settings import service_apps
 from .config import settings
 from .scheduler import slots
@@ -12,6 +12,7 @@ from .store import Error
 
 RUN_FIELDS = """id,request,project,card,generation,job,due,worker,kind,purpose,session,turn,state,
     start,finish,result,message,metrics,config,cancel,handled,heartbeat,
+    (SELECT name FROM cards WHERE id=runs.card) AS card_name,
     EXISTS(SELECT 1 FROM completions WHERE completions.request=runs.request) AS awaiting_collection"""
 
 
@@ -29,8 +30,9 @@ def event_views(rows):
 
 
 def activity(tx, project="", card=None, limit=120, before=None):
+    card = tx.card_id(card)
     rows = tx.all(
-        """SELECT e.*, json_extract(o.settings,'$.id') log_id,
+        """SELECT e.*, (SELECT name FROM cards WHERE id=e.card) AS card_name, json_extract(o.settings,'$.id') log_id,
                   json_extract(o.settings,'$.action') log_action
         FROM events e LEFT JOIN options o ON o.name=json_extract(e.details,'$._log')
         WHERE (?='' OR project=? OR project='')
@@ -72,7 +74,9 @@ def card_views(tx, project):
         row = rows[item["id"]]
         # Keep the scheduler's internal phase out of card read models.
         del row["phase"]
-        row["unmet"] = [{"id": key, "title": rows[key]["title"]} for key in row["waiting"]]
+        row["unmet"] = [
+            {"id": key, "name": rows[key]["name"], "title": rows[key]["title"]} for key in row["waiting"]
+        ]
         row["last_outcome"] = item["outcome"]
         row["destination"] = None
         if row["closed"]:
@@ -111,6 +115,8 @@ def summary(tx, project="", staff=None, *, compact=False):
         for p in choices
     ]
     current = next((p for p in choices if p["id"] == selected), None)
+    if current:
+        current["card_prefix"] = card_names.prefix(current["config"])
     rows = list(card_views(tx, selected).values()) if current else []
     shared = {}
     if compact:
@@ -138,7 +144,8 @@ def summary(tx, project="", staff=None, *, compact=False):
         "cards": rows,
         **({"workflows": shared} if compact else {}),
         "forum": forum.summary(tx),
-        "notices": tx.all("""SELECT * FROM notices WHERE resolved IS NULL AND (kind!='proposal' OR
+        "notices": tx.all("""SELECT *, (SELECT name FROM cards WHERE id=notices.card) AS card_name
+                            FROM notices WHERE resolved IS NULL AND (kind!='proposal' OR
                             EXISTS(SELECT 1 FROM cards WHERE id=notices.card AND hold=''))
                             ORDER BY created DESC"""),
         "active": [
@@ -164,6 +171,7 @@ def summary(tx, project="", staff=None, *, compact=False):
 
 def detail(tx, card):
     row = tx.card(card)
+    card = row["id"]
     sessions = tx.all(
         "SELECT * FROM sessions WHERE card=? AND generation=? ORDER BY created DESC",
         card,
@@ -175,6 +183,7 @@ def detail(tx, card):
     connected = terminal.attached(tx, row)
     if not connected and row["phase"] != "closed" and row["hold"] != "parked":
         for session in sessions:
+            session["card_name"] = row["name"]
             if command := terminal.resume_command(session):
                 session["command"] = command
     return {
@@ -208,14 +217,16 @@ def health(tx):
         "now": tx.at,
         "pulse": tx.option("pulse"),
         "sample": tx.one("SELECT * FROM samples ORDER BY at DESC LIMIT 1"),
-        "problems": tx.all("""SELECT id,project,title,phase AS stop,reason,step,pipeline,snapshot,hold
+        "problems": tx.all("""SELECT id,project,name,title,phase AS stop,reason,step,pipeline,snapshot,hold
                    FROM cards WHERE deleted IS NULL AND phase IN ('blocked','invalid','stalled') LIMIT 100"""),
-        "incidents": tx.all("""SELECT * FROM events WHERE kind IN
+        "incidents": tx.all("""SELECT *, (SELECT name FROM cards WHERE id=events.card) AS card_name FROM events WHERE kind IN
                 ('health.escalated','pipeline.invalid','schedule.skipped','run.failed','sync.failed','workspace.cleanup_failed')
                 ORDER BY seq DESC LIMIT 40"""),
-        "failures": tx.all("""SELECT id,project,worker,job,card,purpose,message,finish
+        "failures": tx.all("""SELECT id,project,worker,job,card,purpose,message,finish,
+                   (SELECT name FROM cards WHERE id=runs.card) AS card_name
                    FROM runs WHERE state='failed' ORDER BY finish DESC LIMIT 25"""),
-        "runs": tx.all("""SELECT id,worker,project,card,job,start,state,heartbeat,cancel
+        "runs": tx.all("""SELECT id,worker,project,card,job,start,state,heartbeat,cancel,
+                    (SELECT name FROM cards WHERE id=runs.card) AS card_name
                     FROM runs WHERE handled=0 ORDER BY start"""),
     }
 
@@ -223,7 +234,7 @@ def health(tx):
 def validation_failures(tx, project, start, end):
     """Include later corrections in the same attempt group, even after the time window."""
     events = tx.all(
-        """SELECT e.at,e.project,e.run,e.card,e.details,r.state,r.result,r.generation,
+        """SELECT e.at,e.project,e.run,e.card,(SELECT name FROM cards WHERE id=e.card) AS card_name,e.details,r.state,r.result,r.generation,
                  json_extract(r.config,'$.attempt_group') AS attempt_group
              FROM events e JOIN runs r ON r.id=e.run
              WHERE e.kind='result.invalid' AND (?='' OR e.project=?) AND e.at BETWEEN ? AND ?
@@ -311,7 +322,7 @@ def stats(tx, project="", start=None, end=None):
     )
     timeline.extend({**r, "kind": "skip"} for r in occurrences if r["outcome"] == "skipped")
     lanes = tx.all(
-        """SELECT id,project,title,created,phase='closed' AS closed,changed,deleted FROM cards
+        """SELECT id,project,name,title,created,phase='closed' AS closed,changed,deleted FROM cards
             WHERE (?='' OR project=?) AND created<=? AND
             (CASE WHEN deleted IS NOT NULL THEN deleted WHEN phase='closed' THEN changed ELSE ? END)>=?
             ORDER BY project,created,id""",

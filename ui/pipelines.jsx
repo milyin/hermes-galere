@@ -77,7 +77,7 @@ export function cardSummary(row, catalog) {
       : !row.closed && runTitle(row),
     row.hold && tagLabel(row.hold),
     row.stop && tagLabel(row.stop),
-    row.unmet.length > 0 && 'Waiting for ' + row.unmet.map((p) => p.title).join(', '),
+    row.unmet.length > 0 && 'Waiting for ' + row.unmet.map((p) => p.name + ' · ' + p.title).join(', '),
     cardRoute(row),
   ].filter(Boolean).join(' · ')
 }

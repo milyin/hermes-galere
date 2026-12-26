@@ -20,7 +20,7 @@ SCHEMA = {
             },
             "data": {
                 "type": "object",
-                "description": "Named arguments for the action. Omit for help. Use full card and run IDs.",
+                "description": "Named arguments for the action. Omit for help. Use card names or IDs and full run IDs.",
             },
         },
         "required": ["action"],
@@ -120,13 +120,16 @@ def handle(args, resolver):
         return encode({"ok": False, "error": str(exc)[:500]})
     except (KeyError, TypeError, AttributeError, ValueError):
         return encode(
-            {"ok": False, "error": "Check the required fields in help. Use full IDs from cards or history."}
+            {
+                "ok": False,
+                "error": "Check the required fields in help. Use card names or full IDs from cards or history.",
+            }
         )
 
 
 COMMON = {
     "help": "No data. Lists the current role and actions. Each call has {action, data}.",
-    "cards": "List card steps, destinations, runs, outcomes, holds, stops and unmet prerequisites. Use full card IDs in later calls. Installation Staff supply project.",
+    "cards": "List card steps, destinations, runs, outcomes, holds, stops and unmet prerequisites. Use card names or full IDs in later calls. Installation Staff supply project.",
     "history": "Recent events. Optional card and project.",
     "forum.members": "Names to @mention and available projects. Supply a project for its managers.",
     "forum.list": "Your topics. Optional status (open, closed, all), unread, project, card, query, limit or before.",
@@ -138,8 +141,8 @@ COMMON = {
 }
 COMMANDS = {
     "GitHubManager": {
-        "intake": "issue URL, optional priority integer, authorization (operator comment permalink for external issues), dependencies and require_closed as below for new or reopened cards.",
-        "dependencies": "card, dependencies (all prerequisite card IDs, issue URLs or current PR URLs) and optional require_closed (subset that must close before work, e.g. for an integrated baseline). Use [] to clear either list.",
+        "intake": "issue URL, optional name before project prefix (defaults to the project’s GitHub rule), priority integer, authorization (operator comment permalink for external issues), dependencies and require_closed as below for new or reopened cards.",
+        "dependencies": "card, dependencies (all prerequisite card names, IDs, issue URLs or current PR URLs) and optional require_closed (subset that must close before work, e.g. for an integrated baseline). Use [] to clear either list.",
         "retry": "card. Release a Worker block once resolved or gated. For work requiring a merge, set require_closed before retrying. Never repeat an unchanged blocked attempt.",
         "priority": "card and priority integer.",
         "feedback": "card, evidence (operator feedback permalink), optional worker in snapshot. When destination.wait is proposal, send corrections, rejection or questions to the Architect.",
@@ -152,7 +155,7 @@ COMMANDS = {
     },
     "Technician": {
         "health": "Inspect problems including blocked Worker reasons, incidents, current runs and samples.",
-        "dependencies": "project, blocked card and dependencies (prerequisite card IDs, issue URLs or current PR URLs). Optional require_closed subset for merge waits. Adds to existing requirements and resumes into a dependency wait atomically. No separate retry.",
+        "dependencies": "project, blocked card and dependencies (prerequisite card names, IDs, issue URLs or current PR URLs). Optional require_closed subset for merge waits. Adds to existing requirements and resumes into a dependency wait atomically. No separate retry.",
         "terminate": "run ID of a verified unresponsive invocation.",
         "repair": "project, card, pipeline name and optional worker. Select an existing valid pipeline.",
         "retry": "project and card. Resume a stalled step after addressing its cause.",
@@ -330,6 +333,7 @@ def _wait_for_dependencies(tx, project, card, fields):
     from . import cards
 
     row = tx.card(card, project)
+    card = row["id"]
     if row["phase"] != "blocked" or not cards.current(row).get("worker") or row["links"].get("question"):
         raise Error("Choose a blocked Worker step without an operator question")
     targets = fields.get("dependencies", [])

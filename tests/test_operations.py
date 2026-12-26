@@ -206,7 +206,7 @@ def test_chat_hold_and_new_prerequisite_preserve_the_pipeline_position(tmp_path)
             "Developer",
             "dialogue",
         )
-        assert row["unmet"] == [{"id": prerequisite, "title": "Publish the library"}]
+        assert row["unmet"] == [{"id": prerequisite, "name": "TEST-local-2", "title": "Publish the library"}]
         assert row["stop"] is None
 
 
@@ -810,16 +810,21 @@ def test_staff_can_use_the_terminal_without_enabling_personal_connectors(tmp_pat
 def test_repair_updates_dependencies_and_checks_outstanding_prerequisites(tmp_path):
     lab = Lab(tmp_path)
     tool = state_tool(lab)
-    parent = lab.create()
-    target = dict(kind="cards", key={"id": lab.create()})
+    parent = lab.create(name="parent")
+    child = lab.create(name="child")
+    target = dict(kind="cards", key={"id": "TEST-child"})
     rev = tool("state.inspect", **target)["revision"]
     topic = tool(
         "state.propose",
         **target,
         revision=rev,
-        changes={"dependencies": [parent], "require_closed": [parent]},
+        changes={"dependencies": ["TEST-parent"], "require_closed": [parent]},
         reason="Restore the missing prerequisite",
     )
+    body = lab.service.read("forum.read", {"topic": topic})["posts"][0]["body"]
+    assert "TEST-parent" in body and "TEST-child" in body and child not in body and parent not in body
+    lab.operator("card.edit", card=parent, name="renamed")
+    lab.create(name="parent")
     lab.operator("forum.reply", topic=topic, body="@RepairService apply")
     tool("state.apply", topic=topic)
     view = tool("state.inspect", **target)

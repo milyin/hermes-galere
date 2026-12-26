@@ -269,24 +269,25 @@ def listing(tx, data, actor=OPERATOR, scope="", *, attention=False):
     for key in ("card", "repair", "run"):
         if key in data:
             clauses.append("t." + key + "=?")
-            params.append(data[key])
+            params.append(tx.card_id(data[key]) if key == "card" else data[key])
     if before:
         clauses.append("t.latest<?")
         params.append(before)
     query = data.get("query", "")
     if query:
         query = _text(query, "a search term", 200).lower()
-        clauses.append("""(instr(lower(t.title),?) OR EXISTS (
+        clauses.append("""(instr(lower(t.title),?) OR instr(lower(c.name),?) OR instr(lower(t.card),?) OR EXISTS (
                         SELECT 1 FROM forum_posts s WHERE s.topic=t.id AND instr(lower(s.body),?)))""")
-        params.extend([query, query])
+        params.extend([query] * 4)
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     rows = tx.all(
         """SELECT t.id,t.title,t.project,t.card,t.run,t.repair,t.created,t.closed,t.latest,
                   p.author,p.at,m.member IS NOT NULL AS mine,coalesce(m.seen<t.latest,0) AS unread,
-                  EXISTS(SELECT 1 FROM cards c WHERE c.id=t.card AND c.deleted IS NULL) AS has_card,
+                  c.name AS card_name, c.id IS NOT NULL AND c.deleted IS NULL AS has_card,
                   (SELECT count(*) FROM forum_posts s WHERE s.topic=t.id) AS posts,
                   (SELECT group_concat(member) FROM forum_members a WHERE a.topic=t.id) AS participants
            FROM forum_topics t JOIN forum_posts p ON p.seq=t.latest
+           LEFT JOIN cards c ON c.id=t.card
            LEFT JOIN forum_members m ON t.id=m.topic AND m.member=?"""
         + where
         + " ORDER BY t.latest DESC LIMIT ?",
@@ -385,7 +386,9 @@ def read(tx, action, data, profile=None):
     ]
     row["posts"], row["before"] = posts, more
     if row["card"]:
-        row["linked_card"] = tx.one("SELECT id,title FROM cards WHERE id=? AND deleted IS NULL", row["card"])
+        card = tx.one("SELECT id,name,title,deleted FROM cards WHERE id=?", row["card"])
+        row["card_name"] = card and card["name"]
+        row["linked_card"] = card if card and not card["deleted"] else None
     return row
 
 
@@ -422,7 +425,7 @@ def _create(tx, data, actor, scope):
         tx.project(project)
     card, run, repair = (data.get(key) or None for key in ("card", "run", "repair"))
     if card:
-        tx.card(card, project)
+        card = tx.card(card, project)["id"]
     if run:
         ref = tx.run(run)
         if ref["project"] != project or (card and ref["card"] != card):

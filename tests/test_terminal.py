@@ -99,8 +99,9 @@ def test_view_follows_only_the_chosen_run_and_does_not_take_control(lab, capsys,
         lab.engine.reconcile()
 
     monkeypatch.setattr(terminal, "sleep", complete)
-    command("Developer", key)
+    command("Developer", "test-local-1")
     out = capsys.readouterr().out
+    assert "TEST-local-1" in out and key not in out
     assert out.count("Starting up") == out.count("Distinct last line") == 1
     assert not lab.board()[key]["hold"] and not lab.pending
 
@@ -109,7 +110,7 @@ def test_take_keeps_current_thread_card_and_workflow_until_explicit_release(lab,
     key, run = saved(lab)
     old = detail(lab, key)
     copied = old["sessions"][0]["command"]
-    assert copied == f"hermes galere-session Developer {key} --take"
+    assert copied == f"hermes galere-session Developer {old['card']['name']} --take"
     assert not old["card"]["hold"] and not old["terminal"]
     second = lab.create(priority=200)
     lab.engine.tick()

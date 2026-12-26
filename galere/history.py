@@ -14,7 +14,7 @@ WITH skips AS (
 entries AS (
     SELECT r.id, r.project, r.start AS at, r.finish, r.due, r.card, r.job, r.worker, r.kind, r.purpose,
         r.state,r.result,r.message reason,
-        coalesce(c.title,t.title) title, c.source, t.id topic,
+        c.name card_name, coalesce(c.title,t.title) title, c.source, t.id topic,
         json_extract(r.config,'$.pipeline') pipeline,
         json_extract(r.config,'$.step') step,
         coalesce(json_extract(r.config,'$.definition'),json_extract(r.config,'$.assignment'),
@@ -31,7 +31,7 @@ entries AS (
         json_extract(r.config,'$.template_project')=?)
     UNION ALL
     SELECT NULL, o.project, o.at, NULL, o.at, NULL, o.job, s.worker, NULL, NULL,
-           'skipped', NULL, o.reason, NULL, NULL, NULL, NULL, NULL, NULL, coalesce(s.cause,'job'), 0,
+           'skipped', NULL, o.reason, NULL, NULL, NULL, NULL, NULL, NULL, NULL, coalesce(s.cause,'job'), 0,
            json_extract(d.settings,'$.id'), json_extract(d.settings,'$.action'), 'skip-'||o.rowid
     FROM occurrences o LEFT JOIN skips s ON s.project=o.project AND s.job=o.job AND s.due=o.at
     LEFT JOIN options d ON d.name=s.diagnostic
@@ -62,6 +62,7 @@ def search(tx, data):
             fields = (
                 "id",
                 "card",
+                "card_name",
                 "worker",
                 "title",
                 "source",

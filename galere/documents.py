@@ -28,6 +28,8 @@ PROJECT = (
     "name",
     "operator",
     "label",
+    "card_prefix",
+    "github_card_name",
     "slots",
     "priority",
     "workspace_root",
@@ -365,7 +367,11 @@ def validate_base(name, text):
     """The project template is intentionally unconfigured and cannot run as a project."""
     try:
         _, values = _load(name, text)
-        if missing := set(GROUPS[name]) - {"workspace_root", "priority"} - values.keys():
+        if (
+            missing := set(GROUPS[name])
+            - {"workspace_root", "priority", "card_prefix", "github_card_name"}
+            - values.keys()
+        ):
             raise Error("Missing template field " + sorted(missing)[0])
     except Error as exc:
         raise Error(f"Invalid template base in .galere/templates/{file_name(name)}. {exc}") from None

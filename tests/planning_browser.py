@@ -89,7 +89,7 @@ def scenarios(w):
     w.audit("plan")
     w.page.set_viewport_size({"width": 360, "height": 740})
     w.audit("plan-phone")
-    w.click("Remove duplicate allocations")
+    w.click("PORT-12 · Remove duplicate allocations")
     w.contains("Umbrella · Ship the next release")
     w.audit("plan-item-phone")
     w.close()

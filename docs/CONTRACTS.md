@@ -9,6 +9,7 @@ A Galère installation belongs to one default Hermes home. It uses `plugin_data_
 | Identifier | Lifetime |
 |---|---|
 | Project ID | Local project. Restoring from a backup creates a new paused project. |
+| Card name | An editable, installation-wide reference to one card. Galère resolves it to the permanent ID before storing relationships. |
 | Card ID | One administrative record. The GitHub adapter reserves one canonical issue URL per project until deletion. |
 | Generation | Pipeline execution on that card. Starts at 1. Restart or explicit conversion to an umbrella increments it. |
 | Snapshot | Origin, active pipeline, cursor, revision and complete reachable workflow. Created with the first reservation, or on acceptance of an initial operator decision. A Technician can explicitly repair an interrupted snapshot. |
@@ -90,7 +91,7 @@ Before integration or an approved plan update, the supervisor confirms consent a
 
 ## Card operations
 
-The core accepts a short title, integer priority, pipeline name and an opaque map of named links. For example, `{"task":"work:42","guide":"wiki:release"}` is valid. Only an adapter assigns external meaning. Each dependency is a prerequisite card ID in the same project. An edit replaces the entire set atomically. Cycles reject the edit. The effective priority of a prerequisite rises to the highest urgency propagated by its open, unheld dependents. Higher numbers run first, then position in the plan, creation order and ID.
+The core accepts an optional name, a short title, integer priority, pipeline name and an opaque map of named links. For example, `{"task":"work:42","guide":"wiki:release"}` is valid. Only an adapter assigns external meaning. Each dependency identifies a prerequisite in the same project by name or ID. An edit replaces the entire set atomically. Cycles reject the edit. The effective priority of a prerequisite rises to the highest urgency propagated by its open, unheld dependents. Higher numbers run first, then position in the plan, creation order and ID.
 
 | Command or event | Effect |
 |---|---|

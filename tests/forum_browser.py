@@ -85,8 +85,8 @@ def scenarios(w):
     w.has("Your Forum topics")
     w.has(title)
     w.audit("overview")
-    w.click("Open card " + card[:7])
-    w.dialog("Card " + card[:7]).wait_for()
+    w.click("Open card PORT-7")
+    w.dialog("Card PORT-7").wait_for()
     w.click(title)
     w.has("Close topic")
     assert w.link("Open source").fragment == "issuecomment-42"

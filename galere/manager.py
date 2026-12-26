@@ -68,8 +68,8 @@ def dependency_fields(tx, project, data):
         if key in data:
             values = data[key]
             if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
-                raise Error(f"{key} must be an array of card IDs or GitHub URLs")
-            fields[key] = values
+                raise Error(f"{key} must be an array of card names, IDs or GitHub URLs")
+            fields[key] = [tx.card_id(v) for v in values]
     urls = {v for values in fields.values() for v in values if v.startswith("https://")}
     if not urls:
         return fields
@@ -177,6 +177,7 @@ class Manager:
                 {
                     "title": issue["title"][:250],
                     "links": {"task": url},
+                    **({"name": data["name"]} if "name" in data else {}),
                     "priority": data.get("priority", 0),
                     **prerequisites,
                 },
@@ -189,6 +190,7 @@ class Manager:
 
     def track(self, card):
         row = self.card(card)
+        card = row["id"]
         issue = self.gh.issue(row["source"])
         if issue["state"] != "open" or UMBRELLA not in labels(issue):
             raise Error("Add the umbrella label to the open issue first.")
@@ -718,8 +720,8 @@ class Manager:
                 raise InvalidAgreement("Approval changed while waiting for integration")
 
     def close(self, data):
-        card = data["card"]
         with self.store.transaction(read=True) as tx:
+            card = tx.card_id(data["card"])
             row = cards.board(tx, self.project).get(card)
             if (
                 not row

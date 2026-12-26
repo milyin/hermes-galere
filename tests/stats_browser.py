@@ -64,19 +64,21 @@ def scenarios(w):
     w.page.evaluate("""Object.defineProperty(navigator, 'clipboard', {
         configurable: true, value: {writeText: async text => { window.copied = text }}
     })""")
-    copy = w.button("Copy card ID " + card)
+    name = "PORT-local-1"
+    copy = w.button("Copy card name " + name)
+    expect(w.root.get_by_text(card, exact=True)).to_have_count(0)
     copy.click()
-    w.has("Card ID copied.")
-    assert w.page.evaluate("window.copied") == card
-    assert w.page.evaluate("getSelection().toString()") == card
+    w.has("Card name copied.")
+    assert w.page.evaluate("window.copied") == name
+    assert w.page.evaluate("getSelection().toString()") == name
     expect(w.root.get_by_role("dialog")).to_have_count(0)
     task.hover()
     expect(task).to_have_attribute(
-        "title", f"{card} Collect notes\n6m 14s work\n0s wait\n1 MiB disk usage\n312 token usage"
+        "title", f"{name} Collect notes\n6m 14s work\n0s wait\n1 MiB disk usage\n312 token usage"
     )
     expect(task).to_have_accessible_description(re.compile("312 token usage"))
     task.click()
-    dialog = w.dialog(f"Card {card[:7]}")
+    dialog = w.dialog(f"Card {name}")
     expect(dialog).to_contain_text("Collect notes")
     w.page.evaluate("() => { navigator.clipboard.writeText = async () => { throw Error('denied') } }")
     dialog.get_by_role("button", name="Copy card ID " + card).press("Enter")
@@ -89,10 +91,14 @@ def scenarios(w):
     expect(slots.locator(".gl-block")).to_have_count(3)
     expect(tracks.first.locator(".run")).to_have_count(2)
     expect(tracks.last.locator(".run.live")).to_have_count(1)
-    for source in ("Collect notes · Developer", "Collect notes · Reviewer", "plan · Architect"):
+    for source in (
+        f"{name} · Collect notes · Developer",
+        f"{name} · Collect notes · Reviewer",
+        "plan · Architect",
+    ):
         block = w.root.locator(f'.gl-block[title^="{source}"]')
         expect(block).to_have_count(1)
-        role = source.split(" · ")[1]
+        role = source.split(" · ")[-1]
         original = w.root.locator(f'.gl-lane-name + .gl-track .run[title^="{role} ·"]')
         assert block.get_attribute("style") == original.get_attribute("style")
     expect(w.root.locator(".gl-block.refusal")).to_have_count(1)
@@ -137,7 +143,7 @@ def scenarios(w):
         expect(button).not_to_be_focused()
     expect(w.root.locator('[inert] button[aria-label^="Inspect "]')).to_have_count(count)
     w.click("Done")
-    developer = w.root.get_by_role("button", name=re.compile("^Inspect Collect notes · Developer"))
+    developer = w.root.get_by_role("button", name=re.compile(f"^Inspect {name} · Collect notes · Developer"))
     developer.focus()
     expect(developer).to_be_focused()
     developer.press("Enter")
@@ -287,11 +293,11 @@ def scenarios(w):
     assert lane.evaluate("e => e.parentElement.offsetHeight") <= 56
     archived = w.root.locator(".gl-lane-name b")
     expect(archived).to_have_text("Deleted card")
-    expect(w.button("Copy card ID " + deleted)).to_be_visible()
+    expect(w.button("Copy card name PORT-local-2")).to_be_visible()
     expect(archived).to_have_attribute(
-        "title", f"{deleted} Deleted card\n0s work\n0s wait\nToken usage unavailable"
+        "title", "PORT-local-2 Deleted card\n0s work\n0s wait\nToken usage unavailable"
     )
-    expect(w.button("Copy card ID " + long_card)).to_be_visible()
+    expect(w.button("Copy card name IDLE-local-1")).to_be_visible()
     long_task = w.button(title)
     expect(long_task).to_have_css("text-overflow", "ellipsis")
     assert long_task.evaluate("e => e.scrollWidth > e.clientWidth")
@@ -304,7 +310,7 @@ def scenarios(w):
     expect(row).to_contain_text("Delivery decision")
     copy.click()
     expect(w.root.get_by_role("dialog")).to_have_count(0)
-    assert w.page.evaluate("getSelection().toString()") == card
+    assert w.page.evaluate("getSelection().toString()") == name
     expect(w.root.get_by_role("searchbox")).to_have_count(0)
     expect(w.field("Card status")).to_have_count(0)
     actions = [w.button(name).bounding_box() for name in ("Filter", "Columns", "New card")]
@@ -326,7 +332,7 @@ def scenarios(w):
     expect(w.root.locator("[inert] .gl-card-table")).to_have_count(1)
     expect(w.field("Step interruption").locator('option[value="stalled"]')).to_have_count(1)
     search = w.field("Search cards")
-    for term in ("COLLECT", card, "work:notes"):
+    for term in ("COLLECT", name.lower(), card, "work:notes"):
         search.fill(term)
         expect(dialog).to_contain_text("1 of 1 cards")
     search.fill("missing")
@@ -470,7 +476,7 @@ def card_tree(w, project, manual, manual_title):
     expect(rows.locator(".gl-name")).to_have_text(
         ["#48 Draft updates", "#49 Check the draft", "#50 Publish updates", manual_title]
     )
-    expect(references).to_have_text("Also needed by #49")
+    expect(references).to_have_text("Also needed by IDLE-49")
     expect(rows.nth(1)).not_to_contain_text("Needs")
     expect(rows.nth(1).locator(".gl-name")).to_have_accessible_description(re.compile(manual_title))
     left = [row.bounding_box()["x"] for row in rows.all()]
@@ -488,21 +494,21 @@ def card_tree(w, project, manual, manual_title):
     w.click("Done")
     expect(rows.locator(".gl-name")).to_have_text("#49 Check the draft")
     expect(references.first).to_contain_text("Filtered prerequisites")
-    expect(references.first).to_contain_text(manual[:7])
-    expect(references.first).to_contain_text("#48")
+    expect(references.first).to_contain_text("IDLE-local-1")
+    expect(references.first).to_contain_text("IDLE-48")
     w.click("Filter")
     w.click("Restore defaults")
     w.field("Search cards").fill("updates")
     w.click("Done")
     expect(rows).to_have_count(2)
-    expect(references).to_have_text(["Filtered dependents #49", "Filtered prerequisites #49"])
+    expect(references).to_have_text(["Filtered dependents IDLE-49", "Filtered prerequisites IDLE-49"])
     assert rows.first.bounding_box()["x"] == rows.last.bounding_box()["x"]
     assert references.first.bounding_box()["x"] > rows.first.bounding_box()["x"]
     assert references.first.bounding_box()["height"] < rows.first.bounding_box()["height"]
     check_branch(rows.first, references.first)
     expect(references.last.locator(".gl-tree-elbow")).to_have_count(0)
-    references.first.get_by_role("button", name="Open #49 · Check the draft").press("Enter")
-    expect(w.dialog(f"Card {review[:7]}")).to_contain_text("Check the draft")
+    references.first.get_by_role("button", name="Open IDLE-49 · Check the draft").press("Enter")
+    expect(w.dialog("Card IDLE-49")).to_contain_text("Check the draft")
     w.close()
     w.page.set_viewport_size(dict(width=320, height=700))
     w.click("Filter")

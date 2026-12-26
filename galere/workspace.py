@@ -156,7 +156,7 @@ def usage(store, project="", card=""):
             project,
             project,
             card,
-            card,
+            tx.card_id(card),
         )
     return {row["id"]: _usage(store, row["id"], row["root"]) for row in rows}
 

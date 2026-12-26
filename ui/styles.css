@@ -1130,11 +1130,11 @@
 .gl-root button.gl-card-id {
   display: inline-block;
   vertical-align: middle;
-  width: 7ch;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   flex: none;
   min-height: 24px;
-  overflow: clip;
-  white-space: nowrap;
+  white-space: normal;
   font: 12px/1.5 ui-monospace, monospace;
   letter-spacing: normal;
   user-select: text;
@@ -1146,11 +1146,12 @@
 }
 .gl-task-label {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 0 6px;
 }
 .gl-task-label > .gl-truncate {
-  flex: 1;
+  flex: 1 1 5ch;
 }
 .gl-task-row > div:first-child {
   padding-block: 3px;

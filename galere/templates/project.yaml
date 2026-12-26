@@ -5,6 +5,10 @@ name: ''
 operator: ''
 label: galere
 
+# New card names. A blank prefix uses the project name.
+card_prefix: ''
+github_card_name: issue  # issue or repository-issue
+
 # Local capacity and intake policy.
 slots: 1
 external_issues: authorize

@@ -23,7 +23,7 @@ from .usability import browser
 
 def example(home, *, extra_repositories=(), label="ready"):
     """Use real scheduling decisions and fictional Worker replies for the gallery."""
-    # Short card IDs are visible. Keep them stable when regenerating screenshots.
+    # Keep the synthetic IDs stable when regenerating screenshots.
     ids = random.Random(42)
     home.store.ident = lambda: f"{ids.getrandbits(80):020x}"
     home.service.github = forge = Forge(lambda *args, **kw: None)
@@ -362,8 +362,15 @@ def gallery(w, folder):
     w.close()
     w.page.emulate_media(color_scheme="light")
     viewport = w.page.viewport_size
-    w.page.set_viewport_size(dict(width=1280, height=440))
     w.click("Open card Support overlapping key rotation")
+    w.dialog("Card PORT-42").wait_for()
+    w.click("Edit")
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("card-name")
+    w.dialog("Edit card").screenshot(path=folder / "card-name.png")
+    w.click("Cancel")
+    w.page.set_viewport_size(dict(width=1280, height=440))
     w.click("Restart card")
     w.field("Starting step").select_option("review")
     w.page.mouse.move(1, 1)
