@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 from . import host, profiles
@@ -68,15 +69,24 @@ def _config(directory):
 
 
 def effort_setting(config, model, effort):
-    """Compare with the destination model, even when the editor changed it."""
-    overrides = config.get("agent", {}).get("reasoning_overrides")
+    """Return the destination key, effective level and shape-preserving CLI literal."""
+    agent = config.get("agent", {})
+    overrides = agent.get("reasoning_overrides")
     key = "agent.reasoning_effort"
+    stored = agent.get("reasoning_effort")
     if model and (
         effort == "persistent" or _resolve({"agent": {"reasoning_overrides": overrides}}, model) is not None
     ):
         # Keep unrelated models' levels intact. Dots in a model ID are literal.
         key = "agent.reasoning_overrides." + model.replace(".", r"\.")
-    return key, _reasoning(config, model)
+        stored = overrides.get(model) if isinstance(overrides, dict) else None
+
+    # Hermes refuses scalar writes over mappings and parses bare "none" as YAML null.
+    if isinstance(stored, dict):
+        literal = json.dumps({"enabled": False} if effort == "none" else {"enabled": True, "effort": effort})
+    else:
+        literal = "disabled" if effort == "none" else effort
+    return key, _reasoning(config, model), literal
 
 
 def _catalog():

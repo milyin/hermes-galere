@@ -29,7 +29,7 @@ Git is needed even for the deterministic tests. Put `codex`, `copilot` and `gh` 
 GALERE_TEST_SYSTEMD=1 python -m pytest -q tests/test_recovery.py
 ```
 
-For the [Staff reasoning round trip](../tests/staff_reasoning.py), activate the Hermes Python environment with its CLI on PATH and run `python -m tests.staff_reasoning`. It uses a temporary home and the real Hermes resolver and configuration commands. It checks per-model overrides, disabled reasoning across model switches and eligibility for `persistent` without a model request.
+For the [Staff reasoning round trip](../tests/staff_reasoning.py), activate the Hermes Python environment with its CLI on PATH and run `python -m tests.staff_reasoning`. It uses a temporary home and the real Hermes resolver and configuration commands. It saves and reloads scalar and mapping values for profile-wide reasoning and per-model overrides. It also checks disabled reasoning across model switches and eligibility for `persistent` without a model request.
 
 ### Pipelines and project planning
 

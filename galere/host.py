@@ -360,7 +360,9 @@ def configure_profile(store, name):
         config = staff_models.profile_config(home(store) / "profiles" / name)
         current = staff_models.selection(config)
         target = agent["model"] or defaults.get("model") or current["model"]
-        effort_key, current["effort"] = staff_models.effort_setting(config, target, agent["effort"])
+        effort_key, current["effort"], effort_literal = staff_models.effort_setting(
+            config, target, agent["effort"]
+        )
     except Exception:
         raise Error("Cannot read Hermes model settings for " + name) from None
     keys = {"provider": "model.provider", "model": "model.default", "effort": effort_key}
@@ -371,8 +373,7 @@ def configure_profile(store, name):
             continue
         values[key] = value
         if value != current[field]:
-            # Hermes config set coerces the word "none" to YAML null (use default).
-            literal = "disabled" if field == "effort" and value == "none" else value
+            literal = effort_literal if field == "effort" else value
             hermes(store, "config", "set", key, literal, profile=name)
     if previous == values:
         return

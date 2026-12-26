@@ -490,6 +490,24 @@ def test_reasoning_switch_and_disabled_cli_value(managed, reasoning, monkeypatch
     ]
 
 
+def test_reasoning_cli_uses_the_destination_format(reasoning):
+    mapping = {"enabled": True, "effort": "medium"}
+    config = dict(agent=dict(reasoning_effort=mapping, reasoning_overrides={"scalar": "high"}))
+    key, current, literal = staff_models.effort_setting(config, "other", "none")
+    assert (key, current) == ("agent.reasoning_effort", "medium")
+    assert json.loads(literal) == {"enabled": False}
+    assert staff_models.effort_setting(config, "scalar", "none") == (
+        "agent.reasoning_overrides.scalar",
+        "high",
+        "disabled",
+    )
+
+    config = dict(agent=dict(reasoning_effort="high", reasoning_overrides={"new.2": mapping}))
+    key, current, literal = staff_models.effort_setting(config, "new.2", "low")
+    assert (key, current) == (r"agent.reasoning_overrides.new\.2", "medium")
+    assert json.loads(literal) == {"enabled": True, "effort": "low"}
+
+
 def test_persistent_checks_inherited_route_and_rejects_an_invalid_save(managed, reasoning, monkeypatch):
     store, _, _, _ = managed
     service = Service(store)
