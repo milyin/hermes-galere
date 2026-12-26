@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 from datetime import datetime, timezone
+from random import choices
 
 import psutil
 from croniter import croniter
@@ -37,12 +38,21 @@ def set_jobs(tx, project, jobs):
         )
 
 
-def slots(tx, project):
-    return tx.one(
-        """SELECT count(*) AS used FROM runs WHERE project=? AND kind='worker' AND handled=0
-           AND json_type(context,'$.pending_check') IS NULL""",
-        project,
-    )["used"]
+def slots(tx, project=None):
+    """Count occupied Worker slots in one project or across this installation."""
+    query = """SELECT count(*) AS used FROM runs WHERE kind='worker' AND handled=0
+               AND json_type(context,'$.pending_check') IS NULL"""
+    if project is None:
+        return tx.one(query)["used"]
+    return tx.one(query + " AND project=?", project)["used"]
+
+
+def slot_refusal(tx, proj, limits, *, keep_free=0):
+    if proj is not None and slots(tx, proj["id"]) + keep_free >= proj["config"]["slots"]:
+        return "slots"
+    if limits["global_slots"] and slots(tx) + keep_free >= limits["global_slots"]:
+        return "global_slots"
+    return ""
 
 
 def planning_evidence(tx, project):
@@ -388,7 +398,10 @@ class Scheduler:
         with self.store.transaction("operator") as tx:
             if slots(tx, ""):
                 raise Error("Another local task is in progress.")
-            if why := refusal(metrics, settings(tx)):
+            limits = settings(tx)
+            if slot_refusal(tx, None, limits):
+                raise Error("All global Worker slots are in use. Try again when a slot is free.")
+            if why := refusal(metrics, limits):
                 raise Error(f"Local task paused by Galère’s {why} limit.")
             return self._reserve(tx, "", "Local", prompt=logs.redact(prompt), local=worker)
 
@@ -562,11 +575,13 @@ class Scheduler:
         )
         return tx.run(run)
 
-    def _admit(self, tx, proj, metrics, *, card=None, job=None, staff=False):
-        project = proj["id"] if proj else ""
-        if not staff and slots(tx, project) >= proj["config"]["slots"]:
-            return "slots"
+    def _admit(self, tx, proj, metrics, *, job, staff=False):
         limits = settings(tx)
+        if not staff and (reason := slot_refusal(tx, proj, limits)):
+            return reason
+        return self._resources(tx, proj["id"] if proj else "", metrics, limits, job=job)
+
+    def _resources(self, tx, project, metrics, limits, *, card=None, job=None):
         why = refusal(metrics, limits)
         if why:
             # Keep full sensor histories in samples and just the peak in the event.
@@ -597,7 +612,8 @@ class Scheduler:
             if proj["paused"] or tx.option("cron", {}).get("enabled") is False:
                 return None
             cards.settle(tx, project, updating_plans=planning_busy(tx, project, "assess"))
-            if slots(tx, project) >= cfg["slots"]:
+            limits = settings(tx)
+            if slot_refusal(tx, proj, limits):
                 return None
             rows = cards.board(tx, project)
             candidates = [(r, None, None) for r in rows.values() if r["eligible"]]
@@ -663,7 +679,7 @@ class Scheduler:
                 readings = metrics
                 if root and (root not in capacity or capacity[root] is not None):
                     readings = dict(metrics, workspace_mib=capacity.get(root))
-                reason = self._admit(tx, proj, readings, card=card)
+                reason = self._resources(tx, project, readings, limits, card=card)
                 if reason in {"workspace_disk", "workspace_unavailable"}:
                     # Other cards may still be using an earlier scratch directory.
                     refused.add(root)
@@ -825,7 +841,8 @@ class Scheduler:
                     ),
                     None,
                 )
-                if not job or slots(tx, key) >= cfg["slots"] or refusal(metrics, settings(tx)):
+                limits = settings(tx)
+                if not job or slot_refusal(tx, proj, limits) or refusal(metrics, limits):
                     continue
                 name, spec = job
                 if planning_busy(tx, key):
@@ -844,7 +861,7 @@ class Scheduler:
                     JOIN sessions s ON s.id=m.session WHERE s.project=?""",
                     key,
                 )["total"]
-                if urgent + slots(tx, key) >= cfg["slots"]:
+                if urgent and slot_refusal(tx, proj, limits, keep_free=urgent):
                     continue
                 if not any(
                     r["source"] and not r["hold"] and (not r["closed"] or latest["kind"] == "card.close")
@@ -1211,11 +1228,17 @@ class Scheduler:
         pause_invalid_scratch(self.store)
         with self.store.transaction(read=True) as tx:
             projects = tx.all(
-                "SELECT id FROM projects WHERE removed IS NULL AND paused=0 ORDER BY created,id"
+                """SELECT id, coalesce(json_extract(config, '$.priority'), 1) AS weight
+                   FROM projects WHERE removed IS NULL AND paused=0 ORDER BY created,id"""
             )
-        for project in projects:
-            while run := self.reserve_next(project["id"]):
+        while projects:
+            # Redraw for each slot. Discard failed candidates for this pulse so
+            # their weight cannot cost another project a start.
+            project = choices(projects, weights=[p["weight"] for p in projects])[0]
+            if run := self.reserve_next(project["id"]):
                 self.launch(run)
+            else:
+                projects.remove(project)
 
     def tick(self, *, timers=True):
         self.reconcile()

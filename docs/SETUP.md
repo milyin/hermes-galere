@@ -118,7 +118,7 @@ hermes galere-local --model qwen2.5-coder:7b "Return only the failing test name.
 printf '%s\n' 'Summarize in one sentence. The build passed. Packaging is still pending.' | hermes galere-local --json
 ```
 
-**One-off tasks** use a single text-only Worker. No GitHub App, project, running gateway, schedule or subscription is needed. This command never starts Staff, opens files for the model or enables shell access. Supply up to 32,000 characters. Short messages use a 4,096-token context. Galère requests 8,192 tokens for longer inputs and limits replies to 1,024 tokens. Shorten the input if it exceeds the model's context. Use standard input for text that should stay out of the process list. Galère keeps a redacted local log and administrative run history. Avoid supplying secrets.
+**One-off tasks** use a single text-only Worker. Only one can run at a time, and it counts toward the [global Worker limit](SCHEDULES.md#worker-slots). No GitHub App, project, running gateway, schedule or subscription is needed. This command never starts Staff, opens files for the model or enables shell access. Supply up to 32,000 characters. Short messages use a 4,096-token context. Galère requests 8,192 tokens for longer inputs and limits replies to 1,024 tokens. Shorten the input if it exceeds the model's context. Use standard input for text that should stay out of the process list. Galère keeps a redacted local log and administrative run history. Avoid supplying secrets.
 
 The command exits with 0 for a completed task, 2 for a blocked assignment and 1 for an execution error. Use `--json` to see the run ID, model, answer, status and local token counts. A count measures work done on the machine. Check the answer against the input, especially for names, dates and numbers.
 
@@ -550,7 +550,7 @@ The latest reply must still authorize each write. Withdrawing approval stops sub
 | Manager sees no task | Check open state, exact repository, intake label and external authorization. Read **Runs** and the last Manager run. Test the managed profile's model access. |
 | Waiting for delivery | Check the operator account, current PR heads, signed review comments and outstanding dependencies. The issue URL must be present in each PR body. |
 | A run stalled | Inspect its session and events. Check resource floors, access, model reasoning support, approvals and the checkout. Retry keeps the original workflow. To use edited settings, restart the card after preserving unpublished work or have the Technician repair it. |
-| Project is active but no Worker starts | Check the project slot count and **Stats** for CPU, memory or disk refusal markers. Also check operator holds, missing Workers and the project's next due Manager pass. |
+| Project is active but no Worker starts | Check **Overview → Worker slots** for [project and global usage](SCHEDULES.md#worker-slots) and **Stats** for CPU, memory or disk refusal markers. Also check operator holds, missing Workers and the project's next due Manager pass. |
 | Staff have not answered a Forum message | Check the selected recipients and the status beside each mention. [Check delivery](FORUM.md#what-happens-after-a-mention) and open the linked run log. |
 | Frequent missed runs | Check **Runs** for overlap, slow invocations and resource pressure. Adjust intervals or project slots before increasing the alert threshold. |
 

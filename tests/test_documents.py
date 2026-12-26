@@ -449,6 +449,23 @@ def test_review_changes_to_a_custom_pipeline_without_replacing_other_routes():
         assert bool(states["develop"].get("stackable")) == (index == 2)
 
 
+def test_project_priority_defaults_and_validation(tmp_path):
+    lab = Lab(tmp_path)
+    files = edit(lab)["files"]
+    assert "priority: 1" in files["project"]
+    old = {**files, "project": files["project"].replace("priority: 1\n", "")}
+    documents.validate_base("project", old["project"])
+    cfg = documents.parse(old)
+    assert cfg["priority"] == 1
+    assert documents.render(cfg, old) == old
+    cfg["priority"] = 9999
+    save(lab, documents.render(cfg, old))
+    assert config(lab)["config"]["priority"] == 9999
+    for invalid in (0, -1, 10000, 1.5, True, "9"):
+        with pytest.raises(Error, match="project priority"):
+            Project.parse({**cfg, "priority": invalid})
+
+
 def test_saved_project_before_workspace_setting(tmp_path, monkeypatch):
     old = documents.installed("project").replace("workspace_root: ''\n", "")
     with monkeypatch.context() as m:
