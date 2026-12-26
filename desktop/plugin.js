@@ -1,4 +1,4 @@
-const GALERE_BUILD = "331613ca59c0329c";
+const GALERE_BUILD = "f95bb19d4c1eb402";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -8553,7 +8553,13 @@ function Queue({ queue, now }) {
   const toggle = () => {
     const change = () => act("merge.pause", { destination: id2, paused: !paused });
     if (projects.length === 1) change();
-    else ask(verb + " shared queue", "This affects " + projects.map((p) => projectName(state, p)).join(", ") + ".", change, "primary");
+    else
+      ask(
+        verb + " shared queue",
+        "This affects " + projects.map((p) => projectName(state, p)).join(", ") + ".",
+        change,
+        "primary"
+      );
   };
   return /* @__PURE__ */ React22.createElement(
     Panel,

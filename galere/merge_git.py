@@ -156,16 +156,21 @@ class Candidate:
         for group in groups:
             self._command("Generator " + group, commands[group], folder)
         changed = self._changed(folder)
-        declared = self._attributes(changed, index) if changed else {}
-        for path in set(conflicts + changed):
+        # A generator can split outputs or drop obsolete bindings. Only
+        # destination-declared paths in the selected groups may enter Git.
+        new = _paths(
+            self.git("ls-files", "--others", "--exclude-standard", "-z", extra={"GIT_WORK_TREE": str(folder)})
+        )
+        declared = self._attributes(changed + new, index) if changed or new else {}
+        changed.extend(path for path in new if declared.get(path) in groups)
+        for path in sorted(set(conflicts + changed)):
             file = folder / path
-            if (
-                not file.is_file()
-                or file.is_symlink()
-                or file.resolve() != file
-                or declared.get(path, attrs.get(path)) not in groups
-            ):
-                raise Rework("Generator changed an undeclared file or did not rebuild " + path)
+            if declared.get(path, attrs.get(path)) not in groups:
+                raise Rework("Generator changed an undeclared file at " + path)
+            if file.is_symlink() or file.resolve() != file:
+                raise Rework("Generator produced a symbolic link at " + path)
+            if not file.is_file() and (path in conflicts or file.exists()):
+                raise Rework("Generator did not rebuild " + path)
         if changed:
             self.git(
                 "add",

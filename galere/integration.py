@@ -134,13 +134,15 @@ class Integration:
                     candidate, groups = git.prepare(base, head, number, self.progress)
                 except Rework as exc:
                     # Do not send an obsolete conflict to the Developer.
-                    if self.live()[url]["merged"]:
+                    current = self.live()
+                    if current[url]["merged"]:
                         raise Unavailable("The PR landed during preparation.") from exc
                     self.verify_base(git, branch, original)
-                    raise Rework(
-                        f"{url} at {head} against {name} {branch} {base}. {exc} "
-                        "Reproduce against the destination, update the PR and request fresh review."
-                    ) from exc
+                    landed = [link for link, pr in current.items() if pr["merged"]]
+                    guidance = "Reproduce against the destination, update the PR and request fresh review."
+                    if landed:
+                        guidance += " Resubmit only outstanding PRs. Already merged " + ", ".join(landed)
+                    raise Rework(f"{url} at {head} against {name} {branch} {base}. {exc} {guidance}") from exc
                 plan.append(Delivery(url, name, branch, number, head, base, candidate, groups, git))
                 base = candidate
         if {d.url for d in plan} != open_pulls.keys():

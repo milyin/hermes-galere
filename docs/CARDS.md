@@ -203,7 +203,7 @@ An approved card waits for all prerequisites to close. Numbered entries show the
 | A source conflict or a failed check | The standard pipeline returns the card to the Developer with the revisions and diagnostics. Review and approve the new revision. |
 | A generated file conflicted | Galère can [rebuild declared outputs](CONFIGURATION.md#merge-checks-and-generated-files). If a command or permission is missing, fix the configuration and select **Retry step** on the card. |
 | Approval changed | Check the PR and the decision again. The old approval no longer authorizes delivery. |
-| Only some PRs landed | Publication across repositories takes several writes. Galère verifies previous landings on retry and continues with outstanding PRs. Inspect a blocked landing before intervening. |
+| Only some PRs landed | Publication across repositories takes several writes. Galère verifies previous landings on retry and continues with outstanding PRs. If a new conflict needs rework, the Developer receives the list of PRs already merged and resubmits only the outstanding ones. |
 
 <a id="sessions-and-workspaces"></a>
 

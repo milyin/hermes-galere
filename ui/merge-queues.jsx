@@ -53,24 +53,44 @@ function Entry({ item, queue, now }) {
       </div>
       <div>
         <Link url={url}>#{url.split('/').pop()}</Link>
-        <div><small>Approved <Revision sha={head} /></small></div>
+        <div>
+          <small>
+            Approved <Revision sha={head} />
+          </small>
+        </div>
       </div>
       <div>
         {run && (
           <>
             {landed ? (
-              <span>Merged at <Revision sha={landed.commit} /></span>
+              <span>
+                Merged at <Revision sha={landed.commit} />
+              </span>
             ) : (
               <>
                 <b>{activity.activity || run.state}</b>
-                {other && <div><small>For {shortTarget(activity.destination)}</small></div>}
-                {!other && activity.base && <div><small>Base <Revision sha={activity.base} /></small></div>}
+                {other && (
+                  <div>
+                    <small>For {shortTarget(activity.destination)}</small>
+                  </div>
+                )}
+                {!other && activity.base && (
+                  <div>
+                    <small>
+                      Base <Revision sha={activity.base} />
+                    </small>
+                  </div>
+                )}
               </>
             )}
-            <div><RunLink run={run.id} card={card} /></div>
+            <div>
+              <RunLink run={run.id} card={card} />
+            </div>
           </>
         )}
-        {reasons.map((text) => <p key={text}>{text}</p>)}
+        {reasons.map((text) => (
+          <p key={text}>{text}</p>
+        ))}
         {!run && !reasons.length && (
           <span>{!live ? status : after.length ? 'After ' + after.join(', ') : 'Awaiting dispatch'}</span>
         )}
@@ -92,29 +112,47 @@ function Queue({ queue, now }) {
   const toggle = () => {
     const change = () => act('merge.pause', { destination: id, paused: !paused })
     if (projects.length === 1) change()
-    else ask(verb + ' shared queue', 'This affects ' + projects.map((p) => projectName(state, p)).join(', ') + '.', change, 'primary')
+    else
+      ask(
+        verb + ' shared queue',
+        'This affects ' + projects.map((p) => projectName(state, p)).join(', ') + '.',
+        change,
+        'primary',
+      )
   }
   return (
     <Panel
-      name={<><Link url={'https://github.com/' + name}>{name}</Link> → <code>{branch}</code></>}
+      name={
+        <>
+          <Link url={'https://github.com/' + name}>{name}</Link> → <code>{branch}</code>
+        </>
+      }
       sub={[
         paused && 'Queue paused',
         items.length + (items.length === 1 ? ' pull request' : ' pull requests'),
         projects.length > 1 && 'Shared by ' + projects.map((p) => projectName(state, p)).join(', '),
-      ].filter(Boolean).join(' · ')}
+      ]
+        .filter(Boolean)
+        .join(' · ')}
       action={
         <Button
           tone="small"
           icon={paused ? 'play' : 'pause'}
           aria-label={verb + ' queue for ' + name + ' ' + branch}
           onClick={toggle}
-        >{verb} queue</Button>
+        >
+          {verb} queue
+        </Button>
       }
     >
       {items.length > 0 && (
         <>
           <div className="gl-queue-item gl-queue-head" aria-hidden="true">
-            <span>#</span><span>Card</span><span>Pull request</span><span>Current activity</span><span>In queue</span>
+            <span>#</span>
+            <span>Card</span>
+            <span>Pull request</span>
+            <span>Current activity</span>
+            <span>In queue</span>
           </div>
           <ol className="gl-queue-list" aria-label={name + ' into ' + branch}>
             {items.map((item) => (
@@ -165,14 +203,22 @@ export function MergeQueues({ scoped = false }) {
         {!scoped && (
           <select aria-label="Project" value={scope} onChange={(e) => select(e.target.value)}>
             <option value="">All projects</option>
-            {projectOptions(state).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            {projectOptions(state).map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
           </select>
         )}
-        <Doc topic="queues" standalone>Guide</Doc>
+        <Doc topic="queues" standalone>
+          Guide
+        </Doc>
       </Heading>
       {!data && <p role="status">Loading queues…</p>}
       {groups?.length === 0 && <Empty>Connect a repository to see its destination queue.</Empty>}
-      {groups?.map((q) => <Queue key={q.id} queue={q} now={data.now} />)}
+      {groups?.map((q) => (
+        <Queue key={q.id} queue={q} now={data.now} />
+      ))}
     </>
   )
 }

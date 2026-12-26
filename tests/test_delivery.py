@@ -623,8 +623,33 @@ def test_regenerate_only_declared_files_and_publish_exact_two_parent_commit(tmp_
     assert lab.tool("close", card=card)
 
 
+def test_generator_can_refresh_a_declared_tree_without_staging_build_debris(tmp_path, monkeypatch):
+    repo = Repo(tmp_path / "repo", conflict="output.txt")
+    (repo.home / "src/generated").mkdir()
+    repo.base = repo.commit(
+        {
+            ".gitattributes": "output.txt linguist-generated galere-generator=build\n"
+            "generated/** linguist-generated galere-generator=build",
+            "generated/old.kt": "obsolete",
+        }
+    )
+    repo.git("-C", "src", "push", repo.url, "main")
+    generator = command(
+        "P('output.txt').write_text('rebuilt'); P('generated/old.kt').unlink(); "
+        "P('generated/new.kt').write_text('new binding'); P('build.log').write_text('temporary')"
+    )
+    policy = {"generators": {"build": generator}}
+    lab, card, run = integration_lab(tmp_path, monkeypatch, repo, policy=policy)
+    result, detail = run()
+    assert result["result"] == "ready", detail
+    files = repo.git("-C", "origin.git", "ls-tree", "-r", "--name-only", "main").splitlines()
+    assert "generated/new.kt" in files
+    assert "build.log" not in files and "generated/old.kt" not in files
+    assert lab.tool("close", card=card)
+
+
 @pytest.mark.parametrize(
-    "case", ["source", "attributes-in-pr", "check", "missing", "mutate", "protected", "noop"]
+    "case", ["source", "attributes-in-pr", "check", "missing", "mutate", "protected", "noop", "symlink"]
 )
 def test_failed_integration_does_not_publish(tmp_path, monkeypatch, case):
     repo = Repo(
@@ -642,6 +667,8 @@ def test_failed_integration_does_not_publish(tmp_path, monkeypatch, case):
         policy["generators"] = {
             "build": command("P('src.txt').write_text('oops'); P('output.txt').write_text('ok')")
         }
+    if case == "symlink":
+        policy["generators"] = {"build": command("P('output.txt').symlink_to('src.txt')")}
     if case == "noop":
         policy["generators"] = {"build": command("pass")}
     lab, card, run = integration_lab(tmp_path, monkeypatch, repo, policy=policy)
@@ -670,7 +697,8 @@ def test_validate_all_destinations_before_first_remote_write(tmp_path, monkeypat
     assert not lab.forge.writes and OTHER in lab.board()[card]["reason"]
 
 
-def test_crash_between_two_writes_reconciles_exactly_once(tmp_path, monkeypatch):
+@pytest.mark.parametrize("conflict", [False, True])
+def test_crash_between_two_writes_reconciles_exactly_once(tmp_path, monkeypatch, conflict):
     first, second = Repo(tmp_path / "first"), Repo(tmp_path / "second")
     lab, card, run = integration_lab(tmp_path, monkeypatch, first, second=second)
     original = lab.forge.api
@@ -686,7 +714,16 @@ def test_crash_between_two_writes_reconciles_exactly_once(tmp_path, monkeypatch)
     lab.boot()
     lab.t += 31
     lab.forge.api = original
+    if conflict:
+        second.commit({"feature.txt": "competing update after the partial delivery"})
+        second.git("-C", "src", "push", second.url, "main")
     result, detail = run()
+    if conflict:
+        assert result["result"] == "decline" and lab.forge.writes == [REPO], detail
+        lab.engine.dispatch()
+        reason = lab.active("Developer")["context"]["reason"]
+        assert "Already merged " + PR in reason and OTHER in reason and "feature.txt" in reason
+        return
     assert result["result"] == "ready" and lab.forge.writes == [REPO, SECOND], detail
     assert lab.tool("close", card=card)
 
