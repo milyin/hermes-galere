@@ -90,7 +90,10 @@ function Chart({ stats, points, max, threshold = 0, caption, unit, color, areas,
   const gap = 180
   const x = (at) => ((at - stats.start) * 1000) / span
   const scale = max ?? Math.max(1, threshold, ...points.map(([, value]) => value))
+  const height = 46
   const y = (v) => 40 - (35 * v) / scale
+  const limit = threshold > 0 ? count(threshold) + ' ' + unit : null
+  const limitY = y(threshold)
   let d = ''
   for (let i = 0; !areas && i < points.length; i++) {
     const [at, v, gapBefore] = points[i],
@@ -129,7 +132,7 @@ function Chart({ stats, points, max, threshold = 0, caption, unit, color, areas,
               role: 'slider',
               tabIndex: 0,
               'aria-label': caption + ' readings',
-              'aria-description': threshold > 0 ? 'Current limit ' + count(threshold) + ' ' + unit : undefined,
+              'aria-description': limit ? 'Current limit ' + limit : undefined,
               'aria-valuemin': 1,
               'aria-valuemax': points.length,
               'aria-valuenow': cursor < 0 ? points.length : cursor + 1,
@@ -159,13 +162,14 @@ function Chart({ stats, points, max, threshold = 0, caption, unit, color, areas,
             }
           : {})}
       >
-        <svg viewBox="0 0 1000 46" preserveAspectRatio="none" height="46" width="100%" aria-hidden="true">
-          {threshold > 0 && (
+        <svg viewBox={`0 0 1000 ${height}`} preserveAspectRatio="none" height={height} width="100%" aria-hidden="true">
+          {limit && (
             <line
               x1="0"
               x2="1000"
-              y1={y(threshold)}
-              y2={y(threshold)}
+              y1={limitY}
+              y2={limitY}
+              strokeDasharray="4 3"
               stroke="var(--gl-red)"
               strokeOpacity="0.6"
               strokeWidth="1"
@@ -184,6 +188,11 @@ function Chart({ stats, points, max, threshold = 0, caption, unit, color, areas,
             />
           )}
         </svg>
+        {limit && (
+          <span className="gl-chart-limit" aria-hidden="true" style={{ top: pct((limitY * 100) / height) }}>
+            {limit}
+          </span>
+        )}
         {cursor >= 0 && last && (
           <>
             <span className="gl-marker-line" style={{ left: pct(x(last[0]) / 10) }} />

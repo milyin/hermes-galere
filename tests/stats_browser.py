@@ -100,10 +100,19 @@ def scenarios(w):
     expect(limits.locator("b")).to_have_text(
         ["Available memory", "CPU", "Hermes free disk", "Scratch disk free space · Portside"]
     )
-    for row, y in zip(limits.all(), [22.5, 12, 31.25, 5], strict=True):
+    values = ["4,096 MiB", "80 %", "16,384 MiB", "16,384 MiB"]
+    for row, y, value in zip(limits.all(), [22.5, 12, 31.25, 5], values, strict=True):
         line = row.locator("line")
         assert float(line.get_attribute("y1")) == float(line.get_attribute("y2")) == y
-    expect(primary.locator("line")).to_have_count(0)
+        assert line.get_attribute("stroke-dasharray")
+        label = row.locator(".gl-chart-limit")
+        expect(label).to_have_text(value)
+        expect(row.get_by_role("slider")).to_have_accessible_description("Current limit " + value)
+        start = line.bounding_box()
+        box = label.bounding_box()
+        assert abs(box["x"] - start["x"]) <= 2
+        assert abs(box["y"] + box["height"] / 2 - start["y"]) <= 1
+    expect(primary.locator("line, .gl-chart-limit")).to_have_count(0)
     w.audit("timeline")
     w.field("Tasks").uncheck()
     expect(task).to_have_count(0)
@@ -161,6 +170,7 @@ def scenarios(w):
     home.service.operator("settings", dict(settings=dict(memory_mib=0, cpu_percent=0, disk_mib=0)))
     w.click("Refresh")
     expect(limits).to_have_count(0)
+    expect(w.root.locator(".gl-chart-limit")).to_have_count(0)
     expect(primary).to_be_visible()
     home.now += 750
     w.click("Refresh")

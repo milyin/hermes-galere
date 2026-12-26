@@ -1128,6 +1128,17 @@
   height: 100%;
   position: absolute;
 }
+.gl-chart-limit {
+  position: absolute;
+  left: 1px;
+  transform: translateY(-50%);
+  padding: 0 3px;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--danger);
+  background: var(--paper);
+  pointer-events: none;
+}
 .gl-track .gl-wait,
 .gl-legend .gl-stripe {
   background: repeating-linear-gradient(
