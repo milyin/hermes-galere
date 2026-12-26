@@ -351,7 +351,7 @@ repositories:
 </tr>
 <tr>
 <td>Worker</td>
-<td><code>harness</code> is <code>codex</code> (default) or <code>copilot</code>. Copilot also accepts <code>effort: max</code> when the model offers it. <code>role</code> is <code>Developer</code>, <code>Reviewer</code>, <code>Merger</code>, <code>Architect</code> or <code>Custom</code>. The <code>prompt</code> describes the role’s goals. An empty prompt uses its default goal. Assign Apps in <code>project.yaml</code>.</td>
+<td><code>harness</code> is <code>codex</code> (default), <code>copilot</code> or <code>ollama</code>. Ollama uses an installed tag and normalizes <code>effort</code> to <code>none</code>. Only Ollama accepts <code>ollama_shell: true</code> for <a href="/hermes-galere/docs/setup/#how-ollama-runs">full command access</a>. It defaults to false. Copilot also accepts <code>effort: max</code> when the model offers it. <code>role</code> is <code>Developer</code>, <code>Reviewer</code>, <code>Merger</code>, <code>Architect</code> or <code>Custom</code>. The <code>prompt</code> describes the role’s goals. An empty prompt uses its default goal. Assign Apps in <code>project.yaml</code>.</td>
 </tr>
 <tr>
 <td>Pipeline</td>
@@ -363,7 +363,7 @@ repositories:
 </tr>
 </tbody>
 </table></div>
-<p>To mix tools, edit the existing <code>workers</code> entries in <code>workflow.yaml</code>. This fragment shows just the two Workers involved. Keep the remaining Workers, role prompts and other workflow fields.</p>
+<p>To mix tools, edit <code>Developer</code> and <code>Reviewer</code> under <code>workers</code> in <code>workflow.yaml</code>. Add <code>Librarian</code> as a new Worker for local text tasks. Keep the remaining Workers, role prompts and other workflow fields.</p>
 <pre><code class="language-yaml">workers:
   Developer:
     role: Developer
@@ -375,8 +375,14 @@ repositories:
     harness: copilot
     model: &quot;&quot;
     effort: high
+  Librarian:
+    role: Custom
+    harness: ollama
+    model: qwen2.5-coder:7b
+    effort: none
+    prompt: Summarize recent commits. Keep the commit hashes.
 </code></pre>
-<p>An empty model uses the <a href="/hermes-galere/docs/pipelines/#choose-a-model-and-instructions">CLI default</a>. In <strong>Workflow → Team</strong>, choose <strong>Load Codex models</strong> or <strong>Load Copilot models</strong> to check model names and available effort levels. The wizard can start a new team entirely on Copilot when that is the only CLI ready. Existing files that omit <code>harness</code> continue to use Codex.</p>
+<p>An empty model uses the <a href="/hermes-galere/docs/pipelines/#choose-a-model-and-instructions">harness default</a>. In <strong>Workflow → Team</strong>, choose <strong>Load Codex models</strong>, <strong>Load Copilot models</strong> or <strong>Load Ollama models</strong> to check model names and available effort levels. The wizard can start a new team on the only available harness. Ollama starts with shell access off. Existing files that omit <code>harness</code> continue to use Codex.</p>
 <h3 id="step-and-placement">Step and placement<a class="permalink" href="#step-and-placement" aria-label="Link to Step and placement">#</a></h3>
 <p>A Worker operation describes the work. A pipeline step places that operation in a route. The operation prompt accepts up to 65,536 characters. Include <code>{{choices}}</code> once. Write <code>\{{choices}}</code> to show that text literally in an example. Each of the 1–64 choices has a prompt up to 4,096 characters. Set <code>publish</code> to a <a href="/hermes-galere/docs/contracts/#built-in-operations">publication type</a> to require an attributed GitHub publication. For example, <code>publish: proposal</code> supplies the <code>links.proposal</code> requirement. The optional <code>require</code> list adds <code>reason</code> or other named links such as <code>links.benchmark</code>.</p>
 <p>This excerpt defines a reusable operation and a position that uses it. The other positions in this example already exist in the supplied <code>develop</code> pipeline.</p>

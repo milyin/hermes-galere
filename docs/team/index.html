@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Who does what in Galère? · Galère</title>
-  <meta name="description" content="You give Galère work through GitHub issues. Two kinds of agent take it from there. Staff run the workflow in Hermes. Workers use Codex or GitHub Copilot to do the work in your repositories. You pick the tool for each Worker. You decide whether to accept the result.">
+  <meta name="description" content="You give Galère work through GitHub issues. Two kinds of agent take it from there. Staff run the workflow in Hermes. Workers use Codex, GitHub Copilot or local Ollama to do the work in your repositories. You pick the tool for each Worker. You decide whether to accept the result.">
   <meta name="theme-color" content="#105d55">
   
   <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/team/">
   <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/team/">
   <meta property="og:title" content="Who does what in Galère?">
-  <meta property="og:description" content="You give Galère work through GitHub issues. Two kinds of agent take it from there. Staff run the workflow in Hermes. Workers use Codex or GitHub Copilot to do the work in your repositories. You pick the tool for each Worker. You decide whether to accept the result.">
+  <meta property="og:description" content="You give Galère work through GitHub issues. Two kinds of agent take it from there. Staff run the workflow in Hermes. Workers use Codex, GitHub Copilot or local Ollama to do the work in your repositories. You pick the tool for each Worker. You decide whether to accept the result.">
   <meta property="og:site_name" content="Galère">
   <meta property="og:type" content="article">
   <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
@@ -93,7 +93,7 @@
       <main id="content" tabindex="-1">
         <div class="crumb"><a href="/hermes-galere/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Get started</div>
         <article class=""><h1 id="who-does-what-in-galère">Who does what in Galère?</h1>
-<p>You give Galère work through GitHub issues. Two kinds of agent take it from there. <strong>Staff</strong> run the workflow in Hermes. <strong>Workers</strong> use Codex or GitHub Copilot to do the work in your repositories. You pick the tool for each Worker. You decide whether to accept the result.</p>
+<p>You give Galère work through GitHub issues. Two kinds of agent take it from there. <strong>Staff</strong> run the workflow in Hermes. <strong>Workers</strong> use Codex, GitHub Copilot or <a href="/hermes-galere/docs/setup/#how-ollama-runs">local Ollama</a> to do the work in your repositories. You pick the tool for each Worker. You decide whether to accept the result.</p>
 <h2 id="accounts-at-a-glance">Accounts at a glance<a class="permalink" href="#accounts-at-a-glance" aria-label="Link to Accounts at a glance">#</a></h2>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
@@ -121,8 +121,8 @@
 </tr>
 <tr>
 <td>Run Workers</td>
-<td>A sign-in for each coding CLI your team uses</td>
-<td>As the user running Hermes, sign in with <code>codex login</code>, <code>copilot login</code> or both. In <strong>Settings → System → <a href="/hermes-galere/docs/setup/#prerequisites">Prerequisites</a></strong> choose <strong>Check again</strong>.</td>
+<td>Access to each selected harness</td>
+<td>As the user running Hermes, check <code>hermes galere-local --list</code> for Ollama or sign in with <code>codex login</code> or <code>copilot login</code> as needed. In <strong>Settings → System → <a href="/hermes-galere/docs/setup/#prerequisites">Prerequisites</a></strong> choose <strong>Check again</strong>.</td>
 </tr>
 </tbody>
 </table></div>
@@ -147,7 +147,7 @@
 <h3 id="repair-service">Repair Service<a class="permalink" href="#repair-service" aria-label="Link to Repair Service">#</a></h3>
 <p>Shared by all projects. Investigates faults in Galère, can apply an exact local state change after your authorization in Forum and tests code repairs in separate Git checkouts. It can install local Galère fixes automatically. After an update it closes covered repairs, retests and adapts confirmed regressions and postpones uncertain fixes until another incident. Publishing a Galère issue and pull request requires your confirmation. For Hermes Agent defects, you can separately <a href="/hermes-galere/docs/maintenance/#publish-a-hermes-repair">authorize an upstream pull request</a> in Forum. You can also ask this profile to <a href="/hermes-galere/docs/configuration/#merge-a-template-update">suggest a template conflict resolution</a>. That request produces text for review without installing a patch or saving configuration. <a href="/hermes-galere/docs/maintenance/#review-a-local-repair">Inspect a repair and plan a rollback</a>.</p>
 <h2 id="workers">Workers<a class="permalink" href="#workers" aria-label="Link to Workers">#</a></h2>
-<p>Workers are named coding agents. Galère starts the Worker’s chosen CLI and passes links to the issue and relevant material. A Worker reads the sources, works in its own local checkout and uses regular project tools such as Git, <code>gh</code> and your test commands. It returns a result and links. Galère updates the card.</p>
+<p>Workers are named coding agents. Galère starts the Worker’s chosen harness and passes links to the issue and relevant material. A Worker reads the sources, works in its own local checkout and uses regular project tools such as Git, <code>gh</code> and your test commands. It returns a result and links. Galère updates the card.</p>
 <div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
 <thead>
 <tr>
@@ -180,9 +180,10 @@
 </tbody>
 </table></div>
 <p>A <strong>harness</strong> is the program Galère uses to start and resume a Worker. In <a href="/hermes-galere/docs/pipelines/#choose-a-model-and-instructions">Workflow → Team</a>, you could choose Codex CLI for Developer and GitHub Copilot CLI for Reviewer. Each keeps a separate conversation on the same card. A <strong>model</strong> is the AI that program calls. <strong>Reasoning effort</strong> is a request to that model for how much reasoning to use. Check model support before overriding the default.</p>
+<p>Ollama Workers start read-only. They can summarize text and the last five commit subjects from each of the first eight checkouts. Their dialogue uses recent redacted session logs and has no interactive CLI to resume. See <a href="/hermes-galere/docs/setup/#how-ollama-runs">local setup and permissions</a>.</p>
 <p>A Worker keeps a <a href="/hermes-galere/docs/cards/#sessions-and-workspaces">session and local checkouts</a> for each active card. A scheduled Worker starts a new session each time. <a href="/hermes-galere/docs/pipelines/#worker-memory">Worker memory</a> carries notes between tasks in the same project.</p>
 <h2 id="what-runs-with-your-permissions">What runs with your permissions<a class="permalink" href="#what-runs-with-your-permissions" aria-label="Link to What runs with your permissions">#</a></h2>
-<p>Use trusted repositories and protect the gateway account. All Staff can run terminal commands under Hermes policy. On a local terminal, this can include host files and the network. Workers can run commands without asking, use the network and change any file the Hermes account can change, including files outside their checkouts. Galère requests full access for its <a href="/hermes-galere/docs/setup/#how-codex-runs">Codex</a> and <a href="/hermes-galere/docs/setup/#how-copilot-runs">Copilot</a> sessions. Workers publish through the App. Limit the App’s permissions and keep branch protections in place. Hermes and the coding tools can incur charges while the WebApp is closed.</p>
+<p>Use trusted repositories and protect the gateway account. All Staff can run terminal commands under Hermes policy. On a local terminal, this can include host files and the network. Workers with shell access can run commands without asking, use the network and change any file the Hermes account can change, including files outside their checkouts. Galère requests full access for its <a href="/hermes-galere/docs/setup/#how-codex-runs">Codex</a> and <a href="/hermes-galere/docs/setup/#how-copilot-runs">Copilot</a> sessions. Workers publish through the App. Limit the App’s permissions and keep branch protections in place. Hermes and the coding tools can incur charges while the WebApp is closed.</p>
 <p><a href="/hermes-galere/docs/setup/#check-gateway-tools">Prepare the accounts</a> or <a href="/hermes-galere/docs/first-issue/">follow one issue through the team</a>.</p>
 </article>
         <a class="source" href="https://github.com/milyin/hermes-galere/blob/main/docs/TEAM.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
