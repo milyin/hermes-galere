@@ -456,7 +456,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>remove</code></td>
-<td><code>project</code>. Stops its work and removes local checkouts, configuration and managed project profiles. Verify backup first. If still stopping, wait for the runs to exit before retrying.</td>
+<td><code>project</code>. Stops its work and removes local checkouts, configuration and managed project profiles. Verify backup first. If removal is deferred, retry after the scheduler collects saved results and any Ollama background commands exit. If still stopping, wait for the runs to exit before retrying.</td>
 </tr>
 </tbody>
 </table></div>
