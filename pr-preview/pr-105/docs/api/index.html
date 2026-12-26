@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Galère interfaces · Galère</title>
+  <meta name="description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.9.0.">
+  <meta name="theme-color" content="#105d55">
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="canonical" href="https://milyin.github.io/hermes-galere/docs/api/">
+  <meta property="og:url" content="https://milyin.github.io/hermes-galere/docs/api/">
+  <meta property="og:title" content="Galère interfaces">
+  <meta property="og:description" content="Use the WebApp for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.9.0.">
+  <meta property="og:site_name" content="Galère">
+  <meta property="og:type" content="article">
+  <meta property="og:image" content="https://milyin.github.io/hermes-galere/docs/images/overview.png">
+  <meta property="og:image:alt" content="Galère project overview in Hermes with simulated work">
+  <link rel="icon" type="image/svg+xml" href="/hermes-galere/pr-preview/pr-105/assets/galere.svg">
+  <link rel="preload" href="/hermes-galere/pr-preview/pr-105/assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/hermes-galere/pr-preview/pr-105/assets/site.css">
+  <script defer src="/hermes-galere/pr-preview/pr-105/assets/site.js"></script>
+</head>
+<body class="guide" data-base="/hermes-galere/pr-preview/pr-105/">
+  <a class="skip" href="#content">Skip to content</a>
+  <div class="preview">Preview of <a href="https://github.com/milyin/hermes-galere/pull/105">PR #105</a><span aria-hidden="true"> · </span><a href="/hermes-galere/">Go to the published site</a></div>
+  <header class="masthead">
+    <div class="wrap bar">
+      <a class="brand" href="/hermes-galere/pr-preview/pr-105/"><img width="34" height="34" src="/hermes-galere/pr-preview/pr-105/assets/galere.svg" alt="">Galère</a>
+      <nav aria-label="Main">
+        <a class="tour" href="/hermes-galere/pr-preview/pr-105/#how-it-works">How it works</a>
+        <a href="/hermes-galere/pr-preview/pr-105/docs/" aria-current="true">Docs</a>
+        <a href="https://github.com/milyin/hermes-galere">GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+      </nav>
+      <button class="open-search" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k" hidden>
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg><span>Search documentation</span><kbd>⌘ K</kbd>
+      </button>
+    </div>
+  </header>
+  
+    <div class="docs-layout">
+      <div class="sidebar">
+        <button type="button" class="topics" aria-controls="topics" aria-expanded="false" hidden><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg> Browse docs <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></button>
+        <nav id="topics" aria-label="Documentation">
+    <p>Get started</p>
+    <a href="/hermes-galere/pr-preview/pr-105/docs/" >Documentation</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/team/" >People and accounts</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/setup/" >Install Galère</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/github-app/" >Create a GitHub App</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/keys/" >Import a private key</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/connect/" >Connect a project</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/first-issue/" >Your first issue</a>
+    <p>Run a project</p>
+    <a href="/hermes-galere/pr-preview/pr-105/docs/webapp/" >WebApp tour</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/cards/" >Cards and approvals</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/forum/" >Forum and Staff messages</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/delivery/" >Follow a delivery</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/pipelines/" >Team and pipelines</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/schedules/" >Schedules and Stats</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/projects/" >Multiple repositories</a>
+    <p>Maintain Galère</p>
+    <a href="/hermes-galere/pr-preview/pr-105/docs/backup/" >Backup and restore</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/maintenance/" >Updates and repairs</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/troubleshooting/" >Troubleshooting</a>
+    <p>Reference</p>
+    <a href="/hermes-galere/pr-preview/pr-105/docs/configuration/" >Configuration</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/api/" aria-current="page">WebApp, CLI and Staff API</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/contracts/" >Runtime contracts</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/verification/" >Verification and limits</a>
+    <p>Contribute</p>
+    <a href="/hermes-galere/pr-preview/pr-105/docs/testing/" >Testing Galère</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/scenarios/" >Write a scenario</a>
+    
+    <a href="/hermes-galere/pr-preview/pr-105/docs/site/" >Work on this site</a></nav>
+      </div>
+      <main id="content" tabindex="-1">
+        <div class="crumb"><a href="/hermes-galere/pr-preview/pr-105/docs/"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6C8 3 6 4 2 4v14c4 0 6-1 10 2 4-3 6-2 10-2V4c-4 0-6-1-10 2v14"/></svg> Docs</a> <span>/</span> Reference</div>
+        <article class=""><h1 id="galère-interfaces">Galère interfaces</h1>
+<p>Use <a href="/hermes-galere/pr-preview/pr-105/docs/setup/">the WebApp</a> for daily operation. This reference is for maintainers of the shipped WebApp and people diagnosing a plugin or Staff call. It describes Galère 0.9.0.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Goal</th>
+<th>Start here</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Import or rotate a private key</td>
+<td><a href="/hermes-galere/pr-preview/pr-105/docs/keys/#3-import-the-private-key">WebApp or terminal import</a> in the default Hermes profile</td>
+</tr>
+<tr>
+<td>Inspect the current project without changing it</td>
+<td><a href="/hermes-galere/pr-preview/pr-105/docs/api/#first-read">Read the overview</a></td>
+</tr>
+<tr>
+<td>Verify the active plugin, API and tab</td>
+<td><a href="/hermes-galere/pr-preview/pr-105/docs/api/#installation-checks">Installation checks</a></td>
+</tr>
+<tr>
+<td>Check a schedule or project draft locally</td>
+<td><a href="/hermes-galere/pr-preview/pr-105/docs/api/#read-actions">Read actions</a></td>
+</tr>
+<tr>
+<td>Check GitHub access or update a project</td>
+<td><a href="/hermes-galere/pr-preview/pr-105/docs/api/#operator-actions">Operator actions</a></td>
+</tr>
+<tr>
+<td>Look up a Staff member’s commands</td>
+<td><a href="/hermes-galere/pr-preview/pr-105/docs/api/#staff-tool">Staff tool</a></td>
+</tr>
+<tr>
+<td>Understand what a state transition does</td>
+<td><a href="/hermes-galere/pr-preview/pr-105/docs/contracts/">Card protocol</a></td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="first-read">First read<a class="permalink" href="#first-read" aria-label="Link to First read">#</a></h2>
+<p>Use the <a href="https://hermesagent.com/docs/developer-guide/desktop-plugin-sdk">Hermes plugin SDK</a> from the Galère component. Hermes supplies authentication and profile selection for <code>ctx.rest</code> under <code>/api/plugins/galere</code>. Keep the work inside this boundary. There is no separate Galère listener or API key. An operator using the WebApp with a managed profile selected still has operator controls. A Staff tool call is role-scoped.</p>
+<pre><code class="language-js">const reply = await ctx.rest('/view', {
+  method: 'POST',
+  body: { action: 'overview' }
+})
+if (!reply.ok) throw new Error(reply.error)
+const { projects, project, cards, cron, hermes_paused } = reply.value
+</code></pre>
+<p>An empty installation returns an empty project list and <code>project: null</code>. Use the full <code>project.id</code> in subsequent calls. The display name and shortened IDs are for people. The project’s <code>paused</code> flag, installation’s <code>cron.enabled</code> and Hermes’ <code>hermes_paused</code> are independent. Compare the last <code>pulse</code> with <code>now</code> to check for recent activity. <code>GET /status</code> returns a small unwrapped object with <code>version</code>, <code>staff</code>, <code>cron</code> and project IDs and pause flags.</p>
+<h3 id="requests-and-errors">Requests and errors<a class="permalink" href="#requests-and-errors" aria-label="Link to Requests and errors">#</a></h3>
+<p>Send JSON to <code>POST /view</code> or <code>POST /action</code>. The top-level object must contain a string <code>action</code> and may include a <code>data</code> object. Here is a read-only request to preview three weekday occurrences.</p>
+<pre><code class="language-json">{&quot;action&quot;:&quot;schedule_preview&quot;,&quot;data&quot;:{&quot;cron&quot;:&quot;0 8 * * 1-5&quot;}}
+</code></pre>
+<ul>
+<li>A successful call returns <code>{&quot;ok&quot;:true,&quot;value&quot;:...}</code>. Check the value too. For example, <code>run</code> can skip an occurrence and <code>sync</code> can report a conflict.</li>
+<li>An optional top-level <code>trace</code> on <code>/action</code> groups related calls in the <a href="/hermes-galere/pr-preview/pr-105/docs/schedules/#diagnostic-log">diagnostic log</a>. Use 20 random lowercase hexadecimal characters for each attempt. A retry should get a fresh value. This field only helps filter the log. It gives no authority and does not prevent duplicate execution.</li>
+<li>A refused operation returns <code>ok: false</code> and an actionable <code>error</code>. Optional <code>fields</code> maps dotted paths such as <code>repositories.0.branch</code> to corrections. Array indices start at zero. Retain the draft, display the hint beside its field and focus the first invalid control.</li>
+<li>An invalid request envelope returns HTTP 422 with <code>detail</code>. Use JSON numbers for IDs supplied by GitHub and real booleans for switches. Internal Galère IDs are strings.</li>
+<li>If the connection fails during a change, reread the state before repeating the request. Creating a project, queueing a message and running a schedule can have effects even if the reply is lost.</li>
+<li>Responses can include private links, code, transcripts and prompts. Keep them out of public logs. Never include a key in an action, project document, chat or Staff call.</li>
+</ul>
+<h3 id="installation-checks">Installation checks<a class="permalink" href="#installation-checks" aria-label="Link to Installation checks">#</a></h3>
+<p>From 0.1.1, the <code>overview</code> value and <code>GET /status</code> include two build identifiers. <code>build</code> was captured when the WebApp API loaded. <code>installed_build</code> comes from the current dashboard manifest on disk. Two releases can have the same version string and different build identifiers.</p>
+<p>The WebApp compares these with the identifier compiled into its own bundle before running any checks. It also sends that identifier as the optional top-level <code>build</code> field on requests. Existing clients can omit it. A mismatch on <code>/action</code> or <code>/github-key</code> returns <code>ok: false</code> with <code>error</code> and <code>recovery</code> before running the operation. Read requests remain available so the client can check again.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th><code>recovery</code></th>
+<th>What the client should do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>incomplete</code></td>
+<td>Wait for file replacement to finish. If it persists, verify the installation.</td>
+</tr>
+<tr>
+<td><code>reload</code></td>
+<td>Preserve unsaved input and tell the operator to reload the tab.</td>
+</tr>
+<tr>
+<td><code>restart</code></td>
+<td>Wait for the gateway to reload the plugin. If needed, arrange a gateway restart with the operator.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Check the result body even on HTTP 200. Preserve the draft during recovery and leave it to the operator to retry a write. An API predating these fields calls for <a href="/hermes-galere/pr-preview/pr-105/docs/maintenance/#verify-an-update">the same gateway check</a> before sending new commands.</p>
+<p>When the mounted HTTP API is older, the WebApp can reach the reloaded plugin with the authenticated Hermes RPC <code>plugin.galere.webapp</code>. The <code>route</code> parameter accepts <code>status</code>, <code>view</code>, <code>action</code> or <code>github-key</code>. The read-only <code>status</code> result contains <code>version</code>, <code>build</code> and <code>installed_build</code>. The other three routes take the corresponding HTTP envelope in <code>body</code> with a required <code>build</code> and return the same response as the HTTP handler. The WebApp checks a read-only <code>overview</code> over this connection before using it. It never retries a write on another connection.</p>
+<p>In the default profile, <code>hermes galere-check [--expect COMMIT] [--require-http] [--refresh-http] [--refresh-staff]</code> verifies the runtime files and queries the gateway RPC, <code>GET /status</code> and each managed Staff profile’s own RPC. It exits nonzero if it cannot verify the running plugin, a managed profile or the requested commit. When only the mounted HTTP API is older, the WebApp can continue through the gateway. The command reports this and exits zero unless <code>--require-http</code> was supplied. Use that flag in scripts that call HTTP endpoints directly.</p>
+<p>By default the command only checks the running installation. Two options request changes.</p>
+<ul>
+<li><code>--refresh-http</code> requests <a href="/hermes-galere/pr-preview/pr-105/docs/maintenance/#refresh-the-http-api">a live API reload</a> only when the gateway matches and the mounted API is older. The command exits nonzero if the reload fails or the new builds cannot be confirmed on the same gateway.</li>
+<li><code>--refresh-staff</code> requests a plugin reload from Hermes for each idle managed profile that failed verification, then checks its build again. Active Galère turns can finish first.</li>
+</ul>
+<p>See <a href="/hermes-galere/pr-preview/pr-105/docs/maintenance/#verify-an-update">Verify an update</a> for recovery. The command never starts a gateway, opens a conversation or probes GitHub. It cannot inspect an open browser tab.</p>
+<h2 id="read-actions">Read actions<a class="permalink" href="#read-actions" aria-label="Link to Read actions">#</a></h2>
+<p>Times are Unix seconds. Cron expressions use five numeric fields in UTC. Convert preview and run times to the reader’s time zone when displaying them.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th><code>/view</code> action</th>
+<th><code>data</code> and result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>overview</code></td>
+<td>Optional <code>project</code>. Returns the selected project, its configuration and revision, other projects, profiles, cards, schedules, operational notices, a <code>forum</code> summary, resource sample and installation state. <code>catalog.builtins</code> lists available checks. <code>catalog.waits</code> lists decisions. <code>catalog.publications</code> describes publication types, their required fields and the fields for external tasks. Without a selection the first available project opens. The <code>prerequisites</code> flags cover executable discovery only. Use <code>check_prerequisites</code> to test configuration. <code>background</code> lists active installation operations. <code>release</code> holds the last observed upstream version, revision and build. <code>local_patch</code> identifies the active Git replacement, base, build and repair IDs. Either can be null. <code>pending_reviews</code> counts repairs awaiting reassessment. <code>awaiting_collection</code> on a run means a reply awaits reconciliation.</td>
+</tr>
+<tr>
+<td><code>github_apps</code></td>
+<td>Default profile only. Lists locally saved App IDs with <code>used_by</code> and a <code>slug</code> when known. No GitHub requests. The <code>overview</code> response includes <code>service_apps</code> keyed by assigned service role and <code>repair_app</code> for enabled publication only.</td>
+</tr>
+<tr>
+<td><code>template</code></td>
+<td><code>config</code> and optional <code>workflow</code> text. Validate and expand project defaults in memory. Use the complete result as an editable draft.</td>
+</tr>
+<tr>
+<td><code>preview</code></td>
+<td>For one Worker step, send <code>project</code> and <code>definition</code>. For a position, send <code>config</code>, <code>pipeline</code> and <code>state</code>. Both accept optional sample <code>links</code> and a serialized <code>reply</code> with request ID <code>preview</code>. Returns <code>prompt</code>, <code>contract</code>, <code>schema</code>, <code>links</code> and any reply validation result. Only a position can return a <code>destination</code>. No model or GitHub call.</td>
+</tr>
+<tr>
+<td><code>documents</code></td>
+<td><code>project</code>, <code>revision</code> and <code>op</code>, default <code>open</code>. <a href="/hermes-galere/pr-preview/pr-105/docs/api/#preview-a-configuration-edit">Read or preview the YAML pair</a> without touching Git.</td>
+</tr>
+<tr>
+<td><code>merge_proposal</code></td>
+<td><code>project</code>, <code>run</code> and original conflicted <code>text</code>. Returns <code>status</code> of <code>running</code> or <code>ready</code>. The latter includes <code>reason</code> and proposed <code>text</code>. A stale revision or draft is rejected.</td>
+</tr>
+<tr>
+<td><code>schedule_preview</code></td>
+<td><code>cron</code>. Next three timestamps. No job is scheduled.</td>
+</tr>
+<tr>
+<td><code>detail</code></td>
+<td><code>card</code>. Card status, dependencies, events, sessions, runs, queued message IDs and <code>topics</code> linked to the card. <code>cleanup_pending</code> stays true until the active card directory is released. <code>saved_workspaces</code> lists recovery events (<code>seq</code>, <code>message</code>) newest first, including entries older than the recent activity window. <code>terminal</code> names the Worker in control or is null. A current Codex or Copilot session can include <code>command</code> for the operator to copy. It contains no credentials.</td>
+</tr>
+<tr>
+<td><code>session</code></td>
+<td><code>run</code> and optional byte <code>offset</code>, initially 0. Append <code>items</code>, then pass the returned <code>offset</code> on the next read. Drain remaining items after <code>done</code>. An expired log may be empty. Reading never takes control.</td>
+</tr>
+<tr>
+<td><code>runs</code></td>
+<td>Required <code>project</code>. Returns <code>rows</code> for the project and shared jobs, with one entry per execution or skipped occurrence. Optional <code>scope</code> is <code>project</code> or <code>installation</code>. See <a href="/hermes-galere/pr-preview/pr-105/docs/api/#read-run-history">run filters</a>.</td>
+</tr>
+<tr>
+<td><code>activity</code></td>
+<td>Optional <code>project</code>, <code>card</code>, <code>limit</code> (default 120, maximum 500) and <code>before</code> (exclusive event sequence). Newest first. A background event can carry <code>log_id</code> and <code>log_action</code> while the matching entry remains in <code>diagnostics</code>. Use <code>run</code> for agent session logs.</td>
+</tr>
+<tr>
+<td><code>diagnostics</code></td>
+<td>No fields. Recent operation logs across the installation. Each entry has an ID, action, state, build, start time, update time and steps. Completed operations include a finish time. A failed update can include a fixed local <code>reason</code> without CLI output. A manual job can include its run ID. See <a href="/hermes-galere/pr-preview/pr-105/docs/schedules/#diagnostic-log">Diagnostic log</a>.</td>
+</tr>
+<tr>
+<td><code>check_scratch</code></td>
+<td>Supply <code>workspace_root</code> as an absolute directory or an empty string for Hermes storage. Returns <code>ok</code> or a field <code>error</code> without changing the project.</td>
+</tr>
+<tr>
+<td><code>workspace_usage</code></td>
+<td>Optional <code>project</code> and <code>card</code> filters. Returns a map from non-deleted card IDs to allocated bytes across all Workers in each card’s saved folder. Uses <code>du -sk</code> (KiB precision) and caches measurements for up to a minute. A missing folder returns zero even if a previous size was cached. An inaccessible root or failed measurement returns null.</td>
+</tr>
+<tr>
+<td><code>stats</code></td>
+<td>Optional <code>project</code>, otherwise all. Use <code>start</code> and <code>end</code> or <code>span</code> in seconds and <code>step</code> windows back (0 for current). Returns timeline, usage and <code>validation</code> data. Each rejected reply records the field, category, attempt, Worker settings, pipeline revision, step, run and eventual outcome. Timeline runs can include a whole-run count in <code>metrics.tokens</code>. Samples retain <code>disk_mib</code> for Hermes storage. Optional <code>cpu_temperatures_c</code> maps each recognized CPU sensor name to its reading in °C. A temperature refusal has <code>reason</code> set to <code>cpu_temperature</code> and records <code>hottest_cpu_c</code> and <code>temperature_limit_c</code>. Optional <code>workspace_disks</code> maps each additional device ID to <code>free_mib</code> and the IDs of its <code>projects</code>. Shared devices appear once. Machine samples can also include <code>quotas.codex.primary</code> and <code>quotas.codex.secondary</code> with <code>remaining</code> (0–100 percent) and optional <code>minutes</code> (window length). A missing window has no reading.</td>
+</tr>
+<tr>
+<td><code>forum.list</code>, <code>forum.read</code>, <code>forum.members</code></td>
+<td><a href="/hermes-galere/pr-preview/pr-105/docs/api/#forum">Forum topics, posts and participants</a>.</td>
+</tr>
+<tr>
+<td><code>memory</code></td>
+<td><code>project</code> and <code>worker</code> name. Returns that Worker’s local project notes.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Try this minimal <code>template</code> request without credentials. It validates the document without contacting GitHub. All values are illustrative.</p>
+<pre><code class="language-json">{
+  &quot;action&quot;: &quot;template&quot;,
+  &quot;data&quot;: {
+    &quot;config&quot;: {
+      &quot;name&quot;: &quot;Widget&quot;,
+      &quot;operator&quot;: &quot;alex&quot;,
+      &quot;label&quot;: &quot;galere-main&quot;,
+      &quot;repositories&quot;: [{&quot;name&quot;: &quot;acme/widget&quot;, &quot;branch&quot;: &quot;main&quot;}],
+      &quot;apps&quot;: {&quot;default&quot;: {&quot;id&quot;: 123456, &quot;slug&quot;: &quot;galere-acme&quot;, &quot;installation&quot;: 987654}}
+    }
+  }
+}
+</code></pre>
+<h3 id="read-run-history">Read run history<a class="permalink" href="#read-run-history" aria-label="Link to Read run history">#</a></h3>
+<p>Call <code>runs</code> with the project ID. The newest page comes first. Filter by <code>worker</code>, <code>job</code>, <code>cause</code>, <code>state</code>, <code>result</code>, a text <code>query</code> and an inclusive Unix timestamp <code>since</code>. The <code>active</code> state includes all unfinished runs. Causes include <code>card</code>, <code>dialogue</code>, <code>schedule</code>, <code>manual</code>, <code>idle</code>, <code>evidence</code>, <code>forum</code>, <code>incident</code> and <code>template</code>. A Forum turn has <code>topic</code> and the topic title. Older jobs may have no recorded trigger. A skipped start has <code>state: skipped</code>, a reason and no run ID. If <code>log_id</code> is available, open its diagnostic entry. Use <code>session</code> for actual run IDs.</p>
+<p>Set <code>limit</code> between 1 and 500, default 80. For the next page, send back <code>before</code> exactly as returned, including its cursor string. Keep the same filters. A null cursor means the end of the list.</p>
+<h3 id="preview-a-configuration-edit">Preview a configuration edit<a class="permalink" href="#preview-a-configuration-edit" aria-label="Link to Preview a configuration edit">#</a></h3>
+<p>Use <code>documents</code> with the selected project and its latest configuration revision. The editor works with two strings in <code>files</code>, keyed by <code>project</code> and <code>workflow</code>. The <code>file</code> selector uses the same keys without an extension.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th><code>op</code></th>
+<th>Input and result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>status</code></td>
+<td>Returns <code>pending</code>, the file names (<code>project</code>, <code>workflow</code>) with changed template bases, and <code>different</code>, the saved prompt and definition paths that differ from the installed workflow. Use each project’s <code>revision</code> from <code>overview.projects</code>.</td>
+</tr>
+<tr>
+<td><code>updates</code></td>
+<td>Returns <code>null</code> if the accepted workflow template is current. Otherwise <code>changed</code> lists updated prompt and definition paths and <code>edited</code> lists those with differing local edits.</td>
+</tr>
+<tr>
+<td><code>open</code></td>
+<td>Returns the exact saved <code>files</code>, <code>revision</code> and the <code>base</code> and <code>installed</code> template IDs for each file under <code>templates</code>.</td>
+</tr>
+<tr>
+<td><code>validate</code></td>
+<td>Send <code>files</code>. Returns the expanded <code>config</code> for the two documents and checks linked choices.</td>
+</tr>
+<tr>
+<td><code>format</code></td>
+<td>Send <code>files</code> and the expanded <code>config</code> from a visual edit. Returns patched <code>files</code>. Keep the returned text for subsequent edits.</td>
+</tr>
+<tr>
+<td><code>compare</code></td>
+<td>Send <code>files</code> and <code>file</code>. Returns unified diffs for <code>changes</code> since save, <code>template</code> changes since acceptance, and the <code>local</code> draft compared with the installation.</td>
+</tr>
+<tr>
+<td><code>merge</code></td>
+<td>Send <code>files</code> and <code>file</code>. Returns proposed <code>text</code>, the installed <code>template</code> ID and a count of <code>conflicts</code>. The caller retains the original draft and resolves conflicts before saving.</td>
+</tr>
+</tbody>
+</table></div>
+<p>See the <a href="/hermes-galere/pr-preview/pr-105/docs/configuration/">file format</a> for YAML examples. The expanded version 3 API object keeps the <code>steps</code> key for Worker operations. A pipeline position uses <code>step</code> for a Worker operation, <code>operation</code> for a built-in check or <code>wait</code> for a wait. The corresponding YAML keys are <code>operation</code>, <code>check</code> and <code>wait</code>. The API carries a Worker’s App alias in its <code>app</code> field. Project YAML stores these in <code>worker_apps</code>.</p>
+<h3 id="inspect-a-route">Inspect a route<a class="permalink" href="#inspect-a-route" aria-label="Link to Inspect a route">#</a></h3>
+<p>For the selected project, read <code>overview</code>. Each card exposes <code>pipeline</code> for the selected entry, <code>active_pipeline</code> for the current route and <code>node</code> for the step. The <code>selection</code> object describes queue routing. With <code>manual: false</code>, <code>automatic_pipeline</code> shows the current default for that type of card.</p>
+<p>A waiting card has <code>snapshot: null</code>. At the first successful reservation Galère saves the reachable <code>pipelines</code>, <code>steps</code>, <code>loop_limit</code>, <code>workers</code>, <code>base_prompts</code> and project <code>instructions</code>. The snapshot also includes <code>origin</code>, <code>active</code>, <code>state</code>, a content <code>revision</code> and the configuration Git commit in <code>version</code>. Version 2 graphs keep their inline steps and <code>signals</code>. Older archived cards retain their original format. A pipeline starting with an operator decision captures its definition on acceptance if no Worker has run.</p>
+<p>For a smaller polling response, pass <code>compact: true</code> in the <code>overview</code> data. For each snapshot with a <code>prepared</code> field, combine <code>workflows[snapshot.revision]</code> with the fields on the snapshot. The default response and <code>detail</code> already include the full definition.</p>
+<p>Use <code>activity</code> to inspect <code>pipeline.captured</code> and <code>pipeline.transition</code> for a generation. Each transition identifies the previous step, result and destination. Before the first reservation, local checks can advance a preview with a null revision. A <code>pipeline.loop</code> event records the position, limit and recent choices when a card stalls. The stalled card also exposes <code>loop</code> with <code>position</code>, <code>limit</code> and <code>path</code> until recovery.</p>
+<p>To preview an unused step, pass <code>project</code> and a single <code>definition</code> with <code>worker</code>, <code>prompt</code> and <code>choices</code> to <code>preview</code>. To test a placement, supply the whole <code>config</code> with <code>pipeline: &quot;develop&quot;</code> and <code>state: &quot;develop&quot;</code>. The response includes the rendered step <code>prompt</code>, <code>contract</code> and JSON <code>schema</code>. Copy the sample task from the returned <code>links</code>. Send the same draft with <code>reply</code> set to the serialized string below.</p>
+<pre><code class="language-json">{&quot;request&quot;:&quot;preview&quot;,&quot;status&quot;:&quot;report&quot;,&quot;links&quot;:{&quot;task&quot;:&quot;work:example&quot;,&quot;report&quot;:&quot;work:example#findings&quot;}}
+</code></pre>
+<p>The placement returns <code>destination: {&quot;pipeline&quot;:&quot;report&quot;}</code>. At runtime Galère verifies the signed publication before transferring the same card. A standalone step has no destination. An invalid reply returns a field error in the read result. An invalid graph fails the request. This checks only the <a href="/hermes-galere/pr-preview/pr-105/docs/contracts/#worker-protocol">local contract</a>.</p>
+<h2 id="operator-actions">Operator actions<a class="permalink" href="#operator-actions" aria-label="Link to Operator actions">#</a></h2>
+<p>Use <code>POST /action</code>. Review the selected project and side effects before sending a write. Unlike a WebApp dialog, these operations have no second confirmation. Card commands, <code>say</code>, <code>resume</code> and <code>remove</code> can also trigger reconciliation and dispatch when scheduling is enabled.</p>
+<h3 id="connections-and-configuration">Connections and configuration<a class="permalink" href="#connections-and-configuration" aria-label="Link to Connections and configuration">#</a></h3>
+<p>Run <code>check_prerequisites</code> once on opening <a href="/hermes-galere/pr-preview/pr-105/docs/setup/#prerequisites">Prerequisites</a> and again after setup changes. Keep this action out of the overview polling loop. It runs local probes and contacts GitHub when a key and App ID are available. It starts no model turn. A managed profile uses the default profile’s checks through the installation owner.</p>
+<p>The result contains <code>ready</code> for new projects, <code>can_restore</code> for backups, <code>checks</code>, <code>apps</code> and <code>starter_workers</code> (the names in the supplied workflow). Each check reports <code>available</code>, <code>configured</code>, a <code>requirement</code> (<code>required</code>, <code>optional</code> or <code>at_least_one</code>) and an optional <code>error</code>. Git and GitHub CLI must pass. At least one of <code>checks.codex</code> and <code>checks.copilot</code> must pass. They share <code>group: &quot;coding&quot;</code> and include <code>model</code> when configured. For a standard project, one installation must grant Contents, Issues and Pull requests read and write access. Backups require Contents read and write access.</p>
+<p>The <code>apps</code> list contains numeric IDs. An inspected entry can include a verified <code>slug</code>, a <code>backup</code> flag and an <code>error</code>. When restoring a backup, prefer <code>backup_error</code> if present. It describes only the permissions needed for backups. An ID alone means Galère stopped after finding a usable App or reaching the time limit. Pass <code>app_id</code> to check that entry first. Check the chosen App’s own result even when a different App makes <code>ready</code> true.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Required input and effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>check_update</code></td>
+<td>Default profile and current top-level <code>build</code> required. Runs <code>hermes plugins check-updates --json</code> on demand. Returns Galère’s <code>status</code> of <code>pinned</code>, <code>current</code> or <code>available</code>, with full Git revisions <code>current</code> and <code>latest</code> for the latter two.</td>
+</tr>
+<tr>
+<td><code>update_plugin</code></td>
+<td>Default profile and current top-level <code>build</code> required. Send only <code>current</code> and <code>latest</code> from the confirmed offer in <code>data</code>. Rechecks the offer, runs <code>hermes plugins update galere</code> and verifies the installed Git revision, Python fingerprint and browser bundle. The new build reassesses local repairs just as it does after a native update. Returns <code>revision</code> and <code>build</code>. <a href="/hermes-galere/pr-preview/pr-105/docs/maintenance/#verify-an-update">Verify the running version</a> before retrying an interrupted request.</td>
+</tr>
+<tr>
+<td><code>check_prerequisites</code></td>
+<td>Optional numeric <code>app_id</code> to check first. Returns the readiness report above. No private keys, installation lists or tokens are returned.</td>
+</tr>
+<tr>
+<td><code>discover_app</code></td>
+<td><code>app_id</code> (number) and <code>repository</code> (<code>owner/name</code>). Uses the saved key to read the App and that repository’s installation. Returns only <code>id</code>, <code>slug</code> and <code>installation</code>.</td>
+</tr>
+<tr>
+<td><code>verify</code></td>
+<td>Either a <code>config</code> draft or stored <code>project</code>. Returns one report per repository and assigned App with <code>repository</code>, <code>identity</code>, <code>ready</code> and <code>checks</code>. Each of <code>app</code>, <code>permissions</code>, <code>branch</code>, <code>operator</code> and the GitHub Manager’s <code>label</code> and <code>umbrella</code> has a <code>status</code> (<code>ready</code>, <code>missing</code>, <code>unknown</code> or <code>blocked</code>) and an optional <code>message</code>. The label is always checked. Backup access is separate.</td>
+</tr>
+<tr>
+<td><code>check_tools</code></td>
+<td>Optional <code>harness</code> (<code>codex</code> or <code>copilot</code>) checks only that coding tool. With <code>project</code> and no <code>harness</code>, check all tools selected by the current team and started cards. With neither field, return the first ready tool, preferring Codex. All forms check Git and <code>gh</code> and send no model turn.</td>
+</tr>
+<tr>
+<td><code>check_start</code></td>
+<td><code>project</code>, reviewed <code>revision</code>, current scheduler <code>enabled</code> flag and <code>affected</code> list of active project IDs. Checks for changes while profiles were being prepared, before enabling a shared scheduler. Returns <code>true</code> if the reviewed state still applies.</td>
+</tr>
+<tr>
+<td><code>create</code></td>
+<td><code>config</code> and optional <code>workflow</code> text. Supply the entire contents of a trusted <code>workflow.yaml</code> to use it from the first commit. Rechecks tools, scoped role grants, branches, operator and every repository’s intake and umbrella labels before writing a project. Creates local configuration Git and a paused project. Returns its ID.</td>
+</tr>
+<tr>
+<td><code>restore</code></td>
+<td><code>config</code> with <code>apps</code> and <code>backup</code>. Supply a backup repository <code>name</code>, <code>backup</code> branch and <code>app</code> alias (default <code>default</code>). Checks tools and backup access, fetches settings and Worker notes, returns a new paused project ID. The saved document supplies the base branch.</td>
+</tr>
+<tr>
+<td><code>request_merge</code></td>
+<td>Send <code>project</code>, <code>revision</code>, <code>file</code>, the pre-merge string <code>ours</code> and the exact <code>text</code> and <code>template</code> from a conflicted merge. Starts a metered Repair Service turn and returns its run ID. Poll <code>merge_proposal</code> for up to 24 hours. Review the result before saving.</td>
+</tr>
+<tr>
+<td><code>configure</code></td>
+<td><code>project</code>, current <code>revision</code> and either complete <code>config</code> or both YAML strings in <code>files</code>. Only with <code>files</code>, supply <code>merged</code> to accept template IDs for the corresponding keys after review, for example <code>{&quot;workflow&quot;:&quot;&lt;template ID&gt;&quot;}</code>. Changes to the access requirements must pass a new repository check. Commits and returns the revision. Refresh and reconcile a stale draft before resubmitting. Preserve unrelated fields. For a single pipeline rename, include <code>rename_pipeline: {&quot;from&quot;:&quot;develop&quot;,&quot;to&quot;:&quot;build&quot;}</code>. For a combined edit, use <code>rename_pipelines: {&quot;develop&quot;:&quot;build&quot;,&quot;report&quot;:&quot;analysis&quot;}</code> instead. Each source must be removed, and each target must be a distinct new name with the same input type. Both forms update queued cards and future restarts while preserving active snapshots.</td>
+</tr>
+<tr>
+<td><code>memory</code></td>
+<td><code>project</code>, <code>worker</code> and replacement <code>text</code>. Include <code>expected</code> with the previous note, even if empty, to detect intervening edits. Commits to project Git.</td>
+</tr>
+<tr>
+<td><code>sync</code></td>
+<td><code>project</code>. Pushes backup and merges from the configured base. Empty string means success. On a nonempty message review the warning and backup state.</td>
+</tr>
+<tr>
+<td><code>assign_app</code></td>
+<td>Default profile and current envelope <code>build</code> only. Send <code>role</code> and a saved numeric <code>app_id</code> or null to clear. For <code>Technician</code> and <code>RepairService</code>, include the previous ID as <code>expected</code> (initially null). Changing the Repair Service assignment disables publication. For <code>GitHubManager</code> and <code>ProjectManager</code>, include <code>project</code>, <code>revision</code> and <code>repository</code> to save a repository override in project Git.</td>
+</tr>
+<tr>
+<td><code>remove_app</code></td>
+<td>Default profile and current envelope <code>build</code> only. Send a numeric <code>app_id</code> after confirming removal. Deletes the saved key from Hermes only if no project or service uses it.</td>
+</tr>
+<tr>
+<td><code>repair_access</code></td>
+<td>Default profile and current envelope <code>build</code> only. Provide <code>enabled</code>, the current <code>repair_app</code> from overview as <code>expected</code> (initially null) and, when enabling, the assigned numeric <code>service_apps.RepairService</code> as <code>app_id</code>. Checks the repository grant before enabling. Disabling retains the assignment.</td>
+</tr>
+<tr>
+<td><code>repair_apply</code>, <code>repair_publish</code></td>
+<td>Default profile and current envelope <code>build</code> only. Send the Galère repair <code>id</code> and its exact candidate <code>revision</code>. Manual application of a draft requires stopped automation and no outstanding runs. To publish a proposed or applied patch, include the verified <code>repair_app</code> as <code>app</code>. <a href="/hermes-galere/pr-preview/pr-105/docs/maintenance/#review-a-local-repair">Review the patch and publication contents first</a>.</td>
+</tr>
+<tr>
+<td><code>settings</code></td>
+<td>Complete installation <code>settings</code>. Supply <code>expected</code> with the previous settings to prevent overwrites. Changes affect all projects.</td>
+</tr>
+<tr>
+<td><code>profile</code></td>
+<td><code>role</code>, plus <code>project</code> for <code>GitHubManager</code> and <code>ProjectManager</code>. <code>Technician</code> and <code>RepairService</code> are shared. Provisions a managed Hermes profile.</td>
+</tr>
+<tr>
+<td><code>scheduler</code></td>
+<td><code>enabled</code> and optional <code>minutes</code> (1, 2, 5, 10, 15 or 30). Controls the shared Hermes cron job, including backups and maintenance. Starting checks prerequisites and unpaused projects. An unavailable configured cards scratch directory pauses the affected project. Stopping preserves individual pause flags.</td>
+</tr>
+<tr>
+<td><code>pause</code>, <code>resume</code></td>
+<td><code>project</code>. Pause stops new turns. Existing turns can finish. Resume requires a paused project, current tools and fresh repository checks. Supply the reviewed <code>revision</code> to reject concurrent edits. The WebApp also sets <code>require_scheduler: true</code> to keep the project paused if scheduling was disabled during startup. Use the WebApp for provisioning.</td>
+</tr>
+<tr>
+<td><code>run</code></td>
+<td><code>project</code> and <code>job</code> schedule name. Requests one turn, even on a disabled schedule. Returns the run ID or null on a skip. Check occurrences for the reason.</td>
+</tr>
+<tr>
+<td><code>remove</code></td>
+<td><code>project</code>. Stops its work and removes local checkouts, configuration and managed project profiles. Verify backup first. If still stopping, wait for the runs to exit before retrying.</td>
+</tr>
+</tbody>
+</table></div>
+<p>For <code>verify</code>, <code>ok: true</code> means the report is available. Require every group to have <code>ready: true</code>. A scoped App failure can leave dependent rows <code>blocked</code>. A 404 for the label is <code>missing</code>. Network, access or other inconclusive responses are <code>unknown</code>. Neither permits activation. A refused <code>create</code>, <code>configure</code> or <code>resume</code> can include the same report array in <code>checks</code> alongside the error. No client-supplied result can bypass these checks.</p>
+<h3 id="cards-and-conversations">Cards and conversations<a class="permalink" href="#cards-and-conversations" aria-label="Link to Cards and conversations">#</a></h3>
+<p>Supply <code>project</code> and, except when creating, <code>card</code>. Use IDs from <code>overview</code> and <code>detail</code>. Changes to external work stay in the linked source. Read the updated card after any transition.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Additional fields and effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>card.create</code></td>
+<td><code>title</code> and <code>links</code> mapping names to context strings. Optional <code>priority</code> (integer −9999 to 9999), <code>pipeline</code>, <code>dependencies</code> (card IDs) and <code>require_closed</code> (a subset of those IDs). Omit <code>pipeline</code> for the current project default at first dispatch. A name selects that pipeline explicitly. Returns the ID. A GitHub issue URL under <code>task</code> can return its existing card.</td>
+</tr>
+<tr>
+<td><code>card.track</code></td>
+<td><code>project</code>, <code>card</code>. Convert an idle, open GitHub card with the <code>umbrella</code> label and no operator agreement into an umbrella card. Preserves its ID and history. Releases checkouts and withdraws the previous approval request.</td>
+</tr>
+<tr>
+<td><code>card.edit</code>, <code>card.dependencies</code></td>
+<td>Edit supplied fields or replace <code>dependencies</code> with the complete list. An empty array clears prerequisites. Optional <code>require_closed</code> replaces the subset that must close before work starts. Cycles are refused. Keep the original issue link. On edit, supply a pipeline name to select it or <code>&quot;&quot;</code> to resume automatic routing. Omit <code>pipeline</code> to keep the selection unchanged. An active snapshot stays fixed.</td>
+</tr>
+<tr>
+<td><code>card.take</code>, <code>card.release</code></td>
+<td>Hold for operator conversation, then explicitly return to automation after work and queued messages finish.</td>
+</tr>
+<tr>
+<td><code>say</code>, <code>discard</code></td>
+<td>For a controlled card, queue <code>text</code> for a <code>session</code> ID or discard a queued <code>message</code> ID. <code>session</code> is different from the individual <code>run</code> ID used for log reads.</td>
+</tr>
+<tr>
+<td><code>card.park</code>, <code>card.unpark</code></td>
+<td>Release checkouts while reserving the issue, or return to eligibility with clean checkouts and any retained thread history.</td>
+</tr>
+<tr>
+<td><code>card.terminate</code>, <code>card.retry</code></td>
+<td>Request cancellation of the active turn, or retry a blocked or interrupted step after resolving the cause.</td>
+</tr>
+<tr>
+<td><code>card.route</code>, <code>card.repair</code></td>
+<td>Return to an explicit <code>step</code> or the first occurrence of a <code>worker</code> in the captured pipeline, or replace an interrupted pipeline with <code>pipeline</code> and optional <code>worker</code>. This clears ordinary acceptance. A report discussion stays with the Architect. Repair can restore that assignment without bypassing the decision. Repairing an invalid entry before the first reservation keeps the card in the live queue.</td>
+</tr>
+<tr>
+<td><code>card.accept</code>, <code>card.close</code></td>
+<td>Local cards only. After review, choose <code>delivery: true</code> for a Merger or <code>false</code> for a report. Close after verification. GitHub-linked cards require approval and closure through the external process.</td>
+</tr>
+<tr>
+<td><code>card.restart</code>, <code>card.delete</code></td>
+<td>Both clear session associations. Restart queues the latest workflow from the beginning and saves the previous nonempty card directory. The <code>workspace.saved</code> event identifies the recovery folder and checkouts. Delete removes active checkouts and releases the issue for fresh intake. Neither undoes a published change.</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="coding-tool-checks">Coding tool checks<a class="permalink" href="#coding-tool-checks" aria-label="Link to Coding tool checks">#</a></h3>
+<p>A single-tool <code>check_tools</code> result includes <code>model</code>, <code>approval: &quot;never&quot;</code> and <code>access</code> (<code>dangerFullAccess</code> for <a href="/hermes-galere/pr-preview/pr-105/docs/setup/#how-codex-runs">Codex</a>, <code>allow-all</code> for <a href="/hermes-galere/pr-preview/pr-105/docs/setup/#how-copilot-runs">Copilot</a>). Both CLIs return <code>models</code>, a map from available model IDs to effort levels supported by Galère. A custom Codex provider can supply a default outside this map. In that case leave the Worker’s model blank to use the provider default. An empty list means the model manages its own reasoning. For a mixed project the result is <code>{&quot;harnesses&quot;:{&quot;codex&quot;:{…},&quot;copilot&quot;:{…}}}</code>.</p>
+<p>At project creation the supplied <code>workflow</code> or <code>config.workers</code> controls the choice per Worker. With neither field, the starter team uses the first ready CLI. Starting a project rechecks every required CLI, model and reasoning level. A running project also checks newly selected tools, models and reasoning levels before committing a workflow edit. A tool needed by a started card must remain available until that card finishes or restarts.</p>
+<h2 id="worker-sessions-in-a-terminal">Worker sessions in a terminal<a class="permalink" href="#worker-sessions-in-a-terminal" aria-label="Link to Worker sessions in a terminal">#</a></h2>
+<p>Use <code>hermes galere-session WORKER CARD [--take | --release]</code> as the default Hermes user. Match the Worker to the current card generation and use a full ID or a prefix unique across projects.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No option</td>
+<td>Read or follow the Worker’s latest retained Galère run.</td>
+</tr>
+<tr>
+<td><code>--take</code></td>
+<td>Place the same hold as <code>card.take</code>, wait for the active turn on this card, then run <code>codex resume</code> or <code>copilot --resume</code> with the saved thread, local checkouts and Worker access. Requires a terminal.</td>
+</tr>
+<tr>
+<td><code>--release</code></td>
+<td>Perform <code>card.release</code>. A connected terminal, active turn or queued message prevents release.</td>
+</tr>
+</tbody>
+</table></div>
+<p>While a terminal controls the card, <code>say</code>, scratch directory removal, restart and project removal are unavailable. An interactive conversation uses no scheduled slot. It produces no workflow reply. Even an interrupted launch can leave a hold once <code>card.take</code> succeeds. <a href="/hermes-galere/pr-preview/pr-105/docs/cards/#connect-in-a-terminal">Connect and return a card</a>.</p>
+<h2 id="key-import-and-terminal">Key import and terminal<a class="permalink" href="#key-import-and-terminal" aria-label="Link to Key import and terminal">#</a></h2>
+<p>Use <strong>Import .pem</strong> or <code>hermes galere-import-key --help</code>. Only the interactive terminal accepts a path. For a pipe, give <code>--app-id</code> and send the PEM contents on standard input. <code>--replace</code> explicitly permits replacing that App’s key across all projects. A failed or cancelled import exits with a nonzero status. Declining a replacement leaves the current key unchanged. <code>hermes galere-pulse</code> is an internal scheduler entry point and can launch work.</p>
+<p>The WebApp sends <code>POST /github-key</code> with <code>app_id</code> (decimal ID), <code>pem</code> (one unencrypted RSA PEM up to 64 KiB), <code>replace</code> (boolean) and the optional <code>build</code> as JSON. Use localhost or HTTPS and the default profile. Start with <code>replace: false</code>. <code>ok: true, saved: false</code> requires operator confirmation before replacement. Only <code>saved: true</code> confirms the store read back the imported value. <code>ok: false</code> returns an error. Never persist the request, filename or path. <a href="/hermes-galere/pr-preview/pr-105/docs/connect/#review-the-connection">Verify access</a> separately.</p>
+<h2 id="forum">Forum<a class="permalink" href="#forum" aria-label="Link to Forum">#</a></h2>
+<p>See <a href="/hermes-galere/pr-preview/pr-105/docs/forum/">Talk to Staff in Forum</a> for the operator workflow. Both the WebApp and <code>galere_staff</code> use the following actions. The server identifies the author. A project profile always uses its own project. Shared Staff can supply a project ID. Staff can list and read only topics they participate in, even with a known topic ID. The operator can browse all topics and join an open discussion before contributing.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Read action</th>
+<th>Input and result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>forum.members</code></td>
+<td>Optional <code>project</code>. Returns <code>you</code>, available <code>projects</code> and <code>members</code> with <code>name</code> and <code>ready</code>. Include a project to address its managers.</td>
+</tr>
+<tr>
+<td><code>forum.list</code></td>
+<td>Returns <code>rows</code> in order of latest activity. Set <code>status</code> to <code>open</code> (default), <code>closed</code> or <code>all</code>. Optional <code>mine</code> and <code>unread</code> booleans, <code>project</code> (empty for installation topics), <code>card</code>, <code>run</code>, <code>repair</code> and <code>query</code> (up to 200 characters in the title or posts). Default 40 rows.</td>
+</tr>
+<tr>
+<td><code>forum.read</code></td>
+<td><code>topic</code>. Returns participants, context links, <code>latest</code> and the latest 30 <code>posts</code> in chronological order. Each post has a <code>seq</code>, author, timestamp, body, mentions, delivery states and a closing flag. Each post also has a <code>reads</code> array of <code>{member, at}</code> entries, one per Staff role ordered by first fetch time (Unix seconds). The Staff tool records reads for exactly the posts returned on any page. Only the newest page marks the topic seen for the caller. The WebApp read has no side effects.</td>
+</tr>
+</tbody>
+</table></div>
+<p>For both paged reads use <code>limit</code> from 1 to 100 and pass the returned <code>before</code> cursor to read older records. A null cursor means the end. The <code>overview</code> summary counts the operator’s open, unread and closed unread topics across projects.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Write action</th>
+<th>Input and effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>forum.create</code></td>
+<td><code>body</code> (1–8,000 characters) and at least one recipient. An optional <code>title</code> can contain up to 180 characters. For a missing or blank title, Galère uses up to 100 characters from the opening line after leading mentions. Optional <code>project</code>, <code>card</code>, <code>run</code>, <code>repair</code> and HTTP(S) <code>url</code>. Context must match the project. Returns the topic ID. An identical open request from the same author returns the existing ID.</td>
+</tr>
+<tr>
+<td><code>forum.reply</code></td>
+<td><code>topic</code> and <code>body</code>. Optional recipients. To invite a manager to an installation discussion, also pass <code>invite_project</code>. This binds the topic to that project.</td>
+</tr>
+<tr>
+<td><code>forum.close</code></td>
+<td><code>topic</code>, optional final <code>body</code> and <code>through</code> set to the last <code>seq</code> read. A newer reply prevents closure. Ends the discussion and cancels pending mentions.</td>
+</tr>
+<tr>
+<td><code>forum.join</code></td>
+<td>Operator only. <code>topic</code>. Join an open Staff discussion.</td>
+</tr>
+<tr>
+<td><code>forum.seen</code></td>
+<td>WebApp only. <code>topic</code> and <code>through</code>, the sequence of the latest post displayed to the operator.</td>
+</tr>
+</tbody>
+</table></div>
+<p>Address participants using <code>@Operator</code>, <code>@GitHubManager</code>, <code>@ProjectManager</code>, <code>@Technician</code> or <code>@RepairService</code> in the message, or supply <code>mentions</code> as an array of names. A mention in a new topic or reply adds that person with access to previous posts. Mentioning Staff can start a model turn. Replies without mentions remain visible without requesting a turn. Closing notes never request turns. Forum actions cannot approve delivery, change a card or install a repair.</p>
+<p>Earlier <code>question</code>, <code>card.question</code>, <code>resolve</code>, <code>escalate</code> and <code>intervention</code> calls have been retired. Use a topic for a question, a reply mentioning the next participant for a handoff, and <code>forum.close</code> to finish. <a href="/hermes-galere/pr-preview/pr-105/docs/contracts/#ownership-and-persistence">Storage upgrades</a> preserve the last stored requests.</p>
+<h2 id="staff-tool">Staff tool<a class="permalink" href="#staff-tool" aria-label="Link to Staff tool">#</a></h2>
+<p>The registered <code>galere_staff</code> tool resolves the active Hermes profile. Start with this input.</p>
+<pre><code class="language-json">{&quot;action&quot;:&quot;help&quot;}
+</code></pre>
+<p>On success the decoded tool result contains <code>ok: true</code> and <code>result</code>. Help includes <code>role</code>, <code>project</code>, <code>actions</code> with field descriptions and <code>first_read</code>. The Project Manager starts with <code>configuration</code>. The GitHub Manager starts with <code>cards</code>. Shared Staff start with <code>health</code>. On a Forum turn, <code>first_read</code> supplies <code>forum.read</code> with the assigned topic ID. Read the topic and respond there. Use full IDs for Galère actions. Ordinary commands run through the Hermes terminal. A failure returns <code>ok: false</code> and <code>error</code>.</p>
+<p>Before a regular GitHub Manager turn, Galère checks pending report decisions and refreshes umbrella plans. The Manager uses the supplied <code>gh api --paginate</code> command for each repository to list open issues with the configured intake label and exclude pull requests. The <code>intake</code> action checks the issue state, label and authorization again before creating or reopening a card.</p>
+<p>Compare the results with <code>cards</code>, including active cards whose label has changed. Each card includes its <code>source</code>, <code>links</code>, <code>phase</code>, <code>reason</code>, <code>acceptance</code>, <code>dependencies</code>, <code>require_closed</code> and <code>waiting</code>. Use <code>forum.list</code> with the card ID to find related discussions. A Forum mention only requests work on its topic. Both regular and Forum turns get App-specific <code>gh</code> commands for reads. Direct chats receive no App configuration.</p>
+<p>Both the GitHub Manager and the Technician can supply card IDs, full GitHub issue URLs or current delivery PR URLs in <code>dependencies</code> and its optional subset <code>require_closed</code>. Each URL must identify exactly one card in the project. Galère resolves references and validates the graph in the same transaction. The stored values are card IDs. The two roles use the action differently.</p>
+<ul>
+<li><strong>GitHub Manager</strong> can include these fields in <code>intake</code> for a new or reopened issue. Repeating intake for an open card leaves it unchanged. To reconcile a tracked card, call <code>dependencies</code> with <code>card</code> and the complete prerequisite list. Omitting <code>require_closed</code> preserves this requirement for retained edges. Use <code>require_closed: []</code> to allow stacking on all dependencies. Check <code>waiting</code> before calling <code>retry</code> once for a Worker blocked solely on those prerequisites.</li>
+<li><strong>Technician</strong> reads the Worker’s <code>reason</code> in <code>health.problems</code> and checks <code>cards</code> for the project. Use <code>dependencies</code> with <code>project</code>, <code>card</code> and the reported prerequisites. It adds requirements and retries the blocked step into a <a href="/hermes-galere/pr-preview/pr-105/docs/cards/#priority-and-dependencies">dependency wait</a> in one transaction. It preserves existing edges and closure requirements. The card must have no hold or linked operator question. At least one supplied prerequisite must still prevent dispatch. Verify <code>waiting</code> with <code>cards</code>. No separate retry is needed.</li>
+</ul>
+<p>A <a href="/hermes-galere/pr-preview/pr-105/docs/contracts/#report-discussions">Developer report without a PR</a> uses card phases <code>report_review</code>, <code>report_decision</code> and <code>report_apply</code>. Use <code>active_pipeline</code> and <code>node</code> to locate the configured step. Its links include <code>report</code>, <code>proposal</code>, optional <code>feedback</code>, final <code>approval</code> and verified <code>plan</code> links after closure. The link map is locked during this discussion. The <code>proposal</code> notice opens the latest Architect comment. For a card at <code>report_decision</code>, supply the operator’s latest issue reply to <code>feedback</code> as <code>evidence</code> or to <code>confirm</code> as <code>comment</code>. The Architect handles revision and closure. <code>card.route</code> and local acceptance are unavailable.</p>
+<p>For objective operations, <code>catalog.publications</code> includes <a href="/hermes-galere/pr-preview/pr-105/docs/contracts/#worker-publications">two choices for further work</a>. Use <code>publish: worklist</code> for a signed checklist with outstanding tasks and <code>publish: gaps</code> for a review requesting changes. The preview validates the required <code>links.plan</code> or <code>links.report</code> field. Source lookups and signature checks happen during execution. Neither publication supplies evidence for the next approval.</p>
+<p>Umbrella cards expose an ordered <code>plan.children</code> list of source links and <code>plan.remaining</code> from the last signed checklist. <code>subtasks</code> maps each required link to its latest outcome. <code>unfinished</code> identifies unresolved links. The <code>plan</code> object is empty until a matching plan is read. Members expose <code>parents</code> (card IDs), <code>position</code> and <code>effective</code>. Galère refreshes plans before each scheduled Manager turn. <code>card.route</code> on an umbrella card requests reassessment and invalidates the current closure decision. <a href="/hermes-galere/pr-preview/pr-105/docs/cards/#umbrella-issues">Planning and evidence</a> explain the contract.</p>
+<h3 id="local-state-repair">Local state repair<a class="permalink" href="#local-state-repair" aria-label="Link to Local state repair">#</a></h3>
+<p>Only the managed Repair Service can call the following <code>galere_staff</code> actions. They are unavailable during a YAML merge proposal.</p>
+<ol>
+<li>Call <code>state.inspect</code> without data for the supported objects, key fields and writable fields. Supply a <code>kind</code> and exact <code>key</code> object to get current values and a revision. For example, use <code>{&quot;kind&quot;:&quot;cards&quot;,&quot;key&quot;:{&quot;id&quot;:&quot;&lt;card ID&gt;&quot;}}</code>.</li>
+<li>Call <code>state.propose</code> with that kind, key and revision, a <code>changes</code> object containing only the new field values, and a <code>reason</code> with evidence, impact and rollback. This records a <code>repair.requested</code> event and returns the ID of an operator review topic. Identical pending requests reuse it.</li>
+<li>After the <a href="/hermes-galere/pr-preview/pr-105/docs/maintenance/#review-a-local-repair">operator authorizes the proposal</a>, call <code>state.apply</code> with only <code>topic</code>. The latest post must be the operator’s exact authorization in that open topic. The service rechecks the object and build, updates local state, records the authorization post and change in <code>repair.applied</code> and closes the topic in one transaction. Repeating an applied request returns <code>{&quot;changed&quot;:false}</code>.</li>
+</ol>
+<p>The operator can override ordinary workflow transitions. A card revision includes its generation and expanded saved workflow. Held and running cards cannot be edited. Setting the phase to <code>closed</code> uses normal local closure bookkeeping. No GitHub reads, writes or automatic delivery verification occur here. Credentials, profile grants, audit events and arbitrary SQL are outside the tool.</p>
+<h3 id="galère-code-repairs">Galère code repairs<a class="permalink" href="#galère-code-repairs" aria-label="Link to Galère code repairs">#</a></h3>
+<p>Only the managed Repair Service uses these <code>galere_staff</code> actions. Each checkout has normal terminal access to the host. The owner-side <a href="/hermes-galere/pr-preview/pr-105/docs/maintenance/#review-a-local-repair">publication action</a> is separate.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Data and effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>repairs</code></td>
+<td>Read the latest 50 repairs, one record by <code>id</code>, or all matches for a <code>status</code> such as <code>postponed</code>. Each includes evidence in <code>details</code> and a decision <code>history</code>.</td>
+</tr>
+<tr>
+<td><code>prepare</code></td>
+<td>Supply <code>title</code> and optionally <code>project</code>. Returns a new repair <code>id</code>, checkout <code>path</code>, baseline and build. For an update correction pass the earlier ID as <code>replaces</code>. For a postponed fix also supply the newer incident <code>topic</code> mentioning Repair Service.</td>
+</tr>
+<tr>
+<td><code>propose</code></td>
+<td>Supply <code>id</code>, <code>diagnosis</code>, <code>test</code>, distinct <code>before</code> and <code>after</code> observations and <code>rollback</code>. A Galère proposal with <code>install: true</code> or a linked replacement activates automatically. Other proposals remain drafts. No publication occurs.</td>
+</tr>
+<tr>
+<td><code>assess</code></td>
+<td>For a pending review, send the original <code>id</code>, <code>decision</code> of <code>closed</code> or <code>postponed</code> and the test evidence in <code>assessment</code>. A verified replacement instead marks the original <code>superseded</code>.</td>
+</tr>
+<tr>
+<td><code>retain</code></td>
+<td>Send a draft or investigation <code>id</code> and <code>assessment</code> to archive it for reference.</td>
+</tr>
+</tbody>
+</table></div>
+<p>During a post-update turn, <code>help.first_read</code> points to the assigned repair. The turn can inspect the notebook, health and history, prepare and propose a linked correction or record a decision. State overrides, publication and Forum writes are unavailable in that turn. A summary alone leaves the review pending.</p>
+<h3 id="hermes-repair-pull-requests">Hermes repair pull requests<a class="permalink" href="#hermes-repair-pull-requests" aria-label="Link to Hermes repair pull requests">#</a></h3>
+<p>These actions belong to Repair Service and are disabled during template merges. The <a href="/hermes-galere/pr-preview/pr-105/docs/maintenance/#publish-a-hermes-repair">operator review</a> is independent of local patch review and card approvals.</p>
+<ol>
+<li>Call <code>prepare</code> with <code>title</code>, <code>source</code> set to <code>hermes-agent</code> and the <code>project</code> configured for <code>NousResearch/hermes-agent</code>. The result includes the repository, branch and fetched baseline. Omitting <code>source</code> still copies the installed Galère plugin. Test in the returned checkout, then use <code>propose</code> with <code>id</code>, <code>diagnosis</code>, <code>test</code>, <code>before</code>, <code>after</code> and <code>rollback</code>.</li>
+<li>Call <code>upstream.review</code> with <code>id</code> and separate public strings for <code>title</code> (160 characters), <code>problem</code>, <code>fix</code> and <code>tests</code> (2,000 characters each). The result is a Forum topic ID. An identical open request reuses the topic. Close it before changing the text.</li>
+<li>After authorization call <code>upstream.publish</code> with only <code>topic</code>. The owner profile checks the App grant and creates a single commit from the reviewed changes. The service verifies the remote tree, parent, commit message, PR author, branches and text. It returns <code>url</code> and <code>head</code> and saves them as <code>pull_request</code> and <code>upstream_head</code> on the repair. Repeating a completed request returns the saved result.</li>
+</ol>
+<p>The audit trail records the proposal in <code>repair.upstream_requested</code>, each attempted GitHub write and authorization post in <code>repair.upstream_write</code>, and the verified result in <code>repair.published</code>. A partial attempt can leave a public branch. Retry the same topic to check for that branch and any existing PR, including closed ones. The service refuses conflicting evidence and never force-pushes, reopens or merges.</p>
+<p>For exact schemas and transition checks see <a href="https://github.com/milyin/hermes-galere/blob/630fbbd1d4a59465714b47056fb42ad060283f6b/galere/config.py">configuration</a>, <a href="https://github.com/milyin/hermes-galere/blob/630fbbd1d4a59465714b47056fb42ad060283f6b/galere/service.py">operator services</a>, <a href="https://github.com/milyin/hermes-galere/blob/630fbbd1d4a59465714b47056fb42ad060283f6b/galere/cards.py">card commands</a> and <a href="https://github.com/milyin/hermes-galere/blob/630fbbd1d4a59465714b47056fb42ad060283f6b/galere/staff.py">Staff roles</a>.</p>
+</article>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/630fbbd1d4a59465714b47056fb42ad060283f6b/docs/API.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <nav class="neighbors" aria-label="Adjacent pages">
+          <a href="/hermes-galere/pr-preview/pr-105/docs/configuration/"><span>Previous</span>Configuration</a><a href="/hermes-galere/pr-preview/pr-105/docs/contracts/"><span>Next</span>Runtime contracts</a>
+        </nav>
+      </main>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#first-read">First read</a><a class="h3" href="#requests-and-errors">Requests and errors</a><a class="h3" href="#installation-checks">Installation checks</a><a class="h2" href="#read-actions">Read actions</a><a class="h3" href="#read-run-history">Read run history</a><a class="h3" href="#preview-a-configuration-edit">Preview a configuration edit</a><a class="h3" href="#inspect-a-route">Inspect a route</a><a class="h2" href="#operator-actions">Operator actions</a><a class="h3" href="#connections-and-configuration">Connections and configuration</a><a class="h3" href="#cards-and-conversations">Cards and conversations</a><a class="h3" href="#coding-tool-checks">Coding tool checks</a><a class="h2" href="#worker-sessions-in-a-terminal">Worker sessions in a terminal</a><a class="h2" href="#key-import-and-terminal">Key import and terminal</a><a class="h2" href="#forum">Forum</a><a class="h2" href="#staff-tool">Staff tool</a><a class="h3" href="#local-state-repair">Local state repair</a><a class="h3" href="#galère-code-repairs">Galère code repairs</a><a class="h3" href="#hermes-repair-pull-requests">Hermes repair pull requests</a></nav></aside>
+    </div>
+  <footer>
+    <div class="wrap">
+      <a class="brand" href="/hermes-galere/pr-preview/pr-105/"><img width="34" height="34" src="/hermes-galere/pr-preview/pr-105/assets/galere.svg" alt="">Galère</a>
+      <span>v0.9.0 · A plugin for <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a></span>
+      <nav aria-label="More resources">
+        <a href="/hermes-galere/pr-preview/pr-105/docs/troubleshooting/">Troubleshooting</a>
+        <a href="https://github.com/milyin/hermes-galere/issues">Report an issue <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.fr.md" lang="fr">Français</a>
+        <a href="https://github.com/milyin/hermes-galere/blob/main/README.ru.md" lang="ru">Русский</a>
+      </nav>
+    </div>
+  </footer>
+  <dialog aria-label="Search documentation" id="search">
+    <div class="search-bar">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-2.5 5.5L22 22"/></svg>
+      <input type="search" aria-label="Search documentation" placeholder="Search the documentation" autocomplete="off" spellcheck="false">
+      <button type="button" aria-label="Close search"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14m0-14L5 19"/></svg></button>
+    </div>
+    <p role="status"></p>
+    <ul></ul>
+    <div class="hints"><span>↑ ↓ Navigate</span><span>Enter Open</span><span>Esc Close</span></div>
+  </dialog>
+</body>
+</html>
