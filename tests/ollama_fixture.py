@@ -12,7 +12,7 @@ from unittest.mock import patch
 import httpx
 import psutil
 
-from galere import github, ollama, runs, runtime
+from galere import github, ollama, runs, runtime, workspace
 from galere.store import Store, encode
 
 from .fake import ISSUE, PR, Forge
@@ -23,7 +23,7 @@ from .process_fixture import Local
 def supervise(root, run_id, phase):
     apps = Local()
     apps.client = None
-    fast_reply = phase in {"reply", "commit", "contention"}
+    fast_reply = phase in {"reply", "commit", "contention", "workspace"}
     start = time.monotonic()
 
     def monotonic():
@@ -71,6 +71,17 @@ def supervise(root, run_id, phase):
                 ollama._call(args, b"", check, timeout)
                 raise AssertionError("Expected the model request to be interrupted")
             command = "echo $$ > second; touch ready; sleep 1.8; echo late > second-marker"
+        elif phase == "workspace":
+            # Keep the barrier outside the directory that can be removed or renamed.
+            command = """
+                echo $$ > "$CONTROL/parent"
+                sh -c '
+                    echo $$ > "$CONTROL/pid"
+                    while [ ! -f "$CONTROL/release" ]; do sleep 0.05; done
+                    mkdir -p "$DEST" && echo late >> "$DEST/marker"
+                ' >/dev/null 2>&1 &
+                while [ ! -s "$CONTROL/pid" ]; do sleep 0.01; done
+            """
         else:
             delay = "sleep 1.8"
             if phase == "read" or fast_reply:
@@ -95,7 +106,7 @@ def supervise(root, run_id, phase):
     complete = runtime.complete
 
     def save(store, *args, **kwargs):
-        if phase in {"commit", "contention"}:
+        if phase in {"commit", "contention", "workspace"}:
             (root / "ready").touch()
             while not (root / "resume").exists():
                 time.sleep(0.01)
@@ -119,7 +130,12 @@ def supervise(root, run_id, phase):
             (root / "at-save").write_text(str(live_commands(root)))
         return saved
 
-    checkout = (root, dict(PATH=os.defpath), [])
+    def prepare(store, run, auth):
+        if phase == "workspace":
+            folder = workspace.directory(store, run)
+            return folder, dict(PATH=os.defpath, CONTROL=str(root), DEST=str(folder)), []
+        return root, dict(PATH=os.defpath), []
+
     with (
         patch.object(ollama, "_request", request),
         patch.object(runtime, "time", SimpleNamespace(monotonic=monotonic, sleep=sleep)),
@@ -149,7 +165,7 @@ def supervise(root, run_id, phase):
             forge = Forge(lambda *args, **kwargs: None)
             forge.open()
             stack.enter_context(patch.object(runtime, "GitHub", return_value=forge))
-        runtime.supervise(Store(root / "store"), run_id, apps=apps, prepare=lambda *_: checkout)
+        runtime.supervise(Store(root / "store"), run_id, apps=apps, prepare=prepare)
 
     # Snapshot before scheduler reconciliation or process exit can hide a survivor.
     (root / "survivors").write_text(str(live_commands(root)))
