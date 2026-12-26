@@ -9,6 +9,7 @@ import {
   Empty,
   Heading,
   Input,
+  ListDialog,
   Help,
   statusLabel,
   skipReason,
@@ -236,21 +237,23 @@ function TimelineList({ stats, projects, select }) {
     <Panel
       name="Timeline events"
       sub="Newest first. Select an event to inspect the run, its session or a reason work did not start."
+      action={
+        <div className="gl-row">
+          <ListDialog active={q} summary={rows.length + ' events'} clear={() => set('')}>
+            <Input
+              type="search"
+              label="Find a timeline event"
+              value={q}
+              placeholder="Agent, card or reason"
+              onChange={(v) => {
+                set(v)
+                more(40)
+              }}
+            />
+          </ListDialog>
+        </div>
+      }
     >
-      <div className="gl-line">
-        <Input
-          type="search"
-          label="Find a timeline event"
-          value={q}
-          placeholder="Agent, card or reason"
-          onChange={(v) => {
-            set(v)
-            more(40)
-          }}
-        />
-        <small role="status">{rows.length} events</small>
-        {q && <Button onClick={() => set('')}>Clear filter</Button>}
-      </div>
       {rows.slice(0, limit).map(({ r, source, project, summary }, i) => (
         <div key={r.id || r.at + '-' + i} className="gl-line">
           <time>{format(r.at, true)}</time>

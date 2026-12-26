@@ -90,9 +90,14 @@ A Developer who discovers a prerequisite includes its URL and any merge requirem
 
 ## Understand a card’s status
 
-Open **Cards → Local settings** to choose which statuses to include, even when no card currently has that status. The selection appears as **Custom statuses** under **Card status**. Choose **All cards** to check the whole board or **Restore defaults** to return to the original view. Galère saves your choices for this project on this device. They have no effect on scheduling.
+In **Cards**, choose **Filter** or **Columns** beside **New card**. The list changes immediately. **Done**, the close button and Escape all keep your changes. A dot marks a custom view. Galère remembers status and column selections for this project on this device. These choices have no effect on scheduling.
 
-You can also turn these columns on or off independently.
+- **Filter** searches titles, card IDs and links. **Select all** includes closed and parked work while keeping the search text. To find just one status, choose **Clear** and check that status. You can select a status even when it has no cards. **Restore defaults** clears the search and shows open cards. Search text and the shortcuts from Overview are temporary.
+- **Columns** controls the optional columns. **Clear** leaves just the card, priority and update time. **Select all** shows every column. **Restore defaults** hides only the pipeline phase and leaves the filter alone.
+
+[View the Filter dialog](images/card-filter.png) · [View the Columns dialog](images/card-columns.png)
+
+The optional columns describe different stages of the work.
 
 - **Status** shows what is happening now. Operator control and parking take precedence over a running turn, a wait or the pipeline phase.
 - **Last outcome** shows the most recent operation result in this execution, including decisions and automatic checks. A dash means no result yet. Restarting a card starts a new execution.

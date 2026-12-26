@@ -50,13 +50,13 @@ Galère counts scheduled failures and skips across services, excluding skips due
 
 Open **Runs**. **Runs and skips** lists the newest starts first, one row per actual turn or skipped occurrence. A retry or a conversation with a Worker can add another row to the same card. The latest page updates automatically. Choose **Earlier runs** to inspect older entries.
 
-- Use **Find runs** to search the history for a card title, ID, link, pipeline, operation, result or error. Narrow the list by agent, trigger, status, scope and scheduled job. Switching to **Event journal** or **Stats** and back keeps the run filters and page. **Clear filters** returns to the complete list.
+- Choose **Filter** and use **Find runs** to search the history for a card title, ID, link, pipeline, operation, result or error. Narrow the list by agent, trigger, status, scope and scheduled job. Switching to **Event journal** or **Stats** and back keeps the run filters and page. **Filter → Clear** returns to the complete list.
 - Use **Trigger → Repair reassessment** for automatic post-update tests. The [repair notebook](SETUP.md#review-a-local-repair) records the decision even when the run log expires.
 - Use **Trigger → Forum mention** for Staff turns requested through [Forum](FORUM.md). Select the topic title to read the discussion. A mention stays queued while the profile is busy. The run appears here once reserved.
 - Choose **View run** for the log, events, model, input and result details. Open a card from its title. **Skipped** means the job never started. Read the reason and follow **View log** if the diagnostic entry is still available.
-- Use **Event journal** for changes between runs, such as a card being parked, a dependency update or a backup. **Filter activity** searches the events already loaded. Load earlier events to search further back.
+- Use **Event journal** for changes between runs, such as a card being parked, a dependency update or a backup. Choose **Filter** to search the events already loaded. Load earlier events to search further back.
 
-[![Runs and skipped starts for a simulated project, with filters and log links](images/runs.png)](images/runs.png)
+[![Runs and skipped starts for a simulated project, with the Filter button and log links](images/runs.png)](images/runs.png)
 
 ### Investigate a time interval
 
@@ -72,7 +72,7 @@ In **Stats**, choose the project or **All projects**, an interval and an earlier
   - **Machine health** uses thin red lines to mark the current CPU limit and the minimum available memory and free disk space from [Settings → System](#machine-limits). These limits also appear over earlier readings. A limit of zero hides its line.
   - **Free disk** shows available space in MiB below the CPU chart. If card checkouts use another device, the chart labels distinguish **Hermes free disk** from **Scratch disk free space**. Projects sharing a device share one chart in **All projects**. A settings change can leave cards on more than one device.
   - **Codex quota remaining** shows the percentage left in each reported account window. The gateway checks once per scheduler pulse when any project uses Codex. The quota is shared across projects and can include use outside Galère. A gap means there was no reading. Providers without account limits may never supply one.
-- **Events** gives a list for the same interval. Use it when blocks overlap or when you prefer text.
+- **Events** gives a list for the same interval. Use it when blocks overlap or when you prefer text. Choose **Filter** to search by agent, card or reason.
 - **Replies** lists each rejected Worker reply, the error category and field, the pipeline step, the Worker and model settings, and the final outcome. Use **View log** to inspect the redacted reply and the correction. A corrected attempt stays visible. Provider outages are recorded separately in **Runs → Event journal**.
 - **Usage** counts working time inside the interval. Waiting time covers the rest of a card’s life in that window. Token and cost totals use available reports for entire overlapping runs. A dash means cost data is missing. Adjacent windows can count the same run’s reported cost twice.
 
