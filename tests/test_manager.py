@@ -565,7 +565,7 @@ def test_measurement_needs_the_integrated_baseline_even_after_retry(tmp_path):
         lab.engine.tick()
         assert not lab.pending
         row = next(c for c in lab.tool("cards") if c["id"] == key)
-        assert row["require_closed"] == row["waiting"] == [baseline] and row["state"] == "waiting"
+        assert row["require_closed"] == row["waiting"] == [baseline] and not row["run"]
     land(lab, baseline)
     assert not lab.pending and lab.board()[key]["waiting"] == [baseline]
     lab.tool("close", card=baseline)

@@ -20,6 +20,14 @@ def run_view(row):
     return row
 
 
+def event_views(rows):
+    for row in rows:
+        row["details"].pop("_log", None)
+        # Historical phase markers are used by the scheduler's planning cursor.
+        row["details"].pop("phase", None)
+    return rows
+
+
 def activity(tx, project="", card=None, limit=120, before=None):
     rows = tx.all(
         """SELECT e.*, json_extract(o.settings,'$.id') log_id,
@@ -35,12 +43,10 @@ def activity(tx, project="", card=None, limit=120, before=None):
         before,
         max(1, min(int(limit), 500)),
     )
-    for row in rows:
-        row["details"].pop("_log", None)
-    return rows
+    return event_views(rows)
 
 
-def _board(tx, project):
+def card_views(tx, project):
     """Use the same current position in Cards and Stats, even in an earlier time window."""
     rows = cards.board(tx, project)
     if not rows:
@@ -64,13 +70,22 @@ def _board(tx, project):
     )
     for item in outcomes:
         row = rows[item["id"]]
+        # Keep the scheduler's internal phase out of card read models.
+        del row["phase"]
+        row["unmet"] = [{"id": key, "title": rows[key]["title"]} for key in row["waiting"]]
         row["last_outcome"] = item["outcome"]
         row["destination"] = None
-        if row["closed"] or row["phase"] == "invalid":
+        if row["closed"]:
             continue
         position = cards.live_position(row, cfg)
         if position and "active" in position:
-            step = pipelines.step(position)
+            try:
+                step = pipelines.step(position)
+            except KeyError:
+                if row["stop"] != "invalid":
+                    raise
+                continue
+            row["active_pipeline"], row["node"] = position["active"], position["state"]
             row["destination"] = {k: step[k] for k in ("worker", "operation", "wait") if k in step}
     return rows
 
@@ -96,7 +111,7 @@ def summary(tx, project="", staff=None, *, compact=False):
         for p in choices
     ]
     current = next((p for p in choices if p["id"] == selected), None)
-    rows = list(_board(tx, selected).values()) if current else []
+    rows = list(card_views(tx, selected).values()) if current else []
     shared = {}
     if compact:
         # Keep the regular API self-contained. In the polling response, send
@@ -163,7 +178,7 @@ def detail(tx, card):
             if command := terminal.resume_command(session):
                 session["command"] = command
     return {
-        "card": _board(tx, row["project"])[card],
+        "card": card_views(tx, row["project"])[card],
         "restart": {
             "pipeline": name,
             "entry": cfg["pipelines"].get(name, {}).get("entry"),
@@ -193,7 +208,7 @@ def health(tx):
         "now": tx.at,
         "pulse": tx.option("pulse"),
         "sample": tx.one("SELECT * FROM samples ORDER BY at DESC LIMIT 1"),
-        "problems": tx.all("""SELECT id,project,title,phase,reason,step,pipeline,snapshot,hold
+        "problems": tx.all("""SELECT id,project,title,phase AS stop,reason,step,pipeline,snapshot,hold
                    FROM cards WHERE deleted IS NULL AND phase IN ('blocked','invalid','stalled') LIMIT 100"""),
         "incidents": tx.all("""SELECT * FROM events WHERE kind IN
                 ('health.escalated','pipeline.invalid','schedule.skipped','run.failed','sync.failed','workspace.cleanup_failed')
@@ -296,7 +311,7 @@ def stats(tx, project="", start=None, end=None):
     )
     timeline.extend({**r, "kind": "skip"} for r in occurrences if r["outcome"] == "skipped")
     lanes = tx.all(
-        """SELECT id,project,title,created,phase,changed,deleted FROM cards
+        """SELECT id,project,title,created,phase='closed' AS closed,changed,deleted FROM cards
             WHERE (?='' OR project=?) AND created<=? AND
             (CASE WHEN deleted IS NOT NULL THEN deleted WHEN phase='closed' THEN changed ELSE ? END)>=?
             ORDER BY project,created,id""",
@@ -306,13 +321,26 @@ def stats(tx, project="", start=None, end=None):
         tx.at,
         start,
     )
-    boards = {p: _board(tx, p) for p in {r["project"] for r in lanes if not r["deleted"]}}
+    boards = {p: card_views(tx, p) for p in {r["project"] for r in lanes if not r["deleted"]}}
     for row in lanes:
         if not row["deleted"]:
             current = boards[row["project"]][row["id"]]
-            for key in ("state", "last_outcome", "destination", "active_pipeline", "node"):
+            for key in (
+                "closed",
+                "last_outcome",
+                "destination",
+                "active_pipeline",
+                "node",
+                "run",
+                "run_state",
+                "run_worker",
+                "run_purpose",
+                "hold",
+                "stop",
+                "unmet",
+            ):
                 row[key] = current[key]
-        finish = row["deleted"] or (row["changed"] if row["phase"] == "closed" else tx.at)
+        finish = row["deleted"] or (row["changed"] if row["closed"] else tx.at)
         row["from"] = max(start, row["created"])
         row["to"] = min(end, finish)
         row["working"] = totals[row["id"]]

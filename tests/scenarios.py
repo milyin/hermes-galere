@@ -50,7 +50,7 @@ FIELDS = {
     "pipeline.captured": "at card generation pipeline step revision version",
     "pipeline.transition": "at pipeline step result destination state generation",
     "pipeline.loop": "at pipeline step generation limit path",
-    "cards": "id closed blocked eligible captured state phase pipeline active_pipeline node priority effective position dependencies require_closed waiting",
+    "cards": "id closed stop eligible captured run_state run_worker last_outcome hold destination pipeline active_pipeline node priority effective position dependencies require_closed waiting",
     "active": "worker run session request",
     "slots": "used",
     "timeline": "kind run at start finish available_mib",
@@ -321,11 +321,11 @@ class Scenario:
                 details = self.lab.forge.issue(SYMBOLS["A"])
                 assert f"Blocked by {ISSUE}. Wait for merge" in details["comments_log"][-1]["body"]
                 self.call("dependencies", **args, require_closed=[card["id"]])
-                if any(c["id"] == dependent and c["phase"] == "blocked" for c in cards):
+                if any(c["id"] == dependent and c["stop"] == "blocked" for c in cards):
                     self.call("retry", card=dependent)
             return
         if script in {"revise", "approve_plan"}:
-            assert card["phase"] == "report_decision"
+            assert card["destination"] == {"wait": "proposal"}
             comments = self.lab.forge.issue(ISSUE)["comments_log"]
             comment = next(c["html_url"] for c in reversed(comments) if c["user"]["login"] == "operator")
             if script == "revise":
@@ -510,7 +510,9 @@ class Scenario:
                 for post in lab.service.read("forum.read", {"topic": r["id"]})["posts"]
             ]
         if op == "cards":
-            return [dict(row, captured=bool(row["snapshot"])) for row in lab.board().values()]
+            return [
+                dict(row, captured=bool(row["snapshot"])) for row in lab.service.read("overview", {})["cards"]
+            ]
         with lab.store.transaction(read=True) as tx:
             if op == "active":
                 return tx.all(
@@ -530,7 +532,22 @@ class Scenario:
         for card in rows.values():
             if card["closed"] and card["source"]:
                 assert card["acceptance"] and self.lab.forge.issues[card["source"]]["state"] == "closed"
-        return {"active": active, "states": [(k, r["state"]) for k, r in rows.items()]}
+        return {
+            "active": active,
+            "cards": [
+                (
+                    k,
+                    r["active_pipeline"],
+                    r["node"],
+                    r["closed"],
+                    r["hold"],
+                    r["stop"],
+                    r["run_state"],
+                    r["waiting"],
+                )
+                for k, r in rows.items()
+            ],
+        }
 
     def play(self):
         for number, instruction in enumerate(self.data["steps"], 1):

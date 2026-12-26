@@ -1,5 +1,5 @@
 import React from 'react'
-import { Tag, title, useApp } from './common'
+import { Tag, tagLabel, title, useApp } from './common'
 import { inputOf, conditions, publicationDuty, resolve, sequenceOf } from './pipeline-draft.mjs'
 export { inputOf }
 
@@ -57,11 +57,30 @@ export function stepTitle(node, catalog) {
 }
 
 export function destinationTitle(row, catalog) {
-  if (row.state === 'closed') return 'Complete'
+  if (row.closed) return 'Closed'
   return row.destination ? stepTitle(row.destination, catalog) : 'Missing step'
 }
 
 export const cardRoute = (row) => [row.active_pipeline, row.node].filter(Boolean).join(' / ')
+
+export function runTitle(row) {
+  if (!row.run_state) return 'No active run'
+  return [row.run_worker, row.run_purpose === 'dialogue' && 'Operator chat', tagLabel(row.run_state)]
+    .filter(Boolean).join(' · ')
+}
+
+export function cardSummary(row, catalog) {
+  return [
+    (row.last_outcome || 'No outcome') + ' → ' + destinationTitle(row, catalog),
+    row.run_worker && row.run_worker === row.destination?.worker && row.run_purpose !== 'dialogue'
+      ? tagLabel(row.run_state)
+      : !row.closed && runTitle(row),
+    row.hold && tagLabel(row.hold),
+    row.stop && tagLabel(row.stop),
+    row.unmet.length > 0 && 'Waiting for ' + row.unmet.map((p) => p.title).join(', '),
+    cardRoute(row),
+  ].filter(Boolean).join(' · ')
+}
 
 export function Diagram({ pipe, steps, workers, active, past = [], name }) {
   const {

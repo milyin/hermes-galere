@@ -44,7 +44,7 @@ steps:
     count: 1
     as: first_review
   - {at: 6, send: worker.reply, with: {request: $first_review.request, result: accept}}
-  - {at: 6, expect: cards, match: {phase: approval}, count: 1}
+  - {at: 6, expect: cards, match: {destination: {wait: delivery}}, count: 1}
   - {at: 6, expect: pipeline.captured, match: {at: 6, pipeline: develop}, count: 1}
   - {at: 6, expect: worker.request, match: {at: 6, worker: Developer, harness: codex}, count: 1, as: second}
   - {at: 7, send: worker.reply, with: {request: $second.request, result: ready}}
@@ -56,6 +56,6 @@ steps:
   - at: 8
     send: worker.reply
     with: {request: $second_review.request, result: missing_evidence, reason: Missing platform log}
-  - {at: 8, expect: cards, match: {phase: blocked, captured: true}, count: 1}
+  - {at: 8, expect: cards, match: {stop: blocked, captured: true}, count: 1}
   - {at: 8, expect: pipeline.captured, count: 2}
   - {at: 8, expect: slots, match: {used: 0}, count: 1}

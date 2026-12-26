@@ -33,7 +33,7 @@ steps:
 
   - {at: 3, send: worker.reply, with: {request: $correction.request, result: blocked}}
   - {at: 3, expect: result.applied, match: {worker: Reviewer, result: blocked}, count: 1}
-  - {at: 3, expect: cards, match: {blocked: true}, count: 1}
+  - {at: 3, expect: cards, match: {stop: blocked}, count: 1}
   - {at: 3, expect: worker.request, match: {worker: Reviewer, purpose: task}, count: 1}
   - {at: 3, expect: worker.request, count: 3}
   - {at: 3, expect: slots, match: {used: 0}, count: 1}
