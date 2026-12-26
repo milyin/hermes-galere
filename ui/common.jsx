@@ -74,31 +74,20 @@ export function cardDisk(readings, id) {
 }
 export const count = (n) => new Intl.NumberFormat().format(n)
 export const title = (code) => code.replaceAll(/[._-]/g, ' ').replace(/^\w/, (l) => l.toUpperCase())
-// Keep the full set available to filters even on an empty board.
-const cardStates = {
-  work: ['Ready', 'blue'],
+const tags = {
   running: ['Running', 'good'],
-  tracking: ['Waiting for subtasks', 'blue'],
-  prerequisites: ['Waiting for prerequisites', 'amber'],
-  waiting: ['Waiting on a card', 'amber'],
-  verifying: ['Waiting for GitHub', 'amber'],
-  targets: ['Checking targets', 'blue'],
-  approval: ['Needs approval', 'purple'],
-  delivery: ['Merge queued', 'blue'],
-  verify: ['Verifying', 'purple'],
-  report_review: ['Report review', 'blue'],
-  report_decision: ['Needs plan decision', 'purple'],
-  report_apply: ['Plan update', 'blue'],
+  verifying: ['Verifying reply', 'amber'],
+  reserved: ['Reserved', 'blue'],
   controlled: ['Operator control', 'amber'],
   blocked: ['Blocked', 'amber'],
   stalled: ['Stalled', 'red'],
   invalid: ['Invalid pipeline', 'red'],
   parked: ['Parked', 'dim'],
-  closed: ['Closed', 'dim'],
+  failed: ['Failed', 'red'],
+  finished: ['Finished', 'good'],
+  skipped: ['Skipped', 'amber'],
 }
-export const cardStatuses = Object.keys(cardStates)
-export const statusLabel = (key) => cardStates[key]?.[0] || title(key)
-const runTones = { failed: 'red', finished: 'good', skipped: 'amber' }
+export const tagLabel = (key) => tags[key]?.[0] || title(key)
 export const names = {
   GitHubManager: 'indigo',
   Architect: 'teal',
@@ -241,8 +230,8 @@ export function Link({ url, children, button = false, inline = false }) {
 }
 export function Tag({ value, children, tone }) {
   return (
-    <span className={'gl-tag ' + (tone || cardStates[value]?.[1] || runTones[value] || 'dim')}>
-      {children || statusLabel(value)}
+    <span className={'gl-tag ' + (tone || tags[value]?.[1] || 'dim')}>
+      {children || tagLabel(value)}
     </span>
   )
 }

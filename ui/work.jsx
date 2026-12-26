@@ -31,8 +31,7 @@ import {
   label,
   paint,
   projectName,
-  cardStatuses,
-  statusLabel,
+  tagLabel,
   skipReason,
   title,
   useApp,
@@ -50,6 +49,8 @@ import {
   isGoal,
   isReport,
   cardRoute,
+  cardSummary,
+  runTitle,
   destinationTitle,
 } from './pipelines'
 
@@ -375,11 +376,10 @@ function Runs({ runs }) {
     )
   })
 }
-const openStatus = (key) => !['closed', 'parked'].includes(key)
-const decisionStatuses = ['approval', 'report_decision']
-const currentCard = (r) => openStatus(r.state)
-const blockedCard = (r) => currentCard(r) && (r.blocked || r.checking) && !r.hold
-const needsApproval = (r) => decisionStatuses.includes(r.state)
+const currentCard = (r) => !r.closed && r.hold !== 'parked'
+const blockedCard = (r) =>
+  currentCard(r) && !r.hold && (r.stop === 'blocked' || r.waiting.length > 0 || r.run_state === 'verifying')
+const needsApproval = (r) => !r.hold && !r.stop && !r.run && r.destination?.wait
 function Intake() {
   const { state, project, go, live } = useApp()
   const p = project.config
@@ -574,7 +574,7 @@ function Objectives() {
             </p>
             {r.reason && <small>{r.reason}</small>}
           </div>
-          <Tag value={r.state} />
+          <small>{cardSummary(r, state.catalog)}</small>
         </div>
       ))}
       <div className="gl-line">
@@ -753,6 +753,7 @@ function Pipeline({ row }) {
         {label}
       </span>
       <small>{cardRoute(row)}</small>
+      {row.stop && <div><Tag value={row.stop} /></div>}
     </div>
   )
 }
@@ -843,13 +844,16 @@ function Captured({ row, events }) {
 }
 
 const cardColumns = {
-  status: 'Status',
-  outcome: 'Last outcome',
   destination: 'Current step',
-  phase: 'Pipeline phase',
+  run: 'Run',
+  outcome: 'Last outcome',
+  hold: 'Hold',
+  unmet: 'Unmet prerequisites',
 }
 const columnKeys = Object.keys(cardColumns)
-const defaultView = { hidden: ['phase'], statuses: null }
+const defaultFilters = { scope: ['open'], hold: 'unparked' }
+const allFilters = { scope: ['open', 'closed'] }
+const defaultView = { hidden: [], filters: defaultFilters }
 
 function CardChoices({ options, selected, change }) {
   return (
@@ -867,39 +871,128 @@ function CardChoices({ options, selected, change }) {
   )
 }
 
+const byFact = {
+  pipeline: (r) => r.active_pipeline,
+  step: (r) => r.node,
+  worker: (r) => r.destination?.worker,
+  decision: (r) => r.destination?.wait,
+  check: (r) => r.destination?.operation,
+  run: (r) => r.run_state,
+  runner: (r) => r.run_worker,
+  outcome: (r) => r.last_outcome,
+  hold: (r) => r.hold,
+  stop: (r) => r.stop,
+}
+
+function matchesFacts(row, filters) {
+  if (!filters.scope.includes(row.closed ? 'closed' : 'open')) return false
+  if (filters.unmet === 'none' && row.waiting.length) return false
+  if (filters.unmet === 'some' && !row.waiting.length) return false
+  if (filters.prerequisite && !row.waiting.includes(filters.prerequisite)) return false
+  return Object.entries(byFact).every(([key, read]) => {
+    const value = filters[key]
+    if (key === 'hold' && value === 'unparked') return row.hold !== 'parked'
+    return !value || value === (read(row) || '-')
+  })
+}
+
+function FactFilters({ filters, change }) {
+  const { state, project } = useApp()
+  const cfg = project.config
+  const bind = (key) => ({
+    value: filters[key] || '',
+    onChange: (value) => change({ ...filters, [key]: value }),
+  })
+  // Include captured definitions and retain a saved choice when its last card moves on.
+  function choices(key, names = [], describe = (v) => v) {
+    const values = new Set([...names, ...state.cards.map(byFact[key]), filters[key]])
+    return [...values].filter((v) => v && v !== '-').sort().map((v) => [v, describe(v)])
+  }
+  const check = (v) => state.catalog.checks[v]?.title || v
+  const workers = Object.keys(cfg.workers)
+  const placements = Object.values(cfg.pipelines).flatMap((p) => Object.entries(p.states))
+  const steps = placements.map(([key]) => key)
+  const outcomes = placements.flatMap(([, node]) => Object.keys(node.on))
+  const prerequisites = new Map(state.cards.flatMap((r) => r.unmet.map((p) => [p.id, p.title])))
+  if (filters.prerequisite && !prerequisites.has(filters.prerequisite))
+    prerequisites.set(filters.prerequisite, 'No longer waiting')
+  return (
+    <>
+      <CardChoices
+        options={[['open', 'Open'], ['closed', 'Closed']]}
+        selected={filters.scope}
+        change={(scope) => change({ ...filters, scope })}
+      />
+      <div className="gl-list-options gl-card-filters">
+        <Input label="Pipeline" {...bind('pipeline')} options={[
+          ['', 'All pipelines'], ...choices('pipeline', Object.keys(cfg.pipelines)),
+        ]} />
+        <Input label="Step" {...bind('step')} options={[
+          ['', 'All steps'], ...choices('step', steps),
+        ]} />
+        <Input label="Assigned Worker" {...bind('worker')} options={[
+          ['', 'All assignments'], ['-', 'No Worker'], ...choices('worker', workers),
+        ]} />
+        <Input label="Pending decision" {...bind('decision')} options={[
+          ['', 'All decisions'], ['-', 'No decision'], ...choices('decision', Object.keys(state.catalog.waits), check),
+        ]} />
+        <Input label="Automatic check" {...bind('check')} options={[
+          ['', 'All checks'], ['-', 'No check'], ...choices('check', Object.keys(state.catalog.operations), check),
+        ]} />
+        <Input label="Last outcome" {...bind('outcome')} options={[
+          ['', 'All outcomes'], ['-', 'No outcome'], ...choices('outcome', [...outcomes, 'failed', 'cancelled']),
+        ]} />
+        <Input label="Run state" {...bind('run')} options={[
+          ['', 'All run states'], ['-', 'No active run'], ...choices('run', ['reserved', 'running', 'verifying'], tagLabel),
+        ]} />
+        <Input label="Worker on run" {...bind('runner')} options={[
+          ['', 'All Workers'], ...choices('runner', workers),
+        ]} />
+        <Input label="Hold" {...bind('hold')} options={[
+          ['', 'All holds'], ['unparked', 'Except parked'], ['-', 'No hold'],
+          ['controlled', 'Operator control'], ['parked', 'Parked'],
+        ]} />
+        <Input label="Step interruption" {...bind('stop')} options={[
+          ['', 'All steps'], ['-', 'None'], ...choices('stop', ['blocked', 'invalid', 'stalled'], tagLabel),
+        ]} />
+        <Input label="Unmet prerequisites" {...bind('unmet')} options={[
+          ['', 'All cards'], ['some', 'One or more'], ['none', 'None'],
+        ]} />
+        <Input label="Waiting for" {...bind('prerequisite')} options={[
+          ['', 'Any prerequisite'], ...[...prerequisites].map(([key, name]) => [key, name + ' · ' + id(key)]),
+        ]} />
+      </div>
+    </>
+  )
+}
+
 export function Cards() {
   const { state, open, destination, ctx } = useApp()
   const disk = useQuery('workspace_usage', { project: state.project.id }, 60000)
   const [query, search] = useState('')
-  const storageKey = 'cardView.' + state.project.id
+  const storageKey = 'cardFacts.' + state.project.id
   const [view, setView] = useState(() => ctx.storage.get(storageKey, defaultView))
   // Overview shortcuts are temporary and leave the saved selection intact.
   const [shortcut, choose] = useState(destination)
-  const statuses = [...new Set([...cardStatuses, ...state.cards.map((r) => r.state)])]
-  const blocked = shortcut === 'Blocked or waiting'
-  const current = statuses.filter(openStatus)
-  const groups = {
-    Current: current,
-    All: statuses,
-    Decisions: decisionStatuses,
-    'Blocked or waiting': current,
-  }
-  const selected = groups[shortcut] ?? view.statuses ?? current
+  const filters = shortcut === 'All' ? allFilters : shortcut ? defaultFilters : view.filters
+  const special = shortcut === 'Decisions' ? needsApproval : shortcut === 'Blocked or waiting' ? blockedCard : null
+  const customFilters = filters.scope.join() !== 'open' || filters.hold !== 'unparked' ||
+    Object.keys(filters).some((k) => !['scope', 'hold'].includes(k) && filters[k])
   const columns = columnKeys.filter((key) => !view.hidden.includes(key))
   function update(patch) {
     const next = { ...view, ...patch }
     setView(next)
     ctx.storage.set(storageKey, next)
   }
-  function selectStatuses(statuses) {
+  function selectFacts(filters) {
     choose(null)
-    update({ statuses })
+    update({ filters })
   }
   const rows = state.cards
     .filter(
       (r) =>
-        (!blocked || blockedCard(r)) &&
-        selected.includes(r.state) &&
+        (!special || special(r)) &&
+        matchesFacts(r, filters) &&
         (r.title + ' ' + r.id + ' ' + Object.values(r.links).join(' '))
           .toLowerCase()
           .includes(query.toLowerCase()),
@@ -911,22 +1004,22 @@ export function Cards() {
         name="Cards"
         note={
           <>
-            Open a card to check its <Doc topic="status">status</Doc> or{' '}
+            Open a card to check its <Doc topic="status">workflow</Doc> or{' '}
             <Doc topic="conversation">talk to a Worker</Doc>. Higher priorities run first.
           </>
         }
       >
         <ListDialog
-          active={query || blocked || statuses.some((key) => selected.includes(key) !== openStatus(key))}
+          active={!!(query || special || customFilters)}
           summary={rows.length + ' of ' + state.cards.length + ' cards'}
           clear={() => {
             search('')
-            selectStatuses([])
+            selectFacts({ scope: [] })
           }}
-          selectAll={() => selectStatuses(statuses)}
+          selectAll={() => selectFacts(allFilters)}
           restore={() => {
             search('')
-            selectStatuses(null)
+            selectFacts(defaultFilters)
           }}
         >
           <Input
@@ -950,19 +1043,12 @@ export function Cards() {
               </Button>
             ))}
           </div>
-          <div className="gl-stack">
-            <h3>Show cards by status</h3>
-            <p>Changing a status replaces the shortcut and saves your choices for this project on this device.</p>
-            <CardChoices
-              options={statuses.map((key) => [key, statusLabel(key)])}
-              selected={selected}
-              change={selectStatuses}
-            />
-          </div>
+          <p>Combine filters to narrow the list. Changing a filter replaces the shortcut and saves your choices on this device.</p>
+          <FactFilters filters={filters} change={selectFacts} />
         </ListDialog>
         <ListDialog
           name="Columns"
-          active={columnKeys.some((key) => view.hidden.includes(key) !== defaultView.hidden.includes(key))}
+          active={columnKeys.some((key) => view.hidden.includes(key))}
           clear={() => update({ hidden: columnKeys })}
           selectAll={() => update({ hidden: [] })}
           restore={() => update({ hidden: defaultView.hidden })}
@@ -1010,10 +1096,22 @@ export function Cards() {
                     {columns.map((key) => (
                       <td key={key}>
                         <small className="gl-narrow-only">{cardColumns[key]} </small>
-                        {key === 'status' && <Tag value={row.state} />}
+                        {key === 'run' && (row.run_state
+                          ? <Tag value={row.run_state}>{runTitle(row)}</Tag>
+                          : <small>No active run</small>)}
                         {key === 'outcome' && (row.last_outcome || '—')}
                         {key === 'destination' && <Pipeline row={row} />}
-                        {key === 'phase' && <Tag value={row.phase} />}
+                        {key === 'hold' && (row.hold ? <Tag value={row.hold} /> : '—')}
+                        {key === 'unmet' && (row.unmet.length ? row.unmet.map((p) => (
+                          <div key={p.id}>
+                            <button className="gl-text-btn" onClick={(event) => {
+                              event.stopPropagation()
+                              open('card', { card: p.id })
+                            }}>
+                              {p.title} · {id(p.id)}
+                            </button>
+                          </div>
+                        )) : '—')}
                       </td>
                     ))}
                     <td>
@@ -1413,7 +1511,7 @@ export function CardEditor({ row }) {
                 })
               }
             >
-              {c.title} · {blocked.has(c.id) ? 'Would create a cycle' : statusLabel(c.state)}
+              {c.title} · {blocked.has(c.id) ? 'Would create a cycle' : cardSummary(c, state.catalog)}
             </Check>
             {data.dependencies.includes(c.id) && (
               <div className="gl-prerequisite-rule">
@@ -1464,116 +1562,100 @@ function NextAction({ row, queued, terminal }) {
   const assessor = assigned(row, project.config, 'assessment', 'done')
   const reviewer = assigned(row, project.config, 'findings')
   const merger = assigned(row, project.config, 'integration', 'approve')
-  let description = {
-    report_review:
-      step +
-      ' will review the report and propose what to change in the project plan. Wait for a comment on the issue.',
-    report_decision:
-      'Reply on the original issue as @' +
-      project.config.operator +
-      '. Approve the proposed plan, reject it or explain what to change. Send questions and corrections to ' +
-      proposer +
-      ' there. Final approval authorizes the plan updates and closes this investigation once they are recorded.',
-    report_apply:
-      'You approved the proposal. ' +
-      step +
-      ' will update the affected plans and return links to the signed comments. Galère checks those links and your approval before closing this investigation.',
-    tracking: row.unfinished.length
-      ? 'This card uses no Worker slot while waiting. After the last subtask closes or is deleted, ' +
-        assessor +
-        ' checks the whole goal.'
-      : 'The list is complete. Assessment starts automatically on the next scheduler pass and uses no Worker slot while waiting.',
-    prerequisites:
-      (row.acceptance ? 'Approval is recorded. ' : '') +
-      'Work will continue when the last prerequisite closes.',
-    targets: 'The integrated revisions are being checked against the assessment.',
-    parked:
-      'The card keeps its issue and available harness history. Unpark to rebuild clean checkouts when work resumes.',
-    controlled: terminal
-      ? label(terminal) + ' has a terminal open. Exit the CLI before choosing Return to workflow.'
-      : row.run || queued
-        ? 'Wait for this turn and any queued messages to finish. Open a session to check the conversation.'
-        : report
-          ? 'Automation is frozen. Return the card to the workflow to ' +
-            (row.phase === 'report_review'
-              ? 'let ' + proposer + ' review the report and propose a plan.'
-              : 'resume the discussion of this report.')
-          : 'Automation is frozen. Open a session to talk to a Worker or return the card to the workflow.',
-    invalid:
-      'This step cannot run. Check its evidence and Worker instructions. The Technician can repair the route, or you can select a valid pipeline and restart.',
-    stalled: row.loop ? (
-      <>
-        Inspect the repeated route and latest replies. After resolving the cause, choose Retry step to reset
-        the count. If you edited the workflow, use Restart card to apply it.{' '}
-        <Doc topic="loops">Visit limits</Doc>
-      </>
-    ) : (
-      'Automatic retries stopped. Inspect the last run. Retry keeps the saved workflow. Restart to pick up changed Worker settings, or have the Technician repair this card.'
-    ),
-    closed: report
-      ? 'After ' +
-        applying +
-        ' recorded your decision in the linked plans, Galère closed this investigation. Each umbrella stays open for its own verification.'
-      : 'Work is complete and local working directories are released. Restart only if you intend to run this card again.',
-    blocked:
-      'Review the reason and any linked question. Resolve it at the source, then choose Retry step to resume with ' +
-      step +
-      '.',
-    waiting:
-      row.phase === 'delivery' || report
+  const { wait, operation } = row.destination || {}
+  const proposing = publishes(node, 'proposal')
+  const integrating = publishes(node, 'integration')
+  function advice() {
+    if (row.closed)
+      return report
+        ? 'After ' + applying + ' recorded your decision in the linked plans, Galère closed this investigation. Each umbrella stays open for its own verification.'
+        : 'Work is complete and local working directories are released. Restart only if you intend to run this card again.'
+    if (row.hold === 'parked')
+      return 'The card keeps its issue and available harness history. Unpark to rebuild clean checkouts when work resumes.'
+    if (row.hold === 'controlled') {
+      if (terminal) return label(terminal) + ' has a terminal open. Exit the CLI before choosing Return to workflow.'
+      if (row.run || queued)
+        return 'Wait for this turn and any queued messages to finish. Open a session to check the conversation.'
+      if (report)
+        return 'Automation is frozen. Return the card to the workflow to ' + (proposing
+          ? 'let ' + proposer + ' review the report and propose a plan.'
+          : 'resume the discussion of this report.')
+      return 'Automation is frozen. Open a session to talk to a Worker or return the card to the workflow.'
+    }
+    if (row.run_state === 'verifying')
+      return 'Galère saved the Worker’s reply. It will check the evidence again automatically when GitHub is available. The Worker slot is free. See the run log for details.'
+    if (row.run_state === 'reserved') return 'A slot has been reserved for ' + row.run_worker + '.'
+    if (row.run) return 'A turn is in progress. View the session to follow the work without interrupting it.'
+    if (row.stop === 'invalid')
+      return 'This step cannot run. Check its evidence and Worker instructions. The Technician can repair the route, or you can select a valid pipeline and restart.'
+    if (row.stop === 'stalled')
+      return row.loop ? (
+        <>
+          Inspect the repeated route and latest replies. After resolving the cause, choose Retry step to reset
+          the count. If you edited the workflow, use Restart card to apply it.{' '}
+          <Doc topic="loops">Visit limits</Doc>
+        </>
+      ) : 'Automatic retries stopped. Inspect the last run. Retry keeps the saved workflow. Restart to pick up changed Worker settings, or have the Technician repair this card.'
+    if (row.stop === 'blocked')
+      return 'Review the reason and any linked question. Resolve it at the source, then choose Retry step to resume with ' + step + '.'
+    if (wait === 'proposal')
+      return 'Reply on the original issue as @' + project.config.operator +
+        '. Approve the proposed plan, reject it or explain what to change. Send questions and corrections to ' +
+        proposer + ' there. Final approval authorizes the plan updates and closes this investigation once they are recorded.'
+    if (wait === 'objective')
+      return 'Read the plan and the independent review by ' + reviewer +
+        '. If the entire goal is met, explicitly agree to close the umbrella in an issue comment.'
+    if (wait === 'delivery')
+      return row.source
+        ? 'On GitHub, approve the current pull request or confirm agreement in the linked discussion as @' +
+          project.config.operator + '. The GitHub Manager checks for that decision.'
+        : 'Review the linked result. Approve without delivery if there is nothing to merge. Otherwise authorize delivery by ' + merger + '.'
+    if (operation === 'subtasks')
+      return row.unfinished.length
+        ? 'This card uses no Worker slot while waiting. After the last subtask closes or is deleted, ' +
+          assessor + ' checks the whole goal.'
+        : 'The list is complete. Assessment starts automatically on the next scheduler pass and uses no Worker slot while waiting.'
+    if (operation === 'prerequisites')
+      return (row.acceptance ? 'Approval is recorded. ' : '') + 'Work will continue when the last prerequisite closes.'
+    if (operation === 'close')
+      return isGoal(row)
+        ? 'The GitHub Manager will confirm that the goal, review, integrated revisions and your agreement are still current.'
+        : row.source
+          ? 'The GitHub Manager will check delivery and your approval before closing this card.'
+          : 'Check the linked result and close this card when satisfied.'
+    if (row.waiting.length)
+      return node?.requires_closed
         ? 'Delivery waits until every prerequisite is closed.'
         : row.waiting.some((id) => row.require_closed.includes(id))
           ? 'Work resumes automatically when the marked prerequisites close and the others reach approval.'
-          : 'Check the waiting prerequisites below. Work can build on them once they reach approval.',
-    approval: isGoal(row)
-      ? 'Read the plan and the independent review by ' +
-        reviewer +
-        '. If the entire goal is met, explicitly agree to close the umbrella in an issue comment.'
-      : row.source
-        ? 'On GitHub, approve the current pull request or confirm agreement in the linked discussion as @' +
-          project.config.operator +
-          '. The GitHub Manager checks for that decision.'
-        : 'Review the linked result. Approve without delivery if there is nothing to merge. Otherwise authorize delivery by ' +
-          merger +
-          '.',
-    verifying:
-      'Galère saved the Worker’s reply. It will check the evidence again automatically when GitHub is available. The Worker slot is free. See the run log for details.',
-    running:
-      report && ['report_review', 'report_apply'].includes(row.phase)
-        ? step +
-          ' is ' +
-          (row.phase === 'report_apply'
-            ? 'updating the approved plans.'
-            : 'reviewing the report and discussion.') +
-          ' Follow the session below.'
-        : 'A turn is in progress. View the session to follow the work without interrupting it.',
-    verify: isGoal(row)
-      ? 'The GitHub Manager will confirm that the goal, review, integrated revisions and your agreement are still current.'
-      : row.source
-        ? 'The GitHub Manager will check delivery and your approval before closing this card.'
-        : 'Check the linked result and close this card when satisfied.',
-    delivery: 'Approval recorded. ' + step + ' is next.',
-    work: publishes(node, 'findings')
-      ? step +
-        ' will independently verify the entire goal against the integrated project, including requirements shared by several subtasks.'
-      : publishes(node, 'assessment')
-        ? step +
-          ' will check the integrated goal, add missing work or submit evidence for independent review.'
-        : 'Ready for ' + step + '. Eligible work starts automatically as capacity becomes available.',
-  }[row.state]
+          : 'Check the waiting prerequisites below. Work can build on them once they reach approval.'
+    if (proposing)
+      return step + ' will review the report and propose what to change in the project plan. Wait for a comment on the issue.'
+    if (publishes(node, 'plan'))
+      return 'You approved the proposal. ' + step +
+        ' will update the affected plans and return links to the signed comments. Galère checks those links and your approval before closing this investigation.'
+    if (integrating) return 'Approval recorded. ' + step + ' is next.'
+    if (publishes(node, 'findings'))
+      return step + ' will independently verify the entire goal against the integrated project, including requirements shared by several subtasks.'
+    if (publishes(node, 'assessment'))
+      return step + ' will check the integrated goal, add missing work or submit evidence for independent review.'
+    return row.destination?.worker
+      ? 'Assigned to ' + step + '. Eligible work starts automatically as capacity becomes available.'
+      : 'Check the current pipeline and its step definition.'
+  }
   return (
     <div className="gl-stack gl-advice">
       <h4>What happens next</h4>
       <div>
-        {description}{' '}
-        {['approval', 'delivery', 'verify'].includes(row.state) && (
+        {advice()}{' '}
+        {(wait === 'delivery' || wait === 'objective' || integrating || operation === 'close') && (
           <Doc topic="approval">Approval and delivery rules</Doc>
         )}
-        {['stalled', 'invalid', 'parked', 'blocked', 'closed'].includes(row.state) && (
+        {(row.stop || row.hold === 'parked' || row.closed) && (
           <Doc topic="restart">When to retry, park or restart</Doc>
         )}
-        {row.state === 'waiting' && <Doc topic="priority">How dependencies work</Doc>}
-        {row.state === 'tracking' && <Doc topic="planning">Planning and independent review</Doc>}
+        {row.waiting.length > 0 && <Doc topic="priority">How dependencies work</Doc>}
+        {operation === 'subtasks' && <Doc topic="planning">Planning and independent review</Doc>}
         {report && <Doc topic="reports">How report decisions work</Doc>}
       </div>
       {report && (
@@ -1581,7 +1663,7 @@ function NextAction({ row, queued, terminal }) {
           <Link url={row.links.report}>Read report</Link>
           {row.links.proposal && (
             <Link url={row.links.proposal}>
-              {row.state === 'report_decision' ? 'Read proposal and reply' : 'Read proposal'}
+              {wait === 'proposal' ? 'Read proposal and reply' : 'Read proposal'}
             </Link>
           )}
           {row.links.approval && <Link url={row.links.approval}>Your approval</Link>}
@@ -1595,7 +1677,7 @@ function NextAction({ row, queued, terminal }) {
               ))}
         </div>
       )}
-      {row.waiting.length > 0 && row.state !== 'waiting' && !row.closed && (
+      {row.waiting.length > 0 && (wait || operation || row.hold || row.stop || row.run) && !row.closed && (
         <p>Some prerequisites are still unresolved. Check them below before delivery or closure.</p>
       )}
       {row.eligible && (owner?.paused || !live) && (
@@ -1613,6 +1695,62 @@ function NextAction({ row, queued, terminal }) {
     </div>
   )
 }
+
+export function RestartCard({ row, restart }) {
+  const { act, close } = useApp()
+  const [step, setStep] = useState('')
+  const { pipeline, entry, steps } = restart
+  const options = Object.keys(steps)
+    .filter((key) => key !== entry)
+    .map((key) => [key, key + ' · ' + steps[key]])
+  const submit = () => {
+    const target = step ? { pipeline, step } : {}
+    act('card.restart', { project: row.project, card: row.id, ...target }, close)
+  }
+  return (
+    <Sheet
+      name="Restart card"
+      close={close}
+      footer={
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button tone="danger" disabled={!steps[entry]} onClick={submit}>
+            Restart card
+          </Button>
+        </>
+      }
+    >
+      <div className="gl-stack">
+        <p>
+          Stop work on <b>{row.title}</b> and return it to the queue. When work starts, Galère loads the
+          latest version of <b>{pipeline}</b>{row.selection?.manual === false && ' (project default)'}.
+        </p>
+        {steps[entry] ? (
+          <Input
+            label="Starting step"
+            options={[['', entry + ' · ' + steps[entry] + ' (default)'], ...options]}
+            value={step}
+            onChange={setStep}
+            note="Steps that require prior approval or evidence are unavailable."
+          />
+        ) : (
+          <p>Edit the card to select an existing pipeline before restarting.</p>
+        )}
+        <p>
+          Restart clears approval, queued messages, operator control and sessions.{' '}
+          {row.source
+            ? 'Only the task link stays on the card. GitHub history is preserved.'
+            : 'The card keeps its links.'}
+        </p>
+        <p>
+          Galère saves the entire card directory on disk, including clean checkouts. Review the saved
+          folder on the card and remove it when safe.
+        </p>
+      </div>
+    </Sheet>
+  )
+}
+
 export function CardSheet({ card }) {
   const { state, open, close, act, ask, go } = useApp()
   const sessions = useRef()
@@ -1669,21 +1807,7 @@ export function CardSheet({ card }) {
           )}
           <Button
             disabled={!!data.terminal}
-            onClick={() =>
-              confirm(
-                'Restart card',
-                'Stop work and return this card to the queue. ' +
-                  (row.selection?.manual === false
-                    ? 'The current default is ' + row.automatic_pipeline + '. '
-                    : 'The card will use ' + row.pipeline + '. ') +
-                  'Restart clears approval, queued messages, operator control and sessions. ' +
-                  'Galère saves the entire card directory on disk, including clean checkouts. Review the saved folder on the card and remove it when safe. ' +
-                  (row.source
-                    ? 'Only the task link stays on the card. GitHub history is preserved.'
-                    : 'The card keeps its links.'),
-                'restart',
-              )
-            }
+            onClick={() => open('restart', { row, restart: data.restart })}
           >
             Restart card
           </Button>
@@ -1694,7 +1818,6 @@ export function CardSheet({ card }) {
       }
     >
       <div className="gl-row">
-        <Tag value={row.state} />
         <span>
           Priority {row.priority} · <Doc topic="priority">effective priority</Doc> {row.effective}
           {hasPlanPriority(row) && (
@@ -1735,8 +1858,12 @@ export function CardSheet({ card }) {
           </p>
         </details>
       )}
-      <p>Last outcome · {row.last_outcome || '—'}</p>
-      <Pipeline row={row} />
+      <div className="gl-row">
+        <Pipeline row={row} />
+        {row.run_state ? <Tag value={row.run_state}>{runTitle(row)}</Tag> : <small>No active run</small>}
+        <span>Last outcome · {row.last_outcome || '—'}</span>
+        {row.hold && <Tag value={row.hold} />}
+      </div>
       <Captured row={row} events={data.events} />
       <NextAction row={row} queued={data.queued.length} terminal={data.terminal} />
       <h3>Task and results</h3>
@@ -1745,7 +1872,7 @@ export function CardSheet({ card }) {
         <div className="gl-stack">
           <h3>Required work in priority order</h3>
           <p>
-            Each item shows its current card status. Check the latest <Doc topic="planning">plan</Doc> after
+            Each item shows its current workflow details. Check the latest <Doc topic="planning">plan</Doc> after
             reassessment.
           </p>
           <SubtaskIntake row={row} />
@@ -1759,7 +1886,7 @@ export function CardSheet({ card }) {
                       <button className="gl-text-btn" onClick={() => open('card', { card: child.id })}>
                         {child.title}
                       </button>{' '}
-                      <Tag value={child.state} />
+                      <small>{cardSummary(child, state.catalog)}</small>
                     </>
                   ) : (
                     <>
@@ -1788,13 +1915,11 @@ export function CardSheet({ card }) {
               <CardId card={d} />
               <button className="gl-text-btn" onClick={() => open('card', { card: d })}>
                 {state.cards.find((c) => c.id === d)?.title || 'Open prerequisite'}
-                {row.require_closed.includes(d)
-                  ? row.waiting.includes(d)
+                {row.waiting.includes(d)
+                  ? row.require_closed.includes(d) || currentNode(row, state.project.config)?.requires_closed
                     ? ' · waiting for closure'
-                    : ' · closed'
-                  : row.waiting.includes(d)
-                    ? ' · waiting'
-                    : ''}
+                    : ' · waiting'
+                  : row.require_closed.includes(d) ? ' · closed' : ''}
               </button>
             </div>
           ))}
@@ -1813,10 +1938,10 @@ export function CardSheet({ card }) {
           !row.closed &&
           data.sessions.length > 0 && <Button onClick={() => send('take')}>Take control</Button>
         )}
-        {!held && !row.run && ['blocked', 'stalled', 'invalid'].includes(row.phase) && (
+        {!held && !row.run && row.stop && (
           <Button onClick={() => send('retry')}>Retry step</Button>
         )}
-        {!held && !row.source && row.phase === 'approval' && (
+        {!held && !row.source && !row.stop && row.destination?.wait === 'delivery' && (
           <>
             <Button
               onClick={() =>
@@ -1847,7 +1972,7 @@ export function CardSheet({ card }) {
             </Button>
           </>
         )}
-        {!held && !row.source && row.phase === 'verify' && (
+        {!held && !row.source && !row.stop && row.destination?.operation === 'close' && (
           <Button
             disabled={!!row.waiting.length}
             onClick={() =>
@@ -1892,30 +2017,6 @@ export function CardSheet({ card }) {
           >
             Request reassessment
           </Button>
-        )}
-        {!held && !row.run && !row.closed && row.snapshot?.pipelines && !isGoal(row) && !isReport(row) && (
-          <select
-            aria-label="Return to step"
-            value=""
-            onChange={(e) => {
-              const step = e.target.value
-              if (step)
-                ask(
-                  'Return to ' + step,
-                  'Send the card back to this step. This clears any previous delivery approval.',
-                  () => send('route', { step }),
-                )
-            }}
-          >
-            <option value="">Return to step…</option>
-            {Object.entries(definition(row).states)
-              .filter(([, s]) => s.worker && !publishes(s, 'integration', 'plan'))
-              .map(([id, node]) => (
-                <option key={id} value={id}>
-                  {id} · {node.worker}
-                </option>
-              ))}
-          </select>
         )}
       </div>
       <Panel
@@ -2067,9 +2168,10 @@ export function Session({ run, card, info }) {
                 ['Operation', cfg.definition || cfg.assignment || cfg.template_file],
                 ['Captured revision', cfg.graph_revision],
                 ['Harness', harnessNames[cfg.harness] || cfg.harness],
+                ['Provider', cfg.provider || null],
                 [
                   'Model',
-                  (cfg.model || (cfg.harness === 'hermes' ? 'Profile default' : 'CLI default')) +
+                  (cfg.model || (cfg.harness === 'hermes' ? 'Model not recorded' : 'CLI default')) +
                     ' · ' +
                     cfg.effort,
                 ],

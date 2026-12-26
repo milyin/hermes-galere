@@ -15,7 +15,7 @@ steps:
   - {at: 61, expect: worker.request, match: {worker: Developer}, count: 1, as: dev}
   - {at: 62, send: github.comment, with: {issue: I, number: 1, request: $dev.request, text: "The large case regressed."}}
   - {at: 63, send: worker.reply, with: {request: $dev.request, result: report, links: {task: I, report: "I#1"}}}
-  - {at: 63, expect: cards, match: {phase: report_review}, count: 1}
+  - {at: 63, expect: cards, match: {active_pipeline: report, node: propose}, count: 1}
   - {at: 63, expect: worker.request, match: {worker: Architect}, count: 1, as: architect}
   - at: 64
     send: github.comment
@@ -26,7 +26,7 @@ steps:
       text: |
         The large input is slow. I propose changing the public API and updating the release plan. Do you agree?
   - {at: 65, send: worker.reply, with: {request: $architect.request, result: ready, links: {task: I, report: "I#1", proposal: "I#2"}}}
-  - {at: 65, expect: cards, match: {phase: report_decision, eligible: false}, count: 1}
+  - {at: 65, expect: cards, match: {destination: {wait: proposal}, eligible: false}, count: 1}
   - {at: 65, expect: slots, match: {used: 0}, count: 1}
   - {at: 66, send: github.comment, with: {issue: I, number: 3, actor: operator, text: "Keep API compatibility."}}
   - {at: 120, expect: staff.request, match: {at: 120}, count: 1, as: feedback}
@@ -49,7 +49,7 @@ steps:
   - {at: 180, expect: staff.request, match: {at: 180}, count: 1, as: consent}
   - {at: 181, send: staff.reply, with: {request: $consent.request, script: approve_plan}}
   - {at: 181, expect: active, match: {worker: Architect, session: $architect.session}, count: 1, as: apply}
-  - {at: 181, expect: cards, match: {phase: report_apply}, count: 1}
+  - {at: 181, expect: cards, match: {active_pipeline: report, node: apply}, count: 1}
   - {at: 181, expect: github.writes, match: {action: close}, count: 0}
   - at: 182
     send: github.comment

@@ -13,11 +13,11 @@ from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright
 
-from galere import VERSION, activation, diagnostics, host, updates
+from galere import VERSION, activation, diagnostics, host, staff_models, updates
 from galere.store import Error, encode
 
 from .browser_engine import add_browser_options, browser_target
-from .fake import Forge
+from .fake import Forge, resolve_reasoning
 from .usability import browser
 
 
@@ -208,11 +208,102 @@ def repair_gallery(w, capture):
     w.click("Close log")
 
 
+def staff_gallery(w, capture):
+    """Compare the live profile with the main one, refresh and save both types of Staff."""
+    home = w.home
+    project = home.overview()["project"]["id"]
+    with home.store.transaction() as tx:
+        tx.set_option("profile-suffix-" + project, "portside")
+        for role, scope in (("GitHubManager", project), ("ProjectManager", project), ("Technician", "")):
+            name = host.profile_name(role, "portside" if scope else "")
+            tx.execute("UPDATE profiles SET name=? WHERE role=? AND project=?", name, role, scope)
+            plugins = home.path / "profiles" / name / "plugins"
+            plugins.mkdir(parents=True)
+            (plugins / "galere").symlink_to(host.PACKAGE, target_is_directory=True)
+    main = dict(
+        model=dict(provider="openrouter", default="openai/gpt-5.4"),
+        agent=dict(reasoning_effort={"enabled": True, "effort": "medium"}),
+    )
+    manager = dict(
+        model=dict(provider="anthropic", default="claude-sonnet-4-6"),
+        agent=dict(reasoning_effort="high", reasoning_overrides={"claude-sonnet-4-6": "low"}),
+    )
+    catalog = {
+        "openai-codex": ["gpt-6.3-astra", "gpt-5.4"],
+        "anthropic": ["claude-sonnet-4-6"],
+        "openrouter": ["openai/gpt-5.4", "openai/gpt-5.4-mini"],
+    }
+    with (
+        patch.object(
+            staff_models, "_config", lambda path: manager if path.name == "galere-gm-portside" else main
+        ),
+        patch.object(staff_models, "_catalog", return_value=catalog),
+        patch.object(staff_models, "_resolve", resolve_reasoning),
+        patch.object(
+            staff_models, "_persistent", lambda cfg, p, m: (p, m) == ("openai-codex", "gpt-6.3-astra")
+        ),
+    ):
+        w.click("Refresh")
+        w.nav("Team")
+        w.has("Galère turns · anthropic · claude-sonnet-4-6 · high")
+        w.has("Hermes chat · anthropic · claude-sonnet-4-6 · low")
+        w.click("Edit GitHub Manager")
+        w.has("hermes -p galere-gm-portside model")
+        w.has("Main profile · openrouter · openai/gpt-5.4 · medium")
+        assert w.dialog("GitHub Manager").get_by_label("Model", exact=True).count() == 1
+        assert not w.field("Allow shell commands").count()
+        capture("staff-models", 1100)
+        manager["model"]["default"] = "claude-haiku-4-5"
+        w.click("Refresh profiles")
+        w.has("Hermes chat · anthropic · claude-haiku-4-5 · high")
+        manager["agent"]["reasoning_effort"] = False
+        w.click("Refresh profiles")
+        w.has("Hermes chat · anthropic · claude-haiku-4-5 · none")
+        w.field("Hermes provider").select_option("openai-codex")
+        w.field("Model").select_option("gpt-6.3-astra")
+        w.field("Reasoning").select_option("persistent")
+        capture("staff-persistent", 1100)
+        w.field("Model").select_option("gpt-5.4")
+        w.has("Choose a supported reasoning level.")
+        assert w.button("Apply to draft").is_disabled()
+        w.field("Reasoning").select_option("high")
+        assert not w.field("Reasoning").locator('option[value="persistent"]').count()
+        w.click("Copy main provider and model")
+        assert w.field("Model").input_value() == "openai/gpt-5.4"
+        w.field("Hermes provider").select_option("anthropic")
+        assert not w.field("Model").input_value()
+        w.field("Model").select_option("claude-sonnet-4-6")
+        w.field("Reasoning").select_option("medium")
+        w.click("Apply to draft")
+        assert not home.overview()["project"]["config"]["staff"]["GitHubManager"]["model"]
+        w.click("Save changes")
+        w.button("Save changes").wait_for(state="hidden")
+        saved = home.overview()["project"]["config"]["staff"]["GitHubManager"]
+        assert (saved["provider"], saved["model"], saved["effort"]) == (
+            "anthropic",
+            "claude-sonnet-4-6",
+            "medium",
+        )
+        w.nav("Services")
+        w.click("Edit Technician")
+        w.has("hermes -p galere-technician model")
+        w.field("Enter IDs manually").check()
+        w.field("Hermes provider").fill("custom:lab")
+        w.field("Model").fill("local/model:v2")
+        w.field("Reasoning").select_option("max")
+        w.page.set_viewport_size(dict(width=360, height=700))
+        w.audit("staff-manual")
+        w.click("Save changes")
+        w.has("Galère turns · custom:lab · local/model:v2 · max")
+        assert home.overview()["settings"]["staff"]["Technician"]["model"] == "local/model:v2"
+        w.page.set_viewport_size(dict(width=1280, height=900))
+
+
 def gallery(w, folder):
     def capture(name, height=900):
         w.page.mouse.move(1, 1)
         w.page.set_viewport_size(dict(width=1280, height=height))
-        if name not in ("setup", "workflow-yaml"):
+        if name not in ("setup", "workflow-yaml", "staff-models", "staff-persistent"):
             frame = w.root.locator(".gl-frame")
             full = frame.evaluate("(e)=>e.scrollHeight")
             w.page.set_viewport_size(dict(width=1280, height=max(full, height)))
@@ -270,6 +361,18 @@ def gallery(w, folder):
     capture("card-columns")
     w.close()
     w.page.emulate_media(color_scheme="light")
+    viewport = w.page.viewport_size
+    w.page.set_viewport_size(dict(width=1280, height=440))
+    w.click("Open card Support overlapping key rotation")
+    w.click("Restart card")
+    w.field("Starting step").select_option("review")
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("restart-card")
+    w.dialog("Restart card").screenshot(path=folder / "restart-card.png")
+    w.click("Cancel")
+    w.close()
+    w.page.set_viewport_size(viewport)
     w.nav("Stats")
     w.has("Machine health · shared")
     w.root.get_by_role("slider", name="CPU temperature readings").wait_for()
@@ -291,6 +394,7 @@ def gallery(w, folder):
     w.nav("workflow.yaml")
     w.has("Current template")
     capture("workflow-yaml", 970)
+    staff_gallery(w, capture)
     repair_gallery(w, capture)
     w.home.secret = '{"1":"fixture","24":"fixture","36":"fixture"}'
     w.home.service.operator("assign_app", dict(role="RepairService", app_id=24, expected=None))
@@ -339,8 +443,17 @@ def pipeline_guide(w, folder):
     )
     w.page.set_viewport_size(dict(width=1280, height=1030))
     w.page.evaluate("document.activeElement?.blur()")
+    assert not w.field("Reasoning").count()
+    assert not w.field("Allow shell commands").is_checked()
     w.audit("ollama-worker")
     w.root.get_by_role("dialog", name="Add Worker").screenshot(path=folder / "ollama-worker.png")
+    w.field("Allow shell commands").check()
+    w.field("Harness").select_option("codex")
+    assert not w.field("Allow shell commands").count()
+    assert w.field("Reasoning").input_value() == "high"
+    w.field("Harness").select_option("ollama")
+    assert not w.field("Allow shell commands").is_checked()
+    assert w.field("Model").input_value() == "qwen2.5-coder:7b"
     w.field("Harness").select_option("codex")
     w.field("Name").fill("Tester")
     w.field("Role prompt").fill("Run benchmarks and publish evidence.")

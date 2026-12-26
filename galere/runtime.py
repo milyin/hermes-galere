@@ -37,6 +37,7 @@ from . import (
     roadmap,
     runs,
     staff,
+    staff_models,
     steps,
     workspace,
 )
@@ -222,7 +223,7 @@ def _staff_output(child, payload, store, run, log, check):
                         continue
                     if item.get("type") == "system":
                         runs.identify(
-                            store, run, item.get("model") or run["config"]["model"] or "profile default"
+                            store, run, staff_models.identifier(item.get("model")) or run["config"]["model"]
                         )
                     elif item.get("type") == "tool_use":
                         name, arguments = item.get("name"), item.get("input")
@@ -277,6 +278,13 @@ def _staff(store, run, log, check, *, github_commands=None):
         argv += ["--model", cfg["model"]]
     if cfg["provider"]:
         argv += ["--provider", cfg["provider"]]
+    # Record inherited IDs for the run log without turning them into CLI
+    # overrides. Hermes reports its actual model in the stream's init event.
+    if not cfg["provider"] or not cfg["model"]:
+        current = staff_models.read_selection(host.home(store) / "profiles" / profile["name"])
+        if current:
+            for field in ("provider", "model"):
+                cfg[field] = cfg[field] or current[field]
     work = store.root / "staff" / profile["name"]
     work.mkdir(parents=True, mode=0o700, exist_ok=True)
     child = subprocess.Popen(
@@ -344,12 +352,14 @@ def _publication(manager, run, result, raw, output, original, check):
                 for name, link in refs.items():
                     if re.fullmatch(r"delivery(?:-\d+)?", name):
                         canonical(manager.cfg, link, "pull")
-                manager.check_delivery(run, refs)
+                return {"delivery_heads": manager.check_delivery(run, refs)}
         elif output == "report":
             raise Error("A report discussion needs an external task.")
     elif output == "review":
         if ctx.get("source"):
-            manager.check_review(run, result.get("links", ctx["links"]))
+            urls = manager.check_review(run, result.get("links", ctx["links"]))
+            if urls and ctx.get("fresh_review"):
+                return {"reviewed_pulls": urls}
     elif output in {"proposal", "plan"}:
         return {"report_proof": reports.verify_reply(manager, run, raw, original=original, check=check)}
     elif steps.duty(output) == "assessment":
@@ -502,6 +512,10 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             log.write("progress", "Preparing local checkouts")
             checkout = prepare(store, run, auth)
             check()
+            if run["context"].get("fresh_review"):
+                cfg = run["context"]["project"]
+                Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg).before_review(run)
+                check()
             if report_stage:
                 log.write(
                     "progress",

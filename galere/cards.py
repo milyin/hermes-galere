@@ -38,7 +38,17 @@ def default_pipeline(cfg, kind):
     return cfg["umbrella_pipeline" if kind == "objective" else "default_pipeline"]
 
 
-def queued(cfg, name, *, manual=False, target=None, position=None):
+def restart_pipeline(row, cfg, *, reopened=False):
+    """Resolve the next generation independently of the captured route."""
+    selected = row["selection"] or {}
+    name = row["pipeline"]
+    if not reopened and selected.get("manual", True):
+        return name, True
+    kind = cfg["pipelines"][name].get("input", "task") if reopened else selected.get("input", "task")
+    return default_pipeline(cfg, kind), False
+
+
+def queued(cfg, name, *, manual=False, target=None, position=None, revise=None):
     """Project a live queue position without copying the graph or its instructions."""
     if name not in cfg["pipelines"]:
         raise Error(f"Pipeline {name} has waiting cards. Reassign them or rename it in Pipelines.")
@@ -46,9 +56,17 @@ def queued(cfg, name, *, manual=False, target=None, position=None):
     pos = position or dict(
         active=name, state=target or spec["entry"], pipelines=cfg["pipelines"], steps=cfg["steps"]
     )
+    if revise and not position:
+        # Keep the decision's revision route live until dispatch, including
+        # handoffs, without changing the card's pipeline for future restarts.
+        if spec["states"].get(revise, {}).get("wait") != "delivery":
+            raise Error(f"Reassign cards awaiting revision before removing decision {name} / {revise}.")
+        pos = flow.destination({**pos, "state": revise}, "revise")
     selection = {"input": spec.get("input", "task"), "active": pos["active"], "state": pos["state"]}
     selection["manual"] = manual
-    if target:
+    if revise:
+        selection["revise"] = revise
+    elif target:
         selection["target"] = target
     node = flow.step(pos)
     for key in ("operation", "wait"):
@@ -107,21 +125,9 @@ def reselect(tx, project, cfg):
         manual = selected.get("manual", True)
         name = row["pipeline"] if manual else default_pipeline(cfg, kind)
         target = selected.get("target")
-        if target and name in cfg["pipelines"]:
-            state = cfg["pipelines"][name]["states"].get(target)
-            if (
-                not state
-                or "step" not in state
-                or steps.has(
-                    steps.bind(state, cfg["steps"]),
-                    "integration",
-                    "plan",
-                )
-            ):
-                raise Error(
-                    f"Reassign the waiting card {row['title']} before removing its chosen step {target}."
-                )
-        fields = queued(cfg, name, manual=manual, target=target)
+        if target and name in cfg["pipelines"] and target not in flow.starting_steps(cfg, name):
+            raise Error(f"Reassign the waiting card {row['title']} before removing its chosen step {target}.")
+        fields = queued(cfg, name, manual=manual, target=target, revise=selected.get("revise"))
         if selected and fields["selection"]["input"] != kind:
             raise Error(f"Keep the input type of {name} or reassign its waiting cards.")
         if row["phase"] in {"invalid", "stalled", "blocked"}:
@@ -227,7 +233,7 @@ def membership(tx, project, rows):
         outcomes = {}
         for link in children:
             if task := live.get(link):
-                outcomes[link] = "closed" if task["phase"] == "closed" else task["hold"] or task["phase"]
+                outcomes[link] = "closed" if task["phase"] == "closed" else "open"
             elif tx.option(tombstone(project, link)):
                 outcomes[link] = "deleted"
             else:
@@ -254,7 +260,7 @@ def planned_order(rows):
     """Rank even sources not yet admitted, so intake and dispatch use the same order."""
     memberships = defaultdict(list)
     for parent in rows:
-        if parent["phase"] == "closed" or parent["hold"]:
+        if parent["closed"] or parent["hold"]:
             continue
         assessment = parent.get("plan", {})
         for i, url in enumerate(assessment.get("children", []), 1):
@@ -266,6 +272,7 @@ def _priorities(tx, rows):
     """A plan orders its members without making them prerequisites or blocking planning."""
     for row in rows.values():
         row.update(
+            closed=row["phase"] == "closed",
             dependencies=[],
             require_closed=row.pop("settings") or [],
             waiting=[],
@@ -273,6 +280,9 @@ def _priorities(tx, rows):
             position=0,
             parents=[],
             run=None,
+            run_state=None,
+            run_worker=None,
+            run_purpose=None,
         )
         if tracking(row):
             row["plan"] = plan(tx, row)
@@ -379,13 +389,13 @@ def board(tx, project):
                 queue.append(parent_id)
     if visited != len(rows):
         raise Error("A dependency would create a cycle")
-    for run in tx.all("SELECT id,card,state FROM runs WHERE project=? AND handled=0", project):
+    for run in tx.all("SELECT id,card,state,worker,purpose FROM runs WHERE project=? AND handled=0", project):
         if run["card"] in rows:
-            rows[run["card"]]["run"] = run["id"]
-            rows[run["card"]]["checking"] = run["state"] == "verifying"
+            rows[run["card"]].update(
+                run=run["id"], run_state=run["state"], run_worker=run["worker"], run_purpose=run["purpose"]
+            )
     for row in rows.values():
-        row["closed"] = row["phase"] == "closed"
-        row["blocked"] = row["phase"] == "blocked" or bool(row["waiting"])
+        row["stop"] = row["phase"] if row["phase"] in {"blocked", "stalled", "invalid"} else None
         snap = row.get("snapshot") or {}
         cursor = snap or row.get("selection") or {}
         row["active_pipeline"] = cursor.get("active", row["pipeline"])
@@ -403,12 +413,6 @@ def board(tx, project):
             row["phase"] in RUNNABLE
             and (not snap or current(row).get("worker"))
             and not (row["run"] or row["hold"] or row["waiting"])
-        )
-        row["state"] = (
-            row["hold"]
-            or ("verifying" if row.get("checking") else "running" if row["run"] else "")
-            or ("waiting" if row["waiting"] and row["phase"] in RUNNABLE else "")
-            or row["phase"]
         )
     return rows
 
@@ -537,7 +541,39 @@ def finish(tx, row):
     cleanup(tx, row)
 
 
+def _restart_review(tx, row, pending):
+    """Keep only a reference to the original publication, never the old decision."""
+    key = "restart-review-" + row["id"]
+    prior = tx.option(key, {})
+    tx.execute("DELETE FROM options WHERE name IN (?,?)", key, "restart-publications-" + row["id"])
+    if not (
+        row["source"]
+        and pending
+        and pending["selection"].get("target")
+        and pending["selection"]["input"] == "task"
+    ):
+        return
+    author = tx.one(
+        """SELECT id FROM runs WHERE card=? AND generation=? AND state='finished'
+           AND purpose!='dialogue' AND json_extract(metrics,'$.published')='delivery'
+           ORDER BY rowid DESC LIMIT 1""",
+        row["id"],
+        row["generation"],
+    )
+    refs = {k: v for k, v in row["links"].items() if re.fullmatch(r"delivery(?:-\d+)?", k)}
+    tx.set_option(
+        key,
+        dict(
+            generation=row["generation"] + 1,
+            source=row["source"],
+            run=author["id"] if author else prior.get("run"),
+            links=refs or prior.get("links", {}),
+        ),
+    )
+
+
 def _reset(tx, row, pending):
+    _restart_review(tx, row, pending)
     loops.reset(tx, row["id"])
     tx.execute("DELETE FROM sessions WHERE card=?", row["id"])
     tx.execute("DELETE FROM messages WHERE card=?", row["id"])
@@ -599,6 +635,7 @@ def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None):
             manual=selected.get("manual", True),
             target=selected.get("target"),
             position=snap,
+            revise=selected["state"] if previous.get("wait") == "delivery" else selected.get("revise"),
         )
         if previous.get("operation") == "prerequisites" or previous.get("passed_prerequisites"):
             pending["selection"]["passed_prerequisites"] = True
@@ -912,7 +949,10 @@ def command(tx, project, card, action, data=None, *, reopened=False):
             raise Error("Cannot replace links during a turn or after acceptance")
         fields = {}
         if "pipeline" in data and (
-            pipeline != row["pipeline"] or manual != selected.get("manual", True) or selected.get("target")
+            pipeline != row["pipeline"]
+            or manual != selected.get("manual", True)
+            or selected.get("target")
+            or selected.get("revise")
         ):
             if not row["snapshot"] and row["phase"] != "closed":
                 if cfg["pipelines"][pipeline].get("input", "task") != kind:
@@ -965,16 +1005,18 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         change(tx, row, hold="")
         tx.clear("disk-" + card)
     elif action == "restart":
-        selected = row["selection"] or {}
-        name = row["pipeline"]
-        kind = cfg["pipelines"][name].get("input", "task") if reopened else selected.get("input", "task")
-        manual = not reopened and selected.get("manual", True)
-        if not manual:
-            name = default_pipeline(cfg, kind)
+        name, manual = restart_pipeline(row, cfg, reopened=reopened)
         if name not in cfg["pipelines"]:
             raise Error("Select an existing pipeline before restarting")
         if cfg["pipelines"][name].get("input") == "report":
             raise Error("Choose an original entry pipeline before restarting a report.")
+        target = data.get("step")
+        if "step" in data and (
+            data.get("pipeline", name) != name
+            or not isinstance(target, str)
+            or target not in flow.starting_steps(cfg, name)
+        ):
+            raise Error("Choose a starting step in the latest pipeline. Refresh the card and try again.")
         # Cleanup runs after cancellation. Repeated restarts before it runs
         # still refer to the same original workspace.
         if not tx.option("restart-" + card):
@@ -982,7 +1024,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
                 "restart-" + card,
                 dict(generation=row["generation"], repositories=[r["name"] for r in cfg["repositories"]]),
             )
-        _reset(tx, row, queued(cfg, name, manual=manual))
+        _reset(tx, row, queued(cfg, name, manual=manual, target=target))
         tx.execute("UPDATE notices SET resolved=? WHERE card=? AND resolved IS NULL", tx.at, card)
         if "wait" in current(row):
             ask_approval(tx, row)
@@ -1121,6 +1163,8 @@ def transition(tx, row, run, result, *, proof=None, assessment=None):
     refs = result.get("links", row["links"])
     node = current(row)
     publication = steps.publication(node, status)
+    if publication in {"delivery", "report"}:
+        tx.execute("DELETE FROM options WHERE name=?", "restart-review-" + row["id"])
     if publication == "report" and not row["source"]:
         raise protocol.InvalidReply("/links/task", "A report discussion needs an external task.")
     if assessment:

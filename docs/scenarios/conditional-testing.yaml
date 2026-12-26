@@ -59,7 +59,7 @@ steps:
   - {at: 67, expect: worker.request, match: {worker: Reviewer}, count: 1, as: review}
   - {at: 68, send: github.report, with: {request: $review.request, pr: P, head: h1}}
   - {at: 69, send: worker.reply, with: {request: $review.request, result: accept}}
-  - {at: 69, expect: cards, match: {node: decision, phase: approval}, count: 1}
+  - {at: 69, expect: cards, match: {node: decision, destination: {wait: delivery}}, count: 1}
   - {at: 69, expect: github.writes, match: {action: publish}, count: 1}
   - {at: 69, expect: slots, match: {used: 0}, count: 1}
   - {at: 69, expect: worker.request, match: {worker: Merger}, count: 0}

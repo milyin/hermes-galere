@@ -296,7 +296,8 @@ If your provider needs per-profile setup, prepare Staff while the project stays 
 
 - In **Workflow → Team**, select **Create profile** for the GitHub Manager and Project Manager. In **Settings → Services**, create the shared Technician and Repair Service profiles.
 - The profile names appear beside the roles and in `hermes profile list`. For **My Tools**, Galère creates `galere-gm-my-tools` and `galere-pm-my-tools`. If another project uses the same names, the next pair gets `-2`. When the project name has no usable letters or digits for Hermes, Galère tries the first repository name. Existing profiles keep their names after a project rename.
-- Galère requests new profiles without copying the owner's credentials. Hermes may resolve an existing shared sign-in. If the provider requires an API key in each profile, use Hermes' own model setup for that profile, for example `hermes -p galere-technician setup`. Never put model keys in the project document.
+- Select **Edit** beside a Staff member. Compare **Hermes chat** for that profile with **Main profile**. Choose a provider and model from the local Hermes catalog or the profile’s custom endpoints, or use **Enter IDs manually**. Choose **Reasoning**. For a manager, use **Apply to draft → Save changes**. For a shared service, select **Save changes**.
+- Galère creates profiles without copying the owner’s credentials. Hermes may resolve an existing shared sign-in. The suggestions do not test account access. For sign-in, API keys, endpoint configuration or live discovery, run the command shown in **Edit** on the gateway, for example `hermes -p galere-technician model`. The Hermes wizard needs an interactive terminal. Keep keys out of project files and prompts. Choose **Refresh profiles** afterward and check for overrides before saving.
 - Use **Chat** beside each role to confirm the profile can answer in Hermes. For the Project Manager try “Show me the current pipeline and suggest a review checklist. Leave the configuration unchanged.” The GitHub Manager's repository commands are available during a scheduled or manually started Manager pass.
 - Select a strong tool-capable model for the Repair Service and ensure its reasoning setting is supported. All four Staff profiles can run terminal commands under Hermes policy. Trust them with access to the gateway account’s files and network. A repair checkout separates proposed edits from the installation but does not sandbox commands.
 
@@ -315,7 +316,7 @@ The startup checklist shows which step is running. You can open **View diagnosti
 
 ## 5. Follow the first delivery
 
-For a complete exercise, [follow your first issue](FIRST-ISSUE.md). For questions about an existing task, see [card states and approvals](CARDS.md#understand-a-cards-status).
+For a complete exercise, [follow your first issue](FIRST-ISSUE.md). For questions about an existing task, see [card steps and approvals](CARDS.md#understand-a-cards-status).
 
 Start with a small, testable issue that you write as the configured operator. For example, document a missing command in the repository README and check that it works in a clean checkout. State the expected evidence. Apply the intake label.
 
@@ -337,7 +338,7 @@ To [resume the Worker’s own conversation in Codex or Copilot](CARDS.md#connect
 
 To chat in the WebApp, open a card and choose **View log** for a Worker. Reading the log leaves the card in automation. Choose **Take control** to hold it, type your question and select **Queue message**. A message waits for the current turn to finish and a free project slot. The selected CLI reuses the same session when available. The Worker cannot advance a held card. Wait for the reply or discard a queued message, then choose **Return to workflow**. Closing the session alone leaves the card on hold.
 
-**Park** stops the work and removes its checkouts, including uncommitted changes. **Unpark** creates clean checkouts on demand and uses retained CLI history when available. **Restart card** clears session associations, [saves the old card directory for recovery](CARDS.md#retry-park-restart-or-delete) and returns the card to the queue. The next start captures the latest workflow at step one. Existing issues, PRs and comments stay in GitHub. Restarting cannot undo a publication.
+**Park** stops the work and removes its checkouts, including uncommitted changes. **Unpark** creates clean checkouts on demand and uses retained CLI history when available. **Restart card** clears session associations, [saves the old card directory for recovery](CARDS.md#retry-park-restart-or-delete) and returns the card to the queue. The next start captures the latest workflow. Keep the default entry or choose another **Starting step** when you restart. Existing issues, PRs and comments stay in GitHub. Restarting cannot undo a publication.
 
 ## 6. Configure a larger project
 
@@ -545,7 +546,7 @@ The latest reply must still authorize each write. Withdrawing approval stops sub
 | Showing the last available data | Reconnect to Hermes and choose **Try again**. If a submission lost its reply, refresh to check whether it succeeded before repeating it. |
 | Waiting for gateway | Check the gateway, global Hermes pause and `hermes cron list`. The `galere-pulse` job belongs to the default profile. Enable it from **Settings → System**. Check that Hermes can load plugin CLI commands. |
 | No progress after a group of tasks | Open [Project direction](CARDS.md#umbrella-issues). Check outstanding links, holds and dependencies on the umbrella card. Its assessment runs without a schedule. For a project-wide review inspect the planning log, schedule and optional triggers. |
-| Waiting for GitHub | Open the card’s run log. Galère keeps the answer and retries verification automatically. Check access and connectivity if it persists. |
+| Verifying reply | Open the card’s run log. Galère keeps the answer and retries verification automatically. Check access and connectivity if it persists. |
 | A Worker keeps returning invalid replies | Open **Stats → Replies**. Inspect the field and the correction in **View log**, then try a sample in [Test reply](PIPELINES.md#test-a-reply). A running card keeps its captured contract. |
 | Manager sees no task | Check open state, exact repository, intake label and external authorization. Read **Runs** and the last Manager run. Test the managed profile's model access. |
 | Waiting for delivery | Check the operator account, current PR heads, signed review comments and outstanding dependencies. The issue URL must be present in each PR body. |

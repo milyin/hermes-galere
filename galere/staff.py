@@ -126,7 +126,7 @@ def handle(args, resolver):
 
 COMMON = {
     "help": "No data. Lists the current role and actions. Each call has {action, data}.",
-    "cards": "List cards and their status. Use full card IDs in later calls. Installation Staff supply project.",
+    "cards": "List card steps, destinations, runs, outcomes, holds, stops and unmet prerequisites. Use full card IDs in later calls. Installation Staff supply project.",
     "history": "Recent events. Optional card and project.",
     "forum.members": "Names to @mention and available projects. Supply a project for its managers.",
     "forum.list": "Your topics. Optional status (open, closed, all), unread, project, card, query, limit or before.",
@@ -142,8 +142,8 @@ COMMANDS = {
         "dependencies": "card, dependencies (all prerequisite card IDs, issue URLs or current PR URLs) and optional require_closed (subset that must close before work, e.g. for an integrated baseline). Use [] to clear either list.",
         "retry": "card. Release a Worker block once resolved or gated. For work requiring a merge, set require_closed before retrying. Never repeat an unchanged blocked attempt.",
         "priority": "card and priority integer.",
-        "feedback": "card, evidence (operator feedback permalink), optional worker in snapshot. For report_decision send corrections, rejection or questions to the Architect.",
-        "confirm": "card. Check current operator PR reviews. For PRs opened by the operator, supply comment with the permalink of their clear free-form approval after the latest push (an array for several PRs). Alternatively supply an operator issue comment permalink agreeing to close. For report_decision supply the new comment approving the latest Architect proposal.",
+        "feedback": "card, evidence (operator feedback permalink), optional worker in snapshot. When destination.wait is proposal, send corrections, rejection or questions to the Architect.",
+        "confirm": "card. Check current operator PR reviews. For PRs opened by the operator, supply comment with the permalink of their clear free-form approval after the latest push (an array for several PRs). Alternatively supply an operator issue comment permalink agreeing to close. When destination.wait is proposal, supply the new comment approving the latest Architect proposal.",
         "close": "card. Verify landing first.",
     },
     "ProjectManager": {
@@ -257,13 +257,12 @@ def execute(service, staff, action, data):
         if action == "health":
             return views.health(tx)
         if action == "cards":
-            rows = list(cards.board(tx, project).values())
+            rows = list(views.card_views(tx, project).values())
             # Staff can inspect the configuration separately. Do not copy
             # every Worker's prompt into every administrative card response.
             for row in rows:
                 snap = row["snapshot"]
                 if snap and "prepared" in snap:
-                    row["worker"] = cards.current(row).get("worker")
                     row["snapshot"] = tx.position(snap)
             return rows
         if action == "configuration":

@@ -223,6 +223,45 @@ def _automatic_cycles(pipes, edges):
         raise ValueError(" / ".join(sorted(auto)[0]) + " · An automatic loop needs a Worker or event.")
 
 
+def _required_evidence(state, proof=""):
+    if state.get("operation") == "close":
+        return proof if proof in {"local", "objective"} else "verified"
+    if steps.has(state, "integration"):
+        return "delivery"
+    if steps.has(state, "plan"):
+        return "proposal"
+    if steps.has(state, "findings"):
+        return "targets"
+    return {"objective": "reviewed", "proposal": "proposed"}.get(state.get("wait"))
+
+
+def starting_steps(cfg, name):
+    """Offer only positions that can start a new generation without prior evidence."""
+    pipe = cfg["pipelines"].get(name)
+    if not pipe or pipe.get("input") == "report":
+        return {}
+    states = {key: steps.bind(node, cfg["steps"]) for key, node in pipe["states"].items()}
+    # A custom step or automatic check can sit between approval and integration.
+    # Trace the requirement back to the decision or publication that supplies it.
+    previous = {key: [] for key in states}
+    for key, state in states.items():
+        for signal, route in state["on"].items():
+            if "to" in route and "wait" not in state and not steps.publication(state, signal):
+                previous[route["to"]].append(key)
+    blocked = set()
+    todo = [key for key, state in states.items() if _required_evidence(state)]
+    while todo:
+        key = todo.pop()
+        if key not in blocked:
+            blocked.add(key)
+            todo.extend(previous[key])
+    return {
+        key: state.get("worker") or CHECKS[state.get("operation") or state["wait"]][0]
+        for key, state in states.items()
+        if key not in blocked
+    }
+
+
 def _evidence_paths(pipes, edges, registry, workers):
     # Validate authority across all routes, including handoffs and retries.
     states = {
@@ -258,15 +297,7 @@ def _evidence_paths(pipes, edges, registry, workers):
         name, state = key
         s = states[key]
         op, wait = s.get("operation"), s.get("wait")
-        needs = {
-            "close": proof if proof in {"local", "objective"} else "verified",
-        }.get(op) or {"objective": "reviewed", "proposal": "proposed"}.get(wait)
-        if steps.has(s, "integration"):
-            needs = "delivery"
-        elif steps.has(s, "plan"):
-            needs = "proposal"
-        elif steps.has(s, "findings"):
-            needs = "targets"
+        needs = _required_evidence(s, proof)
         if needs and proof != needs:
             raise ValueError(f"{name} / {state} · A path reaches this step without {needs} evidence.")
         if steps.has(s, "review", "proposal", "findings") and s["worker"] == author:
@@ -396,7 +427,7 @@ def destination(snap, result):
 
 
 def phase(snap):
-    """Compatibility projections for the board and Staff. They never select a transition."""
+    """Internal scheduling and command guards. Display the graph position directly."""
     state = step(snap)
     if "operation" in state:
         return {"subtasks": "tracking", "prerequisites": "prerequisites"}.get(state["operation"], "verify")

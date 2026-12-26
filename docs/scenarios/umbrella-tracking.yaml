@@ -16,11 +16,11 @@ steps:
   - {at: 610, expect: worker.request, match: {worker: Reviewer}, count: 1, as: review}
   - {at: 619, send: github.report, with: {request: $review.request, pr: P, head: h1}}
   - {at: 620, send: worker.reply, with: {request: $review.request, result: accept}}
-  - {at: 620, expect: cards, match: {phase: approval}, count: 1, as: parent}
+  - {at: 620, expect: cards, match: {destination: {wait: delivery}}, count: 1, as: parent}
 
   - {at: 630, send: github.label, with: {issue: I, label: umbrella}}
   - {at: 631, send: operator.track, with: {card: $parent.id}}
-  - {at: 632, expect: cards, match: {id: $parent.id, phase: tracking}, count: 1}
+  - {at: 632, expect: cards, match: {id: $parent.id, destination: {operation: subtasks}}, count: 1}
   - {at: 632, expect: slots, match: {used: 0}, count: 1}
   - {at: 660, send: scheduler.wake}
   - {at: 660, expect: worker.request, match: {worker: Architect}, count: 1, as: plan}
@@ -35,7 +35,7 @@ steps:
   - {at: 1201, send: staff.reply, with: {request: $scan.request, script: reconcile}}
   - {at: 1201, expect: cards, count: 3}
   - {at: 1201, expect: cards, match: {effective: 850}, count: 3}
-  - {at: 1201, expect: cards, match: {id: $parent.id, phase: tracking}, count: 1}
+  - {at: 1201, expect: cards, match: {id: $parent.id, destination: {operation: subtasks}}, count: 1}
   - {at: 1201, expect: worker.request, match: {worker: Developer, links: [B]}, count: 1}
   - {at: 1201, expect: worker.request, match: {worker: Developer, links: [A]}, count: 0}
   - {at: 1201, expect: worker.request, match: {worker: Merger}, count: 0}

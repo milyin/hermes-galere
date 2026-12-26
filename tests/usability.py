@@ -64,7 +64,7 @@ class BrowserHome:
         self.engine = Scheduler(self.store, self, probe=lambda: dict(self.metrics))
         self.service.engine = lambda: self.engine
         self.pending = []
-        self.service.update_profiles = lambda _p: None
+        self.service.update_profiles = lambda _p, _before, _after: None
         for module, name, fn in [
             (host, "installation", lambda: (self.store, self.staff)),
             (host, "prerequisites", lambda: self.tools),
@@ -1318,13 +1318,14 @@ def cards_and_sessions(w):
     w.field("Title").fill("Propose documentation")
     w.field("Priority").fill("10")
     w.field("Link 1").fill("https://github.com/demo/project/issues/42")
-    w.field("Collect notes · Ready").check()
+    prerequisite = w.field("Collect notes · No outcome → Developer · No active run · develop / develop")
+    prerequisite.check()
     gate = w.field("Wait for closure of Collect notes")
     expect(gate).not_to_be_checked()
     gate.check()
-    w.field("Collect notes · Ready").uncheck()
+    prerequisite.uncheck()
     expect(gate).to_have_count(0)
-    w.field("Collect notes · Ready").check()
+    prerequisite.check()
     expect(gate).not_to_be_checked()
     gate.check()
     w.audit("dependencies")
@@ -1481,7 +1482,7 @@ def cards_and_sessions(w):
     w.has("Park")
     w.click("Restart card")
     w.click("Restart card")
-    w.contains("Ready for Developer")
+    w.contains("Assigned to Developer")
     w.close()
     w.click("Filter")
     w.click("Restore defaults")

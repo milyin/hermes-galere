@@ -35,7 +35,7 @@ def test_dependency_gate_is_mechanical(tmp_path):
     live = {r["card"]: k for k, r in lab.pending.items()}
     lab.reply(live[b])
     lab.engine.tick()
-    assert lab.board()[b]["state"] == "waiting" and lab.board()[b]["step"] == 1
+    assert lab.board()[b]["waiting"] == [a] and lab.board()[b]["step"] == 1
     assert len(lab.pending) == 1
     lab.act("Developer")
     lab.act("Reviewer", "accept")

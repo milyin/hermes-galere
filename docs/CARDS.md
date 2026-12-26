@@ -18,7 +18,7 @@ The **intake label** is the GitHub label that selects open issues for this insta
 Use an **umbrella issue** for a goal that needs several deliveries or repeated investigation. For example, “Let existing customers migrate to the new storage format without losing data or slowing down writes.” Describe the users, constraints, success criteria and any priorities you want to set. The Architect determines the intermediate goals, technical priorities and sequence of work.
 
 1. [Create two labels](SETUP.md#enter-repository-details) in each participating repository. Apply **both** the intake label and `umbrella` to the open goal before the next scan. The intake label selects this installation. The reserved `umbrella` label selects the [umbrella pipeline](PIPELINES.md#follow-the-three-supplied-pipelines).
-2. Open **Overview → Project direction**. Follow **Read plan** for the strategy, evidence and next decisions. Open the card to see required issues in execution order and inspect their current status. **Waiting for subtasks** uses no Worker slot. The ordinary tasks can proceed independently.
+2. Open **Overview → Project direction**. Follow **Read plan** for the strategy, evidence and next decisions. Open the card to see required issues in execution order and inspect their current steps. **Wait for subtasks** uses no Worker slot. The ordinary tasks can proceed independently.
 3. Use **Latest planning log** to see how the Architect assessed the project. The [planning schedule](SCHEDULES.md#scheduler-and-schedules) also responds to changes. For a project-wide review choose **Workflow → Schedules → plan → Run now**. Galère records verified changes to waiting plans before it starts another assessment. The GitHub Manager’s next scan picks up new issues and checks for external edits.
 4. Put lasting direction in a GitHub comment from your operator account. Use **Request reassessment** on the card to withdraw an existing closure decision and ask for another assessment. The card’s own assessment works even when the scheduled job is off.
 
@@ -90,41 +90,39 @@ A Developer who discovers a prerequisite includes its URL and any merge requirem
 
 ## Understand a card’s status
 
-In **Cards**, choose **Filter** or **Columns** beside **New card**. The list changes immediately. **Done**, the close button and Escape all keep your changes. A dot marks a custom view. Galère remembers status and column selections for this project on this device. These choices have no effect on scheduling.
+In **Cards**, read across a row to see where work is, what is running and what might prevent the next turn. Open the card for the reason, the relevant links and the next action.
 
-- **Filter** searches titles, card IDs and links. **Select all** includes closed and parked work while keeping the search text. To find just one status, choose **Clear** and check that status. You can select a status even when it has no cards. **Restore defaults** clears the search and shows open cards. Search text and the shortcuts from Overview are temporary.
-- **Columns** controls the optional columns. **Clear** leaves just the card, priority and update time. **Select all** shows every column. **Restore defaults** hides only the pipeline phase and leaves the filter alone.
+| Column | What it tells you |
+| --- | --- |
+| Current step | The assigned Worker, decision or automatic check, with the pipeline and step names underneath. A step that needs intervention also shows **Blocked**, **Stalled** or **Invalid pipeline**. |
+| Run | The Worker on the active run and whether the slot is reserved, the turn is running or Galère is verifying the reply. A chat may involve a different Worker from the step assignment. |
+| Last outcome | The last recorded result in this execution, including decisions and automatic checks. A dash means no result yet. Restarting starts a new execution. |
+| Hold | **Operator control** freezes automation while you talk to a Worker. **Parked** keeps history and releases the checkouts. |
+| Unmet prerequisites | Each prerequisite that still prevents progress. Select a title to open that card. Open the dependent card to see all prerequisites and closure requirements. |
+
+For example, after you approve two stacked PRs, both cards can show `develop / merge` and the outcome `approve`. One row shows **Merger · Running**. The other shows **No active run** and names the first card under **Unmet prerequisites**. The Merger can start the second task once the first closes and capacity is available.
+
+[View both approved cards at the merge step](images/merge-cards.png)
+
+### Find cards by workflow details
+
+Open **Cards → Filter**. Search titles, IDs and links or combine filters. For the example above, select **Step** `merge`, **Assigned Worker** `Merger` and **Last outcome** `approve`. Add **Run state** → **Running** to see work in progress. Reset **Run state** and choose **Unmet prerequisites** → **One or more** to see the waiting card. Use **Waiting for** to find every card waiting on a specific prerequisite.
+
+You can also filter by pipeline, pending decision, automatic check, Worker on the run, hold or step interruption. **Open** and **Closed** control which cards to include. The default shows open cards except parked work. **Clear** clears the search and deselects both groups. **Select all** includes all cards while keeping your search. **Restore defaults** clears the search and returns to the default view.
+
+Under **Columns**, **Clear** keeps just the card, priority and update time. **Select all** and **Restore defaults** show every column. Hiding a column leaves the filters in effect.
+
+Changes apply immediately and stay on this device for this project. A dot marks a custom view. Search text and Overview shortcuts are temporary. Changing a filter replaces the shortcut. These settings have no effect on scheduling.
 
 [View the Filter dialog](images/card-filter.png) · [View the Columns dialog](images/card-columns.png)
 
-The optional columns describe different stages of the work.
+### Check what needs attention
 
-- **Status** shows what is happening now. Operator control and parking take precedence over a running turn, a wait or the pipeline phase.
-- **Last outcome** shows the most recent operation result in this execution, including decisions and automatic checks. A dash means no result yet. Restarting a card starts a new execution.
-- **Current step** shows the Worker, decision or check at the current destination, with the pipeline and step names underneath. A blocked card keeps its step until you resolve the block.
-- **Pipeline phase** shows the underlying phase even while the status reflects a run or hold. For example, a card can show **Running** during the **Merge queued** phase.
-
-| Status | What to do |
-| --- | --- |
-| Ready | Allow time for the scheduler. Check project pause, available slots and [machine limits](SCHEDULES.md#machine-limits) if the wait persists. |
-| Running | Open **View log** to follow the work. |
-| Waiting for subtasks | Open the [umbrella plan](#umbrella-issues). Check outstanding tasks and their status. |
-| Checking targets | Galère checks that the integrated revisions match the assessment before review. |
-| Waiting for prerequisites | Check which prerequisites still need to close. Your decision is recorded. |
-| Waiting for GitHub | A reply is saved. Check the log for the reason. Verification retries automatically without repeating the Worker’s turn. |
-| Waiting on a card | Check the listed prerequisites and any holds. |
-| Blocked | Read the reason and answer any linked question at its source. Correct the cause before retrying. |
-| Stalled after repeated visits | Compare recent choices and replies. Resolve the cause and use **Retry step** to start a new count. If the route needs to change, [check the loop limit](PIPELINES.md#stop-repeated-work) and review the consequences before restarting. |
-| Stalled or Invalid pipeline | Inspect **History**. Restore missing Workers or let the [Technician](TEAM.md#technician) investigate. |
-| Operator control | Finish the conversation and choose **Return to workflow**. |
-| Report review | Wait for the Architect’s comment on the report. Open the session to follow the review. |
-| Needs plan decision | [Reply to the latest proposal](#decide-what-to-do-with-a-report) in a new issue comment. |
-| Plan update | The Architect checks the decision, updates the listed plans and closes the investigation. |
-| Needs approval | Check the latest work on GitHub and explicitly approve or request changes. |
-| Merge queued | Check prerequisites, available slots and the Merger’s run. |
-| Verifying | The Manager checks delivery and closure. |
-| Parked | Choose **Unpark** to allow work again. |
-| Closed | Check the final result at its source. The card keeps its history. |
+- With **No active run**, check for a decision, hold, interruption or unmet prerequisite. For an assigned Worker, check the project pause, available slots and [machine limits](SCHEDULES.md#machine-limits).
+- At **Delivery decision**, check the latest revision and [approve or request changes](#approval-and-delivery). At **Proposal decision**, [reply to the Architect](#decide-what-to-do-with-a-report). For **Wait for subtasks** or **Whole goal decision**, open the [umbrella plan](#umbrella-issues).
+- For **Verifying reply**, check the run log. Galère keeps the reply and retries verification without repeating the turn.
+- For **Blocked**, read the reason and answer any linked question at its source before retrying. For **Stalled**, compare recent choices and replies. Resolve the cause and use **Retry step** to reset the [visit count](PIPELINES.md#stop-repeated-work). For **Invalid pipeline**, inspect the captured step and have the [Technician](TEAM.md#technician) check the configuration.
+- Finish an operator conversation with **Return to workflow**. Choose **Unpark** to allow parked work to resume.
 
 Use **Forum → New topic** on a card to ask Staff for help. Existing conversations are listed on the card. [Reply in Forum](FORUM.md#answer-a-question) to coordinate with the Manager. A Worker’s linked question stays on the external issue. Record delivery and plan decisions there or on the relevant pull request.
 
@@ -218,10 +216,17 @@ For the latest Galère run log only, use `hermes galere-session Developer abc123
 | Your goal | Action | Result |
 | --- | --- | --- |
 | Repeat an interrupted step | **Retry step** | Clears the failure count and tries the saved step and Worker settings again. Fix the cause first. |
-| Ask for another pass | **Return to step** | Goes to the selected step in the captured pipeline and clears approval. |
 | Free disk space and keep the issue reserved | **Park** | Stops work, drops queued messages and removes the entire card folder, including unpublished files. **Unpark** rebuilds clean checkouts on demand and can reuse retained CLI history. |
-| Start the card from step one | **Restart card** | Returns to the queue. Captures the [latest workflow](PIPELINES.md#change-a-running-pipeline) when work starts. Clears approval, holds, messages and session associations. Saves the old card directory and starts with fresh checkouts. Keeps the source, prerequisites and history. |
+| Start with an updated workflow | **Restart card** | Returns to the queue at the pipeline entry or the selected **Starting step**. Captures the [latest workflow](PIPELINES.md#change-a-running-pipeline) when work starts. Clears approval, holds, messages and session associations. Saves the old card directory and starts with fresh checkouts. Keeps the source, prerequisites and history. |
 | Release the issue entirely | **Delete** | Removes the card from use, clears dependency links and releases its issue. An open eligible issue may immediately get a new card. Historical statistics retain a deletion marker. |
+
+**Choose where to restart.** Open **Restart card** and check the pipeline name. If you need a different pipeline, cancel and change it under **Edit** first. Leave **Starting step** at its default to start from the beginning. To skip earlier steps, choose a step from the latest saved pipeline and confirm **Restart card**. The choice applies to this restart only. Steps that need prior evidence, such as a merge after approval, are unavailable.
+
+![Restart card with review selected as the starting step in the develop pipeline](images/restart-card.png)
+
+On a GitHub card, only the task link stays on the card. To review an existing delivery again, choose **review**. The Reviewer gets the previous PR links. Galère checks the original Developer’s signature and task link again. If the delivery changed or its signature is missing, send it back to development for a fresh publication.
+
+After a restart, wait for a fresh review of each current PR head and give new approval. This also applies when the Developer republishes the same revision or you request changes at a decision step. If a PR needs to be added or removed, request a revision so the Developer can publish the complete set for a new review.
 
 **Recover work after a restart.** Once the Worker stops, Galère renames the entire nonempty card folder on the same disk. This keeps local branches, reflogs, staged and unstaged edits, untracked files and temporary files even if GitHub is unreachable. Restart never pushes changes. If Galère cannot save the folder, the card stays in **Cleanup pending** and no new Worker starts. Check access to the disk and whether the destination already exists. Move any conflicting folder somewhere safe before the next retry.
 

@@ -466,7 +466,7 @@ def test_loop_stops_before_another_turn_and_retry_is_explicit(tmp_path, limit):
     assert not lab.pending
     assert sum(event["operation"] == "worker.request" for event in lab.trace) == limit
     stalled = lab.board()[card]
-    assert stalled["state"] == "stalled" and "develop/develop (again)" in stalled["reason"]
+    assert stalled["stop"] == "stalled" and "develop/develop (again)" in stalled["reason"]
     assert stalled["failures"] == 0 and not stalled["eligible"]
     with lab.store.transaction(read=True) as tx:
         events = tx.all("SELECT * FROM events WHERE kind='pipeline.loop'")
@@ -822,4 +822,4 @@ def test_pending_mergeability_rechecks_the_same_reply_before_review(tmp_path, mo
     result = runtime.verify_available(
         lambda: runtime.verify_worker(manager, dev, raw), lambda: None, runtime.logs.Log(lab.store, dev)
     )
-    assert delays == [1] and result == {"published": "delivery"}
+    assert delays == [1] and result == {"published": "delivery", "delivery_heads": {PR: pull["head"]["sha"]}}
