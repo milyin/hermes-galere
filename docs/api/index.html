@@ -149,7 +149,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <ul>
 <li>A successful call returns <code>{&quot;ok&quot;:true,&quot;value&quot;:...}</code>. Check the value too. For example, <code>run</code> can skip an occurrence and <code>sync</code> can report a conflict.</li>
 <li>An optional top-level <code>trace</code> on <code>/action</code> groups related calls in the <a href="/hermes-galere/docs/schedules/#diagnostic-log">diagnostic log</a>. Use 20 random lowercase hexadecimal characters for each attempt. A retry should get a fresh value. This field only helps filter the log. It gives no authority and does not prevent duplicate execution.</li>
-<li>A refused operation returns <code>ok: false</code> and an actionable <code>error</code>. Optional <code>fields</code> maps dotted paths such as <code>repositories.0.branch</code> to corrections. Array indices start at zero. Retain the draft, display the hint beside its field and focus the first invalid control.</li>
+<li>A refused operation returns <code>ok: false</code> and an actionable <code>error</code>. Optional <code>fields</code> maps dotted paths such as <code>resources.0.branch</code> to corrections. Array indices start at zero. Retain the draft, display the hint beside its field and focus the first invalid control.</li>
 <li>An invalid request envelope returns HTTP 422 with <code>detail</code>. Use JSON numbers for IDs supplied by GitHub and real booleans for switches. Internal Galère IDs are strings.</li>
 <li>If the connection fails during a change, reread the state before repeating the request. Creating a project, queueing a message and running a schedule can have effects even if the reply is lost.</li>
 <li>Responses can include private links, code, transcripts and prompts. Keep them out of public logs. Never include a key in an action, project document, chat or Staff call.</li>
@@ -236,7 +236,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>detail</code></td>
-<td><code>card</code>. Card workflow details, dependencies, events, sessions, runs, queued message IDs and <code>topics</code> linked to the card. <code>cleanup_pending</code> stays true until the active card directory is released. <code>saved_workspaces</code> lists recovery events (<code>seq</code>, <code>message</code>) newest first, including entries older than the recent activity window. <code>terminal</code> names the Worker in control or is null. A current Codex or Copilot session can include <code>command</code> for the operator to copy. It contains no credentials.</td>
+<td><code>card</code>. Card workflow details, dependencies, events, sessions, runs, queued message IDs and <code>topics</code> linked to the card. <code>cleanup_pending</code> stays true until the active card scratch directory is released. <code>saved_workspaces</code> lists recovery events (<code>seq</code>, <code>message</code>) newest first, including entries older than the recent activity window. <code>terminal</code> names the Worker in control or is null. A current Codex or Copilot session can include <code>command</code> for the operator to copy. It contains no credentials.</td>
 </tr>
 <tr>
 <td><code>session</code></td>
@@ -256,7 +256,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>check_scratch</code></td>
-<td>Supply <code>workspace_root</code> as an absolute directory or an empty string for Hermes storage. Returns <code>ok</code> or a field <code>error</code> without changing the project.</td>
+<td>Supply <code>project_scratch_directory</code> as an absolute directory or an empty string for Hermes storage. Returns <code>ok</code> or a field <code>error</code> without changing the project.</td>
 </tr>
 <tr>
 <td><code>workspace_usage</code></td>
@@ -276,6 +276,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 </tbody>
 </table></div>
+<p>Project configuration uses a <code>resources</code> list. Each GitHub repository has <code>type: github_repository</code>, a <code>name</code> in <code>owner/repo</code> form and its own destination <code>branch</code>. The <a href="/hermes-galere/docs/configuration/#project-scratch-directory">project scratch directory</a> is configured separately. Older configuration inputs are <a href="/hermes-galere/docs/configuration/#project-resources-and-identities">accepted on read</a>. Responses and field errors use the current names.</p>
 <p>Try this minimal <code>template</code> request without credentials. It validates the document without contacting GitHub. All values are illustrative.</p>
 <pre><code class="language-json">{
   &quot;action&quot;: &quot;template&quot;,
@@ -284,7 +285,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
       &quot;name&quot;: &quot;Widget&quot;,
       &quot;operator&quot;: &quot;alex&quot;,
       &quot;label&quot;: &quot;galere-main&quot;,
-      &quot;repositories&quot;: [{&quot;name&quot;: &quot;acme/widget&quot;, &quot;branch&quot;: &quot;main&quot;}],
+      &quot;resources&quot;: [{&quot;type&quot;: &quot;github_repository&quot;, &quot;name&quot;: &quot;acme/widget&quot;, &quot;branch&quot;: &quot;main&quot;}],
       &quot;apps&quot;: {&quot;default&quot;: {&quot;id&quot;: 123456, &quot;slug&quot;: &quot;galere-acme&quot;, &quot;installation&quot;: 987654}}
     }
   }
@@ -442,7 +443,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>scheduler</code></td>
-<td><code>enabled</code> and optional <code>minutes</code> (1, 2, 5, 10, 15 or 30). Controls the shared Hermes cron job, including backups and maintenance. Starting checks prerequisites and unpaused projects. An unavailable configured cards scratch directory pauses the affected project. Stopping preserves individual pause flags.</td>
+<td><code>enabled</code> and optional <code>minutes</code> (1, 2, 5, 10, 15 or 30). Controls the shared Hermes cron job, including backups and maintenance. Starting checks prerequisites and unpaused projects. An unavailable configured project scratch directory pauses the affected project. Stopping preserves individual pause flags.</td>
 </tr>
 <tr>
 <td><code>pause</code>, <code>resume</code></td>
@@ -511,7 +512,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>card.restart</code></td>
-<td>Clear sessions and approval, save the previous nonempty card directory and queue the latest workflow. Omit <code>step</code> to use the entry. To select a starting step, use a key from <code>detail</code> → <code>restart.steps</code>. Pass <code>restart.pipeline</code> as <code>pipeline</code> alongside <code>step</code> to reject a changed pipeline name. The <code>workspace.saved</code> event identifies the recovery folder and checkouts.</td>
+<td>Clear sessions and approval, save the previous nonempty card scratch directory and queue the latest workflow. Omit <code>step</code> to use the entry. To select a starting step, use a key from <code>detail</code> → <code>restart.steps</code>. Pass <code>restart.pipeline</code> as <code>pipeline</code> alongside <code>step</code> to reject a changed pipeline name. The <code>workspace.saved</code> event identifies the recovery folder and checkouts.</td>
 </tr>
 <tr>
 <td><code>card.delete</code></td>
