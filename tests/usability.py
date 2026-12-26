@@ -921,9 +921,11 @@ def settings(w):
     w.click("Save installation settings")
     expect(w.field("CPU limit (%)")).to_be_focused()
     w.field("CPU limit (%)").fill("92")
+    w.field("CPU temperature limit (°C)").fill("85")
     w.click("Save installation settings")
     w.has("Changes saved")
     assert w.home.overview()["settings"]["cpu_percent"] == 92
+    assert w.home.overview()["settings"]["cpu_temperature_c"] == 85
     w.root.locator(".gl-message").get_by_role("button", name="View diagnostic log").click()
     expect(w.dialog("Diagnostic log")).to_contain_text("Saving installation settings")
     w.click("Close log")
