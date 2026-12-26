@@ -12,7 +12,7 @@ from croniter import croniter
 from . import cards, forum, logs, loops, merge_help, prompts, protocol, reassessment, runs, workspace
 from . import pipelines as flow
 from . import steps as library
-from .config import STAFF, InvalidFields, Project, can_assign, selected_app, settings
+from .config import STAFF, InvalidFields, Project, Worker, can_assign, selected_app, settings
 from .forum import incident
 from .store import Error, encode
 
@@ -335,6 +335,23 @@ class Scheduler:
             tx.execute("INSERT OR REPLACE INTO samples VALUES(?,?)", tx.at, encode(value))
         return value
 
+    def reserve_local(self, prompt, model="", *, http_only=False):
+        """One installation-local text turn. No project, job, timer, Staff or App identity."""
+        if not prompt.strip() or len(prompt) > 32000:
+            raise Error("Supply a local task of 1–32,000 characters.")
+        worker = Worker.parse(dict(harness="ollama", model=model))
+        worker.update(trigger="manual", assignment="routine", http_only=http_only)
+        # A standalone CLI can outlive a paused gateway, or be killed before
+        # collecting its reply. Reclaim only its own slot before starting.
+        self.reconcile(local_only=True)
+        metrics = self.probe()
+        with self.store.transaction("operator") as tx:
+            if slots(tx, ""):
+                raise Error("Another local task is in progress.")
+            if why := refusal(metrics, settings(tx)):
+                raise Error(f"Local task paused by Galère’s {why} limit.")
+            return self._reserve(tx, "", "Local", prompt=logs.redact(prompt), local=worker)
+
     def _reserve(
         self,
         tx,
@@ -350,6 +367,7 @@ class Scheduler:
         merge=None,
         conversation=None,
         review=None,
+        local=None,
     ):
         ident = self.store.ident
         cfg = tx.project(project)["config"] if project else settings(tx)
@@ -357,7 +375,7 @@ class Scheduler:
         kind = "staff" if staff else "worker"
         snap = (card and card["snapshot"]) or {}
         workers = snap.get("workers", cfg.get("workers", {}))
-        agent = (cfg["staff"] if staff else workers)[name].copy()
+        agent = (local or (cfg["staff"] if staff else workers)[name]).copy()
         agent.setdefault("role", name)
         agent.setdefault("harness", "hermes")
         agent["cron_prompt"] = prompt
@@ -438,7 +456,7 @@ class Scheduler:
                         project,
                     )
                 ]
-        elif not staff and job:
+        elif not staff and (job or local):
             context["contract"] = protocol.schedule()
         if card:
             context["source"] = card["source"]
@@ -942,7 +960,7 @@ class Scheduler:
                         fault,
                         reason,
                     )
-                    if not card:
+                    if not card and project:
                         incident(tx, run, "Repeated invalid responses on a scheduled run", scheduled=True)
                 if result:
                     outcome = result["status"]
@@ -962,7 +980,7 @@ class Scheduler:
                                 ],
                             ),
                         )
-                    if not run["config"].get("report_stage"):
+                    if project and not run["config"].get("report_stage"):
                         memory = result.get("memory")
                     tx.event(
                         "result.applied",
@@ -1002,6 +1020,8 @@ class Scheduler:
                 key,
             )
             tx.execute("DELETE FROM completions WHERE request=?", request)
+            if not project and run["kind"] == "worker":
+                tx.execute("DELETE FROM sessions WHERE id=?", run["session"])
             if run["job"]:
                 tx.execute("UPDATE occurrences SET outcome=?,reason=? WHERE run=?", state, reason or "", key)
                 if run["kind"] == "worker":
@@ -1026,11 +1046,23 @@ class Scheduler:
                     incident(tx, run, "Worker memory could not be committed")
         return True
 
-    def reconcile(self):
+    def reconcile(self, *, local_only=False):
         with self.store.transaction(read=True) as tx:
-            active = tx.all("SELECT * FROM runs WHERE handled=0 ORDER BY start,rowid")
+            active = (
+                tx.all("SELECT * FROM runs WHERE handled=0 AND project='' AND kind='worker'")
+                if local_only
+                else tx.all("SELECT * FROM runs WHERE handled=0 ORDER BY start,rowid")
+            )
         for run in active:
             if self.collect(run["request"]):
+                continue
+            standalone = not run["project"] and run["kind"] == "worker"
+            if standalone:
+                # The operator's foreground CLI owns this turn. It watches
+                # the cancellation flag itself and never needs provider checks.
+                if self.transport.observe(run) == "lost":
+                    complete(self.store, run["request"], error="Local Worker process exited.", observed=run)
+                    self.collect(run["request"])
                 continue
             if run["state"] == "verifying":
                 with self.store.transaction() as tx:

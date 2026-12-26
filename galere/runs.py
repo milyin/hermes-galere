@@ -115,6 +115,17 @@ def identify(store, run, model, *, thread=None, turn=None):
             tx.execute("UPDATE sessions SET thread=? WHERE id=?", thread, run["session"])
 
 
+def cancel_local(tx, run):
+    """Cancel only this standalone invocation, once, before its reply is collected."""
+    cursor = tx.execute(
+        """UPDATE runs SET cancel='terminate'
+           WHERE id=? AND project='' AND kind='worker' AND handled=0 AND cancel=''""",
+        run["id"],
+    )
+    if cursor.rowcount:
+        tx.event("run.cancel_requested", "", run=run["id"], worker=run["worker"])
+
+
 def heartbeat(store, run):
     with store.transaction("supervisor") as tx:
         status = tx.run(run)
