@@ -216,7 +216,7 @@ class Service:
                 return {
                     **transcript(self.store, run, data.get("offset", 0)),
                     "run": views.run_view(run),
-                    "events": events,
+                    "events": views.event_views(events),
                 }
             if action == "memory":
                 tx.project(data["project"])

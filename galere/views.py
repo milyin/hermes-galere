@@ -20,6 +20,14 @@ def run_view(row):
     return row
 
 
+def event_views(rows):
+    for row in rows:
+        row["details"].pop("_log", None)
+        # Historical phase markers are used by the scheduler's planning cursor.
+        row["details"].pop("phase", None)
+    return rows
+
+
 def activity(tx, project="", card=None, limit=120, before=None):
     rows = tx.all(
         """SELECT e.*, json_extract(o.settings,'$.id') log_id,
@@ -35,11 +43,7 @@ def activity(tx, project="", card=None, limit=120, before=None):
         before,
         max(1, min(int(limit), 500)),
     )
-    for row in rows:
-        row["details"].pop("_log", None)
-        # Historical phase markers are used by the scheduler's planning cursor.
-        row["details"].pop("phase", None)
-    return rows
+    return event_views(rows)
 
 
 def card_views(tx, project):
