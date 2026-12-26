@@ -139,7 +139,7 @@ The workflow must include `base_prompts`. Staff turns and scheduled jobs use the
 | Object | Fields |
 | --- | --- |
 | All agents | Leave `model` empty for the harness or profile default. `effort` accepts `none`, `minimal`, `low`, `medium`, `high` or `xhigh` and defaults to `high`. Check actual model support. Role and schedule prompts allow 32,000 characters each. |
-| Staff | `provider` defaults to the Hermes profile’s provider. `prompt` adds to the role instructions. Staff names are reserved. |
+| Staff | Blank `provider` and `model` use the [managed profile’s current settings](PIPELINES.md#choose-a-model-and-instructions). New profiles start from the main provider and model. Staff also accept `effort: max` or `ultra` where supported by Hermes. `prompt` adds to the role instructions. Staff names are reserved. |
 | Worker | `harness` is `codex` (default) or `copilot`. Copilot also accepts `effort: max` when the model offers it. `role` is `Developer`, `Reviewer`, `Merger`, `Architect` or `Custom`. The `prompt` describes the role’s goals. An empty prompt uses its default goal. Assign Apps in `project.yaml`. |
 | Pipeline | `input` is `task` by default, `objective` for an umbrella, or `report` for a handoff. `entry` names the first step. `states` holds 1–64 named positions with outcomes in `on`. |
 | Project job | Required `agent` identifies a Worker other than a Merger, or `GitHubManager`. Required `cron` uses [five numeric UTC fields](SCHEDULES.md#set-a-schedule). `prompt` defaults to empty. `enabled` defaults to `true`. `assignment` selects `routine` or `plan`. If omitted on an Architect job it defaults to `plan`. For `plan`, `on_idle` and `on_evidence` enable additional triggers. Both default to true. |

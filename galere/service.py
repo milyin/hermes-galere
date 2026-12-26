@@ -16,6 +16,7 @@ from . import (
     merge_help,
     prerequisites,
     staff,
+    staff_models,
     terminal,
     updates,
     views,
@@ -56,10 +57,20 @@ class Service:
                 raise Error("This profile is no longer registered")
         return staff.execute(self, actual, action, data)
 
-    def update_profiles(self, project):
+    def update_profiles(self, project, before, after):
+        # A save for one role must not undo someone else's terminal setup.
+        changed = {
+            role
+            for role, agent in after.items()
+            if any(agent[key] != before[role][key] for key in ("provider", "model", "effort"))
+        }
+        if not changed:
+            return
         with self.store.transaction(read=True) as tx:
-            profiles = tx.all("SELECT name FROM profiles WHERE project=? AND managed=1", project)
+            profiles = tx.all("SELECT name,role FROM profiles WHERE project=? AND managed=1", project)
         for profile in profiles:
+            if profile["role"] not in changed:
+                continue
             try:
                 host.configure_profile(self.store, profile["name"])
             except (OSError, Error, RuntimeError):
@@ -134,8 +145,7 @@ class Service:
         )
         with self.store.transaction(read=True) as tx:
             updated = tx.project(project)["config"]["staff"]
-        if updated != previous:
-            self.update_profiles(project)
+        self.update_profiles(project, previous, updated)
         return rev
 
     def sync(self, project):
@@ -144,8 +154,7 @@ class Service:
         message = self.projects.sync(project)
         with self.store.transaction(read=True) as tx:
             after = tx.project(project)["config"]["staff"]
-        if before != after:
-            self.update_profiles(project)
+        self.update_profiles(project, before, after)
         return message
 
     def engine(self):
@@ -158,6 +167,8 @@ class Service:
     def read(self, action, data, profile=None):
         from . import history
 
+        if action == "staff_models":
+            return staff_models.inspect(self.store, data.get("project", ""))
         if action == "github_apps":
             if profile:
                 raise Error("Open the default Hermes profile to manage GitHub Apps.")
@@ -384,7 +395,8 @@ class Service:
         if action == "settings":
             cfg = Settings.parse(data["settings"])
             with self.store.transaction("operator") as tx:
-                if "expected" in data and settings(tx) != data["expected"]:
+                previous = settings(tx)
+                if "expected" in data and previous != data["expected"]:
                     raise Error(
                         "Installation settings changed while you were editing. Review your draft and reload current settings before saving."
                     )
@@ -393,7 +405,7 @@ class Service:
                 tx.set_option("settings", cfg)
                 set_jobs(tx, "", {"technician": cfg["technician"]})
                 tx.event("settings.updated")
-            self.update_profiles("")
+            self.update_profiles("", previous["staff"], cfg["staff"])
             return True
         if action == "resume":
             with self.store.transaction(read=True) as tx:

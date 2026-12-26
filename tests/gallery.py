@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import sync_playwright
 
-from galere import VERSION, activation, diagnostics, host, updates
+from galere import VERSION, activation, diagnostics, host, staff_models, updates
 from galere.store import Error, encode
 
 from .browser_engine import add_browser_options, browser_target
@@ -202,11 +202,78 @@ def repair_gallery(w, capture):
     w.click("Close log")
 
 
+def staff_gallery(w, capture):
+    """Compare the live profile with the main one, refresh and save both types of Staff."""
+    home = w.home
+    project = home.overview()["project"]["id"]
+    with home.store.transaction() as tx:
+        tx.set_option("profile-suffix-" + project, "portside")
+        for role, scope in (("GitHubManager", project), ("ProjectManager", project), ("Technician", "")):
+            name = host.profile_name(role, "portside" if scope else "")
+            tx.execute("UPDATE profiles SET name=? WHERE role=? AND project=?", name, role, scope)
+            plugins = home.path / "profiles" / name / "plugins"
+            plugins.mkdir(parents=True)
+            (plugins / "galere").symlink_to(host.PACKAGE, target_is_directory=True)
+    main = dict(
+        model=dict(provider="openrouter", default="openai/gpt-5.4"), agent=dict(reasoning_effort="medium")
+    )
+    manager = dict(
+        model=dict(provider="anthropic", default="claude-sonnet-4-6"), agent=dict(reasoning_effort="low")
+    )
+    catalog = {"anthropic": ["claude-sonnet-4-6"], "openrouter": ["openai/gpt-5.4", "openai/gpt-5.4-mini"]}
+    with (
+        patch.object(
+            staff_models, "_config", lambda path: manager if path.name == "galere-gm-portside" else main
+        ),
+        patch.object(staff_models, "_catalog", return_value=catalog),
+    ):
+        w.click("Refresh")
+        w.nav("Team")
+        w.has("Galère turns · anthropic · claude-sonnet-4-6 · high")
+        w.has("Hermes chat · anthropic · claude-sonnet-4-6 · low")
+        w.click("Edit GitHub Manager")
+        w.has("hermes -p galere-gm-portside model")
+        w.has("Main profile · openrouter · openai/gpt-5.4 · medium")
+        capture("staff-models", 1100)
+        manager["model"]["default"] = "another-model"
+        w.click("Refresh profiles")
+        w.contains("Hermes chat · anthropic · another-model")
+        w.click("Copy main provider and model")
+        assert w.field("Model").input_value() == "openai/gpt-5.4"
+        w.field("Hermes provider").select_option("anthropic")
+        assert not w.field("Model").input_value()
+        w.field("Model").select_option("claude-sonnet-4-6")
+        w.field("Reasoning").select_option("medium")
+        w.click("Apply to draft")
+        assert not home.overview()["project"]["config"]["staff"]["GitHubManager"]["model"]
+        w.click("Save changes")
+        w.button("Save changes").wait_for(state="hidden")
+        saved = home.overview()["project"]["config"]["staff"]["GitHubManager"]
+        assert (saved["provider"], saved["model"], saved["effort"]) == (
+            "anthropic",
+            "claude-sonnet-4-6",
+            "medium",
+        )
+        w.nav("Services")
+        w.click("Edit Technician")
+        w.has("hermes -p galere-technician model")
+        w.field("Enter IDs manually").check()
+        w.field("Hermes provider").fill("custom:lab")
+        w.field("Model").fill("local/model:v2")
+        w.field("Reasoning").select_option("max")
+        w.page.set_viewport_size(dict(width=360, height=700))
+        w.audit("staff-manual")
+        w.click("Save changes")
+        w.has("Galère turns · custom:lab · local/model:v2 · max")
+        assert home.overview()["settings"]["staff"]["Technician"]["model"] == "local/model:v2"
+        w.page.set_viewport_size(dict(width=1280, height=900))
+
+
 def gallery(w, folder):
     def capture(name, height=900):
         w.page.mouse.move(1, 1)
         w.page.set_viewport_size(dict(width=1280, height=height))
-        if name not in ("setup", "workflow-yaml"):
+        if name not in ("setup", "workflow-yaml", "staff-models"):
             frame = w.root.locator(".gl-frame")
             full = frame.evaluate("(e)=>e.scrollHeight")
             w.page.set_viewport_size(dict(width=1280, height=max(full, height)))
@@ -253,6 +320,7 @@ def gallery(w, folder):
     w.nav("workflow.yaml")
     w.has("Current template")
     capture("workflow-yaml", 970)
+    staff_gallery(w, capture)
     repair_gallery(w, capture)
     w.home.secret = '{"1":"fixture","24":"fixture","36":"fixture"}'
     w.home.service.operator("assign_app", dict(role="RepairService", app_id=24, expected=None))

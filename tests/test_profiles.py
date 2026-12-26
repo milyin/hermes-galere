@@ -8,7 +8,8 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from galere import VERSION, activation, diagnostics, host, profiles, runtime
+from galere import VERSION, activation, diagnostics, host, profiles, runtime, staff_models
+from galere.config import settings
 from galere.service import Service
 from galere.store import Error, Store
 
@@ -321,3 +322,143 @@ def test_legacy_manager_build_check_and_refresh(managed, tmp_path, monkeypatch, 
         assert tx.option("profile-build-" + name) == BUILD
         assert tx.option("profile-suffix-" + project) is None
         assert tx.one("SELECT * FROM profiles WHERE name=?", name) == row
+
+
+def test_staff_models_scoped_live_and_filtered(setup_profiles, monkeypatch, tmp_path):
+    app = setup_profiles
+    project = app.projects.create(project_config())
+    gm = app.operator("profile", dict(project=project, role="GitHubManager"))
+    pm = app.operator("profile", dict(project=project, role="ProjectManager"))
+    repair = app.operator("profile", dict(role="RepairService"))
+    reads = []
+
+    def config(path):
+        reads.append(path)
+        if path == tmp_path:
+            return dict(model="main-model")
+        if path.name == pm:
+            raise OSError("private diagnostic")
+        return {
+            "model": dict(provider="custom:lab", default="local/model:2", base_url="private endpoint"),
+            "agent": dict(reasoning_effort="low", extra="private"),
+            "providers": {"lab": {"api_key": "private", "models": ["local/model:2"]}},
+        }
+
+    monkeypatch.setattr(staff_models, "_config", config)
+    monkeypatch.setattr(staff_models, "_catalog", Mock(side_effect=ImportError))
+    monkeypatch.setitem(
+        sys.modules,
+        "hermes_cli.providers",
+        SimpleNamespace(custom_provider_slug=lambda name, key: "custom:" + key),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "hermes_cli.config",
+        SimpleNamespace(
+            get_compatible_custom_providers=lambda cfg: [
+                dict(
+                    provider_key="lab",
+                    name="private",
+                    model="local/model:2",
+                    models=["local/model:2", "https://private", "extra"],
+                )
+            ]
+        ),
+    )
+    data = app.read("staff_models", dict(project=project, profile=repair))
+    assert data["main"]["model"] == "main-model" and not data["catalog"]
+    assert data["profiles"] == {
+        gm: dict(
+            provider="custom:lab",
+            model="local/model:2",
+            effort="low",
+            custom={"custom:lab": ["local/model:2", "extra"]},
+        ),
+        pm: None,
+    }
+    assert "private" not in json.dumps(data)
+    assert tmp_path / "profiles" / repair not in reads
+    assert set(app.read("staff_models", {})["profiles"]) == {repair}
+    (tmp_path / "profiles" / gm / "config.yaml").symlink_to(tmp_path / "config.yaml")
+    (tmp_path / "profiles" / pm / "plugins/galere").unlink()
+    reads.clear()
+    assert app.read("staff_models", dict(project=project))["profiles"] == {gm: None}
+    assert reads == [tmp_path]
+
+
+def test_profile_seed_terminal_change_and_explicit_reconciliation(managed, monkeypatch, tmp_path):
+    store, _, repair, _ = managed
+    name = repair["name"]
+    root = dict(model=dict(provider="main", default="starter"))
+    live = dict(model={}, agent={})
+
+    def set_key(store, command, verb, key, value, *, profile):
+        assert (command, verb, profile) == ("config", "set", name)
+        section, field = key.split(".")
+        live[section][field] = value
+
+    monkeypatch.setattr(host, "hermes", Mock(side_effect=set_key))
+    monkeypatch.setattr(staff_models, "_config", lambda path: root if path == tmp_path else live)
+    host.configure_profile(store, name)
+    assert live == dict(model=dict(provider="main", default="starter"), agent=dict(reasoning_effort="xhigh"))
+    root["model"]["default"] = "new-main"
+    live["model"].update(provider="local", default="terminal")
+    host.hermes.reset_mock()
+    host.configure_profile(store, name)
+    host.hermes.assert_not_called()
+    with store.transaction() as tx:
+        cfg = settings(tx)
+        cfg["staff"]["RepairService"].update(provider="custom:lab", model="chosen", effort="ultra")
+        tx.set_option("settings", cfg)
+    host.configure_profile(store, name)
+    assert live == dict(
+        model=dict(provider="custom:lab", default="chosen"), agent=dict(reasoning_effort="ultra")
+    )
+    live["model"]["default"] = "drift"
+    host.hermes.reset_mock()
+    host.configure_profile(store, name)
+    host.hermes.assert_called_once_with(store, "config", "set", "model.default", "chosen", profile=name)
+
+
+def test_staff_run_records_profile_without_changing_cli(managed, monkeypatch):
+    store, _, repair, _ = managed
+    monkeypatch.setattr(profiles, "before_turn", Mock())
+    monkeypatch.setattr(runtime.prompts, "staff", Mock(return_value="ask"))
+    monkeypatch.setattr(
+        staff_models, "_config", lambda path: dict(model=dict(provider="local", default="live-model"))
+    )
+    process = Mock(return_value=Mock(returncode=0))
+    monkeypatch.setattr(runtime.subprocess, "Popen", process)
+    monkeypatch.setattr(runtime, "_staff_output", Mock(return_value=(dict(exit_code=0, text="reply"), b"")))
+    cfg = dict(model="", provider="", effort="high")
+    run = dict(worker=repair["role"], project="", context={}, config=cfg)
+    runtime._staff(store, run, Mock(), Mock())
+    argv = process.call_args.args[0]
+    assert "--provider" not in argv and "--model" not in argv
+    assert argv[-2:] == ["--reasoning", "high"]
+    assert cfg == dict(provider="local", model="live-model", effort="high")
+
+
+def test_unrelated_settings_do_not_reconcile_other_roles(setup_profiles):
+    app = setup_profiles
+    tech = app.operator("profile", dict(role="Technician"))
+    app.operator("profile", dict(role="RepairService"))
+    host.configure_profile.reset_mock()
+    cfg = app.read("overview", {})["settings"]
+    cfg["staff"]["RepairService"]["prompt"] = "Read the run log first."
+    app.operator("settings", dict(settings=cfg))
+    host.configure_profile.assert_not_called()
+    cfg["staff"]["Technician"]["effort"] = "max"
+    app.operator("settings", dict(settings=cfg))
+    host.configure_profile.assert_called_once_with(app.store, tech)
+
+
+def test_profile_ids_do_not_expand_environment_references(tmp_path, monkeypatch):
+    raw = {"model": {"provider": "custom", "default": "${PRIVATE_VALUE}"}}
+    merged = {"model": {"provider": "custom", "default": "private-value"}}
+    reader = Mock()
+    reader.read.side_effect = [raw, merged]
+    config_store = Mock()
+    config_store.for_home.return_value = reader
+    monkeypatch.setitem(sys.modules, "hermes_cli.config_store", SimpleNamespace(ConfigStore=config_store))
+    assert staff_models.read_selection(tmp_path) == dict(provider="custom", model="", effort="")
