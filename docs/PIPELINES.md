@@ -98,7 +98,7 @@ Choose **Keep** or leave a manual field blank to use that profile’s current va
 
 **Reasoning for Staff.** Hermes chat uses the selected model’s override before the profile-wide effort. Galère passes the saved Staff level on every turn. Choose `none` to disable reasoning in both. Saving updates the selected model’s override if one applies. Otherwise it updates the profile-wide effort. Galère always saves `persistent` for the selected model only.
 
-The editor offers `persistent` when the installed Hermes version supports it for the selected provider, model and endpoint. Changing any of these can require another level. The check is local. Your account can have further limits.
+The editor offers `persistent` when the installed Hermes version supports it for the selected provider, model and endpoint. When you switch providers, Galère checks which endpoint and API mode Hermes will keep. If you need to change them, run the displayed `hermes -p NAME model` command on the gateway, then choose **Refresh profiles** before saving. The check is local. Your account can have further limits.
 
 [![GitHub Manager switching to a Codex route with persistent reasoning while the current Hermes chat has reasoning disabled.](images/staff-persistent.png)](images/staff-persistent.png)
 

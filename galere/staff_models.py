@@ -128,8 +128,15 @@ def _persistent(config, provider, model):
     provider = provider or current["provider"]
     model = model or current["model"]
     route = config.get("model")
-    if not isinstance(route, dict) or provider != current["provider"]:
+    if not isinstance(route, dict):
         route = {}
+    elif provider.lower() != current["provider"].lower():
+        # Mirror Hermes' config set model.provider on a copy. The CLI can keep
+        # an endpoint of unknown ownership, along with its API mode.
+        from hermes_cli.route_identity import drop_stale_model_route
+
+        route = route.copy()
+        drop_stale_model_route(route, provider, config)
     for entry in get_compatible_custom_providers(config):
         if provider in custom_provider_aliases(entry.get("name"), entry.get("provider_key")):
             provider, route = "custom", entry

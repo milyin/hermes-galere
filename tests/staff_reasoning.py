@@ -42,10 +42,10 @@ def exercise(home):
         assert result["main"]["effort"] == "low"
         return result["profiles"][name]["effort"]
 
-    def save(model, effort):
+    def save(model, effort, provider=""):
         with store.transaction(read=True) as tx:
             cfg = settings(tx)
-        cfg["staff"]["Technician"].update(model=model, effort=effort)
+        cfg["staff"]["Technician"].update(model=model, effort=effort, provider=provider)
         app.operator("settings", {"settings": cfg})
         with store.transaction(read=True) as tx:
             assert settings(tx)["staff"]["Technician"]["effort"] == effort
@@ -65,12 +65,17 @@ def exercise(home):
     save("another-model", "none")
     host.hermes(store, "config", "set", "model.default", "gpt-5.4", profile=name)
     assert chat() == "none"
-    try:
-        save("gpt-5.4", "persistent")
-    except InvalidFields:
-        pass
-    else:
-        raise AssertionError("Ineligible model accepted persistent reasoning")
+
+    def reject_persistent(model, provider=""):
+        before = path.read_bytes()
+        try:
+            save(model, "persistent", provider)
+        except InvalidFields:
+            assert path.read_bytes() == before
+        else:
+            raise AssertionError("Ineligible route accepted persistent reasoning")
+
+    reject_persistent("gpt-5.4")
     if "persistent" in VALID_REASONING_EFFORTS:
         save("gpt-6.3-astra", "persistent")
 
@@ -93,6 +98,32 @@ def exercise(home):
             else:
                 assert overrides["gpt-5.4"] == expected
                 assert agent["reasoning_effort"] == {"enabled": True, "effort": "low"}
+
+    if "persistent" in VALID_REASONING_EFFORTS:
+        # The CLI keeps an unknown endpoint and a matching endpoint's API mode,
+        # but clears the old mode if the profile has no endpoint.
+        route = dict(role="Technician", provider="openai-codex", model="gpt-6.3-astra")
+        for endpoint, effort in (
+            ("base_url: 'http://localhost:11434/v1'", "high"),
+            ("base_url: 'https://chatgpt.com/backend-api/codex'\n  api_mode: chat_completions", "low"),
+            ("api_mode: chat_completions", "persistent"),
+        ):
+            path.write_text(
+                f"model:\n  provider: custom\n  default: local-model\n  {endpoint}\n"
+                "agent: {reasoning_effort: high}\n"
+            )
+            eligible = effort == "persistent"
+            assert app.read("staff_reasoning", route) == eligible
+            if not eligible:
+                reject_persistent(route["model"], route["provider"])
+            save(route["model"], effort, route["provider"])
+            current = app.read("staff_models", {})["profiles"][name]
+            assert (current["provider"], current["model"]) == (route["provider"], route["model"])
+            assert app.read("staff_reasoning", {"role": "Technician"}) == eligible
+            with store.transaction(read=True) as tx:
+                cfg = settings(tx)
+            cfg["staff"]["RepairService"]["prompt"] = f"Check after selecting {effort}."
+            app.operator("settings", {"settings": cfg})
     print("PASS Hermes scalar and mapping settings, disabled reasoning, model switch and routing")
 
 

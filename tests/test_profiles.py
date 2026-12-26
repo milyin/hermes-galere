@@ -532,3 +532,42 @@ def test_persistent_checks_inherited_route_and_rejects_an_invalid_save(managed, 
         service.operator("settings", dict(settings=cfg))
     with store.transaction(read=True) as tx:
         assert settings(tx)["staff"]["RepairService"]["model"] == ""
+
+
+def test_manager_provider_change_checks_retained_endpoint(setup_profiles, reasoning, monkeypatch):
+    app = setup_profiles
+    project = app.projects.create(project_config())
+    app.operator("profile", dict(project=project, role="GitHubManager"))
+    model = dict(provider="custom", default="local", base_url="http://localhost:11434/v1", api_mode="chat")
+    monkeypatch.setattr(staff_models, "_config", lambda path: {"model": model})
+    check = Mock(side_effect=lambda provider, name, mode, url: not mode and not url)
+    retain_route = Mock()
+    for module, attrs in {
+        "agent.reasoning_effort": dict(route_supports_persistent_reasoning=check),
+        "hermes_cli.route_identity": dict(drop_stale_model_route=retain_route),
+        "hermes_cli.config": dict(get_compatible_custom_providers=lambda cfg: []),
+        "hermes_cli.providers": dict(custom_provider_aliases=Mock()),
+        "hermes_cli.models": dict(normalize_provider=str),
+        "hermes_constants": dict(VALID_REASONING_EFFORTS={"persistent"}),
+    }.items():
+        monkeypatch.setitem(sys.modules, module, SimpleNamespace(**attrs))
+
+    route = dict(provider="openai-codex", model="gpt-6.3-astra")
+    query = dict(project=project, role="GitHubManager", **route)
+    assert not app.read("staff_reasoning", query)
+    retain_route.assert_called_once_with(model, route["provider"], {"model": model})
+    assert retain_route.call_args.args[0] is not model
+    check.assert_called_once_with(route["provider"], route["model"], model["api_mode"], model["base_url"])
+    with app.store.transaction(read=True) as tx:
+        saved = tx.project(project)
+    staff = saved["config"]["staff"]
+    staff["GitHubManager"].update(**route, effort="persistent")
+    with pytest.raises(Error, match="persistent"):
+        app.configure(project, saved)
+    # After terminal setup the same choice is valid and another role can be edited.
+    model.clear()
+    model.update(provider=route["provider"], default=route["model"])
+    assert app.read("staff_reasoning", query)
+    saved["revision"] = app.configure(project, saved)
+    staff["ProjectManager"]["prompt"] = "Review the project priorities."
+    app.configure(project, saved)
