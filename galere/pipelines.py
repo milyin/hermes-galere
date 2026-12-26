@@ -340,14 +340,13 @@ def capture(cfg, name):
 def prepare(cfg, snap, project, version):
     """Freeze the reachable graph and its Worker instructions, never access grants."""
     from . import prompts
+    from .config import Worker
 
     names = {worker for key in snap["pipelines"] for worker in workers(definition(snap, key))}
     team = {}
     for name in sorted(names):
         worker = cfg["workers"][name]
-        team[name] = {key: worker[key] for key in ("role", "model", "effort", "harness")}
-        if worker.get("ollama_shell") is True:
-            team[name]["ollama_shell"] = True
+        team[name] = Worker.workflow_settings(worker)
         team[name]["prompt"] = steps.role_prompt(worker)
     body = {
         **snap,
