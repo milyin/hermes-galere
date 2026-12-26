@@ -75,6 +75,12 @@ def worker(run, memory, directories, *, git_history=None):
         ]
     if template:
         blocks.append("Operation prompt\n" + steps.render(template, ctx["contract"]))
+    if "restart_review" in ctx:
+        blocks.append(
+            "This card restarted. Recheck the prior deliveries and publish a fresh signed review. "
+            "Return all delivery links with acceptance. If the publication is missing or changed, "
+            "request fresh development.\n" + encode(ctx["restart_review"])
+        )
     if ctx.get("reason") and not stage:
         blocks.append("Prior findings or operator feedback\n" + ctx["reason"])
     if "assessment" in ctx:
