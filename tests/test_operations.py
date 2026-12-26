@@ -4,10 +4,11 @@ import os
 import sqlite3
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from galere import activation, api, host, logs, repairs, workspace
+from galere import activation, api, host, logs, repairs, scheduler, workspace
 from galere.config import Settings
 from galere.scheduler import complete, slots
 from galere.store import Error, Store, Tx
@@ -172,6 +173,71 @@ def test_card_progress_stays_current_outside_the_timeline_window(tmp_path):
     check("closed", None, "closed")
     lab.operator("card.restart", card=card)
     check(None, {"worker": "Developer"}, "work")
+
+
+def test_cpu_sensor_channels_and_unavailable_probe(tmp_path, monkeypatch):
+    def sensor(label, current):
+        return SimpleNamespace(label=label, current=current)
+
+    groups = {
+        "coretemp": [sensor("Package id 0", 70), sensor("Core 0", 62.5), sensor("Core 0", 72)],
+        "k10temp": [sensor("Tctl", 63), sensor("Tdie", None), sensor("Tccd1", float("nan"))],
+        "cpu-thermal": [sensor("", 45)],
+        "board": [sensor("CPU Temp", 58), sensor("System", 101)],
+        "nvme": [sensor("Composite", 99)],
+        "amdgpu": [sensor("edge", 98)],
+        "acpitz": [sensor("", 97)],
+    }
+    monkeypatch.setattr(scheduler.psutil, "sensors_temperatures", lambda: groups, raising=False)
+    assert scheduler.measure(tmp_path)["cpu_temperatures_c"] == {
+        "coretemp · Package id 0": 70,
+        "coretemp · Core 0": 62.5,
+        "coretemp · Core 0 #2": 72,
+        "k10temp · Tctl": 63,
+        "cpu-thermal · Sensor 1": 45,
+        "board · CPU Temp": 58,
+    }
+    groups["coretemp"][1].current = float("inf")
+    assert scheduler.cpu_temperatures()["coretemp · Core 0 #2"] == 72
+
+    def denied():
+        raise PermissionError
+
+    monkeypatch.setattr(scheduler.psutil, "sensors_temperatures", denied)
+    assert "cpu_temperatures_c" not in scheduler.measure(tmp_path)
+    monkeypatch.delattr(scheduler.psutil, "sensors_temperatures")
+    assert "cpu_temperatures_c" not in scheduler.measure(tmp_path)
+
+
+def test_hottest_cpu_sensor_gates_starts_and_recovers(tmp_path):
+    lab = Lab(tmp_path, schedules={"intake": {"agent": "GitHubManager", "cron": "* * * * *"}})
+    old = Settings(cpu_percent=88).model_dump(exclude={"cpu_temperature_c"})
+    with lab.store.transaction() as tx:
+        tx.set_option("settings", old)
+    settings = lab.service.read("overview", {})["settings"]
+    assert settings == dict(old, cpu_temperature_c=0)
+    lab.metrics["cpu_temperatures_c"] = {"Core 0": 50, "Core 1": 85, "Core 2": 60}
+    assert not scheduler.refusal(lab.metrics, settings)
+    lab.operator("settings", settings=dict(settings, cpu_temperature_c=85), expected=settings)
+    card = lab.create()
+    lab.engine.sample()
+    lab.engine.tick()
+    assert not lab.pending and lab.board()[card]["eligible"]
+    assert not lab.engine.now(lab.project, "intake")
+    stats = lab.service.read("stats", dict(project=lab.project))
+    assert stats["samples"][-1]["cpu_temperatures_c"] == lab.metrics["cpu_temperatures_c"]
+    assert stats["occurrences"][-1]["reason"] == "cpu_temperature"
+    refused = [r for r in stats["timeline"] if r["kind"] == "refusal"]
+    assert len(refused) == 2
+    for event in refused:
+        assert event["reason"] == "cpu_temperature"
+        assert event["hottest_cpu_c"] == event["temperature_limit_c"] == 85
+    lab.metrics["cpu_temperatures_c"]["Core 1"] = 84.9
+    lab.engine.tick()
+    assert lab.active("Developer")
+    del lab.metrics["cpu_temperatures_c"]
+    lab.t += 1
+    assert lab.engine.now(lab.project, "intake")
 
 
 def test_combined_stats_with_skips_pressure_and_no_charge_for_waiting(tmp_path):
@@ -966,8 +1032,6 @@ def test_upstream_rechecks_authorization_between_writes(hermes_repair, monkeypat
 
 
 def test_workspace_devices_and_card_admission(tmp_path, monkeypatch):
-    from galere import scheduler
-
     volume = tmp_path / "volume"
     volume.mkdir()
     lab = Lab(
@@ -1077,8 +1141,6 @@ def second_volume(tmp_path):
 
 
 def test_disk_pressure_only_parks_cards_on_the_affected_volume(tmp_path, second_volume, monkeypatch):
-    from galere import scheduler
-
     from .test_cards import change, waiting_workspace
 
     lab = Lab(tmp_path)
