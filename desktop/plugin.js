@@ -1,4 +1,4 @@
-const GALERE_BUILD = "a49ce72c945cff4b";
+const GALERE_BUILD = "f592b7eb600c0181";
 // main.jsx
 import React20, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState19, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -2768,21 +2768,27 @@ var activityNames = {
   "project.label": "Issue labeled",
   "run.terminate": "Stop requested"
 };
-var eventName = (kind) => Object.hasOwn(activityNames, kind) ? activityNames[kind] : title(kind);
+function eventName({ kind, card }) {
+  if (kind === "workspace.cleaned" || kind === "workspace.cleanup_failed") {
+    const directory = card ? "Card scratch directory" : "Scheduled job directory";
+    return directory + (kind === "workspace.cleaned" ? " cleaned" : " cleanup failed");
+  }
+  return Object.hasOwn(activityNames, kind) ? activityNames[kind] : title(kind);
+}
 var eventReason = (event) => {
   const reason = event.details.reason;
-  return reason && ["admission.refused", "schedule.skipped"].includes(event.kind) ? skipReason(reason) : reason;
+  return reason && ["admission.refused", "schedule.skipped", "project.paused"].includes(event.kind) ? skipReason(reason) : reason;
 };
 function EventList({ events }) {
   const { state, open, showLogs } = useApp();
   return events.length ? /* @__PURE__ */ React7.createElement("div", null, events.map((x) => {
     const row = state.cards.find((c) => c.id === x.card);
-    return /* @__PURE__ */ React7.createElement("div", { key: x.seq, className: "gl-event" }, /* @__PURE__ */ React7.createElement("time", { dateTime: new Date(x.at * 1e3).toISOString() }, format(x.at, true)), /* @__PURE__ */ React7.createElement("span", { className: "gl-dot", style: { background: paint(x.details.worker || x.actor) } }), /* @__PURE__ */ React7.createElement("div", null, /* @__PURE__ */ React7.createElement("b", null, eventName(x.kind)), " ", (x.details.worker || x.details.role) && /* @__PURE__ */ React7.createElement("span", null, " \xB7 ", label(x.details.worker || x.details.role)), /* @__PURE__ */ React7.createElement("p", null, label(x.actor), !x.project ? " \xB7 Installation" : "", x.details.job ? " \xB7 " + x.details.job : "", x.details.pipeline && " \xB7 " + x.details.pipeline + (x.details.step ? " / " + x.details.step : ""), x.kind === "result.invalid" && " \xB7 " + x.details.category + " \xB7 " + x.details.field + " \xB7 Attempt " + x.details.attempt, x.card && !row && /* @__PURE__ */ React7.createElement(React7.Fragment, null, " \xB7 Previous card ", /* @__PURE__ */ React7.createElement(CardId, { card: x.card })), x.details.reason ? " \xB7 " + eventReason(x) : "", x.details.result ? " \xB7 " + x.details.result : "", x.kind === "pipeline.loop" && " \xB7 Limit " + x.details.limit + " \xB7 " + x.details.path.map((s) => s.at + " (" + s.choice + ")").join(" \u2192 "), x.kind === "pipeline.transition" && " \u2192 " + (x.details.target || x.details.destination + " / " + x.details.state), x.details.revision ? " \xB7 " + id(x.details.revision) : "", x.details.message ? " \xB7 " + x.details.message : "", x.kind === "plan.updated" && x.details.url && /* @__PURE__ */ React7.createElement(React7.Fragment, null, " ", "\xB7 Priority ", x.details.priority, " \xB7 ", /* @__PURE__ */ React7.createElement(Link, { url: x.details.url }, "Read plan")), x.kind === "card.tracking" && x.details.report && /* @__PURE__ */ React7.createElement(React7.Fragment, null, " ", "\xB7 ", /* @__PURE__ */ React7.createElement(Link, { url: x.details.report }, "Earlier report")))), row && /* @__PURE__ */ React7.createElement("button", { className: "gl-text-btn gl-truncate", onClick: () => open("card", { card: row.id }) }, row.title), x.run && /* @__PURE__ */ React7.createElement(
+    return /* @__PURE__ */ React7.createElement("div", { key: x.seq, className: "gl-event" }, /* @__PURE__ */ React7.createElement("time", { dateTime: new Date(x.at * 1e3).toISOString() }, format(x.at, true)), /* @__PURE__ */ React7.createElement("span", { className: "gl-dot", style: { background: paint(x.details.worker || x.actor) } }), /* @__PURE__ */ React7.createElement("div", null, /* @__PURE__ */ React7.createElement("b", null, eventName(x)), " ", (x.details.worker || x.details.role) && /* @__PURE__ */ React7.createElement("span", null, " \xB7 ", label(x.details.worker || x.details.role)), /* @__PURE__ */ React7.createElement("p", null, label(x.actor), !x.project ? " \xB7 Installation" : "", x.details.job ? " \xB7 " + x.details.job : "", x.details.pipeline && " \xB7 " + x.details.pipeline + (x.details.step ? " / " + x.details.step : ""), x.kind === "result.invalid" && " \xB7 " + x.details.category + " \xB7 " + x.details.field + " \xB7 Attempt " + x.details.attempt, x.card && !row && /* @__PURE__ */ React7.createElement(React7.Fragment, null, " \xB7 Previous card ", /* @__PURE__ */ React7.createElement(CardId, { card: x.card })), x.details.reason ? " \xB7 " + eventReason(x) : "", x.details.result ? " \xB7 " + x.details.result : "", x.kind === "pipeline.loop" && " \xB7 Limit " + x.details.limit + " \xB7 " + x.details.path.map((s) => s.at + " (" + s.choice + ")").join(" \u2192 "), x.kind === "pipeline.transition" && " \u2192 " + (x.details.target || x.details.destination + " / " + x.details.state), x.details.revision ? " \xB7 " + id(x.details.revision) : "", x.details.message ? " \xB7 " + x.details.message : "", x.kind === "plan.updated" && x.details.url && /* @__PURE__ */ React7.createElement(React7.Fragment, null, " ", "\xB7 Priority ", x.details.priority, " \xB7 ", /* @__PURE__ */ React7.createElement(Link, { url: x.details.url }, "Read plan")), x.kind === "card.tracking" && x.details.report && /* @__PURE__ */ React7.createElement(React7.Fragment, null, " ", "\xB7 ", /* @__PURE__ */ React7.createElement(Link, { url: x.details.report }, "Earlier report")))), row && /* @__PURE__ */ React7.createElement("button", { className: "gl-text-btn gl-truncate", onClick: () => open("card", { card: row.id }) }, row.title), x.run && /* @__PURE__ */ React7.createElement(
       Button,
       {
         tone: "ghost",
         title: "View session output",
-        "aria-label": "View log for " + (x.details.worker || row?.title || title(x.kind)),
+        "aria-label": "View log for " + (x.details.worker || row?.title || eventName(x)),
         onClick: () => open("session", { run: x.run, card: row?.id })
       },
       "Log"
@@ -2791,7 +2797,7 @@ function EventList({ events }) {
       {
         type: "button",
         className: "gl-btn ghost",
-        "aria-label": "View diagnostic log for " + eventName(x.kind),
+        "aria-label": "View diagnostic log for " + eventName(x),
         onClick: () => showLogs({ filter: x.log_action, entry: x.log_id })
       },
       "Log"
@@ -2804,7 +2810,7 @@ function Events({ search: [filter, set], windowSize: [limit, more] }) {
   const cards = new Map(state.cards.map((c) => [c.id, c.title]));
   const rows = events?.filter(
     (e) => [
-      eventName(e.kind),
+      eventName(e),
       eventReason(e),
       label(e.actor),
       label(e.details.worker),
@@ -4233,6 +4239,11 @@ var titles = {
   workspace_mib: "Scratch disk free space (MiB)",
   available_mib: "Available memory (MiB)"
 };
+function reasonLabel(reason) {
+  if (reason === "workspace_disk") return "Low free space on the project scratch disk";
+  if (reason === "workspace_unavailable") return "Project scratch directory unavailable";
+  return reason === "cpu" ? "CPU" : String(reason);
+}
 var hours = [
   ["15m", 900],
   ["1h", 3600],
@@ -4629,7 +4640,7 @@ function TimelineGraph({ stats, projects, filters, setFilters, select, showGroup
         const source = slot2 && (titlesByCard.get(r.card) || r.job || "Previous card");
         const short = Object.hasOwn(compact, r.worker) ? compact[r.worker] : r.worker;
         const measured = run && r.metrics?.tokens != null;
-        const text = (source ? source + " \xB7 " : "") + (run ? label(r.worker) + " \xB7 " + age((r.finish || stats.now) - r.start) + " \xB7 " + runUsage(r, stats.disk) : r.kind + " \xB7 " + r.reason) + " \xB7 " + format(r.at, true);
+        const text = (source ? source + " \xB7 " : "") + (run ? label(r.worker) + " \xB7 " + age((r.finish || stats.now) - r.start) + " \xB7 " + runUsage(r, stats.disk) : title(r.kind) + " \xB7 " + reasonLabel(r.reason)) + " \xB7 " + format(r.at, true);
         return /* @__PURE__ */ React9.createElement(
           "span",
           {
@@ -4742,7 +4753,7 @@ function Timeline({ stats: data, projects, list, filters, setFilters, project })
     ))) : /* @__PURE__ */ React9.createElement(
       Pairs,
       {
-        items: Object.entries(selected.details || { reason: selected.reason, job: selected.job }).filter(([, v]) => v != null).map(([k, v]) => [titles[k] || k, v === "cpu" ? "CPU" : String(v)])
+        items: Object.entries(selected.details || { reason: selected.reason, job: selected.job }).filter(([, v]) => v != null).map(([k, v]) => [titles[k] || k, k === "reason" ? reasonLabel(v) : String(v)])
       }
     ))
   ));
