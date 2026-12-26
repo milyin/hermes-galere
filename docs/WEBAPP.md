@@ -66,6 +66,7 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 | Change the operator, branch, label or Worker slots | **Project → General** for the [project configuration](CONFIGURATION.md) |
 | Verify repository access or replace a key | **Project → GitHub access** for [App identities](SETUP.md#several-repositories-or-apps) and [key rotation](SETUP.md#storage-and-rotation) |
 | Keep a remote copy of settings and Worker notes | **Project → Backup** for [Git sync](SETUP.md#7-back-up-or-restore-configuration) |
+| Give a project a higher chance of starting the next card | **Project → General → [Project priority](SCHEDULES.md#project-priority)** |
 | Change where new cards store their local checkouts | **Project → General** for the [cards scratch directory](CONFIGURATION.md#cards-scratch-directory) |
 | Start or stop automation across projects | [**Settings → System**](images/system.png) for the [shared scheduler](SETUP.md#8-maintenance-and-repair) |
 | Add or remove a GitHub App or assign a bot to a profile | [**Settings → GitHub**](images/github-settings.png) for [profile assignments](SETUP.md#assign-apps-to-profiles) |

@@ -36,6 +36,16 @@ If all slots are busy, a ready card waits. A scheduled occurrence that cannot st
 
 The gateway can check just before a job becomes due. Galère allows the next check to start the latest occurrence up to one polling interval plus 15 seconds late. With one-minute polling, a 10:00 intake can still start at 10:01:04. If the job runs every minute, only the 10:01 occurrence is eligible at that time. Earlier ones appear as missed. A profile reload or cleanup during the same check does not shorten this window.
 
+## Project priority
+
+Set **Project → General → Project priority** to a whole number from 1 to 9999. New projects and existing projects without this setting default to 1.
+
+For each card start, Galère draws a project at random. Each eligible project’s chance is its priority divided by the sum of the eligible projects’ priorities. If two projects have priorities of 9 and 1, their chances are 90% and 10% while both can start work. If the first project runs out of ready cards or free slots, the second gets the next start.
+
+The scheduler draws again after every start, so actual counts can vary. The size of a project’s queue does not affect its chances. [Card priority and dependencies](CARDS.md#priority-and-dependencies) still determine the order within each project. Scheduled jobs keep their own timing.
+
+[![Project settings for a simulated project with two Worker slots and priority 9](images/project-priority.png)](images/project-priority.png)
+
 ## Machine limits
 
 **Settings → System** applies to all projects. The default limits prevent new Staff and Worker starts when available memory is below 1,024 MiB, free disk space is below 2,048 MiB or CPU use reaches 95%. Card starts also require the same free space on their [scratch disk](CONFIGURATION.md#cards-scratch-directory). Low free space affects cards on that disk. Losing access to the configured scratch directory pauses the project. Active turns can finish. Low disk space can also trigger [automatic parking](CARDS.md#automatic-parking-when-disk-space-is-low) of waiting cards on the affected disk. Check machine use before increasing the slot count.

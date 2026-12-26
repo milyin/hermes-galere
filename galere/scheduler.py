@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import shutil
 from datetime import datetime, timezone
+from random import choices
 
 import psutil
 from croniter import croniter
@@ -1134,11 +1135,17 @@ class Scheduler:
         pause_invalid_scratch(self.store)
         with self.store.transaction(read=True) as tx:
             projects = tx.all(
-                "SELECT id FROM projects WHERE removed IS NULL AND paused=0 ORDER BY created,id"
+                """SELECT id, coalesce(json_extract(config, '$.priority'), 1) AS weight
+                   FROM projects WHERE removed IS NULL AND paused=0 ORDER BY created,id"""
             )
-        for project in projects:
-            while run := self.reserve_next(project["id"]):
+        while projects:
+            # Redraw for each slot. Discard failed candidates for this pulse so
+            # their weight cannot cost another project a start.
+            project = choices(projects, weights=[p["weight"] for p in projects])[0]
+            if run := self.reserve_next(project["id"]):
                 self.launch(run)
+            else:
+                projects.remove(project)
 
     def tick(self, *, timers=True):
         self.reconcile()

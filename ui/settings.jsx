@@ -335,6 +335,15 @@ function Project({ cfg, patch, errors }) {
               max={128}
             />
             <Input
+              label="Project priority"
+              note="Choose 1–9999. With priorities of 9 and 1, two eligible projects have a 90% and 10% chance of the next card start."
+              {...bind('priority')}
+              value={cfg.priority ?? 1}
+              type="number"
+              min={1}
+              max={9999}
+            />
+            <Input
               label="Outside contributions"
               {...bind('external_issues')}
               note="For labeled issues from people other than the operator or the configured bots."

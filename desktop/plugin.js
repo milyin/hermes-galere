@@ -1,4 +1,4 @@
-const GALERE_BUILD = "22e1026fc8bacef7";
+const GALERE_BUILD = "7d855780c9978d3f";
 // main.jsx
 import React19, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState18, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -6964,6 +6964,17 @@ function Project({ cfg, patch, errors }) {
       type: "number",
       min: 1,
       max: 128
+    }
+  ), /* @__PURE__ */ React18.createElement(
+    Input,
+    {
+      label: "Project priority",
+      note: "Choose 1\u20139999. With priorities of 9 and 1, two eligible projects have a 90% and 10% chance of the next card start.",
+      ...bind("priority"),
+      value: cfg.priority ?? 1,
+      type: "number",
+      min: 1,
+      max: 9999
     }
   ), /* @__PURE__ */ React18.createElement(
     Input,
