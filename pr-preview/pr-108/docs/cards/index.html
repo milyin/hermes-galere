@@ -302,19 +302,14 @@
 <td>Clears the failure count and tries the saved step and Worker settings again. Fix the cause first.</td>
 </tr>
 <tr>
-<td>Ask for another pass</td>
-<td><strong>Return to step</strong></td>
-<td>Goes to the selected step in the captured pipeline and clears approval.</td>
-</tr>
-<tr>
 <td>Free disk space and keep the issue reserved</td>
 <td><strong>Park</strong></td>
 <td>Stops work, drops queued messages and removes the entire card folder, including unpublished files. <strong>Unpark</strong> rebuilds clean checkouts on demand and can reuse retained CLI history.</td>
 </tr>
 <tr>
-<td>Start the card from step one</td>
+<td>Start with an updated workflow</td>
 <td><strong>Restart card</strong></td>
-<td>Returns to the queue. Captures the <a href="/hermes-galere/pr-preview/pr-108/docs/pipelines/#change-a-running-pipeline">latest workflow</a> when work starts. Clears approval, holds, messages and session associations. Saves the old card directory and starts with fresh checkouts. Keeps the source, prerequisites and history.</td>
+<td>Returns to the queue at the pipeline entry or the selected <strong>Starting step</strong>. Captures the <a href="/hermes-galere/pr-preview/pr-108/docs/pipelines/#change-a-running-pipeline">latest workflow</a> when work starts. Clears approval, holds, messages and session associations. Saves the old card directory and starts with fresh checkouts. Keeps the source, prerequisites and history.</td>
 </tr>
 <tr>
 <td>Release the issue entirely</td>
@@ -323,6 +318,10 @@
 </tr>
 </tbody>
 </table></div>
+<p><strong>Choose where to restart.</strong> Open <strong>Restart card</strong> and check the pipeline name. If you need a different pipeline, cancel and change it under <strong>Edit</strong> first. Leave <strong>Starting step</strong> at its default to start from the beginning. To skip earlier steps, choose a step from the latest saved pipeline and confirm <strong>Restart card</strong>. The choice applies to this restart only. Steps that need prior evidence, such as a merge after approval, are unavailable.</p>
+<p><img src="/hermes-galere/pr-preview/pr-108/docs/images/restart-card.png" alt="Restart card with review selected as the starting step in the develop pipeline" width="520" height="440" loading="lazy"></p>
+<p>On a GitHub card, only the task link stays on the card. To review an existing delivery again, choose <strong>review</strong>. The Reviewer gets the previous PR links. Galère checks the original Developer’s signature and task link again. If the delivery changed or its signature is missing, send it back to development for a fresh publication.</p>
+<p>After a restart, wait for a fresh review of each current PR head and give new approval. This also applies when the Developer republishes the same revision or you request changes at a decision step. If a PR needs to be added or removed, request a revision so the Developer can publish the complete set for a new review.</p>
 <p><strong>Recover work after a restart.</strong> Once the Worker stops, Galère renames the entire nonempty card folder on the same disk. This keeps local branches, reflogs, staged and unstaged edits, untracked files and temporary files even if GitHub is unreachable. Restart never pushes changes. If Galère cannot save the folder, the card stays in <strong>Cleanup pending</strong> and no new Worker starts. Check access to the disk and whether the destination already exists. Move any conflicting folder somewhere safe before the next retry.</p>
 <ol>
 <li>Open the card and expand <strong>Scratch directories saved on restart</strong>. Find the Worker and repository in the relevant entry.</li>
@@ -335,7 +334,7 @@
 <p>After routine cleanup, if free space on the Hermes or scratch disk falls below the <a href="/hermes-galere/pr-preview/pr-108/docs/configuration/#installation-settings">free space minimum</a>, Galère parks at most one card per scheduler check across all running projects. It considers cards unchanged for at least seven days, oldest change first. The card must be blocked or waiting for approval, a proposal decision, prerequisites or subtasks. Its saved directory must be nonempty and on an affected disk, even if the project now uses a different folder. Galère skips cards with a hold, an active run, queued messages or pending cleanup.</p>
 <p><strong>Parking removes all of the card’s checkouts, including unpublished changes.</strong> The issue stays reserved. Check <strong>Overview → Needs your decision</strong> for the low disk space notice. Choose <strong>View card → Unpark</strong> to resume from the saved step. Recovering disk space alone leaves the card parked.</p>
 </article>
-        <a class="source" href="https://github.com/milyin/hermes-galere/blob/fe3f08fa2610ca863d546eea4978989e7bd2e5e4/docs/CARDS.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
+        <a class="source" href="https://github.com/milyin/hermes-galere/blob/2580bacff8d3b88dc71c10fe10d9cffc9e0ba147/docs/CARDS.md">View this page on GitHub <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg></a>
         <nav class="neighbors" aria-label="Adjacent pages">
           <a href="/hermes-galere/pr-preview/pr-108/docs/webapp/"><span>Previous</span>WebApp tour</a><a href="/hermes-galere/pr-preview/pr-108/docs/forum/"><span>Next</span>Forum and Staff messages</a>
         </nav>
