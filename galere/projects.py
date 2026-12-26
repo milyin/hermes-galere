@@ -7,7 +7,7 @@ import re
 import shutil
 import subprocess
 
-from . import cards, diagnostics, documents, host, staff_models
+from . import cards, diagnostics, documents, host, ollama_shell, runs, staff_models
 from .config import App, BackupSource, Project
 from .safe_text import public
 from .scheduler import set_jobs
@@ -369,7 +369,7 @@ class Projects:
             with self.store.transaction("operator" if replace else worker) as tx:
                 tx.event("memory.updated", project, worker=worker, revision=rev, length=len(value))
 
-    def pause(self, project, paused, *, revision=None, require_scheduler=False):
+    def pause(self, project, paused, *, revision=None, require_scheduler=False, removing=False):
         with self.store.transaction("operator") as tx:
             saved = tx.project(project)
             if revision is not None and (saved["revision"] != revision or not saved["paused"]):
@@ -383,6 +383,11 @@ class Projects:
                 # Do not charge a paused project with missed runs or catch it up.
                 tx.execute("DELETE FROM schedules WHERE project=?", project)
                 set_jobs(tx, project, cfg["schedules"])
+            elif removing:
+                # A saved result rolls back the pause and every cancellation in this project.
+                for run in tx.all("SELECT id, request FROM runs WHERE project=? AND handled=0", project):
+                    runs.cancel(tx, run, "remove")
+                ollama_shell.check_removal(tx, project)
             tx.event("project.paused" if paused else "project.resumed", project)
 
     def restore(self, raw):

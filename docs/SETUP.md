@@ -415,6 +415,8 @@ This restores project settings and Worker memory. Local cards, histories, holds,
 
 **Overview → Pause project** stops new work on one project and lets active turns finish. Leave the scheduler enabled until outstanding turns have been collected. **Settings → System → Stop Galère** removes the installation-wide cron job and managed script. It does not terminate running Workers. **Projects → project name → Settings → General → Remove project** stops the project's work, removes its checkouts, local configuration Git and managed project profiles and retires its cards. Verify the backup first. Remote code and backups stay in place. The shared Technician and Repair Service remain available on the installation.
 
+If removal reports a saved result, leave the scheduler enabled so it can collect the reply. A successful Ollama turn can leave a background command running. If Galère reports one, let it finish or stop it on the host before retrying removal. In either case the deferred request leaves the project and its other runs unchanged.
+
 ### Verify an update
 
 In the default Hermes profile, open **Settings → Updates → Check for updates**. Choose **Update Galère** and confirm, or run the same installer on the gateway machine.

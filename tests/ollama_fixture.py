@@ -76,9 +76,20 @@ def supervise(root, run_id, phase):
             command = """
                 echo $$ > "$CONTROL/parent"
                 sh -c '
+                    write_late() {
+                        while [ ! -f "$CONTROL/release" ]; do sleep 0.05; done
+                        mkdir -p "$DEST" && echo late >> "$DEST/marker"
+                    }
                     echo $$ > "$CONTROL/pid"
-                    while [ ! -f "$CONTROL/release" ]; do sleep 0.05; done
-                    mkdir -p "$DEST" && echo late >> "$DEST/marker"
+                    while [ ! -f "$CONTROL/release" ]; do
+                        if [ -f "$CONTROL/handoff" ]; then
+                            write_late &
+                            echo $! > "$CONTROL/child"
+                            exit 0
+                        fi
+                        sleep 0.05
+                    done
+                    write_late
                 ' >/dev/null 2>&1 &
                 while [ ! -s "$CONTROL/pid" ]; do sleep 0.01; done
             """

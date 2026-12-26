@@ -63,19 +63,71 @@ def _group_exists(pgid):
         return True
     except ProcessLookupError:
         return False
+    except PermissionError:
+        # A previous group number may now belong to another account.
+        return True
 
 
-def _group_running(pgid):
-    # Orphaned zombies cannot run, but keep the group visible until reaped.
+def _group_running(pgid, *, after_kill=False):
     if not _group_exists(pgid):
         return False
+    checked = set()
+    zombies = set()
     for pid in psutil.pids():
         try:
-            if os.getpgid(pid) == pgid and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE:
-                return True
+            if os.getpgid(pid) == pgid:
+                if psutil.Process(pid).status() != psutil.STATUS_ZOMBIE:
+                    return True
+                zombies.add(pid)
+            checked.add(pid)
         except (ProcessLookupError, psutil.NoSuchProcess):
             continue
+
+    # After SIGKILL we only wait for the remaining members to exit.
+    if after_kill:
+        return False
+
+    # A writer can fork and exit between enumeration and getpgid. An empty
+    # scan cannot clear a group the kernel still sees.
+    if not _group_exists(pgid):
+        return False
+    if not zombies:
+        return True
+
+    # Unreaped zombies keep the group visible but cannot fork. Verify that
+    # they still account for it, including any PIDs missed by the first scan.
+    current = set(psutil.pids())
+    if not zombies.intersection(current):
+        return _group_exists(pgid)
+    for pid in current - checked:
+        try:
+            if os.getpgid(pid) == pgid:
+                return True
+        except ProcessLookupError:
+            # This process could itself have handed off to another child.
+            return True
     return False
+
+
+def remember_groups(tx, project, groups):
+    """Keep the groups released by successful turns across scheduler restarts."""
+    key = "ollama-groups-" + project
+    previous = tx.option(key, [])
+    remaining = {pgid for pgid in previous if not psutil.pid_exists(pgid) and _group_exists(pgid)}
+    tx.set_option(key, sorted(remaining.union(groups)))
+
+
+def check_removal(tx, project):
+    key = "ollama-groups-" + project
+    for pgid in tx.option(key, []):
+        # The leader was reaped before registration. Never signal a stored
+        # group number, which may have been reused since the turn finished.
+        try:
+            if not psutil.pid_exists(pgid) and _group_running(pgid):
+                raise Error("An Ollama background command is still running. Retry removal after it exits.")
+        except (OSError, psutil.AccessDenied):
+            raise Error("Cannot verify that the project's Ollama background commands have exited.") from None
+    tx.execute("DELETE FROM options WHERE name=?", key)
 
 
 def _stop_group(child):
@@ -86,7 +138,7 @@ def _stop_group(child):
     except ProcessLookupError:
         return
     child.wait()
-    while _group_running(child.pid):
+    while _group_running(child.pid, after_kill=True):
         time.sleep(0.01)
 
 
@@ -97,7 +149,7 @@ def _stop_orphans(child):
         _stop_group(child)
 
 
-def _command(command, workspace, check, on_abort=None):
+def _command(command, workspace, check, on_abort=None, groups=None):
     cwd, env, _ = workspace
     # Keep scripts out of argv and drain output even after the context budget is full.
     output = bytearray()
@@ -124,6 +176,8 @@ def _command(command, workspace, check, on_abort=None):
                     if not selector.get_map() and child.poll() is not None:
                         if on_abort is not None and _group_exists(child.pid):
                             on_abort.callback(_stop_orphans, child)
+                            if groups is not None:
+                                groups.append(child.pid)
                         break
                     for key, _ in selector.select(0.25):
                         block = os.read(key.fd, 8192)
@@ -137,7 +191,7 @@ def _command(command, workspace, check, on_abort=None):
     return child.returncode, output.decode(errors="replace")
 
 
-def apply(message, messages, workspace, log, check, on_abort=None):
+def apply(message, messages, workspace, log, check, on_abort=None, groups=None):
     calls = message["tool_calls"]
     if not isinstance(calls, list) or len(calls) != 1 or not isinstance(calls[0], dict):
         raise Error("Expected one Ollama shell tool call.")
@@ -153,7 +207,7 @@ def apply(message, messages, workspace, log, check, on_abort=None):
     check()
     log.write("command", command)
     try:
-        code, output = _command(command, workspace, check, on_abort)
+        code, output = _command(command, workspace, check, on_abort, groups)
     except OSError:
         raise Error("Cannot run the Ollama shell tool. Check the Worker’s local directory.") from None
     content = logs.redact(f"Exit code {code}\n{output}", log.secrets)
