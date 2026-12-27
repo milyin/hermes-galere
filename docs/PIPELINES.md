@@ -16,7 +16,7 @@ Open **Cards** to follow a particular task. **Stats → Runs and skips** shows w
 | --- | --- | --- |
 | `develop` | An ordinary issue enters the project. | Review the proposed changes on GitHub. Approve the current PRs or ask for revisions. |
 | `report` | A Worker finishes an investigation without a mergeable delivery and returns `report`. | Discuss the Architect’s proposal on the original issue. Approve the latest plan or explain what to change. |
-| `umbrella` | An open issue has your intake label and `umbrella`. | Read the independent review of the **whole goal**, then explicitly agree to closure or explain the gap on the umbrella issue. |
+| `umbrella` | An open issue has your intake label and `umbrella`. | Read the independent review of the **whole goal**. Close the umbrella as **completed**, approve in a comment or explain the gap. |
 
 **Development** follows `develop → review → decision → merge → close`. The Developer returns `ready` with the proposed delivery. The Reviewer can `decline` it for rework or `accept` it for your decision. After your approval the [merge queue](CARDS.md#merge-queues) waits for prerequisites to close. Galère verifies what landed before closing the task. Documentation and measurement PRs follow the same path.
 

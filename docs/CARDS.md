@@ -58,7 +58,19 @@ The Architect checks what actually landed on the target branches. If more work i
 
 For example, one release goal requires two adapters to share a public API. Give each adapter its own umbrella and reference the common library task from both. The library task runs once. Even after both adapters pass review, the release Reviewer must reject two incompatible APIs. The Architect plans the correction, then the whole release is assessed and reviewed again.
 
-Read the plan and the Reviewer’s findings. Once satisfied, comment on the umbrella from your operator account, for example “I accept the integrated result in this review and agree to close this objective.” The GitHub Manager verifies the current plan, review, required tasks, target revisions and operator agreement again before closure. Approving a child PR covers only that change. New tasks, changes to the goal or different targets can invalidate earlier evidence. A priority change alone preserves the review.
+At **Whole goal decision**, choose **Read latest review** and check the plan. To approve the whole goal, use **Open umbrella issue** and close it as **completed** from your configured operator account. You can also approve in an issue comment. Either action must follow the latest successful independent review.
+
+![The decision card links to the umbrella, latest review and plan](images/umbrella-decision.png)
+
+**Already closed?** If the issue was closed too early, by someone else or as **not planned**, leave it closed. After reading the latest review, post a fresh comment from your operator account, for example “I approve the whole goal as verified in the latest review.” The card shows the reason for the extra step when Galère checks GitHub.
+
+![An early closure needs a fresh approval comment without reopening the issue](images/umbrella-closed.png)
+
+If you switch the configured operator account, a previous operator’s closure cannot approve the goal for the new account. The card checks the account as soon as you refresh, even before the next GitHub Manager scan.
+
+![The new operator can approve the goal on the closed umbrella](images/umbrella-operator-change.png)
+
+The GitHub Manager verifies the current plan, review, required tasks, target revisions and operator agreement again before closure. Approving a child PR covers only that change. New tasks, changes to the goal or different targets can invalidate earlier evidence. A priority change alone preserves the review.
 
 ### Convert a task to an umbrella
 
@@ -189,6 +201,7 @@ For a GitHub card, follow the links in **Task and results**. Check the target br
 - **Accept code.** Approve every current PR head from the configured operator account, or write a clear issue comment accepting the specific work for closure. For coordinated PRs, name the whole set. Each PR body must include the same full issue URL. Avoid closing keywords such as `Fixes #42` that could close the issue early.
 - **Approve a PR you opened yourself.** After the latest push, use your configured operator account to post a clear approval on the PR’s **Conversation** tab. “Approved” or “Looks good, please merge” is enough. You can leave out the commit ID. The Manager checks the independent Reviewer’s acceptance of the current commit. After another push, post a fresh approval. Editing an earlier comment won’t cover the new work. GitHub branch rules still apply.
 - **Request changes.** Leave a clear comment on GitHub. Name the intended Worker if needed. The Manager can route new operator feedback back to a step. Review the new revision before accepting it.
+- **Approve a whole goal.** After the [latest independent review](#when-can-i-close-a-goal), close the umbrella as **completed** or approve the whole goal in an issue comment.
 - **Review a report without a PR.** [Discuss the next steps with the Architect](#decide-what-to-do-with-a-report) and approve the final plan on the original issue.
 
 **Which revision does your approval cover?** A GitHub PR approval identifies a specific commit. For an issue comment, the Manager interprets your intent and records the reviewed heads it finds when it checks the comment. A commit mentioned in text is not an enforced restriction. Use PR approvals when you need to bind your decision to particular commits.

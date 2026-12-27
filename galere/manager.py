@@ -543,29 +543,38 @@ class Manager:
         if not report:
             raise InvalidAgreement("Supply the permalink to the report published on this issue")
         proof = {"url": url, "digest": digest(report)}
-        if edited(decision) and edited(report) > edited(decision):
+        if decision and edited(decision) and edited(report) > edited(decision):
             raise InvalidAgreement("The report changed after the operator's agreement")
         if cards.tracking(row):
             with self.store.transaction(read=True) as tx:
                 expected = cards.plan(tx, row)
             plan = roadmap.check(self, row, issue, expected)
             self._signed(row, "Reviewer", repo, [report])
-            if (
-                edited(report) < plan["assessed_at"]
-                or not decision
-                or edited(decision) < edited(report)
-                or (comments.index(decision) <= comments.index(report))
-            ):
-                raise InvalidAgreement("Obtain a fresh independent review and explicit operator agreement.")
             with self.store.transaction(read=True) as tx:
-                actual = tx.option("review-" + row["id"])
-            if actual != {**proof, "candidate": plan["candidate"]}:
+                actual = tx.option("review-" + row["id"], {})
+            if not roadmap.matches_review(actual, report, plan):
                 raise InvalidAgreement("The independent review changed. Request another review.")
-            if any(
-                actor(c) == self.operator and edited(c) >= edited(decision)
-                for c in comments[comments.index(decision) + 1 :]
-            ):
-                raise InvalidAgreement("Read the latest operator comment before closing.")
+            if decision:
+                if edited(decision) < edited(report) or comments.index(decision) <= comments.index(report):
+                    raise InvalidAgreement(
+                        "Obtain a fresh independent review and explicit operator agreement."
+                    )
+                if any(
+                    actor(c) == self.operator and edited(c) >= edited(decision)
+                    for c in comments[comments.index(decision) + 1 :]
+                ):
+                    raise InvalidAgreement("Read the latest operator comment before closing.")
+            else:
+                closure = roadmap.closure(issue, report, self.operator)
+                if not closure:
+                    raise InvalidAgreement(
+                        "The operator must close the umbrella as completed or approve it in a comment."
+                    )
+                if closure.get("reason"):
+                    raise InvalidAgreement(
+                        closure["reason"] + " Obtain a fresh operator approval comment without reopening."
+                    )
+                proof["closure"] = closure
             proof["plan"] = plan["candidate"]
         if row["acceptance"] and row["acceptance"].get("report") != proof:
             raise InvalidAgreement("The accepted report changed")
@@ -629,7 +638,7 @@ class Manager:
         elif not urls:
             if not cards.tracking(row) and self._authors(row, "Developer"):
                 raise Error("Wait for the Architect to propose a plan for this report.")
-            if not decision:
+            if not decision and not cards.tracking(row):
                 raise Error("A report needs the operator's agreement on the issue")
             accepted["report"] = self._report(row, issue, decision)
         for url in urls:
@@ -647,7 +656,8 @@ class Manager:
         with self.store.transaction("GitHubManager") as tx:
             current = tx.card(row["id"], self.project)
             if (
-                current["generation"] != row["generation"]
+                tx.project(self.project)["config"]["operator"].casefold() != self.operator
+                or current["generation"] != row["generation"]
                 or current["links"] != row["links"]
                 or current["snapshot"] != row["snapshot"]
                 or (
@@ -755,7 +765,9 @@ class Manager:
         # on both sides of the idempotent close.
         with self.store.transaction(read=True) as tx:
             self._check_closing(tx, row)
-        self.gh.close(row["source"])
+        # A closure used as consent must never cause us to re-close a reopened issue.
+        if not cards.tracking(row) or issue["state"] != "closed":
+            self.gh.close(row["source"])
         with self.store.transaction("GitHubManager") as tx:
             self._check_closing(tx, row)
             return cards.command(tx, self.project, card, "close")
@@ -806,6 +818,7 @@ class Manager:
         latest = cards.board(tx, self.project).get(row["id"])
         if (
             not latest
+            or tx.project(self.project)["config"]["operator"].casefold() != self.operator
             or latest["phase"] != "verify"
             or latest["hold"]
             or latest["waiting"]

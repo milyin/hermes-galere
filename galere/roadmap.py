@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import hashlib
 import re
+from datetime import datetime
 
 from . import cards, loops, steps
 from .github import (
     GitHubResponseError,
     Unavailable,
+    actor,
     canonical,
     digest,
     edited,
@@ -269,6 +271,57 @@ def check(manager, row, issue, expected):
     return latest
 
 
+def matches_review(saved, report, plan):
+    """Match the successful review receipt independently of any cached closure observation."""
+    return (
+        report is not None
+        and plan.get("candidate") is not None
+        and saved.get("url") == report["html_url"]
+        and saved.get("digest") == digest(report)
+        and saved.get("candidate") == plan.get("candidate")
+        and edited(report) >= plan["assessed_at"]
+    )
+
+
+def closure(issue, report, operator):
+    """Describe the current closure for the card. Only live GitHub reads can authorize it."""
+    if issue.get("state") != "closed":
+        return None
+    if issue.get("state_reason") == "not_planned":
+        return {"reason": "The umbrella was closed as not planned."}
+    if issue.get("state_reason") != "completed":
+        return {"reason": "GitHub does not show a completed closure."}
+    closer = (issue.get("closed_by") or {}).get("login")
+    if not closer or closer.casefold() != operator:
+        return {"reason": "GitHub does not show a closure by the configured operator."}
+
+    def timestamp(value):
+        stamp = datetime.fromisoformat(value)
+        if stamp.tzinfo is None:
+            raise ValueError
+        return stamp
+
+    try:
+        closed = timestamp(issue.get("closed_at"))
+        reviewed = timestamp(edited(report))
+        if closed < reviewed:
+            return {"reason": "The umbrella was closed before the latest review."}
+        if closed == reviewed:
+            return {"reason": "The closure and latest review happened in the same second."}
+        if any(
+            actor(note) == operator and timestamp(edited(note)) >= closed for note in issue["comments_log"]
+        ):
+            return {"reason": "An operator comment may supersede the closure."}
+    except (TypeError, ValueError):
+        return {"reason": "GitHub timestamps cannot establish the order of the review and closure."}
+    return {
+        "closed_at": issue["closed_at"],
+        "closed_by": closer.casefold(),
+        "state_reason": issue["state_reason"],
+        "reviewed_at": edited(report),
+    }
+
+
 def verify_reply(manager, run, raw):
     """Keep stale or incomplete reviews out of the operator's approval queue."""
     result = cards.decode(raw, run)
@@ -282,7 +335,12 @@ def verify_reply(manager, run, raw):
     report = notes.get(result["links"]["report"])
     if not signed_by(report, run["config"], repo) or edited(report) < plan["assessed_at"]:
         raise Error("Publish a current signed objective review on this umbrella.")
-    return {"url": report["html_url"], "digest": digest(report), "candidate": plan["candidate"]}
+    return {
+        "url": report["html_url"],
+        "digest": digest(report),
+        "candidate": plan["candidate"],
+        "closure": closure(issue, report, manager.operator),
+    }
 
 
 def _sync(manager, row, issue, heads):
@@ -333,6 +391,17 @@ def _sync(manager, row, issue, heads):
             return
         if old != plan and not cards.record_plan(tx, fresh, plan, old):
             return
+        if not reason and fresh["phase"] == "approval" and fresh["links"] == row["links"]:
+            key = "review-" + row["id"]
+            review = tx.option(key, {})
+            url = fresh["links"].get("report")
+            report = next((c for c in issue["comments_log"] if c["html_url"] == url), None)
+            if not matches_review(review, report, plan):
+                reason = "The independent review changed. Request another review."
+            else:
+                observed = closure(issue, report, manager.operator)
+                if observed != review.get("closure"):
+                    tx.set_option(key, {**review, "closure": observed})
         if reason and (row["reason"] != reason or row["phase"] not in {"tracking", "work"}):
             if old.get("candidate") and old.get("targets") != heads:
                 # The Manager observed a new integrated revision. It needs

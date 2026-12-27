@@ -100,7 +100,22 @@ def card_views(tx, project):
                 continue
             row["active_pipeline"], row["node"] = position["active"], position["state"]
             row["destination"] = _assignment(step)
+            if step.get("wait") == "objective":
+                row["objective_closure"] = _objective_closure(tx, row, cfg["operator"])
     return rows
+
+
+def _objective_closure(tx, row, operator):
+    """The configured operator can change between Manager scans."""
+    review = tx.option("review-" + row["id"], {})
+    if review.get("url") != row["links"].get("report"):
+        return None
+    closure = review.get("closure")
+    if not closure or closure.get("reason"):
+        return closure
+    if (closure.get("closed_by") or "").casefold() != operator.casefold():
+        return {"reason": "Another account closed this umbrella."}
+    return closure
 
 
 def _assignment(node):

@@ -14,12 +14,73 @@ from unittest.mock import patch
 from playwright.sync_api import expect, sync_playwright
 
 from galere import VERSION, activation, cards, diagnostics, documents, host, staff_models, updates
+from galere.manager import Manager
+from galere.prompts import signature
 from galere.store import Error, encode
 
 from .browser_engine import add_browser_options, browser_target
-from .fake import Forge, resolve_reasoning
+from .fake import ISSUE, Forge, item, resolve_reasoning
 from .queues_browser import scenarios as merge_queues
 from .usability import browser
+
+
+def umbrella_decision(w, folder):
+    home = w.home
+    home.service.github = forge = Forge(lambda *args, **kw: None)
+    project = home.create(name="Portside")
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    manager = Manager(home.store, project, forge)
+    forge.open()
+    forge.label(ISSUE, "umbrella")
+    issue = forge.issues[ISSUE]
+    issue["title"] = "Ship the next release"
+    manager.intake({"issue": ISSUE})
+    links = {"task": ISSUE}
+    for key, result, at in (("plan", "ready", "10:00"), ("report", "accept", "11:40")):
+        home.engine.tick(timers=False)
+        links[key] = ISSUE + "#issuecomment-" + str(len(links))
+        issue["comments_log"].append(
+            item("example[bot]", links[key], signature(home.pending[0]), updated_at=f"2026-01-01T{at}:00Z")
+        )
+        home.finish(result, links=links)
+    for name, message, closed_at in (
+        ("umbrella-decision", "close the umbrella as completed", None),
+        ("umbrella-closed", "closed before the latest review", "11:15"),
+        ("umbrella-completed", "No comment is needed", "11:45"),
+    ):
+        if closed_at:
+            issue.update(
+                state="closed",
+                state_reason="completed",
+                closed_by={"login": "operator"},
+                closed_at=f"2026-01-01T{closed_at}:00Z",
+            )
+            manager.reconcile()
+        w.click("Refresh")
+        w.nav("Cards")
+        w.click("Open card Ship the next release")
+        w.contains(message)
+        assert w.link("Open umbrella issue").geturl() == ISSUE
+        assert w.link("Read latest review").geturl() == links["report"]
+        assert w.link("Read plan").geturl() == links["plan"]
+        w.audit(name)
+        if name != "umbrella-completed":
+            w.root.locator(".gl-advice").screenshot(path=folder / f"{name}.png")
+        w.close()
+    # Switch accounts after the completed closure, before the next Manager scan.
+    saved = home.overview()["project"]
+    with patch.object(home.service.projects, "verify", None):
+        home.service.projects.save(project, {**saved["config"], "operator": "successor"}, saved["revision"])
+    w.click("Refresh")
+    w.click("Open card Ship the next release")
+    w.contains("Another account closed this umbrella.")
+    w.contains("post a fresh approval comment as @successor")
+    w.contains("You can leave the issue closed.")
+    expect(w.root.get_by_text("No comment is needed", exact=False)).to_have_count(0)
+    w.audit("umbrella-operator-change")
+    w.root.locator(".gl-advice").screenshot(path=folder / "umbrella-operator-change.png")
+    assert not w.failures
 
 
 def example(home, *, extra_resources=(), label="ready"):
@@ -635,3 +696,5 @@ if __name__ == "__main__":
         gallery(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         merge_queues(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        umbrella_decision(browser(stack, pw, target, Path(tmp)), args.output)

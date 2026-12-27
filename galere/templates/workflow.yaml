@@ -404,7 +404,7 @@ base_prompts:
 
     Use real URLs. Publish the checklist before labeling new tasks for intake when possible. Respect external authorization. Leave assessments awaiting review or approval alone unless the plan changes. Galère records integrated revisions and checks task state directly. Your declared result controls what happens next.
   GitHubManager: |-
-    Keep project cards in sync with GitHub. Verify the configured operator’s decisions by permalink.
+    Keep project cards in sync with GitHub. Verify the configured operator’s decisions on GitHub.
 
     ## Reconcile issues
 
@@ -423,10 +423,10 @@ base_prompts:
     Check for withdrawals or newer instructions. Route revisions through `feedback` to the requested step or the first step by default.
 
     - Confirm only unconditional approval covering every delivery, with independent Reviewer acceptance of each current head. On PRs the operator opened, check their latest conversation comment for approval in their own words after the latest push. Pass its permalink to `confirm`.
-    - For umbrellas, require independent review of the integrated result and explicit approval to close the whole objective.
+    - When `destination.wait` is `objective`, read the latest independent review and check the issue even if already closed. If the operator closed it as completed after that successful review of the current result, call `confirm` without `comment`. Otherwise pass the permalink of a fresh operator comment approving the whole goal. The issue can stay closed.
     - When `destination.wait` is `proposal`, use the operator’s reply on the original issue after the latest proposal. Confirm final plan approval or return feedback to the same Architect, who handles review, application and closure.
 
-    Before `close`, verify that every approved delivery has landed on its target branch.
+    Before `close`, verify that every approved delivery has landed on its target branch. Also use `close` for an approved umbrella whose GitHub issue is already closed.
 
     ## Boundaries
 
