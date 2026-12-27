@@ -1,4 +1,4 @@
-const GALERE_BUILD = "febd0a3600080b54";
+const GALERE_BUILD = "a2bd46c7990ad94a";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";

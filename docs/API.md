@@ -44,9 +44,9 @@ Send JSON to `POST /view` or `POST /action`. The top-level object must contain a
 
 ### Installation checks
 
-From 0.1.1, the `overview` value and `GET /status` include two build identifiers. `build` was captured when the WebApp API loaded. `installed_build` comes from the current dashboard manifest on disk. Two releases can have the same version string and different build identifiers.
+The `overview` value and `GET /status` include two build identifiers. `build` was captured when the WebApp API loaded. `installed_build` comes from the current dashboard manifest on disk. Two releases can have the same version string and different build identifiers.
 
-The WebApp compares these with the identifier compiled into its own bundle before running any checks. It also sends that identifier as the optional top-level `build` field on requests. Existing clients can omit it. A mismatch on `/action` or `/github-key` returns `ok: false` with `error` and `recovery` before running the operation. Read requests remain available so the client can check again.
+The WebApp compares these with the identifier compiled into its own bundle before running any checks. Include the current top-level `build` on all writes. Read it from `GET /status` or `overview` and check that it matches `installed_build`. A mismatch on `/action` or `/github-key` returns `ok: false` with `error` and `recovery` before running the operation. Read requests remain available so the client can check again.
 
 | `recovery` | What the client should do |
 |---|---|
@@ -54,7 +54,7 @@ The WebApp compares these with the identifier compiled into its own bundle befor
 | `reload` | Preserve unsaved input and tell the operator to reload the tab. |
 | `restart` | Wait for the gateway to reload the plugin. If needed, arrange a gateway restart with the operator. |
 
-Check the result body even on HTTP 200. Preserve the draft during recovery and leave it to the operator to retry a write. An API predating these fields calls for [the same gateway check](SETUP.md#verify-an-update) before sending new commands.
+Check the result body even on HTTP 200. Preserve the draft during recovery and leave it to the operator to retry a write.
 
 When the mounted HTTP API is older, the WebApp can reach the reloaded plugin with the authenticated Hermes RPC `plugin.galere.webapp`. The `route` parameter accepts `status`, `view`, `action` or `github-key`. The read-only `status` result contains `version`, `build` and `installed_build`. The other three routes take the corresponding HTTP envelope in `body` with a required `build` and return the same response as the HTTP handler. The WebApp checks a read-only `overview` over this connection before using it. It never retries a write on another connection.
 
@@ -96,7 +96,7 @@ Times are Unix seconds. Cron expressions use five numeric fields in UTC. Convert
 | `forum.list`, `forum.read`, `forum.members` | [Forum topics, posts and participants](#forum). |
 | `memory` | `project` and `worker` name. Returns that Worker’s local project notes. |
 
-Project configuration uses a `resources` list. Each GitHub repository has `type: github_repository`, a `name` in `owner/repo` form and its own destination `branch`. The [project scratch directory](CONFIGURATION.md#project-scratch-directory) is configured separately. Older configuration inputs are [accepted on read](CONFIGURATION.md#project-resources-and-identities). Responses and field errors use the current names.
+Project configuration uses a `resources` list. Each GitHub repository has `type: github_repository`, a `name` in `owner/repo` form and its own destination `branch`. The [project scratch directory](CONFIGURATION.md#project-scratch-directory) is configured separately.
 
 Try this minimal `template` request without credentials. It validates the document without contacting GitHub. All values are illustrative.
 
@@ -165,7 +165,7 @@ The placement returns `destination: {"pipeline":"report"}`. At runtime Galère v
 
 ## Operator actions
 
-Use `POST /action`. Review the selected project and side effects before sending a write. Unlike a WebApp dialog, these operations have no second confirmation. Card commands, `say`, `resume` and `remove` can also trigger reconciliation and dispatch when scheduling is enabled.
+Send the action and current `build` to `POST /action`. Review the selected project and side effects before sending a write. Unlike a WebApp dialog, these operations have no second confirmation. Card commands, `say`, `resume` and `remove` can also trigger reconciliation and dispatch when scheduling is enabled.
 
 ### Connections and configuration
 
@@ -249,7 +249,7 @@ While a terminal controls the card, `say`, scratch directory removal, restart an
 
 Use **Import .pem** or `hermes galere-import-key --help`. Only the interactive terminal accepts a path. For a pipe, give `--app-id` and send the PEM contents on standard input. `--replace` explicitly permits replacing that App’s key across all projects. A failed or cancelled import exits with a nonzero status. Declining a replacement leaves the current key unchanged. `hermes galere-pulse` is an internal scheduler entry point and can launch work.
 
-The WebApp sends `POST /github-key` with `app_id` (decimal ID), `pem` (one unencrypted RSA PEM up to 64 KiB), `replace` (boolean) and the optional `build` as JSON. Use localhost or HTTPS and the default profile. Start with `replace: false`. `ok: true, saved: false` requires operator confirmation before replacement. Only `saved: true` confirms the store read back the imported value. `ok: false` returns an error. Never persist the request, filename or path. [Verify access](SETUP.md#review-the-connection) separately.
+The WebApp sends `POST /github-key` with `app_id` (decimal ID), `pem` (one unencrypted RSA PEM up to 64 KiB), `replace` (boolean) and the current `build` as JSON. Use localhost or HTTPS and the default profile. Start with `replace: false`. `ok: true, saved: false` requires operator confirmation before replacement. Only `saved: true` confirms the store read back the imported value. `ok: false` returns an error. Never persist the request, filename or path. [Verify access](SETUP.md#review-the-connection) separately.
 
 ## Forum
 

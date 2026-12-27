@@ -192,9 +192,10 @@ def _running(*, refresh_http=False):
         and matches(plugin, LOADED_BUILD)
         and isinstance(http, dict)
         and http.get("version")
+        and http.get("build")
         and not matches(http, LOADED_BUILD)
     ):
-        if http.get("installed_build") not in (None, LOADED_BUILD):
+        if http.get("installed_build") != LOADED_BUILD:
             raise SystemExit(
                 "The HTTP API sees different files. Check the default profile and run the check again."
             )
@@ -313,7 +314,7 @@ def check_command(args):
 
     if not matches(plugin, disk):
         raise SystemExit("The gateway is running a different Galère build. " + RESTART)
-    if not http.get("version"):
+    if not all(http.get(key) for key in ("version", "build", "installed_build")):
         raise SystemExit("Open Galère in hermes webapp and run this check again.")
     if not matches(http, disk):
         notice = "The standalone HTTP API is older. For direct HTTP access, run hermes galere-check --refresh-http."

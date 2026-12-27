@@ -565,7 +565,7 @@ def test_profile_switch_uses_owner_store_for_webapp(tmp_path, monkeypatch):
     monkeypatch.setattr(host, "installation", lambda: (lab.store, current[0]))
 
     def call(handler, action, **kw):
-        return handler(dict(action=action, data=dict(project=lab.project, **kw)))
+        return handler(dict(action=action, build=api.LOADED_BUILD, data=dict(project=lab.project, **kw)))
 
     assert api.status()["staff"]["role"] == "ProjectManager"
     added = call(api.action, "card.create", title="Test", links={"task": "work:test"})["value"]
@@ -1149,7 +1149,9 @@ def test_park_action_releases_measured_card_folder(tmp_path, monkeypatch, custom
     assert usage(project=lab.project) == {card: size, queued: 0}
     assert usage(card=card) == {card: size}
     assert usage(project="other") == {}
-    assert api.action(dict(action="card.park", data=dict(project=lab.project, card=card)))["ok"]
+    assert api.action(
+        dict(action="card.park", build=api.LOADED_BUILD, data=dict(project=lab.project, card=card))
+    )["ok"]
     assert not lab.pending and not folder.parent.exists()
     assert (outside / "data").stat().st_size == 2 * 1024 * 1024
     assert usage(card=card) == {card: 0}

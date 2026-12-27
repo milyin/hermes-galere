@@ -286,7 +286,9 @@ def test_managed_profile_uses_owner_for_probes_and_create(gateway, monkeypatch):
     app = FastAPI()
     app.include_router(api.router)
     for action in ["check_prerequisites", "check_tools", "create", "restore", "resume", "configure"]:
-        response = asyncio.run(webapp_request(app, "/action", json={"action": action}))
+        response = asyncio.run(
+            webapp_request(app, "/action", json={"action": action, "build": api.LOADED_BUILD})
+        )
         assert response.json() == {"ok": True, "value": "owner"} and calls[-1] == action
 
 
@@ -464,7 +466,13 @@ def test_intake_label_is_a_gate_for_connection_updates_and_resuming(
     saved = gateway.service.read("overview", {})["project"]
     request = dict(project=project_id, revision=saved["revision"])
     gateway.label_status = http_status
-    failed = api.action({"action": "resume", "data": {**request, "ready": True, "check_label": False}})
+    failed = api.action(
+        {
+            "build": api.LOADED_BUILD,
+            "action": "resume",
+            "data": {**request, "ready": True, "check_label": False},
+        }
+    )
     assert not failed["ok"] and failed["checks"] == report
     assert gateway.service.read("overview", {})["project"]["paused"]
     gateway.label_status = 200

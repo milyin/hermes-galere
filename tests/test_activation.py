@@ -74,9 +74,8 @@ def test_running_check_uses_both_channels_and_checks_the_commit(gateway, capsys)
     gateway.assert_called_once_with(refresh_http=False)
 
 
-@pytest.mark.parametrize("old", [dict(version="0.1.0"), {**CURRENT, "build": "earlier"}])
-def test_report_stale_rest_even_when_webapp_can_use_gateway(gateway, capsys, old):
-    gateway.return_value = CURRENT, old
+def test_report_stale_rest_even_when_webapp_can_use_gateway(gateway, capsys):
+    gateway.return_value = CURRENT, {**CURRENT, "build": "earlier"}
     check()
     message = capsys.readouterr().out
     assert "WebApp uses the gateway directly" in message and "hermes galere-check --refresh-http" in message
@@ -223,7 +222,7 @@ def reload_api(tmp_path, monkeypatch):
     rpc = Mock(return_value=CURRENT)
     monkeypatch.setattr(activation, "_plugin_status", rpc)
     get = Mock()
-    states = [dict(version="0.1.0"), CURRENT]
+    states = [{**CURRENT, "build": "earlier"}, CURRENT]
     get.return_value.json.side_effect = lambda: states.pop(0)
     monkeypatch.setattr(httpx, "get", get)
     post = Mock()
@@ -278,6 +277,8 @@ def test_refresh_http_remounts_only_galere_and_checks_both_clients_again(reload_
         "stale-gateway",
         "other-profile",
         "mixed-home",
+        "missing-build",
+        "missing-installation",
         "other-instance",
         "wrong-commit",
     ],
@@ -293,7 +294,11 @@ def test_refresh_http_only_modifies_a_confirmed_stale_owner_api(reload_api, monk
         if case == "other-profile":
             monkeypatch.setattr(host, "installation", lambda: (fixture.store, {"role": "Technician"}))
         if case == "stale-gateway":
-            fixture.rpc.return_value = {"version": "0.1.0"}
+            fixture.rpc.return_value = {**CURRENT, "build": "earlier"}
+        if case == "missing-build":
+            del fixture.states[0]["build"]
+        if case == "missing-installation":
+            del fixture.states[0]["installed_build"]
         if case == "mixed-home":
             fixture.states[0]["installed_build"] = "other"
         if case == "other-instance":
@@ -312,7 +317,7 @@ def test_refresh_http_refuses_partial_success_and_keeps_diagnostics_private(relo
     if case == "transport":
         fixture.post.side_effect = RuntimeError("private")
     if case == "unconfirmed":
-        fixture.states[1] = {"version": "0.1.0"}
+        fixture.states[1] = {**CURRENT, "build": "earlier"}
     if case == "another-gateway":
         fixture.replies[3][0]["endpoint"] = {"instance_id": "other"}
     with pytest.raises(SystemExit, match="View API reloads") as exc:

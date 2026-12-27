@@ -151,7 +151,7 @@ Return one JSON object. Here is a normal development result.
 
 ## GitHub evidence
 
-Use an ordinary full issue URL in every PR body. The signature is `Worker version+revision, harness, model, effort`. For example, `Developer 0.1.0+01933b6a, codex, example-model, high`. The version identifies the Galère release at dispatch. The revision identifies the project settings and prompts captured for that card. Both remain stable across a plugin update. A new card takes the updated versions at dispatch. The adapter separately checks the actual GitHub account, matching invocation settings and revision evidence.
+Use an ordinary full issue URL in every PR body. The signature is `Worker version+revision, harness, model, effort`. For example, `Developer 0.9.0+01933b6a, codex, example-model, high`. The version identifies the Galère release at dispatch. The revision identifies the project settings and prompts captured for that card. Both remain stable across a plugin update. A new card takes the updated versions at dispatch. The adapter separately checks the actual GitHub account, matching invocation settings and revision evidence.
 
 For a PR opened by the configured operator, the Manager interprets the operator’s latest PR conversation comment. For clear approval in any wording, pass its permalink to `confirm` as `comment`. Pass an array of permalinks for several operator-authored PRs. Each remaining PR needs its own approval review. A single issue-level agreement remains a separate option.
 
@@ -202,7 +202,7 @@ Keep migration time below the agreed limit. The benchmark exposed a regression.
 - [x] https://github.com/acme/widget/issues/41 Measure the current migration
 - [ ] https://github.com/acme/widget/issues/42 Reduce the number of copies
 
-Architect 0.5.0+01933b6a, codex, example-model, high
+Architect 0.9.0+01933b6a, codex, example-model, high
 ```
 
 The Manager matches the exact first line, App account and attribution of a completed Architect pass for this project. The Architect assigns distinct priorities from 1 through 9999, highest first. A new tie or a missing plan after a successful pass triggers reassessment. If a replacement checklist is malformed, the previous task list remains in force until the Architect corrects it. Checklist URLs identify required issues in configured repositories. Each must be unique. Before each scheduled GitHub Manager turn, the supervisor reconciles plans and pending report decisions. The Manager compares labeled issues from `gh` with the active plans in `cards`, taking higher priorities first and following the checklist order within each plan. Dispatch independently applies the same order. Automatic idle planning waits for the current intake to finish before acting on evidence that arrived during that turn.

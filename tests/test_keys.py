@@ -192,7 +192,7 @@ def test_browser_import_is_scoped_and_never_echoes_credentials(vault, monkeypatc
     app = FastAPI()
     app.include_router(api.router)
     raw = base64.b64decode(key()[1]).decode()
-    data = {"app_id": "1", "pem": raw, "replace": False}
+    data = {"app_id": "1", "pem": raw, "replace": False, "build": api.LOADED_BUILD}
 
     async def post(payload):
         async with httpx.AsyncClient(
