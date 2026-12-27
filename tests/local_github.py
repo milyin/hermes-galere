@@ -221,10 +221,11 @@ class API:
             assert not pr["merged"] and body["sha"] == self.head
             assert pr["reviews"][-1]["user"]["login"] == "operator"
             assert pr["reviews"][-1]["commit_id"] == self.head
-            self.git.integrate(self.head)
-            pr.update(merged=True, state="closed")
-            self.merged.append(self.head)
-            return dict(sha=self.head, merged=True)
+            assert body["merge_method"] == "merge"
+            merged = self.git.integrate(self.head)
+            pr.update(merged=True, state="closed", merge_commit_sha=merged)
+            self.merged.append(merged)
+            return dict(sha=merged, merged=True)
         if (
             (token in {"fixture-manager", "fixture-architect"} or self.issued)
             and method == "PATCH"

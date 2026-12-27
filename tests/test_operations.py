@@ -98,8 +98,8 @@ def test_technician_turns_worker_reason_into_one_wait_and_resumes_same_session(t
         lab.forge.approve()
         lab.tool("confirm", card=parent)
         lab.engine.tick()
-        lab.forge.merge(lab.active("Merger"))
-        lab.act("Merger")
+        lab.forge.merge(lab.active("Merge queue"))
+        lab.act("Merge queue")
         assert not lab.pending
         lab.tool("close", card=parent)
         lab.engine.tick()

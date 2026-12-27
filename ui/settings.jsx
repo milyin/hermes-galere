@@ -459,10 +459,10 @@ function Project({ cfg, patch, errors }) {
                     selected App needs access to this repository.
                   </p>
                   <div className="gl-form">
-                    {[...Object.keys(cfg.staff), ...Object.keys(cfg.workers)].map((agent) => (
+                    {[...Object.keys(cfg.staff), ...Object.keys(cfg.workers), 'MergeQueue'].map((agent) => (
                       <Input
                         key={agent}
-                        label={label(agent) + ' identity' + suffix}
+                        label={(agent === 'MergeQueue' ? 'Merge queue' : label(agent)) + ' identity' + suffix}
                         options={[['', 'Use ' + (cfg.workers[agent]?.app || repo.app)], ...aliases]}
                         value={assignment[agent] || ''}
                         onChange={(v) => {

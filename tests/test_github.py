@@ -242,6 +242,9 @@ def test_dedicated_app_check_uses_assigned_roles():
     assert permission_gaps({"Merger"}, read) == ["contents (write)"]
     assert permission_gaps({"Developer"}, read) == ["contents (write)", "pull requests (write)"]
     assert permission_gaps({"Reviewer"}, dict(read, issues="read")) == ["issues (write)"]
+    publisher = dict(contents="write", pull_requests="write")
+    assert permission_gaps({"MergeQueue"}, publisher) == ["issues (read)"]
+    assert not permission_gaps({"MergeQueue"}, dict(publisher, issues="read"))
     assert not permission_gaps({"Custom"}, {})
 
 

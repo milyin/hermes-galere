@@ -106,6 +106,13 @@ class Service:
         return self.apps.verify(cfg)
 
     def verify_changes(self, project, old, cfg, actor):
+        if actor != "operator":
+
+            def commands(config):
+                return [(r["name"], r["branch"], r["merge"]) for r in config["resources"] if r.get("merge")]
+
+            if commands(cfg) != commands(old):
+                raise Error("Only the operator can change merge checks and generators.")
         staff_models.validate_efforts(self.store, project, cfg["staff"])
         check_scratch(cfg.get("project_scratch_directory", ""))
 
@@ -114,8 +121,10 @@ class Service:
         def selection(worker):
             return worker["harness"], worker["model"], worker["effort"]
 
-        known = {selection(worker) for worker in old["workers"].values()}
-        changed = {k: w for k, w in cfg["workers"].items() if selection(w) not in known}
+        known = {selection(worker) for worker in old["workers"].values() if worker.get("role") != "Merger"}
+        changed = {
+            k: w for k, w in cfg["workers"].items() if w.get("role") != "Merger" and selection(w) not in known
+        }
         if changed:
             with self.store.transaction(read=True) as tx:
                 active = not tx.project(project)["paused"]
@@ -193,6 +202,10 @@ class Service:
         with self.store.transaction(read=True) as tx:
             if action in forum.READS:
                 return forum.read(tx, action, data)
+            if action == "merge.queues":
+                from . import queues
+
+                return queues.view(tx)
             if action == "merge_proposal":
                 return merge_help.result(tx, data)
             if action == "overview":
@@ -315,6 +328,11 @@ class Service:
         if action in forum.WRITES:
             with self.store.transaction("operator") as tx:
                 return forum.write(tx, action, data)
+        if action == "merge.pause":
+            from . import queues
+
+            with self.store.transaction("operator") as tx:
+                return queues.toggle(tx, data)
         if action == "request_merge":
             return merge_help.request(self, data)
         if action == "create":
@@ -361,7 +379,7 @@ class Service:
             access = prerequisites.require_tools(
                 self.store, cfg, captured=self.captured(p) if cfg else (), selected=data.get("harness")
             )
-            if cfg and len(access) > 1:
+            if cfg and len(access) != 1:
                 return {"harnesses": access}
             return next(iter(access.values()))
         if action == "check_start":
@@ -530,6 +548,10 @@ class Service:
                 if name in {"accept", "close"} and row["source"]:
                     raise Error("Confirm this decision on GitHub.")
                 if name == "accept":
+                    if data.get("delivery"):
+                        raise Error(
+                            "Remote delivery needs a GitHub task and verified pull request approvals."
+                        )
                     data = {**data, "evidence": {"operator": "WebApp", "at": tx.at}}
                 return cards.command(tx, p, row["id"], name, data)
         raise Error("Unknown operator command. Use /view for reads. See docs/API.md for supported actions.")

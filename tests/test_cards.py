@@ -42,13 +42,15 @@ def test_dependency_gate_is_mechanical(tmp_path):
     assert lab.board()[a]["phase"] == "approval"
     assert lab.active("Reviewer")["card"] == b
     lab.act("Reviewer", "accept")
-    lab.operator("card.accept", card=b, delivery=True)
+    with pytest.raises(Error, match="verified pull request approvals"):
+        lab.operator("card.accept", card=b, delivery=True)
+    lab.operator("card.accept", card=b)
     lab.engine.tick()
     assert lab.board()[b]["waiting"] and not lab.pending
     lab.operator("card.accept", card=a)
     lab.operator("card.close", card=a)
     lab.engine.tick()
-    assert lab.active("Merger")["card"] == b
+    assert not lab.board()[b]["waiting"] and lab.operator("card.close", card=b)
 
 
 def test_one_closed_prerequisite_can_be_combined_with_a_stack(tmp_path):

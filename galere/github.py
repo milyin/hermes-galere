@@ -418,11 +418,13 @@ class Apps:
 def _workflow_duties(cfg, duties):
     for pipeline in cfg.get("pipelines", {}).values():
         for state in pipeline.get("states", {}).values():
+            if state.get("operation") == "merge":
+                duties.setdefault("MergeQueue", set()).add("MergeQueue")
             if "step" in state:
                 record = cfg["steps"][state["step"]]
                 phases = steps.outputs(record)
                 duties.setdefault(record["worker"], set()).update(
-                    steps.role_for(op) for op in phases.values()
+                    "MergeQueue" if op == "integration" else steps.role_for(op) for op in phases.values()
                 )
 
 
@@ -490,12 +492,14 @@ def permission_gaps(roles, grants):
     expected = {}
     if roles & {"GitHubManager", "ProjectManager", "Architect", "Reviewer"}:
         expected["issues"] = "write"
-    if roles & {"Developer", "Merger"}:
+    elif "MergeQueue" in roles:
+        expected["issues"] = "read"
+    if roles & {"Developer", "Merger", "MergeQueue"}:
         expected["contents"] = "write"
     elif roles & {"Architect", "Reviewer", "GitHubManager"}:
         expected["contents"] = "read"
-    if roles & {"GitHubManager", "Developer", "Merger", "Reviewer", "Architect"}:
-        expected["pull_requests"] = "write" if "Developer" in roles else "read"
+    if roles & {"GitHubManager", "Developer", "Merger", "Reviewer", "Architect", "MergeQueue"}:
+        expected["pull_requests"] = "write" if roles & {"Developer", "MergeQueue"} else "read"
     return [
         f"{key.replace('_', ' ')} ({level})"
         for key, level in expected.items()

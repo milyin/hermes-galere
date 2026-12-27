@@ -99,8 +99,14 @@ def card_views(tx, project):
                     raise
                 continue
             row["active_pipeline"], row["node"] = position["active"], position["state"]
-            row["destination"] = {k: step[k] for k in ("worker", "operation", "wait") if k in step}
+            row["destination"] = _assignment(step)
     return rows
+
+
+def _assignment(node):
+    if pipelines.is_merge(node):
+        return {"operation": "merge"}
+    return {k: node[k] for k in ("worker", "operation", "wait") if k in node}
 
 
 def _step_link(workflow, pipeline, step):
@@ -111,7 +117,7 @@ def _step_link(workflow, pipeline, step):
         node = pipelines.step({**workflow, "active": pipeline, "state": step})
     except KeyError:
         return None  # The route or step is no longer available.
-    return {k: node[k] for k in ("worker", "operation", "wait") if k in node}
+    return _assignment(node)
 
 
 def _installation(choices, selected, tx):

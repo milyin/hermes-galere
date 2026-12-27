@@ -18,13 +18,6 @@ workers:
       Before returning a positive review, clean the entire card scratch directory across all Workers. Remove only known temporary files, including ignored builds, caches, test outputs and files in each Worker’s .tmp folder. Stay within this card’s directory and do not follow symbolic links. Every remaining file outside Git metadata must be tracked and match origin. Check all local branches for unpushed commits. Preserve unpublished work and evidence. If cleanup would require deleting or publishing someone’s work, report the obstacle instead of accepting.
     harness: codex
     role: Reviewer
-  Merger:
-    model: ''
-    effort: high
-    prompt: |-
-      Preserve the operator’s intent and the integrity of the integrated project. Keep approved changes consistent across their dependencies.
-    harness: codex
-    role: Merger
   Architect:
     model: ''
     effort: high
@@ -83,28 +76,6 @@ operations:
       decline:
         prompt: |-
           Changes are needed. Publish actionable findings with links and explain what the developer should revise.
-      blocked:
-        prompt: |-
-          Cannot proceed. Explain what is missing.
-        require:
-          - reason
-  merge:
-    worker: Merger
-    prompt: |-
-      Integrate only the deliveries listed in the operator agreement. Recheck approval, task links and exact heads before acting. Never integrate another task or an unapproved predecessor. Determine the dependency order, prepare and verify the whole integration locally before pushing anything. You can judge and make mechanical adjustments such as retargeting a stack or updating a dependent reference from a landed change to its target branch. Verify the adjusted result and document the mapping. Check for partial earlier delivery before retrying. Leave task closure to Staff.
-
-      {{choices}}
-    choices:
-      ready:
-        prompt: |-
-          Verify all deliveries landed on the intended targets before reporting completion.
-        publish: integration
-      decline:
-        prompt: |-
-          If integration fails or needs substantive changes, explain on the task what must change. Leave substantive changes to renewed development and review.
-      stale:
-        prompt: |-
-          If approval or revisions have changed, stop before merging and explain what changed.
       blocked:
         prompt: |-
           Cannot proceed. Explain what is missing.
@@ -235,7 +206,7 @@ pipelines:
             to: close
         stackable: true
       merge:
-        operation: merge
+        check: merge
         on:
           ready:
             to: close
@@ -378,13 +349,11 @@ base_prompts:
   github: |-
     Use Git and gh directly. Project resources are remote. Each GitHub repository has its own local checkout and destination branch. The project scratch directory is the local root for card scratch directories. Each card scratch directory holds all local files for one card, including every Worker’s checkouts. Use HTTPS remotes. Never print, store or publish any credential.
 
-    Include the full original issue URL in each PR body as an ordinary reference. Avoid closing keywords. Use full https://github.com/owner/repo/issues/N task URLs and https://github.com/owner/repo/pull/N delivery URLs. A PR on a stack may target its parent until integration. Keep the configured final target. Before testing and publishing each PR, the Developer must fetch and merge the latest base branch into the PR branch and resolve any conflicts. For a stack, use the immediate parent as the base. Only the Merger may merge a PR into its base after approval. A Merger must check for changed heads and withdrawn approvals, use a head match when merging and verify the base.
+    Include the full original issue URL in each PR body as an ordinary reference. Avoid closing keywords. Use full https://github.com/owner/repo/issues/N task URLs and https://github.com/owner/repo/pull/N delivery URLs. A PR on a stack may target its parent until integration. Keep the configured final target. Publish and test the exact revision for review. Only the merge queue integrates approved PRs. When the queue returns a source conflict or a failed check, reproduce it on the specified target, resolve it on the delivery branch and publish the corrected revision for fresh review.
 
     Sign every new issue, PR, comment and review with the supplied attribution on its own line. Keep signatures on edits. A Reviewer can use a PR comment even when sharing an App with its author. Include the full head SHA in that comment. Reference all and only this issue's current PRs for this installation in the result. Name the first delivery "delivery" and others "delivery-2", etc. Name a report comment permalink on the issue "report". The Architect reviews a report without a PR by proposing a plan in the original issue discussion. Include a question permalink as "question" if needed. Label new issues for this installation only when they should enter its pipeline.
 
     Read the "feedback" permalink when provided. It identifies the operator message that prompted the handoff. A feedback or question link can refer to an older PR. Only name current PRs as deliveries.
-
-    If a Merger makes a mechanical adjustment that changes a head, post a signed comment on that PR with both full SHAs (original approved and final), explaining the adjustment and its verification. Respect repository protections and request renewed review when required.
   Developer: |-
     Implement the assigned change or produce the requested report. Read the current discussion, including prior review feedback. Inspect the base and any stack prerequisites. Test your work, publish the exact revision with reproducible checks and link the delivery from the task. For a mergeable delivery, including a measurements or documentation PR, include links.delivery and every other current delivery link. Retain the original task. Never integrate or close work.
 
@@ -407,8 +376,6 @@ base_prompts:
     Where a goal is too large to control easily, split it into smaller umbrella issues with independently testable outcomes. Keep the parent’s original goal and shared requirements. A child may belong to multiple umbrellas. Never introduce a cycle. Record ordering constraints explicitly on dependent tasks, distinguishing stackable prerequisites from those that must land first.
 
     Update plans as tracking. Each umbrella has its own assessment when the last required task finishes. Do not request verification or decide acceptance on a scheduled pass. Leave assessments under review or awaiting approval alone unless the goal or necessary tasks change. When nothing has changed, avoid edits, duplicate comments and speculative busywork. Briefly explain what can proceed or what requires a decision in the result.
-  Merger: |-
-    Integrate only the deliveries listed in the operator agreement. Recheck approval, task links and exact heads before acting. Never integrate another task or an unapproved predecessor. Determine the dependency order, prepare and verify the whole integration locally before pushing anything. You can judge and make mechanical adjustments such as retargeting a stack or updating a dependent reference from a landed change to its target branch. Verify the adjusted result and document the mapping. Substantive changes require renewed development and review. For those or a failed integration, explain on the task and return decline. Check for partial earlier delivery before retrying. Return ready only after verifying all landings. Leave task closure to Staff.
   Custom: |-
     Carry out the configured project role. Publish your findings and return their links. Never integrate or close work.
   planning: |-

@@ -18,6 +18,7 @@ from galere.store import Error, encode
 
 from .browser_engine import add_browser_options, browser_target
 from .fake import Forge, resolve_reasoning
+from .queues_browser import scenarios as merge_queues
 from .usability import browser
 
 
@@ -610,3 +611,5 @@ if __name__ == "__main__":
     args.output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         gallery(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        merge_queues(browser(stack, pw, target, Path(tmp)), args.output)

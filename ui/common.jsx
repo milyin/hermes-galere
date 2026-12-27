@@ -122,6 +122,7 @@ export function skipReason(reason) {
 
 const shapes = {
   Overview: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  'Merge Queues': 'M6 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6 8v8m0 6a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM18 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM18 8q0 5-6 5t-6 4',
   Cards: 'M4 5h16v15H4z M8 2v5m8-5v5M7 11h10M7 15h7',
   Team: 'M16 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2 M9 3a4 4 0 1 1 0 8a4 4 0 0 1 0-8 M16 4a4 4 0 0 1 0 7m2 3q4 1 4 6',
   Projects: 'M3 5h7l2 3h9v12H3z M3 11h18',

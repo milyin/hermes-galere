@@ -38,4 +38,4 @@ steps:
   - {at: 1201, expect: cards, match: {id: $parent.id, destination: {operation: subtasks}}, count: 1}
   - {at: 1201, expect: worker.request, match: {worker: Developer, links: [B]}, count: 1}
   - {at: 1201, expect: worker.request, match: {worker: Developer, links: [A]}, count: 0}
-  - {at: 1201, expect: worker.request, match: {worker: Merger}, count: 0}
+  - {at: 1201, expect: merge.start, count: 0}

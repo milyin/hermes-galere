@@ -15,6 +15,7 @@ from pydantic import (
     StringConstraints,
     ValidationError,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -143,8 +144,29 @@ class Repository(Document):
         return value
 
 
+# Only project settings can authorize local commands. Attributes select a
+# configured generator by name and are never interpreted as shell commands.
+Command = Annotated[
+    list[Annotated[str, StringConstraints(min_length=1, max_length=4096, pattern=r"^[^\x00]+$")]],
+    Field(min_length=1, max_length=64),
+]
+
+
+class MergePolicy(Document):
+    generators: dict[Name, Command] = Field(default_factory=dict, max_length=32)
+    checks: list[Command] = Field(default_factory=list, max_length=32)
+
+
 class GitHubRepository(Repository):
     type: Literal["github_repository"]
+    merge: MergePolicy | None = None
+
+    @model_serializer(mode="wrap")
+    def serialize(self, handler):
+        value = handler(self)
+        if self.merge is None:
+            value.pop("merge", None)
+        return value
 
 
 class BackupSource(Repository):
@@ -311,7 +333,7 @@ class Project(Document):
     @field_validator("base_prompts")
     @classmethod
     def validate_prompts(cls, prompts):
-        if prompts.keys() != set(BASE_KEYS):
+        if prompts.keys() - {"Merger"} != set(BASE_KEYS):
             raise ValueError("Supply the project base prompts for " + ", ".join(BASE_KEYS))
         for name, text in prompts.items():
             if not text.strip():
@@ -330,7 +352,9 @@ class Project(Document):
 
     @model_validator(mode="after")
     def cross_check(self):
-        if set(self.staff) != {"GitHubManager", "ProjectManager"} or set(self.workers) & STAFF:
+        if set(self.staff) != {"GitHubManager", "ProjectManager"} or set(self.workers) & (
+            STAFF | {"MergeQueue"}
+        ):
             raise ValueError("Reserve Staff names and configure both project profiles")
         if len({r.name.lower() for r in self.resources}) != len(self.resources):
             raise ValueError("Repository names must be distinct")
@@ -339,7 +363,7 @@ class Project(Document):
         for r in self.resources + ([self.backup] if self.backup else []):
             if r.app not in self.apps or set(r.identities.values()) - self.apps.keys():
                 raise ValueError(f"{r.name} references an unknown App")
-            if r.identities.keys() - self.workers.keys() - self.staff.keys():
+            if r.identities.keys() - self.workers.keys() - self.staff.keys() - {"MergeQueue"}:
                 raise ValueError(f"{r.name} references an unknown identity")
         for worker in self.workers.values():
             if worker.app and worker.app not in self.apps:

@@ -67,4 +67,4 @@ steps:
   - {at: 184, expect: cards, match: {closed: true}, count: 1}
   - {at: 184, expect: github.issues, match: {issue: A, closed: false}, count: 1}
   - {at: 184, expect: worker.request, match: {worker: Reviewer}, count: 0}
-  - {at: 184, expect: worker.request, match: {worker: Merger}, count: 0}
+  - {at: 184, expect: merge.start, count: 0}

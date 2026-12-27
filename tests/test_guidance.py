@@ -426,7 +426,7 @@ def test_documented_configuration_matches_the_project_template():
     docs = Path(__file__).resolve().parents[1] / "docs"
     reference = (docs / "CONFIGURATION.md").read_text()
     setup = (docs / "SETUP.md").read_text()
-    example, workers, operation = re.findall(r"```yaml\n(.*?)\n```", reference, re.S)
+    example, merge, workers, operation = re.findall(r"```yaml\n(.*?)\n```", reference, re.S)
     two_apps = re.search(r"```yaml\n(.*?)\n```", setup, re.S)[1]
     workflow = documents.installed("workflow")
     parsed = documents.parse({"project": example, "workflow": workflow})
@@ -441,6 +441,7 @@ def test_documented_configuration_matches_the_project_template():
     assert parsed["schedules"]["intake"]["cron"] == "*/10 * * * *"
     yaml = YAML(typ="safe", pure=True)
     public = yaml.load(example) | yaml.load(two_apps)
+    public["resources"][0].update(yaml.load(merge))
     fragment = yaml.load(operation)
     template = yaml.load(workflow)
     examples = yaml.load(workers)["workers"]
@@ -457,6 +458,11 @@ def test_documented_configuration_matches_the_project_template():
     assert local["harness"] == "ollama" and local["model"] == "qwen2.5-coder:7b"
     assert local["effort"] == "none" and not local["ollama_shell"]
     assert combined["resources"][0]["identities"]["Reviewer"] == "review"
+    policy = combined["resources"][0]["merge"]
+    assert policy["generators"]["galere-ui"][:2] == ["sh", "-ec"]
+    assert len(policy["checks"]) == 1
+    attributes = re.search(r"```gitattributes\n(.*?)\n```", reference, re.S)[1]
+    assert (docs.parent / ".gitattributes").read_text().strip() == attributes
     assert combined["pipelines"]["develop"]["states"]["review"]["step"] == "inspect"
     for section, fields in (
         ("Project fields", (*documents.PROJECT, "version")),

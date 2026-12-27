@@ -24,12 +24,14 @@ import { Forum } from './forum'
 import { Workflow } from './pipeline-editor'
 import { DeveloperSettings, ProjectPage, Settings } from './settings'
 import { Diagnostics, operationName, traceId } from './diagnostics'
+import { MergeQueues } from './merge-queues'
 import styles from './styles.css'
 
-const pages = { Projects, Cards, Stats, Forum, Settings }
+const pages = { Projects, Cards, 'Merge Queues': MergeQueues, Stats, Forum, Settings }
 const projectPages = {
   Overview: { label: 'Overview', component: Overview },
   ProjectCards: { label: 'Cards', component: Cards },
+  ProjectQueues: { label: 'Merge Queues', component: MergeQueues },
   Workflow: { label: 'Workflow', component: Workflow },
   Project: { label: 'Settings', component: ProjectPage },
 }
@@ -137,7 +139,7 @@ function App({ ctx, selection }) {
   const [state, setState] = useState()
   const [project, setProject] = useState('')
   const [page, setPage] = useState('Projects')
-  const installation = ['Projects', 'Cards', 'Stats'].includes(page)
+  const installation = ['Projects', 'Cards', 'Merge Queues', 'ProjectQueues', 'Stats'].includes(page)
   const [{ destination, visit }, jump] = useState({ destination: '', visit: 0 })
   const [stack, setStack] = useState([])
   const [pending, busy] = useState(false)
@@ -420,6 +422,7 @@ function App({ ctx, selection }) {
         'forum.reply': 'Reply posted',
         'forum.close': 'Topic closed',
         'forum.join': 'You joined the topic',
+        'merge.pause': data.paused ? 'Merge queue paused' : 'Merge queue resumed',
         'card.create': 'Card created',
         'card.edit': 'Card updated',
         'card.park': 'Card parked',

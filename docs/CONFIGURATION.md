@@ -130,12 +130,42 @@ A repository requires `name` in `owner/repository` form. Its `branch` defaults t
 
 A backup is separate from project resources and uses the repository fields without `type`. Its `branch` is the base to merge from. Its additional `backup` field names the branch to push to and defaults to `galere/active`. The two branches must differ. Use a private, dedicated repository.
 
+## Merge checks and generated files
+
+The [merge queue](CARDS.md#merge-queues) uses the repository App unless you set `identities.MergeQueue` to another App alias. Grant it access to read the issue and write contents and pull requests. The default queue prepares a Git merge locally and asks GitHub to merge the approved head. It leaves the PR branch untouched. A separate local test suite is optional.
+
+To rebuild generated files on conflict, first commit the declarations on the destination branch. For example, Galère’s `.gitattributes` groups both UI outputs together.
+
+```gitattributes
+/desktop/plugin.js linguist-generated galere-generator=galere-ui
+/dashboard/manifest.json linguist-generated galere-generator=galere-ui
+```
+
+Then edit **Settings → project.yaml** for that project. Under the corresponding entry in `resources` add an optional `merge` mapping alongside `name` and `branch`. The following example needs Node.js and npm on the gateway.
+
+```yaml
+merge:
+  generators:
+    galere-ui:
+      - sh
+      - -ec
+      - npm ci --prefix ui --ignore-scripts && node ui/build.mjs
+  checks:
+    - [sh, -ec, "npm ci --prefix ui --ignore-scripts && npm test --prefix ui"]
+```
+
+Each command is a list of arguments. Only the operator can change these commands. The attribute selects a configured name. An incoming PR cannot declare its own conflicts safe to regenerate. The queue runs each affected generator once, then runs the checks in order on every candidate, including clean merges. A generator must recreate every conflicted output. It may add, change or remove other files within those groups. Git ignores new files matched by ignore rules. Checks must leave tracked files unchanged. Unrelated build files are discarded. Commands have a temporary home. If a tool needs an offline cache, pass its location explicitly using `env` as the first argument.
+
+**Use trusted repositories and commands.** These programs run as the Hermes user with that account’s file and network access. The temporary source directory has no Git metadata and the command environment omits App credentials. This provides no operating system sandbox. Review commands in a restored backup before starting the project.
+
+Enabling generators authorizes a direct fast-forward push for rebuilt conflicts on an **unprotected** destination. The queue pins the previous target and the approved PR head as the two parents. It stops if the branch moved, and requires GitHub to confirm the PR as merged. [GitHub describes indirect merges and their limits](https://docs.github.com/en/pull-requests/reference/pull-request-merges#indirect-merges). Verify that GitHub recognizes an indirect merge on your destination, especially when it differs from the default branch. If GitHub leaves the PR open after a push, the card stops for inspection. For a protected destination, resolve the conflict on the delivery branch and obtain fresh review and approval. Other publishers can move a branch during a normal GitHub merge. Galère checks the landed tree and parents and stops on a mismatch. Avoid competing publishers.
+
 ## Workflow fields
 
 | Field | Type and default | Meaning |
 | --- | --- | --- |
 | `version` | Integer `1` | File format of `workflow.yaml`. |
-| `workers` | Map of 1–100 Workers | The template includes Developer, Reviewer, Merger and Architect. |
+| `workers` | Map of 1–100 Workers | The template includes Developer, Reviewer and Architect. |
 | `staff` | Map of two profiles | `GitHubManager` and `ProjectManager`. |
 | `base_prompts` | Map of named instructions, each 1–32,000 characters | Shared Worker instructions, scheduled roles, plan format, project managers and Forum. Keep every supplied key. |
 | `operations` | Map of up to 4,096 Worker operations | Reusable definitions for card work. Each sets a Worker, prompt and choices. |
@@ -158,7 +188,7 @@ The workflow must include `base_prompts`. Staff turns and scheduled jobs use the
 | --- | --- |
 | All agents | Leave `model` empty for the harness or profile default. `effort` accepts `none`, `minimal`, `low`, `medium`, `high` or `xhigh` and defaults to `high`. Check actual model support. Role and schedule prompts allow 32,000 characters each. |
 | Staff | Blank `provider` and `model` use the [managed profile’s current settings](PIPELINES.md#choose-a-model-and-instructions). New profiles start from the main provider and model. Staff also accept `max`, `ultra` and, on eligible Hermes routes, `persistent`. Set `effort: none` to disable reasoning. `prompt` adds to the role instructions. Staff names are reserved. |
-| Worker | `harness` is `codex` (default), `copilot` or `ollama`. Ollama uses an installed tag and normalizes `effort` to `none`. Only Ollama accepts `ollama_shell: true` for [full command access](SETUP.md#how-ollama-runs). It defaults to false. Copilot also accepts `effort: max` when the model offers it. `role` is `Developer`, `Reviewer`, `Merger`, `Architect` or `Custom`. The `prompt` describes the role’s goals. An empty prompt uses its default goal. Assign Apps in `project.yaml`. |
+| Worker | `harness` is `codex` (default), `copilot` or `ollama`. Ollama uses an installed tag and normalizes `effort` to `none`. Only Ollama accepts `ollama_shell: true` for [full command access](SETUP.md#how-ollama-runs). It defaults to false. Copilot also accepts `effort: max` when the model offers it. Choose `Developer`, `Reviewer`, `Architect` or `Custom` for `role`. Existing `Merger` assignments run through the queue. The `prompt` describes the role’s goals. An empty prompt uses its default goal. Assign Apps in `project.yaml`. |
 | Pipeline | `input` is `task` by default, `objective` for an umbrella, or `report` for a handoff. `entry` names the first step. `states` holds 1–64 named positions with outcomes in `on`. |
 | Project job | Required `agent` identifies a Worker other than a Merger, or `GitHubManager`. Required `cron` uses [five numeric UTC fields](SCHEDULES.md#set-a-schedule). `prompt` defaults to empty. `enabled` defaults to `true`. `assignment` selects `routine` or `plan`. If omitted on an Architect job it defaults to `plan`. For `plan`, `on_idle` and `on_evidence` enable additional triggers. Both default to true. |
 
@@ -221,6 +251,8 @@ Use `check` for a [built-in check](CONTRACTS.md#built-in-operations) and `wait` 
 You can [edit choices on a shared operation](PIPELINES.md#edit-a-worker-step). When adding or renaming a choice in YAML, update `on` at every use. The visual editor keeps renamed destinations and links to missing ones. Remove the last use of an operation before deleting its definition. You can do both in the same save. To rename a pipeline with explicitly assigned waiting cards, use the visual editor so Galère can update their next starting point.
 
 ### Upgrading
+
+The supplied development pipeline uses `check: merge` with `requires_closed: true`. A saved Worker operation with an `integration` publication also runs through the queue using its assigned App. No Merger model runs. [Merge the workflow template](#merge-a-template-update) to adopt the new prompts and remove the old Worker from the team. Transfer any App override to `MergeQueue`. Already active Workers can finish under the previous version, so pause and let active merges finish before upgrading.
 
 Pause automation and keep a matching backup of the installation and its data before changing versions. Finish active cards that use retired workflow positions on their original version. Galère requires SQLite schema 5, current YAML documents and reusable operations. It does not convert earlier storage formats.
 

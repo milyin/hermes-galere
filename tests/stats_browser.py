@@ -416,22 +416,26 @@ def scenarios(w):
     home.finish()
     home.engine.dispatch()
     home.finish("accept")
-    for key in (stacked, card):
-        home.service.operator("card.accept", dict(project=project, card=key, delivery=True))
+    with home.store.transaction("GitHubManager") as tx:
+        for i, key in enumerate((stacked, card), 1):
+            evidence = {
+                "pulls": {f"https://github.com/demo/project/pull/{i}": {"target": "main", "head": "1" * 40}}
+            }
+            cards.command(tx, project, key, "accept", dict(evidence=evidence, delivery=True))
     home.engine.dispatch()
-    assert [r["worker"] for r in home.pending] == ["Merger"]
+    assert [r["worker"] for r in home.pending] == ["Merge queue"]
     home.scheduler(None, True, 1)
     w.click("Refresh")
     dependent = w.root.get_by_role("row").filter(has_text="Publish notes")
     base = w.root.get_by_role("row").filter(has=w.page.get_by_role("button", name="Open card Collect notes"))
     for entry in (base, dependent):
         current, previous = entry.locator(".gl-current-step").all()
-        expect(current).to_contain_text("Merger")
+        expect(current).to_contain_text("Merge approved deliveries")
         expect(current.get_by_role("button", name="develop / merge")).to_be_visible()
         expect(previous).to_contain_text("Delivery decision")
         expect(previous.get_by_role("button", name="develop / decision")).to_be_visible()
         expect(previous.locator(".gl-tag")).to_have_text("approve")
-    expect(base).to_contain_text("Merger · Running")
+    expect(base).to_contain_text("Merge queue · Running")
     expect(dependent).to_contain_text("No active run")
     expect(dependent).to_contain_text("Collect notes")
     w.audit("merge-cards")
@@ -456,7 +460,7 @@ def scenarios(w):
     for field, value in (
         ("Pipeline", "develop"),
         ("Step", "merge"),
-        ("Assigned Worker", "Merger"),
+        ("Automatic check", "merge"),
         ("Last outcome", "approve"),
     ):
         w.field(field).select_option(value)
@@ -476,7 +480,7 @@ def scenarios(w):
     expect(base).to_have_count(0)
     expect(dependent).to_be_visible()
     dependent.get_by_role("button", name=re.compile("^Collect notes")).click()
-    expect(w.root.get_by_role("dialog")).to_contain_text("Merger · Running")
+    expect(w.root.get_by_role("dialog")).to_contain_text("Merge queue · Running")
     w.close()
 
     w.page.set_viewport_size(dict(width=1280, height=860))

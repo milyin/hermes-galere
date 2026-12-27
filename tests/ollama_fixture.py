@@ -36,7 +36,7 @@ def supervise(root, run_id, phase):
     def sleep(seconds):
         # The supervisor has checked for interruption and entered the verification wait.
         if phase == "recovery":
-            forge.pulls[PR]["mergeable"] = True
+            forge.pull = read_pull
             return
         (root / "ready").touch()
         time.sleep(seconds)
@@ -59,8 +59,6 @@ def supervise(root, run_id, phase):
                 with store.transaction(read=True) as tx:
                     run = tx.run(run_id)
                 forge.publish(run)
-                if phase != "read":
-                    forge.pulls[PR]["mergeable"] = None
                 raw = encode(
                     dict(request=run["request"], status="ready", links=dict(task=ISSUE, delivery=PR))
                 )
@@ -175,6 +173,13 @@ def supervise(root, run_id, phase):
         else:
             forge = Forge(lambda *args, **kwargs: None)
             forge.open()
+            read_pull = forge.pull
+
+            def unavailable(_url):
+                raise github.Unavailable("Waiting for the PR read.")
+
+            if phase in {"verification", "recovery"}:
+                forge.pull = unavailable
             stack.enter_context(patch.object(runtime, "GitHub", return_value=forge))
         runtime.supervise(Store(root / "store"), run_id, apps=apps, prepare=prepare)
 

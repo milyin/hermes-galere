@@ -541,7 +541,7 @@ def test_shell_stops_previous_group_on_later_interruption(tmp_path, monkeypatch,
         run = tx.run(turn["id"])
     items = logs.transcript(lab.store, run)["items"]
     if phase == "verification":
-        assert any("computing mergeability" in item["text"] and "in 1s" in item["text"] for item in items)
+        assert any("Waiting for the PR read" in item["text"] and "in 1s" in item["text"] for item in items)
         assert any("Verification interrupted after the Worker replied" in item["text"] for item in items)
         if interrupt == "cancel":
             assert run["state"] == "cancelled"

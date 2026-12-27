@@ -41,7 +41,7 @@ const description = {
   RepairService: 'Investigates failures and records local fixes for this installation.',
   Developer: 'Publishes a change for review or sends a report to the Architect.',
   Reviewer: 'Checks a delivery or challenges the Architect’s assessment of the whole goal.',
-  Merger: 'Merges approved changes in dependency order.',
+  Merger: 'Legacy App assignment. The built-in merge queue handles delivery without starting this Worker.',
   Architect: 'Orders objectives, discusses reports with you and updates the project plan.',
   Custom: 'Define the work in this Worker’s prompt and assign it to an operation or schedule.',
 }
@@ -304,7 +304,7 @@ function AgentForm({ model, data, profile }) {
       patch.effort = supported.includes('high') ? 'high' : supported[0] || 'none'
     update(patch)
   }
-  const roleDefault = state.catalog.role_prompts[d.value.role]
+  const roleDefault = state.catalog.role_prompts[d.value.role] || ''
   const renaming = d.name.trim() !== d.original
   const save = d.installation
     ? () =>
@@ -362,7 +362,7 @@ function AgentForm({ model, data, profile }) {
                   : {}),
               })
             }}
-            options={['Developer', 'Reviewer', 'Merger', 'Architect', 'Custom']}
+            options={['Developer', 'Reviewer', ...(d.value.role === 'Merger' ? ['Merger'] : []), 'Architect', 'Custom']}
           />
         )}
         {isStaff ? (
@@ -621,7 +621,7 @@ export function Team({ workflow, installation = false }) {
   const profileFor = (role) =>
     state.profiles.find((p) => p.role === role && p.project === scope && p.managed)
   const form = draft && <AgentForm model={model} data={data} profile={profileFor(draft.name)} />
-  const tools = new Set(Object.values(cfg?.workers || {}).map((worker) => worker.harness))
+  const tools = new Set(Object.values(cfg?.workers || {}).filter((w) => w.role !== 'Merger').map((w) => w.harness))
   const preferred =
     tools.size === 1 ? [...tools][0] : Object.keys(harnessNames).find((key) => state.prerequisites?.[key])
   const fresh = {
@@ -646,7 +646,7 @@ export function Team({ workflow, installation = false }) {
             <p>{description[staff ? name : value.role]}</p>
             {staff ? (
               <StaffSelection data={data} profile={profile} value={value} />
-            ) : (
+            ) : value.role !== 'Merger' && (
               <p>
                 {value.role} · {harnessNames[value.harness]} · {value.model || 'Default model'} · {value.effort}
               </p>

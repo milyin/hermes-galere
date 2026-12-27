@@ -1,15 +1,20 @@
 """A card owns a complete workflow starting with its first admitted job."""
 
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 
 import pytest
 
-from galere import cards, prompts, workspace
+from galere import cards, prompts, queues, workspace
 from galere import pipelines as flow
+from galere.config import Project
+from galere.scheduler import slots
 from galere.store import Error, encode
 
-from .fake import ISSUE, Lab
+from .fake import ISSUE, PR, Lab, legacy_merger, project, queued_delivery
+from .queue_fixture import REPO, SECOND, TARGET, resource
 from .test_cards import change
+from .test_manager import OTHER
 from .test_planning import objective
 
 
@@ -37,7 +42,7 @@ def test_one_shared_definition_distinct_positions_and_compact_board(tmp_path):
         snap = row["snapshot"]
         assert {**compact["workflows"][snap["revision"]], **item["snapshot"]} == snap
         assert set(snap["pipelines"]) == {"develop", "report"}
-        assert set(snap["workers"]) == {"Developer", "Reviewer", "Merger", "Architect"}
+        assert set(snap["workers"]) == {"Developer", "Reviewer", "Architect"}
         assert "assess" not in snap["steps"]
         assert "github" in snap["base_prompts"] and "common" in snap["base_prompts"]
         assert not any(key in snap for key in ("apps", "resources", "settings", "links"))
@@ -494,3 +499,120 @@ def test_scheduled_prompts_use_the_project_at_reservation(tmp_path):
     for part in ("worker", "architect", "planning", "format", "publication"):
         assert "Local " + part in text
     assert "Use only the supplied GitHub App" in text
+
+
+def test_atomic_claims_shared_destinations_parallel_branches_and_restart(tmp_path):
+    lab = Lab(tmp_path, slots=1, resources=[resource(), resource(SECOND)])
+    other = lab.service.projects.create(
+        project(name="Other", resources=[resource("Demo/PROJECT")]), paused=False
+    )
+    distinct = lab.service.projects.create(
+        project(name="Release", resources=[resource(branch="release")]), paused=False
+    )
+    with lab.store.transaction() as tx:
+        first = queued_delivery(tx, lab.project, 1, {PR: "main", OTHER: "main"})
+        queued_delivery(tx, lab.project, 2, {OTHER + "1": "main"})
+        queued_delivery(tx, other, 3, {PR + "2": "main"}, priority=50)
+        release = queued_delivery(tx, distinct, 4, {PR + "3": "release"})
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lab.engine.reserve_next, [other, lab.project, lab.project, distinct]))
+    assert {r["card"] for r in results if r} == {first, release}
+    assert all(r["kind"] == "merge" and not r["session"] for r in results if r)
+    lab.boot()
+    assert lab.engine.reserve_next(other) is None
+    assert lab.engine.reserve_next(lab.project) is None
+    with lab.store.transaction(read=True) as tx:
+        assert slots(tx) == 0
+        assert not tx.all("SELECT * FROM sessions")
+    board = lab.service.read("merge.queues", {})["queues"]
+    assert {q["id"] for q in board} == {
+        TARGET,
+        "github.com/demo/consumer:main",
+        "github.com/demo/project:release",
+    }
+    shared = next(q for q in board if q["id"] == TARGET)
+    assert shared["projects"] == [lab.project, other]
+    assert [r["project"] for r in shared["items"]] == [lab.project, other]
+    assert shared["items"][0]["run"]["state"] == "reserved"
+
+
+def test_pausing_one_target_holds_the_whole_group_but_other_work_progresses(tmp_path):
+    lab = Lab(tmp_path, resources=[resource(), resource(SECOND)])
+    with lab.store.transaction() as tx:
+        held = queued_delivery(tx, lab.project, 1, {PR: "main", OTHER: "main"}, priority=100)
+        second = queued_delivery(tx, lab.project, 2, {OTHER + "1": "main"})
+    worker = lab.create()
+    for bad in [{"destination": TARGET, "paused": "false"}, {"destination": "unknown", "paused": False}]:
+        with pytest.raises(Error):
+            lab.operator("merge.pause", **bad)
+    lab.operator("merge.pause", destination=TARGET, paused=True)
+    lab.boot()
+    lab.engine.dispatch()
+    assert lab.active("Developer")["card"] == worker
+    assert lab.active(queues.NAME)["card"] == second
+    lab.act(queues.NAME, "decline", reason="Conflict in lib.py")
+    assert lab.board()[second]["phase"] == "work"
+    assert not lab.board()[second]["acceptance"]
+    lab.operator("merge.pause", destination=TARGET, paused=False)
+    lab.engine.dispatch()
+    assert lab.active(queues.NAME)["card"] == held
+
+
+def test_no_stale_decision_or_missing_prerequisite_can_enter_queue(tmp_path):
+    lab = Lab(tmp_path)
+    a = lab.create()
+    with lab.store.transaction() as tx:
+        queued = queued_delivery(tx, lab.project, 2, {PR: "main"}, dependencies=[a])
+        ready = queued_delivery(tx, lab.project, 3, {PR + "1": "main"})
+    lab.engine.dispatch()
+    assert lab.active(queues.NAME)["card"] == ready
+    q = lab.service.read("merge.queues", {})["queues"][0]
+    assert q["items"][1]["card"] == queued and "Waiting for" in q["items"][1]["reasons"][0]
+    lab.act(queues.NAME, "stale", reason="Approval withdrawn")
+    assert lab.board()[ready]["phase"] == "approval"
+    assert not lab.board()[ready]["acceptance"]
+    assert not lab.board()[queued]["run"]
+
+
+def test_mixed_installation_uses_queue_with_previous_identity(tmp_path):
+    cfg = legacy_merger(Project.parse(project()))
+    cfg["apps"]["old"] = dict(id=2, installation=2, slug="former")
+    cfg["resources"][0]["identities"]["Merger"] = "old"
+    lab = Lab(tmp_path, **cfg)
+    with lab.store.transaction() as tx:
+        first = queued_delivery(tx, lab.project, 1, {PR: "main"})
+    lab.engine.dispatch()
+    active = lab.active(queues.NAME)
+    assert active["card"] == first and active["kind"] == "merge"
+    assert active["config"]["identity"][REPO] == "former[bot]"
+    assert "harness" not in active["config"] and not active["session"]
+    assert lab.service.read("overview", {})["cards"][0]["destination"] == {"operation": "merge"}
+    lab.act(queues.NAME, "decline", reason="Fix the source conflict")
+    assert lab.active("Developer")["context"]["reason"] == "Fix the source conflict"
+
+
+def test_old_local_authorization_does_not_wait_forever_or_authorize_a_push(tmp_path):
+    lab = Lab(tmp_path)
+    card = lab.create()
+    with lab.store.transaction() as tx:
+        row = tx.card(card)
+        cards.bind(tx, row, tx.project(lab.project))
+        cards.enter(tx, row, dict(row["snapshot"], state="decision"))
+    with pytest.raises(Error, match="verified pull request approvals"):
+        lab.operator("card.accept", card=card, delivery=True)
+    with lab.store.transaction() as tx:
+        cards.command(tx, lab.project, card, "accept", dict(delivery=True, evidence={"operator": "WebApp"}))
+    lab.engine.dispatch()
+    assert not lab.pending
+    assert lab.board()[card]["phase"] == "approval" and not lab.board()[card]["acceptance"]
+
+
+@pytest.mark.parametrize("actor", ["Git", "ProjectManager"])
+def test_merge_commands_are_operator_settings(tmp_path, actor):
+    lab = Lab(tmp_path)
+    old = Project.parse(project())
+    new = Project.parse(project(resources=[resource(checks=[["make", "test"]])]))
+    with pytest.raises(Error, match="Only the operator"):
+        lab.service.verify_changes(lab.project, old, new, actor)
+    lab.service.verify_changes(lab.project, old, new, "operator")
+    assert "merge" not in old["resources"][0]

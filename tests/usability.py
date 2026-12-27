@@ -1460,10 +1460,8 @@ def cards_and_sessions(w):
     assert not w.home.pending, "Waiting for closure must survive review approval"
     w.click("Refresh")
     w.click("Open card Collect notes")
-    w.click("Authorize delivery")
-    w.dialog("Authorize delivery").wait_for()
-    w.audit("authorize")
-    w.click("Cancel")
+    expect(w.button("Authorize delivery")).not_to_be_visible()
+    w.audit("local-approval")
     w.click("Approve without delivery")
     w.click("Approve without delivery")
     w.click("Close card")
