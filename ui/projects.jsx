@@ -8,12 +8,12 @@ import { metrics } from './card-board.mjs'
 
 export function Metric({ metric, project, cards, compact }) {
   const { state, go } = useApp()
-  const { label, match, shortcut, slots } = metric
+  const { label, match, shortcut, slots, running } = metric
   const limit = state.settings.global_slots
   const count = slots ? project.used + ' / ' + (project.slots ?? project.config.slots) : cards.filter(match).length
-  const visit = () => slots
-    ? go('Stats', { project: project.id })
-    : go('ProjectCards', shortcut, project.id)
+  const visit = () => shortcut
+    ? go('Cards', { project: project.id, key: shortcut })
+    : go('Stats', { project: project.id, running })
   return compact ? (
     <button className="gl-text-btn" aria-label={label + ' · ' + projectName(state, project.id) + ' · ' + count}
       onClick={visit}>{count}</button>

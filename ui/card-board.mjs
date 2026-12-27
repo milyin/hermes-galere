@@ -2,6 +2,7 @@ import { matchesSearch } from './search.mjs'
 
 // These predicates drive both project counts and the matching Cards shortcuts.
 export const currentCard = (r) => !r.closed && r.hold !== 'parked'
+export const runningCard = (r) => r.run_state === 'running'
 const blockedCard = (r) =>
   currentCard(r) && !r.hold && (r.stop === 'blocked' || r.waiting.length > 0 || r.run_state === 'verifying')
 const needsApproval = (r) => currentCard(r) && !r.hold && !r.stop && !r.run && r.destination?.wait
@@ -13,10 +14,12 @@ export const metrics = [
   { label: 'Blocked or waiting', match: blockedCard, shortcut: 'Blocked or waiting' },
 ]
 
+export const overviewMetrics = [...metrics, { label: 'Running cards', match: runningCard, running: true }]
+
 export const priorityOrder = (a, b) =>
   b.effective - a.effective || a.position - b.position || a.created - b.created || a.id.localeCompare(b.id)
 
-export const shortcuts = metrics.filter((metric) => metric.match && metric.match !== currentCard)
+export const shortcuts = metrics.filter((metric) => metric.shortcut)
 export const defaultFilters = { scope: ['open'], hold: 'unparked' }
 export const allFilters = { scope: ['open', 'closed'] }
 
@@ -46,11 +49,11 @@ function matchesFacts(row, filters) {
   })
 }
 
-// A shortcut never overwrites the saved view or silently switches projects.
+// Shortcuts carry the project they were opened from and leave the saved view intact.
 export function cardBoard(cards, saved, shortcut, query) {
-  const filters = shortcut === 'All' ? allFilters
-    : shortcut ? { ...defaultFilters, project: saved.project } : saved
-  const special = shortcuts.find((metric) => metric.shortcut === shortcut)?.match
+  const filters = shortcut?.key === 'All' ? allFilters
+    : shortcut ? { ...defaultFilters, project: shortcut.project } : saved
+  const special = shortcuts.find((metric) => metric.shortcut === shortcut?.key)?.match
   const customFilters = filters.scope.join() !== 'open' || filters.hold !== 'unparked' ||
     Object.keys(filters).some((k) => !['scope', 'hold'].includes(k) && filters[k])
   const rows = cards

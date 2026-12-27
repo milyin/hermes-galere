@@ -42,7 +42,7 @@ import { FilterFields, ListTable, SearchFilter, projectOptions } from './lists'
 import { matchesSearch } from './search.mjs'
 import { Automation, Decisions, Metric, Resources } from './projects'
 import {
-  allFilters, byFact, cardBoard, currentCard, defaultFilters, metrics, priorityOrder, shortcuts,
+  allFilters, byFact, cardBoard, currentCard, defaultFilters, overviewMetrics, priorityOrder, shortcuts,
 } from './card-board.mjs'
 import { cardTree } from './card-tree.mjs'
 import { operationName } from './diagnostics'
@@ -609,7 +609,7 @@ export function Overview() {
       </Heading>
       <ProjectStatus />
       <div className="gl-metrics">
-        {metrics.map((metric) => (
+        {overviewMetrics.map((metric) => (
           <Metric key={metric.label} metric={metric} project={project} cards={cards} />
         ))}
       </div>
@@ -908,10 +908,9 @@ function CardReferences({ depth, guides, needs, shared, filtered, hasChildren, s
   })
 }
 
-function FactFilters({ filters, change, cards, scoped }) {
-  const { state, project } = useApp()
-  const cfg = project.config
-  const boards = Object.values(state.boards || {})
+function FactFilters({ filters, change, cards }) {
+  const { state } = useApp()
+  const boards = Object.values(state.boards)
   const names = (key) => boards.flatMap((b) => b[key])
   // Include captured definitions and retain a saved choice when its last card moves on.
   function choices(key, names = [], describe = (v) => v) {
@@ -919,11 +918,7 @@ function FactFilters({ filters, change, cards, scoped }) {
     return [...values].filter((v) => v && v !== '-').sort().map((v) => [v, describe(v)])
   }
   const check = (v) => state.catalog.checks[v]?.title || v
-  const workers = scoped ? Object.keys(cfg.workers) : names('workers')
-  const pipelines = scoped ? Object.keys(cfg.pipelines) : state.projects.flatMap((p) => p.pipelines)
-  const placements = Object.values(cfg.pipelines).flatMap((p) => Object.entries(p.states))
-  const steps = !scoped ? names('steps') : placements.map(([key]) => key)
-  const outcomes = !scoped ? names('outcomes') : placements.flatMap(([, node]) => Object.keys(node.on))
+  const pipelines = state.projects.flatMap((p) => p.pipelines)
   const prerequisites = new Map(cards.flatMap((r) => r.unmet.map((p) => [p.id, cardLabel(p)])))
   if (filters.prerequisite && !prerequisites.has(filters.prerequisite))
     prerequisites.set(filters.prerequisite, 'No longer waiting')
@@ -936,17 +931,15 @@ function FactFilters({ filters, change, cards, scoped }) {
       />
       <div className="gl-list-options gl-card-filters">
         <FilterFields values={filters} change={change} fields={[
-          ...(scoped ? [] : [
-            { key: 'project', label: 'Project', options: [['', 'All projects'], ...projectOptions(state)] },
-          ]),
+          { key: 'project', label: 'Project', options: [['', 'All projects'], ...projectOptions(state)] },
           { key: 'pipeline', label: 'Pipeline', options: [
             ['', 'All pipelines'], ...choices('pipeline', pipelines),
           ] },
           { key: 'step', label: 'Step', options: [
-            ['', 'All steps'], ...choices('step', steps),
+            ['', 'All steps'], ...choices('step', names('steps')),
           ] },
           { key: 'worker', label: 'Assigned Worker', options: [
-            ['', 'All assignments'], ['-', 'No Worker'], ...choices('worker', workers),
+            ['', 'All assignments'], ['-', 'No Worker'], ...choices('worker', names('workers')),
           ] },
           { key: 'decision', label: 'Pending decision', options: [
             ['', 'All decisions'], ['-', 'No decision'], ...choices('decision', Object.keys(state.catalog.waits), check),
@@ -955,13 +948,13 @@ function FactFilters({ filters, change, cards, scoped }) {
             ['', 'All checks'], ['-', 'No check'], ...choices('check', Object.keys(state.catalog.operations), check),
           ] },
           { key: 'outcome', label: 'Last outcome', options: [
-            ['', 'All outcomes'], ['-', 'No outcome'], ...choices('outcome', [...outcomes, 'failed', 'cancelled']),
+            ['', 'All outcomes'], ['-', 'No outcome'], ...choices('outcome', [...names('outcomes'), 'failed', 'cancelled']),
           ] },
           { key: 'run', label: 'Run state', options: [
             ['', 'All run states'], ['-', 'No active run'], ...choices('run', ['reserved', 'running', 'verifying'], tagLabel),
           ] },
           { key: 'runner', label: 'Worker on run', options: [
-            ['', 'All Workers'], ...choices('runner', workers),
+            ['', 'All Workers'], ...choices('runner', names('workers')),
           ] },
           { key: 'hold', label: 'Hold', options: [
             ['', 'All holds'], ['unparked', 'Except parked'], ['-', 'No hold'],
@@ -982,12 +975,12 @@ function FactFilters({ filters, change, cards, scoped }) {
   )
 }
 
-export function Cards({ scoped = false }) {
+export function Cards() {
   const { state, open, destination, ctx } = useApp()
-  const cards = scoped ? state.cards : state.allCards
-  const disk = useQuery('workspace_usage', { project: scoped ? state.project.id : '' }, 60000)
+  const cards = state.allCards
+  const disk = useQuery('workspace_usage', { project: '' }, 60000)
   const [query, search] = useState('')
-  const storageKey = scoped ? 'cardFacts.' + state.project.id : 'cardFacts.all'
+  const storageKey = 'cardFacts.all'
   const [view, setView] = useState(() => {
     const saved = ctx.storage.get(storageKey, defaultView)
     const owner = saved.filters.project
@@ -1008,8 +1001,8 @@ export function Cards({ scoped = false }) {
     update({ filters })
   }
   const newCard = () => {
-    const project = scoped || state.projects.length === 1 ? state.project.id : filters.project
-    if (project && (scoped || state.boards[project])) open('edit', { project })
+    const project = state.projects.length === 1 ? state.project.id : filters.project
+    if (project && state.boards[project]) open('edit', { project })
     else open('chooseProject')
   }
   const tree = !!view.tree
@@ -1030,8 +1023,12 @@ export function Cards({ scoped = false }) {
         }
       >
         <div className="gl-switch" role="group" aria-label="Cards view">
-          <button aria-pressed={!tree} onClick={() => update({ tree: false })}>List</button>
-          <button aria-pressed={tree} onClick={() => update({ tree: true })}>Tree</button>
+          <button autoFocus={!!destination && !tree} aria-pressed={!tree} onClick={() => update({ tree: false })}>
+            List
+          </button>
+          <button autoFocus={!!destination && tree} aria-pressed={tree} onClick={() => update({ tree: true })}>
+            Tree
+          </button>
         </div>
         <ListDialog
           active={active}
@@ -1057,15 +1054,15 @@ export function Cards({ scoped = false }) {
             {shortcuts.map(({ shortcut: key, label: name }) => (
               <Button
                 key={key}
-                aria-pressed={shortcut === key}
-                onClick={() => choose(shortcut === key ? null : key)}
+                aria-pressed={shortcut?.key === key}
+                onClick={() => choose(shortcut?.key === key ? null : { key, project: filters.project })}
               >
                 {name}
               </Button>
             ))}
           </div>
-          <p>Combine filters to narrow the list. Changing a filter replaces the shortcut and saves your choices on this device.</p>
-          <FactFilters filters={filters} change={selectFacts} cards={cards} scoped={scoped} />
+          <p>Press a shortcut again to return to saved filters. Changing a filter replaces the shortcut and saves your choices on this device.</p>
+          <FactFilters filters={filters} change={selectFacts} cards={cards} />
         </ListDialog>
         <ListDialog
           name="Columns"
@@ -1117,8 +1114,7 @@ export function Cards({ scoped = false }) {
                     {row.title}
                   </button>
                   <p>
-                    {!scoped && <>{projectName(state, row.project)} · </>}
-                    <CardRef name={row.name} /> · Disk {cardDisk(disk, row.id)}
+                    {projectName(state, row.project)} · <CardRef name={row.name} /> · Disk {cardDisk(disk, row.id)}
                     {isGoal(row) ? ' · Umbrella' : row.position ? ' · Plan item ' + row.position : ''}
                     {!tree && row.dependencies.length
                       ? ' · ' +
@@ -1176,7 +1172,7 @@ export function Cards({ scoped = false }) {
           />
         ) : !cards.length ? (
           <div className="gl-pad">
-            {(scoped || state.projects.length === 1) && <Intake />}
+            {state.projects.length === 1 && <Intake />}
             <p>For work outside GitHub, create a card manually with one or more links to the task.</p>
           </div>
         ) : (
@@ -1186,7 +1182,7 @@ export function Cards({ scoped = false }) {
               <Button
                 onClick={() => {
                   search('')
-                  choose('All')
+                  choose({ key: 'All' })
                 }}
               >
                 Show all cards
@@ -1203,7 +1199,7 @@ export function Cards({ scoped = false }) {
             approval. Choose <b>Wait for closure</b> if you need its integrated result. Delivery always waits
             for closure.
           </p>
-          {(scoped || state.projects.length === 1) && <Intake />}
+          {state.projects.length === 1 && <Intake />}
         </Help>
       )}
     </>

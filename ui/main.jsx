@@ -30,7 +30,6 @@ import styles from './styles.css'
 const pages = { Projects, Cards, 'Merge Queues': MergeQueues, Stats, Forum, Settings }
 const projectPages = {
   Overview: { label: 'Overview', component: Overview },
-  ProjectCards: { label: 'Cards', component: Cards },
   ProjectQueues: { label: 'Merge Queues', component: MergeQueues },
   Workflow: { label: 'Workflow', component: Workflow },
   Project: { label: 'Settings', component: ProjectPage },

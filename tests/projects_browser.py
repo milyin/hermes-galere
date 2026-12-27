@@ -1,8 +1,10 @@
-"""Navigate two projects, edit the other board and inspect history with the keyboard."""
+"""Navigate two projects, edit cards and inspect history with the keyboard."""
 
 from unittest.mock import patch
 
 from playwright.sync_api import expect
+
+from galere.cards import finish
 
 from .usability import run_browser_tasks
 
@@ -85,13 +87,10 @@ def scenarios(w):
     w.audit("projects-phone")
     w.button("Portside").press("Enter")
     tabs = w.root.get_by_role("tablist", name="Project pages").get_by_role("tab")
-    expect(tabs).to_have_text(["Overview", "Cards", "Merge Queues", "Workflow", "Settings"])
+    expect(tabs).to_have_text(["Overview", "Merge Queues", "Workflow", "Settings"])
     expect(tabs.first).to_be_focused()
     tabs.first.press("ArrowRight")
     expect(tabs.nth(1)).to_be_focused()
-    expect(w.button("Open card Write the guide")).to_have_count(0)
-    w.button("Open card Write the feature").wait_for()
-    check_references(first, "PORT-42")
     tabs.nth(1).press("End")
     expect(w.field("Project name")).to_have_value("Portside")
     compact_navigation(w)
@@ -161,17 +160,87 @@ def scenarios(w):
     navigate("Cards")
     expect(feature).to_have_count(0)
     w.button("Open card team/guide#42 Publish the guide").wait_for()
-    navigate("Projects")
-    w.button("Open cards · Portside · 1").press("Enter")
-    w.button("Open card Write the feature").wait_for()
-    expect(w.button("Open card Publish the guide")).to_have_count(0)
-    w.audit("project-cards-phone")
 
-    # Both projects use develop. A run opened from Forum has no board selection.
+    def shortcut(label, *, overview):
+        navigate("Projects")
+        if overview:
+            press("Portside")
+            press(f"{label} 1")
+        else:
+            press(f"{label} · Portside · 1")
+        expect(w.root.locator("nav [aria-current]")).to_have_text("Cards")
+        expect(w.button("Tree")).to_be_focused()
+        expect(feature).to_be_visible()
+        expect(w.root.locator(".gl-card-table tbody .gl-name")).to_have_count(1)
+        if label == "Open cards":
+            w.audit(f"project-cards-{w.page.viewport_size['width']}")
+            check_references(first, "PORT-42")
+        feature.press("Enter")
+        expect(w.dialog("Card PORT-42")).to_contain_text(cards[first])
+        w.page.keyboard.press("Escape")
+        expect(feature).to_be_focused()
+        press("Filter")
+        expect(w.field("Project")).to_have_value(first)
+        expect(w.button(label)).to_have_attribute("aria-pressed", "true")
+        press(label)
+        expect(w.field("Project")).to_have_value(second)
+        press("Done")
+        expect(feature).to_have_count(0)
+        expect(w.button("Open card team/guide#42 Publish the guide")).to_be_visible()
+
+    # A saved project and a duplicate issue number must not redirect either shortcut.
+    completed = home.service.operator(
+        "card.create", dict(project=first, title="Earlier task", links={"task": "work:earlier"})
+    )
+    with home.store.transaction() as tx:
+        finish(tx, tx.card(completed))
+    home.provision(None, "GitHubManager", first)
+    assert home.engine.now(first, "intake")
+    assert home.pending[-1]["kind"] == "staff"
+    press("Refresh")
+    running = w.field("Running tasks only")
+    for width in (320, 1280):
+        w.page.set_viewport_size(dict(width=width, height=700))
+        shortcut("Open cards", overview=width == 320)
+        navigate("Projects")
+        press("Portside")
+        w.audit(f"overview-{width}")
+        press("Running cards 1")
+        expect(w.root.locator("nav [aria-current]")).to_have_text("Stats")
+        expect(w.root.get_by_role("tab", name="Timeline")).to_be_focused()
+        expect(w.field("Project")).to_have_value(first)
+        expect(w.root.locator(".gl-time-window").get_by_role("checkbox")).to_be_checked()
+        expect(w.button("Tasks · Portside")).to_have_attribute("aria-expanded", "true")
+        expect(w.root.locator(".gl-task-row")).to_have_count(1)
+        expect(w.button("Write the feature")).to_be_visible()
+        running.press("Space")
+        expect(running).to_be_focused()
+        expect(w.button("Earlier task")).to_be_visible()
+        running.press("Space")
+        expect(w.button("Earlier task")).to_have_count(0)
+        w.audit(f"running-cards-{width}")
+
+    # Keep the filter through refresh as both cards finish, even with Staff still active.
     turns = {}
-    while home.pending:
+    for _ in range(2):
         turn = home.finish("blocked", reason="Waiting for instructions")
         turns[turn["project"]] = turn
+    press("Refresh")
+    w.has("No cards in this interval are running now.")
+    expect(running).to_be_checked()
+    navigate("Projects")
+    press("Portside")
+    press("Running cards 0")
+    w.has("No cards in this interval are running now.")
+    running.press("Space")
+    expect(w.root.locator(".gl-task-row")).to_have_count(2)
+    expect(w.button("Write the feature")).to_be_visible()
+    home.finish()  # GitHub Manager
+    press("Refresh")
+    for overview in (False, True):
+        shortcut("Blocked or waiting", overview=overview)
+
+    # Both projects use develop. A run opened from Forum has no board selection.
     assert turns[first]["config"]["pipeline"] == turns[second]["config"]["pipeline"] == "develop"
     topic = "Check the Handbook turn"
     home.service.operator(

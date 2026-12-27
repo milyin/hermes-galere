@@ -66,7 +66,7 @@ For an existing ordinary card, add `umbrella` on GitHub, then choose **Track as 
 
 ## Create or edit a card
 
-The top-level **Cards** page combines projects. Each row shows the owning project. **Filter → Project** restricts the board to one project. For a permanent single-project view, open its name under **Projects** and use its **Cards** tab.
+The **Cards** page combines projects. Each row shows the owning project. To keep one project selected on this device, choose it under **Filter → Project**. To inspect its current work just once, choose **Open cards** in the **Projects** table or on its **Overview**.
 
 [![Cards from multiple projects on one board](images/all-cards.png)](images/all-cards.png)
 
@@ -139,7 +139,9 @@ You can also filter by pipeline, pending decision, automatic check, Worker on th
 
 Under **Columns**, **Clear** keeps just the card, priority and update time. **Select all** and **Restore defaults** show every column. Hiding a column leaves the filters in effect.
 
-Changes apply immediately. This device remembers the combined board and each project’s board separately. A dot marks a custom view. Search text and Overview shortcuts are temporary. Changing a filter replaces the shortcut. These settings have no effect on scheduling.
+Changes apply immediately. This device remembers your filters, columns and List or Tree view. A dot marks a custom view. Search text is temporary. These settings have no effect on scheduling.
+
+A count in **Projects** or **Overview** temporarily replaces your filters, even if you saved a different project. For example, [**Awaiting approval** for Portside](images/project-approvals.png) shows only Portside’s pending decisions. In **Filter**, press the selected shortcut again to recover your saved filters. Changing a filter instead saves the new selection.
 
 [View the Filter dialog](images/card-filter.png) · [View the Columns dialog](images/card-columns.png)
 

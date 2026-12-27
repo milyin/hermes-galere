@@ -17,7 +17,7 @@ The menu stays the same across the installation.
 
 [![Three projects with their repositories, Worker slots, decisions and automation controls](images/projects.png)](images/projects.png)
 
-Select a name in **Projects** to open its five tabs. **Overview** shows decisions and progress. **Cards** stays within that project. **Merge Queues** shows its branches, including any shared work. **Workflow** defines the team, operations, pipelines and schedules. The project’s **Settings** tab contains its resources, access rules, backup and YAML. Use **All projects** to return to the list.
+Select a name in **Projects** to open its four tabs. **Overview** shows decisions and progress. Its counts open **Cards** or **Stats** with that project selected. **Merge Queues** shows its branches, including any shared work. **Workflow** defines the team, operations, pipelines and schedules. The project’s **Settings** tab contains its resources, access rules, backup and YAML. Use **All projects** to return to the list.
 
 Use Tab and Shift+Tab to reach controls. Enter or Space activates a button. Within a tab list, use Left and Right to switch tabs or Home and End to jump to the first and last. Escape closes a dialog. A draft prompts you before discarding changes.
 
@@ -55,7 +55,7 @@ The status beside **Docs** belongs to the whole installation. Select it to open 
 
 For approved PRs, open [Merge Queues](CARDS.md#merge-queues) to check the destination, order and current run. Use the project tab to narrow the list to its repositories.
 
-1. In **Overview**, select **Open cards** for current work, **Awaiting approval** for results or plans awaiting your decision, or **Blocked or waiting** for tasks with an obstacle. **Worker slots** opens **Stats**.
+1. In the **Projects** table or a project’s **Overview**, select **Open cards** for current work, **Awaiting approval** for results or plans awaiting your decision, or **Blocked or waiting** for tasks with an obstacle. Each count opens [the matching cards](CARDS.md#find-cards-by-workflow-details) for that project. For live work, choose **Running cards** on **Overview** to open [the filtered timeline](images/running-cards.png). **Worker slots** opens the full project timeline.
 2. Open **Cards → Filter** and search for a card name, title, ID or issue URL. Choose **Select all** to include closed and parked work in the search. **Restore defaults** clears the search and returns to open cards.
 3. Open a card. Check its [workflow details](CARDS.md#understand-a-cards-status), links and prerequisites. While a card waits to start, **Preview** shows what it would run now. Once work begins, expand **Current route** to see the [captured pipeline](PIPELINES.md#change-a-running-pipeline), the current step and each result. Expand **Instructions** to check the saved Worker, model and prompts. A transferred card also shows its original route. Under **Sessions and runs**, choose **View log** to read an agent’s work. [Take control](CARDS.md#talk-to-a-worker) only if you intend to hold the card and send a message.
 4. If there is no card, check the [issue’s label and author](CARDS.md#intake-label). Open **Stats → Runs and skips → Filter** and choose `intake` in **Scheduled job**. A new check can take several minutes.
