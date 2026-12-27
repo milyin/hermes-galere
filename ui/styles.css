@@ -1402,10 +1402,10 @@
   }
   .gl-head {
     min-height: 44px;
-    column-gap: 12px;
   }
+  .gl-head,
   .gl-nav {
-    column-gap: 12px;
+    column-gap: 8px;
   }
   .gl-nav button {
     gap: 4px;
