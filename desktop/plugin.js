@@ -1,4 +1,4 @@
-const GALERE_BUILD = "57599072bf8ec41b";
+const GALERE_BUILD = "915e3cf692a8f33c";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -3891,7 +3891,7 @@ function NextAction({ row, queued, terminal }) {
       if (closure?.reason)
         return closure.reason + " To approve the whole goal, read the latest review and post a fresh approval comment as " + operator + ". You can leave the issue closed.";
       if (closure)
-        return operator + " closed the umbrella as completed after the latest review. The GitHub Manager will verify the result and closure. No comment is needed.";
+        return "@" + closure.closed_by + " closed the umbrella as completed after the latest review. The GitHub Manager will verify the result and closure. No comment is needed.";
       return "Read the latest independent review. To approve the whole goal as " + operator + ", close the umbrella as completed on GitHub or post an approval comment on the issue.";
     }
     if (wait === "delivery")

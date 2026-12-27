@@ -1637,7 +1637,7 @@ function NextAction({ row, queued, terminal }) {
         return closure.reason + ' To approve the whole goal, read the latest review and post a fresh approval comment as ' +
           operator + '. You can leave the issue closed.'
       if (closure)
-        return operator + ' closed the umbrella as completed after the latest review. The GitHub Manager will verify the result and closure. No comment is needed.'
+        return '@' + closure.closed_by + ' closed the umbrella as completed after the latest review. The GitHub Manager will verify the result and closure. No comment is needed.'
       return 'Read the latest independent review. To approve the whole goal as ' + operator +
         ', close the umbrella as completed on GitHub or post an approval comment on the issue.'
     }

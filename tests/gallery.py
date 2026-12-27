@@ -68,6 +68,18 @@ def umbrella_decision(w, folder):
         if name != "umbrella-completed":
             w.root.locator(".gl-advice").screenshot(path=folder / f"{name}.png")
         w.close()
+    # Switch accounts after the completed closure, before the next Manager scan.
+    saved = home.overview()["project"]
+    with patch.object(home.service.projects, "verify", None):
+        home.service.projects.save(project, {**saved["config"], "operator": "successor"}, saved["revision"])
+    w.click("Refresh")
+    w.click("Open card Ship the next release")
+    w.contains("Another account closed this umbrella.")
+    w.contains("post a fresh approval comment as @successor")
+    w.contains("You can leave the issue closed.")
+    expect(w.root.get_by_text("No comment is needed", exact=False)).to_have_count(0)
+    w.audit("umbrella-operator-change")
+    w.root.locator(".gl-advice").screenshot(path=folder / "umbrella-operator-change.png")
     assert not w.failures
 
 

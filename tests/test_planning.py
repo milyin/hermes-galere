@@ -525,6 +525,34 @@ def test_completed_closure_after_review_is_agreement_without_a_github_write(tmp_
     assert lab.board()[parent]["closed"]
 
 
+def test_cached_closure_follows_current_operator_before_reconciliation(tmp_path, monkeypatch):
+    lab, parent, _, _ = candidate(tmp_path)
+    lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
+    issue = completed_umbrella(lab)
+    lab.reconcile_sources()
+    observed = lab.tool("cards")[0]["objective_closure"]
+    assert observed["closed_by"] == "operator"
+
+    # No external installation in this fixture. Change settings without another Manager scan.
+    monkeypatch.setattr(lab.service.projects, "verify", None)
+
+    def advice_after_change(login):
+        edit = lab.tool("configuration")
+        edit["config"]["operator"] = login
+        lab.operator("configure", **edit)
+        return lab.service.read("detail", {"card": parent})["card"]["objective_closure"]
+
+    assert advice_after_change("OPERATOR") == observed
+    assert "Another account" in advice_after_change("successor")["reason"]
+    with pytest.raises(Error, match="fresh operator approval"):
+        lab.tool("confirm", card=parent)
+    issue["comments_log"].append(
+        item("successor", DECISION, "I approve the whole goal.", updated_at="2026-01-01T05:00:00Z")
+    )
+    lab.tool("confirm", card=parent, comment=DECISION)
+    assert lab.board()[parent]["phase"] == "verify"
+
+
 @pytest.mark.parametrize(
     "change,reason",
     [

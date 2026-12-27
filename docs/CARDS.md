@@ -66,6 +66,10 @@ At **Whole goal decision**, choose **Read latest review** and check the plan. To
 
 ![An early closure needs a fresh approval comment without reopening the issue](images/umbrella-closed.png)
 
+If you switch the configured operator account, a previous operator’s closure cannot approve the goal for the new account. The card checks the account as soon as you refresh, even before the next GitHub Manager scan.
+
+![The new operator can approve the goal on the closed umbrella](images/umbrella-operator-change.png)
+
 The GitHub Manager verifies the current plan, review, required tasks, target revisions and operator agreement again before closure. Approving a child PR covers only that change. New tasks, changes to the goal or different targets can invalidate earlier evidence. A priority change alone preserves the review.
 
 ### Convert a task to an umbrella
