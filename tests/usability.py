@@ -550,21 +550,25 @@ def text_selection(w):
     assert set(w.home.actions) == {"check_prerequisites"}
 
 
-def hold_prerequisite_check(w):
-    """Delay only the next completed reply so a newer check can finish first."""
-    w.page.evaluate("""() => {
-        const call = window.galereCall
-        window.heldCheck = null
-        const delay = new Promise(resolve => { window.resumeCheck = resolve })
-        window.galereCall = async (route, body) => {
-            if (body.action !== 'check_prerequisites') return call(route, body)
-            window.galereCall = call
-            const result = await call(route, body)
-            window.heldCheck = result.value
-            await delay
-            return result
-        }
-    }""")
+def hold_reply(w, action):
+    """Hold the next reply for this action independently of any earlier replies."""
+    return w.page.evaluate_handle(
+        """action => {
+            const call = window.galereCall
+            const held = {}
+            const delay = new Promise(resolve => { held.release = resolve })
+            window.galereCall = async (route, body) => {
+                if (body.action !== action) return call(route, body)
+                window.galereCall = call
+                const result = await call(route, body)
+                held.value = result.value
+                await delay
+                return result
+            }
+            return held
+        }""",
+        action,
+    )
 
 
 def prerequisites(w):
@@ -702,16 +706,16 @@ def prerequisites(w):
     assert set(w.home.actions) == {"check_prerequisites"}
     # A slow successful result from the old page cannot unlock the form over a
     # later failed check. Hold the reply while switching to the System tab.
-    hold_prerequisite_check(w)
+    previous = hold_reply(w, "check_prerequisites")
     w.click("Check again")
-    w.page.wait_for_function("() => window.heldCheck?.ready")
+    w.page.wait_for_function("held => held.value?.ready", arg=previous)
     expect(w.button("Connect a project")).to_be_disabled()
     expect(w.button("Restore backup")).to_be_disabled()
     w.audit("checking-prerequisites")
     w.home.login = False
     w.nav("System")
     w.contains("codex login")
-    w.page.evaluate("window.resumeCheck()")
+    previous.evaluate("held => held.release()")
     w.audit("prerequisites-after-navigation")
     blocked()
     w.home.login = True
@@ -1619,28 +1623,44 @@ def refresh_prerequisites(w):
     connect = w.button("Connect a project")
     table = w.root.get_by_role("table", name="Prerequisites", exact=True)
     cli = table.get_by_role("row").filter(has_text="GitHub CLI (gh)")
+    profile = w.root.get_by_text("To import a new App key", exact=False)
+    technician = w.home.staff
+    w.home.staff = None
     for installed, width, height in [(True, 1280, 860), (False, 320, 610)]:
         w.page.set_viewport_size(dict(width=width, height=height))
         probes = w.home.actions.count("check_prerequisites")
-        hold_prerequisite_check(w)
+        previous = hold_reply(w, "check_prerequisites")
         w.nav("System")
-        held = w.page.wait_for_function("() => window.heldCheck").json_value()
+        held = w.page.wait_for_function("held => held.value", arg=previous).json_value()
         assert held["checks"]["gh"]["available"] is not installed
         assert held["ready"] is not installed
         expect(table).to_have_attribute("aria-busy", "true")
         expect(connect).to_be_disabled()
+        # Only the Refresh overview should introduce the Technician notice.
+        expect(profile).to_have_count(0)
         w.home.tools["gh"] = installed
-        refresh.press("Enter")
         status = "Installed" if installed else "Missing"
-        expect(cli).to_contain_text(status)
-        w.page.evaluate("window.resumeCheck()")
+        # Deliver the CLI result first on desktop and the overview first on the phone.
+        delayed = hold_reply(w, "overview" if installed else "check_prerequisites")
+        w.home.staff = technician
+        refresh.press("Enter")
+        w.page.wait_for_function("held => held.value", arg=delayed)
         if installed:
-            # A background poll updates the profile without probing again.
-            profile = w.root.get_by_text("To import a new App key", exact=False)
-            expect(profile).to_be_visible()
-            w.home.staff = None
-            w.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+            expect(cli).to_contain_text(status)
             expect(profile).to_have_count(0)
+        else:
+            expect(profile).to_be_visible()
+            expect(table).to_have_attribute("aria-busy", "true")
+        delayed.evaluate("held => held.release()")
+        expect(cli).to_contain_text(status)
+        expect(profile).to_be_visible()
+        previous.evaluate("held => held.release()")
+
+        # The Refresh overview has rendered. A background poll can now update
+        # the profile without probing again.
+        w.home.staff = None
+        w.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        expect(profile).to_have_count(0)
         cli.scroll_into_view_if_needed()
         w.audit("refresh-installed" if installed else "refresh-missing")
         expect(cli).to_contain_text(status)
@@ -1653,13 +1673,13 @@ def refresh_prerequisites(w):
     # A late success must not unlock connection after a failed Refresh.
     w.page.set_viewport_size(dict(width=1280, height=860))
     w.home.tools["gh"] = True
-    hold_prerequisite_check(w)
+    previous = hold_reply(w, "check_prerequisites")
     w.click("Check again")
-    w.page.wait_for_function("() => window.heldCheck?.ready")
+    w.page.wait_for_function("held => held.value?.ready", arg=previous)
     w.home.failure = "check_prerequisites"
     refresh.press("Enter")
     w.has("Test connection lost. Try again.")
-    w.page.evaluate("window.resumeCheck()")
+    previous.evaluate("held => held.release()")
     w.audit("refresh-failed")
     w.has("Test connection lost. Try again.")
     expect(connect).to_be_disabled()
