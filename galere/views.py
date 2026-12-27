@@ -273,8 +273,12 @@ def health(tx):
         "now": tx.at,
         "pulse": tx.option("pulse"),
         "sample": tx.one("SELECT * FROM samples ORDER BY at DESC LIMIT 1"),
-        "problems": tx.all("""SELECT id,project,name,title,phase AS stop,reason,step,pipeline,snapshot,hold
-                   FROM cards WHERE deleted IS NULL AND phase IN ('blocked','invalid','stalled') LIMIT 100"""),
+        "problems": tx.all(
+            """SELECT id,project,name,title,phase AS stop,reason,pipeline,snapshot,hold,
+                      json_extract(coalesce(snapshot,selection),'$.state') AS node,
+                      coalesce(json_extract(coalesce(snapshot,selection),'$.active'),pipeline) AS active_pipeline
+               FROM cards WHERE deleted IS NULL AND phase IN ('blocked','invalid','stalled') LIMIT 100"""
+        ),
         "incidents": tx.all("""SELECT *, (SELECT name FROM cards WHERE id=events.card) AS card_name FROM events WHERE kind IN
                 ('health.escalated','pipeline.invalid','schedule.skipped','run.failed','sync.failed','workspace.cleanup_failed')
                 ORDER BY seq DESC LIMIT 40"""),

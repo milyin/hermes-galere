@@ -76,6 +76,7 @@ def test_technician_turns_worker_reason_into_one_wait_and_resumes_same_session(t
     trial = lab.act("Developer", "blocked", reason=reason)
     (problem,) = lab.service.staff(tech, "health", {})["problems"]
     assert problem["id"] == card and problem["reason"] == reason
+    assert (problem["active_pipeline"], problem["node"]) == ("develop", "develop")
     data = dict(project=problem["project"], card=card, dependencies=[ISSUE])
     if merge:
         data["require_closed"] = [ISSUE]
