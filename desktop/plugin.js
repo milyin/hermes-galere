@@ -1,4 +1,4 @@
-const GALERE_BUILD = "47426ed7df8ad4c6";
+const GALERE_BUILD = "c36a008294b0995e";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -8880,7 +8880,7 @@ function App({ ctx, selection }) {
   const fail = (e, retry) => announce({ error: true, text: e.message || String(e), retry, log: e.log });
   const retryRead = () => {
     announce();
-    if (!blocked.current && root.current?.querySelector('.gl-checklist table[aria-label="Prerequisites"]') && !setup.checking)
+    if (!blocked.current && root.current?.querySelector('.gl-checklist table[aria-label="Prerequisites"]'))
       setup.retry();
     reload((n) => n + 1);
   };
