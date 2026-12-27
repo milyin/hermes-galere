@@ -229,9 +229,11 @@ def test_edited_steps_and_worker_settings_apply_only_at_first_dispatch(tmp_path)
     lab.operator("configure", **edit)
     lab.act("Developer")
     old = lab.active("Reviewer")
-    assert "Prioritize backwards compatibility." not in lab.trace[-1]["prompt"]
-    assert steps.ROLE_PROMPTS["Reviewer"] in lab.trace[-1]["prompt"]
     prompt = lab.trace[-1]["prompt"]
+    assert "Prioritize backwards compatibility." not in prompt
+    assert steps.ROLE_PROMPTS["Reviewer"] in prompt
+    assert "documentation and examples" in prompt and "obscure the lesson" in prompt
+    assert "public API" in prompt and "without workarounds" in prompt and "asymmetries" in prompt
     assert "clean the entire card scratch directory across all Workers" in prompt
     assert "tracked and match origin" in prompt and "unpushed commits" in prompt
     assert "Preserve unpublished work and evidence" in prompt
@@ -246,7 +248,7 @@ def test_edited_steps_and_worker_settings_apply_only_at_first_dispatch(tmp_path)
     assert new["config"]["effort"] == "low"
     assert "Test the failure path." in lab.trace[-1]["prompt"]
     assert "Role prompt\nPrioritize backwards compatibility." in lab.trace[-1]["prompt"]
-    assert "Before returning a positive review" not in lab.trace[-1]["prompt"]
+    assert steps.ROLE_PROMPTS["Reviewer"] not in lab.trace[-1]["prompt"]
     assert lab.board()[second]["snapshot"]["loop_limit"] == 9
 
 
