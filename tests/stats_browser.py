@@ -198,6 +198,20 @@ def scenarios(w):
     temperature = w.root.get_by_role("slider", name="CPU temperature readings")
     expect(temperature).to_have_count(0)
     w.audit("timeline")
+    w.tab("Usage")
+    runs = w.root.get_by_role("figure", name="Runs")
+    expect(runs.locator("figcaption")).to_have_text("Runs · 4")
+    expect(runs.locator("li b")).to_have_text(["25%"] * 4)
+    expect(runs.locator(".gl-pie")).to_have_css("background-image", re.compile("conic-gradient.*25%.*75%"))
+    # Only the finished Developer run has a token report. No costs were reported.
+    tokens = w.root.get_by_role("figure", name="Tokens")
+    expect(tokens.locator("li > :not(i)")).to_have_text(["Developer", "312", "100%"])
+    expect(w.root.get_by_role("figure")).to_have_count(3)
+    w.audit("usage")
+    w.click("Earlier")
+    w.contains("No agent runs here")
+    expect(w.root.get_by_role("figure")).to_have_count(0)
+    w.click("Now")
     w.tab("Events")
     inspect = w.root.locator('button[aria-label^="Inspect "]')
     count = inspect.count()
@@ -551,6 +565,30 @@ def scenarios(w):
     w.tab("Cards")
     card_tree(w, idle, long_card, title)
     queued_transfer(w)
+    combined_usage(w, project)
+
+
+def combined_usage(w, project):
+    # The same agent ran in Portside and Preview routes. Only one project reported cost.
+    with w.home.store.transaction() as tx:
+        tx.execute(
+            "UPDATE runs SET metrics=json_set(metrics, '$.cost', 0.125) WHERE project=? AND worker='Developer'",
+            project,
+        )
+    w.nav("Stats")
+    w.tab("Usage")
+    runs = w.root.get_by_role("figure", name="Runs")
+    developer = runs.locator("li").filter(has_text="Developer")
+    expect(developer.locator("small, b")).to_have_text(["3", "37.5%"])
+    table = w.root.get_by_role("table", name="Agent usage by project")
+    expect(table.get_by_role("row").filter(has_text="Developer")).to_have_count(2)
+    cost = w.root.get_by_role("figure", name="Cost")
+    expect(cost.locator("li > :not(i)")).to_have_text(["Developer", "0.250", "100%"])
+    w.page.set_viewport_size(dict(width=320, height=700))
+    w.audit("usage-phone")
+    w.field("Project").select_option(project)
+    expect(developer.locator("small, b")).to_have_text(["2", "28.6%"])
+    expect(table.get_by_role("row").filter(has_text="Developer")).to_have_count(1)
 
 
 def queued_transfer(w):

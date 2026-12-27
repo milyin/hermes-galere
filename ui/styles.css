@@ -1116,6 +1116,47 @@
   cursor: pointer;
 }
 
+.gl-usage-pies {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 20px;
+  padding: 0 19px 20px;
+}
+.gl-usage-pies figure {
+  margin: 0 auto;
+  width: min(100%, 300px);
+}
+.gl-usage-pies figcaption {
+  font-size: 14px;
+  font-weight: 600;
+  text-align: center;
+}
+.gl-pie {
+  width: 140px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  margin: 12px auto;
+}
+.gl-usage-pies ul {
+  padding: 0;
+  margin: 0;
+}
+.gl-usage-pies li {
+  display: grid;
+  grid-template-columns: 10px 1fr auto minmax(6ch, max-content);
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+.gl-usage-pies i {
+  height: 10px;
+  border-radius: 2px;
+}
+.gl-usage-pies b {
+  white-space: nowrap;
+  text-align: right;
+}
 .gl-timeline {
   min-width: 610px;
   padding: 0 20px 16px;
