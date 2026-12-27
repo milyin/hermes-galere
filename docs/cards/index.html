@@ -177,7 +177,7 @@
 <p>Blocked by https://github.com/acme/widget/issues/37</p>
 </blockquote>
 <p>The GitHub Manager checks the issue before intake and follows later changes in issue and PR discussions. It can also interpret ordinary language and match a current PR URL to its card. A reference alone does not establish a dependency. Check <strong>Prerequisites</strong> on card 42. A card cannot depend on itself, a card in another project or a chain leading back to itself.</p>
-<p>Work on 42 can start when 37 reaches approval. This lets the team build a stack of related changes while you review them. A held prerequisite stops progression. The Merger must wait for 37 to close, even if you approved 42 first. Adding a dependency leaves a running Worker alone. Galère checks it at the next transition.</p>
+<p>Work on 42 can start when 37 reaches approval. This lets the team build a stack of related changes while you review them. A held prerequisite stops progression. The merge queue waits for 37 to close, even if you approved 42 first. Adding a dependency leaves a running Worker alone. Galère checks it at the next transition.</p>
 <p>Some tasks need an integrated result. For example, a benchmark might need the version that actually landed on the target branch. Say so on the dependent issue.</p>
 <blockquote>
 <p>Blocked by https://github.com/acme/widget/issues/37. Wait for merge so the benchmark measures the integrated build.</p>
@@ -219,10 +219,10 @@
 </table></div>
 <p>In both columns, <strong>Route / step</strong> shows the pipeline name first and the step name second. Select the link to open that step in the card’s captured workflow, even if the card has moved to another route. While a card waits for a Worker slot, the links open previews from the current project settings.</p>
 <p>An automatic check can move a queued card to another route. For example, if <code>gate / check</code> returns <code>satisfied</code> and sends the card to <code>develop / develop</code>, <strong>Last outcome</strong> opens the check on <code>gate</code> and <strong>Current step</strong> opens the Developer step on <code>develop</code>. <a href="/hermes-galere/docs/images/queued-route.png">View both route previews</a></p>
-<p>For example, after you approve two stacked PRs, both cards can show <strong>Merger</strong> at <code>develop / merge</code>. Under <strong>Last outcome</strong>, <strong>Delivery decision</strong> at <code>develop / decision</code> shows <code>approve</code>. One row shows <strong>Merger · Running</strong>. The other shows <strong>No active run</strong> and names the first card under <strong>Unmet prerequisites</strong>. The Merger can start the second task once the first closes and capacity is available.</p>
+<p>After you approve two stacked PRs, both cards can show <strong>Merge approved deliveries</strong> at <code>develop / merge</code>. <strong>Last outcome</strong> shows <code>approve</code> from <strong>Delivery decision</strong> at <code>develop / decision</code>. One card can have a running merge while the other names the first card under <strong>Unmet prerequisites</strong>. The second can proceed once the first closes.</p>
 <p><a href="/hermes-galere/docs/images/merge-cards.png">View both approved cards at the merge step</a> · <a href="/hermes-galere/docs/images/outcome-route.png">Open the decision that produced the outcome</a></p>
 <h3 id="find-cards-by-workflow-details">Find cards by workflow details<a class="permalink" href="#find-cards-by-workflow-details" aria-label="Link to Find cards by workflow details">#</a></h3>
-<p>Open <strong>Cards → Filter</strong>. Search names, titles, IDs and links or combine filters. For the example above, select <strong>Step</strong> <code>merge</code>, <strong>Assigned Worker</strong> <code>Merger</code> and <strong>Last outcome</strong> <code>approve</code>. Add <strong>Run state</strong> → <strong>Running</strong> to see work in progress. Reset <strong>Run state</strong> and choose <strong>Unmet prerequisites</strong> → <strong>One or more</strong> to see the waiting card. Use <strong>Waiting for</strong> to find every card waiting on a specific prerequisite.</p>
+<p>Open <strong>Cards → Filter</strong>. Search names, titles, IDs and links or combine filters. For the example above, select <strong>Step</strong> <code>merge</code> and <strong>Last outcome</strong> <code>approve</code>. Add <strong>Run state</strong> → <strong>Running</strong> to see work in progress. Reset <strong>Run state</strong> and choose <strong>Unmet prerequisites</strong> → <strong>One or more</strong> to see the waiting card. Use <strong>Waiting for</strong> to find every card waiting on a specific prerequisite.</p>
 <p>You can also filter by pipeline, pending decision, automatic check, Worker on the run, hold or step interruption. <strong>Open</strong> and <strong>Closed</strong> control which cards to include. The default shows open cards except parked work. <strong>Clear</strong> clears the search and deselects both groups. <strong>Select all</strong> includes all cards while keeping your search. <strong>Restore defaults</strong> clears the search and returns to the default view.</p>
 <p>Under <strong>Columns</strong>, <strong>Clear</strong> keeps just the card, priority and update time. <strong>Select all</strong> and <strong>Restore defaults</strong> show every column. Hiding a column leaves the filters in effect.</p>
 <p>Changes apply immediately. This device remembers the combined board and each project’s board separately. A dot marks a custom view. Search text and Overview shortcuts are temporary. Changing a filter replaces the shortcut. These settings have no effect on scheduling.</p>
@@ -261,8 +261,43 @@
 <li><strong>Review a report without a PR.</strong> <a href="/hermes-galere/docs/cards/#decide-what-to-do-with-a-report">Discuss the next steps with the Architect</a> and approve the final plan on the original issue.</li>
 </ul>
 <p><strong>Which revision does your approval cover?</strong> A GitHub PR approval identifies a specific commit. For an issue comment, the Manager interprets your intent and records the reviewed heads it finds when it checks the comment. A commit mentioned in text is not an enforced restriction. Use PR approvals when you need to bind your decision to particular commits.</p>
-<p>The Manager checks evidence on subsequent passes. The Merger prepares related changes locally, follows dependency order and can make mechanical integration changes with a recorded explanation. Substantive changes go back for development. Branch rules still apply. The Manager checks what landed before closing. A partial failure across repositories can require follow-up work.</p>
-<p>For a <strong>manual card without a GitHub issue</strong>, choose <strong>Authorize delivery</strong> for code or <strong>Approve without delivery</strong> for a result that needs no merge. Check the delivered result and use <strong>Close card</strong> after the prerequisites close.</p>
+<p>The Manager checks agreement and records the exact PR revisions and destination branches. Follow <a href="/hermes-galere/docs/cards/#merge-queues">Merge Queues</a> until the Manager verifies delivery and closes the issue.</p>
+<p>For a <strong>manual card without a GitHub issue</strong>, verify the result, choose <strong>Approve without delivery</strong> and use <strong>Close card</strong> after the prerequisites close. Remote integration requires a GitHub issue and verified PR approvals.</p>
+<h2 id="merge-queues">Merge queues<a class="permalink" href="#merge-queues" aria-label="Link to Merge queues">#</a></h2>
+<p>Open <strong>Merge Queues</strong> for the installation or select a project’s <strong>Merge Queues</strong> tab. Each repository and destination branch has one queue. When several projects share a branch, the project view includes the other projects’ work on that branch. Select a card title for its workflow, a PR number for the change or <strong>View run log</strong> for the checks.</p>
+<p><a href="/hermes-galere/docs/images/merge-queues.png"><img src="/hermes-galere/docs/images/merge-queues.png" alt="Two destination queues with one running check and a card that requires both branches" width="1280" height="860" loading="lazy"></a></p>
+<p>An approved card waits for all prerequisites to close. Numbered entries show the order of eligible cards. Within a project, <a href="/hermes-galere/docs/cards/#priority-and-dependencies">priority and plan order</a> apply. When projects share a destination, the older approval among their leading cards goes first. A card with several PRs reserves all its destinations together. Other branches can progress independently. The queue uses no Worker slots or model calls.</p>
+<p><strong>Pause queue</strong> affects every project using that destination. A running check can finish, but the queue checks the pause again before publishing. A write already sent to GitHub can still land. <strong>Resume queue</strong> lets the scheduler recheck the card. Use <strong>Stats</strong> for earlier runs.</p>
+<div class="table-wrap" role="region" aria-label="Reference table" tabindex="0"><table>
+<thead>
+<tr>
+<th>What happened</th>
+<th>What to do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The target moved</td>
+<td>Galère retries on the new base. The approved PR branch stays unchanged.</td>
+</tr>
+<tr>
+<td>A source conflict or a failed check</td>
+<td>The standard pipeline returns the card to the Developer with the revisions and diagnostics. Review and approve the new revision.</td>
+</tr>
+<tr>
+<td>A generated file conflicted</td>
+<td>Galère can <a href="/hermes-galere/docs/configuration/#merge-checks-and-generated-files">rebuild declared outputs</a>. If a command or permission is missing, fix the configuration and select <strong>Retry step</strong> on the card.</td>
+</tr>
+<tr>
+<td>Approval changed</td>
+<td>Check the PR and the decision again. The old approval no longer authorizes delivery.</td>
+</tr>
+<tr>
+<td>Only some PRs landed</td>
+<td>Publication across repositories takes several writes. Galère verifies previous landings on retry and continues with outstanding PRs. If a new conflict needs rework, the Developer receives the list of PRs already merged and resubmits only the outstanding ones.</td>
+</tr>
+</tbody>
+</table></div>
 <p><a id="sessions-and-workspaces"></a></p>
 <h2 id="sessions-and-card-scratch-directories">Sessions and card scratch directories<a class="permalink" href="#sessions-and-card-scratch-directories" aria-label="Link to Sessions and card scratch directories">#</a></h2>
 <p>A <strong>session</strong> is one Worker’s conversation in Codex, Copilot or <a href="/hermes-galere/docs/setup/#how-ollama-runs">local Ollama</a>. A <strong>turn</strong> is one request and response. Repeated turns normally reuse each Worker’s own session. Closing the WebApp leaves active runs alone.</p>
@@ -362,7 +397,7 @@
           <a href="/hermes-galere/docs/webapp/"><span>Previous</span>WebApp tour</a><a href="/hermes-galere/docs/forum/"><span>Next</span>Forum and Staff messages</a>
         </nav>
       </main>
-      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#card-names">Card names</a><a class="h2" href="#intake-label">Intake label</a><a class="h2" href="#umbrella-issues">Umbrella issues</a><a class="h3" href="#why-a-required-issue-has-no-card">Why a required issue has no card</a><a class="h3" href="#when-can-i-close-a-goal">When can I close a goal?</a><a class="h3" href="#convert-a-task-to-an-umbrella">Convert a task to an umbrella</a><a class="h2" href="#create-or-edit-a-card">Create or edit a card</a><a class="h2" href="#priority-and-dependencies">Priority and dependencies</a><a class="h2" href="#understand-a-cards-status">Understand a card’s status</a><a class="h3" href="#find-cards-by-workflow-details">Find cards by workflow details</a><a class="h3" href="#check-what-needs-attention">Check what needs attention</a><a class="h2" href="#decide-what-to-do-with-a-report">Decide what to do with a report</a><a class="h2" href="#approval-and-delivery">Approval and delivery</a><a class="h2" href="#sessions-and-card-scratch-directories">Sessions and card scratch directories</a><a class="h2" href="#talk-to-a-worker">Talk to a Worker</a><a class="h3" href="#connect-in-a-terminal">Connect in a terminal</a><a class="h3" href="#send-a-message-from-the-webapp">Send a message from the WebApp</a><a class="h2" href="#retry-park-restart-or-delete">Retry, park, restart or delete</a><a class="h3" href="#automatic-parking-when-disk-space-is-low">Automatic parking when disk space is low</a></nav></aside>
+      <aside><nav aria-label="On this page"><p>On this page</p><a class="h2" href="#card-names">Card names</a><a class="h2" href="#intake-label">Intake label</a><a class="h2" href="#umbrella-issues">Umbrella issues</a><a class="h3" href="#why-a-required-issue-has-no-card">Why a required issue has no card</a><a class="h3" href="#when-can-i-close-a-goal">When can I close a goal?</a><a class="h3" href="#convert-a-task-to-an-umbrella">Convert a task to an umbrella</a><a class="h2" href="#create-or-edit-a-card">Create or edit a card</a><a class="h2" href="#priority-and-dependencies">Priority and dependencies</a><a class="h2" href="#understand-a-cards-status">Understand a card’s status</a><a class="h3" href="#find-cards-by-workflow-details">Find cards by workflow details</a><a class="h3" href="#check-what-needs-attention">Check what needs attention</a><a class="h2" href="#decide-what-to-do-with-a-report">Decide what to do with a report</a><a class="h2" href="#approval-and-delivery">Approval and delivery</a><a class="h2" href="#merge-queues">Merge queues</a><a class="h2" href="#sessions-and-card-scratch-directories">Sessions and card scratch directories</a><a class="h2" href="#talk-to-a-worker">Talk to a Worker</a><a class="h3" href="#connect-in-a-terminal">Connect in a terminal</a><a class="h3" href="#send-a-message-from-the-webapp">Send a message from the WebApp</a><a class="h2" href="#retry-park-restart-or-delete">Retry, park, restart or delete</a><a class="h3" href="#automatic-parking-when-disk-space-is-low">Automatic parking when disk space is low</a></nav></aside>
     </div>
   <footer>
     <div class="wrap">

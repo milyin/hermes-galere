@@ -264,6 +264,10 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <td>Optional <code>project</code> and <code>card</code> filters. Returns a map from non-deleted card IDs to allocated bytes across all Workers in each card’s saved folder. Uses <code>du -sk</code> (KiB precision) and caches measurements for up to a minute. A missing folder returns zero even if a previous size was cached. An inaccessible root or failed measurement returns null.</td>
 </tr>
 <tr>
+<td><code>merge.queues</code></td>
+<td>No fields. Returns <code>now</code> and one entry in <code>queues</code> per configured destination. Each has <code>id</code>, <code>name</code>, <code>branch</code>, <code>projects</code>, <code>paused</code>, approved <code>items</code> with their positions and actual run activity, and <code>recent</code> publications or returns.</td>
+</tr>
+<tr>
 <td><code>stats</code></td>
 <td>Optional <code>project</code>, otherwise all. Use <code>start</code> and <code>end</code> or <code>span</code> in seconds and <code>step</code> windows back (0 for current). Returns timeline, usage and <code>validation</code> data. Each rejected reply records the field, category, attempt, Worker settings, pipeline revision, step, run and eventual outcome. Timeline runs can include a whole-run count in <code>metrics.tokens</code>. Samples retain <code>disk_mib</code> for Hermes storage. Optional <code>cpu_temperatures_c</code> maps each recognized CPU sensor name to its reading in °C. A temperature refusal has <code>reason</code> set to <code>cpu_temperature</code> and records <code>hottest_cpu_c</code> and <code>temperature_limit_c</code>. Optional <code>workspace_disks</code> maps each additional device ID to <code>free_mib</code> and the IDs of its <code>projects</code>. Shared devices appear once. Machine samples can also include <code>quotas.codex.primary</code> and <code>quotas.codex.secondary</code> with <code>remaining</code> (0–100 percent) and optional <code>minutes</code> (window length). A missing window has no reading.</td>
 </tr>
@@ -436,6 +440,10 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 <td>Default profile and current envelope <code>build</code> only. Send the Galère repair <code>id</code> and its exact candidate <code>revision</code>. Manual application of a draft requires stopped automation and no outstanding runs. To publish a proposed or applied patch, include the verified <code>repair_app</code> as <code>app</code>. <a href="/hermes-galere/docs/maintenance/#review-a-local-repair">Review the patch and publication contents first</a>.</td>
 </tr>
 <tr>
+<td><code>merge.pause</code></td>
+<td>Supply <code>destination</code> from <code>merge.queues</code> and Boolean <code>paused</code>. Pauses or resumes the branch across all projects.</td>
+</tr>
+<tr>
 <td><code>settings</code></td>
 <td>Complete installation <code>settings</code>. Supply <code>expected</code> with the previous settings to prevent overwrites. Changes affect all projects.</td>
 </tr>
@@ -511,7 +519,7 @@ const { projects, project, cards, cron, hermes_paused } = reply.value
 </tr>
 <tr>
 <td><code>card.accept</code>, <code>card.close</code></td>
-<td>Local cards only. After review, choose <code>delivery: true</code> for a Merger or <code>false</code> for a report. Close after verification. GitHub-linked cards require approval and closure through the external process.</td>
+<td>Local cards only. After review, approve without remote delivery (<code>delivery: false</code>). Close after verification. GitHub-linked cards require approval and closure through the external process.</td>
 </tr>
 <tr>
 <td><code>card.restart</code></td>

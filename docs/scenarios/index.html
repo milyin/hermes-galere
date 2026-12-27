@@ -112,7 +112,7 @@
 <h2 id="version-1-fixtures">Version 1 fixtures<a class="permalink" href="#version-1-fixtures" aria-label="Link to Version 1 fixtures">#</a></h2>
 <p>Fixtures start on 5 January 2026 at 00:00 UTC. Defaults are one project, one Worker slot, healthy resources, a 1,024 MiB memory floor and the Developer → Reviewer pipeline. Use a fixed ID sequence that continues across restarts and no jitter. Track requests and effects in a test log outside the gateway. The test log and simulated harness survive a gateway crash.</p>
 <p><strong><code>card</code></strong> starts empty with no Staff jobs. <code>operator.create</code> submits one ordinary card with an opaque work link using the operator API. A new eligible card or a successful handoff wakes the scheduler. Supply periodic wakes explicitly in this fixture. A refusal must leave the card available for the next wake. No background retry is due before the wake in the memory case.</p>
-<p><strong><code>github</code></strong> adds one simulated repository, an operator, a collaborator, one App and a GitHub Manager job due every 60 seconds. It starts with no issues or PRs. The project selects the default pipeline for label <code>build</code>. The Merger step requires operator agreement. Identifiers <code>I</code>, <code>P</code> and <code>h1</code> refer to synthetic records in this fixture. The adapter translates them to ordinary project links and revision identifiers.</p>
+<p><strong><code>github</code></strong> adds one simulated repository, an operator, a collaborator, one App and a GitHub Manager job due every 60 seconds. It starts with no issues or PRs. The project selects the default pipeline for label <code>build</code>. The built-in merge check requires operator agreement. Identifiers <code>I</code>, <code>P</code> and <code>h1</code> refer to synthetic records in this fixture. The adapter translates them to ordinary project links and revision identifiers.</p>
 <p><strong><code>forum</code></strong> extends <code>github</code> with a managed Project Manager, Technician and Repair Service. The <a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/forum-handoff.yaml">Forum handoff</a> starts with a reviewed PR. The Manager asks the operator about approval, invites the Technician and receives the final answer after a restart. Each Staff request runs with its own registered identity. Only the later source approval allows the merge.</p>
 <p><strong><code>scheduled</code></strong> has two Worker slots and a single Architect job called <code>plan</code> due every 60 seconds. The first occurrence is at second 60. A successful scheduled reply completes the occurrence without creating a card. The test checks session reuse by counting all prompts sent to the first session after the second run begins.</p>
 <p><strong><code>planning</code></strong> uses one Worker slot, a Manager scan every ten minutes and a daily Architect. The <a href="https://github.com/milyin/hermes-galere/blob/main/docs/scenarios/umbrella-tracking.yaml">umbrella replay</a> starts with a reviewed breakdown. A simulated operator adds the required label and converts the card. The next pulse starts the Architect. The Manager's <code>reconcile</code> script reads the signed plan and intakes the selected issues. The harness checks which of two tasks starts first. <code>A</code> and <code>B</code> are distinct issue URLs. <code>effective</code> and <code>position</code> expose the priority and order used for dispatch.</p>
@@ -142,6 +142,10 @@
 <td>Drop the running gateway without graceful cleanup, or boot a fresh instance. The simulated harness keeps its own time and result storage.</td>
 </tr>
 <tr>
+<td><code>merge.start</code>, <code>merge.finish</code></td>
+<td>Observe a native queue reservation, then deliver its successful completion after the simulated forge write. No Worker or model session is created.</td>
+</tr>
+<tr>
 <td><code>worker.reply</code></td>
 <td>Deliver either <code>raw</code> bytes unchanged or a fixture-encoded valid result for the specified request. A reply can include replacement links and a <code>reason</code>. Exercise a missing field by leaving it out. Omitted links keep the current links. <code>blocked</code> includes a synthetic diagnostic.</td>
 </tr>
@@ -167,7 +171,7 @@
 </tr>
 <tr>
 <td><code>github.publish</code>, <code>github.report</code>, <code>github.merge</code></td>
-<td>The Worker with the referenced request acts in the simulated repository under the identity it actually received. Check that the request is live and its actor, links and revision fit the action. Record all attempts, including duplicates.</td>
+<td>The Worker or queue run acts in the simulated repository under the identity it received. Only an active queue run can merge. Check that the request is live and its actor, links and revision fit the action. Record all attempts, including duplicates.</td>
 </tr>
 <tr>
 <td><code>operator.reply</code></td>

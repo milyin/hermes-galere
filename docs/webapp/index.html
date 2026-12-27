@@ -113,6 +113,10 @@
 <td>Search the combined board. Use <strong>Filter → Project</strong> to narrow the list or tree.</td>
 </tr>
 <tr>
+<td><a href="/hermes-galere/docs/cards/#merge-queues"><strong>Merge Queues</strong></a></td>
+<td>Follow approved PRs by repository and destination branch. Pause or resume a shared queue.</td>
+</tr>
+<tr>
 <td><strong>Stats</strong></td>
 <td>Choose a project or compare them all. Inspect the timeline, events, usage, invalid replies, runs and skips, and the event journal.</td>
 </tr>
@@ -127,7 +131,7 @@
 </tbody>
 </table></div>
 <p><a href="/hermes-galere/docs/images/projects.png"><img src="/hermes-galere/docs/images/projects.png" alt="Three projects with their repositories, Worker slots, decisions and automation controls" width="1280" height="750" loading="lazy"></a></p>
-<p>Select a name in <strong>Projects</strong> to open its four tabs. <strong>Overview</strong> shows decisions and progress. <strong>Cards</strong> stays within that project. <strong>Workflow</strong> defines the team, operations, pipelines and schedules. The project’s <strong>Settings</strong> tab contains its resources, access rules, backup and YAML. Use <strong>All projects</strong> to return to the list.</p>
+<p>Select a name in <strong>Projects</strong> to open its five tabs. <strong>Overview</strong> shows decisions and progress. <strong>Cards</strong> stays within that project. <strong>Merge Queues</strong> shows its branches, including any shared work. <strong>Workflow</strong> defines the team, operations, pipelines and schedules. The project’s <strong>Settings</strong> tab contains its resources, access rules, backup and YAML. Use <strong>All projects</strong> to return to the list.</p>
 <p>Use Tab and Shift+Tab to reach controls. Enter or Space activates a button. Within a tab list, use Left and Right to switch tabs or Home and End to jump to the first and last. Escape closes a dialog. A draft prompts you before discarding changes.</p>
 <p>The top-level <strong>Settings</strong> page applies across projects. Use <strong>System</strong> to check prerequisites, start or stop Galère and change machine limits. <strong>Services</strong> manages the shared Technician and Repair Service profiles. <strong>Repairs</strong> lists proposed fixes and controls publication. Open <strong>Updates</strong> to <a href="/hermes-galere/docs/maintenance/#verify-an-update">update Galère</a> and review each project’s prompts and templates. The last tab, <strong>Developer settings</strong>, controls text selection in this browser.</p>
 <h2 id="is-this-the-right-project">Is this the right project?<a class="permalink" href="#is-this-the-right-project" aria-label="Link to Is this the right project?">#</a></h2>
@@ -174,6 +178,7 @@
 </ul>
 <p><a href="/hermes-galere/docs/images/overview.png"><img src="/hermes-galere/docs/images/overview.png" alt="Overview of a simulated project showing pending decisions and two busy Worker slots" width="1280" height="1188" loading="lazy"></a></p>
 <h2 id="where-is-my-task">Where is my task?<a class="permalink" href="#where-is-my-task" aria-label="Link to Where is my task?">#</a></h2>
+<p>For approved PRs, open <a href="/hermes-galere/docs/cards/#merge-queues">Merge Queues</a> to check the destination, order and current run. Use the project tab to narrow the list to its repositories.</p>
 <ol>
 <li>In <strong>Overview</strong>, select <strong>Open cards</strong> for current work, <strong>Awaiting approval</strong> for results or plans awaiting your decision, or <strong>Blocked or waiting</strong> for tasks with an obstacle. <strong>Worker slots</strong> opens <strong>Stats</strong>.</li>
 <li>Open <strong>Cards → Filter</strong> and search for a card name, title, ID or issue URL. Choose <strong>Select all</strong> to include closed and parked work in the search. <strong>Restore defaults</strong> clears the search and returns to open cards.</li>

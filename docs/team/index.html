@@ -168,17 +168,13 @@
 <td>After proposed code or an Architect’s completion assessment</td>
 </tr>
 <tr>
-<td>Merger</td>
-<td>Checks prerequisites, prepares integration locally and merges approved PRs.</td>
-<td>After your approval, for code changes</td>
-</tr>
-<tr>
 <td>Architect</td>
 <td>Maintains <a href="/hermes-galere/docs/cards/#umbrella-issues">umbrella issues</a>, ranks goals, checks for regressions and partial merges, assesses completed task lists and <a href="/hermes-galere/docs/cards/#decide-what-to-do-with-a-report">discusses reports with you</a>.</td>
 <td>On reports, on individual goals and in a daily project-wide review with optional earlier checks</td>
 </tr>
 </tbody>
 </table></div>
+<p>After approval, the <a href="/hermes-galere/docs/cards/#merge-queues">merge queue</a> runs Git and configured checks. It uses no Worker slot, session or model. The Developer handles conflicts that require a decision.</p>
 <p>A <strong>harness</strong> is the program Galère uses to start and resume a Worker. In <a href="/hermes-galere/docs/pipelines/#choose-a-model-and-instructions">Workflow → Team</a>, you could choose Codex CLI for Developer and GitHub Copilot CLI for Reviewer. Each keeps a separate conversation on the same card. A <strong>model</strong> is the AI that program calls. <strong>Reasoning effort</strong> is a request to that model for how much reasoning to use. Check model support before overriding the default.</p>
 <p>Ollama Workers start read-only. They can summarize text and the last five commit subjects from each of the first eight checkouts. Their dialogue uses recent redacted session logs and has no interactive CLI to resume. See <a href="/hermes-galere/docs/setup/#how-ollama-runs">local setup and permissions</a>.</p>
 <p>A Worker keeps a <a href="/hermes-galere/docs/cards/#sessions-and-card-scratch-directories">session and local checkouts</a> for each active card. A scheduled Worker starts a new session each time. <a href="/hermes-galere/docs/pipelines/#worker-memory">Worker memory</a> carries notes between tasks in the same project.</p>
