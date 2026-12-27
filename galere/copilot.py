@@ -288,6 +288,14 @@ def _answer(events, store, run, log, thread, prior, metrics):
     return text
 
 
+_COUNTERS = ("input", "output", "cached", "tokens")
+
+
+def _difference(current, previous):
+    """Only subtract fields present in both cumulative snapshots."""
+    return {key: current[key] - previous[key] for key in _COUNTERS if key in current and key in previous}
+
+
 def _usage(store, run, path, metrics):
     """Report one invocation, even after a resume. Never charge earlier or direct terminal turns."""
     explicit = metrics.pop("_explicit_total", False)
@@ -308,9 +316,14 @@ def _usage(store, run, path, metrics):
         models = {name: _counts(m.get("usage") or {}) for name, m in report["modelMetrics"].items()}
         if not models:
             return
-        for key in ("input", "output", "cached", "tokens"):
+        for key in _COUNTERS:
             if all(key in model for model in models.values()):
                 current[key] = sum(model[key] for model in models.values())
+        # Keep the configured model's raw counters separately. A streamed
+        # total describes this model, while the file can include helpers.
+        primary = run.get("config", {}).get("model")
+        if primary in models:
+            current.update(model=primary, main=models[primary])
     except (OSError, KeyError, ValueError, TypeError, AttributeError, RecursionError):
         return  # Accounting trouble must not cause another publication.
     previous = run["metrics"].get("copilot_usage", {})
@@ -328,53 +341,57 @@ def _usage(store, run, path, metrics):
     if current["requests"] != previous.get("requests", 0) + 1:
         return
     if previous:
-        # Only subtract fields complete across every model in both snapshots.
-        delta = {
-            key: current[key] - previous[key]
-            for key in ("input", "output", "cached", "tokens")
-            if key in current and key in previous
-        }
+        delta = _difference(current, previous)
         if not delta:
             return
         delta["token_status"] = "complete" if "tokens" in delta else "partial"
-        main = delta if len(models) == 1 else {}
+        main = {}
+        if "main" in current and previous.get("model") == primary:
+            main = _difference(current["main"], previous["main"])
     else:
         # All first-request reports belong to this turn. Retain known counts
         # even if another model omitted its usage.
         delta = {}
         for model in models.values():
             usage.merge(delta, model)
-        main = delta if len(models) == 1 else models.get(run.get("config", {}).get("model"), {})
+        main = current.get("main", {})
 
+    if len(models) == 1:
+        main = delta
     _reconcile_usage(metrics, delta, main, explicit)
 
 
 def _reconcile_usage(metrics, delta, main, explicit):
     """Combine overlapping evidence for this invocation without summing it twice."""
     current = metrics["copilot_usage"]
-    # The stream covers the main agent. A snapshot smaller than those calls
-    # cannot be trusted, even as the baseline for the next correction. Keep
-    # the request identity so we never fall back to an older snapshot.
-    fields = ("tokens", "input", "output", "cached")
-    if any(delta[key] < metrics.get(key, 0) for key in fields if key in delta) or (
-        delta.get("tokens") == 0 and any(metrics.get(key) for key in ("input", "output"))
+    # Reconcile the matching main call before comparing totals. For example,
+    # 40 + 8 can have a reported total of 51, plus 2 from a helper. Keep the
+    # raw session snapshot unchanged so the next subtraction is comparable.
+    if (
+        explicit
+        and metrics["token_status"] == "complete"
+        and "tokens" in delta
+        and "input" in main
+        and "output" in main
+        and main.get("tokens") == main["input"] + main["output"]
+        and all(key not in metrics or main[key] == metrics[key] for key in ("input", "output"))
+        and (main["tokens"] or not metrics["tokens"])
+    ):
+        delta["tokens"] += metrics["tokens"] - main["tokens"]
+
+    # A stale file cannot be the baseline for a correction. Compare components
+    # against the main model too, since helper counts can hide a shortfall.
+    if (
+        any(delta[key] < metrics.get(key, 0) for key in _COUNTERS if key in delta)
+        or any(main[key] < metrics.get(key, 0) for key in ("input", "output", "cached") if key in main)
+        or (
+            delta.get("tokens") == 0 and not explicit and any(metrics.get(key) for key in ("input", "output"))
+        )
     ):
         metrics["copilot_usage"] = {"start": current["start"], "requests": current["requests"]}
         if delta["token_status"] == "partial" and "tokens" in metrics:
             metrics["token_status"] = "partial"
         return
-
-    # A provider total overrides the sum for the matching main call only.
-    # Preserve the other models and keep the raw file baseline for subtraction.
-    if (
-        explicit
-        and metrics["token_status"] == "complete"
-        and "input" in main
-        and "output" in main
-        and main.get("tokens") == main["input"] + main["output"]
-        and all(key not in metrics or main[key] == metrics[key] for key in ("input", "output"))
-    ):
-        delta["tokens"] += metrics["tokens"] - main["tokens"]
 
     # A usable session delta already includes the stream and can add helper
     # models. Keep any gaps in that wider report, even with a complete stream.

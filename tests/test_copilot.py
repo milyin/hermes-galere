@@ -264,7 +264,7 @@ def test_reasoning_none_can_be_an_explicit_setting_or_no_control():
             assert "--model" in args and model in args
 
 
-@pytest.mark.parametrize("outcome", ["failed", "invalid", "ready", "file", "explicit", "stale"])
+@pytest.mark.parametrize("outcome", ["failed", "invalid", "ready", "file", "explicit", "stale", "helper"])
 def test_supervised_copilot_usage_survives_failure_and_validation(tmp_path, monkeypatch, outcome):
     from contextlib import nullcontext
 
@@ -275,16 +275,17 @@ def test_supervised_copilot_usage_survives_failure_and_validation(tmp_path, monk
     run = lab.engine.reserve_next(lab.project)
     apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture"})
     counts = dict(inputTokens=40, outputTokens=8)
-    failed = outcome in ("failed", "file", "stale")
+    failed = outcome in ("failed", "file", "stale", "helper")
 
     def process(args, *_args, **kwargs):
         thread = next(arg.split("=")[1] for arg in args if arg.startswith("--session-id="))
-        if outcome in ("file", "explicit", "stale"):
+        if outcome in ("file", "explicit", "stale", "helper"):
             snapshot = dict(inputTokens=0, outputTokens=0) if outcome == "stale" else counts
             path = Path(args[args.index("--usage-output-file") + 1])
-            report = dict(
-                sessionStartTime="start", totalUserRequests=1, modelMetrics={"m": dict(usage=snapshot)}
-            )
+            models = {"gpt-5.4": dict(usage=snapshot)}
+            if outcome == "helper":
+                models["helper"] = dict(usage=dict(totalTokens=2))
+            report = dict(sessionStartTime="start", totalUserRequests=1, modelMetrics=models)
             path.write_text(json.dumps(report))
         return nullcontext(SimpleNamespace(thread=thread, wait=lambda **_: 0))
 
@@ -292,7 +293,7 @@ def test_supervised_copilot_usage_survives_failure_and_validation(tmp_path, monk
         yield dict(type="session.start", data=dict(sessionId=proc.thread))
         yield dict(type="assistant.turn_start", data=dict(turnId="0"))
         if outcome != "file":
-            record = dict(counts, totalTokens=51) if outcome == "explicit" else counts
+            record = dict(counts, totalTokens=51) if outcome in ("explicit", "helper") else counts
             yield dict(type="session.usage_record", data=dict(usage=record), id="call")
             yield dict(type="session.usage_record", data=dict(usage=record), id="call")
         reply = "bad" if outcome == "invalid" else json.dumps(dict(request=run["request"], status="ready"))
@@ -314,7 +315,7 @@ def test_supervised_copilot_usage_survives_failure_and_validation(tmp_path, monk
     assert ("validation" in saved["metrics"]) == (outcome == "invalid")
     if failed:
         assert "Copilot did not complete" in saved["message"]
-    assert saved["metrics"]["tokens"] == (51 if outcome == "explicit" else 48)
+    assert saved["metrics"]["tokens"] == {"explicit": 51, "helper": 53}.get(outcome, 48)
     assert saved["metrics"]["token_status"] == "complete"
 
 
@@ -363,8 +364,8 @@ def test_incomplete_model_report_preserves_other_calls_without_inflating_resume(
     assert "tokens" not in resumed
 
 
-@pytest.mark.parametrize("stale", [False, True])
-def test_failed_copilot_correction_ignores_stale_baseline(tmp_path, monkeypatch, stale):
+@pytest.mark.parametrize("scenario", ["regular", "stale", "helper", "small-helper"])
+def test_failed_copilot_correction_counts_each_attempt(tmp_path, monkeypatch, scenario):
     from contextlib import nullcontext
 
     lab = Lab(
@@ -377,9 +378,14 @@ def test_failed_copilot_correction_ignores_stale_baseline(tmp_path, monkeypatch,
         thread = next(arg.split("=")[1] for arg in args if arg.startswith("--session-id="))
         attempts.append(thread)
         n = len(attempts)
-        factor = 0 if n == 1 and stale else n
+        factor = 0 if n == 1 and scenario == "stale" else n
         counts = dict(inputTokens=40 * factor, outputTokens=8 * factor)
-        report = dict(sessionStartTime="start", totalUserRequests=n, modelMetrics={"m": dict(usage=counts)})
+        models = {"gpt-5.4": dict(usage=counts)}
+        if scenario == "helper":
+            models["helper"] = dict(usage=dict(inputTokens=10 * n, outputTokens=2 * n))
+        elif scenario == "small-helper":
+            models["helper"] = dict(usage=dict(inputTokens=n, outputTokens=n))
+        report = dict(sessionStartTime="start", totalUserRequests=n, modelMetrics=models)
         Path(args[args.index("--usage-output-file") + 1]).write_text(json.dumps(report))
         return nullcontext(SimpleNamespace(thread=thread, wait=lambda **_: 0))
 
@@ -387,7 +393,10 @@ def test_failed_copilot_correction_ignores_stale_baseline(tmp_path, monkeypatch,
         first = len(attempts) == 1
         yield dict(type="session.start" if first else "session.resume", data=dict(sessionId=proc.thread))
         yield dict(type="assistant.turn_start", data=dict(turnId="0"))
-        yield dict(type="session.usage_record", data=dict(usage=dict(inputTokens=40, outputTokens=8)))
+        counts = dict(inputTokens=40, outputTokens=8)
+        if scenario in ("helper", "small-helper"):
+            counts["totalTokens"] = 51
+        yield dict(type="session.usage_record", data=dict(usage=counts))
         yield dict(type="assistant.message", data=dict(content="invalid"))
         yield dict(type="result", exitCode=0 if first else 1, sessionId=proc.thread)
 
@@ -409,8 +418,10 @@ def test_failed_copilot_correction_ignores_stale_baseline(tmp_path, monkeypatch,
         saved = tx.run(run_id)
     assert len(attempts) == 2 and attempts[0] == attempts[1]
     assert saved["state"] == "failed" and "Copilot did not complete" in saved["message"]
-    assert saved["metrics"]["tokens"] == 96
-    assert saved["metrics"]["input"] == 80 and saved["metrics"]["output"] == 16
+    metrics = saved["metrics"]
+    assert metrics["token_status"] == "complete"
+    expected = {"helper": (126, 100, 20), "small-helper": (106, 82, 18)}
+    assert (metrics["tokens"], metrics["input"], metrics["output"]) == expected.get(scenario, (96, 80, 16))
 
 
 @pytest.mark.parametrize(

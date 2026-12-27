@@ -57,7 +57,8 @@ def decline_review(lab, card):
 
 
 @pytest.mark.skipif(not shutil.which("codex"), reason="requires Codex CLI")
-def test_real_codex_thread(tmp_path, monkeypatch):
+@pytest.mark.parametrize("reports", [[(1, 1), (1, 1)], [(3, 1), None], [None, (3, 1)]])
+def test_real_codex_thread(tmp_path, monkeypatch, reports):
     """A read-only personal profile stays intact across a probe and two real turns."""
     lab = Lab(tmp_path / "store")
     original = repo(tmp_path / "repo")
@@ -90,7 +91,7 @@ def test_real_codex_thread(tmp_path, monkeypatch):
             )
         return json.dumps(dict(status="ready", request=replies.pop(0)))
 
-    with endpoint(respond) as (port, calls):
+    with endpoint(respond, reports=[*reports, (1, 1), (1, 1)]) as (port, calls):
         codex_home(home, port)
         config = home / "config.toml"
         personal = 'approval_policy = "on-request"\nsandbox_mode = "read-only"\n' + config.read_text()
@@ -119,6 +120,7 @@ def test_real_codex_thread(tmp_path, monkeypatch):
             assert config.read_text() == personal
             assert run["config"]["model"] == "local-transport-only"
             assert metrics["tokens"] == 4  # Command and reply. Exclude the earlier turn on resume.
+            assert metrics["token_status"] == ("partial" if i == 0 and None in reports else "complete")
             assert "fixture-grant" not in repr(calls)
             with lab.store.transaction(read=True) as tx:
                 threads.append(tx.one("SELECT thread FROM sessions WHERE id=?", run["session"])["thread"])
@@ -130,7 +132,10 @@ def test_real_codex_thread(tmp_path, monkeypatch):
 
 
 @pytest.mark.skipif(not shutil.which("codex"), reason="requires Codex CLI")
-def test_operator_conversation_uses_same_thread_and_park_rebuilds(tmp_path, monkeypatch):
+@pytest.mark.parametrize("second_report, expected", [(None, (None, "missing")), ((0, 0), (0, "complete"))])
+def test_operator_conversation_uses_same_thread_and_park_rebuilds(
+    tmp_path, monkeypatch, second_report, expected
+):
     lab = Lab(tmp_path / "store")
     original = repo(tmp_path / "repo")
     monkeypatch.setenv("HOME", str(tmp_path))
@@ -162,7 +167,7 @@ def test_operator_conversation_uses_same_thread_and_park_rebuilds(tmp_path, monk
             readings.append((saved.get("tokens"), saved["token_status"]))
             return tx.one("SELECT * FROM sessions WHERE id=?", run["session"])
 
-    with endpoint(respond, reports=[(40, 8), None, (8, 3), (1, 1)]) as (port, calls):
+    with endpoint(respond, reports=[(40, 8), second_report, (8, 3), (1, 1)]) as (port, calls):
         codex_home(home, port)
         assert codex.check_access(lab.store)["model"] == "local-transport-only" and not calls
         first = invoke()
@@ -191,7 +196,7 @@ def test_operator_conversation_uses_same_thread_and_park_rebuilds(tmp_path, monk
         last = invoke()
         assert last["thread"] != first["thread"] and last["id"] != first["id"]
         assert len(calls) == 4
-        assert readings == [(48, "complete"), (None, "missing"), (11, "complete"), (2, "complete")]
+        assert readings == [(48, "complete"), expected, (11, "complete"), (2, "complete")]
 
 
 def test_unavailable_model_has_a_safe_actionable_failure():
@@ -371,3 +376,29 @@ def test_supervised_codex_usage_excludes_history_and_replays(tmp_path, monkeypat
         assert "Codex did not complete" in saved["message"]
     assert saved["metrics"]["tokens"] == 48
     assert saved["metrics"]["token_status"] == "complete"
+
+
+@pytest.mark.parametrize("reply, status", [(False, "complete"), (True, "partial")])
+def test_codex_duplicate_notifications_do_not_establish_a_second_call(reply, status):
+    def completed(kind):
+        return dict(method="item/completed", params=dict(item=dict(type=kind, text="done")))
+
+    update = dict(
+        method="thread/tokenUsage/updated",
+        params=dict(
+            threadId="thread",
+            turnId="turn",
+            tokenUsage=dict(total=dict(totalTokens=4), last=dict(totalTokens=4)),
+        ),
+    )
+    # Two tools may belong to a single model response. Only the subsequent
+    # answer needs a fresh report, even when interrupted before turn/completed.
+    events = [completed("commandExecution"), completed("mcpToolCall"), update, update]
+    if reply:
+        events.extend([completed("agentMessage"), update])
+    client = Mock(pending=deque(events))
+    client.receive.side_effect = codex.Error("interrupted")
+    metrics = {}
+    with pytest.raises(codex.Error, match="interrupted"):
+        codex.Client.answer(client, "thread", "turn", 0, metrics)
+    assert metrics == dict(tokens=4, token_status=status)

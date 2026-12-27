@@ -132,9 +132,9 @@ For each run in `stats.timeline`, read `metrics.tokens` and `metrics.token_statu
 | `missing` | No usable count was reported. |
 | `unknown` | A zero from Hermes or a zero change in Copilot’s session counters can also mean the provider omitted usage. Without an independent measurement, the zero is ambiguous. |
 
-A directly reported Copilot call with zero tokens is complete. If an attempt with a known count is followed by an ambiguous zero, the run keeps the known count and becomes `partial`. Codex can replay the previous call on resume. An unchanged thread total with the same prior call contributes no new count.
+A directly reported Copilot call with zero tokens is complete. If an attempt with a known count is followed by an ambiguous zero, the run keeps the known count and becomes `partial`. Codex can replay the previous call on resume. An unchanged thread total with the same prior call contributes no new count. If the last call changes from a positive count to zero, Galère records that zero. When a tool call and its follow-up answer have only one fresh measurement, the run keeps that count as `partial`.
 
-An absent status gives no completeness guarantee, including for historical runs. Keep their saved counts as recorded. For example, an attempt with 40 input and 8 output followed by a retry with only input contributes 48 tokens with `partial` status. Summing the run’s `input` and `output` fields would overstate the reported total. Copilot’s `copilot_usage` is a session snapshot used to isolate the next request. Exclude it from sums. The grouped `usage` rows sum available counts and do not convey completeness.
+An absent status gives no completeness guarantee, including for historical runs. Keep their saved counts as recorded. For example, an attempt with 40 input and 8 output followed by a retry with only input contributes 48 tokens with `partial` status. Summing the run’s `input` and `output` fields would overstate the reported total. Copilot’s `copilot_usage` stores raw session counters and, when identifiable, separate counters for the configured model. Galère uses these to isolate the next request and include helper models once. Exclude the snapshot from sums. The grouped `usage` rows sum available counts and do not convey completeness.
 
 ### Preview a configuration edit
 
