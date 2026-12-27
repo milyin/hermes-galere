@@ -62,14 +62,6 @@ for (const variant of [{}, { pr: '42', revision: 'a'.repeat(40) }, { base: '/' }
       for (const [name, fragment] of Object.entries(topics)) {
         targets.push(['WebApp help for ' + name, new URL(base + 'docs/' + fragment, origin)])
       }
-      // Older installations still open the public docs after a new plugin is shipped.
-      for (const list of readdirSync(join(root, 'site')).filter((f) => /^help-[\d.]+\.txt$/.test(f))) {
-        for (const link of read(join(root, 'site', list))
-          .trim()
-          .split(/\r?\n/)) {
-          targets.push([list, new URL(base + link, origin)])
-        }
-      }
       for (const [from, url] of targets) {
         const problem = from + ' → ' + url.href
         assert.equal(url.origin, origin, problem)

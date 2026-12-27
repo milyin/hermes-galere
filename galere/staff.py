@@ -265,7 +265,7 @@ def execute(service, staff, action, data):
             # every Worker's prompt into every administrative card response.
             for row in rows:
                 snap = row["snapshot"]
-                if snap and "prepared" in snap:
+                if snap:
                     row["snapshot"] = tx.position(snap)
             return rows
         if action == "configuration":

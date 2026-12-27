@@ -1,4 +1,4 @@
-const GALERE_BUILD = "f95bb19d4c1eb402";
+const GALERE_BUILD = "233f58f2287849d9";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -155,7 +155,6 @@ var names = {
   Architect: "teal",
   Developer: "blue",
   Reviewer: "purple",
-  Merger: "green",
   Technician: "brown",
   RepairService: "red"
 };
@@ -1696,7 +1695,7 @@ function Activation({ project, created = false, restore = false }) {
   const [attempt, update] = useState4();
   const current = state.project?.id === project ? state.project : null;
   const config = current?.config;
-  const workers = Object.values(config?.workers || {}).filter((w) => w.role !== "Merger");
+  const workers = Object.values(config?.workers || {});
   const commands = config?.resources.filter((r) => r.merge?.checks?.length || Object.keys(r.merge?.generators || {}).length) || [];
   const harnesses = [
     ...new Set(workers.filter((w) => w.harness !== "ollama" || w.ollama_shell).map((w) => w.harness))
@@ -2587,13 +2586,12 @@ var countSlots = (prompt) => prompt.match(/(?<!\\)\{\{choices\}\}/g)?.length || 
 function linkedOperation(p, route) {
   return route?.to && p.states[route.to]?.operation;
 }
-var integrates = (node, steps) => node.operation === "merge" || !!node.step && Object.values(steps[node.step]?.choices || {}).some((c) => c.publish === "integration");
 function connects(d, p, node, key, route) {
   if (!routeName(route)) return false;
   const output = d.steps[node.step]?.choices[key]?.publish;
   if (node.operation === "merge" && key === "blocked") return route.wait === "resolution";
   if (node.operation === "merge" && key === "ready") return linkedOperation(p, route) === "close";
-  if (output === "integration" || output === "plan") return linkedOperation(p, route) === "close";
+  if (output === "plan") return linkedOperation(p, route) === "close";
   if (output === "report") return !!route.pipeline && inputOf(d.pipelines[route.pipeline]) === "report";
   if (output === "worklist" || output === "gaps") {
     const target = route.pipeline ? d.pipelines[route.pipeline] : p;
@@ -2622,7 +2620,7 @@ function conditions(node, key, catalog) {
   const fields = requirements(node, key, catalog);
   const kind = node.choices?.[key]?.publish;
   const label2 = own(catalog.publications, kind)?.title;
-  const publication = label2 && (kind === "integration" ? "Approved integration" : "Signed " + label2.toLowerCase());
+  const publication = label2 && "Signed " + label2.toLowerCase();
   return [publication, fields.length ? "Needs " + fields.join(", ") : ""].filter(Boolean).join(" \xB7 ");
 }
 function chosen(value) {
@@ -2737,7 +2735,7 @@ function materialize(d, cfg) {
     states: renamed(p.states, (n) => ({
       ...clean(n),
       ...n.step ? { step: display(d.steps[n.step]) } : {},
-      ...integrates(n, d.steps) ? { requires_closed: true } : {},
+      ...n.operation === "merge" ? { requires_closed: true } : {},
       on: Object.fromEntries(
         entries(n.on).map(([k, r]) => [
           choiceLabel(d, n, k),
@@ -3861,7 +3859,7 @@ function NextAction({ row, queued, terminal }) {
   const reviewer = assigned(row, project.config, "findings");
   const { wait, operation } = row.destination || {};
   const proposing = publishes(node, "proposal");
-  const integrating = operation === "merge" || publishes(node, "integration");
+  const integrating = operation === "merge";
   function advice() {
     if (row.closed)
       return report ? "After " + applying + " recorded your decision in the linked plans, Gal\xE8re closed this investigation. Each umbrella stays open for its own verification." : "Work is complete and local working directories are released. Restart only if you intend to run this card again.";
@@ -4416,7 +4414,6 @@ var shortCount = new Intl.NumberFormat(void 0, { notation: "compact", maximumFra
 var compact = {
   Developer: "Dev",
   Reviewer: "Rev",
-  Merger: "Merge",
   GitHubManager: "GM",
   Architect: "Arch",
   Technician: "Tech",
@@ -5673,7 +5670,6 @@ var description = {
   RepairService: "Investigates failures and records local fixes for this installation.",
   Developer: "Publishes a change for review or sends a report to the Architect.",
   Reviewer: "Checks a delivery or challenges the Architect\u2019s assessment of the whole goal.",
-  Merger: "Legacy App assignment. The built-in merge queue handles delivery without starting this Worker.",
   Architect: "Orders objectives, discusses reports with you and updates the project plan.",
   Custom: "Define the work in this Worker\u2019s prompt and assign it to an operation or schedule."
 };
@@ -5927,7 +5923,7 @@ function AgentForm({ model, data, profile }) {
             ...!d.value.prompt.trim() || d.value.prompt === roleDefault ? { prompt: state.catalog.role_prompts[role] } : {}
           });
         },
-        options: ["Developer", "Reviewer", ...d.value.role === "Merger" ? ["Merger"] : [], "Architect", "Custom"]
+        options: ["Developer", "Reviewer", "Architect", "Custom"]
       }
     ), isStaff ? /* @__PURE__ */ React15.createElement(StaffModels, { data, profile, bind, update }) : /* @__PURE__ */ React15.createElement(
       Input,
@@ -6089,7 +6085,7 @@ function Team({ workflow, installation = false }) {
   const data = useQuery("staff_models", { project: scope });
   const profileFor = (role) => state.profiles.find((p) => p.role === role && p.project === scope && p.managed);
   const form = draft && /* @__PURE__ */ React15.createElement(AgentForm, { model, data, profile: profileFor(draft.name) });
-  const tools2 = new Set(Object.values(cfg?.workers || {}).filter((w) => w.role !== "Merger").map((w) => w.harness));
+  const tools2 = new Set(Object.values(cfg?.workers || {}).map((w) => w.harness));
   const preferred = tools2.size === 1 ? [...tools2][0] : Object.keys(harnessNames).find((key) => state.prerequisites?.[key]);
   const fresh2 = {
     harness: preferred || "codex",
@@ -6102,7 +6098,7 @@ function Team({ workflow, installation = false }) {
   const agents = (group, staff, global = false) => Object.entries(group).map(([name, value]) => {
     const assigned2 = staff ? [] : assignments(cfg, name);
     const profile = staff && profileFor(name);
-    return /* @__PURE__ */ React15.createElement("div", { key: name, className: "gl-line" }, /* @__PURE__ */ React15.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React15.createElement("div", { className: "gl-worker" }, /* @__PURE__ */ React15.createElement("i", { style: { background: paint(name) } }), label(name)), /* @__PURE__ */ React15.createElement("p", null, description[staff ? name : value.role]), staff ? /* @__PURE__ */ React15.createElement(StaffSelection, { data, profile, value }) : value.role !== "Merger" && /* @__PURE__ */ React15.createElement("p", null, value.role, " \xB7 ", harnessNames[value.harness], " \xB7 ", value.model || "Default model", " \xB7 ", value.effort), !staff && /* @__PURE__ */ React15.createElement("small", null, assigned2.join(" \xB7 ") || "Unassigned \xB7 add to an operation or schedule"), !!value.prompt && value.prompt !== state.catalog.role_prompts[value.role] && /* @__PURE__ */ React15.createElement("div", null, /* @__PURE__ */ React15.createElement("small", null, "Custom instructions"))), !staff && Object.hasOwn(project.config.workers, name) && /* @__PURE__ */ React15.createElement(Button, { tone: "small", "aria-label": "Memory \xB7 " + label(name), onClick: () => view(name) }, "Memory"), staff && profile && /* @__PURE__ */ React15.createElement(
+    return /* @__PURE__ */ React15.createElement("div", { key: name, className: "gl-line" }, /* @__PURE__ */ React15.createElement("div", { className: "gl-grow" }, /* @__PURE__ */ React15.createElement("div", { className: "gl-worker" }, /* @__PURE__ */ React15.createElement("i", { style: { background: paint(name) } }), label(name)), /* @__PURE__ */ React15.createElement("p", null, description[staff ? name : value.role]), staff ? /* @__PURE__ */ React15.createElement(StaffSelection, { data, profile, value }) : /* @__PURE__ */ React15.createElement("p", null, value.role, " \xB7 ", harnessNames[value.harness], " \xB7 ", value.model || "Default model", " \xB7 ", value.effort), !staff && /* @__PURE__ */ React15.createElement("small", null, assigned2.join(" \xB7 ") || "Unassigned \xB7 add to an operation or schedule"), !!value.prompt && value.prompt !== state.catalog.role_prompts[value.role] && /* @__PURE__ */ React15.createElement("div", null, /* @__PURE__ */ React15.createElement("small", null, "Custom instructions"))), !staff && Object.hasOwn(project.config.workers, name) && /* @__PURE__ */ React15.createElement(Button, { tone: "small", "aria-label": "Memory \xB7 " + label(name), onClick: () => view(name) }, "Memory"), staff && profile && /* @__PURE__ */ React15.createElement(
       Button,
       {
         tone: "small",
@@ -6233,7 +6229,7 @@ function JobEdit({ model }) {
         onChange: (agent) => update({ agent, assignment: d.cfg.workers[agent]?.role === "Architect" ? "plan" : "routine" }),
         options: [
           ["GitHubManager", "GitHub Manager"],
-          ...Object.keys(d.cfg.workers).filter((k) => d.cfg.workers[k].role !== "Merger")
+          ...Object.keys(d.cfg.workers)
         ]
       }
     ),
@@ -6465,7 +6461,7 @@ function useLibrary() {
   const create = (source) => {
     const original = source && d.steps[source];
     const key = fresh(d.steps, original ? display(original).slice(0, 39) + "Copy" : "operation", cfg.steps);
-    const worker = Object.keys(cfg.workers).find((n) => cfg.workers[n].role === "Custom") || Object.keys(cfg.workers).find((n) => cfg.workers[n].role !== "Merger") || Object.keys(cfg.workers)[0];
+    const worker = Object.keys(cfg.workers).find((n) => cfg.workers[n].role === "Custom") || Object.keys(cfg.workers)[0];
     const s = original ? copy(original) : {
       worker,
       prompt: slot,
@@ -6855,7 +6851,6 @@ function Choose({ id: id2, result, replace = false }) {
   const commit = () => {
     if (!step || current || problem) return;
     const target = old ? id2 : step.name;
-    if (step.operation === "merge" || worker && cfg.workers[d.steps[key].worker].role === "Merger") step.requires_closed = true;
     action(
       (next) => {
         const pipeline = next.pipelines[pipe];
@@ -6941,7 +6936,7 @@ function StepFields({ id: id2 }) {
   );
   const invalid = nameError(p.states, id2, "position");
   const contract = catalog.checks[node.operation || node.wait];
-  const fixed = closed(node) || integrates(node, d.steps);
+  const fixed = closed(node);
   return /* @__PURE__ */ React18.createElement("div", { className: "gl-inline gl-stack gl-step-fields" }, /* @__PURE__ */ React18.createElement("div", { className: "gl-form" }, /* @__PURE__ */ React18.createElement(
     Input,
     {
@@ -6982,7 +6977,8 @@ function Route({ id: id2, k, sequence }) {
   const loop = route.to && sequence.indexOf(route.to) <= sequence.indexOf(id2);
   const fixed = node.operation && fixedRoute("operation", k);
   const invalid = problem?.pipe === pipe && problem.step === id2 && problem.result === k;
-  const publication = node.operation === "merge" && k === "ready" ? "integration" : bound?.choices?.[k]?.publish;
+  const publication = bound?.choices?.[k]?.publish;
+  const closes = node.operation === "merge" && k === "ready";
   const allowed = (r) => connects(d, p, node, k, r);
   const destinations = sequence.filter((to) => allowed({ to }));
   const transferrable = Object.entries(d.pipelines).filter(([pipeline]) => allowed({ pipeline }));
@@ -7028,7 +7024,7 @@ function Route({ id: id2, k, sequence }) {
       !!transferrable.length && /* @__PURE__ */ React18.createElement("optgroup", { label: "Transfer this card" }, transferrable.map(([name, target]) => /* @__PURE__ */ React18.createElement("option", { key: name, value: "pipeline." + name }, "Pipeline ", display(target)))),
       node.step && !publication && /* @__PURE__ */ React18.createElement("option", { value: "wait.resolution" }, "Wait for resolution")
     )),
-    /* @__PURE__ */ React18.createElement("div", { className: "gl-wire-action" }, !fixed && !route.wait && !["report", "plan", "integration"].includes(publication) && /* @__PURE__ */ React18.createElement(Insert, { id: id2, result: k }), route.pipeline && !incompatible && /* @__PURE__ */ React18.createElement(
+    /* @__PURE__ */ React18.createElement("div", { className: "gl-wire-action" }, !fixed && !route.wait && !closes && !["report", "plan"].includes(publication) && /* @__PURE__ */ React18.createElement(Insert, { id: id2, result: k }), route.pipeline && !incompatible && /* @__PURE__ */ React18.createElement(
       Button,
       {
         tone: "small ghost",
@@ -7082,7 +7078,7 @@ function Step({ id: id2, sequence }) {
       " ",
       /* @__PURE__ */ React18.createElement("code", null, label2),
       /* @__PURE__ */ React18.createElement(Icon, { name: "right", size: 14 })
-    ), /* @__PURE__ */ React18.createElement("small", null, p.entry === id2 && /* @__PURE__ */ React18.createElement("strong", null, "Start \xB7 "), node.step ? "Operation \xB7 " + display(d.steps[node.step]) : node.wait ? "Wait for a decision" : "Automatic check", node.stackable && " \xB7 Stacking allowed", (node.requires_closed || closed(node) || integrates(node, d.steps)) && " \xB7 Needs closed prerequisites"), /* @__PURE__ */ React18.createElement("div", { className: "gl-step-actions" }, /* @__PURE__ */ React18.createElement(
+    ), /* @__PURE__ */ React18.createElement("small", null, p.entry === id2 && /* @__PURE__ */ React18.createElement("strong", null, "Start \xB7 "), node.step ? "Operation \xB7 " + display(d.steps[node.step]) : node.wait ? "Wait for a decision" : "Automatic check", node.stackable && " \xB7 Stacking allowed", (node.requires_closed || closed(node)) && " \xB7 Needs closed prerequisites"), /* @__PURE__ */ React18.createElement("div", { className: "gl-step-actions" }, /* @__PURE__ */ React18.createElement(
       Button,
       {
         tone: "ghost small",
@@ -8632,13 +8628,8 @@ function ProjectView({ page, visit }) {
     /* @__PURE__ */ React23.createElement(Page, { key: visit, scoped: true })
   );
 }
-function staleOverview(reply) {
-  if (reply?.ok) return recoveryFor(reply.value) === "restart";
-  return reply?.ok === false && reply.error === "This data needs a newer Gal\xE8re. Restore the matching plugin version.";
-}
 function recoveryFor(overview) {
-  if (!overview?.build) return "restart";
-  if (!overview.installed_build) return "incomplete";
+  if (!overview?.build || !overview.installed_build) return "incomplete";
   if (overview.build !== overview.installed_build) return "restart";
   return overview.build !== GALERE_BUILD ? "reload" : "";
 }
@@ -8727,7 +8718,7 @@ function App({ ctx, selection }) {
       const gateway = () => host2.request("plugin.galere.webapp", { route, body }, timeoutMs);
       if (direct.current) return gateway();
       const reply = await ctx.rest("/" + route, { method: "POST", body, timeoutMs });
-      if (route === "view" && body.action === "overview" && staleOverview(reply)) {
+      if (route === "view" && body.action === "overview" && reply?.ok && recoveryFor(reply.value) === "restart") {
         try {
           const live2 = await gateway();
           if (live2?.ok && live2.value?.build && live2.value.build === live2.value.installed_build) {

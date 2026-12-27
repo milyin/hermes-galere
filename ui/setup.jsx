@@ -1241,7 +1241,7 @@ export function Activation({ project, created = false, restore = false }) {
   const [attempt, update] = useState()
   const current = state.project?.id === project ? state.project : null
   const config = current?.config
-  const workers = Object.values(config?.workers || {}).filter((w) => w.role !== 'Merger')
+  const workers = Object.values(config?.workers || {})
   const commands = config?.resources.filter((r) => r.merge?.checks?.length || Object.keys(r.merge?.generators || {}).length) || []
   const harnesses = [
     ...new Set(workers.filter((w) => w.harness !== 'ollama' || w.ollama_shell).map((w) => w.harness)),

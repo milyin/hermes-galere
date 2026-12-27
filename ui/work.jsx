@@ -1592,7 +1592,7 @@ function NextAction({ row, queued, terminal }) {
   const reviewer = assigned(row, project.config, 'findings')
   const { wait, operation } = row.destination || {}
   const proposing = publishes(node, 'proposal')
-  const integrating = operation === 'merge' || publishes(node, 'integration')
+  const integrating = operation === 'merge'
   function advice() {
     if (row.closed)
       return report

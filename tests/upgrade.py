@@ -14,15 +14,11 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-from galere.store import NEWER_DATABASE
-
 from .browser_engine import add_browser_options, browser_target, launch
 from .local_model import codex_home, endpoint
 from .native import Native, commit_fixture, git, isolated, until
 from .native_browser import open_galere, webapp_context
 
-# Galère 0.8.0 opens schema 5 before the new gateway migrates it to schema 6.
-BASE = "bc16a403c4c4bcbbe9c25275f5b5313433068122"
 REPO = "milyin/hermes-galere"
 PATCHED = ("patched", "patched-cli")
 CASES = ("fresh", "force", "update", "unopened", "repair", *PATCHED)
@@ -72,13 +68,9 @@ def document_requests(page):
         observed.clear()
 
 
-def value(response, *, overview=False):
+def value(response):
     assert response.status == 200, f"Galère HTTP {response.status}"
     body = response.json()
-    if overview and body == {"ok": False, "error": NEWER_DATABASE}:
-        # The old HTTP mount cannot report its build. Require the current gateway
-        # to serve the overview and both checks, just as for a stale build.
-        return {}
     assert body.get("ok") is True, "Galère rejected the request: " + str(body.get("error"))[:180]
     return body["value"]
 
@@ -154,7 +146,7 @@ def check_page(native, page, build, label, shots, *, reload=False):
         try:
             with page.expect_response(request_for("view", "overview"), timeout=60000) as initial:
                 app = open_galere(native, page, reload=reload)
-            mounted = value(initial.value, overview=True)
+            mounted = value(initial.value)
             return verify_setup(native, app, page, build, label, shots, mounted, http, rpc)
         finally:
             page.remove_listener("response", collect)
@@ -341,13 +333,22 @@ def exercise(root, source, hermes, dist, engine, case, base, shots, systemd, pub
         GIT_TERMINAL_PROMPT="0",
     )
     native = Native(root, hermes, systemd)
-    if case in PATCHED:
+    if case in PATCHED or (case != "fresh" and not base):
         work = root / "next"
         git(root, "clone", "--no-hardlinks", "--quiet", str(source), str(work))
-        base = git(work, "rev-parse", "HEAD")
-        with (work / "galere/prompts/Technician.md").open("a") as out:
-            out.write("\nOverlapping upstream instruction.\n")
-        commit_fixture(work, "Change the repaired file on the same version")
+        prompt = work / "galere/prompts/Technician.md"
+        original = prompt.read_text()
+        if case in PATCHED:
+            base = git(work, "rev-parse", "HEAD")
+            prompt.write_text(original + "\nOverlapping upstream instruction.\n")
+            commit_fixture(work, "Change the repaired file on the same version")
+        else:
+            # Exercise a fast-forward between two builds of the current format.
+            prompt.write_text(original + "\nTemporary test instruction.\n")
+            base = commit_fixture(work, "Create a different build for the installed gateway")
+            prompt.write_text(original)
+            commit_fixture(work, "Restore the release under test")
+            assert git(work, "rev-parse", "HEAD^{tree}") == git(source, "rev-parse", "HEAD^{tree}")
         source = work
     # Both CLI paths consume the same moving main branch. A pinned --ref would
     # silently keep the old revision, and a public repository would change over time.
@@ -499,7 +500,7 @@ def main():
     parser.add_argument("--hermes", type=Path, default=shutil.which("hermes"))
     parser.add_argument("--webapp-dist", type=Path, required=True)
     parser.add_argument("--case", choices=CASES, help="Run only this scenario (default: all)")
-    parser.add_argument("--base", default=BASE, help="Local Git revision to replace")
+    parser.add_argument("--base", help="Local revision with the same database format to replace")
     parser.add_argument(
         "--published",
         action="store_true",
@@ -513,6 +514,8 @@ def main():
     args = parser.parse_args()
     if args.published and args.case not in {"fresh", "force", "repair"}:
         parser.error("--published requires --case fresh, force or repair and public HEAD checked out.")
+    if args.published and args.case != "fresh" and not args.base:
+        parser.error("Provide a compatible --base for a published upgrade.")
     if not args.hermes or not (args.webapp_dist / "index.html").is_file():
         parser.error("Provide the installed Hermes CLI and a built WebApp renderer.")
     target = browser_target(parser, args)

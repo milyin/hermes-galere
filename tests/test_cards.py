@@ -35,7 +35,7 @@ def test_dependency_gate_is_mechanical(tmp_path):
     live = {r["card"]: k for k, r in lab.pending.items()}
     lab.reply(live[b])
     lab.engine.tick()
-    assert lab.board()[b]["waiting"] == [a] and lab.board()[b]["step"] == 1
+    assert lab.board()[b]["waiting"] == [a] and lab.board()[b]["node"] == "review"
     assert len(lab.pending) == 1
     lab.act("Developer")
     lab.act("Reviewer", "accept")
@@ -77,7 +77,7 @@ def test_one_closed_prerequisite_can_be_combined_with_a_stack(tmp_path):
     assert lab.active("Developer")["card"] == task
     lab.operator("card.dependencies", card=task, dependencies=[a, b], require_closed=[b])
     lab.act("Developer")
-    assert not lab.pending and lab.board()[task]["step"] == 1
+    assert not lab.pending and lab.board()[task]["node"] == "review"
     lab.tool("dependencies", card=task, dependencies=[a, b], require_closed=[])
     lab.engine.tick()
     assert lab.active("Reviewer")["card"] == task
@@ -126,9 +126,6 @@ def test_transitive_inheritance_and_replacing_edges(tmp_path):
 def test_project_priority_draws_again_for_each_card(tmp_path, monkeypatch):
     lab = Lab(tmp_path, slots=2, priority=9)
     other = lab.service.projects.create(project(name="B", slots=2), paused=False)
-    # Simulate a project cached before the priority setting existed.
-    with lab.store.transaction() as tx:
-        tx.execute("UPDATE projects SET config=json_remove(config, '$.priority') WHERE id=?", other)
     low = lab.create()
     high = lab.create(priority=10)
     lab.create(priority=-1)
@@ -271,7 +268,7 @@ def test_late_result_does_not_advance(tmp_path, action):
     if action == "delete":
         assert not lab.board()
     else:
-        assert lab.board()[card]["step"] == 0
+        assert lab.board()[card]["node"] == "develop"
 
 
 def test_take_and_dialogue_freeze_until_release(tmp_path):
@@ -646,7 +643,7 @@ def test_staff_obey_machine_limits_without_consuming_project_slots(tmp_path):
 
 
 def test_only_project_or_worker_schedules():
-    for role in ["ProjectManager", "Technician", "Merger"]:
+    for role in ["ProjectManager", "Technician", "MergeQueue"]:
         with pytest.raises(Error):
             Project.parse(project(schedules=dict(job=dict(agent=role, cron="* * * * *"))))
 
@@ -764,7 +761,7 @@ def test_closed_card_releases_read_only_fixtures_without_changing_active_work(tm
     original.chmod(0o444)
     live.chmod(0o555)
     try:
-        for worker in ("Developer", "Merger"):
+        for worker in ("Developer", "Reviewer"):
             results = closed / worker / "benchmark" / "results"
             results.mkdir(parents=True)
             (results / "link").symlink_to(live, target_is_directory=True)
@@ -821,7 +818,14 @@ def test_cleanup_failure_does_not_hold_other_cards(tmp_path, monkeypatch):
 
 def test_workspace_aliases_must_be_unique():
     with pytest.raises(Error, match="checkout directory"):
-        Project.parse(project(repositories=[dict(name="org/repo--a"), dict(name="org--repo/a")]))
+        Project.parse(
+            project(
+                resources=[
+                    dict(type="github_repository", name="org/repo--a"),
+                    dict(type="github_repository", name="org--repo/a"),
+                ]
+            )
+        )
 
 
 @pytest.mark.parametrize("value", ["relative", "~/work", "/", "/folder/../other", "/bad\x00name"])

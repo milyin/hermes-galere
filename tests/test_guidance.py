@@ -76,7 +76,11 @@ def test_api_keeps_field_locations_without_raw_input(browser):
     assert "bad@email" not in text and "pattern" not in text and "missing,something" not in text
     assert "1–128" in result["fields"]["slots"]
     result = client(
-        "/action", json=dict(action="create", data={"config": project(repositories=[{"name": "bad url"}])})
+        "/action",
+        json=dict(
+            action="create",
+            data={"config": project(resources=[{"type": "github_repository", "name": "bad url"}])},
+        ),
     ).json()
     assert set(result["fields"]) == {"resources.0.name"}
     assert "owner/repository" in result["error"]
@@ -206,7 +210,7 @@ def test_owner_side_field_errors_survive_a_profile_switch(browser, monkeypatch):
     client, lab = browser
     monkeypatch.setattr(host, "installation", lambda: (lab.store, lab.profile))
     monkeypatch.setattr(host, "hermes", lambda store, _cmd, _flag, nonce, **kw: owner.apply(store, nonce))
-    payload = project(repositories=[dict(name="demo/project", branch="bad branch")])
+    payload = project(resources=[dict(type="github_repository", name="demo/project", branch="bad branch")])
     result = client("/action", json=dict(action="verify", data=dict(config=payload))).json()
     assert not result["ok"] and "resources.0.branch" in result["fields"]
     with lab.store.transaction(read=True) as tx:

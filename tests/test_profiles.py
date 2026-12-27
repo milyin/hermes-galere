@@ -89,7 +89,9 @@ def test_matching_project_names_keep_separate_manager_pairs(setup_profiles):
 @pytest.mark.parametrize("label, suffix", [("工具", "widgets"), ("X" * 100, "x" * 54)])
 def test_manager_name_fits_hermes(setup_profiles, label, suffix):
     app = setup_profiles
-    pid = app.projects.create(project_config(name=label, repositories=[dict(name="demo/Widgets")]))
+    pid = app.projects.create(
+        project_config(name=label, resources=[dict(type="github_repository", name="demo/Widgets")])
+    )
     assert host.provision(app.store, "ProjectManager", pid) == "galere-pm-" + suffix
 
 
@@ -277,52 +279,13 @@ def test_control_targets_only_the_secondary(tmp_path, monkeypatch, secondary):
     assert reload.call_args_list == expected
 
 
-@pytest.mark.parametrize("role, prefix", [("GitHubManager", "gm"), ("ProjectManager", "pm")])
-def test_legacy_manager_build_check_and_refresh(managed, tmp_path, monkeypatch, capsys, role, prefix):
-    store, reload, _, gm = managed
-    project = gm["project"]
-    name = f"galere-{prefix}-{project[:12]}"
-    directory = tmp_path / "profiles" / name
-    (directory / "plugins").mkdir(parents=True)
-    (directory / "plugins/galere").symlink_to(host.PACKAGE, target_is_directory=True)
+def test_manager_requires_the_registered_project_suffix(managed):
+    store, reload, _, manager = managed
     with store.transaction() as tx:
-        tx.execute("DELETE FROM profiles WHERE name=?", gm["name"])
-        tx.execute("DELETE FROM options WHERE name=?", "profile-suffix-" + project)
-        tx.execute("INSERT INTO profiles VALUES(?,?,?,1)", name, role, project)
-        tx.set_option("profile-build-" + name, OLD)
-        row = tx.one("SELECT * FROM profiles WHERE name=?", name)
-        assert not host.owns_profile_name(tx, dict(row, managed=0))
-        assert not host.owns_profile_name(tx, dict(row, project="b" * 20))
-        assert not host.owns_profile_name(tx, dict(row, project=project[:12]))
-        other_role = "ProjectManager" if role == "GitHubManager" else "GitHubManager"
-        assert not host.owns_profile_name(tx, dict(row, role=other_role))
-        assert not host.owns_profile_name(
-            tx, dict(row, role="Technician", name=f"galere-technician-{project[:12]}")
-        )
-
-    def attach(store, *args, profile, timeout):
-        assert args == ("gateway", "attach", "--json")
-        return SimpleNamespace(stdout=json.dumps({"profile": profile}))
-
-    monkeypatch.setattr(host, "hermes", attach)
-    reports = []
-
-    def status(attachment):
-        target = attachment["profile"]
-        build = OLD if target == name and not reload.called else BUILD
-        reports.append((target, build))
-        return dict(version=VERSION, build=build, installed_build=BUILD)
-
-    monkeypatch.setattr(activation, "_plugin_status", status)
-    profiles.check(BUILD, refresh=True)
-    reload.assert_called_once()
-    assert reload.call_args.args[1] == directory
-    assert [build for target, build in reports if target == name] == [OLD, BUILD]
-    assert "in 2 managed Staff profiles" in capsys.readouterr().out
-    with store.transaction(read=True) as tx:
-        assert tx.option("profile-build-" + name) == BUILD
-        assert tx.option("profile-suffix-" + project) is None
-        assert tx.one("SELECT * FROM profiles WHERE name=?", name) == row
+        assert host.owns_profile_name(tx, manager)
+        tx.execute("DELETE FROM options WHERE name=?", "profile-suffix-" + manager["project"])
+        assert not host.owns_profile_name(tx, manager)
+    reload.assert_not_called()
 
 
 @pytest.fixture

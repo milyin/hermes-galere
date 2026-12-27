@@ -61,6 +61,8 @@ Workers are named coding agents. Galère starts the Worker’s chosen harness an
 | Reviewer | Checks a proposed delivery in its own local checkout. Before accepting, clears temporary files across [all Workers on the card](CONFIGURATION.md#project-scratch-directory) and preserves unpublished work. On an umbrella, independently tests the integrated goal and challenges the Architect’s decision, including for a whole release. | After proposed code or an Architect’s completion assessment |
 | Architect | Maintains [umbrella issues](CARDS.md#umbrella-issues), ranks goals, checks for regressions and partial merges, assesses completed task lists and [discusses reports with you](CARDS.md#decide-what-to-do-with-a-report). | On reports, on individual goals and in a daily project-wide review with optional earlier checks |
 
+![Workflow Team lists Developer, Reviewer and Architect as the default Workers.](images/team.png)
+
 After approval, the [merge queue](CARDS.md#merge-queues) runs Git and configured checks. It uses no Worker slot, session or model. The Developer handles conflicts that require a decision.
 
 A **harness** is the program Galère uses to start and resume a Worker. In [Workflow → Team](PIPELINES.md#choose-a-model-and-instructions), you could choose Codex CLI for Developer and GitHub Copilot CLI for Reviewer. Each keeps a separate conversation on the same card. A **model** is the AI that program calls. **Reasoning effort** is a request to that model for how much reasoning to use. Check model support before overriding the default.

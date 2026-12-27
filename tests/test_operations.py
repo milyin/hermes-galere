@@ -639,12 +639,15 @@ def test_manual_run_at_same_tick_and_clean_fresh_schedule(tmp_path):
         assert tx.one("SELECT reason FROM occurrences ORDER BY at DESC LIMIT 1")["reason"] == "running"
 
 
-def test_reject_future_schema(tmp_path):
+@pytest.mark.parametrize("version", [0, 5, 6, 999])
+def test_reject_unsupported_schema_without_modifying_it(tmp_path, version):
     store = Store(tmp_path)
     with sqlite3.connect(store.path) as db:
-        db.execute("PRAGMA user_version=999")
-    with pytest.raises(Error, match="newer"):
+        db.execute(f"PRAGMA user_version={version}")
+    original = store.path.read_bytes()
+    with pytest.raises(Error, match="Unsupported Galère database format"):
         Store(tmp_path)
+    assert store.path.read_bytes() == original
 
 
 def state_tool(lab):
@@ -850,7 +853,7 @@ def hermes_repair(tmp_path, monkeypatch):
     from .fake import item
 
     repo = upstream.REPOSITORY
-    lab = Lab(tmp_path / "lab", repositories=[dict(name=repo, branch="release")])
+    lab = Lab(tmp_path / "lab", resources=[dict(type="github_repository", name=repo, branch="release")])
     tool = state_tool(lab)
     source = tmp_path / "hermes"
     source.mkdir()

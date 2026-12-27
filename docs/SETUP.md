@@ -91,7 +91,7 @@ Keep the default `plugins.isolation` value of `in_process` for this plugin. The 
 
 Codex runs commands without asking you to approve each one. It can reach the same network destinations and change the same files as the operating system account running Hermes, including files outside the checkout. Use trusted repositories and review the issues eligible for automation. Your [approval on GitHub](CARDS.md#approval-and-delivery) is still required for delivery.
 
-If you changed your Codex settings solely for an older Galère installation, you can restore your previous preferences after updating. Operating system permissions and managed Codex policies still apply. If Codex cannot grant the requested access, Galère reports the problem.
+Operating system permissions and managed Codex policies still apply. If Codex cannot grant the requested access, Galère reports the problem.
 
 **Check again** verifies the session without running your code. It cannot test your subscription, every model or the project’s build commands. Try a [small first issue](FIRST-ISSUE.md) before assigning more work.
 
@@ -419,6 +419,8 @@ If removal reports a saved result, leave the scheduler enabled so it can collect
 
 ### Verify an update
 
+Check the [database and configuration requirements](CONFIGURATION.md#upgrading) before installing an update. This build requires database format 7. It refuses incompatible data without modifying it.
+
 In the default Hermes profile, open **Settings → Updates → Check for updates**. Choose **Update Galère** and confirm, or run the same installer on the gateway machine.
 
 ```sh
@@ -467,7 +469,7 @@ To confirm a particular Git revision, supply `--expect` followed by the first 7 
 
 If the source was pinned with `--ref`, Hermes can retain that commit even after `--force`. To move a deliberate GitHub pin, review the new commit first, then include `--ref` and its full 40-character SHA on the install command. Check the result with `hermes galere-check --expect` followed by that SHA. Leave `--ref` off ordinary first installs to follow upstream updates.
 
-If `hermes galere-check` itself is unknown, check the installed source and version with `hermes plugins list` and `hermes plugins doctor galere`. The check is available from Galère 0.1.1 in the default in-process plugin mode. A successful Plugin Doctor run checks code in a separate process. The live gateway can still have an earlier API loaded.
+If `hermes galere-check` itself is unknown, check the installed source and version with `hermes plugins list` and `hermes plugins doctor galere`. Use the default in-process plugin mode. A successful Plugin Doctor run checks code in a separate process. The live gateway can still have an earlier API loaded.
 
 ### Which workflow will my existing cards use?
 

@@ -13,7 +13,11 @@ def scenarios(w, folder=None):
     ids = random.Random(42)
     home.store.ident = lambda: f"{ids.getrandbits(80):020x}"
     project = home.create(
-        name="Portside", repositories=[{"name": "portside/example"}, {"name": "portside/docs"}]
+        name="Portside",
+        resources=[
+            {"type": "github_repository", "name": "portside/example"},
+            {"type": "github_repository", "name": "portside/docs"},
+        ],
     )
     home.service.projects.pause(project, False)
     home.scheduler(None, True, 1)
@@ -69,7 +73,7 @@ def scenarios(w, folder=None):
         w.audit(f"merge-queues-{width}")
 
     w.page.set_viewport_size(dict(width=1280, height=860))
-    second = home.create(name="Harbor", repositories=[{"name": "portside/example"}])
+    second = home.create(name="Harbor", resources=[{"type": "github_repository", "name": "portside/example"}])
     w.click("Refresh")
     w.nav("Merge Queues")
     w.contains("Shared by ")

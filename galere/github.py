@@ -424,18 +424,18 @@ def _workflow_duties(cfg, duties):
                 record = cfg["steps"][state["step"]]
                 phases = steps.outputs(record)
                 duties.setdefault(record["worker"], set()).update(
-                    "MergeQueue" if op == "integration" else steps.role_for(op) for op in phases.values()
+                    steps.role_for(op) for op in phases.values()
                 )
 
 
 def assignments(cfg, repo, *, captured=()):
-    """Include the old step bindings of open cards using today's App identities."""
+    """Use current App identities for every open card’s captured assignments."""
     groups = {}
     duties = {}
     _workflow_duties(cfg, duties)
     for snapshot in captured:
         _workflow_duties(snapshot, duties)
-        for name, worker in snapshot.get("workers", {}).items():
+        for name, worker in snapshot["workers"].items():
             duties.setdefault(name, set()).add(worker["role"])
     for job in cfg.get("schedules", {}).values():
         if job.get("assignment") == "plan":
@@ -494,11 +494,11 @@ def permission_gaps(roles, grants):
         expected["issues"] = "write"
     elif "MergeQueue" in roles:
         expected["issues"] = "read"
-    if roles & {"Developer", "Merger", "MergeQueue"}:
+    if roles & {"Developer", "MergeQueue"}:
         expected["contents"] = "write"
     elif roles & {"Architect", "Reviewer", "GitHubManager"}:
         expected["contents"] = "read"
-    if roles & {"GitHubManager", "Developer", "Merger", "Reviewer", "Architect", "MergeQueue"}:
+    if roles & {"GitHubManager", "Developer", "Reviewer", "Architect", "MergeQueue"}:
         expected["pull_requests"] = "write" if roles & {"Developer", "MergeQueue"} else "read"
     return [
         f"{key.replace('_', ' ')} ({level})"

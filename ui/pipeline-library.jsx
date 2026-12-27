@@ -34,7 +34,6 @@ function useLibrary() {
     const key = fresh(d.steps, original ? display(original).slice(0, 39) + 'Copy' : 'operation', cfg.steps)
     const worker =
       Object.keys(cfg.workers).find((n) => cfg.workers[n].role === 'Custom') ||
-      Object.keys(cfg.workers).find((n) => cfg.workers[n].role !== 'Merger') ||
       Object.keys(cfg.workers)[0]
     const s = original
       ? copy(original)

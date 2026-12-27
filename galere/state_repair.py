@@ -12,7 +12,7 @@ from .store import Error, encode
 OBJECTS = {
     "cards": (
         "id",
-        "phase reason purpose failures step priority title links generation dependencies require_closed",
+        "phase reason purpose failures priority title links generation dependencies require_closed",
     ),
     "projects": ("id", "paused sync_message last_sync"),
     "runs": ("id", "state message cancel"),
@@ -94,7 +94,7 @@ def _validate(tx, row, view, changes):
             valid = type(value) in (float, int) or (value is None and field not in {"due", "seen"})
         elif field in {"dependencies", "require_closed"}:
             valid = isinstance(value, list) and all(isinstance(v, str) for v in value)
-        elif field in {"step", "priority", "failures", "generation", "paused"}:
+        elif field in {"priority", "failures", "generation", "paused"}:
             valid = type(value) is int and -(2**63) <= value < 2**63
         elif field == "links":
             valid = bool(cards.links(value))
@@ -119,9 +119,9 @@ def _validate(tx, row, view, changes):
         cards._fields(updated["title"], updated["priority"])
         if (
             updated["purpose"] not in {"task", "resend"}
-            or min(updated["step"], updated["failures"], updated["generation"] - 1) < 0
+            or min(updated["failures"], updated["generation"] - 1) < 0
         ):
-            raise Error("Check the card purpose, step, failures and generation")
+            raise Error("Check the card purpose, failures and generation")
         if changes.get("phase") == "closed":
             item = cards.board(tx, row["project"])[row["id"]]
             if (

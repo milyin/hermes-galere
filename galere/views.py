@@ -91,7 +91,7 @@ def card_views(tx, project):
         if row["closed"]:
             continue
         position = cards.live_position(row, cfg)
-        if position and "active" in position:
+        if position:
             try:
                 step = pipelines.step(position)
             except KeyError:
@@ -104,8 +104,6 @@ def card_views(tx, project):
 
 
 def _assignment(node):
-    if pipelines.is_merge(node):
-        return {"operation": "merge"}
     return {k: node[k] for k in ("worker", "operation", "wait") if k in node}
 
 
@@ -144,7 +142,7 @@ def _installation(choices, selected, tx):
                 "current": _step_link(workflow, row["active_pipeline"], row["node"]),
                 "outcome": _step_link(workflow, row["last_outcome_pipeline"], row["last_outcome_step"]),
             }
-            if snapshot and "active" in snapshot:
+            if snapshot:
                 row["selection"] = {"input": snapshot["pipelines"][snapshot["active"]].get("input")}
         board["cards"] = list(rows)
     return boards
@@ -181,7 +179,7 @@ def summary(tx, project="", staff=None, *, compact=False, installation=False):
         # each set of prepared instructions once, even for long-lived boards.
         for row in rows:
             snap = row["snapshot"]
-            if snap and "prepared" in snap:
+            if snap:
                 row["snapshot"] = tx.position(snap)
                 shared[snap["revision"]] = tx.workflows[selected, snap["revision"]]
     return {

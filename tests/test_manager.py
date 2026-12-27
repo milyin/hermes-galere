@@ -6,7 +6,7 @@ from galere import documents, prompts, queues, runtime, workspace
 from galere.config import Project
 from galere.github import canonical, reference
 from galere.manager import InvalidAgreement, Manager
-from galere.store import Error, encode
+from galere.store import Error
 
 from .fake import HEAD, ISSUE, PR, Lab, item, project
 from .test_cards import change
@@ -71,24 +71,36 @@ def review_again(lab, card):
     return note
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_restart_review_revalidates_the_existing_delivery_through_confirmation(tmp_path, legacy):
+def test_restart_review_revalidates_the_existing_delivery_through_confirmation(tmp_path):
     lab = Lab(tmp_path)
     card = deliver(lab)
-    if legacy:
-        with lab.store.transaction() as tx:
-            tx.execute("UPDATE runs SET metrics=json_remove(metrics, '$.delivery_heads') WHERE card=?", card)
     change(lab, lambda cfg: cfg["workers"]["Developer"].update(model="new-model"))
     review_again(lab, card)
     lab.boot()
-    merger = agreement(lab, card)
-    assert merger["generation"] == 2
-    assert merger["context"]["evidence"]["pulls"][PR]["head"] == HEAD
+    queued = agreement(lab, card)
+    assert queued["generation"] == 2
+    assert queued["context"]["evidence"]["pulls"][PR]["head"] == HEAD
     manager = Manager(lab.store, lab.project, lab.forge)
     manager.preflight(lab.board()[card])
     lab.forge.pulls[PR]["body"] = ISSUE
     with pytest.raises(InvalidAgreement, match="signed Developer"):
         manager.preflight(lab.board()[card])
+
+
+def test_restart_review_requires_the_original_delivery_receipt(tmp_path):
+    lab = Lab(tmp_path)
+    card = deliver(lab)
+    with lab.store.transaction() as tx:
+        tx.execute(
+            """UPDATE runs SET metrics=json_remove(metrics, '$.delivery_heads')
+               WHERE card=? AND json_extract(metrics, '$.published')='delivery'""",
+            card,
+        )
+    review = start_review_again(lab, card)
+    lab.forge.report(review)
+    manager = Manager(lab.store, lab.project, lab.forge)
+    with pytest.raises(Error, match="fresh Developer publication"):
+        manager.check_review(review, dict(task=ISSUE, delivery=PR))
 
 
 def test_restart_review_of_operator_pr_needs_new_comment_and_review(tmp_path):
@@ -243,7 +255,13 @@ def deliver_pair(lab):
 @pytest.mark.parametrize("start", ["develop", None])
 @pytest.mark.parametrize("addition", ["reply", "edit", "preflight"])
 def test_restart_review_rejects_late_delivery(tmp_path, start, addition):
-    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/consumer")])
+    lab = Lab(
+        tmp_path,
+        resources=[
+            dict(type="github_repository", name="demo/project"),
+            dict(type="github_repository", name="demo/consumer"),
+        ],
+    )
     card, both = deliver_pair(lab)
     restart_for_rework(lab, card, start)
     republish(lab, HEAD)
@@ -287,7 +305,13 @@ def test_restart_review_rejects_late_delivery(tmp_path, start, addition):
 
 
 def test_restart_review_cannot_restore_an_earlier_pr_after_republication(tmp_path):
-    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/consumer")])
+    lab = Lab(
+        tmp_path,
+        resources=[
+            dict(type="github_repository", name="demo/project"),
+            dict(type="github_repository", name="demo/consumer"),
+        ],
+    )
     card, both = deliver_pair(lab)
     review = start_review_again(lab, card)
     lab.forge.report(review, url=OTHER, head="b" * 40)
@@ -305,7 +329,13 @@ def test_restart_review_cannot_restore_an_earlier_pr_after_republication(tmp_pat
 
 
 def test_restart_review_excludes_old_publications_on_a_pr_added_during_rework(tmp_path):
-    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/consumer")])
+    lab = Lab(
+        tmp_path,
+        resources=[
+            dict(type="github_repository", name="demo/project"),
+            dict(type="github_repository", name="demo/consumer"),
+        ],
+    )
     card, both = deliver_pair(lab)
     restart_for_rework(lab, card, "develop")
     republish(lab, HEAD)
@@ -328,7 +358,13 @@ def test_restart_review_excludes_old_publications_on_a_pr_added_during_rework(tm
 
 
 def test_repeated_restart_review_keeps_the_whole_delivery_and_requires_new_reviews(tmp_path):
-    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/consumer")])
+    lab = Lab(
+        tmp_path,
+        resources=[
+            dict(type="github_repository", name="demo/project"),
+            dict(type="github_repository", name="demo/consumer"),
+        ],
+    )
     card = deliver(lab, (PR, OTHER))
     for _ in range(2):
         review = start_review_again(lab, card)
@@ -490,11 +526,17 @@ def test_external_intake_and_operator_feedback(tmp_path):
     lab.engine.tick()
     assert lab.active("Reviewer")["context"]["links"]["feedback"] == feedback["html_url"]
     assert lab.tool("feedback", card=key, evidence=feedback["html_url"]) == "already routed"
-    assert lab.board()[key]["step"] == 1
+    assert lab.board()[key]["node"] == "review"
 
 
 def test_manager_records_issue_prerequisites_before_dispatch_and_reconciles_pr_comments(tmp_path):
-    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/consumer")])
+    lab = Lab(
+        tmp_path,
+        resources=[
+            dict(type="github_repository", name="demo/project"),
+            dict(type="github_repository", name="demo/consumer"),
+        ],
+    )
     baseline = deliver(lab)
     issue = "https://github.com/demo/consumer/issues/12"
     lab.forge.open(url=issue)
@@ -751,7 +793,13 @@ def test_operator_can_approve_own_pr_at_independently_reviewed_head(tmp_path, bo
 
 
 def test_pr_approval_comment_only_covers_its_own_delivery(tmp_path):
-    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/consumer")])
+    lab = Lab(
+        tmp_path,
+        resources=[
+            dict(type="github_repository", name="demo/project"),
+            dict(type="github_repository", name="demo/consumer"),
+        ],
+    )
     card, pull, approval = self_authored(lab, (PR, OTHER))
     with pytest.raises(InvalidAgreement, match="current head"):
         lab.tool("confirm", card=card, comment=approval["html_url"])
@@ -766,7 +814,13 @@ def test_pr_approval_comment_only_covers_its_own_delivery(tmp_path):
 
 
 def test_manager_selects_approval_separately_for_each_operator_pr(tmp_path):
-    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/consumer")])
+    lab = Lab(
+        tmp_path,
+        resources=[
+            dict(type="github_repository", name="demo/project"),
+            dict(type="github_repository", name="demo/consumer"),
+        ],
+    )
     card, _, first = self_authored(lab, (PR, OTHER))
     second = operator_comment(lab.forge.pulls[OTHER], OTHER)
     with pytest.raises(InvalidAgreement):
@@ -904,7 +958,7 @@ def invalidate_preflight(lab, card, monkeypatch, prepare):
     prepare(lab.store, r)  # Material left by a previous run before the queue starts.
     lab.forge.pulls[PR]["head"]["sha"] = "3" * 40
     monkeypatch.setattr(runtime, "GitHub", lambda *_: lab.forge)
-    monkeypatch.setattr(runtime.codex, "execute", lambda *_: pytest.fail("No Merger allowed"))
+    monkeypatch.setattr(runtime.codex, "execute", lambda *_: pytest.fail("Queue must not start a model"))
 
     class Apps:
         client = None
@@ -992,40 +1046,14 @@ def test_restart_during_stale_closure_check_supersedes_approval(tmp_path, monkey
     assert lab.forge.issues[ISSUE]["state"] == "open"
 
 
-def historical_signature(lab, run):
-    """Provide evidence from a Merger that ran before the queue upgrade."""
-    cfg = dict(
-        identity=run["config"]["identity"],
-        role="Merger",
-        harness="codex",
-        model="test",
-        effort="high",
-        version="previous",
-        publications={"ready": "integration"},
-    )
-    cfg["signature"] = prompts.signature(dict(worker="Merger", config=cfg))
-    with lab.store.transaction() as tx:
-        tx.execute(
-            """INSERT INTO runs(id,request,project,card,generation,worker,kind,purpose,state,config,
-                    context,start,handled,result)
-               VALUES(?,?,?,?,?,'Merger','worker','task','finished',?,'{}',?,1,'ready')""",
-            tx.ident(),
-            tx.ident(),
-            run["project"],
-            run["card"],
-            run["generation"],
-            encode(cfg),
-            tx.at,
-        )
-    return cfg["signature"]
-
-
-def test_coordinated_repositories_and_mechanical_change(tmp_path):
+def test_coordinated_repositories_use_the_queue_identity(tmp_path):
     lab = Lab(
         tmp_path,
-        apps=dict(default=A, review=B, integration=C),
-        repositories=[
-            dict(name=name, identities={"Reviewer": "review", "MergeQueue": "integration"})
+        apps=dict(default=A, review=B, queue=C),
+        resources=[
+            dict(
+                type="github_repository", name=name, identities={"Reviewer": "review", "MergeQueue": "queue"}
+            )
             for name in ("demo/project", "demo/consumer")
         ],
     )
@@ -1041,23 +1069,7 @@ def test_coordinated_repositories_and_mechanical_change(tmp_path):
     lab.forge.merge(run)
     Manager(lab.store, lab.project, lab.forge).preflight(lab.board()[card])
     lab.forge.merge(run, url=OTHER)
-    second = lab.forge.pulls[OTHER]
-    second["head"]["sha"] = "b" * 40
     lab.act("Merge queue")
-    with pytest.raises(Error, match="Merger"):
-        lab.tool("close", card=card)
-    second["comments_log"].append(
-        item(
-            "admin[bot]",
-            OTHER + "#issuecomment-44",
-            "Retargeted consumer ref from "
-            + HEAD
-            + " to "
-            + "b" * 40
-            + "\n"
-            + historical_signature(lab, run),
-        )
-    )
     assert lab.tool("close", card=card)
     assert [r["actor"] for r in lab.trace if r["operation"] == "github.writes"] == [
         "example[bot]",
@@ -1075,7 +1087,7 @@ def test_coordinated_repositories_and_mechanical_change(tmp_path):
     ("problem", "expected_error"),
     [
         (None, None),
-        ("missing_mapping", "signed Merger publication"),
+        ("changed_head", "differs from the approved delivery"),
         ("dismissed", "Approval was withdrawn"),
         ("replacement_review", "configured operator"),
         ("wrong_author", "configured operator"),
@@ -1083,7 +1095,7 @@ def test_coordinated_repositories_and_mechanical_change(tmp_path):
         ("wrong_target", "must land on its configured target"),
     ],
 )
-def test_verify_landing_when_recorded_approval_moves_to_adjusted_head(tmp_path, problem, expected_error):
+def test_verify_landing_requires_the_original_approval_and_revision(tmp_path, problem, expected_error):
     lab = Lab(tmp_path)
     card = deliver(lab)
     run = agreement(lab, card)
@@ -1093,21 +1105,17 @@ def test_verify_landing_when_recorded_approval_moves_to_adjusted_head(tmp_path, 
     assert before["acceptance"]["pulls"][PR]["approval"] == review["html_url"]
     assert before["acceptance"]["pulls"][PR]["head"] == HEAD
     lab.forge.merge(run)
-    adjusted = "b" * 40
-    pull["head"]["sha"] = adjusted
-    review["commit_id"] = adjusted
-    if problem != "missing_mapping":
+    if problem == "changed_head":
+        adjusted = "b" * 40
+        pull["head"]["sha"] = adjusted
+        review["commit_id"] = adjusted
         pull["comments_log"].append(
-            item(
-                run["config"]["identity"]["demo/project"],
-                PR + "#issuecomment-44",
-                f"Mechanically integrated {HEAD} as {adjusted}\n" + historical_signature(lab, run),
-            )
+            item(run["config"]["identity"]["demo/project"], PR + "#issuecomment-44", f"{HEAD} to {adjusted}")
         )
     if problem in {"dismissed", "replacement_review", "wrong_author", "other_revision"}:
         # A later valid approval passes the current-head check. The original
         # review must still independently satisfy the recorded agreement.
-        lab.forge.approve(head=adjusted)
+        lab.forge.approve(head=HEAD)
     if problem == "dismissed":
         review["state"] = "DISMISSED"
     elif problem == "replacement_review":
@@ -1125,7 +1133,7 @@ def test_verify_landing_when_recorded_approval_moves_to_adjusted_head(tmp_path, 
         assert lab.forge.issues[ISSUE]["state"] == "open" and not lab.board()[card]["closed"]
     else:
         # The source may already have been closed manually. Verification should
-        # complete the original saved route without running Merger again.
+        # complete the original saved route without publishing twice.
         lab.forge.issues[ISSUE]["state"] = "closed"
         assert lab.tool("close", card=card) == card
         after = lab.board()[card]

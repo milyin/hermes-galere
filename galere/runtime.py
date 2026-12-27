@@ -375,7 +375,7 @@ def verify_worker(manager, run, raw, *, original=None, check=lambda: None):
     """A Worker owns its conclusions. A valid reply follows one configured edge."""
     result = protocol.decode(raw, run)
     output = steps.publication(run["config"], result["status"])
-    if output and output != "integration":
+    if output:
         try:
             extra = _publication(manager, run, result, raw, output, original, check)
         except (Unavailable, harness.Interrupted, InvalidAgreement, roadmap.Reassess):
@@ -505,7 +505,7 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
             from . import integration
 
             cfg = run["context"]["project"]
-            grants = apps.grants(cfg, run["context"]["identity"])
+            grants = apps.grants(cfg, "MergeQueue")
             log = logs.Log(store, run, grants.values())
             manager = Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg, apps=apps)
             raw = ""
@@ -551,8 +551,6 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
                 manager = Manager(store, run["project"], GitHub(cfg, grants, apps.client), cfg)
                 original = roadmap.before_assessment(manager, run)
                 check()
-            if steps.has(run["config"], "integration") and run["purpose"] != "dialogue":
-                raise Error("This older reservation must be retried through the merge queue.")
             raw, metrics = worker_turn(store, run, checkout, log, check, duration, on_abort)
         raw = logs.redact(raw, grants.values())
         if local:

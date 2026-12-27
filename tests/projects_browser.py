@@ -32,7 +32,10 @@ def scenarios(w):
     home.now += 1
     second = home.create(
         name="Handbook",
-        repositories=[{"name": "team/guide"}, {"name": "team/docs", "branch": "release"}],
+        resources=[
+            {"type": "github_repository", "name": "team/guide"},
+            {"type": "github_repository", "name": "team/docs", "branch": "release"},
+        ],
     )
     home.scheduler(None, True, 1)
     cards = {}

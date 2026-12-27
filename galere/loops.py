@@ -25,9 +25,6 @@ def record(tx, row, run, status):
         reset(tx, row["id"])
         return
     config = run["config"]
-    # A supervisor finishing a pre-graph reply has no placement to count.
-    if not config.get("pipeline") or not config.get("step"):
-        return
     state = read(tx, row)
     pos = config["pipeline"] + "/" + config["step"]
     state["counts"][pos] = state["counts"].get(pos, 0) + 1
@@ -54,7 +51,7 @@ def repeated(tx, row):
         return None
     state = read(tx, row)
     key = snap["active"] + "/" + snap["state"]
-    limit = snap.get("loop_limit", 3)
+    limit = snap["loop_limit"]
     if state["counts"].get(key, 0) < limit:
         return None
     state["paused"] = key

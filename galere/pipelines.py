@@ -132,7 +132,7 @@ def _node(key, state, registry, kind):
         raise ValueError(f"{key} · Supply every declared outcome of the selected operation or wait.")
 
 
-def validate(pipes, registry, workers):
+def validate(pipes, registry):
     for name in pipes:
         if not isinstance(pipes[name].get("entry"), str):
             raise ValueError(f"{name} · Choose an entry step.")
@@ -211,7 +211,7 @@ def validate(pipes, registry, workers):
                 f"{name} / {sorted(unseen)[0]} · Unreachable step. Add an incoming route or remove it."
             )
     _automatic_cycles(pipes, edges)
-    _evidence_paths(pipes, edges, registry, workers)
+    _evidence_paths(pipes, edges, registry)
 
 
 def _automatic_cycles(pipes, edges):
@@ -234,15 +234,10 @@ def _automatic_cycles(pipes, edges):
         raise ValueError(" / ".join(sorted(auto)[0]) + " · An automatic loop needs a Worker or event.")
 
 
-def is_merge(state):
-    """Existing projects can still have a captured integration publication."""
-    return state.get("operation") == "merge" or steps.has(state, "integration")
-
-
 def _required_evidence(state, proof=""):
     if state.get("operation") == "close":
         return proof if proof in {"local", "objective"} else "verified"
-    if is_merge(state):
+    if state.get("operation") == "merge":
         return "delivery"
     if steps.has(state, "plan"):
         return "proposal"
@@ -278,7 +273,7 @@ def starting_steps(cfg, name):
     }
 
 
-def _evidence_paths(pipes, edges, registry, workers):
+def _evidence_paths(pipes, edges, registry):
     # Validate authority across all routes, including handoffs and retries.
     states = {
         (key, pos): steps.bind(node, registry)
@@ -287,19 +282,11 @@ def _evidence_paths(pipes, edges, registry, workers):
     }
     for key, s in states.items():
         name, state = key
-        if "worker" in s:
-            if steps.has(s, "integration") != (workers[s["worker"]].role == "Merger"):
-                raise ValueError(
-                    f"{name} / {state} · Reserve the Merger for approved delivery and declare an integration result."
-                )
-            if steps.has(s, "integration") and not s.get("requires_closed"):
-                raise ValueError(f"{name} / {state} · Wait for all prerequisites before integration.")
         for choice, target in edges[key].items():
             op = states[target].get("operation")
             output = s.get("publications", {}).get(choice)
-            if s.get("operation") == "merge" and choice == "ready":
-                output = "integration"
-            if output in {"plan", "integration"} and op != "close":
+            approved = output == "plan" or (s.get("operation") == "merge" and choice == "ready")
+            if approved and op != "close":
                 raise ValueError(f"{name} / {state} · Send the approved work directly to closure.")
             if output == "report" and pipes[target[0]].get("input") != "report":
                 raise ValueError(f"{name} / {state} · Send the investigation to a report pipeline.")
@@ -339,10 +326,7 @@ def _evidence_paths(pipes, edges, registry, workers):
                     next_proof = "declined"
                 if steps.has(s, "proposal"):
                     next_proof = ""
-                if steps.has(s, "plan", "integration") and steps.publication(s, signal) not in {
-                    "plan",
-                    "integration",
-                }:
+                if steps.has(s, "plan") and steps.publication(s, signal) != "plan":
                     next_proof = ""
                 if "publications" in s:
                     publication = s["publications"].get(signal)
@@ -353,7 +337,6 @@ def _evidence_paths(pipes, edges, registry, workers):
                         "findings": "reviewed",
                         "gaps": "",
                         "plan": "verified",
-                        "integration": "verified",
                     }.get(publication, next_proof)
             todo.append((target, next_proof, owner))
 
@@ -449,7 +432,7 @@ def destination(snap, result):
 def phase(snap):
     """Internal scheduling and command guards. Display the graph position directly."""
     state = step(snap)
-    if is_merge(state):
+    if state.get("operation") == "merge":
         return "delivery"
     if "operation" in state:
         return {"subtasks": "tracking", "prerequisites": "prerequisites"}.get(state["operation"], "verify")
@@ -460,8 +443,3 @@ def phase(snap):
     if steps.has(state, "plan"):
         return "report_apply"
     return "work"
-
-
-def number(snap):
-    states = definition(snap)["states"]
-    return sum(1 for k in list(states)[: list(states).index(snap["state"])] if "worker" in states[k])

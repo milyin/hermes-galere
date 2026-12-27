@@ -12,7 +12,7 @@ from galere.manager import Manager
 from galere.projects import History
 from galere.store import Error, encode
 
-from .fake import ISSUE, PR, Lab, legacy_merger, project
+from .fake import ISSUE, PR, Lab, project
 from .test_manager import intake
 from .test_projects import config, git, setup, upstream
 from .test_reports import REPORT, comment, propose, start
@@ -113,10 +113,9 @@ def test_publications_cannot_lose_their_destination_or_bypass_approval(
         Project.parse(cfg)
 
 
-def test_only_the_approved_operation_can_hold_an_integration_grant():
+def test_review_and_delivery_need_separate_operations():
     cfg = defaults()
-    legacy_merger(cfg)
-    cfg["steps"]["merge"]["choices"]["decline"]["publish"] = "delivery"
+    cfg["steps"]["review"]["choices"]["decline"]["publish"] = "delivery"
     with pytest.raises(Error, match="separate operations"):
         Project.parse(cfg)
 
@@ -423,8 +422,6 @@ def test_custom_review_name_routes_to_configured_acceptance(tmp_path):
     cfg = defaults()
     rename_choice(cfg, "develop", "review", "accept", "passed")
     rename_choice(cfg, "develop", "develop", "ready", "publish")
-    legacy_merger(cfg)
-    rename_choice(cfg, "develop", "merge", "ready", "integrated")
     lab = Lab(tmp_path, **cfg)
     card = intake(lab)
     lab.forge.publish(lab.active("Developer"))
@@ -442,7 +439,7 @@ def test_custom_review_name_routes_to_configured_acceptance(tmp_path):
         ("develop", "publish"),
         ("review", "passed"),
         ("decision", "approve"),
-        ("merge", "integrated"),
+        ("merge", "ready"),
         ("close", "closed"),
     ]
 
