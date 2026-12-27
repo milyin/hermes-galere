@@ -110,8 +110,6 @@ def _observe(store):
         return
     repairs._require_current(host.PACKAGE)
     if base and (patches.replacement(base) or repairs._git(host.PACKAGE, "status", "--porcelain")):
-        if not local and patches.adopt_legacy(store):
-            return
         raise Error("The checkout contains unrecorded edits.")
     decisions = []
     for row in rows:
@@ -119,7 +117,7 @@ def _observe(store):
         if (
             row["status"] == "proposed"
             and not details.get("applied_build")
-            and (details.get("build") == build and details.get("base_revision", base) == base)
+            and (details.get("build") == build and details["base_revision"] == base)
         ):
             continue
         decisions.append((row, *_decision(store, row)))

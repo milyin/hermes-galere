@@ -12,7 +12,7 @@ from galere.github import GitHubResponseError, Unavailable
 from galere.projects import History
 from galere.store import Error, encode
 
-from .fake import HEAD, ISSUE, PR, Lab, legacy_merger, project
+from .fake import HEAD, ISSUE, PR, Lab, project
 from .test_manager import deliver, intake
 from .test_planning import CHILD, SECOND, approve, assessment, candidate, objective
 from .test_projects import config
@@ -21,7 +21,7 @@ from .test_reports import REPORT, comment, propose
 
 def named():
     cfg = Project.parse(project())
-    roles = {"Developer": "Builder", "Reviewer": "Auditor", "Architect": "Planner", "Merger": "Integrator"}
+    roles = {"Developer": "Builder", "Reviewer": "Auditor", "Architect": "Planner"}
     cfg["workers"] = {roles[k]: v for k, v in cfg["workers"].items()}
     cfg["workers"]["Tester"] = {"role": "Custom", "prompt": "Compare the release benchmarks."}
     for step in cfg["steps"].values():
@@ -938,14 +938,13 @@ def check_form_consistency(run, schema):
             verify({**body, "links": {}}, False)
 
 
-@pytest.mark.parametrize(("state", "result"), [("audit", "accept"), ("merge", "ready")])
-def test_review_and_merge_keep_all_original_deliveries(state, result):
-    cfg = legacy_merger(named(), "ship")
+def test_review_keeps_all_original_deliveries():
+    cfg = named()
     links = {"task": ISSUE, "delivery": PR, "delivery-2": PR + "4"}
-    data = {"pipeline": "ship", "state": state, "links": links}
+    data = {"pipeline": "ship", "state": "audit", "links": links}
 
     def check(refs):
-        body = {"request": "preview", "status": result, "links": refs}
+        body = {"request": "preview", "status": "accept", "links": refs}
         return protocol.preview(cfg, {**data, "reply": encode(body)})
 
     assert check(links)["destination"]

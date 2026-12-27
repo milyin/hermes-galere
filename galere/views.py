@@ -91,7 +91,7 @@ def card_views(tx, project):
         if row["closed"]:
             continue
         position = cards.live_position(row, cfg)
-        if position and "active" in position:
+        if position:
             try:
                 step = pipelines.step(position)
             except KeyError:
@@ -104,8 +104,6 @@ def card_views(tx, project):
 
 
 def _assignment(node):
-    if pipelines.is_merge(node):
-        return {"operation": "merge"}
     return {k: node[k] for k in ("worker", "operation", "wait") if k in node}
 
 
@@ -144,7 +142,7 @@ def _installation(choices, selected, tx):
                 "current": _step_link(workflow, row["active_pipeline"], row["node"]),
                 "outcome": _step_link(workflow, row["last_outcome_pipeline"], row["last_outcome_step"]),
             }
-            if snapshot and "active" in snapshot:
+            if snapshot:
                 row["selection"] = {"input": snapshot["pipelines"][snapshot["active"]].get("input")}
         board["cards"] = list(rows)
     return boards
@@ -181,7 +179,7 @@ def summary(tx, project="", staff=None, *, compact=False, installation=False):
         # each set of prepared instructions once, even for long-lived boards.
         for row in rows:
             snap = row["snapshot"]
-            if snap and "prepared" in snap:
+            if snap:
                 row["snapshot"] = tx.position(snap)
                 shared[snap["revision"]] = tx.workflows[selected, snap["revision"]]
     return {
@@ -275,8 +273,12 @@ def health(tx):
         "now": tx.at,
         "pulse": tx.option("pulse"),
         "sample": tx.one("SELECT * FROM samples ORDER BY at DESC LIMIT 1"),
-        "problems": tx.all("""SELECT id,project,name,title,phase AS stop,reason,step,pipeline,snapshot,hold
-                   FROM cards WHERE deleted IS NULL AND phase IN ('blocked','invalid','stalled') LIMIT 100"""),
+        "problems": tx.all(
+            """SELECT id,project,name,title,phase AS stop,reason,pipeline,snapshot,hold,
+                      json_extract(coalesce(snapshot,selection),'$.state') AS node,
+                      coalesce(json_extract(coalesce(snapshot,selection),'$.active'),pipeline) AS active_pipeline
+               FROM cards WHERE deleted IS NULL AND phase IN ('blocked','invalid','stalled') LIMIT 100"""
+        ),
         "incidents": tx.all("""SELECT *, (SELECT name FROM cards WHERE id=events.card) AS card_name FROM events WHERE kind IN
                 ('health.escalated','pipeline.invalid','schedule.skipped','run.failed','sync.failed','workspace.cleanup_failed')
                 ORDER BY seq DESC LIMIT 40"""),

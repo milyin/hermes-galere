@@ -5,13 +5,13 @@ from copy import deepcopy
 
 import pytest
 
-from galere import cards, prompts, queues, workspace
+from galere import cards, prompts, queues, views, workspace
 from galere import pipelines as flow
 from galere.config import Project
 from galere.scheduler import slots
 from galere.store import Error, encode
 
-from .fake import ISSUE, PR, Lab, legacy_merger, project, queued_delivery
+from .fake import ISSUE, PR, Lab, project, queued_delivery
 from .queue_fixture import REPO, SECOND, TARGET, resource
 from .test_cards import change
 from .test_manager import OTHER
@@ -375,6 +375,20 @@ def test_restart_cannot_skip_evidence_through_an_intermediate_check_or_umbrella_
             lab.operator("card.restart", card=key, step=step)
 
 
+def test_missing_assessment_reports_the_named_review_position(tmp_path):
+    lab = Lab(tmp_path)
+    goal = objective(lab)
+    with lab.store.transaction() as tx:
+        cfg = tx.project(lab.project)["config"]
+        cards.change(tx, tx.card(goal), **cards.queued(cfg, "umbrella", target="review"))
+    assert lab.engine.reserve_next(lab.project) is None
+    with lab.store.transaction(read=True) as tx:
+        (problem,) = views.health(tx)["problems"]
+    assert problem["id"] == goal and problem["stop"] == "invalid"
+    assert (problem["active_pipeline"], problem["node"]) == ("umbrella", "review")
+    assert "umbrella / review" in problem["reason"]
+
+
 def test_technician_repair_before_admission_keeps_a_card_on_the_live_queue(tmp_path):
     lab = Lab(tmp_path)
     card = lab.create()
@@ -574,24 +588,24 @@ def test_no_stale_decision_or_missing_prerequisite_can_enter_queue(tmp_path):
     assert not lab.board()[queued]["run"]
 
 
-def test_mixed_installation_uses_queue_with_previous_identity(tmp_path):
-    cfg = legacy_merger(Project.parse(project()))
-    cfg["apps"]["old"] = dict(id=2, installation=2, slug="former")
-    cfg["resources"][0]["identities"]["Merger"] = "old"
+def test_queue_reserves_only_the_configured_app_without_a_worker(tmp_path):
+    cfg = Project.parse(project())
+    cfg["apps"]["publisher"] = dict(id=2, installation=2, slug="queue")
+    cfg["resources"][0]["identities"]["MergeQueue"] = "publisher"
     lab = Lab(tmp_path, **cfg)
     with lab.store.transaction() as tx:
         first = queued_delivery(tx, lab.project, 1, {PR: "main"})
     lab.engine.dispatch()
     active = lab.active(queues.NAME)
     assert active["card"] == first and active["kind"] == "merge"
-    assert active["config"]["identity"][REPO] == "former[bot]"
+    assert active["config"]["identity"][REPO] == "queue[bot]"
     assert "harness" not in active["config"] and not active["session"]
     assert lab.service.read("overview", {})["cards"][0]["destination"] == {"operation": "merge"}
     lab.act(queues.NAME, "decline", reason="Fix the source conflict")
     assert lab.active("Developer")["context"]["reason"] == "Fix the source conflict"
 
 
-def test_old_local_authorization_does_not_wait_forever_or_authorize_a_push(tmp_path):
+def test_local_card_cannot_authorize_remote_delivery(tmp_path):
     lab = Lab(tmp_path)
     card = lab.create()
     with lab.store.transaction() as tx:
@@ -600,10 +614,6 @@ def test_old_local_authorization_does_not_wait_forever_or_authorize_a_push(tmp_p
         cards.enter(tx, row, dict(row["snapshot"], state="decision"))
     with pytest.raises(Error, match="verified pull request approvals"):
         lab.operator("card.accept", card=card, delivery=True)
-    with lab.store.transaction() as tx:
-        cards.command(tx, lab.project, card, "accept", dict(delivery=True, evidence={"operator": "WebApp"}))
-    lab.engine.dispatch()
-    assert not lab.pending
     assert lab.board()[card]["phase"] == "approval" and not lab.board()[card]["acceptance"]
 
 

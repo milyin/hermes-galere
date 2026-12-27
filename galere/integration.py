@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from urllib.parse import quote
 
-from . import cards, host, logs, pipelines, queues
+from . import cards, host, logs, queues
 from .github import GitHubResponseError, InvalidAgreement, Unavailable, cli_environment, reference
 from .merge_git import Candidate, Rework
 from .store import Error, encode
@@ -59,7 +59,7 @@ class Integration:
                 or row["run"] != run["id"]
                 or row["generation"] != run["generation"]
                 or row["phase"] != "delivery"
-                or not pipelines.is_merge(cards.current(row))
+                or cards.current(row).get("operation") != "merge"
                 or row["acceptance"] != run["context"]["evidence"]
                 or row["links"] != run["context"]["links"]
             ):

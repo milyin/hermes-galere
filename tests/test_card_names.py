@@ -6,13 +6,20 @@ import pytest
 
 from galere import documents
 from galere.projects import History
-from galere.store import Error, Store
+from galere.store import Error
 
 from .fake import ISSUE, Lab, project
 
 
 def test_manager_and_manual_creation_use_project_rules_once(tmp_path):
-    lab = Lab(tmp_path, card_prefix="PR", repositories=[dict(name="demo/project"), dict(name="demo/tools")])
+    lab = Lab(
+        tmp_path,
+        card_prefix="PR",
+        resources=[
+            dict(type="github_repository", name="demo/project"),
+            dict(type="github_repository", name="demo/tools"),
+        ],
+    )
     other = ISSUE.replace("project", "tools")
     for url in (ISSUE, other, ISSUE + "2"):
         lab.forge.open(url)
@@ -114,26 +121,3 @@ def test_renaming_a_closed_card_preserves_its_end_time(tmp_path):
     assert not lab.service.read("stats", dict(start=lab.epoch + 20, end=lab.now()))["lanes"]
     (lane,) = lab.service.read("stats", dict(start=lab.epoch, end=lab.now()))["lanes"]
     assert lane["name"] == "TEST-renamed" and lane["to"] == lab.epoch + 10
-
-
-def test_upgrade_assigns_names_once_without_changing_existing_work(tmp_path):
-    lab = Lab(tmp_path)
-    first = lab.create(links={"task": ISSUE})
-    second = lab.create(dependencies=[first])
-    lab.engine.tick()
-    run = lab.active("Developer")
-    oversized = ISSUE + "0" * 64
-    third = lab.create(links={"task": oversized})
-    with lab.store.transaction() as tx:
-        tx.execute("DROP INDEX card_name")
-        tx.execute("ALTER TABLE cards DROP COLUMN name")
-        tx.execute("UPDATE projects SET config=json_remove(config,'$.card_prefix','$.github_card_name')")
-        tx.execute("PRAGMA user_version=5")
-    for _ in range(2):
-        with Store(lab.store.root).transaction(read=True) as tx:
-            assert tx.card("TEST-1")["id"] == tx.run(run["id"])["card"] == first
-            assert tx.card("TEST-local-2")["id"] == second
-            legacy = tx.card("TEST-local-3")
-            assert legacy["id"] == third and legacy["source"] == oversized
-            assert tx.one("SELECT * FROM dependencies") == dict(card=second, prerequisite=first)
-            assert tx.project(lab.project)["config"]["github_card_name"] == "issue"

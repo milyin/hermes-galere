@@ -31,7 +31,7 @@ def category(row):
 
 def current(row):
     snap = row.get("snapshot") or {}
-    return flow.step(snap) if "active" in snap else row.get("selection") or {}
+    return flow.step(snap) if snap else row.get("selection") or {}
 
 
 def default_pipeline(cfg, kind):
@@ -72,9 +72,7 @@ def queued(cfg, name, *, manual=False, target=None, position=None, revise=None):
     for key in ("operation", "wait"):
         if key in node:
             selection[key] = node[key]
-    return dict(
-        pipeline=name, selection=selection, phase=flow.phase(pos), step=flow.number(pos), snapshot=None
-    )
+    return dict(pipeline=name, selection=selection, phase=flow.phase(pos), snapshot=None)
 
 
 def live_position(row, cfg):
@@ -100,7 +98,7 @@ def bind(tx, row, project):
     if selected := row["selection"]:
         snap.update(active=selected["active"], state=selected["state"])
     ready = flow.prepare(project["config"], snap, row["project"], project["revision"])
-    change(tx, row, snapshot=ready, phase=flow.phase(ready), step=flow.number(ready))
+    change(tx, row, snapshot=ready, phase=flow.phase(ready))
     tx.event(
         "pipeline.captured",
         row["project"],
@@ -351,8 +349,7 @@ def board(tx, project):
         child["dependencies"].append(parent["id"])
         children[child["id"]].add(parent["id"])
         view = live_position(child, cfg)
-        # Archived cards can still have pre-graph positions.
-        state = flow.step(view) if view and "active" in view else {}
+        state = flow.step(view) if view else {}
         can_stack = (
             not state.get("requires_closed")
             and (child["snapshot"] or not (child["selection"] or {}).get("passed_prerequisites"))
@@ -406,12 +403,12 @@ def board(tx, project):
             if visits.get("paused"):
                 row["loop"] = {
                     "position": visits["paused"],
-                    "limit": snap.get("loop_limit", 3),
+                    "limit": snap["loop_limit"],
                     "path": visits["path"],
                 }
         row["eligible"] = bool(
             row["phase"] in RUNNABLE
-            and (not snap or current(row).get("worker") and not flow.is_merge(current(row)))
+            and (not snap or current(row).get("worker"))
             and not (row["run"] or row["hold"] or row["waiting"])
         )
     return rows
@@ -434,8 +431,8 @@ def dependency_ids(tx, project, values, field):
 def dependencies(tx, row, targets, *, require_closed=...):
     targets = dependency_ids(tx, row["project"], targets, "dependencies")
     if require_closed is ...:
-        # Older callers may reconcile the same set repeatedly. Keep an existing
-        # requirement until explicitly cleared or the edge itself is removed.
+        # Reconciliation preserves a closure requirement until the caller clears
+        # it explicitly or removes the dependency.
         require_closed = set(tx.option("require-closed-" + row["id"], ())).intersection(targets)
     else:
         require_closed = dependency_ids(tx, row["project"], require_closed, "require_closed")
@@ -479,8 +476,8 @@ def create(tx, ident, project, data, *, source=None, kind="task"):
         name = card_names.allocate(tx.conn, cfg, base, generated=True)
     card = ident()
     tx.execute(
-        """INSERT INTO cards(id,project,name,title,source,links,priority,pipeline,phase,selection,step,created,changed)
-                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        """INSERT INTO cards(id,project,name,title,source,links,priority,pipeline,phase,selection,created,changed)
+                  VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
         card,
         project,
         name,
@@ -491,7 +488,6 @@ def create(tx, ident, project, data, *, source=None, kind="task"):
         pipeline,
         initial["phase"],
         encode(initial["selection"]),
-        initial["step"],
         tx.at,
         tx.at,
     )
@@ -509,7 +505,6 @@ def change(tx, row, **fields):
     for key in fields:
         if key not in {
             "priority",
-            "step",
             "phase",
             "hold",
             "links",
@@ -604,7 +599,7 @@ def _reset(tx, row, pending):
     change(
         tx,
         row,
-        **(pending or dict(phase="work", step=0, snapshot=None, selection=None)),
+        **(pending or dict(phase="work", snapshot=None, selection=None)),
         links={"task": row["source"]} if row["source"] else row["links"],
         generation=row["generation"] + 1,
         hold="",
@@ -688,7 +683,6 @@ def enter(tx, row, snap, *, reason="", links=None, approval=None, run=None):
         row,
         snapshot=snap,
         phase=phase,
-        step=flow.number(snap),
         links=refs,
         purpose="task",
         acceptance=approval,
@@ -761,10 +755,7 @@ def advance(tx, row, result, *, links=None, reason="", run=None):
     else:
         node = flow.step(snap)
         if "worker" in node:
-            keep = not steps.has(node, "plan", "integration") or steps.publication(node, result) in {
-                "plan",
-                "integration",
-            }
+            keep = not steps.has(node, "plan") or steps.publication(node, result) == "plan"
         else:
             keep = result not in {"revise", "decline", "stale", "invalid"}
         enter(tx, row, new, links=links, reason=reason, approval=row["acceptance"] if keep else None, run=run)
@@ -779,19 +770,6 @@ def settle(tx, project, *, before_advance, updating_plans=False):
         pos = live_position(row, cfg)
         node = flow.step(pos) if pos else {}
         op = node.get("operation")
-        # A manual approval saved by an earlier release has no verified PR
-        # revisions. Return it to the decision instead of waiting indefinitely.
-        if flow.is_merge(node) and not (row["acceptance"] or {}).get("pulls"):
-            reason = "The merge queue needs verified PR approvals. Review the delivery again."
-            if "stale" in node["on"]:
-                decision = before_advance(tx, row, "stale")
-                if decision is True:
-                    advance(tx, row, "stale", reason=reason)
-                elif decision is not False:
-                    return decision
-            else:
-                change(tx, row, phase="blocked", reason=reason, acceptance=None)
-            continue
         if op == "subtasks" and row["unfinished"]:
             loops.reset(tx, row["id"])
         if (
@@ -828,7 +806,7 @@ def reject_evidence(tx, row, reason, *, before_enter=None):
     positions = [
         flow.destination(snap, k)
         for k, kind in steps.publications(current(row)).items()
-        if steps.duty(kind) in {"integration", "proposal", "plan", "assessment", "findings"}
+        if steps.duty(kind) in {"proposal", "plan", "assessment", "findings"}
     ]
     if not positions:
         raise Error("Missing check for a changed precondition.")
@@ -933,9 +911,7 @@ def _repair(tx, row, cfg, name):
     if not step:
         raise Error("Repair requires a compatible step.")
     updated.update(active=active, state=step)
-    change(
-        tx, row, snapshot=updated, phase=flow.phase(updated), step=flow.number(updated), failures=0, reason=""
-    )
+    change(tx, row, snapshot=updated, phase=flow.phase(updated), failures=0, reason="")
     tx.event("card.repair", project, card=row["id"], worker=current(row).get("worker"), phase=row["phase"])
     return None
 
@@ -1123,7 +1099,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
                 not isinstance(state, str)
                 or state not in spec["states"]
                 or (explicit and "worker" not in spec["states"][state])
-                or steps.has(spec["states"][state], "integration", "plan")
+                or steps.has(spec["states"][state], "plan")
             ):
                 raise Error("Choose a step in this card's pipeline")
             if row["snapshot"]:
@@ -1174,7 +1150,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         project,
         card=card,
         phase=row["phase"],
-        step=row["step"],
+        step=(row["snapshot"] or row["selection"] or {}).get("state"),
         hold=row["hold"],
         generation=row["generation"],
     )

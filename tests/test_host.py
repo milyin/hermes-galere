@@ -198,7 +198,7 @@ def test_webapp_owner_command_one_use_and_scoped_credentials(tmp_path, monkeypat
 
     monkeypatch.setattr(host, "hermes", cli)
     monkeypatch.setattr(Apps, "verify", lambda self, cfg: [cfg["operator"]])
-    assert api.action({"action": "verify", "data": {"project": lab.project}}) == {
+    assert api.action({"build": api.LOADED_BUILD, "action": "verify", "data": {"project": lab.project}}) == {
         "ok": True,
         "value": ["operator"],
     }

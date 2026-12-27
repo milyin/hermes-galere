@@ -76,6 +76,7 @@ def test_technician_turns_worker_reason_into_one_wait_and_resumes_same_session(t
     trial = lab.act("Developer", "blocked", reason=reason)
     (problem,) = lab.service.staff(tech, "health", {})["problems"]
     assert problem["id"] == card and problem["reason"] == reason
+    assert (problem["active_pipeline"], problem["node"]) == ("develop", "develop")
     data = dict(project=problem["project"], card=card, dependencies=[ISSUE])
     if merge:
         data["require_closed"] = [ISSUE]
@@ -564,7 +565,7 @@ def test_profile_switch_uses_owner_store_for_webapp(tmp_path, monkeypatch):
     monkeypatch.setattr(host, "installation", lambda: (lab.store, current[0]))
 
     def call(handler, action, **kw):
-        return handler(dict(action=action, data=dict(project=lab.project, **kw)))
+        return handler(dict(action=action, build=api.LOADED_BUILD, data=dict(project=lab.project, **kw)))
 
     assert api.status()["staff"]["role"] == "ProjectManager"
     added = call(api.action, "card.create", title="Test", links={"task": "work:test"})["value"]
@@ -639,12 +640,15 @@ def test_manual_run_at_same_tick_and_clean_fresh_schedule(tmp_path):
         assert tx.one("SELECT reason FROM occurrences ORDER BY at DESC LIMIT 1")["reason"] == "running"
 
 
-def test_reject_future_schema(tmp_path):
+@pytest.mark.parametrize("version", [0, 5, 6, 999])
+def test_reject_unsupported_schema_without_modifying_it(tmp_path, version):
     store = Store(tmp_path)
     with sqlite3.connect(store.path) as db:
-        db.execute("PRAGMA user_version=999")
-    with pytest.raises(Error, match="newer"):
+        db.execute(f"PRAGMA user_version={version}")
+    original = store.path.read_bytes()
+    with pytest.raises(Error, match="Unsupported Galère database format"):
         Store(tmp_path)
+    assert store.path.read_bytes() == original
 
 
 def state_tool(lab):
@@ -850,7 +854,7 @@ def hermes_repair(tmp_path, monkeypatch):
     from .fake import item
 
     repo = upstream.REPOSITORY
-    lab = Lab(tmp_path / "lab", repositories=[dict(name=repo, branch="release")])
+    lab = Lab(tmp_path / "lab", resources=[dict(type="github_repository", name=repo, branch="release")])
     tool = state_tool(lab)
     source = tmp_path / "hermes"
     source.mkdir()
@@ -1145,7 +1149,9 @@ def test_park_action_releases_measured_card_folder(tmp_path, monkeypatch, custom
     assert usage(project=lab.project) == {card: size, queued: 0}
     assert usage(card=card) == {card: size}
     assert usage(project="other") == {}
-    assert api.action(dict(action="card.park", data=dict(project=lab.project, card=card)))["ok"]
+    assert api.action(
+        dict(action="card.park", build=api.LOADED_BUILD, data=dict(project=lab.project, card=card))
+    )["ok"]
     assert not lab.pending and not folder.parent.exists()
     assert (outside / "data").stat().st_size == 2 * 1024 * 1024
     assert usage(card=card) == {card: 0}

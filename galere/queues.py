@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from . import cards, pipelines, steps
+from . import cards
 from .config import selected_app
 from .github import LINK
 from .store import Error, encode
@@ -58,7 +58,7 @@ def _entries(tx):
     ):
         rows = cards.board(tx, project["id"])
         for row in rows.values():
-            if row["closed"] or not row["acceptance"] or not pipelines.is_merge(cards.current(row)):
+            if row["closed"] or not row["acceptance"] or cards.current(row).get("operation") != "merge":
                 continue
             mapping = targets(row)
             if not mapping:
@@ -136,26 +136,20 @@ def next_card(tx, project):
 
 def reserve(tx, proj, card):
     cfg, snap = proj["config"], card["snapshot"]
-    # Preserve the App selected by an older project, without starting its model.
-    identity = cards.current(card).get("worker")
-    if identity not in cfg["workers"]:
-        identity = "MergeQueue"
     project = {k: cfg[k] for k in ("name", "resources", "apps", "operator", "label")}
-    project["workers"] = {identity: {"app": cfg["workers"].get(identity, {}).get("app")}}
     config = dict(
         pipeline=snap["active"],
         step=snap["state"],
         definition="merge",
         graph_revision=snap["revision"],
         version=proj["revision"],
-        identity={r["name"]: selected_app(cfg, r, identity)["slug"] + "[bot]" for r in cfg["resources"]},
+        identity={r["name"]: selected_app(cfg, r, "MergeQueue")["slug"] + "[bot]" for r in cfg["resources"]},
     )
     context = dict(
         project=project,
         evidence=card["acceptance"],
         links=card["links"],
         destinations=sorted(set(card["targets"].values())),
-        identity=identity,
     )
     run, request = tx.ident(), tx.ident()
     tx.execute(
@@ -182,17 +176,6 @@ def reserve(tx, proj, card):
         destinations=context["destinations"],
     )
     return tx.run(run)
-
-
-def route(node, result):
-    if node.get("operation") == "merge":
-        return result
-    # Older, captured Worker operations can name their integration choice.
-    if result == "ready":
-        return next(key for key, output in steps.publications(node).items() if output == "integration")
-    if result in node["on"] and not steps.publication(node, result):
-        return result
-    return None
 
 
 def view(tx):

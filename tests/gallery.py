@@ -22,7 +22,7 @@ from .queues_browser import scenarios as merge_queues
 from .usability import browser
 
 
-def example(home, *, extra_repositories=(), label="ready"):
+def example(home, *, extra_resources=(), label="ready"):
     """Use real scheduling decisions and fictional Worker replies for the gallery."""
     # Keep the synthetic IDs stable when regenerating screenshots.
     ids = random.Random(42)
@@ -33,7 +33,10 @@ def example(home, *, extra_repositories=(), label="ready"):
     home.now += 11 * 3600
     start = home.now
     project = home.create(
-        name="Portside", repositories=[{"name": repo}, *extra_repositories], slots=2, label=label
+        name="Portside",
+        resources=[{"type": "github_repository", "name": repo}, *extra_resources],
+        slots=2,
+        label=label,
     )
 
     def act(action, **fields):
@@ -196,7 +199,6 @@ def repair_gallery(w, capture):
     with (
         patch.object(host, "hermes", return_value=SimpleNamespace(returncode=0, stdout=json.dumps([report]))),
         patch.object(activation, "_commit", side_effect=SystemExit),
-        patch("galere.patches.adopt_legacy", return_value=False),
     ):
         try:
             with diagnostics.operation(home.store, "update_plugin", {}):
@@ -477,7 +479,10 @@ def gallery(w, folder):
     w.home.now += 1
     handbook = w.home.create(
         name="Handbook",
-        repositories=[{"name": "portside/docs"}, {"name": "portside/examples", "branch": "release/2"}],
+        resources=[
+            {"type": "github_repository", "name": "portside/docs"},
+            {"type": "github_repository", "name": "portside/examples", "branch": "release/2"},
+        ],
     )
     w.home.service.operator(
         "card.create",
@@ -489,7 +494,9 @@ def gallery(w, folder):
         ),
     )
     w.home.now += 1
-    tools = w.home.create(name="Build tools", repositories=[{"name": "portside/tools"}])
+    tools = w.home.create(
+        name="Build tools", resources=[{"type": "github_repository", "name": "portside/tools"}]
+    )
     w.home.service.projects.pause(tools, False)
     w.click("Refresh")
     w.nav("Projects")
@@ -529,6 +536,11 @@ def pipeline_guide(w, folder):
     w.contains("develop / develop")
     capture("step")
     w.nav("Team")
+    w.page.mouse.move(1, 1)
+    w.audit("team")
+    w.root.locator(".gl-panel").filter(has_text="Each Worker has separate checkouts").screenshot(
+        path=folder / "team.png"
+    )
     w.click("Add Worker")
     w.field("Name").fill("Librarian")
     w.home.tools["ollama"] = True

@@ -109,9 +109,9 @@ def test_independent_invocation(tmp_path, monkeypatch, interrupt, harness):
                     assert bool(tx.one("SELECT thread FROM sessions WHERE id=?", r["session"])) == (
                         interrupt == "park"
                     )
-                    assert tx.card(card)["step"] == 0 and tx.card(card)["generation"] == (
-                        2 if interrupt == "restart" else 1
-                    )
+                    row = tx.card(card)
+                    assert (row["snapshot"] or row["selection"])["state"] == "develop"
+                    assert row["generation"] == (2 if interrupt == "restart" else 1)
                     assert not tx.one("SELECT 1 FROM events WHERE kind='result.applied'")
                 return
             del scheduler, replacement
@@ -125,7 +125,7 @@ def test_independent_invocation(tmp_path, monkeypatch, interrupt, harness):
         scheduler.reconcile()
         with replacement.transaction(read=True) as tx:
             assert slots(tx, p) == 0
-            assert tx.card(card)["step"] == 1
+            assert tx.card(card)["snapshot"]["state"] == "review"
             assert len(tx.all("SELECT * FROM events WHERE kind='result.applied'")) == 1
             assert tx.run(r["id"])["finish"] == reply["finish"]
             assert len(calls) == 1

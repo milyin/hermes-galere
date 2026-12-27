@@ -122,7 +122,7 @@ The form checks the path as you type. Saving and starting check it again on the 
 
 **Project resources** are the remote resources available to a project. Each entry has a `type`. The only supported type is **GitHub repository** (`github_repository`). Use one entry per repository and set its destination `branch` independently. See [several repositories or Apps](SETUP.md#several-repositories-or-apps) for an example.
 
-Older projects and backups with `repositories` and `workspace_root` still load. The next change to project settings through the form writes the new names and adds the type to each repository. When editing YAML directly, use only one spelling for each setting. To adopt updated Worker instructions, [merge the workflow template](#merge-a-template-update) and review any local edits.
+To adopt updated Worker instructions, [merge the workflow template](#merge-a-template-update) and review any local edits.
 
 An App entry requires positive integer `id` and `installation` values and a `slug` string, the part after `github.com/apps/`. The alias is local to the project. Separate installations under different owners can use the same App key.
 
@@ -188,9 +188,9 @@ The workflow must include `base_prompts`. Staff turns and scheduled jobs use the
 | --- | --- |
 | All agents | Leave `model` empty for the harness or profile default. `effort` accepts `none`, `minimal`, `low`, `medium`, `high` or `xhigh` and defaults to `high`. Check actual model support. Role and schedule prompts allow 32,000 characters each. |
 | Staff | Blank `provider` and `model` use the [managed profile’s current settings](PIPELINES.md#choose-a-model-and-instructions). New profiles start from the main provider and model. Staff also accept `max`, `ultra` and, on eligible Hermes routes, `persistent`. Set `effort: none` to disable reasoning. `prompt` adds to the role instructions. Staff names are reserved. |
-| Worker | `harness` is `codex` (default), `copilot` or `ollama`. Ollama uses an installed tag and normalizes `effort` to `none`. Only Ollama accepts `ollama_shell: true` for [full command access](SETUP.md#how-ollama-runs). It defaults to false. Copilot also accepts `effort: max` when the model offers it. Choose `Developer`, `Reviewer`, `Architect` or `Custom` for `role`. Existing `Merger` assignments run through the queue. The `prompt` describes the role’s goals. An empty prompt uses its default goal. Assign Apps in `project.yaml`. |
+| Worker | `harness` is `codex` (default), `copilot` or `ollama`. Ollama uses an installed tag and normalizes `effort` to `none`. Only Ollama accepts `ollama_shell: true` for [full command access](SETUP.md#how-ollama-runs). It defaults to false. Copilot also accepts `effort: max` when the model offers it. Choose `Developer`, `Reviewer`, `Architect` or `Custom` for `role`. The `prompt` describes the role’s goals. An empty prompt uses its default goal. Assign Apps in `project.yaml`. |
 | Pipeline | `input` is `task` by default, `objective` for an umbrella, or `report` for a handoff. `entry` names the first step. `states` holds 1–64 named positions with outcomes in `on`. |
-| Project job | Required `agent` identifies a Worker other than a Merger, or `GitHubManager`. Required `cron` uses [five numeric UTC fields](SCHEDULES.md#set-a-schedule). `prompt` defaults to empty. `enabled` defaults to `true`. `assignment` selects `routine` or `plan`. If omitted on an Architect job it defaults to `plan`. For `plan`, `on_idle` and `on_evidence` enable additional triggers. Both default to true. |
+| Project job | Required `agent` identifies a Worker or `GitHubManager`. Required `cron` uses [five numeric UTC fields](SCHEDULES.md#set-a-schedule). `prompt` defaults to empty. `enabled` defaults to `true`. `assignment` selects `routine` or `plan`. If omitted on an Architect job it defaults to `plan`. For `plan`, `on_idle` and `on_evidence` enable additional triggers. Both default to true. |
 
 To mix tools, edit `Developer` and `Reviewer` under `workers` in `workflow.yaml`. Add `Librarian` as a new Worker for local text tasks. Keep the remaining Workers, role prompts and other workflow fields.
 
@@ -252,11 +252,7 @@ You can [edit choices on a shared operation](PIPELINES.md#edit-a-worker-step). W
 
 ### Upgrading
 
-The supplied development pipeline uses `check: merge` with `requires_closed: true`. A saved Worker operation with an `integration` publication also runs through the queue using its assigned App. No Merger model runs. [Merge the workflow template](#merge-a-template-update) to adopt the new prompts and remove the old Worker from the team. Transfer any App override to `MergeQueue`. Already active Workers can finish under the previous version, so pause and let active merges finish before upgrading.
-
-Pause automation and keep a matching backup of the installation and its data before changing versions. Finish active cards that use retired workflow positions on their original version. Galère requires SQLite schema 5, current YAML documents and reusable operations. It does not convert earlier storage formats.
-
-For projects with label rules, choose a task default and a separate umbrella default. Remove `peers` from `project.yaml` and `routes` from `workflow.yaml`, even when empty. Review the installed base prompts for changes to intake and closure guidance. Use separate issues for separate installations.
+Pause automation and let running jobs finish before updating. Keep a matching backup of the installation and its data. Galère opens database format 7 and creates it on first use. Opening a different format stops without changing it. Project files and backups must follow the [current resource format](#project-resources-and-identities).
 
 When both documents need changes, use the [operator API](API.md#connections-and-configuration). Open `documents` at the current revision, compare both templates and edit the two strings in `files` together. Check the pair with `op=validate`, then send `configure` with `project`, `revision` and both `files`. Include the reviewed template IDs from `templates.<name>.installed` in `merged` to update the comparison bases. Reopen the saved revision and verify access before resuming.
 

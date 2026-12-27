@@ -143,7 +143,13 @@ def test_restart_after_cancellation_and_interrupted_rename(tmp_path, monkeypatch
 
 
 def test_repeated_restart_keeps_separate_workspaces_and_recovery_history(tmp_path):
-    lab = Lab(tmp_path, repositories=[dict(name="demo/project"), dict(name="demo/tools")])
+    lab = Lab(
+        tmp_path,
+        resources=[
+            dict(type="github_repository", name="demo/project"),
+            dict(type="github_repository", name="demo/tools"),
+        ],
+    )
     card = lab.create()
     root = lab.store.root / "work/cards"
     for generation in (1, 3):

@@ -116,7 +116,6 @@ OUTPUTS = {
         external=True,
     ),
     "review": _output("Delivery review", "Sign a review on the current revisions.", "task", "Reviewer"),
-    "integration": _output("Integration", "Land the approved changes on their targets.", "task", "Merger"),
     "report": _output(
         "Investigation report",
         "Sign a comment on the original issue without a delivery.",
@@ -207,6 +206,6 @@ def role_for(output):
 
 def protections(node):
     """Preserve the approval and context requirements when repairing a step."""
-    return {"integration", "proposal", "plan", "assessment", "findings"}.intersection(
+    return {"proposal", "plan", "assessment", "findings"}.intersection(
         duty(output) for output in publications(node).values()
     )

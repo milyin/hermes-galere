@@ -130,11 +130,8 @@ def current(manager, row, issue):
               json_extract(config,?) identity, proof.value AS publication
               FROM runs LEFT JOIN json_each(metrics,'$.report_proof.plans') AS proof
               WHERE project=? AND state='finished' AND (
-                (job IS NOT NULL AND (json_extract(config,'$.assignment')='plan' OR
-                  (json_type(config,'$.assignment') IS NULL AND json_extract(config,'$.role')='Architect'))
-                  AND result IN ('ready','blocked'))
-                OR (card=? AND ((json_extract(config,'$.assignment')='assess' AND result IN ('ready','more_work'))
-                       OR json_type(metrics,'$.assessment')='object'))
+                (job IS NOT NULL AND json_extract(config,'$.assignment')='plan' AND result IN ('ready','blocked'))
+                OR (card=? AND json_type(metrics,'$.assessment')='object')
                 OR (json_extract(config,'$.report_stage')='apply' AND proof.value IS NOT NULL))""",
             '$.identity."' + repo + '"',
             manager.project,
@@ -154,17 +151,6 @@ def current(manager, row, issue):
         return {}
     note = max(reversed(notes), key=edited)
     latest = _assessment_note(cfg, row["source"], issue, note, prior)
-    # Keep a verified pre-upgrade decision valid if the exact signed publication
-    # and objective are still current. Edits to priority alone remain harmless.
-    if prior.get("candidate") and (
-        prior.get("scope") == latest["revision"]
-        or (
-            "assessed_at" not in prior
-            and prior["revision"] == fingerprint(note["html_url"], note["body"], note.get("updated_at"))
-        )
-    ):
-        latest["scope"] = latest["revision"]
-        latest["revision"] = prior["revision"]
     if prior.get("candidate") and latest["revision"] == prior.get("revision"):
         latest.update(
             targets=prior["targets"],
@@ -279,7 +265,7 @@ def check(manager, row, issue, expected):
         raise Reassess("The current plan needs a fresh Architect assessment and independent review.")
     if reason := obstacle(manager, latest, manager.gh.heads()):
         raise Reassess(reason)
-    latest["assessed_at"] = expected.get("assessed_at", latest["assessed_at"])
+    latest["assessed_at"] = expected["assessed_at"]
     return latest
 
 
@@ -338,7 +324,7 @@ def _sync(manager, row, issue, heads):
             and old
             and tx.one(
                 """SELECT 1 FROM runs WHERE project=? AND handled=0 AND
-               (json_extract(config,'$.assignment') IN ('plan','apply') OR json_extract(config,'$.report_stage')='apply')""",
+               (json_extract(config,'$.assignment')='plan' OR json_extract(config,'$.report_stage')='apply')""",
                 manager.project,
             )
         ):

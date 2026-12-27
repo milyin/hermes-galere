@@ -292,7 +292,7 @@ def repair(store, action, data):
             if (
                 details.get("build") != activation.LOADED_BUILD
                 or record["version"] != VERSION
-                or ("base_revision" in details and details["base_revision"] != patches.head())
+                or (not details.get("repository") and details["base_revision"] != patches.head())
             ):
                 raise Error("Galère changed since this investigation. Prepare a new candidate on this build.")
             if type(data.get("install", False)) is not bool:

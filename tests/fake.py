@@ -46,10 +46,9 @@ def project(**overrides):
         operator="operator",
         label="build",
         schedules={},
+        resources=[dict(type="github_repository", name="demo/project", branch="main")],
         apps=dict(default=dict(id=1, installation=1, slug="example")),
     )
-    if "repositories" not in overrides:
-        cfg["resources"] = [dict(type="github_repository", name="demo/project", branch="main")]
     return {**cfg, **overrides}
 
 
@@ -347,22 +346,3 @@ def queued_delivery(tx, project, number, urls, **options):
     }
     cards.command(tx, project, card, "accept", dict(delivery=True, evidence={"pulls": evidence}))
     return card
-
-
-def legacy_merger(cfg, pipeline="develop"):
-    """Pre-queue configuration, including a captured Worker operation."""
-    cfg["workers"]["Merger"] = {"role": "Merger", "harness": "codex"}
-    cfg["base_prompts"]["Merger"] = "Integrate approved deliveries."
-    cfg["steps"]["merge"] = {
-        "worker": "Merger",
-        "prompt": "Check approvals. {{choices}}",
-        "choices": {
-            "ready": {"prompt": "Land approved changes.", "publish": "integration"},
-            "decline": {"prompt": "Return for rework."},
-            "blocked": {"prompt": "Blocked."},
-            "stale": {"prompt": "Approval changed."},
-        },
-    }
-    node = cfg["pipelines"][pipeline]["states"]["merge"]
-    node["step"] = node.pop("operation")
-    return cfg

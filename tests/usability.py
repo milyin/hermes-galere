@@ -232,7 +232,7 @@ class BrowserHome:
         assert response.status_code == 200
         result = response.json()
         if self.stale_dashboard:
-            del result["value"]["build"], result["value"]["installed_build"]
+            result["value"]["build"] = "aaaaaaaaaaaaaaaa"
         return result
 
     def create(self, **kw):
@@ -372,7 +372,7 @@ def browser(stack, pw, target, path, shots=None, width=1280, *, stale_dashboard=
 
 def mixed_installation(w):
     """Reproduce a new tab with an earlier mounted API, then a stale tab with a draft."""
-    mode = "legacy"
+    mode = "gateway"
     call = w.home.call
     actions = []
 
@@ -382,9 +382,7 @@ def mixed_installation(w):
         response = await call(route, body)
         if body.get("action") == "overview":
             value = response["value"]
-            if mode == "legacy":
-                del value["build"], value["installed_build"]
-            elif mode == "incomplete":
+            if mode == "incomplete":
                 value["installed_build"] = None
             elif mode == "gateway":
                 value["installed_build"] = "aaaaaaaaaaaaaaaa"
@@ -402,10 +400,8 @@ def mixed_installation(w):
         tab.contains("hermes gateway restart")
         expect(tab.root.get_by_role("table")).to_have_count(0)
         assert not actions, "Older APIs must never receive the new command"
-        tab.audit("update-legacy")
+        tab.audit("update-gateway")
         tab.page.set_viewport_size(dict(width=320, height=440))
-        mode = "gateway"
-        tab.click("Check again")
         tab.contains("hermes gateway restart")
         tab.audit("update-gateway-phone")
         mode = "incomplete"
@@ -494,33 +490,6 @@ def secondary_chat(w):
         tab.nav("Repairs")
         tab.contains("Open the default Hermes profile to manage repairs.")
         expect(tab.field("Allow Repair Service to publish issues and pull requests")).to_be_disabled()
-    finally:
-        tab.page.close()
-
-
-def migrated_reader(w):
-    # Once the gateway opens the new database, the old HTTP reader cannot
-    # return an overview at all. Never send a write to that reader.
-    from galere.store import NEWER_DATABASE
-
-    requests = []
-
-    async def simulate(route, body):
-        action = body["action"]
-        requests.append((route, action))
-        if route == "/view" and action == "overview":
-            return dict(ok=False, error=NEWER_DATABASE)
-        assert route.startswith("/rpc/")
-        return await asyncio.to_thread(api.webapp_rpc, dict(route=route.split("/")[-1], body=body))
-
-    with patch.object(w.home, "call", simulate):
-        tab = Walk(w.page.context, w.home, w.script, w.shots)
-    try:
-        tab.has("No key")
-        assert requests[:2] == [("/view", "overview"), ("/rpc/view", "overview")]
-        assert [x for x in requests if x[1] != "overview"] == [("/rpc/action", "check_prerequisites")]
-        tab.audit("upgrade-older-reader")
-        w.failures.extend(tab.failures)
     finally:
         tab.page.close()
 
@@ -1863,7 +1832,6 @@ def run_browser_tasks(tasks, description):
 def scenarios(w):
     if not w.home.stale_dashboard:
         mixed_installation(w)
-        migrated_reader(w)
         secondary_chat(w)
     prerequisites(w)
     text_selection(w)

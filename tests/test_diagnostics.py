@@ -24,7 +24,12 @@ def test_slow_action_visible_and_bounded(tmp_path, monkeypatch):
     monkeypatch.setattr(host, "provision", slow)
     trace = "ba0123456789abcdef01"
     result = api.action(
-        {"action": "profile", "trace": trace, "data": {"role": "Technician", "text": "private prompt"}}
+        {
+            "build": api.LOADED_BUILD,
+            "action": "profile",
+            "trace": trace,
+            "data": {"role": "Technician", "text": "private prompt"},
+        }
     )
     assert not result["ok"]
     (row,) = get()

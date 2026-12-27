@@ -93,7 +93,7 @@ class Service:
                     for row in tx.all(
                         """SELECT snapshot FROM cards WHERE project=? AND deleted IS NULL
                              AND phase!='closed' AND snapshot IS NOT NULL
-                             GROUP BY coalesce(json_extract(snapshot,'$.revision'),id)""",
+                             GROUP BY json_extract(snapshot,'$.revision')""",
                         project,
                     )
                 ]
@@ -121,10 +121,8 @@ class Service:
         def selection(worker):
             return worker["harness"], worker["model"], worker["effort"]
 
-        known = {selection(worker) for worker in old["workers"].values() if worker.get("role") != "Merger"}
-        changed = {
-            k: w for k, w in cfg["workers"].items() if w.get("role") != "Merger" and selection(w) not in known
-        }
+        known = {selection(worker) for worker in old["workers"].values()}
+        changed = {k: w for k, w in cfg["workers"].items() if selection(w) not in known}
         if changed:
             with self.store.transaction(read=True) as tx:
                 active = not tx.project(project)["paused"]
@@ -191,7 +189,7 @@ class Service:
             return prerequisites.cached_models(self.store, data.get("harness"))
         if action == "check_scratch":
             try:
-                check_scratch(data.get("project_scratch_directory", data.get("workspace_root")))
+                check_scratch(data.get("project_scratch_directory"))
             except InvalidFields as exc:
                 return {"error": str(exc)}
             return {"ok": True}

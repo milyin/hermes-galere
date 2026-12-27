@@ -170,7 +170,6 @@ def require_tools(store, cfg=None, *, captured=(), selected=None):
             (name, worker, bool(index))
             for index, source in enumerate((cfg, *captured))
             for name, worker in source.get("workers", {}).items()
-            if worker.get("role") != "Merger"
         ]
         required = {worker["harness"] for _, worker, _ in workers}
     else:

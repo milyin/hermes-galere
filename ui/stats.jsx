@@ -38,7 +38,6 @@ const shortCount = new Intl.NumberFormat(undefined, { notation: 'compact', maxim
 const compact = {
   Developer: 'Dev',
   Reviewer: 'Rev',
-  Merger: 'Merge',
   GitHubManager: 'GM',
   Architect: 'Arch',
   Technician: 'Tech',

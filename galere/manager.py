@@ -397,13 +397,12 @@ class Manager:
             if not prior["run"] or existing is None:
                 raise InvalidAgreement("Request a fresh Developer publication and review.")
             run = tx.run(prior["run"])
-        # Older installations retained the delivery links but no head receipt.
-        # Always verify the live task link, exact PR, App and original signature.
-        heads = run["metrics"].get("delivery_heads", prior["heads"])
+        heads = run["metrics"].get("delivery_heads")
         if (
             run["card"] != row["id"]
             or steps.publication(run["config"], run["result"]) != "delivery"
             or prior["source"] != row["source"]
+            or not heads
             or heads != prior["heads"]
             or heads.keys() != set(deliveries(self.cfg, links))
             or heads.get(url) != pull["head"]["sha"]
@@ -583,7 +582,7 @@ class Manager:
             return None
         return evidence(issue["comments_log"], comment, self.operator)
 
-    def _approval(self, pull, decision, *, approved_head=None):
+    def _approval(self, pull, decision):
         relevant = [
             r
             for r in pull["reviews"]
@@ -599,10 +598,11 @@ class Manager:
             ):
                 raise InvalidAgreement("The operator requested changes after the issue comment")
             return decision["html_url"]
-        allowed = {pull["head"]["sha"]}
-        if approved_head:
-            allowed.add(approved_head)
-        if not relevant or relevant[-1]["state"] != "APPROVED" or relevant[-1]["commit_id"] not in allowed:
+        if (
+            not relevant
+            or relevant[-1]["state"] != "APPROVED"
+            or relevant[-1]["commit_id"] != pull["head"]["sha"]
+        ):
             raise InvalidAgreement("Each delivery needs the operator's approval on its current head")
         return relevant[-1]["html_url"]
 
@@ -775,27 +775,17 @@ class Manager:
                 or not linked(pull["body"], row["source"])
             ):
                 return None
-            landed_head = pull["head"]["sha"]
-            if landed_head != record["head"]:
-                # Accept only a Merger's explicit record of mechanical integration.
-                repo = reference(self.cfg, url)[0]["name"]
-                notes = [c for c in pull["comments_log"] if record["head"] in (c.get("body") or "")]
-                try:
-                    self._signed(row, "Merger", repo, notes, head=landed_head)
-                except InvalidAgreement as exc:
-                    self._outcome(row, "pending", str(exc))
-                    raise Error(str(exc)) from exc
+            if pull["head"]["sha"] != record["head"]:
+                raise InvalidAgreement("The merged revision differs from the approved delivery.")
             if "comment_digest" in record:
                 self._verify_self_approval(row, url, pull, record)
                 continue
-            self._approval(pull, decision, approved_head=record["head"])
+            self._approval(pull, decision)
             if not approval.get("comment"):
                 review = evidence(pull["reviews"], record["approval"], self.operator)
                 if review["state"] != "APPROVED":
                     raise InvalidAgreement("Approval was withdrawn")
-                # GitHub can update the same review's commit_id to the adjusted
-                # head. A different head is allowed only after the mapping above.
-                if review["commit_id"] not in {record["head"], landed_head}:
+                if review["commit_id"] != record["head"]:
                     raise InvalidAgreement("The recorded approval refers to an unrelated revision")
         return issue
 

@@ -72,7 +72,7 @@ def _links(run, status, fields):
             keep.update(("proposal", "approval"))
     if steps.has(cfg, "findings"):
         keep.add("plan")
-    if not report and steps.has(cfg, "review", "integration"):
+    if not report and steps.has(cfg, "review"):
         keep.update(k for k in existing if re.fullmatch(r"delivery(?:-\d+)?", k))
     required = {k[6:]: c.typed_dict_field(URL) for k in fields if k.startswith("links.")}
     for k in sorted(keep & existing.keys()):
@@ -251,7 +251,6 @@ def _example(cfg, state, choices, data):
             "plan": ["report", "proposal", "approval"],
             "findings": ["plan"],
             "review": ["delivery"],
-            "integration": ["delivery"],
         }
         for check in steps.publications(state).values():
             for field in seeds.get(steps.duty(check), []):

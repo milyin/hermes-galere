@@ -1,12 +1,12 @@
-# Galère first-release design
+# Galère design
 
 The operator sets project goals and decides when to accept the work. Workers use the project's own tools to deliver it. Galère maintains cards and runs the agreed process.
 
-This is the design record for the first release. See [Setup](docs/SETUP.md) to use it, [Contracts](docs/CONTRACTS.md) for the implemented interfaces and [Verification](docs/VERIFICATION.md) for tested environments and remaining limitations. The [implementation brief](docs/IMPLEMENTATION.md) records the acceptance checks. The [testing harness](docs/TESTING.md) explains how to replay scenarios and turn real incidents into regression tests.
+See [Setup](docs/SETUP.md) to use it, [Contracts](docs/CONTRACTS.md) for the implemented interfaces and [Verification](docs/VERIFICATION.md) for tested environments and remaining limitations. The [testing harness](docs/TESTING.md) explains how to replay scenarios and turn real incidents into regression tests.
 
 ## What survives a restart
 
-Galère targets **Linux and macOS**. Each Worker uses Codex CLI or GitHub Copilot CLI. A single project can use both. The Hermes gateway schedules work. Closing the WebApp has no effect on runs. Galère needs no permanent service of its own.
+Galère targets **Linux and macOS**. Each Worker uses Codex CLI, GitHub Copilot CLI or a local Ollama model. A project can mix harnesses. The Hermes gateway schedules work. Closing the WebApp has no effect on runs. Galère needs no permanent service of its own.
 
 **A gateway restart must preserve an active Worker.** The current invocation can finish while the gateway is down. When the gateway returns, Galère reconciles outstanding runs before assigning new work. This applies to Workers running on cards and Workers running on a schedule.
 
@@ -139,4 +139,4 @@ The [scenario library](docs/TESTING.md#starter-scenarios) includes examples adap
 
 ## Later work
 
-Claude, Hermes as a Worker harness, Forgejo, a Tester role, machine-exclusive performance runs, automated Project Manager experiments, richer memory retrieval and self-analysis, direct dispatch by bot mention, a dedicated CLI, messaging notifications and native backup of local data are outside the first release.
+Claude, Hermes as a Worker harness, Forgejo, a Tester role, machine-exclusive performance runs, automated Project Manager experiments, richer memory retrieval and self-analysis, direct dispatch by bot mention, a dedicated CLI, messaging notifications and native backup of local data are outside the current scope.

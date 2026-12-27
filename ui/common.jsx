@@ -97,7 +97,6 @@ export const names = {
   Architect: 'teal',
   Developer: 'blue',
   Reviewer: 'purple',
-  Merger: 'green',
   Technician: 'brown',
   RepairService: 'red',
 }

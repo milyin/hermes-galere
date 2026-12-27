@@ -18,7 +18,6 @@ from ruamel.yaml.composer import Composer
 from ruamel.yaml.error import YAMLError
 from ruamel.yaml.scalarstring import LiteralScalarString
 
-from .resources import LEGACY_FIELDS
 from .store import Error
 
 FILES = ("project", "workflow")
@@ -121,25 +120,6 @@ def _tree(value):
     raise Error("Use text, integers, true, false or null. Quote dates and decimal values used as text.")
 
 
-def _upgrade_project(tree):
-    """Keep comments and line locations when an older draft is next written."""
-    for old, new in LEGACY_FIELDS.items():
-        if old not in tree:
-            continue
-        if new in tree:
-            raise Error(f"Use only {new}. Remove the old {old} setting.")
-        index = list(tree).index(old)
-        value = tree.pop(old)
-        tree.insert(index, new, value)
-        tree.lc.data[new] = tree.lc.data.pop(old)
-        if old in tree.ca.items:
-            tree.ca.items[new] = tree.ca.items.pop(old)
-        if old == "repositories" and isinstance(value, list):
-            for repo in value:
-                if isinstance(repo, CommentedMap) and "type" not in repo:
-                    repo.insert(0, "type", "github_repository")
-
-
 def _load(name, text):
     label = file_name(name)
     checked(text)
@@ -155,8 +135,6 @@ def _load(name, text):
             raise Error("Start with a mapping of settings.")
         if type(obj.get("version")) is not int or obj.get("version") != 1:
             raise Error("Use version: 1 at the start of this file.")
-        if name == "project":
-            _upgrade_project(obj)
         for key in obj:
             if key != "version" and key not in GROUPS[name]:
                 line = obj.lc.key(key)[0] + 1
@@ -349,21 +327,10 @@ def _update(node, value, previous=None):
     return value
 
 
-def _dump(tree, name):
+def _dump(tree):
     out = io.StringIO()
     _yaml().dump(tree, out)
-    text = out.getvalue()
-    if name == "project":
-        # The old template comments are adjacent to user values. Update exact
-        # matches on both sides of a merge so Git can keep the configured list.
-        text = text.replace(
-            "\n# Cards scratch directory. Use an existing writable absolute directory. Leave empty to use Hermes storage.\n",
-            "\n# Project scratch directory. Use an existing writable absolute directory. Leave empty to use Hermes storage.\n",
-        ).replace(
-            "\n# Work repositories, registered App aliases and per-Worker defaults. Keep keys in Hermes.\n",
-            "\n# Project resources. Example entry: {type: github_repository, name: owner/repo, branch: main}\n",
-        )
-    return checked(text)
+    return checked(out.getvalue())
 
 
 def render(cfg, files=None):
@@ -383,7 +350,7 @@ def render(cfg, files=None):
             result[name] = text
             continue
         tree = roots[name] if roots else _load(name, text)[0]
-        result[name] = _dump(_update(tree, wanted, old), name)
+        result[name] = _dump(_update(tree, wanted, old))
     return result
 
 
@@ -403,11 +370,7 @@ def validate_base(name, text):
     """The project template is intentionally unconfigured and cannot run as a project."""
     try:
         _, values = _load(name, text)
-        if (
-            missing := set(GROUPS[name])
-            - {"project_scratch_directory", "priority", "card_prefix", "github_card_name"}
-            - values.keys()
-        ):
+        if missing := set(GROUPS[name]) - values.keys():
             raise Error("Missing template field " + sorted(missing)[0])
     except Error as exc:
         raise Error(f"Invalid template base in .galere/templates/{file_name(name)}. {exc}") from None
@@ -507,9 +470,6 @@ def _review_edits(ours, result, paths):
 def merge(name, ours, base, template):
     """Git's three-way file merge prints conflicts without touching the live checkout."""
     file_name(name)
-    if name == "project" and re.search(r"^(repositories|workspace_root):", base, re.M):
-        # Compare like fields so the template rename cannot conflict with the user's list.
-        ours, base = (_dump(_load(name, text)[0], name) for text in (ours, base))
     with tempfile.TemporaryDirectory(prefix="galere-merge-") as folder:
         paths = []
         for i, body in enumerate((ours, base, template)):

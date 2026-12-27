@@ -286,7 +286,9 @@ def test_managed_profile_uses_owner_for_probes_and_create(gateway, monkeypatch):
     app = FastAPI()
     app.include_router(api.router)
     for action in ["check_prerequisites", "check_tools", "create", "restore", "resume", "configure"]:
-        response = asyncio.run(webapp_request(app, "/action", json={"action": action}))
+        response = asyncio.run(
+            webapp_request(app, "/action", json={"action": action, "build": api.LOADED_BUILD})
+        )
         assert response.json() == {"ok": True, "value": "owner"} and calls[-1] == action
 
 
@@ -464,7 +466,13 @@ def test_intake_label_is_a_gate_for_connection_updates_and_resuming(
     saved = gateway.service.read("overview", {})["project"]
     request = dict(project=project_id, revision=saved["revision"])
     gateway.label_status = http_status
-    failed = api.action({"action": "resume", "data": {**request, "ready": True, "check_label": False}})
+    failed = api.action(
+        {
+            "build": api.LOADED_BUILD,
+            "action": "resume",
+            "data": {**request, "ready": True, "check_label": False},
+        }
+    )
     assert not failed["ok"] and failed["checks"] == report
     assert gateway.service.read("overview", {})["project"]["paused"]
     gateway.label_status = 200
@@ -712,19 +720,6 @@ def test_mixed_project_start_requires_both_and_captured_harness(both, monkeypatc
     monkeypatch.setattr(copilot, "check_access", lambda _: pytest.fail("unselected CLI probed"))
     both.tools["copilot"] = True
     assert do("check_tools", {"project": other})["model"] == "fixture"
-
-
-def test_legacy_merge_configuration_does_not_probe_its_model(both, monkeypatch):
-    legacy = {"workers": {"Integrator": {"role": "Merger", "harness": "ollama"}}}
-    both.tools["ollama"] = True
-    monkeypatch.setattr(ollama, "check_access", lambda _: pytest.fail("Legacy Merger probed"))
-    cfg = {
-        "workers": {
-            **legacy["workers"],
-            "Developer": {"role": "Developer", "harness": "codex", "model": "", "effort": "high"},
-        }
-    }
-    assert set(prerequisites.require_tools(both.service.store, cfg, captured=[legacy])) == {"codex"}
 
 
 def test_reject_unavailable_copilot_model_or_effort_at_creation(both):

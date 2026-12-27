@@ -153,7 +153,7 @@ export function homepage(options) {
     [
       '04',
       'You decide when to merge',
-      'Approve the reviewed revision on GitHub. The Merger checks dependencies and integrates it. The Manager verifies delivery before closing the issue.',
+      'Approve the reviewed revision on GitHub. The merge queue checks dependencies and integrates the approved head. The GitHub Manager verifies delivery before closing the issue.',
       'cards/#approval-and-delivery',
       'How approval works',
     ],
