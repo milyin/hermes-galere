@@ -1215,6 +1215,31 @@
   padding: 10px 0 7px;
   border-bottom: 1px solid var(--edge);
 }
+.gl-timeline-project h4 {
+  margin: 0;
+  padding: 3px 0;
+  background: var(--quiet);
+  border-bottom: 1px solid var(--edge);
+}
+.gl-timeline-project h5 {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+}
+.gl-timeline-project > p {
+  padding: 0 0 6px 38px;
+}
+.gl-root .gl-text-btn.gl-fold {
+  min-height: 30px;
+  padding: 0 6px 0 2px;
+  text-align: left;
+}
+.gl-fold svg {
+  flex: none;
+}
+.gl-fold[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
 .gl-slot-tracks {
   display: grid;
   grid-auto-rows: minmax(36px, 1fr);
