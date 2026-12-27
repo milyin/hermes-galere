@@ -47,3 +47,23 @@ test('dashboard shortcuts reproduce each count and leave saved filters untouched
   assert.equal(cardBoard(cards, saved, 'All', '').rows.length, cards.length)
   assert.deepEqual(cardBoard(cards, saved, '', '').rows, [])
 })
+
+test('toolbar search finds names and numbers outside the view without changing it', () => {
+  const closed = card('abc', 'one', { name: 'PREB-1163', closed: true, links: {} })
+  const parked = card('def', 'two', { name: 'DOCS-1163', hold: 'parked', effective: 5 })
+  const renamed = card('ghi', 'two', { name: 'DOCS-index', source: 'https://github.com/team/docs/issues/87' })
+  const rows = [closed, parked, renamed, ...cards]
+  const saved = Object.freeze({ ...defaultFilters, project: 'one', step: 'review' })
+  const view = (term) => cardBoard(rows, saved, 'Decisions', 'parent', term)
+  assert.deepEqual(view(' PREB-1163 ').rows, [closed])
+  assert.deepEqual(view('preb-1163').rows, [closed])
+  assert.deepEqual(view('1163').rows, [parked, closed])
+  assert.deepEqual(view('87').rows, [renamed])
+  assert.deepEqual(view('missing').rows, [])
+  for (const empty of ['', '   ']) {
+    assert.equal(view(empty).searching, false)
+    assert.deepEqual(view(empty).rows, [cards[0]])
+  }
+  assert.deepEqual(cardBoard(rows, defaultFilters, '', '1163').rows, [])
+  assert.deepEqual(cardBoard(rows, { scope: [] }, '', '', '1163').rows, [parked, closed])
+})

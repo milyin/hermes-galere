@@ -987,6 +987,7 @@ export function Cards({ scoped = false }) {
   const cards = scoped ? state.cards : state.allCards
   const disk = useQuery('workspace_usage', { project: scoped ? state.project.id : '' }, 60000)
   const [query, search] = useState('')
+  const [boardQuery, setBoardQuery] = useState('')
   const storageKey = scoped ? 'cardFacts.' + state.project.id : 'cardFacts.all'
   const [view, setView] = useState(() => {
     const saved = ctx.storage.get(storageKey, defaultView)
@@ -996,7 +997,7 @@ export function Cards({ scoped = false }) {
     return saved
   })
   const [shortcut, choose] = useState(destination)
-  const { rows, filters, active } = cardBoard(cards, view.filters, shortcut, query)
+  const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery)
   const columns = columnKeys.filter((key) => !view.hidden.includes(key))
   function update(patch) {
     const next = { ...view, ...patch }
@@ -1033,9 +1034,23 @@ export function Cards({ scoped = false }) {
           <button aria-pressed={!tree} onClick={() => update({ tree: false })}>List</button>
           <button aria-pressed={tree} onClick={() => update({ tree: true })}>Tree</button>
         </div>
+        <input
+          type="search"
+          size={17}
+          aria-label="Search all cards"
+          placeholder="Search all cards"
+          title="Search this board by name, issue number, title, ID or link, ignoring filters"
+          value={boardQuery}
+          onChange={(event) => setBoardQuery(event.target.value)}
+        />
         <ListDialog
           active={active}
-          summary={rows.length + ' of ' + cards.length + ' cards'}
+          summary={
+            <>
+              {rows.length} of {cards.length} cards
+              {searching && <><br />Filters paused</>}
+            </>
+          }
           clear={() => {
             search('')
             selectFacts({ scope: [] })
@@ -1046,6 +1061,12 @@ export function Cards({ scoped = false }) {
             selectFacts(defaultFilters)
           }}
         >
+          {searching && (
+            <div className="gl-row">
+              <p>Clear the toolbar search to apply these filters.</p>
+              <Button onClick={() => setBoardQuery('')}>Clear toolbar search</Button>
+            </div>
+          )}
           <Input
             type="search"
             label="Search cards"
@@ -1179,10 +1200,20 @@ export function Cards({ scoped = false }) {
             {(scoped || state.projects.length === 1) && <Intake />}
             <p>For work outside GitHub, create a card manually with one or more links to the task.</p>
           </div>
+        ) : searching ? (
+          <Empty>
+            <div className="gl-stack">
+              <b>No cards match this search.</b>
+              <Button onClick={() => setBoardQuery('')}>Clear search</Button>
+            </div>
+          </Empty>
         ) : (
           <Empty>
             <div className="gl-stack">
               <b>No cards match this view.</b>
+              {query.trim() && (
+                <Button onClick={() => setBoardQuery(query)}>Search without filters</Button>
+              )}
               <Button
                 onClick={() => {
                   search('')

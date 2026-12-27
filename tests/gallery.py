@@ -379,6 +379,7 @@ def gallery(w, folder):
     w.click("Discard changes")
     w.nav("Cards")
     w.page.emulate_media(color_scheme="dark")
+    expect(w.button("Open card Support overlapping key rotation")).to_be_visible()
     capture("cards")
     w.click("Filter")
     capture("card-filter")
@@ -477,6 +478,10 @@ def gallery(w, folder):
     w.has("Filtered open PORT-52")
     w.has("Filtered open PORT-53, closed PORT-51")
     capture("card-tree")
+    w.field("Search all cards").fill("PORT-51")
+    expect(w.button("Open card #51 Remove expired keys")).to_be_visible()
+    capture("card-search", 520)
+    w.field("Search all cards").fill("")
 
     w.home.now += 1
     handbook = w.home.create(

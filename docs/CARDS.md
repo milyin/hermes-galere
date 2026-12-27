@@ -131,9 +131,19 @@ After you approve two stacked PRs, both cards can show **Merge approved deliveri
 
 [View both approved cards at the merge step](images/merge-cards.png) · [Open the decision that produced the outcome](images/outcome-route.png)
 
+### Find a card by name or issue number
+
+In **Cards**, enter a name such as `PORT-51` or just `51` in **Search all cards** beside **Filter**. The search also checks titles, IDs and links. It ignores case and matches parts of the text, so a number can find several cards.
+
+The toolbar searches the whole board, including closed and parked cards. On the combined board it searches every project, even with a **Project** filter. On a project’s **Cards** tab it stays within that project. Clear the field to return to your filters, search text and Overview shortcut.
+
+![A toolbar search for PORT-51 shows the closed card while filters are paused](images/card-search.png)
+
 ### Find cards by workflow details
 
-Open **Cards → Filter**. Search names, titles, IDs and links or combine filters. For the example above, select **Step** `merge` and **Last outcome** `approve`. Add **Run state** → **Running** to see work in progress. Reset **Run state** and choose **Unmet prerequisites** → **One or more** to see the waiting card. Use **Waiting for** to find every card waiting on a specific prerequisite.
+Open **Cards → Filter** to search within the selected filters. If the search finds nothing, choose **Done** and then **Search without filters** to try the same text across the board.
+
+To find the two approved cards in the merge example, select **Step** `merge` and **Last outcome** `approve`. Add **Run state** → **Running** to see work in progress. Reset **Run state** and choose **Unmet prerequisites** → **One or more** to see the waiting card. Use **Waiting for** to find every card waiting on a specific prerequisite.
 
 You can also filter by pipeline, pending decision, automatic check, Worker on the run, hold or step interruption. **Open** and **Closed** control which cards to include. The default shows open cards except parked work. **Clear** clears the search and deselects both groups. **Select all** includes all cards while keeping your search. **Restore defaults** clears the search and returns to the default view.
 
