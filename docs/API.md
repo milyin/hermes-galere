@@ -300,16 +300,6 @@ For objective operations, `catalog.publications` includes [two choices for furth
 
 Umbrella cards expose an ordered `plan.children` list of source links and `plan.remaining` from the last signed checklist. `subtasks` maps each required link to its latest outcome. `unfinished` identifies unresolved links. The `plan` object is empty until a matching plan is read. Members expose `parents` (card IDs), `position` and `effective`. Galère refreshes plans before each scheduled Manager turn. `card.route` on an umbrella card requests reassessment and invalidates the current closure decision. [Planning and evidence](CARDS.md#umbrella-issues) explain the contract.
 
-### Project configuration repair
-
-The managed Repair Service can edit an existing project through `galere_staff` with the operator’s project editing permissions, including merge checks and generators. Template proposal and automatic patch reassessment turns have narrower permissions and cannot save project settings.
-
-1. Supply `project` to `configuration` for the current config and revision. Use `documents` with the same read and preview operations as the WebApp for YAML.
-2. After testing, call `configure` with `project`, the current `revision` and one of `config` (complete object), `files` (both YAML documents) or `changes` (complete replacements for selected top-level fields). For instance, `changes.resources` replaces the entire repository list. Keep the other repositories, commands and identity mappings.
-3. The normal project save validates settings, checks changed access and rejects stale revisions. It returns the saved Git revision and records `config.updated` with actor `RepairService`. Verify and report the change in Forum.
-
-A missing generator stops the [merge queue](CARDS.md#merge-queues) with `missing_generators` in the run metrics. The scheduler retries that step only when the approved PR head and destination still match the run and the destination has all those names. Other blocks need a separate retry after verification.
-
 ### Local state repair
 
 Only the managed Repair Service can call the following `galere_staff` actions. They are unavailable during a YAML merge proposal.
@@ -319,6 +309,16 @@ Only the managed Repair Service can call the following `galere_staff` actions. T
 3. After the [operator authorizes the proposal](SETUP.md#review-a-local-repair), call `state.apply` with only `topic`. The latest post must be the operator’s exact authorization in that open topic. The service rechecks the object and build, updates local state, records the authorization post and change in `repair.applied` and closes the topic in one transaction. Repeating an applied request returns `{"changed":false}`.
 
 The operator can override ordinary workflow transitions. A card revision includes its generation and expanded saved workflow. Held and running cards cannot be edited. Setting the phase to `closed` uses normal local closure bookkeeping. No GitHub reads, writes or automatic delivery verification occur here. Credentials, profile grants, audit events and arbitrary SQL are outside the tool.
+
+### Project configuration repair
+
+The managed Repair Service can edit an existing project through `galere_staff` with the operator’s project editing permissions, including merge checks and generators. Template proposal and automatic patch reassessment turns have narrower permissions and cannot save project settings.
+
+1. Supply `project` to `configuration` for the current config and revision. Use `documents` with the same read and preview operations as the WebApp for YAML.
+2. After testing, call `configure` with `project`, the current `revision` and one of `config` (complete object), `files` (both YAML documents) or `changes` (complete replacements for selected top-level fields). For instance, `changes.resources` replaces the entire repository list. Keep the other repositories, commands and identity mappings.
+3. The normal project save validates settings, checks changed access and rejects stale revisions. It returns the saved Git revision and records `config.updated` with actor `RepairService`. Verify and report the change in Forum.
+
+A missing generator stops the [merge queue](CARDS.md#merge-queues) with `missing_generators` in the run metrics. The scheduler retries that step only when the approved PR head and destination still match the run and the destination has all those names. Other blocks need a separate retry after verification.
 
 ### Galère code repairs
 
