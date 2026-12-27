@@ -251,11 +251,8 @@ function App({ ctx, selection }) {
   const fail = (e, retry) => announce({ error: true, text: e.message || String(e), retry, log: e.log })
   const retryRead = () => {
     announce()
-    if (
-      !blocked.current &&
-      root.current?.querySelector('.gl-checklist table[aria-label="Prerequisites"]') &&
-      !setup.checking
-    )
+    // Explicit Refresh supersedes an in-flight check. Only the newest reply is applied.
+    if (!blocked.current && root.current?.querySelector('.gl-checklist table[aria-label="Prerequisites"]'))
       setup.retry()
     reload((n) => n + 1)
   }

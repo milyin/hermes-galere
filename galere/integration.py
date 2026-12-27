@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 from . import cards, host, logs, queues
 from .github import GitHubResponseError, InvalidAgreement, Unavailable, cli_environment, reference
-from .merge_git import Candidate, Rework
+from .merge_git import Candidate, MissingGenerators, Rework
 from .store import Error, encode
 
 
@@ -324,7 +324,9 @@ def execute(manager, run, check, log, prepare):
         raise
     except (Error, OSError) as exc:
         outcome = "blocked"
-        if isinstance(exc, Rework):
+        if isinstance(exc, MissingGenerators):
+            job.metrics["missing_generators"] = exc.names
+        elif isinstance(exc, Rework):
             outcome = "decline"
         elif isinstance(exc, Paused):
             outcome = "paused"

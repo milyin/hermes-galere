@@ -50,19 +50,21 @@ function matchesFacts(row, filters) {
 }
 
 // Shortcuts carry the project they were opened from and leave the saved view intact.
-export function cardBoard(cards, saved, shortcut, query) {
+export function cardBoard(cards, saved, shortcut, query, boardQuery = '') {
   const filters = shortcut?.key === 'All' ? allFilters
     : shortcut ? { ...defaultFilters, project: shortcut.project } : saved
   const special = shortcuts.find((metric) => metric.shortcut === shortcut?.key)?.match
   const customFilters = filters.scope.join() !== 'open' || filters.hold !== 'unparked' ||
     Object.keys(filters).some((k) => !['scope', 'hold'].includes(k) && filters[k])
+  // Toolbar search temporarily bypasses the entire view, including Filter's own text.
+  const searching = !!boardQuery.trim()
+  const term = searching ? boardQuery : query
   const rows = cards
     .filter(
       (r) =>
-        (!special || special(r)) &&
-        matchesFacts(r, filters) &&
-        matchesSearch(query, r.name, r.title, r.id, ...Object.values(r.links)),
+        (searching || ((!special || special(r)) && matchesFacts(r, filters))) &&
+        matchesSearch(term, r.name, r.title, r.id, r.source, ...Object.values(r.links)),
     )
     .sort(priorityOrder)
-  return { rows, filters, active: !!(query || special || customFilters) }
+  return { rows, filters, searching, active: !!(query || special || customFilters) }
 }

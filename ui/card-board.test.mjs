@@ -52,3 +52,24 @@ test('only cards in the running state count as running tasks', () => {
   const rows = ['reserved', 'running', 'verifying', null].map((run_state) => ({ run_state }))
   assert.deepEqual(rows.filter(runningCard), [rows[1]])
 })
+
+test('toolbar search finds names and numbers outside the view without changing it', () => {
+  const closed = card('abc', 'one', { name: 'PREB-1163', closed: true, links: {} })
+  const parked = card('def', 'two', { name: 'DOCS-1163', hold: 'parked', effective: 5 })
+  const renamed = card('ghi', 'two', { name: 'DOCS-index', source: 'https://github.com/team/docs/issues/87' })
+  const rows = [closed, parked, renamed, ...cards]
+  const saved = Object.freeze({ ...defaultFilters, project: 'two', step: 'review' })
+  const view = (term) => cardBoard(rows, saved, { key: 'Decisions', project: 'one' }, 'parent', term)
+  assert.deepEqual(view(' PREB-1163 ').rows, [closed])
+  assert.deepEqual(view('preb-1163').rows, [closed])
+  assert.deepEqual(view('1163').rows, [parked, closed])
+  assert.deepEqual(view('87').rows, [renamed])
+  assert.deepEqual(view('missing').rows, [])
+  for (const empty of ['', '   ']) {
+    assert.equal(view(empty).searching, false)
+    assert.equal(view(empty).filters.project, 'one')
+    assert.deepEqual(view(empty).rows, [cards[0]])
+  }
+  assert.deepEqual(cardBoard(rows, defaultFilters, '', '1163').rows, [])
+  assert.deepEqual(cardBoard(rows, { scope: [] }, '', '', '1163').rows, [parked, closed])
+})

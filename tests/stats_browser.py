@@ -413,9 +413,13 @@ def scenarios(w):
     copy.click()
     expect(w.root.get_by_role("dialog")).to_have_count(0)
     assert w.page.evaluate("getSelection().toString()") == name
-    expect(w.root.get_by_role("searchbox")).to_have_count(0)
+    toolbar = w.root.get_by_role("searchbox", name="Search all cards")
+    expect(toolbar).to_be_visible()
     expect(w.field("Card status")).to_have_count(0)
-    actions = [w.button(name).bounding_box() for name in ("Filter", "Columns", "New card")]
+    actions = [
+        toolbar.bounding_box(),
+        *(w.button(n).bounding_box() for n in ("Filter", "Columns", "New card")),
+    ]
     assert len({round(box["y"] + box["height"] / 2) for box in actions}) == 1
     w.click("Columns")
     headers = w.root.locator(".gl-card-table th")
@@ -797,6 +801,12 @@ def card_tree(w, project, manual, manual_title):
     w.click("Filter")
     w.field("Search cards").fill("Check the draft")
     w.click("Done")
+    toolbar = w.field("Search all cards")
+    for term in ("IDLE-58", "58"):
+        toolbar.fill(term)
+        expect(rows.filter(has_text="IDLE-58")).to_contain_text("#58 Check spelling")
+    toolbar.fill("")
+    expect(rows.locator(".gl-name")).to_have_text("#49 Check the draft")
     expect(references.first).to_have_text(f"Filtered open {', '.join(labels)}, closed IDLE-58")
     references.first.get_by_role("button", name="Open IDLE-58 · Check spelling").press("Enter")
     expect(w.dialog("Card IDLE-58")).to_contain_text("Check spelling")

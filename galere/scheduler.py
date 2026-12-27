@@ -1399,6 +1399,7 @@ class Scheduler:
     def health(self):
         with self.store.transaction() as tx:
             limits = settings(tx)
+            queues.check_blocked(tx)
             tx.execute(
                 "DELETE FROM options WHERE name GLOB 'merge-proposal-*' AND json_extract(settings,'$.at')<=?",
                 tx.at - 86400,

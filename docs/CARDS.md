@@ -131,9 +131,19 @@ After you approve two stacked PRs, both cards can show **Merge approved deliveri
 
 [View both approved cards at the merge step](images/merge-cards.png) · [Open the decision that produced the outcome](images/outcome-route.png)
 
+### Find a card by name or issue number
+
+In **Cards**, enter a name such as `PORT-51` or just `51` in **Search all cards** beside **Filter**. The search also checks titles, IDs and links. It ignores case and matches parts of the text, so a number can find several cards.
+
+The toolbar searches every project, including closed and parked cards, even when you start from a project count. Clear the field to return to your filters, search text and shortcut. For example, if you open Portside’s **Open cards** and search for `42`, you can see issue 42 from several projects. Clear the search to see Portside’s open cards again.
+
+![A toolbar search for PORT-51 shows the closed card while filters are paused](images/card-search.png)
+
 ### Find cards by workflow details
 
-Open **Cards → Filter**. Search names, titles, IDs and links or combine filters. For the example above, select **Step** `merge` and **Last outcome** `approve`. Add **Run state** → **Running** to see work in progress. Reset **Run state** and choose **Unmet prerequisites** → **One or more** to see the waiting card. Use **Waiting for** to find every card waiting on a specific prerequisite.
+Open **Cards → Filter** to search within the selected filters. If the search finds nothing, choose **Done** and then **Search without filters** to try the same text across the board.
+
+To find the two approved cards in the merge example, select **Step** `merge` and **Last outcome** `approve`. Add **Run state** → **Running** to see work in progress. Reset **Run state** and choose **Unmet prerequisites** → **One or more** to see the waiting card. Use **Waiting for** to find every card waiting on a specific prerequisite.
 
 You can also filter by pipeline, pending decision, automatic check, Worker on the run, hold or step interruption. **Open** and **Closed** control which cards to include. The default shows open cards except parked work. **Clear** clears the search and deselects both groups. **Select all** includes all cards while keeping your search. **Restore defaults** clears the search and returns to the default view.
 
@@ -205,9 +215,11 @@ An approved card waits for all prerequisites to close. Numbered entries show the
 | --- | --- |
 | The target moved | Galère retries on the new base. The approved PR branch stays unchanged. |
 | A source conflict or a failed check | The standard pipeline returns the card to the Developer with the revisions and diagnostics. Review and approve the new revision. |
-| A generated file conflicted | Galère can [rebuild declared outputs](CONFIGURATION.md#merge-checks-and-generated-files). If a command or permission is missing, fix the configuration and select **Retry step** on the card. |
+| A generated file conflicted | Galère can [rebuild declared outputs](CONFIGURATION.md#merge-checks-and-generated-files). If a named generator is missing, the Technician asks Repair Service to test and save it. The queue retries once all missing commands are configured for that destination and checks approval again. |
 | Approval changed | Check the PR and the decision again. The old approval no longer authorizes delivery. |
 | Only some PRs landed | Publication across repositories takes several writes. Galère verifies previous landings on retry and continues with outstanding PRs. If a new conflict needs rework, the Developer receives the list of PRs already merged and resubmits only the outstanding ones. |
+
+When a merge stops, the shared scheduler alerts the Technician in [Forum](FORUM.md) once per blocked run, even with periodic Technician checks off. Staff turns can incur model charges. Paused queues, paused projects and held cards wait. Follow the topic for the diagnosis and any decision that needs you. For other causes, such as a missing permission, the Technician can retry after verification or you can select **Retry step** yourself.
 
 <a id="sessions-and-workspaces"></a>
 
