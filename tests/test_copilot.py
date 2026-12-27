@@ -143,7 +143,8 @@ def test_local_status_never_submits_a_model_turn_or_exposes_credentials(tmp_path
 
 
 @pytest.mark.skipif(not shutil.which("copilot"), reason="requires Copilot CLI")
-def test_scheduled_correction_resumes_then_next_job_starts_fresh(tmp_path, monkeypatch):
+@pytest.mark.parametrize("second", [(1, 1), None, (0, 0)])
+def test_scheduled_correction_resumes_then_next_job_starts_fresh(tmp_path, monkeypatch, second):
     lab = Lab(
         tmp_path / "store",
         workers=mixed(),
@@ -169,7 +170,7 @@ def test_scheduled_correction_resumes_then_next_job_starts_fresh(tmp_path, monke
         return json.dumps(dict(status="ready", request=launches[-1]["request"], memory="Check ABI first."))
 
     monkeypatch.setattr(lab, "start", launch)
-    with endpoint(respond) as (port, calls):
+    with endpoint(respond, reports=[(1, 1), second, (1, 1)]) as (port, calls):
         install(tmp_path / "bin", port)
         monkeypatch.setenv("PATH", str(tmp_path / "bin") + os.pathsep + os.environ["PATH"])
         for index in range(2):
@@ -178,7 +179,9 @@ def test_scheduled_correction_resumes_then_next_job_starts_fresh(tmp_path, monke
             with lab.store.transaction(read=True) as tx:
                 result = tx.run(run_id)
                 assert result["state"] == "finished", logs.transcript(lab.store, result)["items"][-4:]
-                assert result["metrics"]["tokens"] == (4 if not index else 2)
+                complete = index == 1 or second == (1, 1)
+                assert result["metrics"]["tokens"] == (4 if not index and complete else 2)
+                assert result["metrics"]["token_status"] == ("complete" if complete else "partial")
                 assert not tx.one("SELECT 1 FROM sessions WHERE id=?", result["session"])
             lab.t += 60
         assert len(calls) == 3 and len(launches) == 2
@@ -337,7 +340,8 @@ def test_session_delta_excludes_direct_chats_and_incomplete_snapshots(tmp_path):
     assert report(4, inputTokens=540, outputTokens=208)["tokens"] == 48
     assert "tokens" not in report(5, outputTokens=216)
     assert "tokens" not in report(6, inputTokens=620, outputTokens=224)
-    assert report(7, inputTokens=620, outputTokens=224)["tokens"] == 0
+    unchanged = report(7, inputTokens=620, outputTokens=224)
+    assert unchanged["tokens"] == 0 and unchanged["token_status"] == "unknown"
 
 
 def test_incomplete_model_report_preserves_other_calls_without_inflating_resume(tmp_path):
@@ -357,3 +361,102 @@ def test_incomplete_model_report_preserves_other_calls_without_inflating_resume(
     resumed = {}
     copilot._usage(lab.store, run, path, resumed)
     assert "tokens" not in resumed
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_failed_copilot_correction_ignores_stale_baseline(tmp_path, monkeypatch, stale):
+    from contextlib import nullcontext
+
+    lab = Lab(
+        tmp_path / "store", workers=mixed(), schedules={"audit": dict(agent="Reviewer", cron="0 12 * * *")}
+    )
+    apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture"})
+    attempts = []
+
+    def process(args, *_args, **kwargs):
+        thread = next(arg.split("=")[1] for arg in args if arg.startswith("--session-id="))
+        attempts.append(thread)
+        n = len(attempts)
+        factor = 0 if n == 1 and stale else n
+        counts = dict(inputTokens=40 * factor, outputTokens=8 * factor)
+        report = dict(sessionStartTime="start", totalUserRequests=n, modelMetrics={"m": dict(usage=counts)})
+        Path(args[args.index("--usage-output-file") + 1]).write_text(json.dumps(report))
+        return nullcontext(SimpleNamespace(thread=thread, wait=lambda **_: 0))
+
+    def events(proc, *_):
+        first = len(attempts) == 1
+        yield dict(type="session.start" if first else "session.resume", data=dict(sessionId=proc.thread))
+        yield dict(type="assistant.turn_start", data=dict(turnId="0"))
+        yield dict(type="session.usage_record", data=dict(usage=dict(inputTokens=40, outputTokens=8)))
+        yield dict(type="assistant.message", data=dict(content="invalid"))
+        yield dict(type="result", exitCode=0 if first else 1, sessionId=proc.thread)
+
+    def launch(run):
+        runtime.supervise(
+            lab.store,
+            run["id"],
+            apps=apps,
+            prepare=lambda *_: (tmp_path, dict(GH_CONFIG_DIR=str(tmp_path)), []),
+        )
+
+    monkeypatch.setattr(copilot, "check_access", lambda *_: ACCESS)
+    monkeypatch.setattr(copilot, "_process", process)
+    monkeypatch.setattr(copilot, "_events", events)
+    monkeypatch.setattr(lab, "start", launch)
+    run_id = lab.engine.now(lab.project, "audit")
+    lab.engine.reconcile()
+    with lab.store.transaction(read=True) as tx:
+        saved = tx.run(run_id)
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    assert saved["state"] == "failed" and "Copilot did not complete" in saved["message"]
+    assert saved["metrics"]["tokens"] == 96
+    assert saved["metrics"]["input"] == 80 and saved["metrics"]["output"] == 16
+
+
+@pytest.mark.parametrize(
+    "record,main,helper,total,status",
+    [
+        (dict(inputTokens=40), dict(inputTokens=0, outputTokens=0), None, None, "partial"),
+        (dict(totalTokens=48), dict(inputTokens=0, outputTokens=0), None, 48, "complete"),
+        (dict(totalTokens=0), dict(inputTokens=0, outputTokens=0), None, 0, "complete"),
+        (None, dict(inputTokens=0, outputTokens=0), None, 0, "unknown"),
+        (dict(totalTokens=51), dict(totalTokens=51), dict(totalTokens=12), 63, "complete"),
+        (dict(totalTokens=51), dict(totalTokens=51), {}, 51, "partial"),
+        (
+            dict(totalTokens=51, inputTokens=40, outputTokens=8),
+            dict(inputTokens=40, outputTokens=8),
+            dict(totalTokens=12),
+            63,
+            "complete",
+        ),
+        (
+            dict(totalTokens=0, inputTokens=40, outputTokens=8),
+            dict(inputTokens=40, outputTokens=8),
+            None,
+            0,
+            "complete",
+        ),
+    ],
+)
+def test_copilot_session_and_call_evidence(tmp_path, monkeypatch, record, main, helper, total, status):
+    lab = Lab(tmp_path / "store")
+    run = dict(metrics={}, session="session", config={"model": "main"})
+    monkeypatch.setattr(copilot.runs, "identify", lambda *_a, **_kw: None)
+    events = [dict(type="session.start")]
+    if record is not None:
+        events.append(dict(type="session.usage_record", data=dict(usage=record)))
+    events.append(dict(type="result", sessionId="thread", exitCode=0))
+    metrics = {}
+    copilot._answer(events, lab.store, run, None, "thread", None, metrics)
+    models = dict(main=dict(usage=main))
+    if helper is not None:
+        models["helper"] = dict(usage=helper)
+    path = tmp_path / "usage.json"
+    path.write_text(json.dumps(dict(sessionStartTime="start", totalUserRequests=1, modelMetrics=models)))
+    copilot._usage(lab.store, run, path, metrics)
+    assert metrics.get("tokens") == total
+    assert metrics["token_status"] == status
+    if total is None:
+        assert metrics["input"] == 40
+    if total in (None, 48):
+        assert "tokens" not in metrics["copilot_usage"]

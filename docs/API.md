@@ -130,7 +130,9 @@ For each run in `stats.timeline`, read `metrics.tokens` and `metrics.token_statu
 | `complete` | Every observed report supplied a usable total or both components. Zero is a known count, including when Galère stopped Ollama before inference. |
 | `partial` | At least one report or attempt has a gap. Keep any available `tokens`. Component counts alone can be present without a usable total. |
 | `missing` | No usable count was reported. |
-| `unknown` | Hermes can emit a zero aggregate when the provider omits usage. The saved zero is ambiguous. |
+| `unknown` | A zero from Hermes or a zero change in Copilot’s session counters can also mean the provider omitted usage. Without an independent measurement, the zero is ambiguous. |
+
+A directly reported Copilot call with zero tokens is complete. If an attempt with a known count is followed by an ambiguous zero, the run keeps the known count and becomes `partial`. Codex can replay the previous call on resume. An unchanged thread total with the same prior call contributes no new count.
 
 An absent status gives no completeness guarantee, including for historical runs. Keep their saved counts as recorded. For example, an attempt with 40 input and 8 output followed by a retry with only input contributes 48 tokens with `partial` status. Summing the run’s `input` and `output` fields would overstate the reported total. Copilot’s `copilot_usage` is a session snapshot used to isolate the next request. Exclude it from sums. The grouped `usage` rows sum available counts and do not convey completeness.
 

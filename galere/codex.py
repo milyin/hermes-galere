@@ -118,6 +118,30 @@ class Client:
         while True:
             msg = self.pending.popleft() if self.pending else self.receive(deadline)
             event, params = msg.get("method"), msg.get("params", {})
+            if event == "thread/tokenUsage/updated":
+                if params.get("threadId") != thread:
+                    continue
+                # Resume queues the thread's latest usage, including direct chats.
+                # A call without usage can replay that same total and last under
+                # the new turn ID. Establish the baseline before filtering by turn.
+                report = params.get("tokenUsage")
+                report = report if isinstance(report, dict) else {}
+                cumulative = report.get("total")
+                if isinstance(cumulative, dict) and usage.valid(total := cumulative.get("totalTokens")):
+                    if total in seen_totals:
+                        continue
+                    seen_totals.add(total)
+                if params.get("turnId") == turn:
+                    last = report.get("last")
+                    last = last if isinstance(last, dict) else {}
+                    observed = usage.report(
+                        total=last.get("totalTokens"),
+                        input=last.get("inputTokens"),
+                        output=last.get("outputTokens"),
+                        cached=last.get("cachedInputTokens"),
+                    )
+                    usage.merge(metrics, observed)
+                continue
             if params.get("threadId", thread) != thread or params.get("turnId", turn) != turn:
                 continue
             item = params.get("item", {})
@@ -131,30 +155,10 @@ class Client:
                     self.log.write("exit", str(item.get("exitCode", item.get("status", ""))))
                 elif item.get("type") == "fileChange":
                     self.log.write("files", ", ".join(c["path"] for c in item.get("changes", [])))
-            elif event == "thread/tokenUsage/updated":
-                # A single turn can make many model calls. "total" counts the
-                # whole thread, including earlier conversations and retries.
-                if params.get("threadId") != thread or params.get("turnId") != turn:
-                    continue
-                report = params.get("tokenUsage")
-                report = report if isinstance(report, dict) else {}
-                cumulative = report.get("total")
-                if isinstance(cumulative, dict) and usage.valid(total := cumulative.get("totalTokens")):
-                    if total in seen_totals:
-                        continue
-                    seen_totals.add(total)
-                last = report.get("last")
-                last = last if isinstance(last, dict) else {}
-                observed = usage.report(
-                    total=last.get("totalTokens"),
-                    input=last.get("inputTokens"),
-                    output=last.get("outputTokens"),
-                    cached=last.get("cachedInputTokens"),
-                )
-                usage.merge(metrics, observed)
             elif event == "error":
                 self.log.write("error", params.get("error", {}).get("message", "Codex error"))
             elif event == "turn/completed" and params["turn"]["id"] == turn:
+                metrics.setdefault("token_status", "missing")
                 final = params["turn"]
                 if final.get("status") != "completed":
                     failure = final.get("error") or {}

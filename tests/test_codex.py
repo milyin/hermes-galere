@@ -139,6 +139,7 @@ def test_operator_conversation_uses_same_thread_and_park_rebuilds(tmp_path, monk
     monkeypatch.delenv("HTTPS_PROXY", raising=False)
     card = lab.create()
     turns = []
+    readings = []
 
     def respond(body):
         if turns[-1]["purpose"] == "dialogue":
@@ -157,9 +158,11 @@ def test_operator_conversation_uses_same_thread_and_park_rebuilds(tmp_path, monk
         complete(lab.store, run["request"], raw, metrics=metrics)
         lab.engine.reconcile()
         with lab.store.transaction(read=True) as tx:
+            saved = tx.run(run["id"])["metrics"]
+            readings.append((saved.get("tokens"), saved["token_status"]))
             return tx.one("SELECT * FROM sessions WHERE id=?", run["session"])
 
-    with endpoint(respond) as (port, calls):
+    with endpoint(respond, reports=[(40, 8), None, (8, 3), (1, 1)]) as (port, calls):
         codex_home(home, port)
         assert codex.check_access(lab.store)["model"] == "local-transport-only" and not calls
         first = invoke()
@@ -188,6 +191,7 @@ def test_operator_conversation_uses_same_thread_and_park_rebuilds(tmp_path, monk
         last = invoke()
         assert last["thread"] != first["thread"] and last["id"] != first["id"]
         assert len(calls) == 4
+        assert readings == [(48, "complete"), (None, "missing"), (11, "complete"), (2, "complete")]
 
 
 def test_unavailable_model_has_a_safe_actionable_failure():
@@ -335,7 +339,8 @@ def test_supervised_codex_usage_excludes_history_and_replays(tmp_path, monkeypat
     first = report("new", 1020, inputTokens=12, outputTokens=4, totalTokens=20)
     turn = dict(id="new", status="failed" if outcome == "failed" else "completed")
     events = [
-        report("prior", 1000, totalTokens=1000),
+        report("direct", 1000, totalTokens=500),
+        report("new", 1000, totalTokens=500),
         first,
         report("new", 1048, inputTokens=24, outputTokens=4),
         first,
