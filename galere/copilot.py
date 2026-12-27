@@ -12,7 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from . import harness, host, runs
+from . import harness, host, runs, usage
 from .store import Error, encode
 
 # Copilot's bundled GitHub servers authenticate as the Copilot subscriber. The
@@ -198,12 +198,21 @@ def _event(line):
     return event
 
 
-def _answer(events, store, run, log, thread, prior):
+def _counts(record):
+    return usage.report(
+        total=record.get("totalTokens"),
+        input=record.get("inputTokens"),
+        output=record.get("outputTokens"),
+        cached=record.get("cacheReadTokens"),
+    )
+
+
+def _answer(events, store, run, log, thread, prior, metrics):
     started = False
     completed = False
     text = ""
-    output = 0
-    metrics = {}
+    seen = set()
+    records = {}
     failed = False
     model = run["config"]["model"]
     for event in events:
@@ -241,8 +250,11 @@ def _answer(events, store, run, log, thread, prior):
             log.write("exit", "completed" if data.get("success") else "failed")
         elif kind == "assistant.message":
             # Never log raw events, tool results, reasoning, or streamed deltas.
-            if isinstance(data.get("outputTokens"), int):
-                output += data["outputTokens"]
+            # Message counts are a fallback when no per-call reports arrive.
+            if started and "output" not in records and usage.valid(data.get("outputTokens")):
+                metrics["output"] = metrics.get("output", 0) + data["outputTokens"]
+                if "tokens" not in metrics:
+                    metrics["token_status"] = "partial"
             text = data.get("content") or ""
             if not started or not isinstance(text, str):
                 raise Error("Copilot returned an unreadable message. Check the Worker log.")
@@ -250,18 +262,20 @@ def _answer(events, store, run, log, thread, prior):
                 log.write("assistant", text)
             if data.get("toolRequests"):
                 text = ""
-        elif kind == "session.usage_record":
-            usage = data.get("usage")
-            if not isinstance(usage, dict):
-                continue
-            for key, field in (
-                ("input", "inputTokens"),
-                ("output", "outputTokens"),
-                ("cached", "cacheReadTokens"),
-            ):
-                value = usage.get(field)
-                metrics[key] = metrics.get(key, 0) + (value if type(value) is int else 0)
-            metrics["tokens"] = metrics["input"] + metrics["output"]
+        elif kind == "session.usage_record" and started:
+            # result.usage spans the session. These records cover individual calls.
+            event_id = event.get("id")
+            if isinstance(event_id, str):
+                if event_id in seen:
+                    continue
+                seen.add(event_id)
+            record = data.get("usage")
+            if isinstance(record, dict) and usage.valid(record.get("totalTokens")):
+                metrics["_explicit_total"] = True
+            usage.merge(records, _counts(record) if isinstance(record, dict) else usage.report())
+            metrics.update(records)
+            if "output" in metrics and metrics["token_status"] == "missing":
+                metrics["token_status"] = "partial"
         elif kind == "session.error":
             failed = True
             log.write("error", str(data.get("message") or "Copilot error")[:1000])
@@ -271,14 +285,12 @@ def _answer(events, store, run, log, thread, prior):
                 failed = True
     if not completed or failed:
         raise Error("Copilot did not complete this turn. Check the Worker log, sign-in and model access.")
-    # 'result.usage' is cumulative across resumes. Count per-call observations only.
-    if output:
-        metrics.setdefault("output", output)
-    return text, metrics
+    return text
 
 
 def _usage(store, run, path, metrics):
     """Report one invocation, even after a resume. Never charge earlier or direct terminal turns."""
+    explicit = metrics.pop("_explicit_total", False)
     # The CLI's --usage-output-file contains the whole session, including
     # subagents. The same numbers appear under agentMetrics, so sum only once.
     try:
@@ -286,25 +298,23 @@ def _usage(store, run, path, metrics):
             return
         report = json.loads(path.read_bytes())
         current = {"start": report["sessionStartTime"], "requests": report["totalUserRequests"]}
-        for name, key in (
-            ("input", "inputTokens"),
-            ("output", "outputTokens"),
-            ("cached", "cacheReadTokens"),
-        ):
-            current[name] = sum(m["usage"].get(key, 0) for m in report["modelMetrics"].values())
         if (
             not isinstance(current["start"], str)
-            or len(current["start"]) > 64
-            or any(
-                type(current[k]) is not int or current[k] < 0
-                for k in ("requests", "input", "output", "cached")
-            )
+            or not 0 < len(current["start"]) <= 64
+            or not usage.valid(current["requests"])
+            or not current["requests"]
         ):
             return
-    except (OSError, KeyError, ValueError, TypeError, AttributeError):
+        models = [_counts(m["usage"]) for m in report["modelMetrics"].values()]
+        if not models:
+            return
+        for key in ("input", "output", "cached", "tokens"):
+            if all(key in model for model in models):
+                current[key] = sum(model[key] for model in models)
+    except (OSError, KeyError, ValueError, TypeError, AttributeError, RecursionError):
         return  # Accounting trouble must not cause another publication.
-    previous = run.get("_copilot_usage", {})
-    if not previous and current["requests"] > 1:
+    previous = run["metrics"].get("copilot_usage", {})
+    if not previous:
         with store.transaction(read=True) as tx:
             last = tx.one(
                 """SELECT metrics FROM runs WHERE session=? AND handled=1
@@ -312,17 +322,36 @@ def _usage(store, run, path, metrics):
                 run["session"],
             )
         previous = last["metrics"]["copilot_usage"] if last else {}
-    run["_copilot_usage"] = metrics["copilot_usage"] = current
+    metrics["copilot_usage"] = current
     if current["start"] != previous.get("start"):
         previous = {}
     if current["requests"] != previous.get("requests", 0) + 1:
         return
-    delta = {key: current[key] - previous.get(key, 0) for key in ("input", "output", "cached")}
-    if min(delta.values()) >= 0:
-        metrics.update(delta, tokens=delta["input"] + delta["output"])
+    delta = {
+        key: current[key] - previous.get(key, 0)
+        for key in ("input", "output", "cached", "tokens")
+        if key in current and (not previous or key in previous)
+    }
+    if not delta or min(delta.values()) < 0:
+        return
+    # The file includes subagents. Never add the same calls again or
+    # substitute zeros for absent components of a session snapshot.
+    # A failed CLI can leave an incomplete snapshot. A session covering
+    # every call must include at least the tokens already seen in the stream.
+    if (
+        "tokens" in delta
+        and delta["tokens"] >= metrics.get("tokens", 0)
+        and not (explicit and metrics["token_status"] == "complete")
+    ):
+        metrics.update(delta, token_status="complete")
+    else:
+        for key, value in delta.items():
+            metrics.setdefault(key, value)
+        if "tokens" not in metrics:
+            metrics["token_status"] = "partial"
 
 
-def execute(store, run, workspace, log, check, timeout):
+def execute(store, run, workspace, log, check, timeout, metrics):
     cwd, env, directories = workspace
     prior = harness.saved_thread(store, run)
     try:
@@ -344,19 +373,26 @@ def execute(store, run, workspace, log, check, timeout):
     ):
         prompt.write(text.encode())
         prompt.seek(0)
-        usage = Path(env["GH_CONFIG_DIR"]) / "usage.json"
-        args = [*arguments(config, thread), "--usage-output-file", str(usage)]
-        with _process(args, cwd, environment(env), stdin=prompt, stderr=errors) as process:
-            try:
+        path = Path(env["GH_CONFIG_DIR"]) / f"usage-{uuid4()}.json"
+        args = [*arguments(config, thread), "--usage-output-file", str(path)]
+        try:
+            with _process(args, cwd, environment(env), stdin=prompt, stderr=errors) as process:
                 reply = _answer(
-                    _events(process, check, time.monotonic() + timeout), store, run, log, thread, prior
+                    _events(process, check, time.monotonic() + timeout),
+                    store,
+                    run,
+                    log,
+                    thread,
+                    prior,
+                    metrics,
                 )
                 if process.wait(timeout=5):
                     raise Error("Copilot exited unexpectedly. Check the Worker log.")
-                _usage(store, run, usage, reply[1])
                 return reply
-            except Error:
-                errors.seek(0)
-                if detail := errors.read(2000).decode(errors="replace").strip():
-                    log.write("error", detail)
-                raise
+        except Error:
+            errors.seek(0)
+            if detail := errors.read(2000).decode(errors="replace").strip():
+                log.write("error", detail)
+            raise
+        finally:
+            _usage(store, run, path, metrics)

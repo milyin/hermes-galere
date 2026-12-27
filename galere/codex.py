@@ -12,7 +12,7 @@ from collections import deque
 from contextlib import contextmanager
 from typing import get_args
 
-from . import harness, host, prompts, runs
+from . import harness, host, prompts, runs, usage
 from .config import Effort
 from .harness import Interrupted, saved_thread, shutdown
 from .harness import prompt as worker_prompt
@@ -112,10 +112,9 @@ class Client:
             self.log.write("system", "Harness history is unavailable. Starting a fresh thread.")
         return self.rpc("thread/start", args)
 
-    def answer(self, thread, turn, deadline):
+    def answer(self, thread, turn, deadline, metrics):
         text = ""
-        metrics = {}
-        previous_total = None
+        seen_totals = set()
         while True:
             msg = self.pending.popleft() if self.pending else self.receive(deadline)
             event, params = msg.get("method"), msg.get("params", {})
@@ -135,18 +134,24 @@ class Client:
             elif event == "thread/tokenUsage/updated":
                 # A single turn can make many model calls. "total" counts the
                 # whole thread, including earlier conversations and retries.
-                usage = params["tokenUsage"]
-                total = usage.get("total", {}).get("totalTokens")
-                if total is not None and total == previous_total:
+                if params.get("threadId") != thread or params.get("turnId") != turn:
                     continue
-                previous_total = total
-                for name, field in (
-                    ("tokens", "totalTokens"),
-                    ("input", "inputTokens"),
-                    ("output", "outputTokens"),
-                    ("cached", "cachedInputTokens"),
-                ):
-                    metrics[name] = metrics.get(name, 0) + usage["last"].get(field, 0)
+                report = params.get("tokenUsage")
+                report = report if isinstance(report, dict) else {}
+                cumulative = report.get("total")
+                if isinstance(cumulative, dict) and usage.valid(total := cumulative.get("totalTokens")):
+                    if total in seen_totals:
+                        continue
+                    seen_totals.add(total)
+                last = report.get("last")
+                last = last if isinstance(last, dict) else {}
+                observed = usage.report(
+                    total=last.get("totalTokens"),
+                    input=last.get("inputTokens"),
+                    output=last.get("outputTokens"),
+                    cached=last.get("cachedInputTokens"),
+                )
+                usage.merge(metrics, observed)
             elif event == "error":
                 self.log.write("error", params.get("error", {}).get("message", "Codex error"))
             elif event == "turn/completed" and params["turn"]["id"] == turn:
@@ -160,7 +165,7 @@ class Client:
                             "account access or clear the field for the Codex default. Then retry this step."
                         )
                     raise Error("Codex did not complete this turn. See the session log.")
-                return text, metrics
+                return text
 
 
 def _worker_access(bound):
@@ -280,7 +285,7 @@ def quota(store):
     return readings
 
 
-def execute(store, run, workspace, log, check, timeout):
+def execute(store, run, workspace, log, check, timeout, metrics):
     cwd, env, directories = workspace
     prior = saved_thread(store, run)
     process = subprocess.Popen(
@@ -319,7 +324,7 @@ def execute(store, run, workspace, log, check, timeout):
         turn = result["turn"]["id"]
         runs.identify(store, run, bound["model"], turn=turn)
         try:
-            return client.answer(thread, turn, time.monotonic() + timeout)
+            return client.answer(thread, turn, time.monotonic() + timeout, metrics)
         except (Error, KeyboardInterrupt):
             client.send(
                 {"id": 9999, "method": "turn/interrupt", "params": {"threadId": thread, "turnId": turn}}

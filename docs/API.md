@@ -92,7 +92,7 @@ Times are Unix seconds. Cron expressions use five numeric fields in UTC. Convert
 | `check_scratch` | Supply `project_scratch_directory` as an absolute directory or an empty string for Hermes storage. Returns `ok` or a field `error` without changing the project. |
 | `workspace_usage` | Optional `project` and `card` filters. Returns a map from non-deleted card IDs to allocated bytes across all Workers in each card’s saved folder. Uses `du -sk` (KiB precision) and caches measurements for up to a minute. A missing folder returns zero even if a previous size was cached. An inaccessible root or failed measurement returns null. |
 | `merge.queues` | No fields. Returns `now` and one entry in `queues` per configured destination. Each has `id`, `name`, `branch`, `projects`, `paused`, approved `items` with their positions and actual run activity, and `recent` publications or returns. |
-| `stats` | Optional `project`, otherwise all. Use `start` and `end` or `span` in seconds and `step` windows back (0 for current). Returns timeline, usage and `validation` data. Each rejected reply records the field, category, attempt, Worker settings, pipeline revision, step, run and eventual outcome. Timeline runs can include a whole-run count in `metrics.tokens`. Samples retain `disk_mib` for Hermes storage. Optional `cpu_temperatures_c` maps each recognized CPU sensor name to its reading in °C. A temperature refusal has `reason` set to `cpu_temperature` and records `hottest_cpu_c` and `temperature_limit_c`. Optional `workspace_disks` maps each additional device ID to `free_mib` and the IDs of its `projects`. Shared devices appear once. Machine samples can also include `quotas.codex.primary` and `quotas.codex.secondary` with `remaining` (0–100 percent) and optional `minutes` (window length). A missing window has no reading. |
+| `stats` | Optional `project`, otherwise all. Use `start` and `end` or `span` in seconds and `step` windows back (0 for current). Returns timeline, usage and `validation` data. Each rejected reply records the field, category, attempt, Worker settings, pipeline revision, step, run and eventual outcome. See [token reports](#token-reports) for whole-run counts and completeness. Samples retain `disk_mib` for Hermes storage. Optional `cpu_temperatures_c` maps each recognized CPU sensor name to its reading in °C. A temperature refusal has `reason` set to `cpu_temperature` and records `hottest_cpu_c` and `temperature_limit_c`. Optional `workspace_disks` maps each additional device ID to `free_mib` and the IDs of its `projects`. Shared devices appear once. Machine samples can also include `quotas.codex.primary` and `quotas.codex.secondary` with `remaining` (0–100 percent) and optional `minutes` (window length). A missing window has no reading. |
 | `forum.list`, `forum.read`, `forum.members` | [Forum topics, posts and participants](#forum). |
 | `memory` | `project` and `worker` name. Returns that Worker’s local project notes. |
 
@@ -120,6 +120,19 @@ Try this minimal `template` request without credentials. It validates the docume
 Call `runs` with the project ID or an empty `project` string for all projects. Omit `scope` to include installation jobs alongside project runs, or choose `project` or `installation` to see only that group. The newest page comes first. Filter by `worker`, `job`, `cause`, `state`, `result`, a text `query` and an inclusive Unix timestamp `since`. The `active` state includes all unfinished runs. Causes include `card`, `dialogue`, `schedule`, `manual`, `idle`, `evidence`, `forum`, `incident` and `template`. A Forum turn has `topic` and the topic title. Older jobs may have no recorded trigger. A skipped start has `state: skipped`, a reason and no run ID. If `log_id` is available, open its diagnostic entry. Use `session` for actual run IDs.
 
 Set `limit` between 1 and 500, default 80. For the next page, send back `before` exactly as returned, including its cursor string. Keep the same filters. A null cursor means the end of the list.
+
+### Token reports
+
+For each run in `stats.timeline`, read `metrics.tokens` and `metrics.token_status` together. The count sums the available whole-call totals across attempts, even if the run failed. A provider total takes precedence. For additive reports without a total, Galère adds input and output from the same report. It never adds cached tokens again.
+
+| `token_status` | How to read the count |
+|---|---|
+| `complete` | Every observed report supplied a usable total or both components. Zero is a known count, including when Galère stopped Ollama before inference. |
+| `partial` | At least one report or attempt has a gap. Keep any available `tokens`. Component counts alone can be present without a usable total. |
+| `missing` | No usable count was reported. |
+| `unknown` | Hermes can emit a zero aggregate when the provider omits usage. The saved zero is ambiguous. |
+
+An absent status gives no completeness guarantee, including for historical runs. Keep their saved counts as recorded. For example, an attempt with 40 input and 8 output followed by a retry with only input contributes 48 tokens with `partial` status. Summing the run’s `input` and `output` fields would overstate the reported total. Copilot’s `copilot_usage` is a session snapshot used to isolate the next request. Exclude it from sums. The grouped `usage` rows sum available counts and do not convey completeness.
 
 ### Preview a configuration edit
 

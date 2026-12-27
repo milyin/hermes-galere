@@ -220,10 +220,11 @@ def test_native_turn_requires_a_matching_result_and_ignores_nested_answers(tmp_p
     ]
 
     def answer(items):
-        return copilot._answer(items, lab.store, run, log, thread, thread)
+        metrics = {}
+        return copilot._answer(items, lab.store, run, log, thread, thread, metrics), metrics
 
     text, metrics = answer(events)
-    assert text == "final-reply" and metrics == dict(output=12)
+    assert text == "final-reply" and metrics == dict(output=12, token_status="partial")
     assert identities == [{"thread": thread}, {"turn": "actual"}]
     recorded = repr(logs.transcript(lab.store, run))
     assert "echo [redacted]" in recorded and "final-reply" in recorded
@@ -258,3 +259,82 @@ def test_reasoning_none_can_be_an_explicit_setting_or_no_control():
             args = copilot.arguments(cfg, str(uuid4()), interactive=interactive)
             assert ("--reasoning-effort" in args) is bool(levels)
             assert "--model" in args and model in args
+
+
+@pytest.mark.parametrize("outcome", ["failed", "invalid", "ready", "file", "explicit", "stale"])
+def test_supervised_copilot_usage_survives_failure_and_validation(tmp_path, monkeypatch, outcome):
+    from contextlib import nullcontext
+
+    workers = mixed()
+    workers["Developer"].update(harness="copilot", model="gpt-5.4")
+    lab = Lab(tmp_path / "store", workers=workers)
+    lab.create()
+    run = lab.engine.reserve_next(lab.project)
+    apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture"})
+    counts = dict(inputTokens=40, outputTokens=8)
+    failed = outcome in ("failed", "file", "stale")
+
+    def process(args, *_args, **kwargs):
+        thread = next(arg.split("=")[1] for arg in args if arg.startswith("--session-id="))
+        if outcome in ("file", "explicit", "stale"):
+            snapshot = dict(inputTokens=0, outputTokens=0) if outcome == "stale" else counts
+            path = Path(args[args.index("--usage-output-file") + 1])
+            report = dict(
+                sessionStartTime="start", totalUserRequests=1, modelMetrics={"m": dict(usage=snapshot)}
+            )
+            path.write_text(json.dumps(report))
+        return nullcontext(SimpleNamespace(thread=thread, wait=lambda **_: 0))
+
+    def events(proc, *_):
+        yield dict(type="session.start", data=dict(sessionId=proc.thread))
+        yield dict(type="assistant.turn_start", data=dict(turnId="0"))
+        if outcome != "file":
+            record = dict(counts, totalTokens=51) if outcome == "explicit" else counts
+            yield dict(type="session.usage_record", data=dict(usage=record), id="call")
+            yield dict(type="session.usage_record", data=dict(usage=record), id="call")
+        reply = "bad" if outcome == "invalid" else json.dumps(dict(request=run["request"], status="ready"))
+        yield dict(type="assistant.message", data=dict(content=reply, outputTokens=8))
+        if failed:
+            yield dict(type="session.error", data=dict(message="failed"))
+        yield dict(type="result", exitCode=int(failed), sessionId=proc.thread, usage=dict(totalTokens=5000))
+
+    monkeypatch.setattr(copilot, "check_access", lambda *_: ACCESS)
+    monkeypatch.setattr(copilot, "_process", process)
+    monkeypatch.setattr(copilot, "_events", events)
+    runtime.supervise(
+        lab.store, run["id"], apps=apps, prepare=lambda *_: (tmp_path, dict(GH_CONFIG_DIR=str(tmp_path)), [])
+    )
+    assert lab.engine.collect(run["request"])
+    with lab.store.transaction(read=True) as tx:
+        saved = tx.run(run["id"])
+    assert saved["state"] == ("finished" if outcome in ("ready", "explicit") else "failed"), saved["message"]
+    assert ("validation" in saved["metrics"]) == (outcome == "invalid")
+    if failed:
+        assert "Copilot did not complete" in saved["message"]
+    assert saved["metrics"]["tokens"] == (51 if outcome == "explicit" else 48)
+    assert saved["metrics"]["token_status"] == "complete"
+
+
+def test_session_delta_excludes_direct_chats_and_incomplete_snapshots(tmp_path):
+    path = tmp_path / "usage.json"
+    lab = Lab(tmp_path / "store")
+    run = dict(metrics={}, session="resumed")
+
+    def report(requests, **counts):
+        report = dict(
+            sessionStartTime="start", totalUserRequests=requests, modelMetrics={"m": dict(usage=counts)}
+        )
+        path.write_text(json.dumps(report))
+        metrics = {}
+        copilot._usage(lab.store, run, path, metrics)
+        run["metrics"] = metrics
+        return metrics
+
+    assert report(1, inputTokens=40, outputTokens=8)["tokens"] == 48
+    assert "tokens" not in report(1, inputTokens=40, outputTokens=8)
+    # Request 2 was a direct terminal turn. Resume from 3 without charging the gap.
+    assert "tokens" not in report(3, inputTokens=500, outputTokens=200)
+    assert report(4, inputTokens=540, outputTokens=208)["tokens"] == 48
+    assert "tokens" not in report(5, outputTokens=216)
+    assert "tokens" not in report(6, inputTokens=620, outputTokens=224)
+    assert report(7, inputTokens=620, outputTokens=224)["tokens"] == 0

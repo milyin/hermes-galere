@@ -539,14 +539,15 @@ def test_supervised_reply_survives_provider_outage_and_gateway_restart(tmp_path,
         def grants(self, *_args):
             return {"demo/project": "fixture"}
 
-    def execute(store, request, *_args):
+    def execute(store, request, checkout, log, check, timeout, metrics):
+        metrics.update(tokens=20, token_status="complete")
         runtime.runs.identify(store, request, "test", thread="same-session")
         attempts.append(request["id"])
         lab.t += 7
         comment(lab, REPORT, "example[bot]", "Evidence\n" + prompts.signature(request), 1)
         return encode(
             {"request": request["request"], "status": "report", "links": {"task": ISSUE, "report": REPORT}}
-        ), {"tokens": 20}
+        )
 
     def unavailable(*_args):
         raise Unavailable("Network failure")
@@ -975,8 +976,9 @@ def test_scheduled_corrections_preserve_thread_and_budget(tmp_path, monkeypatch,
         def grants(self, *_):
             return {"demo/project": "fixture"}
 
-    def execute(store, run, *_):
+    def execute(store, run, checkout, log, check, timeout, metrics):
         nonlocal offline
+        metrics.update(tokens=11, token_status="complete")
         with store.transaction(read=True) as tx:
             thread = tx.one("SELECT thread FROM sessions WHERE id=?", run["session"])["thread"]
         attempts.append(thread)
@@ -985,13 +987,11 @@ def test_scheduled_corrections_preserve_thread_and_budget(tmp_path, monkeypatch,
         lab.t += 5
         if len(attempts) == 1:
             assessment(lab, run)
-            return encode({"request": run["request"], "status": "ready", "updates": [{"source": ISSUE}]}), {
-                "tokens": 11
-            }
+            return encode({"request": run["request"], "status": "ready", "updates": [{"source": ISSUE}]})
         if len(attempts) == 2 and final == "outage":
             offline = True
         update = {"source": ISSUE, "plan": PLAN if len(attempts) >= 3 and final == "good" else PLAN + "3"}
-        return encode({"request": run["request"], "status": "ready", "updates": [update]}), {"tokens": 11}
+        return encode({"request": run["request"], "status": "ready", "updates": [update]})
 
     def launch(run):
         runtime.supervise(lab.store, run["id"], apps=Apps(), prepare=lambda *_: tmp_path)
@@ -1075,3 +1075,39 @@ def test_planning_publications_are_visible_before_automatic_assessment(tmp_path)
     assert table[child]["unfinished"] == [ISSUE, CHILD]
     assert {table[c]["phase"] for c in [parent, child]} == {"tracking"}
     assert not lab.service.read("overview", {})["notices"]
+
+
+@pytest.mark.parametrize(
+    "retry,tokens,status",
+    [
+        (dict(input=40, output=8), 59, "complete"),
+        (dict(input=40), 11, "partial"),
+        ({}, 11, "partial"),
+    ],
+)
+def test_failed_scheduled_correction_keeps_each_attempt_once(tmp_path, monkeypatch, retry, tokens, status):
+    from types import SimpleNamespace
+
+    lab = Lab(tmp_path, schedules={"audit": dict(agent="Reviewer", cron="0 12 * * *")})
+    apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture"})
+    attempts = []
+
+    def execute(store, run, checkout, log, check, timeout, metrics):
+        attempts.append(run["request"])
+        if len(attempts) == 1:
+            metrics.update(runtime.usage.report(total=11))
+            return "invalid reply"
+        metrics.update(runtime.usage.report(**retry))
+        raise Error("Failed during correction")
+
+    monkeypatch.setattr(runtime.codex, "execute", execute)
+    monkeypatch.setattr(
+        lab, "start", lambda r: runtime.supervise(lab.store, r["id"], apps=apps, prepare=lambda *_: tmp_path)
+    )
+    run_id = lab.engine.now(lab.project, "audit")
+    lab.engine.reconcile()
+    with lab.store.transaction(read=True) as tx:
+        run = tx.run(run_id)
+    assert attempts == [run["request"]] * 2
+    assert run["state"] == "failed" and run["message"] == "Failed during correction"
+    assert run["metrics"]["tokens"] == tokens and run["metrics"]["token_status"] == status

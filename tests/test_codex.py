@@ -108,7 +108,8 @@ def test_real_codex_thread(tmp_path, monkeypatch):
                 checkout = workspace.prepare(lab.store, run, access, remote=lambda name: original)
                 log = Log(lab.store, run, grants.values())
                 try:
-                    raw, metrics = codex.execute(lab.store, run, checkout, log, lambda: None, 25)
+                    metrics = {}
+                    raw = codex.execute(lab.store, run, checkout, log, lambda: None, 25, metrics)
                 except Exception:
                     print(transcript(lab.store, run))
                     raise
@@ -151,7 +152,8 @@ def test_operator_conversation_uses_same_thread_and_park_rebuilds(tmp_path, monk
         with github.cli_environment({"demo/project": "fixture"}, run["config"]["identity"]) as access:
             checkout = workspace.prepare(lab.store, run, access, remote=lambda _: original)
             log = Log(lab.store, run)
-            raw, metrics = codex.execute(lab.store, run, checkout, log, lambda: None, 25)
+            metrics = {}
+            raw = codex.execute(lab.store, run, checkout, log, lambda: None, 25, metrics)
         complete(lab.store, run["request"], raw, metrics=metrics)
         lab.engine.reconcile()
         with lab.store.transaction(read=True) as tx:
@@ -194,7 +196,7 @@ def test_unavailable_model_has_a_safe_actionable_failure():
     event = dict(method="turn/completed", params=dict(turn=turn))
     client = Mock(pending=deque([event]))
     with pytest.raises(codex.Error, match="In Team") as exc:
-        codex.Client.answer(client, "thread", "turn", 0)
+        codex.Client.answer(client, "thread", "turn", 0, {})
     assert "Sensitive" not in str(exc.value)
     client.log.write.assert_called_once_with("error", failure)
 
@@ -262,7 +264,7 @@ def test_codex_rechecks_explicit_worker_model_before_sending_a_prompt(tmp_path, 
         with endpoint(lambda _: "unexpected") as (port, calls):
             codex_home(home, port)
             with pytest.raises(codex.Error, match="Codex model retired-worker-model is unavailable"):
-                codex.execute(lab.store, run, checkout, Log(lab.store, run), lambda: None, 25)
+                codex.execute(lab.store, run, checkout, Log(lab.store, run), lambda: None, 25, {})
             assert not calls
 
 
@@ -314,3 +316,53 @@ def test_shared_quota_samples_are_optional_and_numeric_only(tmp_path, monkeypatc
     lab.service.projects.create(project(name="Copilot only", workers=workers))
     assert runtime._quotas(lab.store) == {}
     assert client.rpc.call_count == 3
+
+
+@pytest.mark.parametrize("outcome", ["failed", "invalid", "ready"])
+def test_supervised_codex_usage_excludes_history_and_replays(tmp_path, monkeypatch, outcome):
+    lab = Lab(tmp_path)
+    lab.create()
+    run = lab.engine.reserve_next(lab.project)
+    apps = Mock()
+    apps.grants.return_value = {"demo/project": "fixture"}
+    reply = "bad" if outcome == "invalid" else json.dumps(dict(request=run["request"], status="ready"))
+
+    def report(turn, total, **last):
+        usage = dict(total=dict(totalTokens=total), last=last)
+        params = dict(threadId="thread", turnId=turn, tokenUsage=usage)
+        return dict(method="thread/tokenUsage/updated", params=params)
+
+    first = report("new", 1020, inputTokens=12, outputTokens=4, totalTokens=20)
+    turn = dict(id="new", status="failed" if outcome == "failed" else "completed")
+    events = [
+        report("prior", 1000, totalTokens=1000),
+        first,
+        report("new", 1048, inputTokens=24, outputTokens=4),
+        first,
+        dict(method="item/completed", params=dict(item=dict(type="agentMessage", text=reply))),
+        dict(method="turn/completed", params=dict(turn=turn)),
+    ]
+    answer = codex.Client.answer
+    client = Mock(pending=deque(events))
+    client.thread.return_value = dict(
+        thread=dict(id="thread"),
+        model="test",
+        sandbox=codex.TURN_ACCESS["sandboxPolicy"],
+        approvalPolicy="never",
+    )
+    client.rpc.return_value = dict(turn=turn)
+    client.answer = lambda *args: answer(client, *args)
+    monkeypatch.setattr(codex, "Client", lambda *_: client)
+    monkeypatch.setattr(codex, "_models", lambda *_: {"test": []})
+    monkeypatch.setattr(codex, "subprocess", Mock())
+    monkeypatch.setattr(codex, "shutdown", lambda *_: None)
+    runtime.supervise(lab.store, run["id"], apps=apps, prepare=lambda *_: (tmp_path, {}, []))
+    assert lab.engine.collect(run["request"])
+    with lab.store.transaction(read=True) as tx:
+        saved = tx.run(run["id"])
+    assert saved["state"] == ("finished" if outcome == "ready" else "failed")
+    assert ("validation" in saved["metrics"]) == (outcome == "invalid")
+    if outcome == "failed":
+        assert "Codex did not complete" in saved["message"]
+    assert saved["metrics"]["tokens"] == 48
+    assert saved["metrics"]["token_status"] == "complete"
