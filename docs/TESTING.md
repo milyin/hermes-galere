@@ -63,7 +63,7 @@ The [browser scenario](../tests/planning_browser.py) starts with an existing bre
 
 Run `python -m pytest -q tests/test_dispatch.py tests/test_delivery.py tests/test_manager.py`. The queue tests use temporary Git origins and a simulated forge. They cover destination reservations, generated outputs, stale approvals, competing pushes, protected branches, interrupted acknowledgements and recovery across repositories. Delivery tests run real coding CLIs against loopback fixtures, then check the queue’s merge commit without a third model session.
 
-Run `python -m tests.queues_browser --chrome /path/to/chrome` to check dispatch, queue order, project filtering, pause, resume, opening the log and keyboard-accessible controls at desktop and mobile widths.
+Run `python -m tests.queues_browser --chrome /path/to/chrome` and `python -m tests.queues_browser --firefox` to check dispatch, queue order, project filtering and shared pause and resume. The walk opens a card and run log from two projects at desktop and phone widths. It checks keyboard focus after dismissal, the project’s repositories and Settings, an edit through the log and navigation to the owner’s pipeline.
 
 ## Operator tasks and accessibility
 

@@ -1,4 +1,4 @@
-const GALERE_BUILD = "f86c2809e5126547";
+const GALERE_BUILD = "fb93f0ef7e2669aa";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -293,9 +293,9 @@ function LogLink({ action, trace, children = "View diagnostic log" }) {
     children
   );
 }
-function RunLink({ run, card, children = "View run log" }) {
+function RunLink({ run, card, project, children = "View run log" }) {
   const { open } = useApp();
-  return /* @__PURE__ */ React.createElement(Button, { tone: "small", onClick: () => open("session", { run, card }) }, children);
+  return /* @__PURE__ */ React.createElement(Button, { tone: "small", onClick: () => open("session", { run, card, project }) }, children);
 }
 function Help({ title: title2, children, expanded }) {
   return /* @__PURE__ */ React.createElement("details", { className: "gl-help", open: expanded || void 0 }, /* @__PURE__ */ React.createElement("summary", null, title2), /* @__PURE__ */ React.createElement("div", { className: "gl-stack" }, children));
@@ -8540,7 +8540,7 @@ function Entry({ item, queue, now }) {
       "aria-label": "Open card " + name + " " + title2
     },
     title2
-  ), /* @__PURE__ */ React22.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React22.createElement(CardRef, { name, id: card }), /* @__PURE__ */ React22.createElement("small", null, projectName(state, project)))), /* @__PURE__ */ React22.createElement("div", null, /* @__PURE__ */ React22.createElement(Link, { url }, "#", url.split("/").pop()), /* @__PURE__ */ React22.createElement("div", null, /* @__PURE__ */ React22.createElement("small", null, "Approved ", /* @__PURE__ */ React22.createElement(Revision, { sha: head })))), /* @__PURE__ */ React22.createElement("div", null, run && /* @__PURE__ */ React22.createElement(React22.Fragment, null, landed ? /* @__PURE__ */ React22.createElement("span", null, "Merged at ", /* @__PURE__ */ React22.createElement(Revision, { sha: landed.commit })) : /* @__PURE__ */ React22.createElement(React22.Fragment, null, /* @__PURE__ */ React22.createElement("b", null, activity.activity || run.state), other && /* @__PURE__ */ React22.createElement("div", null, /* @__PURE__ */ React22.createElement("small", null, "For ", shortTarget(activity.destination))), !other && activity.base && /* @__PURE__ */ React22.createElement("div", null, /* @__PURE__ */ React22.createElement("small", null, "Base ", /* @__PURE__ */ React22.createElement(Revision, { sha: activity.base })))), /* @__PURE__ */ React22.createElement("div", null, /* @__PURE__ */ React22.createElement(RunLink, { run: run.id, card }))), reasons.map((text) => /* @__PURE__ */ React22.createElement("p", { key: text }, text)), !run && !reasons.length && /* @__PURE__ */ React22.createElement("span", null, !live ? status : after.length ? "After " + after.join(", ") : "Awaiting dispatch"), !!together.length && /* @__PURE__ */ React22.createElement("small", { className: "gl-other-targets" }, "Also requires ", together.map(shortTarget).join(", "))), /* @__PURE__ */ React22.createElement("time", { title: format(item.since, true), dateTime: new Date(item.since * 1e3).toISOString() }, age(now - item.since)));
+  ), /* @__PURE__ */ React22.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React22.createElement(CardRef, { name, id: card }), /* @__PURE__ */ React22.createElement("small", null, projectName(state, project)))), /* @__PURE__ */ React22.createElement("div", null, /* @__PURE__ */ React22.createElement(Link, { url }, "#", url.split("/").pop()), /* @__PURE__ */ React22.createElement("div", null, /* @__PURE__ */ React22.createElement("small", null, "Approved ", /* @__PURE__ */ React22.createElement(Revision, { sha: head })))), /* @__PURE__ */ React22.createElement("div", null, run && /* @__PURE__ */ React22.createElement(React22.Fragment, null, landed ? /* @__PURE__ */ React22.createElement("span", null, "Merged at ", /* @__PURE__ */ React22.createElement(Revision, { sha: landed.commit })) : /* @__PURE__ */ React22.createElement(React22.Fragment, null, /* @__PURE__ */ React22.createElement("b", null, activity.activity || run.state), other && /* @__PURE__ */ React22.createElement("div", null, /* @__PURE__ */ React22.createElement("small", null, "For ", shortTarget(activity.destination))), !other && activity.base && /* @__PURE__ */ React22.createElement("div", null, /* @__PURE__ */ React22.createElement("small", null, "Base ", /* @__PURE__ */ React22.createElement(Revision, { sha: activity.base })))), /* @__PURE__ */ React22.createElement("div", null, /* @__PURE__ */ React22.createElement(RunLink, { run: run.id, card, project }))), reasons.map((text) => /* @__PURE__ */ React22.createElement("p", { key: text }, text)), !run && !reasons.length && /* @__PURE__ */ React22.createElement("span", null, !live ? status : after.length ? "After " + after.join(", ") : "Awaiting dispatch"), !!together.length && /* @__PURE__ */ React22.createElement("small", { className: "gl-other-targets" }, "Also requires ", together.map(shortTarget).join(", "))), /* @__PURE__ */ React22.createElement("time", { title: format(item.since, true), dateTime: new Date(item.since * 1e3).toISOString() }, age(now - item.since)));
 }
 function Queue({ queue, now }) {
   const { act, ask, state, open } = useApp();
@@ -8579,13 +8579,13 @@ function Queue({ queue, now }) {
       )
     },
     items.length > 0 && /* @__PURE__ */ React22.createElement(React22.Fragment, null, /* @__PURE__ */ React22.createElement("div", { className: "gl-queue-item gl-queue-head", "aria-hidden": "true" }, /* @__PURE__ */ React22.createElement("span", null, "#"), /* @__PURE__ */ React22.createElement("span", null, "Card"), /* @__PURE__ */ React22.createElement("span", null, "Pull request"), /* @__PURE__ */ React22.createElement("span", null, "Current activity"), /* @__PURE__ */ React22.createElement("span", null, "In queue")), /* @__PURE__ */ React22.createElement("ol", { className: "gl-queue-list", "aria-label": name + " into " + branch }, items.map((item) => /* @__PURE__ */ React22.createElement(Entry, { key: item.card + item.url, item, now, queue: id2 })))),
-    recent.map(({ details, run, card, at: at2, name: name2, project }) => /* @__PURE__ */ React22.createElement("div", { className: "gl-line gl-queue-event", key: run + (details.url || "") }, /* @__PURE__ */ React22.createElement("div", null, /* @__PURE__ */ React22.createElement("button", { type: "button", className: "gl-text-btn", onClick: () => open("card", { card, project }) }, name2), " ", details.commit ? /* @__PURE__ */ React22.createElement(React22.Fragment, null, /* @__PURE__ */ React22.createElement(Link, { url: details.url }, "#", details.url.split("/").pop()), " merged at", " ", /* @__PURE__ */ React22.createElement(Revision, { sha: details.commit }), !!details.generators.length && " \xB7 Regenerated " + details.generators.join(", ")) : /* @__PURE__ */ React22.createElement("details", null, /* @__PURE__ */ React22.createElement("summary", null, "Returned to development"), /* @__PURE__ */ React22.createElement("p", null, details.reason)), /* @__PURE__ */ React22.createElement("small", null, format(at2, true))), /* @__PURE__ */ React22.createElement(RunLink, { run, card })))
+    recent.map(({ details, run, card, at: at2, name: name2, project }) => /* @__PURE__ */ React22.createElement("div", { className: "gl-line gl-queue-event", key: run + (details.url || "") }, /* @__PURE__ */ React22.createElement("div", null, /* @__PURE__ */ React22.createElement("button", { type: "button", className: "gl-text-btn", onClick: () => open("card", { card, project }) }, name2), " ", details.commit ? /* @__PURE__ */ React22.createElement(React22.Fragment, null, /* @__PURE__ */ React22.createElement(Link, { url: details.url }, "#", details.url.split("/").pop()), " merged at", " ", /* @__PURE__ */ React22.createElement(Revision, { sha: details.commit }), !!details.generators.length && " \xB7 Regenerated " + details.generators.join(", ")) : /* @__PURE__ */ React22.createElement("details", null, /* @__PURE__ */ React22.createElement("summary", null, "Returned to development"), /* @__PURE__ */ React22.createElement("p", null, details.reason)), /* @__PURE__ */ React22.createElement("small", null, format(at2, true))), /* @__PURE__ */ React22.createElement(RunLink, { run, card, project })))
   );
 }
-function MergeQueues({ scoped = false }) {
+function MergeQueues({ projectId }) {
   const { state, destination } = useApp();
   const [selected, select] = useState20(destination?.project || "");
-  const scope = scoped ? state.project.id : state.boards?.[selected] ? selected : "";
+  const scope = projectId || (state.boards?.[selected] ? selected : "");
   const data = useQuery("merge.queues", {}, 5e3);
   const groups = data?.queues.filter((q) => !scope || q.projects.includes(scope));
   return /* @__PURE__ */ React22.createElement(React22.Fragment, null, /* @__PURE__ */ React22.createElement(
@@ -8594,7 +8594,7 @@ function MergeQueues({ scoped = false }) {
       name: "Merge Queues",
       note: "One queue per destination branch. Cards waiting for prerequisites join the numbered order when they can merge."
     },
-    !scoped && /* @__PURE__ */ React22.createElement("select", { "aria-label": "Project", value: scope, onChange: (e) => select(e.target.value) }, /* @__PURE__ */ React22.createElement("option", { value: "" }, "All projects"), projectOptions(state).map(([id2, name]) => /* @__PURE__ */ React22.createElement("option", { key: id2, value: id2 }, name))),
+    !projectId && /* @__PURE__ */ React22.createElement("select", { "aria-label": "Project", value: scope, onChange: (e) => select(e.target.value) }, /* @__PURE__ */ React22.createElement("option", { value: "" }, "All projects"), projectOptions(state).map(([id2, name]) => /* @__PURE__ */ React22.createElement("option", { key: id2, value: id2 }, name))),
     /* @__PURE__ */ React22.createElement(Doc, { topic: "queues", standalone: true }, "Guide")
   ), !data && /* @__PURE__ */ React22.createElement("p", { role: "status" }, "Loading queues\u2026"), groups?.length === 0 && /* @__PURE__ */ React22.createElement(Empty, null, "Connect a repository to see its destination queue."), groups?.map((q) => /* @__PURE__ */ React22.createElement(Queue, { key: q.id, queue: q, now: data.now })));
 }
@@ -8612,20 +8612,20 @@ var projectPages = {
   Project: { label: "Settings", component: ProjectPage }
 };
 var projectTabs = Object.fromEntries(Object.entries(projectPages).map(([id2, page]) => [page.label, id2]));
-function ProjectView({ page, visit }) {
-  const { state, project, go } = useApp();
+function ProjectView({ page, visit, projectId }) {
+  const { state, go } = useApp();
   const { label: label2, component: Page } = projectPages[page];
   return /* @__PURE__ */ React23.createElement(
     Tabs,
     {
       label: "Project pages",
-      context: /* @__PURE__ */ React23.createElement("div", { className: "gl-row gl-breadcrumb" }, /* @__PURE__ */ React23.createElement(Button, { tone: "ghost", icon: "left", onClick: () => go("Projects") }, "All projects"), /* @__PURE__ */ React23.createElement("strong", null, projectName(state, project.id))),
+      context: /* @__PURE__ */ React23.createElement("div", { className: "gl-row gl-breadcrumb" }, /* @__PURE__ */ React23.createElement(Button, { tone: "ghost", icon: "left", onClick: () => go("Projects") }, "All projects"), /* @__PURE__ */ React23.createElement("strong", null, projectName(state, projectId))),
       focusOnMount: true,
       items: Object.keys(projectTabs),
       selected: label2,
       choose: (next) => go(projectTabs[next])
     },
-    /* @__PURE__ */ React23.createElement(Page, { key: visit, scoped: true })
+    /* @__PURE__ */ React23.createElement(Page, { key: visit, scoped: true, projectId })
   );
 }
 function recoveryFor(overview) {
@@ -8685,9 +8685,12 @@ function App({ ctx, selection }) {
   const [state, setState] = useState21();
   const [project, setProject] = useState21("");
   const [page, setPage] = useState21("Projects");
-  const installation = ["Projects", "Cards", "Merge Queues", "ProjectQueues", "Stats"].includes(page);
+  const globalList = ["Projects", "Cards", "Merge Queues", "Stats"].includes(page);
+  const installation = globalList || page === "ProjectQueues";
   const [{ destination, visit }, jump2] = useState21({ destination: "", visit: 0 });
   const [stack, setStack] = useState21([]);
+  const sheetOwner = page === "ProjectQueues" ? stack[0]?.project : void 0;
+  const overviewProject = sheetOwner || project;
   const [pending, busy] = useState21(false);
   const [revision, reload] = useState21(0);
   const [notice, announce] = useState21();
@@ -8803,7 +8806,7 @@ function App({ ctx, selection }) {
         warn("Waiting for updated data from Hermes. Check your connection if this continues.");
     }, 5e3);
     try {
-      const data = await read("overview", { project, compact: true, installation });
+      const data = await read("overview", { project: overviewProject, compact: true, installation });
       if (seq.current === n) {
         warn("");
         const reason = recoveryFor(data);
@@ -8851,7 +8854,7 @@ function App({ ctx, selection }) {
       ++seq.current;
       clearTimeout(timer);
     };
-  }, [project, revision, installation]);
+  }, [overviewProject, revision, installation]);
   useEffect16(() => {
     if (!notice || notice.error) return;
     const t = setTimeout(() => announce(), 5e3);
@@ -8864,7 +8867,7 @@ function App({ ctx, selection }) {
       ask("Discard changes", "You\u2019ll lose your unsaved changes. Cancel to continue editing.", work);
     else work();
   };
-  const go = (next, target = "", projectId) => {
+  const go = (next, target = "", projectId = sheetOwner) => {
     if (page === next && !target && !projectId) return;
     guard2(() => {
       announce();
@@ -8894,7 +8897,7 @@ function App({ ctx, selection }) {
         jump2({ destination: "", visit: visit + 1 });
       }
       const owner = data.project || data.row?.project || data.card && state.allCards?.find((row) => row.id === data.card)?.project;
-      if (installation && owner && state.boards?.[owner]) setProject(owner);
+      if (globalList && owner && state.boards?.[owner]) setProject(owner);
       setStack((s) => [...s, { kind, ...data }]);
     };
     if (kind === "wizard") guard2(show);
@@ -8962,6 +8965,7 @@ function App({ ctx, selection }) {
   const Page = pages2[page];
   const activePage = projectPages[page] ? "Projects" : page;
   const current = state?.project;
+  const pageProject = project || current?.id;
   useEffect16(() => {
     frame.current?.scrollTo(0, 0);
   }, [page, visit]);
@@ -9060,8 +9064,8 @@ function App({ ctx, selection }) {
         title: "Refresh current data",
         onClick: retryRead
       }
-    ))), /* @__PURE__ */ React23.createElement("main", { className: "gl-body" }, !installation && project && current?.id !== project || installation && !state.boards ? /* @__PURE__ */ React23.createElement("p", { role: "status" }, "Loading\u2026") : !current && (projectPages[page] || page === "Projects" || page === "Cards") ? /* @__PURE__ */ React23.createElement(Welcome, null) : projectPages[page] ? /* @__PURE__ */ React23.createElement(ProjectView, { key: current.id, page, visit }) : /* @__PURE__ */ React23.createElement(Page, { key: visit }))) : !unreachable && !recovery && /* @__PURE__ */ React23.createElement("div", { role: "status", className: "gl-empty" }, "Connecting to Hermes\u2026"),
-    stack.length > 0 && project && current?.id !== project ? /* @__PURE__ */ React23.createElement(Sheet, { name: "Opening project", close: () => select("") }, unreachable ? /* @__PURE__ */ React23.createElement(Problem, null, unreachable) : /* @__PURE__ */ React23.createElement("p", { role: "status" }, "Loading\u2026")) : stack.map(({ kind, ...props }, index) => {
+    ))), /* @__PURE__ */ React23.createElement("main", { className: "gl-body" }, !installation && project && current?.id !== project || installation && !state.boards ? /* @__PURE__ */ React23.createElement("p", { role: "status" }, "Loading\u2026") : !current && (projectPages[page] || page === "Projects" || page === "Cards") ? /* @__PURE__ */ React23.createElement(Welcome, null) : projectPages[page] ? /* @__PURE__ */ React23.createElement(ProjectView, { key: pageProject, projectId: pageProject, page, visit }) : /* @__PURE__ */ React23.createElement(Page, { key: visit }))) : !unreachable && !recovery && /* @__PURE__ */ React23.createElement("div", { role: "status", className: "gl-empty" }, "Connecting to Hermes\u2026"),
+    stack.length > 0 && overviewProject && current?.id !== overviewProject ? /* @__PURE__ */ React23.createElement(Sheet, { name: "Opening project", close: sheetOwner ? close : () => select("") }, unreachable ? /* @__PURE__ */ React23.createElement(Problem, null, unreachable) : /* @__PURE__ */ React23.createElement("p", { role: "status" }, "Loading\u2026")) : stack.map(({ kind, ...props }, index) => {
       const Component = sheets[kind];
       return /* @__PURE__ */ React23.createElement(Component, { key: kind + index, ...props });
     }),

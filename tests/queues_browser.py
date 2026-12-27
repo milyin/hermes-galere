@@ -2,6 +2,8 @@
 
 import random
 
+from playwright.sync_api import expect
+
 from galere.store import encode
 
 from .fake import queued_delivery
@@ -50,8 +52,6 @@ def scenarios(w, folder=None):
     w.contains("After PORT-52 in portside/example:main")
     assert w.link("#81").path == "/portside/example/pull/81"
     w.audit("merge-queues")
-    if folder:
-        w.root.screenshot(path=folder / "merge-queues.png")
     w.click("View run log")
     w.contains("Working on the test task")
     w.close()
@@ -73,13 +73,43 @@ def scenarios(w, folder=None):
         w.audit(f"merge-queues-{width}")
 
     w.page.set_viewport_size(dict(width=1280, height=860))
-    second = home.create(name="Harbor", resources=[{"type": "github_repository", "name": "portside/example"}])
+    second = home.create(
+        name="Harbor",
+        resources=[
+            {"type": "github_repository", "name": "portside/example"},
+            {"type": "github_repository", "name": "portside/manual"},
+        ],
+    )
     w.click("Refresh")
     w.nav("Merge Queues")
     w.contains("Shared by ")
     w.field("Project").select_option(second)
     w.contains("Running UI checks")
     assert not w.button("Pause queue for portside/docs main").count()
+    title = w.button("Open card PORT-51 " + titles[0])
+    log = w.button("View run log")
+    breadcrumb = w.root.locator(".gl-breadcrumb strong")
+    repositories = w.root.locator(".gl-panel-title").get_by_role("link")
+
+    def dismiss(opener):
+        w.page.keyboard.press("Escape")
+        expect(opener).to_be_focused()
+        expect(opener).to_be_in_viewport()
+        assert opener.evaluate("el => el.matches(':focus-visible')")
+
+    def inspect(opener):
+        opener.press("Enter")
+        if opener is log:
+            w.contains("Working on the test task")
+            expect(w.root.get_by_role("dialog")).to_contain_text("Portside")
+        else:
+            expect(w.dialog("Card PORT-51")).to_contain_text(titles[0])
+        dismiss(opener)
+
+    for opener in (title, log):
+        inspect(opener)
+        expect(w.field("Project")).to_have_value(second)
+        expect(repositories).to_have_text(["portside/example", "portside/manual"])
     w.click("Pause queue for portside/example main")
     w.dialog("Pause shared queue").wait_for()
     w.contains("This affects Portside, Harbor")
@@ -89,6 +119,57 @@ def scenarios(w, folder=None):
     w.click("Resume shared queue")
     w.button("Pause queue for portside/example main").wait_for()
     w.audit("merge-queues-shared")
+
+    for name, private in (("Portside", "docs"), ("Harbor", "manual")):
+        w.nav("Projects")
+        w.button(name).press("Enter")
+        for width, height in ((1280, 860), (320, 610)):
+            w.page.set_viewport_size(dict(width=width, height=height))
+            expected = ["portside/example", "portside/" + private]
+            for opener in (title, log):
+                w.tab("Merge Queues")
+                expect(breadcrumb).to_have_text(name)
+                expect(repositories).to_have_text(expected)
+                inspect(opener)
+                expect(breadcrumb).to_have_text(name)
+                expect(repositories).to_have_text(expected)
+                if folder and name == "Harbor" and width == 1280 and opener is title:
+                    w.root.screenshot(path=folder / "merge-queues.png")
+                w.tab("Settings")
+                expect(w.field("Project name")).to_have_value(name)
+
+    w.tab("Merge Queues")
+    # Cancelling while the owner is unavailable must also return to Harbor.
+    title.wait_for()
+    home.failure = "overview"
+    title.press("Enter")
+    expect(w.dialog("Opening project")).to_contain_text("Test connection lost")
+    home.failure = ""
+    dismiss(title)
+    expect(breadcrumb).to_have_text("Harbor")
+
+    # Nested edits use Portside's project data, including its other cards.
+    log.press("Enter")
+    w.button("Open card").press("Enter")
+    expect(w.dialog("Card PORT-51")).to_contain_text(titles[0])
+    w.button("Edit").press("Enter")
+    editor = w.dialog("Edit card")
+    expect(editor).to_contain_text("Galère adds PORT-")
+    expect(editor).to_contain_text(titles[1])
+    expect(breadcrumb).to_have_text("Harbor")
+    w.field("Title").fill("Export the dashboard")
+    w.button("Save card").press("Enter")
+    w.has("Card updated")
+    expect(w.dialog("Card PORT-51")).to_contain_text("Export the dashboard")
+    dismiss(w.button("Open card"))
+    dismiss(log)
+    expect(breadcrumb).to_have_text("Harbor")
+    expect(repositories).to_have_text(["portside/example", "portside/manual"])
+
+    log.press("Enter")
+    w.button("Current pipeline").press("Enter")
+    expect(breadcrumb).to_have_text("Portside")
+    expect(w.root.get_by_role("region", name="Pipeline develop")).to_be_visible()
 
 
 if __name__ == "__main__":

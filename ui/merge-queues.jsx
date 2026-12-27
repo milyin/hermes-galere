@@ -84,7 +84,7 @@ function Entry({ item, queue, now }) {
               </>
             )}
             <div>
-              <RunLink run={run.id} card={card} />
+              <RunLink run={run.id} card={card} project={project} />
             </div>
           </>
         )}
@@ -181,17 +181,17 @@ function Queue({ queue, now }) {
             )}
             <small>{format(at, true)}</small>
           </div>
-          <RunLink run={run} card={card} />
+          <RunLink run={run} card={card} project={project} />
         </div>
       ))}
     </Panel>
   )
 }
 
-export function MergeQueues({ scoped = false }) {
+export function MergeQueues({ projectId }) {
   const { state, destination } = useApp()
   const [selected, select] = useState(destination?.project || '')
-  const scope = scoped ? state.project.id : state.boards?.[selected] ? selected : ''
+  const scope = projectId || (state.boards?.[selected] ? selected : '')
   const data = useQuery('merge.queues', {}, 5000)
   const groups = data?.queues.filter((q) => !scope || q.projects.includes(scope))
   return (
@@ -200,7 +200,7 @@ export function MergeQueues({ scoped = false }) {
         name="Merge Queues"
         note="One queue per destination branch. Cards waiting for prerequisites join the numbered order when they can merge."
       >
-        {!scoped && (
+        {!projectId && (
           <select aria-label="Project" value={scope} onChange={(e) => select(e.target.value)}>
             <option value="">All projects</option>
             {projectOptions(state).map(([id, name]) => (

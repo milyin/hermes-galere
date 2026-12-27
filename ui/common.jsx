@@ -271,10 +271,10 @@ export function LogLink({ action, trace, children = 'View diagnostic log' }) {
     </button>
   )
 }
-export function RunLink({ run, card, children = 'View run log' }) {
+export function RunLink({ run, card, project, children = 'View run log' }) {
   const { open } = useApp()
   return (
-    <Button tone="small" onClick={() => open('session', { run, card })}>
+    <Button tone="small" onClick={() => open('session', { run, card, project })}>
       {children}
     </Button>
   )
