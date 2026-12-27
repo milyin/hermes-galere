@@ -338,3 +338,22 @@ def test_session_delta_excludes_direct_chats_and_incomplete_snapshots(tmp_path):
     assert "tokens" not in report(5, outputTokens=216)
     assert "tokens" not in report(6, inputTokens=620, outputTokens=224)
     assert report(7, inputTokens=620, outputTokens=224)["tokens"] == 0
+
+
+def test_incomplete_model_report_preserves_other_calls_without_inflating_resume(tmp_path):
+    lab = Lab(tmp_path / "store")
+    run = dict(metrics={}, session="resumed")
+    path = tmp_path / "usage.json"
+    models = dict(main=dict(usage=dict(inputTokens=40, outputTokens=8)), helper={})
+    report = dict(sessionStartTime="start", totalUserRequests=1, modelMetrics=models)
+    path.write_text(json.dumps(report))
+    first = {}
+    copilot._usage(lab.store, run, path, first)
+    assert first["tokens"] == 48 and first["token_status"] == "partial"
+    assert "tokens" not in first["copilot_usage"]
+    run["metrics"] = first
+    models["helper"]["usage"] = dict(inputTokens=100, outputTokens=10)
+    path.write_text(json.dumps(dict(report, totalUserRequests=2)))
+    resumed = {}
+    copilot._usage(lab.store, run, path, resumed)
+    assert "tokens" not in resumed

@@ -305,7 +305,7 @@ def _usage(store, run, path, metrics):
             or not current["requests"]
         ):
             return
-        models = [_counts(m["usage"]) for m in report["modelMetrics"].values()]
+        models = [_counts(m.get("usage") or {}) for m in report["modelMetrics"].values()]
         if not models:
             return
         for key in ("input", "output", "cached", "tokens"):
@@ -327,27 +327,35 @@ def _usage(store, run, path, metrics):
         previous = {}
     if current["requests"] != previous.get("requests", 0) + 1:
         return
-    delta = {
-        key: current[key] - previous.get(key, 0)
-        for key in ("input", "output", "cached", "tokens")
-        if key in current and (not previous or key in previous)
-    }
-    if not delta or min(delta.values()) < 0:
-        return
-    # The file includes subagents. Never add the same calls again or
-    # substitute zeros for absent components of a session snapshot.
-    # A failed CLI can leave an incomplete snapshot. A session covering
-    # every call must include at least the tokens already seen in the stream.
+    if previous:
+        # Only subtract fields complete across every model in both snapshots.
+        delta = {
+            key: current[key] - previous[key]
+            for key in ("input", "output", "cached", "tokens")
+            if key in current and key in previous
+        }
+        if not delta or min(delta.values()) < 0:
+            return
+        delta["token_status"] = "complete" if "tokens" in delta else "partial"
+    else:
+        # All first-request reports belong to this turn. Retain known counts
+        # even if another model omitted its usage.
+        delta = {}
+        for model in models:
+            usage.merge(delta, model)
+
+    # The file includes subagents. Never add the same calls again or let a
+    # truncated file replace a larger reading or an explicit provider total.
     if (
         "tokens" in delta
         and delta["tokens"] >= metrics.get("tokens", 0)
         and not (explicit and metrics["token_status"] == "complete")
     ):
-        metrics.update(delta, token_status="complete")
+        metrics.update(delta)
     else:
         for key, value in delta.items():
             metrics.setdefault(key, value)
-        if "tokens" not in metrics:
+        if "tokens" not in metrics and any(key in metrics for key in ("input", "output", "cached")):
             metrics["token_status"] = "partial"
 
 
