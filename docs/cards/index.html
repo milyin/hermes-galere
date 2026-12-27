@@ -287,7 +287,7 @@
 </tr>
 <tr>
 <td>A generated file conflicted</td>
-<td>Galère can <a href="/hermes-galere/docs/configuration/#merge-checks-and-generated-files">rebuild declared outputs</a>. If a command or permission is missing, fix the configuration and select <strong>Retry step</strong> on the card.</td>
+<td>Galère can <a href="/hermes-galere/docs/configuration/#merge-checks-and-generated-files">rebuild declared outputs</a>. If a named generator is missing, the Technician asks Repair Service to test and save it. The queue retries once all missing commands are configured for that destination and checks approval again.</td>
 </tr>
 <tr>
 <td>Approval changed</td>
@@ -299,6 +299,7 @@
 </tr>
 </tbody>
 </table></div>
+<p>When a merge stops, the shared scheduler alerts the Technician in <a href="/hermes-galere/docs/forum/">Forum</a> once per blocked run, even with periodic Technician checks off. Staff turns can incur model charges. Paused queues, paused projects and held cards wait. Follow the topic for the diagnosis and any decision that needs you. For other causes, such as a missing permission, the Technician can retry after verification or you can select <strong>Retry step</strong> yourself.</p>
 <p><a id="sessions-and-workspaces"></a></p>
 <h2 id="sessions-and-card-scratch-directories">Sessions and card scratch directories<a class="permalink" href="#sessions-and-card-scratch-directories" aria-label="Link to Sessions and card scratch directories">#</a></h2>
 <p>A <strong>session</strong> is one Worker’s conversation in Codex, Copilot or <a href="/hermes-galere/docs/setup/#how-ollama-runs">local Ollama</a>. A <strong>turn</strong> is one request and response. Repeated turns normally reuse each Worker’s own session. Closing the WebApp leaves active runs alone.</p>
