@@ -353,7 +353,7 @@ def test_review_role_is_limited_to_its_assigned_repair(installed):
     help = app.call("help")
     assert help["first_read"] == dict(action="repairs", data={"id": key})
     assert set(help["actions"]) == reassessment.REVIEW_ACTIONS
-    for action in ("state.apply", "upstream.publish", "forum.create", "retain"):
+    for action in ("state.apply", "upstream.publish", "forum.create", "retain", "documents", "configure"):
         with pytest.raises(Error, match="only for automatic reassessment"):
             app.call(action)
     with pytest.raises(Error, match="assigned repair"):

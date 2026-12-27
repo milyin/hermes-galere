@@ -253,7 +253,7 @@ def test_edited_steps_and_worker_settings_apply_only_at_first_dispatch(tmp_path)
 
 
 @pytest.mark.parametrize("kind", ["add", "remove", "rename", "fields", "delete"])
-@pytest.mark.parametrize("actor", ["operator", "ProjectManager"])
+@pytest.mark.parametrize("actor", ["operator", "ProjectManager", "RepairService"])
 def test_atomic_choice_and_route_edits_apply_to_all_write_interfaces(tmp_path, kind, actor):
     lab = Lab(tmp_path)
     edit = lab.tool("configuration")
@@ -275,14 +275,14 @@ def test_atomic_choice_and_route_edits_apply_to_all_write_interfaces(tmp_path, k
         node["step"] = "audit"
     # The complete graph validates against its own operations, including every route.
     Project.parse(cfg)
-    if actor == "ProjectManager":
-        with lab.store.transaction() as tx:
-            tx.execute("INSERT INTO profiles VALUES(?,?,?,1)", "pm", actor, lab.project)
-        profile = {"name": "pm", "project": lab.project, "role": actor}
     if actor == "operator":
         lab.operator("configure", **edit)
     else:
-        lab.service.staff(profile, "configure", edit)
+        scope = lab.project if actor == "ProjectManager" else ""
+        with lab.store.transaction() as tx:
+            tx.execute("INSERT INTO profiles VALUES(?,?,?,1)", "editor", actor, scope)
+        profile = {"name": "editor", "project": scope, "role": actor}
+        lab.service.staff(profile, "configure", dict(edit, project=lab.project))
     history = History(lab.store, lab.project)
     assert history.git("rev-parse", "HEAD") != edit["revision"]
     assert config(lab)["config"] == history.document() == cfg

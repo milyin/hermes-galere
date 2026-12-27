@@ -162,6 +162,8 @@ COMMANDS = {
     },
     "RepairService": {
         "health": "Inspect incidents, failed cards, current runs and samples.",
+        "documents": "Project YAML. Supply project and op: open, validate, compare, format, status, updates or merge. Preview only.",
+        "configure": "Save a tested project repair. Supply project, current revision from configuration and exactly one of changes (complete top-level settings to replace), config (full object) or files (both YAML documents). Includes merge generators and checks. Returns the saved revision.",
         "repairs": "Read the local repair notebook. Supply id for one repair or status (e.g. postponed) to see all matches.",
         "state.inspect": "No data for object types and fields. Supply kind and key object to read state and revision.",
         "state.propose": "kind, key, revision from inspection, changes object and reason with evidence. Returns an operator review topic ID.",
@@ -243,6 +245,8 @@ def execute(service, staff, action, data):
                 }
             ),
         }
+    if action == "documents":
+        return service.read("documents", data)
     if action.startswith("forum."):
         # Keep the registration check and participation check in the same transaction.
         with service.store.transaction(role, read=action in {"forum.list", "forum.members"}) as tx:
@@ -271,6 +275,16 @@ def execute(service, staff, action, data):
         if action == "configuration":
             p = tx.project(project)
             return {"config": p["config"], "revision": p["revision"]}
+        if action == "configure" and role == "RepairService":
+            edits = {"changes", "config", "files"} & data.keys()
+            if not project or not data.get("revision") or len(edits) != 1:
+                raise Error("Supply project, revision and exactly one of changes, config or files.")
+            if "changes" in data:
+                changes = data["changes"]
+                if not isinstance(changes, dict) or not changes:
+                    raise Error("Supply changes as a nonempty object of project settings.")
+                # The normal save rechecks the revision under the project lock.
+                data = dict(data, config={**tx.project(project)["config"], **changes})
         if action == "history":
             events = views.activity(tx, project, data.get("card"), 50)
             return [r for r in events if not project or r["project"] == project]

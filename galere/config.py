@@ -143,7 +143,7 @@ class Repository(Document):
         return value
 
 
-# Only project settings can authorize local commands. Attributes select a
+# Only saved project settings authorize local commands. Attributes select a
 # configured generator by name and are never interpreted as shell commands.
 Command = Annotated[
     list[Annotated[str, StringConstraints(min_length=1, max_length=4096, pattern=r"^[^\x00]+$")]],

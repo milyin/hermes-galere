@@ -618,11 +618,12 @@ def test_local_card_cannot_authorize_remote_delivery(tmp_path):
 
 
 @pytest.mark.parametrize("actor", ["Git", "ProjectManager"])
-def test_merge_commands_are_operator_settings(tmp_path, actor):
+def test_merge_commands_require_operator_or_repair_service(tmp_path, actor):
     lab = Lab(tmp_path)
     old = Project.parse(project())
     new = Project.parse(project(resources=[resource(checks=[["make", "test"]])]))
     with pytest.raises(Error, match="Only the operator"):
         lab.service.verify_changes(lab.project, old, new, actor)
     lab.service.verify_changes(lab.project, old, new, "operator")
+    lab.service.verify_changes(lab.project, old, new, "RepairService")
     assert "merge" not in old["resources"][0]

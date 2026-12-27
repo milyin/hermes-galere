@@ -10,11 +10,23 @@ import tempfile
 import time
 from pathlib import Path
 
+from .steps import NAME
 from .store import Error
 
 
 class Rework(Error):
     """The approved change needs a new revision."""
+
+
+class MissingGenerators(Error):
+    """Keep the exact destination attributes for resumption after a settings change."""
+
+    def __init__(self, names):
+        self.names = names
+        super().__init__(
+            f"No configured generator for {', '.join(names)} in project.yaml. "
+            "The scheduler alerts the Technician in Forum and retries once the commands are saved."
+        )
 
 
 def _paths(data):
@@ -87,7 +99,7 @@ class Candidate:
         return attrs
 
     def _command(self, label, command, folder):
-        # The operator specifies argv in the project document. Nothing from a
+        # The project document supplies the command arguments. Nothing from a
         # branch name, filename or attribute is interpolated into a command.
         env = {
             k: self.env[k]
@@ -143,11 +155,10 @@ class Candidate:
             raise Rework("Source conflicts in " + ", ".join(sources)[:1200])
         groups = sorted(set(attrs.values()))
         commands = self.policy.get("generators", {})
-        for group in groups:
-            if group in {"set", "unset", "unspecified"} or group not in commands:
-                raise Error(
-                    f"No configured generator for {group}. Check the destination attributes and project.yaml."
-                )
+        if any(group in {"set", "unset", "unspecified"} or not NAME.fullmatch(group) for group in groups):
+            raise Error("Generated conflicts need a named galere-generator on the destination branch.")
+        if missing := sorted(set(groups) - commands.keys()):
+            raise MissingGenerators(missing)
         for path in conflicts:
             file = folder / path
             if file.is_symlink() or not file.is_file():
