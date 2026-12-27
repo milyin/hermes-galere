@@ -567,18 +567,23 @@ function TimelineProject({ project, stats, folded, onFold, lane, track }) {
   )
 }
 
+function agentColors(usage) {
+  const colors = new Map()
+  let custom = 0
+  for (const { worker } of usage) {
+    if (colors.has(worker)) continue
+    const color = Object.hasOwn(names, worker)
+      ? paint(worker)
+      : 'hsl(' + ((custom++ * 137.5 + 325) % 360) + ' 60% 41%)'
+    colors.set(worker, color)
+  }
+  return colors
+}
+
 function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }) {
   const { open, state } = useApp()
-  const agents = new Set()
-  const colors = new Map()
-  for (const run of stats.timeline) {
-    if (run.kind !== 'run') continue
-    agents.add(run.worker)
-    if (!Object.hasOwn(names, run.worker) && !colors.has(run.worker)) {
-      colors.set(run.worker, 'hsl(' + ((colors.size * 137.5 + 325) % 360) + ' 60% 41%)')
-    }
-  }
-  const color = (agent) => colors.get(agent) || paint(agent)
+  const colors = agentColors(stats.usage)
+  const color = (agent) => colors.get(agent)
   const titlesByCard = new Map(stats.lanes.map((c) => [c.id, cardLabel(c)]))
   const span = stats.end - stats.start
   const x = (at) => ((at - stats.start) * 100) / span
@@ -756,7 +761,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
         </div>
       )}
       <div className="gl-legend">
-        {[...agents].map((name) => (
+        {[...colors.keys()].map((name) => (
           <span key={name}>
             <i style={{ background: color(name) }} />
             {label(name)}
@@ -906,16 +911,88 @@ function Timeline({ stats: data, projects, list, folded, setFolded, project }) {
   )
 }
 
+const usageMetrics = [
+  ['runs', 'Runs', count],
+  ['seconds', 'Working', age],
+  ['tokens', 'Tokens', count],
+  ['cost', 'Cost', (value) => (value == null ? '—' : value.toFixed(3))],
+  ['changes', 'Rework', count],
+  ['retries', 'Resends', count],
+]
+const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 })
+
+function shareLabel(share) {
+  if (share < 0.001) return '<' + percent.format(0.001)
+  if (share > 0.999 && share < 1) return '>' + percent.format(0.999)
+  return percent.format(share)
+}
+
+function UsagePie({ usage, colors, metric, name, formatValue }) {
+  const amounts = new Map()
+  for (const row of usage) {
+    const value = row[metric]
+    if (value > 0) amounts.set(row.worker, (amounts.get(row.worker) || 0) + value)
+  }
+  if (!amounts.size) return null
+
+  const total = [...amounts.values()].reduce((sum, value) => sum + value, 0)
+  let offset = 0
+  const stops = []
+  const legend = []
+  for (const [worker, value] of amounts) {
+    const color = colors.get(worker)
+    const start = offset
+    offset += value
+    stops.push(`${color} ${pct((100 * start) / total)} ${pct((100 * offset) / total)}`)
+    legend.push(
+      <li key={worker}>
+        <i style={{ background: color }} />
+        <span>{label(worker)}</span>
+        <small>{formatValue(value)}</small>
+        <b>{shareLabel(value / total)}</b>
+      </li>,
+    )
+  }
+  return (
+    <figure aria-label={name}>
+      <figcaption>
+        {name} · {formatValue(total)}
+      </figcaption>
+      <div
+        className="gl-pie"
+        aria-hidden="true"
+        style={{ background: `conic-gradient(${stops.join(',')})` }}
+      />
+      <ul>{legend}</ul>
+    </figure>
+  )
+}
+
 function Usage({ stats }) {
   const { state } = useApp()
+  const colors = agentColors(stats.usage)
   const skipped = stats.occurrences.filter((x) => x.outcome === 'skipped')
   const pn = (p) => projectName(state, p)
   return (
     <>
       <Panel
         name="Agent usage"
-        sub="Working time counts only the selected interval. Token and cost totals use available reports for entire runs that overlap it. A dash means cost was unavailable."
+        sub="Charts combine agents with the same name across projects. Working time counts only the selected interval. Tokens and costs include available reports for entire runs that overlap it. A dash means cost was unavailable."
       >
+        {!!stats.usage.length && (
+          <div className="gl-usage-pies">
+            {usageMetrics.map(([metric, name, formatValue]) => (
+              <UsagePie
+                key={metric}
+                usage={stats.usage}
+                colors={colors}
+                metric={metric}
+                name={name}
+                formatValue={formatValue}
+              />
+            ))}
+          </div>
+        )}
         <ListTable
           region="Agent usage"
           name="Agent usage by project"
@@ -923,12 +1000,10 @@ function Usage({ stats }) {
           rowKey={(x) => x.project + x.worker}
           columns={[
             { label: 'Agent', render: (x) => <><b>{label(x.worker)}</b><p>{pn(x.project)}</p></> },
-            { label: 'Runs', render: (x) => x.runs },
-            { label: 'Working', render: (x) => age(x.seconds) },
-            { label: 'Tokens', render: (x) => count(x.tokens) },
-            { label: 'Cost', render: (x) => x.cost == null ? '—' : x.cost.toFixed(3) },
-            { label: 'Rework', render: (x) => x.changes },
-            { label: 'Resends', render: (x) => x.retries },
+            ...usageMetrics.map(([metric, label, formatValue]) => ({
+              label,
+              render: (row) => formatValue(row[metric]),
+            })),
           ]}
         />
         {stats.usage.length ? (
