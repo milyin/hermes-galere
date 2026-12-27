@@ -588,6 +588,27 @@ def test_no_stale_decision_or_missing_prerequisite_can_enter_queue(tmp_path):
     assert not lab.board()[queued]["run"]
 
 
+def test_slow_merge_can_report_a_subsequent_block_once(tmp_path):
+    lab = Lab(tmp_path)
+    with lab.store.transaction() as tx:
+        card = queued_delivery(tx, lab.project, 1, {PR: "main"})
+    lab.engine.dispatch()
+    lab.t += 3600
+    lab.engine.health()
+    run = lab.act(queues.NAME, "blocked", reason="Missing generator")
+    lab.boot()
+    lab.engine.health()
+    lab.engine.health()
+    with lab.store.transaction(read=True) as tx:
+        events = tx.all(
+            "SELECT details FROM events WHERE card=? AND run=? AND kind='health.escalated' ORDER BY seq",
+            card,
+            run["id"],
+        )
+    timeout, blocked = (e["details"]["reason"] for e in events)
+    assert "duration" in timeout and "Missing generator" in blocked
+
+
 def test_queue_reserves_only_the_configured_app_without_a_worker(tmp_path):
     cfg = Project.parse(project())
     cfg["apps"]["publisher"] = dict(id=2, installation=2, slug="queue")

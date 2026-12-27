@@ -65,14 +65,15 @@ def _generators_ready(tx, row, destinations):
 
 def check_blocked(tx):
     """Recover or report each current queue stop, even without a scheduled Technician pass."""
+    # Start with the card_list index, then look up just the run that caused the
+    # latest transition. Scanning every finished run would slow each pulse.
     for row in tx.all(
         """SELECT c.*,r.id AS blocked_run,r.metrics,e.seq AS transition FROM cards c
-           JOIN projects p ON p.id=c.project
            JOIN events e ON e.seq=(
                SELECT max(seq) FROM events WHERE card=c.id AND kind='pipeline.transition')
-           JOIN runs r ON r.id=e.run AND r.card=c.id AND r.generation=c.generation
+           JOIN runs r ON r.id=e.run AND r.card=e.card AND r.generation=c.generation
            WHERE c.phase='blocked' AND c.acceptance IS NOT NULL AND c.deleted IS NULL AND c.hold=''
-             AND p.paused=0 AND p.removed IS NULL
+             AND c.project IN (SELECT id FROM projects WHERE paused=0 AND removed IS NULL)
              AND r.kind='merge' AND r.result='blocked' AND r.handled=1
              AND NOT EXISTS (SELECT 1 FROM runs WHERE card=c.id AND handled=0)"""
     ):
