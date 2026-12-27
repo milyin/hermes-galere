@@ -203,9 +203,11 @@ An approved card waits for all prerequisites to close. Numbered entries show the
 | --- | --- |
 | The target moved | Galère retries on the new base. The approved PR branch stays unchanged. |
 | A source conflict or a failed check | The standard pipeline returns the card to the Developer with the revisions and diagnostics. Review and approve the new revision. |
-| A generated file conflicted | Galère can [rebuild declared outputs](CONFIGURATION.md#merge-checks-and-generated-files). If a command or permission is missing, fix the configuration and select **Retry step** on the card. |
+| A generated file conflicted | Galère can [rebuild declared outputs](CONFIGURATION.md#merge-checks-and-generated-files). If a named generator is missing, the Technician asks Repair Service to test and save it. The queue retries once all missing commands are configured for that destination and checks approval again. |
 | Approval changed | Check the PR and the decision again. The old approval no longer authorizes delivery. |
 | Only some PRs landed | Publication across repositories takes several writes. Galère verifies previous landings on retry and continues with outstanding PRs. If a new conflict needs rework, the Developer receives the list of PRs already merged and resubmits only the outstanding ones. |
+
+When a merge stops, the shared scheduler alerts the Technician in [Forum](FORUM.md) once per blocked run, even with periodic Technician checks off. Staff turns can incur model charges. Paused queues, paused projects and held cards wait. Follow the topic for the diagnosis and any decision that needs you. For other causes, such as a missing permission, the Technician can retry after verification or you can select **Retry step** yourself.
 
 <a id="sessions-and-workspaces"></a>
 

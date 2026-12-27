@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from . import cards
+from . import cards, forum
 from .config import selected_app
 from .github import LINK
 from .store import Error, encode
@@ -45,6 +45,61 @@ def toggle(tx, data):
     tx.set_option("merge-paused-" + key, value)
     tx.event("merge.paused" if value else "merge.resumed", destination=key)
     return True
+
+
+def _generators_ready(tx, row, destinations):
+    """Only a recorded configuration fault on this approved delivery can clear itself."""
+    metrics = row["metrics"] or {}
+    missing = metrics.get("missing_generators")
+    url = metrics.get("url")
+    if not missing or url not in destinations or destinations[url] != metrics.get("destination"):
+        return False
+    if row["acceptance"]["pulls"][url]["head"] != metrics.get("head"):
+        return False
+    return any(
+        destination(repo["name"], repo["branch"]) == destinations[url]
+        and set(missing) <= repo.get("merge", {}).get("generators", {}).keys()
+        for repo in tx.project(row["project"])["config"]["resources"]
+    )
+
+
+def check_blocked(tx):
+    """Recover or report each current queue stop, even without a scheduled Technician pass."""
+    # Start with the card_list index, then look up just the run that caused the
+    # latest transition. Scanning every finished run would slow each pulse.
+    for row in tx.all(
+        """SELECT c.*,r.id AS blocked_run,r.metrics,e.seq AS transition FROM cards c
+           JOIN events e ON e.seq=(
+               SELECT max(seq) FROM events WHERE card=c.id AND kind='pipeline.transition')
+           JOIN runs r ON r.id=e.run AND r.card=e.card AND r.generation=c.generation
+           WHERE c.phase='blocked' AND c.acceptance IS NOT NULL AND c.deleted IS NULL AND c.hold=''
+             AND c.project IN (SELECT id FROM projects WHERE paused=0 AND removed IS NULL)
+             AND r.kind='merge' AND r.result='blocked' AND r.handled=1
+             AND NOT EXISTS (SELECT 1 FROM runs WHERE card=c.id AND handled=0)"""
+    ):
+        project, card, run = row["project"], row["id"], row["blocked_run"]
+        if cards.current(row).get("operation") != "merge" or row["links"].get("question"):
+            continue
+        destinations = targets(row)
+        if any(paused(tx, d) for d in destinations.values()):
+            continue
+        if _generators_ready(tx, row, destinations):
+            # Normal queue admission and preflight recheck dependencies and approvals.
+            cards.command(tx, project, card, "retry")
+            continue
+        # A previous timeout on the same run is a separate incident. Closing the
+        # block discussion must not start another paid turn on the next pulse.
+        if not tx.one(
+            "SELECT 1 FROM events WHERE card=? AND run=? AND seq>? AND kind='health.escalated'",
+            card,
+            run,
+            row["transition"],
+        ):
+            forum.incident(
+                tx,
+                dict(project=project, card=card, id=run),
+                f"Merge blocked · {row['name']} · {row['reason']}",
+            )
 
 
 def _entries(tx):

@@ -8,8 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from galere import activation, api, host, logs, repairs, scheduler, workspace
-from galere.config import Settings
+from galere import activation, api, host, logs, owner, repairs, scheduler, workspace
+from galere.config import InvalidFields, Settings
+from galere.projects import History
 from galere.scheduler import complete, slots
 from galere.store import Error, Store, Tx
 
@@ -357,6 +358,68 @@ def test_transcripts_expire_by_age_and_size_keep_aggregates(tmp_path):
     logs.prune(lab.store)
     assert not old.exists() and recent.exists()
     assert len(lab.service.read("stats", {"span": 4 * 86400})["usage"]) == 2
+
+
+def test_repair_service_can_edit_both_documents_and_ordinary_settings(tmp_path):
+    lab = Lab(tmp_path)
+    service = profile(lab, "RepairService")
+
+    def call(action, **data):
+        return lab.service.staff(service, action, dict(project=lab.project, **data))
+
+    assert {"configuration", "documents", "configure"} <= call("help")["actions"].keys()
+    history = History(lab.store, lab.project)
+    opened = call("documents", op="open")
+    files = opened["files"]
+    files["project"] = files["project"].replace("slots: 1", "slots: 3")
+    files["workflow"] = files["workflow"].replace("loop_limit: 3", "loop_limit: 5")
+    expected = call("documents", op="validate", files=files)["config"]
+    assert (expected["slots"], expected["loop_limit"]) == (3, 5)
+    revision = call("configure", revision=opened["revision"], files=files)
+    assert history.files() == files and history.document() == expected
+    assert history.revision() == revision != opened["revision"]
+    assert call("configuration") == {"config": expected, "revision": revision}
+
+    with pytest.raises(Error, match="Settings changed"):
+        call("configure", revision=opened["revision"], changes={"slots": 2})
+    with pytest.raises(InvalidFields):
+        call("configure", revision=revision, changes={"slots": -1})
+    with pytest.raises(Error, match="changes"):
+        call("configure", revision=revision, changes={"slots": 2}, config=expected)
+    assert history.revision() == revision and history.document() == expected
+    updated = call("configure", revision=revision, config=dict(expected, slots=4))
+    assert history.revision() == updated != revision
+    with lab.store.transaction(read=True) as tx:
+        assert (
+            tx.one("SELECT count(*) n FROM events WHERE kind='config.updated' AND actor='RepairService'")["n"]
+            == 2
+        )
+
+    for action in ("confirm", "close", "scheduler", "assign_app", "repair_publish", "card.accept"):
+        with pytest.raises(Error, match="outside RepairService"):
+            call(action)
+
+
+def test_repair_service_obeys_project_access_checks(tmp_path, monkeypatch):
+    lab = Lab(tmp_path)
+    service = profile(lab, "RepairService")
+    history = History(lab.store, lab.project)
+    rev = history.revision()
+
+    def denied(store, action, data):
+        assert store is lab.store and action == "verify"
+        assert data["project"] == lab.project and data["config"]["label"] == "new-label"
+        raise Error("Missing GitHub access")
+
+    monkeypatch.setattr(owner, "request", denied)
+    data = dict(project=lab.project, revision=rev, changes={"label": "new-label"})
+    with pytest.raises(Error, match="Missing GitHub access"):
+        lab.service.staff(service, "configure", data)
+    assert history.revision() == rev and history.document()["label"] == "build"
+    tech = profile(lab, "Technician")
+    for role in (tech, lab.profile):
+        with pytest.raises(Error, match="outside"):
+            lab.service.staff(role, "configure", data)
 
 
 def test_repair_candidate_isolated_tested_and_retained(tmp_path):
@@ -849,7 +912,7 @@ def test_repair_updates_dependencies_and_checks_outstanding_prerequisites(tmp_pa
 
 @pytest.fixture
 def hermes_repair(tmp_path, monkeypatch):
-    from galere import github, owner, upstream
+    from galere import github, upstream
 
     from .fake import item
 

@@ -538,10 +538,21 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             assert not tools and not errors
             app.engine().reconcile()
             topic = state("SELECT id FROM forum_topics WHERE title='Fixture incident'")["id"]
+            resources = changed["config"]["resources"]
+            resources[0]["merge"] = dict(checks=[["test", "-s", "feature.txt"]], generators={})
             tools.extend(
                 [
                     dict(action="forum.read", data=dict(topic=topic)),
                     dict(action="health"),
+                    dict(action="configuration", data=dict(project=project_id)),
+                    dict(
+                        action="configure",
+                        data=dict(
+                            project=project_id,
+                            revision=changed["revision"],
+                            changes=dict(resources=resources),
+                        ),
+                    ),
                     dict(action="repairs"),
                     dict(action="prepare", data=dict(title="Fixture investigation")),
                     dict(
@@ -558,6 +569,11 @@ def run(root, source, hermes, browser=None, dist=None, systemd=False, live_upgra
             assert thread["posts"][-1]["author"] == "RepairService"
             assert thread["posts"][0]["deliveries"][0]["state"] == "finished"
             app.operator("forum.close", dict(topic=topic))
+            saved_project = state("SELECT config,revision FROM projects WHERE id=?", project_id)
+            assert saved_project["revision"] != changed["revision"]
+            assert History(store, project_id).document() == saved_project["config"] == changed["config"]
+            changed = saved_project
+            print("PASS Repair Service saved the merge check through the managed Hermes profile")
             entry = state("SELECT id,details FROM repairs WHERE title='Fixture investigation'")
             candidate = Path(entry["details"]["path"])
             assert candidate.is_relative_to(store.root / "repairs")

@@ -588,6 +588,27 @@ def test_no_stale_decision_or_missing_prerequisite_can_enter_queue(tmp_path):
     assert not lab.board()[queued]["run"]
 
 
+def test_slow_merge_can_report_a_subsequent_block_once(tmp_path):
+    lab = Lab(tmp_path)
+    with lab.store.transaction() as tx:
+        card = queued_delivery(tx, lab.project, 1, {PR: "main"})
+    lab.engine.dispatch()
+    lab.t += 3600
+    lab.engine.health()
+    run = lab.act(queues.NAME, "blocked", reason="Missing generator")
+    lab.boot()
+    lab.engine.health()
+    lab.engine.health()
+    with lab.store.transaction(read=True) as tx:
+        events = tx.all(
+            "SELECT details FROM events WHERE card=? AND run=? AND kind='health.escalated' ORDER BY seq",
+            card,
+            run["id"],
+        )
+    timeout, blocked = (e["details"]["reason"] for e in events)
+    assert "duration" in timeout and "Missing generator" in blocked
+
+
 def test_queue_reserves_only_the_configured_app_without_a_worker(tmp_path):
     cfg = Project.parse(project())
     cfg["apps"]["publisher"] = dict(id=2, installation=2, slug="queue")
@@ -618,11 +639,12 @@ def test_local_card_cannot_authorize_remote_delivery(tmp_path):
 
 
 @pytest.mark.parametrize("actor", ["Git", "ProjectManager"])
-def test_merge_commands_are_operator_settings(tmp_path, actor):
+def test_merge_commands_require_operator_or_repair_service(tmp_path, actor):
     lab = Lab(tmp_path)
     old = Project.parse(project())
     new = Project.parse(project(resources=[resource(checks=[["make", "test"]])]))
     with pytest.raises(Error, match="Only the operator"):
         lab.service.verify_changes(lab.project, old, new, actor)
     lab.service.verify_changes(lab.project, old, new, "operator")
+    lab.service.verify_changes(lab.project, old, new, "RepairService")
     assert "merge" not in old["resources"][0]
