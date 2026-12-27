@@ -187,7 +187,12 @@
 </li>
 <li><strong>Events</strong> gives a list for the same interval. Use it when blocks overlap or when you prefer text. Choose <a href="/hermes-galere/docs/images/event-filter.png"><strong>Filter</strong></a> to search by agent, card name, card ID or reason. <strong>Clear</strong> brings back all events in the interval. Choose <strong>Done</strong> before you <strong>Inspect</strong> an event. If a launch was refused for low scratch disk space, <a href="/hermes-galere/docs/images/scratch-refusal.png">inspect the event</a> to compare the free space with the configured minimum.</li>
 <li><a href="/hermes-galere/docs/images/reply-errors.png"><strong>Replies</strong></a> lists each rejected Worker reply, the card name for card runs, the error category and field, the pipeline step, the Worker and model settings, and the final outcome. Use <strong>View log</strong> to inspect the redacted reply and the correction. A corrected attempt stays visible. Provider outages are recorded separately in <strong>Stats → Event journal</strong>.</li>
-<li><strong>Usage</strong> counts working time inside the interval. Waiting time covers the rest of a card’s life in that window. Token and cost totals use available reports for entire overlapping runs. A dash means cost data is missing. Adjacent windows can count the same run’s reported cost twice.</li>
+<li><a href="/hermes-galere/docs/images/agent-usage.png"><strong>Usage</strong></a> shows each agent’s share of runs, working time, tokens, cost, rework and resends. Each pie shows a total and lists each contributing agent’s value and percentage. A metric appears only if its total is positive.
+<ul>
+<li><strong>All projects</strong> combines agents with the same name. Select a project to see its shares or use the table below the charts to compare exact values by project.</li>
+<li>Working time counts only the selected interval. Waiting time covers the rest of a card’s life in that window. Token and cost totals use available reports for entire overlapping runs. A dash means cost data is missing. Adjacent windows can count the same run’s reported cost twice.</li>
+</ul>
+</li>
 </ul>
 <p><a href="/hermes-galere/docs/images/stats.png"><img src="/hermes-galere/docs/images/stats.png" alt="Stats timeline for a simulated Galère project, with Worker runs and machine readings" width="1280" height="1744" loading="lazy"></a></p>
 <h2 id="diagnostic-log">Diagnostic log<a class="permalink" href="#diagnostic-log" aria-label="Link to Diagnostic log">#</a></h2>
