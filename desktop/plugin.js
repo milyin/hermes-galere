@@ -1,4 +1,4 @@
-const GALERE_BUILD = "c36a008294b0995e";
+const GALERE_BUILD = "67170b7c857f4092";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -1870,14 +1870,16 @@ function matchesFacts(row, filters) {
     return !value || value === (read(row) || "-");
   });
 }
-function cardBoard(cards, saved, shortcut, query) {
+function cardBoard(cards, saved, shortcut, query, boardQuery = "") {
   const filters = shortcut === "All" ? allFilters : shortcut ? { ...defaultFilters, project: saved.project } : saved;
   const special = shortcuts.find((metric) => metric.shortcut === shortcut)?.match;
   const customFilters = filters.scope.join() !== "open" || filters.hold !== "unparked" || Object.keys(filters).some((k) => !["scope", "hold"].includes(k) && filters[k]);
+  const searching = !!boardQuery.trim();
+  const term = searching ? boardQuery : query;
   const rows = cards.filter(
-    (r) => (!special || special(r)) && matchesFacts(r, filters) && matchesSearch(query, r.name, r.title, r.id, ...Object.values(r.links))
+    (r) => (searching || (!special || special(r)) && matchesFacts(r, filters)) && matchesSearch(term, r.name, r.title, r.id, r.source, ...Object.values(r.links))
   ).sort(priorityOrder);
-  return { rows, filters, active: !!(query || special || customFilters) };
+  return { rows, filters, searching, active: !!(query || special || customFilters) };
 }
 
 // projects.jsx
@@ -3427,6 +3429,7 @@ function Cards({ scoped = false }) {
   const cards = scoped ? state.cards : state.allCards;
   const disk = useQuery("workspace_usage", { project: scoped ? state.project.id : "" }, 6e4);
   const [query, search] = useState7("");
+  const [boardQuery, setBoardQuery] = useState7("");
   const storageKey = scoped ? "cardFacts." + state.project.id : "cardFacts.all";
   const [view, setView] = useState7(() => {
     const saved = ctx.storage.get(storageKey, defaultView);
@@ -3436,7 +3439,7 @@ function Cards({ scoped = false }) {
     return saved;
   });
   const [shortcut, choose] = useState7(destination);
-  const { rows, filters, active } = cardBoard(cards, view.filters, shortcut, query);
+  const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery);
   const columns = columnKeys.filter((key) => !view.hidden.includes(key));
   function update(patch) {
     const next = { ...view, ...patch };
@@ -3464,10 +3467,22 @@ function Cards({ scoped = false }) {
     },
     /* @__PURE__ */ React9.createElement("div", { className: "gl-switch", role: "group", "aria-label": "Cards view" }, /* @__PURE__ */ React9.createElement("button", { "aria-pressed": !tree, onClick: () => update({ tree: false }) }, "List"), /* @__PURE__ */ React9.createElement("button", { "aria-pressed": tree, onClick: () => update({ tree: true }) }, "Tree")),
     /* @__PURE__ */ React9.createElement(
+      "input",
+      {
+        type: "search",
+        size: 17,
+        "aria-label": "Search all cards",
+        placeholder: "Search all cards",
+        title: "Search this board by name, issue number, title, ID or link, ignoring filters",
+        value: boardQuery,
+        onChange: (event) => setBoardQuery(event.target.value)
+      }
+    ),
+    /* @__PURE__ */ React9.createElement(
       ListDialog,
       {
         active,
-        summary: rows.length + " of " + cards.length + " cards",
+        summary: /* @__PURE__ */ React9.createElement(React9.Fragment, null, rows.length, " of ", cards.length, " cards", searching && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement("br", null), "Filters paused")),
         clear: () => {
           search("");
           selectFacts({ scope: [] });
@@ -3478,6 +3493,7 @@ function Cards({ scoped = false }) {
           selectFacts(defaultFilters);
         }
       },
+      searching && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement("p", null, "Clear the toolbar search to apply these filters."), /* @__PURE__ */ React9.createElement(Button, { onClick: () => setBoardQuery("") }, "Clear toolbar search")),
       /* @__PURE__ */ React9.createElement(
         Input,
         {
@@ -3570,7 +3586,7 @@ function Cards({ scoped = false }) {
         { label: "Updated", narrow: true, render: ({ row }) => /* @__PURE__ */ React9.createElement("small", null, format(row.changed, true)) }
       ]
     }
-  ) : !cards.length ? /* @__PURE__ */ React9.createElement("div", { className: "gl-pad" }, (scoped || state.projects.length === 1) && /* @__PURE__ */ React9.createElement(Intake, null), /* @__PURE__ */ React9.createElement("p", null, "For work outside GitHub, create a card manually with one or more links to the task.")) : /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this view."), /* @__PURE__ */ React9.createElement(
+  ) : !cards.length ? /* @__PURE__ */ React9.createElement("div", { className: "gl-pad" }, (scoped || state.projects.length === 1) && /* @__PURE__ */ React9.createElement(Intake, null), /* @__PURE__ */ React9.createElement("p", null, "For work outside GitHub, create a card manually with one or more links to the task.")) : searching ? /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this search."), /* @__PURE__ */ React9.createElement(Button, { onClick: () => setBoardQuery("") }, "Clear search"))) : /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this view."), query.trim() && /* @__PURE__ */ React9.createElement(Button, { onClick: () => setBoardQuery(query) }, "Search without filters"), /* @__PURE__ */ React9.createElement(
     Button,
     {
       onClick: () => {
