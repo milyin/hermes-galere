@@ -191,7 +191,9 @@ For a **manual card without a GitHub issue**, verify the result, choose **Approv
 
 Open **Merge Queues** for the installation or select a project’s **Merge Queues** tab. Each repository and destination branch has one queue. When several projects share a branch, the project view includes the other projects’ work on that branch. Select a card title for its workflow, a PR number for the change or **View run log** for the checks.
 
-[![Two destination queues with one running check and a card that requires both branches](images/merge-queues.png)](images/merge-queues.png)
+Card actions apply to the project that owns the card. Press **Escape** to close each dialog and return focus to the control that opened it. Your project or **Project** filter stays in place. To switch to the owner’s workflow, select **Current pipeline** in the run log.
+
+[![Harbor’s Merge Queues tab with keyboard focus on Portside’s card in the shared example queue](images/merge-queues.png)](images/merge-queues.png)
 
 An approved card waits for all prerequisites to close. Numbered entries show the order of eligible cards. Within a project, [priority and plan order](#priority-and-dependencies) apply. When projects share a destination, the older approval among their leading cards goes first. A card with several PRs reserves all its destinations together. Other branches can progress independently. The queue uses no Worker slots or model calls.
 
