@@ -5,7 +5,7 @@ from copy import deepcopy
 
 import pytest
 
-from galere import cards, prompts, queues, workspace
+from galere import cards, prompts, queues, views, workspace
 from galere import pipelines as flow
 from galere.config import Project
 from galere.scheduler import slots
@@ -373,6 +373,20 @@ def test_restart_cannot_skip_evidence_through_an_intermediate_check_or_umbrella_
     for key, step in ((card, "check"), (goal, "review"), (goal, "decision")):
         with pytest.raises(Error, match="starting step"):
             lab.operator("card.restart", card=key, step=step)
+
+
+def test_missing_assessment_reports_the_named_review_position(tmp_path):
+    lab = Lab(tmp_path)
+    goal = objective(lab)
+    with lab.store.transaction() as tx:
+        cfg = tx.project(lab.project)["config"]
+        cards.change(tx, tx.card(goal), **cards.queued(cfg, "umbrella", target="review"))
+    assert lab.engine.reserve_next(lab.project) is None
+    with lab.store.transaction(read=True) as tx:
+        (problem,) = views.health(tx)["problems"]
+    assert problem["id"] == goal and problem["stop"] == "invalid"
+    assert (problem["active_pipeline"], problem["node"]) == ("umbrella", "review")
+    assert "umbrella / review" in problem["reason"]
 
 
 def test_technician_repair_before_admission_keeps_a_card_on_the_live_queue(tmp_path):

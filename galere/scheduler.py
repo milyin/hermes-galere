@@ -820,7 +820,8 @@ class Scheduler:
                     or (library.has(state, "findings") and not cards.plan(tx, card).get("candidate"))
                 )
                 if not override and invalid:
-                    reason = f"Unavailable Worker or incompatible pipeline at step {card['step'] + 1}"
+                    position = " / ".join(filter(None, (card["active_pipeline"], card["node"])))
+                    reason = f"Unavailable Worker or incompatible pipeline at {position}"
                     cards.change(tx, card, phase="invalid", reason=reason)
                     tx.event("pipeline.invalid", project, card=card["id"], worker=name)
                     incident(tx, {"project": project, "card": card["id"]}, reason)
