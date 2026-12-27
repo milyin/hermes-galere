@@ -100,6 +100,10 @@ def card_views(tx, project):
                 continue
             row["active_pipeline"], row["node"] = position["active"], position["state"]
             row["destination"] = _assignment(step)
+            if step.get("wait") == "objective":
+                review = tx.option("review-" + row["id"], {})
+                if review.get("url") == row["links"].get("report"):
+                    row["objective_closure"] = review.get("closure")
     return rows
 
 

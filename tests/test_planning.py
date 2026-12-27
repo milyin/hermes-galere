@@ -491,6 +491,117 @@ def test_final_agreement_must_follow_verified_review(tmp_path):
     assert lab.forge.issues[ISSUE]["state"] == "closed" and lab.board()[parent]["closed"]
 
 
+def completed_umbrella(lab, **changes):
+    issue = lab.forge.issues[ISSUE]
+    issue.update(
+        state="closed",
+        state_reason="completed",
+        closed_by={"login": "Operator"},
+        closed_at="2026-01-01T04:11:00Z",
+    )
+    issue.update(changes)
+    return issue
+
+
+def test_completed_closure_after_review_is_agreement_without_a_github_write(tmp_path, monkeypatch):
+    lab, parent, _, report = candidate(tmp_path)
+    lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
+    assert lab.tool("cards")[0]["objective_closure"] is None
+    issue = completed_umbrella(lab)
+    lab.reconcile_sources()
+    observed = lab.tool("cards")[0]["objective_closure"]
+    assert observed == dict(
+        closed_by="operator",
+        closed_at=issue["closed_at"],
+        state_reason="completed",
+        reviewed_at=report["updated_at"],
+    )
+    accepted = lab.tool("confirm", card=parent)
+    assert accepted["comment"] is None
+    assert accepted["report"]["closure"] == observed and accepted["report"]["url"] == REVIEW
+    lab.boot()
+    monkeypatch.setattr(lab.forge, "close", lambda url: pytest.fail("Already closed"))
+    lab.tool("close", card=parent)
+    assert lab.board()[parent]["closed"]
+
+
+@pytest.mark.parametrize(
+    "change,reason",
+    [
+        ({"closed_at": "2026-01-01T04:09:59Z"}, "before"),
+        ({"closed_at": "2026-01-01T04:10:00Z"}, "same second"),
+        ({"closed_at": None}, "timestamps"),
+        ({"closed_at": "unknown"}, "timestamps"),
+        ({"closed_by": None}, "operator"),
+        ({"closed_by": {"login": "outsider"}}, "operator"),
+        ({"state_reason": "not_planned"}, "not planned"),
+        ({"state_reason": None}, "completed"),
+    ],
+)
+def test_ineligible_closure_explains_why_and_allows_new_comment(tmp_path, change, reason):
+    lab, parent, _, _ = candidate(tmp_path)
+    issue = completed_umbrella(lab, **change)
+    lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
+    assert reason in lab.tool("cards")[0]["objective_closure"]["reason"]
+    with pytest.raises(Error, match=reason + ".*fresh operator approval"):
+        lab.tool("confirm", card=parent)
+    assert lab.board()[parent]["phase"] == "approval"
+    issue["comments_log"].append(
+        item("operator", DECISION, "I approve the whole goal.", updated_at="2026-01-01T05:00:00Z")
+    )
+    lab.tool("confirm", card=parent, comment=DECISION)
+    lab.tool("close", card=parent)
+    assert issue["state"] == "closed" and lab.board()[parent]["closed"]
+
+
+@pytest.mark.parametrize("change", ["reopen", "reclose", "closer", "reason", "withdraw", "review", "target"])
+def test_closure_consent_is_rechecked_before_card_closure(tmp_path, change):
+    lab, parent, _, report = candidate(tmp_path)
+    lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
+    issue = completed_umbrella(lab)
+    lab.tool("confirm", card=parent)
+    if change == "reopen":
+        issue["state"] = "open"
+    elif change == "reclose":
+        issue["closed_at"] = "2026-01-01T04:12:00Z"
+    elif change == "closer":
+        issue["closed_by"] = {"login": "outsider"}
+    elif change == "reason":
+        issue["state_reason"] = "not_planned"
+    elif change == "withdraw":
+        issue["comments_log"].append(item("operator", DECISION, "Wait", updated_at="2026-01-01T04:15:00Z"))
+    elif change == "review":
+        report["body"] += "\nChanged findings"
+    else:
+        lab.forge.targets["demo/project"] = "2" * 40
+    with pytest.raises(Error):
+        lab.tool("close", card=parent)
+    assert not lab.board()[parent]["acceptance"] and not lab.board()[parent]["closed"]
+    if change == "reopen":
+        assert issue["state"] == "open"
+
+
+def test_closure_hint_refreshes_but_cannot_replace_live_review_and_consent(tmp_path):
+    lab, parent, _, report = candidate(tmp_path)
+    issue = completed_umbrella(lab)
+    lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
+    assert lab.tool("cards")[0]["objective_closure"]["closed_at"]
+    issue["comments_log"].append(item("operator", DECISION, "Wait", updated_at="2026-01-01T04:15:00Z"))
+    with pytest.raises(Error, match="supersede"):
+        lab.tool("confirm", card=parent)
+    lab.reconcile_sources()
+    assert "supersede" in lab.tool("cards")[0]["objective_closure"]["reason"]
+    issue["state"] = "open"
+    lab.reconcile_sources()
+    assert lab.tool("cards")[0]["objective_closure"] is None
+    completed_umbrella(lab, closed_at="2026-01-01T04:20:00Z")
+    report["body"] += "\nNew findings"
+    with pytest.raises(Error, match="independent review changed"):
+        lab.tool("confirm", card=parent)
+    lab.reconcile_sources()
+    assert lab.board()[parent]["node"] == "assess"
+
+
 @pytest.mark.parametrize("change", ["plan", "target", "child", "scope"])
 def test_stale_evidence_invalidates_approval(tmp_path, change):
     lab, parent, note, _ = candidate(tmp_path)

@@ -300,6 +300,8 @@ For objective operations, `catalog.publications` includes [two choices for furth
 
 Umbrella cards expose an ordered `plan.children` list of source links and `plan.remaining` from the last signed checklist. `subtasks` maps each required link to its latest outcome. `unfinished` identifies unresolved links. The `plan` object is empty until a matching plan is read. Members expose `parents` (card IDs), `position` and `effective`. Galère refreshes plans before each scheduled Manager turn. `card.route` on an umbrella card requests reassessment and invalidates the current closure decision. [Planning and evidence](CARDS.md#umbrella-issues) explain the contract.
 
+When `destination.wait` is `objective`, use `links.report` for the latest independent review and `source` for the umbrella. The optional `objective_closure` shows the last observed closure or a `reason` it cannot establish consent. Call `confirm` with just `card` for a qualifying completed closure. Otherwise supply the permalink of a fresh operator approval as `comment`. Use `close` at the closure step even if GitHub already shows the issue as closed.
+
 ### Local state repair
 
 Only the managed Repair Service can call the following `galere_staff` actions. They are unavailable during a YAML merge proposal.
