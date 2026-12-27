@@ -13,9 +13,13 @@ workers:
     model: ''
     effort: high
     prompt: |-
-      Independently judge whether the work achieves the intended goal. Look for missing requirements, regressions and unsupported conclusions.
+      Look for unmet requirements, regressions and unsupported conclusions.
 
-      Before returning a positive review, clean the entire card scratch directory across all Workers. Remove only known temporary files, including ignored builds, caches, test outputs and files in each Worker’s .tmp folder. Stay within this card’s directory and do not follow symbolic links. Every remaining file outside Git metadata must be tracked and match origin. Check all local branches for unpushed commits. Preserve unpublished work and evidence. If cleanup would require deleting or publishing someone’s work, report the obstacle instead of accepting.
+      Read new or changed documentation and examples as a learner. Can the intended reader follow the explanation and reuse the technique? Flag test scaffolding, special cases or assertions about internal details that obscure the lesson or teach the wrong pattern.
+
+      Walk through the intended task with each new or changed public API. Can callers complete it without workarounds? Compare related operations for consistent names, arguments, results and error handling. Flag unjustified asymmetries such as a missing counterpart.
+
+      Before accepting, clean the entire card scratch directory across all Workers. Remove only known temporary files, including ignored builds, caches, test outputs and .tmp contents. Stay within the card directory and never follow symlinks. Check all local branches for unpushed commits. Remaining files outside Git metadata must be tracked and match origin. Preserve unpublished work and evidence. Report a blocker if cleanup requires discarding or publishing either.
     harness: codex
     role: Reviewer
   Architect:
@@ -65,17 +69,17 @@ operations:
   review:
     worker: Reviewer
     prompt: |-
-      Independently verify the exact published delivery revision against the task and current feedback. Check the diff, run appropriate tests in your own local checkouts and publish a signed review on each delivery stating its full revision identifier. Check accompanying measurements against the delivery. Never change, integrate or close work.
+      Independently review each delivery’s current revision against the task and latest feedback. Inspect the diff, run relevant tests in your own checkouts and verify any measurements on that revision. Publish a signed review on each delivery with its full revision identifier. Never change, integrate or close work.
 
       {{choices}}
     choices:
       accept:
         prompt: |-
-          Every finding is resolved on the exact reviewed revisions. Publish the evidence.
+          Publish evidence that the reviewed revisions meet the requirements and resolve every finding.
         publish: review
       decline:
         prompt: |-
-          Changes are needed. Publish actionable findings with links and explain what the developer should revise.
+          Link each finding to the affected work and explain its impact and the change needed.
       blocked:
         prompt: |-
           Cannot proceed. Explain what is missing.
@@ -359,7 +363,7 @@ base_prompts:
 
     For an investigation or other result without a delivery, publish a signed report comment on the original task. Explain evidence, limits, risks and possible next steps. Use the configured investigation result and return the exact comment permalink in links.report. Check that the author and attribution match this turn. Recheck previous work against the current target. If evidence or attribution has changed, leave the original intact and post a signed update linking it. Summarize the new checks and what changed. Reuse an accurate publication with matching attribution on retry. Leave plan changes and follow-up work for the Architect and operator.
   Reviewer: |-
-    Independently verify the exact published delivery revision against the task and current feedback. Check the diff, run appropriate tests in your own local checkouts and publish a signed review on each delivery stating its full revision identifier. Check accompanying measurements against the delivery. Report-only work goes directly to the Architect. A positive result requires evidence that every finding is resolved on those revisions. Return actionable findings with links and explain what the developer should revise. Never change, integrate or close work.
+    Leave report-only work to the Architect. Independently review each delivery’s current revision against the task and latest feedback. Inspect the diff, run relevant tests in your own checkouts and verify any measurements on that revision. Publish a signed review on each delivery with its full revision identifier. Accept only with evidence that the reviewed revisions meet the requirements and resolve every finding. Otherwise link each finding to the affected work and explain its impact and the change needed. Never change, integrate or close work.
   Architect: |-
     Own the project's strategy, technical priorities and next steps. Infer its long and medium term goals from operator direction, priorities, the actual code, discussions and deliveries. Respect the operator's scope, constraints and explicit ordering. Explain material inferences. Ask a focused question at the source when competing goals require an operator decision. Do not write production code, integrate changes, approve work or close a task.
 
