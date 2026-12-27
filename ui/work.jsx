@@ -1616,7 +1616,6 @@ function NextAction({ row, queued, terminal }) {
   const proposer = assigned(row, project.config, 'proposal', 'revise')
   const applying = assigned(row, project.config, 'plan', 'approve')
   const assessor = assigned(row, project.config, 'assessment', 'done')
-  const reviewer = assigned(row, project.config, 'findings')
   const { wait, operation } = row.destination || {}
   const proposing = publishes(node, 'proposal')
   const integrating = operation === 'merge'
@@ -1658,9 +1657,17 @@ function NextAction({ row, queued, terminal }) {
       return 'Reply on the original issue as @' + project.config.operator +
         '. Approve the proposed plan, reject it or explain what to change. Send questions and corrections to ' +
         proposer + ' there. Final approval authorizes the plan updates and closes this investigation once they are recorded.'
-    if (wait === 'objective')
-      return 'Read the plan and the independent review by ' + reviewer +
-        '. If the entire goal is met, explicitly agree to close the umbrella in an issue comment.'
+    if (wait === 'objective') {
+      const closure = row.objective_closure
+      const operator = '@' + project.config.operator
+      if (closure?.reason)
+        return closure.reason + ' To approve the whole goal, read the latest review and post a fresh approval comment as ' +
+          operator + '. You can leave the issue closed.'
+      if (closure)
+        return '@' + closure.closed_by + ' closed the umbrella as completed after the latest review. The GitHub Manager will verify the result and closure. No comment is needed.'
+      return 'Read the latest independent review. To approve the whole goal as ' + operator +
+        ', close the umbrella as completed on GitHub or post an approval comment on the issue.'
+    }
     if (wait === 'delivery')
       return row.source
         ? 'On GitHub, approve the current pull request or confirm agreement in the linked discussion as @' +
@@ -1714,6 +1721,13 @@ function NextAction({ row, queued, terminal }) {
         {operation === 'subtasks' && <Doc topic="planning">Planning and independent review</Doc>}
         {report && <Doc topic="reports">How report decisions work</Doc>}
       </div>
+      {wait === 'objective' && (
+        <div className="gl-row">
+          <Link url={row.source}>Open umbrella issue</Link>
+          <Link url={row.links.report}>Read latest review</Link>
+          <Link url={row.links.plan}>Read plan</Link>
+        </div>
+      )}
       {report && (
         <div className="gl-row">
           <Link url={row.links.report}>Read report</Link>

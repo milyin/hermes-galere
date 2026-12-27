@@ -1,4 +1,4 @@
-const GALERE_BUILD = "7c7599c1a2ab9dbe";
+const GALERE_BUILD = "fcb15b67627d2361";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -3867,7 +3867,6 @@ function NextAction({ row, queued, terminal }) {
   const proposer = assigned(row, project.config, "proposal", "revise");
   const applying = assigned(row, project.config, "plan", "approve");
   const assessor = assigned(row, project.config, "assessment", "done");
-  const reviewer = assigned(row, project.config, "findings");
   const { wait, operation } = row.destination || {};
   const proposing = publishes(node, "proposal");
   const integrating = operation === "merge";
@@ -3897,8 +3896,15 @@ function NextAction({ row, queued, terminal }) {
       return "Review the reason and any linked question. Resolve it at the source, then choose Retry step to resume with " + step + ".";
     if (wait === "proposal")
       return "Reply on the original issue as @" + project.config.operator + ". Approve the proposed plan, reject it or explain what to change. Send questions and corrections to " + proposer + " there. Final approval authorizes the plan updates and closes this investigation once they are recorded.";
-    if (wait === "objective")
-      return "Read the plan and the independent review by " + reviewer + ". If the entire goal is met, explicitly agree to close the umbrella in an issue comment.";
+    if (wait === "objective") {
+      const closure = row.objective_closure;
+      const operator = "@" + project.config.operator;
+      if (closure?.reason)
+        return closure.reason + " To approve the whole goal, read the latest review and post a fresh approval comment as " + operator + ". You can leave the issue closed.";
+      if (closure)
+        return "@" + closure.closed_by + " closed the umbrella as completed after the latest review. The GitHub Manager will verify the result and closure. No comment is needed.";
+      return "Read the latest independent review. To approve the whole goal as " + operator + ", close the umbrella as completed on GitHub or post an approval comment on the issue.";
+    }
     if (wait === "delivery")
       return row.source ? "On GitHub, approve the current pull request or confirm agreement in the linked discussion as @" + project.config.operator + ". The GitHub Manager checks for that decision." : "Review the linked result. A local approval cannot authorize a remote merge.";
     if (operation === "subtasks")
@@ -3920,7 +3926,7 @@ function NextAction({ row, queued, terminal }) {
       return step + " will check the integrated goal, add missing work or submit evidence for independent review.";
     return row.destination?.worker ? "Assigned to " + step + ". Eligible work starts automatically as capacity becomes available." : "Check the current pipeline and its step definition.";
   }
-  return /* @__PURE__ */ React9.createElement("div", { className: "gl-stack gl-advice" }, /* @__PURE__ */ React9.createElement("h4", null, "What happens next"), /* @__PURE__ */ React9.createElement("div", null, advice(), " ", (wait === "delivery" || wait === "objective" || integrating || operation === "close") && /* @__PURE__ */ React9.createElement(Doc, { topic: "approval" }, "Approval and delivery rules"), (row.stop || row.hold === "parked" || row.closed) && /* @__PURE__ */ React9.createElement(Doc, { topic: "restart" }, "When to retry, park or restart"), row.waiting.length > 0 && /* @__PURE__ */ React9.createElement(Doc, { topic: "priority" }, "How dependencies work"), operation === "subtasks" && /* @__PURE__ */ React9.createElement(Doc, { topic: "planning" }, "Planning and independent review"), report && /* @__PURE__ */ React9.createElement(Doc, { topic: "reports" }, "How report decisions work")), report && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(Link, { url: row.links.report }, "Read report"), row.links.proposal && /* @__PURE__ */ React9.createElement(Link, { url: row.links.proposal }, wait === "proposal" ? "Read proposal and reply" : "Read proposal"), row.links.approval && /* @__PURE__ */ React9.createElement(Link, { url: row.links.approval }, "Your approval"), row.closed && Object.entries(row.links).filter(([name]) => name.startsWith("plan")).map(([name, url]) => /* @__PURE__ */ React9.createElement(Link, { key: name, url }, "Read updated ", name.replace("-", " ")))), row.waiting.length > 0 && (wait || operation || row.hold || row.stop || row.run) && !row.closed && /* @__PURE__ */ React9.createElement("p", null, "Some prerequisites are still unresolved. Check them below before delivery or closure."), row.eligible && (owner?.paused || !live) && /* @__PURE__ */ React9.createElement("p", null, owner?.paused ? "Start this project from Overview to run new work." : "Check the shared scheduler in Settings \u2192 System."), row.reason && /* @__PURE__ */ React9.createElement("div", null, /* @__PURE__ */ React9.createElement("b", null, "Last result"), " \xB7 ", row.reason));
+  return /* @__PURE__ */ React9.createElement("div", { className: "gl-stack gl-advice" }, /* @__PURE__ */ React9.createElement("h4", null, "What happens next"), /* @__PURE__ */ React9.createElement("div", null, advice(), " ", (wait === "delivery" || wait === "objective" || integrating || operation === "close") && /* @__PURE__ */ React9.createElement(Doc, { topic: "approval" }, "Approval and delivery rules"), (row.stop || row.hold === "parked" || row.closed) && /* @__PURE__ */ React9.createElement(Doc, { topic: "restart" }, "When to retry, park or restart"), row.waiting.length > 0 && /* @__PURE__ */ React9.createElement(Doc, { topic: "priority" }, "How dependencies work"), operation === "subtasks" && /* @__PURE__ */ React9.createElement(Doc, { topic: "planning" }, "Planning and independent review"), report && /* @__PURE__ */ React9.createElement(Doc, { topic: "reports" }, "How report decisions work")), wait === "objective" && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(Link, { url: row.source }, "Open umbrella issue"), /* @__PURE__ */ React9.createElement(Link, { url: row.links.report }, "Read latest review"), /* @__PURE__ */ React9.createElement(Link, { url: row.links.plan }, "Read plan")), report && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(Link, { url: row.links.report }, "Read report"), row.links.proposal && /* @__PURE__ */ React9.createElement(Link, { url: row.links.proposal }, wait === "proposal" ? "Read proposal and reply" : "Read proposal"), row.links.approval && /* @__PURE__ */ React9.createElement(Link, { url: row.links.approval }, "Your approval"), row.closed && Object.entries(row.links).filter(([name]) => name.startsWith("plan")).map(([name, url]) => /* @__PURE__ */ React9.createElement(Link, { key: name, url }, "Read updated ", name.replace("-", " ")))), row.waiting.length > 0 && (wait || operation || row.hold || row.stop || row.run) && !row.closed && /* @__PURE__ */ React9.createElement("p", null, "Some prerequisites are still unresolved. Check them below before delivery or closure."), row.eligible && (owner?.paused || !live) && /* @__PURE__ */ React9.createElement("p", null, owner?.paused ? "Start this project from Overview to run new work." : "Check the shared scheduler in Settings \u2192 System."), row.reason && /* @__PURE__ */ React9.createElement("div", null, /* @__PURE__ */ React9.createElement("b", null, "Last result"), " \xB7 ", row.reason));
 }
 function RestartCard({ row, restart }) {
   const { act, close } = useApp();
