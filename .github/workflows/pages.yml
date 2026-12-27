@@ -24,8 +24,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The incident replay starts two releases before this checkout.
-          fetch-depth: 0
           persist-credentials: false
           path: plugin
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,7 +71,7 @@ jobs:
         run: |
           uv sync --frozen --python 3.14 --no-default-groups --extra web
           node apps/desktop/scripts/build-webapp.mjs
-      - name: Check first use and replay the failed upgrade on a running gateway
+      - name: Check first use and live upgrades on a running gateway
         working-directory: plugin
         run: |
           for scenario in fresh repair patched patched-cli; do
