@@ -17,7 +17,7 @@ from pathlib import Path
 
 from .store import Error, encode
 
-ALLOWED = frozenset({"intake", "confirm", "close", "feedback"})
+ALLOWED = frozenset({"intake", "dependencies", "confirm", "close", "feedback"})
 LIMIT = 16 * 1024 * 1024
 
 

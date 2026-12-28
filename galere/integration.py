@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from urllib.parse import quote
 
-from . import cards, host, logs, queues
+from . import cards, host, issue_dependencies, logs, queues
 from .github import GitHubResponseError, InvalidAgreement, Unavailable, cli_environment, reference
 from .merge_git import Candidate, MissingGenerators, Rework
 from .store import Error, encode
@@ -79,6 +79,9 @@ class Integration:
 
     def live(self):
         row = self.guard()
+        if row["issue_dependencies"]:
+            issue_dependencies.refresh(self.manager, row["id"])
+            row = self.guard()
         if not row["source"] or not row["acceptance"].get("pulls"):
             raise InvalidAgreement("Expected an approved pull request delivery.")
         return self.manager.preflight(row)

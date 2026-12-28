@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from . import cards, roadmap, steps
+from . import cards, issue_dependencies, roadmap, steps
 from .config import UMBRELLA
 from .github import (
     InvalidAgreement,
@@ -268,6 +268,7 @@ def verify_reply(manager, run, raw, *, original=None, check=lambda: None):
     check()
     # Re-read after the potentially slow cross-repository checks. Only the
     # Architect's own grant may perform this close, including lost-ack retries.
+    issue_dependencies.refresh(manager, run["card"])
     row, _ = preflight(manager, run)
     _active(manager, run)
     manager.gh.close(row["source"])
