@@ -4,19 +4,21 @@ import pytest
 
 from galere import workspace
 from galere.github import InvalidAgreement, Unavailable
+from galere.manager import Manager
 from galere.merge_git import Candidate
 
 from .fake import ISSUE, PR, Lab, item
 from .queue_fixture import GENERATOR, REPO, SECOND, Repo, resource
 from .test_manager import OTHER, intake
+from .test_steps import defaults
 
 
-def review(tmp_path, monkeypatch, repo, *, second=False):
+def review(tmp_path, monkeypatch, repo, *, second=False, cfg=None):
     name, url = (SECOND, OTHER) if second else (REPO, PR)
     resources = [resource(name, generators={"build": GENERATOR}, checks=[GENERATOR])]
     if second:
         resources.insert(0, resource())
-    lab = Lab(tmp_path / "lab", resources=resources)
+    lab = Lab(tmp_path / "lab", **{**(cfg or {}), "resources": resources})
     card = intake(lab)
     dev = lab.active("Developer")
     lab.forge.grants = {name: "fixture-grant"}
@@ -30,6 +32,8 @@ def review(tmp_path, monkeypatch, repo, *, second=False):
     pull = lab.forge.pulls[url]
     pull["base"]["sha"] = repo.tip()
     lab.act("Developer", links=links)
+    if lab.board()[card]["phase"] == "approval":
+        return lab, card, pull
     reviewer = lab.active("Reviewer")
     if second:
         lab.forge.report(reviewer)
@@ -170,3 +174,102 @@ def test_stacked_pr_uses_the_final_destination_after_its_parent_lands(tmp_path, 
     row = lab.board()[card]
     assert row["node"] == "develop" and "main " + repo.base in row["reason"]
     assert pull["base"]["ref"] == "parent"
+
+
+@pytest.mark.parametrize("automatic", [False, True])
+@pytest.mark.parametrize("change", ["unchanged", "resolved", "introduced"])
+def test_check_the_live_destination_after_intervening_steps(tmp_path, monkeypatch, automatic, change):
+    cfg = defaults()
+    cfg["workers"]["Tester"] = {"role": "Custom", "prompt": "Run the benchmark."}
+    cfg["steps"]["test"] = {
+        "worker": "Tester",
+        "prompt": "Test. {{choices}}",
+        "choices": {"ready": {"prompt": "Tests passed."}},
+    }
+    states = cfg["pipelines"]["develop"]["states"]
+    states["review"]["on"]["accept"] = {"to": "test"}
+    states["test"] = {"step": "test", "on": {"ready": {"to": "decision"}}}
+    if automatic:
+        states["test"]["on"]["ready"] = {"to": "check"}
+        states["check"] = {
+            "operation": "prerequisites",
+            "on": {"satisfied": {"to": "decision"}, "pending": {"wait": "event"}},
+        }
+    repo = Repo(tmp_path / "repo", conflict="src.txt")
+    lab, card, pull = review(tmp_path, monkeypatch, repo, cfg=cfg)
+    if change == "introduced":
+        pull["base"]["sha"] = lab.forge.targets[REPO] = repo.git("-C", "src", "rev-parse", "main^")
+    pull.update(mergeable=change == "introduced")
+    lab.act("Reviewer", "accept")
+    tester = lab.active("Tester")
+    if automatic:
+        lab.reply(tester["request"])
+        lab.engine.reconcile()
+        assert lab.board()[card]["node"] == "check"
+        lab.boot()
+    if change == "resolved":
+        repo.commit({"src.txt": "right"})
+        repo.git("-C", "src", "push", repo.url, "main")
+    pull["base"]["sha"] = lab.forge.targets[REPO] = repo.tip()
+    pull.update(mergeable=False)
+    if automatic:
+        lab.engine.tick()
+    else:
+        lab.act("Tester")
+    row = lab.board()[card]
+    if change == "resolved":
+        assert pending(lab, card) and row["node"] == "decision"
+    else:
+        assert not pending(lab, card) and row["node"] == "develop"
+        assert repo.tip() in row["reason"] and "src.txt" in row["reason"]
+
+
+@pytest.mark.parametrize("same_head", [False, True])
+def test_direct_decision_requires_new_consent_without_adding_a_reviewer(tmp_path, monkeypatch, same_head):
+    cfg = defaults()
+    states = cfg["pipelines"]["develop"]["states"]
+    del states["review"]
+    states["develop"]["on"]["ready"] = {"to": "decision"}
+    repo = Repo(tmp_path / "repo", conflict="src.txt")
+    lab, card, pull = review(tmp_path, monkeypatch, repo, cfg=cfg)
+    consent = ISSUE + "#issuecomment-42"
+    lab.forge.issues[ISSUE]["comments_log"].append(item("operator", consent, "Approved"))
+    lab.forge.approve(head=repo.head)
+    pull.update(mergeable=False)
+    lab.reconcile_sources()
+    assert lab.board()[card]["node"] == "develop" and not pending(lab, card)
+    lab.engine.tick()
+    if same_head:
+        repo.commit({"src.txt": "right"})
+        repo.git("-C", "src", "push", repo.url, "main")
+        pull["base"]["sha"] = lab.forge.targets[REPO] = repo.tip()
+    else:
+        repo.git("-C", "src", "switch", "feature")
+        pull["head"]["sha"] = repo.commit({"src.txt": "left"})
+        repo.git("-C", "src", "push", repo.url, "feature")
+    pull.update(mergeable=True)
+    lab.act("Developer", links=dict(task=ISSUE, delivery=PR))
+    assert pending(lab, card)
+    with pytest.raises(InvalidAgreement, match="fresh operator approval"):
+        lab.tool("confirm", card=card, comment=consent)
+    with pytest.raises(InvalidAgreement, match="approval"):
+        lab.tool("confirm", card=card)
+    lab.forge.approve(head=pull["head"]["sha"])
+    proof = lab.tool("confirm", card=card)
+    assert proof["pulls"][PR]["head"] == pull["head"]["sha"]
+    row = lab.board()[card]
+    assert row["node"] == "merge"
+    Manager(lab.store, lab.project, lab.forge).preflight(row)
+
+
+def test_recheck_after_review_reply_is_saved(tmp_path, monkeypatch):
+    repo = Repo(tmp_path / "repo", conflict="src.txt")
+    lab, card, pull = review(tmp_path, monkeypatch, repo)
+    pull.update(mergeable=False)
+    lab.reply(lab.active("Reviewer")["request"], "accept")
+    repo.commit({"src.txt": "right"})
+    repo.git("-C", "src", "push", repo.url, "main")
+    pull["base"]["sha"] = lab.forge.targets[REPO] = repo.tip()
+    lab.boot()
+    lab.engine.tick()
+    assert pending(lab, card) and lab.board()[card]["node"] == "decision"

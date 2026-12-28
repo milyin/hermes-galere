@@ -235,7 +235,7 @@ class Lab:
     def boot(self):
         self.seen = set()
         self.store = Store(self.path, now=self.now, new_id=lambda: f"id{next(self.ids):05d}")
-        self.engine = Scheduler(self.store, self, probe=lambda: dict(self.metrics))
+        self.engine = Scheduler(self.store, self, probe=lambda: dict(self.metrics), github=self.forge)
         self.service = Service(self.store, github=self.forge, scheduler=self.engine)
         self.engine.memory = self.service.projects.remember
 

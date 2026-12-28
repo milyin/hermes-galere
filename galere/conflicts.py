@@ -13,10 +13,10 @@ from .merge_git import Candidate, Rework
 from .store import Error
 
 
-def _inspect(manager, repo, base, head, worker):
+def _inspect(manager, repo, base, head):
     """Fetch only the two histories. No Worker checkout, generators, checks or remote writes."""
     name = repo["name"]
-    actor = selected_app(manager.cfg, repo, worker)["slug"] + "[bot]"
+    actor = selected_app(manager.cfg, repo, "GitHubManager")["slug"] + "[bot]"
     try:
         with tempfile.TemporaryDirectory(prefix="galere-merge-") as root:
             env = workspace.git_environment(manager.store, Path(root))
@@ -34,7 +34,7 @@ def _inspect(manager, repo, base, head, worker):
         ) from exc
 
 
-def check(manager, card, url, pull, worker="GitHubManager"):
+def check(manager, card, url, pull):
     """A GitHub hint can avoid work, but only Git can establish a source conflict."""
     repo = reference(manager.cfg, url, "pull")[0]
     branch = repo["branch"]
@@ -62,7 +62,7 @@ def check(manager, card, url, pull, worker="GitHubManager"):
     with manager.store.transaction(read=True) as tx:
         if tx.option(key, {}).get(url) == pair:
             return
-    reason = _inspect(manager, repo, base, head, worker)
+    reason = _inspect(manager, repo, base, head)
     current = manager.gh.pull_record(url)
     if (
         current["state"] != "open"
@@ -78,7 +78,7 @@ def check(manager, card, url, pull, worker="GitHubManager"):
     if reason:
         return (
             f"{url} at {head} against {repo['name']} {branch} {base}. {reason}. "
-            "Update the delivery branch and request fresh review and approval."
+            "Update the delivery branch and follow the configured review and approval steps."
         )
     with manager.store.transaction("supervisor") as tx:
         tx.set_option(key, {**tx.option(key, {}), url: pair})
@@ -102,6 +102,21 @@ def revise(manager, row, reason):
         cards.return_delivery(tx, current, reason)
 
 
+def find(manager, card, source, links):
+    """Check all current deliveries, independently of the step that led to the decision."""
+    for url in deliveries(manager.cfg, links):
+        try:
+            pull = manager.gh.pull_record(url)
+            if not linked(pull.get("body"), source):
+                continue
+            if reason := check(manager, card, url, pull):
+                return reason
+        except Error:
+            # One inaccessible PR must not hide a conflict on another delivery.
+            # Confirmation still verifies the complete set.
+            continue
+
+
 def reconcile(manager, table):
     for row in table.values():
         if (
@@ -113,18 +128,8 @@ def reconcile(manager, table):
         ):
             continue
         try:
-            urls = deliveries(manager.cfg, row["links"])
+            if reason := find(manager, row["id"], row["source"], row["links"]):
+                revise(manager, row, reason)
         except Error:
+            # An incomplete scan cannot invalidate the decision. Retry next time.
             continue
-        for url in urls:
-            try:
-                pull = manager.gh.pull_record(url)
-                if not linked(pull.get("body"), row["source"]):
-                    continue
-                if reason := check(manager, row["id"], url, pull):
-                    revise(manager, row, reason)
-                    break
-            except Error:
-                # One inaccessible or moving PR must not stop other Manager work.
-                # Confirmation checks again and cannot accept a failed inspection.
-                continue
