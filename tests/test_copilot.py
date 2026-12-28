@@ -328,7 +328,7 @@ def test_reasoning_none_can_be_an_explicit_setting_or_no_control():
             assert "--model" in args and model in args
 
 
-def supervised_copilot(tmp_path, monkeypatch, events, models):
+def supervised_copilot(tmp_path, monkeypatch, events, models, **snapshot_fields):
     """Run one scripted CLI invocation through the production supervisor and collector."""
     from contextlib import nullcontext
 
@@ -343,7 +343,9 @@ def supervised_copilot(tmp_path, monkeypatch, events, models):
         thread = next(arg.split("=")[1] for arg in args if arg.startswith("--session-id="))
         if models is not None:
             path = Path(args[args.index("--usage-output-file") + 1])
-            report = dict(sessionStartTime="start", totalUserRequests=1, modelMetrics=models)
+            report = dict(
+                sessionStartTime="start", totalUserRequests=1, modelMetrics=models, **snapshot_fields
+            )
             path.write_text(json.dumps(report))
         return nullcontext(SimpleNamespace(thread=thread, wait=lambda **_: 0))
 
@@ -456,6 +458,95 @@ def test_failed_calls_preserve_individual_totals(
     metrics = saved["metrics"]
     assert metrics.get("tokens") == total and metrics["token_status"] == status
     assert (metrics["input"], metrics["output"]) == (components["inputTokens"], components["outputTokens"])
+
+
+@pytest.mark.parametrize(
+    "first,second,total,status",
+    [
+        (None, None, 61, "complete"),
+        (dict(inputTokens=40, outputTokens=8), None, 61, "complete"),
+        (None, dict(inputTokens=10, outputTokens=3), 61, "complete"),
+        (dict(inputTokens=40, outputTokens=8), dict(inputTokens=10, outputTokens=3), 61, "complete"),
+        (dict(inputTokens=40, outputTokens=8, totalTokens=51), None, 64, "complete"),
+        (
+            dict(inputTokens=40, outputTokens=8, totalTokens=51),
+            dict(inputTokens=10, outputTokens=3),
+            64,
+            "complete",
+        ),
+        (None, dict(totalTokens=0), 48, "complete"),
+        (dict(inputTokens=40), dict(outputTokens=3), 61, "complete"),
+        (dict(inputTokens=39, outputTokens=8), None, 47, "partial"),
+    ],
+)
+def test_two_calls_with_last_call_evidence(tmp_path, monkeypatch, first, second, total, status):
+    models = {"gpt-5.4": dict(requests=dict(count=2), usage=dict(inputTokens=50, outputTokens=11))}
+
+    def events(proc, run):
+        yield dict(type="session.start", data=dict(sessionId=proc.thread))
+        for turn, record, output in (("0", first, 8), ("1", second, 3)):
+            yield dict(type="assistant.turn_start", data=dict(turnId=turn))
+            if record is not None:
+                yield dict(type="session.usage_record", data=dict(usage=record), id=turn)
+            yield dict(type="assistant.message", data=dict(content="reply", outputTokens=output))
+        yield dict(type="result", exitCode=1, sessionId=proc.thread)
+
+    saved = supervised_copilot(
+        tmp_path, monkeypatch, events, models, lastCallInputTokens=10, lastCallOutputTokens=3
+    )
+    assert saved["state"] == "failed" and "Copilot did not complete" in saved["message"]
+    metrics = saved["metrics"]
+    assert (metrics.get("tokens"), metrics["token_status"]) == (total, status)
+    assert (metrics["input"], metrics["output"]) == (50, 11)
+
+
+@pytest.mark.parametrize(
+    "main,helper,stream,total,status",
+    [(dict(inputTokens=40, outputTokens=8, totalTokens=n), None, True, n, "complete") for n in (0, 45, 51)]
+    + [
+        (dict(totalTokens=0), None, False, 0, "complete"),
+        (dict(inputTokens=0, outputTokens=0), None, False, 0, "unknown"),
+        (
+            dict(inputTokens=0, outputTokens=0, totalTokens=0),
+            dict(inputTokens=40, outputTokens=8),
+            False,
+            48,
+            "complete",
+        ),
+        (
+            dict(inputTokens=40, outputTokens=8),
+            dict(inputTokens=0, outputTokens=0, totalTokens=0),
+            False,
+            48,
+            "complete",
+        ),
+        (dict(inputTokens=0, outputTokens=0), dict(inputTokens=40, outputTokens=8), False, 48, "partial"),
+        (dict(inputTokens=39, outputTokens=8, totalTokens=45), None, True, 48, "complete"),
+        (dict(inputTokens=41, outputTokens=8, totalTokens=51), None, True, 48, "complete"),
+    ],
+)
+def test_supplied_model_totals(tmp_path, monkeypatch, main, helper, stream, total, status):
+    models = {"gpt-5.4": dict(usage=main)}
+    if helper is not None:
+        models["helper"] = dict(usage=helper)
+
+    def events(proc, run):
+        yield dict(type="session.start", data=dict(sessionId=proc.thread))
+        yield dict(type="assistant.turn_start", data=dict(turnId="0"))
+        if stream:
+            yield dict(type="session.usage_record", data=dict(usage=dict(inputTokens=40, outputTokens=8)))
+        yield dict(type="assistant.message", data=dict(content="reply"))
+        yield dict(type="result", exitCode=1, sessionId=proc.thread)
+
+    saved = supervised_copilot(tmp_path, monkeypatch, events, models)
+    assert saved["state"] == "failed" and "Copilot did not complete" in saved["message"]
+    metrics = saved["metrics"]
+    assert (metrics.get("tokens"), metrics["token_status"]) == (total, status)
+    baseline = metrics["copilot_usage"]["models"]["gpt-5.4"]
+    if stream and main["inputTokens"] != 40:
+        assert baseline == {}
+    elif "totalTokens" in main:
+        assert baseline["total"] == main["totalTokens"]
 
 
 def test_session_delta_excludes_direct_chats_and_incomplete_snapshots(tmp_path):

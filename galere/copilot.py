@@ -266,31 +266,34 @@ class _Calls:
         result = {**stream, **components}
         if not any(key in result for key in _COUNTERS):
             return usage.report()
-        if any(self.records.values()):
-            if requests > self.count:
-                result["token_status"] = "partial"
-            return result
+        if requests > self.count or not any(self.records.values()):
+            result["token_status"] = "partial"
 
-        # The native CLI can emit only message outputs. For exactly two
-        # calls, a positive last input strictly below the sum proves that
-        # each call reported input. Otherwise the last value may be stale.
-        result["token_status"] = "partial"
+        # For exactly two calls, a positive last input strictly below the
+        # sum proves that both reported input. Otherwise it may be stale.
         last = report.get("lastCallInputTokens")
-        if (
+        if not (
             requests == len(self.records) == 2
             and len(report["modelMetrics"]) == 1
             and self.turn == next(reversed(self.records))
             and usage.valid(last)
             and 0 < last < components.get("input", 0)
-            and report.get("lastCallOutputTokens") == self.outputs.get(self.turn, 0)
             and components.get("output") == stream.get("output")
         ):
-            measured = {}
-            inputs = (components["input"] - last, last)
-            for turn, value in zip(self.records, inputs):
-                usage.merge(measured, usage.report(input=value, output=self.outputs.get(turn)))
-            result.update(measured)
-        return result
+            return result
+
+        # A matching record can supply a total for either call. Fill only
+        # the remaining gaps, without adding the stream a second time.
+        measured = {}
+        for (turn, records), value in zip(self.records.items(), (components["input"] - last, last)):
+            record = records[0] if records else {}
+            output = record.get("output", self.outputs.get(turn))
+            if record.get("input", value) != value or self.outputs.get(turn, output) != output:
+                return result
+            if turn == self.turn and report.get("lastCallOutputTokens") != (output or 0):
+                return result
+            usage.merge(measured, usage.report(total=record.get("tokens"), input=value, output=output))
+        return {**result, **measured}
 
 
 def _answer(events, store, run, log, thread, prior, calls):
@@ -385,8 +388,17 @@ def _model_delta(current, previous, stream, fresh_input_zero):
 
 def _reconcile_usage(stream, counters, calls, report, requests):
     """Match the stream against the primary model alone. None means a stale snapshot."""
-    if any(counters[k] < stream.get(k, 0) for k in counters if k != "total"):
-        return None
+    # A single call must agree on shared components. Across multiple
+    # calls, streamed records may cover only part of the file's counts.
+    for key in ("input", "output", "cached"):
+        if key in counters and key in stream:
+            if counters[key] < stream[key] or (requests == 1 and counters[key] != stream[key]):
+                return None
+
+    # Only compare like counters. A supplied total can be smaller than
+    # input + output, including zero, even when both components agree.
+    if "total" in counters and not calls.explicit:
+        return {**stream, **usage.report(**counters)}
     if requests > 1 and "total" not in counters:
         return calls.multiple(stream, counters, report, requests)
 
