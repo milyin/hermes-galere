@@ -65,9 +65,9 @@ def scenarios(w, folder=None):
     w.root.get_by_role("dialog").first.wait_for()
     w.close()
     w.nav("Overview")
-    w.tab("Merge Queues")
+    w.button("Merging 3").press("Enter")
     w.contains("Running UI checks")
-    assert not w.field("Project").count()
+    expect(w.field("Project")).to_have_value(project)
     for width in [668, 360]:
         w.page.set_viewport_size(dict(width=width, height=820))
         w.audit(f"merge-queues-{width}")
@@ -120,25 +120,29 @@ def scenarios(w, folder=None):
     w.button("Pause queue for portside/example main").wait_for()
     w.audit("merge-queues-shared")
 
-    for name, private in (("Portside", "docs"), ("Harbor", "manual")):
-        w.nav("Projects")
-        w.button(name).press("Enter")
+    # Four PRs on three Portside cards. Harbor shares the branch but owns none.
+    for name, owner, private, count in (("Portside", project, "docs", 3), ("Harbor", second, "manual", 0)):
         for width, height in ((1280, 860), (320, 610)):
             w.page.set_viewport_size(dict(width=width, height=height))
             expected = ["portside/example", "portside/" + private]
             for opener in (title, log):
-                w.tab("Merge Queues")
-                expect(breadcrumb).to_have_text(name)
+                w.nav("Projects")
+                if opener is title:
+                    w.button(f"Merging · {name} · {count}").press("Enter")
+                else:
+                    w.button(name).press("Enter")
+                    expect(breadcrumb).to_have_text(name)
+                    w.button(f"Merging {count}").press("Enter")
+                expect(w.root.locator("nav [aria-current]")).to_have_text("Merge Queues")
+                expect(w.field("Project")).to_be_focused()
+                expect(w.field("Project")).to_have_value(owner)
                 expect(repositories).to_have_text(expected)
                 inspect(opener)
-                expect(breadcrumb).to_have_text(name)
+                expect(w.field("Project")).to_have_value(owner)
                 expect(repositories).to_have_text(expected)
                 if folder and name == "Harbor" and width == 1280 and opener is title:
                     w.root.screenshot(path=folder / "merge-queues.png")
-                w.tab("Settings")
-                expect(w.field("Project name")).to_have_value(name)
 
-    w.tab("Merge Queues")
     # Cancelling while the owner is unavailable must also return to Harbor.
     title.wait_for()
     home.failure = "overview"
@@ -146,7 +150,7 @@ def scenarios(w, folder=None):
     expect(w.dialog("Opening project")).to_contain_text("Test connection lost")
     home.failure = ""
     dismiss(title)
-    expect(breadcrumb).to_have_text("Harbor")
+    expect(w.field("Project")).to_have_value(second)
 
     # Nested edits use Portside's project data, including its other cards.
     log.press("Enter")
@@ -156,14 +160,14 @@ def scenarios(w, folder=None):
     editor = w.dialog("Edit card")
     expect(editor).to_contain_text("Galère adds PORT-")
     expect(editor).to_contain_text(titles[1])
-    expect(breadcrumb).to_have_text("Harbor")
+    expect(w.field("Project")).to_have_value(second)
     w.field("Title").fill("Export the dashboard")
     w.button("Save card").press("Enter")
     w.has("Card updated")
     expect(w.dialog("Card PORT-51")).to_contain_text("Export the dashboard")
     dismiss(w.button("Open card"))
     dismiss(log)
-    expect(breadcrumb).to_have_text("Harbor")
+    expect(w.field("Project")).to_have_value(second)
     expect(repositories).to_have_text(["portside/example", "portside/manual"])
 
     log.press("Enter")

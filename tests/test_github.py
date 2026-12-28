@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from galere.config import Project
-from galere.github import Apps, GitHub, cli_environment, jwt, request
+from galere.github import Apps, GitHub, Unavailable, cli_environment, jwt, request
 from galere.store import Error
 
 from .fake import ISSUE, PR, project
@@ -113,6 +113,28 @@ def test_app_exchange_repository_scope_and_short_lived_grants():
     assert report[-1]["identity"] == "demo2[bot]" and "label" not in report[-1]["checks"]
     with pytest.raises(Error, match="one repository owner"):
         apps.token(cfg["apps"]["default"], ["demo/project", "other/red"])
+
+
+@pytest.mark.parametrize("status", ["ahead", "behind", "diverged", "missing", "pending"])
+def test_reviewed_commit_must_remain_in_target_history(status):
+    base, head = "1" * 40, "2" * 40
+
+    def compare(req):
+        assert req.method == "GET"
+        assert req.url.path == f"/repos/demo/project/compare/{base}...{head}"
+        if status == "missing":
+            return httpx.Response(404)
+        if status == "pending":
+            return httpx.Response(202)
+        return httpx.Response(200, json={"status": status})
+
+    with httpx.Client(transport=httpx.MockTransport(compare)) as client:
+        gh = GitHub(project(), {"demo/project": "fixture"}, client)
+        if status == "pending":
+            with pytest.raises(Unavailable):
+                gh.advanced("demo/project", base, head)
+        else:
+            assert gh.advanced("demo/project", base, head) == (status == "ahead")
 
 
 def test_wrong_git_app_rejected_before_use():

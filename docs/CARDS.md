@@ -70,7 +70,9 @@ If you switch the configured operator account, a previous operator’s closure c
 
 ![The new operator can approve the goal on the closed umbrella](images/umbrella-operator-change.png)
 
-The GitHub Manager verifies the current plan, review, required tasks, target revisions and operator agreement again before closure. Approving a child PR covers only that change. New tasks, changes to the goal or different targets can invalidate earlier evidence. A priority change alone preserves the review.
+The GitHub Manager checks the goal, signed plan, review, required tasks, target branches and operator agreement again before closing the card. Once you close the umbrella as **completed** after a successful review, later merges can advance those branches without another review or approval. The reviewed commits must still be in the branch histories and the goal and required work must still match. A priority change alone preserves the review.
+
+While the umbrella is open, a target change still calls for a fresh assessment. Automatic reassessments count toward the workflow’s visit limit. At the limit, the card pauses and shows the repeated steps and what triggered the return. Check the latest changes before using **Retry step**.
 
 ### Convert a task to an umbrella
 
@@ -153,7 +155,9 @@ The toolbar searches every project, including closed and parked cards, even when
 
 ### Find cards by workflow details
 
-Open **Cards → Filter** to search within the selected filters. If the search finds nothing, choose **Done** and then **Search without filters** to try the same text across the board.
+Open **Cards → Filter** to search within the selected filters. If the search finds nothing, choose **Done** and then **Search without filters** to try the same text across the board. Both **Search without filters** and **Clear search** move focus to **Search all cards** so you can type another query.
+
+Inside **Filter**, choose **Clear toolbar search** to [return to your previous text in **Search cards**](images/card-filter.png). Press **Escape** once to close the dialog and return focus to **Filter**.
 
 To find the two approved cards in the merge example, select **Step** `merge` and **Last outcome** `approve`. Add **Run state** → **Running** to see work in progress. Reset **Run state** and choose **Unmet prerequisites** → **One or more** to see the waiting card. Use **Waiting for** to find every card waiting on a specific prerequisite.
 
@@ -165,7 +169,7 @@ Changes apply immediately. This device remembers your filters, columns and List 
 
 A count in **Projects** or **Overview** temporarily replaces your filters, even if you saved a different project. For example, [**Awaiting approval** for Portside](images/project-approvals.png) shows only Portside’s pending decisions. In **Filter**, press the selected shortcut again to recover your saved filters. Changing a filter instead saves the new selection.
 
-[View the Filter dialog](images/card-filter.png) · [View the Columns dialog](images/card-columns.png)
+[View the Columns dialog](images/card-columns.png)
 
 ### Check what needs attention
 
@@ -214,11 +218,11 @@ For a **manual card without a GitHub issue**, verify the result, choose **Approv
 
 ## Merge queues
 
-Open **Merge Queues** for the installation or select a project’s **Merge Queues** tab. Each repository and destination branch has one queue. When several projects share a branch, the project view includes the other projects’ work on that branch. Select a card title for its workflow, a PR number for the change or **View run log** for the checks.
+Open **Merge Queues** for the installation or select **Merging** in the **Projects** table or a project’s **Overview**. The count includes each approved card at the merge step once, even if it has several PRs or is waiting for prerequisites. Each repository and destination branch has one queue. When several projects share a branch, the filtered list includes the other projects’ work on that branch. Select a card title for its workflow, a PR number for the change or **View run log** for the checks.
 
-Card actions apply to the project that owns the card. Press **Escape** to close each dialog and return focus to the control that opened it. Your project or **Project** filter stays in place. To switch to the owner’s workflow, select **Current pipeline** in the run log.
+Card actions apply to the project that owns the card. Press **Escape** to close each dialog and return focus to the control that opened it. The **Project** filter stays in place. To switch to the owner’s workflow, select **Current pipeline** in the run log.
 
-[![Harbor’s Merge Queues tab with keyboard focus on Portside’s card in the shared example queue](images/merge-queues.png)](images/merge-queues.png)
+[![Merge Queues filtered to Harbor with keyboard focus on Portside’s card in the shared example queue](images/merge-queues.png)](images/merge-queues.png)
 
 An approved card waits for all prerequisites to close. Numbered entries show the order of eligible cards. Within a project, [priority and plan order](#priority-and-dependencies) apply. When projects share a destination, the older approval among their leading cards goes first. A card with several PRs reserves all its destinations together. Other branches can progress independently. The queue uses no Worker slots or model calls.
 

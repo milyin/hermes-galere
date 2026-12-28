@@ -67,6 +67,19 @@ def test_three_short_routes_and_placement_independent_operations():
                 assert reply["contract"][status]["description"] == choice["prompt"]
 
 
+def test_publication_guidance_reaches_developer_and_architect(tmp_path):
+    lab = Lab(tmp_path)
+    start(lab)
+    requests = {e["worker"]: e["prompt"] for e in lab.trace if e["operation"] == "worker.request"}
+    for role in ("Developer", "Architect"):
+        prompt = steps.ROLE_PROMPTS[role]
+        assert prompt in requests[role]
+        assert "issue description" in prompt and "concrete example" in prompt
+        assert "problem" in prompt and "before and after" in prompt
+    assert "PR description" in requests["Developer"] and "final report" in requests["Developer"]
+    assert "umbrella" in requests["Architect"] and "proposal" in requests["Architect"]
+
+
 def test_unlinked_preview_separates_role_from_steps_and_has_no_destination(tmp_path):
     lab = Lab(tmp_path)
     before = config(lab)
@@ -653,17 +666,18 @@ def test_repeated_confirmation_of_same_delivery_is_not_fresh_human_input(tmp_pat
     assert "develop/merge" in lab.board()[card]["reason"]
 
 
-def test_external_change_to_integrated_heads_refreshes_assessment_budget(tmp_path):
+def test_external_change_to_integrated_heads_preserves_assessment_budget(tmp_path):
     from .test_planning import approve, candidate
 
     lab, parent, _, _ = candidate(tmp_path)
     approve(lab, parent)
     with lab.store.transaction(read=True) as tx:
-        assert loops.read(tx, tx.card(parent))["counts"]["umbrella/assess"] == 1
+        visits = loops.read(tx, tx.card(parent))
+        assert visits["counts"] == {"umbrella/assess": 1, "umbrella/review": 1}
     lab.forge.targets["demo/project"] = "2" * 40
     lab.reconcile_sources()
     with lab.store.transaction(read=True) as tx:
-        assert loops.read(tx, tx.card(parent))["counts"] == {}
+        assert loops.read(tx, tx.card(parent)) == visits
     lab.engine.tick(timers=False)
     assert lab.active("Architect")["card"] == parent
 

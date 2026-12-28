@@ -42,7 +42,7 @@ import { FilterFields, ListTable, SearchFilter, projectOptions } from './lists'
 import { matchesSearch } from './search.mjs'
 import { Automation, Decisions, Metric, Resources } from './projects'
 import {
-  allFilters, byFact, cardBoard, currentCard, defaultFilters, overviewMetrics, priorityOrder, shortcuts,
+  allFilters, byFact, cardBoard, currentCard, defaultFilters, metrics, priorityOrder, shortcuts,
 } from './card-board.mjs'
 import { cardTree } from './card-tree.mjs'
 import { operationName } from './diagnostics'
@@ -609,7 +609,7 @@ export function Overview() {
       </Heading>
       <ProjectStatus />
       <div className="gl-metrics">
-        {overviewMetrics.map((metric) => (
+        {metrics.map((metric) => (
           <Metric key={metric.label} metric={metric} project={project} cards={cards} />
         ))}
       </div>
@@ -981,6 +981,8 @@ export function Cards() {
   const disk = useQuery('workspace_usage', { project: '' }, 60000)
   const [query, search] = useState('')
   const [boardQuery, setBoardQuery] = useState('')
+  const toolbarSearch = useRef()
+  const filterSearch = useRef()
   const storageKey = 'cardFacts.all'
   const [view, setView] = useState(() => {
     const saved = ctx.storage.get(storageKey, defaultView)
@@ -992,6 +994,11 @@ export function Cards() {
   const [shortcut, choose] = useState(destination)
   const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery)
   const columns = columnKeys.filter((key) => !view.hidden.includes(key))
+  function applyToolbarSearch(value, target = toolbarSearch) {
+    // The action button disappears when the results change.
+    target.current.focus()
+    setBoardQuery(value)
+  }
   function update(patch) {
     const next = { ...view, ...patch }
     setView(next)
@@ -1033,6 +1040,7 @@ export function Cards() {
         </div>
         <input
           type="search"
+          ref={toolbarSearch}
           size={17}
           aria-label="Search all cards"
           placeholder="Search all cards"
@@ -1061,11 +1069,12 @@ export function Cards() {
           {searching && (
             <div className="gl-row">
               <p>Clear the toolbar search to apply these filters.</p>
-              <Button onClick={() => setBoardQuery('')}>Clear toolbar search</Button>
+              <Button onClick={() => applyToolbarSearch('', filterSearch)}>Clear toolbar search</Button>
             </div>
           )}
           <Input
             type="search"
+            ref={filterSearch}
             label="Search cards"
             placeholder="Name, title, ID or link"
             value={query}
@@ -1200,7 +1209,7 @@ export function Cards() {
           <Empty>
             <div className="gl-stack">
               <b>No cards match this search.</b>
-              <Button onClick={() => setBoardQuery('')}>Clear search</Button>
+              <Button onClick={() => applyToolbarSearch('')}>Clear search</Button>
             </div>
           </Empty>
         ) : (
@@ -1208,7 +1217,7 @@ export function Cards() {
             <div className="gl-stack">
               <b>No cards match this view.</b>
               {query.trim() && (
-                <Button onClick={() => setBoardQuery(query)}>Search without filters</Button>
+                <Button onClick={() => applyToolbarSearch(query)}>Search without filters</Button>
               )}
               <Button
                 onClick={() => {

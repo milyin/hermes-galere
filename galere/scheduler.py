@@ -53,10 +53,12 @@ def set_jobs(tx, project, jobs):
         )
 
 
+WORKER_SLOT = "kind='worker' AND handled=0 AND json_type(context,'$.pending_check') IS NULL"
+
+
 def slots(tx, project=None):
     """Count occupied Worker slots in one project or across this installation."""
-    query = """SELECT count(*) AS used FROM runs WHERE kind='worker' AND handled=0
-               AND json_type(context,'$.pending_check') IS NULL"""
+    query = f"SELECT count(*) AS used FROM runs WHERE {WORKER_SLOT}"
     if project is None:
         return tx.one(query)["used"]
     return tx.one(query + " AND project=?", project)["used"]
@@ -736,6 +738,8 @@ class Scheduler:
         if not repeat:
             return False
         reason, source_run = repeat
+        if cards.tracking(card) and card["reason"]:
+            reason += " " + card["reason"]
         cards.change(tx, card, phase="stalled", reason=reason)
         tx.notice(
             "incident-" + card["id"],
@@ -1298,6 +1302,10 @@ class Scheduler:
                     _retry(tx, row, correction or run, reason)
             if reason and state != "cancelled":
                 state = "failed"
+            # A cancelled check or lost retry can complete without a supervisor.
+            # Keep the Worker metrics saved at deferral when that completion is empty.
+            if "pending_check" in run["context"] and not reply["metrics"]:
+                reply["metrics"] = run["metrics"]
             # The private dialogue is in the expiring log. Retain the identity,
             # configuration revision and structured outcome in long-term history.
             summary = {k: v for k, v in run["config"].items() if k not in ("prompt", "cron_prompt")}

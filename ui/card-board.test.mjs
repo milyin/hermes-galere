@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cardBoard, defaultFilters, metrics, runningCard } from './card-board.mjs'
+import { cardBoard, defaultFilters, metrics, shortcuts } from './card-board.mjs'
 
 const card = (id, project, extra = {}) => ({
   id, project, title: 'Release notes', links: { task: 'work:' + id }, waiting: [], effective: 0,
@@ -39,7 +39,7 @@ test('card names and permanent IDs find the same row across projects', () => {
 
 test('dashboard shortcuts reproduce each count and leave saved filters untouched', () => {
   const saved = Object.freeze({ ...defaultFilters, project: 'two', runner: 'Reviewer' })
-  for (const { match, shortcut } of metrics.filter((m) => m.match)) {
+  for (const { match, shortcut } of shortcuts) {
     const expected = cards.filter((r) => r.project === 'one' && match(r))
     assert.ok(expected.length)
     assert.deepEqual(cardBoard(cards, saved, { key: shortcut, project: 'one' }, '').rows, expected)
@@ -48,9 +48,16 @@ test('dashboard shortcuts reproduce each count and leave saved filters untouched
   assert.deepEqual(cardBoard(cards, saved, '', '').rows, [])
 })
 
-test('only cards in the running state count as running tasks', () => {
-  const rows = ['reserved', 'running', 'verifying', null].map((run_state) => ({ run_state }))
-  assert.deepEqual(rows.filter(runningCard), [rows[1]])
+test('Merging counts approved cards once across destinations, including waiting cards', () => {
+  const destination = { operation: 'merge' }
+  const acceptance = { pulls: { code: {}, docs: {} } }
+  const rows = [
+    { destination, acceptance, waiting: ['parent'] },
+    { destination, acceptance: { pulls: {} } },
+    { destination },
+    { acceptance },
+  ]
+  assert.deepEqual(rows.filter(metrics.find((m) => m.label === 'Merging').match), [rows[0]])
 })
 
 test('toolbar search finds names and numbers outside the view without changing it', () => {

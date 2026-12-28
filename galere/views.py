@@ -7,7 +7,7 @@ from collections import defaultdict
 from . import VERSION, card_names, cards, diagnostics, forum, host, pipelines, terminal
 from .app_settings import service_apps
 from .config import settings
-from .scheduler import slots
+from .scheduler import WORKER_SLOT, slots
 from .store import Error
 
 EVENT_FIELDS = "e.*, (SELECT name FROM cards WHERE id=e.card) AS card_name"
@@ -408,7 +408,14 @@ def stats(tx, project="", start=None, end=None):
         start,
     )
     boards = {p: card_views(tx, p) for p in {r["project"] for r in lanes if not r["deleted"]}}
+    # Current occupancy is independent of the displayed interval. A claimed
+    # verification retry is running again but has already released its slot.
+    running = {
+        r["card"]
+        for r in tx.all(f"SELECT card FROM runs WHERE {WORKER_SLOT} AND state='running' AND card IS NOT NULL")
+    }
     for row in lanes:
+        row["running_worker"] = row["id"] in running
         if not row["deleted"]:
             current = boards[row["project"]][row["id"]]
             for key in (

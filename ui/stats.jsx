@@ -1,7 +1,6 @@
 import React, { useState } from 'react'
 import { Runs } from './runs'
 import { ListTable, SearchFilter, projectOptions } from './lists'
-import { runningCard } from './card-board.mjs'
 import { matchesSearch } from './search.mjs'
 import { cardSummary } from './pipelines'
 import { tokenUsage } from './token-usage.mjs'
@@ -521,7 +520,7 @@ function TimelineProject({ project, stats, folded, onFold, lane, track }) {
     )
   }
   function taskRows() {
-    const tasks = stats.lanes.filter((r) => r.project === project.id && (!stats.runningOnly || runningCard(r)))
+    const tasks = stats.lanes.filter((r) => r.project === project.id && (!stats.runningOnly || r.running_worker))
     if (!tasks.length) {
       return <p>{stats.runningOnly ? 'No cards in this interval are running now.' : 'No cards in this interval.'}</p>
     }

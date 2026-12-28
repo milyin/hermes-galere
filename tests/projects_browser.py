@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from playwright.sync_api import expect
 
+from galere import runs
 from galere.cards import finish
 
 from .usability import run_browser_tasks
@@ -20,6 +21,102 @@ def compact_navigation(w):
         assert max(heights) <= 56 and sum(heights) <= 140, (width, heights)
         print("Navigation heights", width, heights)
     w.page.set_viewport_size(viewport)
+
+
+def check_card_search(w, handbook=None):
+    """Use the Portside shortcut in List or the saved Handbook filter in Tree."""
+    keyboard = w.page.keyboard
+    toolbar = w.field("Search all cards")
+    query = w.field("Search cards")
+    opener = w.button("Filter")
+    dialog = w.dialog("Filter")
+    view = w.button("Tree" if handbook else "List")
+    saved = "guide" if handbook else "feature"
+    other = "PORT-42" if handbook else "HAND-42"
+    board = w.root.get_by_role("table", name="Cards")
+
+    def check_focus(control):
+        expect(control).to_be_focused()
+        expect(control).to_be_in_viewport()
+        assert control.evaluate("element => element.matches(':focus-visible')")
+
+    def check_saved_view():
+        expect(view).to_have_attribute("aria-pressed", "true")
+        expect(toolbar).to_have_value("")
+        expect(board).to_contain_text("HAND-42" if handbook else "PORT-42")
+        expect(board).not_to_contain_text(other)
+
+    for width, height in ((1280, 860), (320, 610)):
+        w.page.set_viewport_size(dict(width=width, height=height))
+        opener.press("Enter")
+        if handbook:
+            w.field("Project").select_option(handbook)
+        query.fill(saved)
+        keyboard.press("Escape")
+        expect(opener).to_be_focused()
+        check_saved_view()
+        if handbook:
+            toolbar.fill("port-42")
+            expect(board).to_contain_text("PORT-42")
+            expect(board).not_to_contain_text("HAND-42")
+        toolbar.fill("42")
+        expect(view).to_have_attribute("aria-pressed", "true")
+        expect(board).to_contain_text("PORT-42")
+        expect(board).to_contain_text("HAND-42")
+        if handbook:
+            expect(w.button("Open card demo/project#42 Write the feature")).to_be_visible()
+            expect(w.button("Open card team/guide#42 Write the guide")).to_be_visible()
+            w.audit("card-search-phone" if width == 320 else "card-search-desktop")
+
+        keyboard.press("Tab")
+        expect(opener).to_be_focused()
+        keyboard.press("Enter")
+        expect(dialog).to_contain_text("Filters paused")
+        expect(dialog).to_contain_text("2 of 2 cards")
+        expect(query).to_have_value(saved)
+        if handbook:
+            expect(w.field("Project")).to_have_value(handbook)
+        # Firefox also tabs through the scrollable dialog body.
+        clear = w.button("Clear toolbar search")
+        for _ in range(3):
+            keyboard.press("Tab")
+            if clear.evaluate("button => button.matches(':focus')"):
+                break
+        expect(clear).to_be_focused()
+        keyboard.press("Enter")
+        check_focus(query)
+        expect(query).to_have_value(saved)
+        expect(dialog).to_contain_text("1 of 2 cards")
+        keyboard.press("Escape")
+        expect(dialog).to_have_count(0)
+        check_focus(opener)
+        check_saved_view()
+
+        toolbar.fill("no-such-card")
+        w.has("No cards match this search.")
+        w.button("Clear search").press("Enter")
+        check_focus(toolbar)
+        check_saved_view()
+
+        opener.press("Enter")
+        expect(query).to_have_value(saved)
+        query.fill(other)
+        w.button("Done").press("Enter")
+        w.button("Search without filters").press("Enter")
+        check_focus(toolbar)
+        expect(toolbar).to_have_value(other)
+        expect(view).to_have_attribute("aria-pressed", "true")
+        expect(board).to_contain_text(other)
+        expect(board).not_to_contain_text("HAND-42" if handbook else "PORT-42")
+        toolbar.fill("")
+        w.has("No cards match this view.")
+        expect(view).to_have_attribute("aria-pressed", "true")
+        opener.press("Enter")
+        expect(query).to_have_value(other)
+        if handbook:
+            expect(w.field("Project")).to_have_value(handbook)
+        query.fill("")
+        w.button("Done").press("Enter")
 
 
 def scenarios(w):
@@ -87,7 +184,7 @@ def scenarios(w):
     w.audit("projects-phone")
     w.button("Portside").press("Enter")
     tabs = w.root.get_by_role("tablist", name="Project pages").get_by_role("tab")
-    expect(tabs).to_have_text(["Overview", "Merge Queues", "Workflow", "Settings"])
+    expect(tabs).to_have_text(["Overview", "Workflow", "Settings"])
     expect(tabs.first).to_be_focused()
     tabs.first.press("ArrowRight")
     expect(tabs.nth(1)).to_be_focused()
@@ -106,10 +203,12 @@ def scenarios(w):
     check_references(first, "PORT-42")
     check_references(second, "HAND-42")
     toolbar = w.field("Search all cards")
-    toolbar.fill("missing-card")
-    w.has("No cards match this search.")
-    press("Clear search")
-    expect(w.button("Open card Write the feature")).to_be_visible()
+    navigate("Projects")
+    press("Portside")
+    press("Open cards 1")
+    check_card_search(w)
+    navigate("Projects")
+    navigate("Cards")
     w.button("Tree").press("Enter")
     feature = w.button("Open card demo/project#42 Write the feature")
     guide = w.button("Open card team/guide#42 Write the guide")
@@ -120,34 +219,7 @@ def scenarios(w):
     press("Continue")
     expect(w.dialog("New card")).to_contain_text("Handbook")
     w.page.keyboard.press("Escape")
-    w.button("Filter").press("Enter")
-    w.field("Project").select_option(second)
-    w.field("Search cards").fill("guide")
-    expect(w.dialog("Filter")).to_contain_text("1 of 2 cards")
-    w.page.keyboard.press("Escape")
-    expect(w.button("Filter")).to_be_focused()
-    expect(feature).to_have_count(0)
-    toolbar.fill("port-42")
-    expect(feature).to_be_visible()
-    expect(guide).to_have_count(0)
-    toolbar.fill("42")
-    expect(feature).to_be_visible()
-    expect(guide).to_be_visible()
-    w.audit("card-search-phone")
-    press("Filter")
-    expect(w.dialog("Filter")).to_contain_text("2 of 2 cards")
-    expect(w.dialog("Filter")).to_contain_text("Filters paused")
-    expect(w.field("Project")).to_have_value(second)
-    expect(w.field("Search cards")).to_have_value("guide")
-    press("Clear toolbar search")
-    expect(w.dialog("Filter")).to_contain_text("1 of 2 cards")
-    w.field("Search cards").fill("PORT-42")
-    press("Done")
-    press("Search without filters")
-    expect(toolbar).to_have_value("PORT-42")
-    expect(feature).to_be_visible()
-    toolbar.fill("")
-    w.has("No cards match this view.")
+    check_card_search(w, handbook=second)
     press("Filter")
     w.field("Search cards").fill("Write")
     press("Done")
@@ -255,9 +327,12 @@ def scenarios(w):
         w.page.set_viewport_size(dict(width=width, height=700))
         shortcut("Open cards", overview=width == 320)
         navigate("Projects")
-        press("Portside")
-        w.audit(f"overview-{width}")
-        press("Running cards 1")
+        if width == 320:
+            press("Worker slots · Portside · 1 / 1")
+        else:
+            press("Portside")
+            w.audit(f"overview-{width}")
+            press("Worker slots 1 / 1")
         expect(w.root.locator("nav [aria-current]")).to_have_text("Stats")
         expect(w.root.get_by_role("tab", name="Timeline")).to_be_focused()
         expect(w.field("Project")).to_have_value(first)
@@ -282,7 +357,7 @@ def scenarios(w):
     expect(running).to_be_checked()
     navigate("Projects")
     press("Portside")
-    press("Running cards 0")
+    press("Worker slots 0 / 1")
     w.has("No cards in this interval are running now.")
     running.press("Space")
     expect(w.root.locator(".gl-task-row")).to_have_count(2)
@@ -367,6 +442,35 @@ def scenarios(w):
     events.get_by_title("View session output").first.press("Enter")
     check_run("Removed project")
     expect(w.button("Current pipeline")).to_have_count(0)
+
+    w.page.keyboard.press("Escape")
+
+    # The slot is occupied before claim and released before verification retries.
+    home.service.operator(
+        "card.create", dict(project=first, title="Check evidence", links={"task": "work:evidence"})
+    )
+    with patch.object(home, "start") as launch:
+        home.engine.dispatch()
+    (reserved,) = launch.call_args.args
+    press("Refresh")
+    navigate("Projects")
+    press("Worker slots · Portside · 1 / 1")
+    w.has("No cards in this interval are running now.")
+    home.start(reserved)
+    press("Refresh")
+    expect(w.button("Check evidence")).to_be_visible()
+    run = home.pending.pop()
+    assert runs.defer_check(home.store, run, "reply", {})
+    home.now += 61
+    home.engine.reconcile()
+    retry = home.pending[-1]
+    assert retry["state"] == "running" and retry["context"]["pending_check"]
+    press("Refresh")
+    navigate("Projects")
+    press("Worker slots · Portside · 0 / 1")
+    w.has("No cards in this interval are running now.")
+    running.press("Space")
+    expect(w.button("Check evidence")).to_be_visible()
 
 
 if __name__ == "__main__":

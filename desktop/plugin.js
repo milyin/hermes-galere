@@ -1,4 +1,4 @@
-const GALERE_BUILD = "fcb15b67627d2361";
+const GALERE_BUILD = "4cfcfd38f3b36e95";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -1834,16 +1834,16 @@ import React6, { useState as useState5 } from "react";
 
 // card-board.mjs
 var currentCard = (r) => !r.closed && r.hold !== "parked";
-var runningCard = (r) => r.run_state === "running";
+var mergingCard = (r) => r.destination?.operation === "merge" && Object.keys(r.acceptance?.pulls || {}).length > 0;
 var blockedCard = (r) => currentCard(r) && !r.hold && (r.stop === "blocked" || r.waiting.length > 0 || r.run_state === "verifying");
 var needsApproval = (r) => currentCard(r) && !r.hold && !r.stop && !r.run && r.destination?.wait;
 var metrics = [
   { label: "Open cards", match: currentCard, shortcut: "Current" },
   { label: "Worker slots", slots: true },
   { label: "Awaiting approval", match: needsApproval, shortcut: "Decisions" },
-  { label: "Blocked or waiting", match: blockedCard, shortcut: "Blocked or waiting" }
+  { label: "Blocked or waiting", match: blockedCard, shortcut: "Blocked or waiting" },
+  { label: "Merging", match: mergingCard }
 ];
-var overviewMetrics = [...metrics, { label: "Running cards", match: runningCard, running: true }];
 var priorityOrder = (a, b) => b.effective - a.effective || a.position - b.position || a.created - b.created || a.id.localeCompare(b.id);
 var shortcuts = metrics.filter((metric) => metric.shortcut);
 var defaultFilters = { scope: ["open"], hold: "unparked" };
@@ -1887,10 +1887,14 @@ function cardBoard(cards, saved, shortcut, query, boardQuery = "") {
 // projects.jsx
 function Metric({ metric, project, cards, compact: compact2 }) {
   const { state, go } = useApp();
-  const { label: label2, match, shortcut, slots, running } = metric;
+  const { label: label2, match, shortcut, slots } = metric;
   const limit = state.settings.global_slots;
   const count2 = slots ? project.used + " / " + (project.slots ?? project.config.slots) : cards.filter(match).length;
-  const visit = () => shortcut ? go("Cards", { project: project.id, key: shortcut }) : go("Stats", { project: project.id, running });
+  const visit = () => {
+    if (shortcut) go("Cards", { project: project.id, key: shortcut });
+    else if (slots) go("Stats", { project: project.id, running: true });
+    else go("Merge Queues", { project: project.id }, project.id);
+  };
   return compact2 ? /* @__PURE__ */ React6.createElement(
     "button",
     {
@@ -3177,7 +3181,7 @@ function Overview() {
   const p = project.config;
   const active = state.active.filter((r) => !r.project || r.project === project.id);
   const background = (state.background || []).filter((x) => !x.project || x.project === project.id);
-  return /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(Heading, { name: p.name, note: /* @__PURE__ */ React9.createElement(Resources, { items: p.resources }) }, /* @__PURE__ */ React9.createElement(Automation, { project }), /* @__PURE__ */ React9.createElement(Button, { icon: "plus", onClick: () => open("edit") }, "New card")), /* @__PURE__ */ React9.createElement(ProjectStatus, null), /* @__PURE__ */ React9.createElement("div", { className: "gl-metrics" }, overviewMetrics.map((metric) => /* @__PURE__ */ React9.createElement(Metric, { key: metric.label, metric, project, cards }))), state.forum.rows.length > 0 && /* @__PURE__ */ React9.createElement(
+  return /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(Heading, { name: p.name, note: /* @__PURE__ */ React9.createElement(Resources, { items: p.resources }) }, /* @__PURE__ */ React9.createElement(Automation, { project }), /* @__PURE__ */ React9.createElement(Button, { icon: "plus", onClick: () => open("edit") }, "New card")), /* @__PURE__ */ React9.createElement(ProjectStatus, null), /* @__PURE__ */ React9.createElement("div", { className: "gl-metrics" }, metrics.map((metric) => /* @__PURE__ */ React9.createElement(Metric, { key: metric.label, metric, project, cards }))), state.forum.rows.length > 0 && /* @__PURE__ */ React9.createElement(
     Panel,
     {
       name: "Your Forum topics",
@@ -3425,6 +3429,8 @@ function Cards() {
   const disk = useQuery("workspace_usage", { project: "" }, 6e4);
   const [query, search] = useState7("");
   const [boardQuery, setBoardQuery] = useState7("");
+  const toolbarSearch = useRef5();
+  const filterSearch = useRef5();
   const storageKey = "cardFacts.all";
   const [view, setView] = useState7(() => {
     const saved = ctx.storage.get(storageKey, defaultView);
@@ -3436,6 +3442,10 @@ function Cards() {
   const [shortcut, choose] = useState7(destination);
   const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery);
   const columns = columnKeys.filter((key) => !view.hidden.includes(key));
+  function applyToolbarSearch(value, target = toolbarSearch) {
+    target.current.focus();
+    setBoardQuery(value);
+  }
   function update(patch) {
     const next = { ...view, ...patch };
     setView(next);
@@ -3465,6 +3475,7 @@ function Cards() {
       "input",
       {
         type: "search",
+        ref: toolbarSearch,
         size: 17,
         "aria-label": "Search all cards",
         placeholder: "Search all cards",
@@ -3488,11 +3499,12 @@ function Cards() {
           selectFacts(defaultFilters);
         }
       },
-      searching && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement("p", null, "Clear the toolbar search to apply these filters."), /* @__PURE__ */ React9.createElement(Button, { onClick: () => setBoardQuery("") }, "Clear toolbar search")),
+      searching && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement("p", null, "Clear the toolbar search to apply these filters."), /* @__PURE__ */ React9.createElement(Button, { onClick: () => applyToolbarSearch("", filterSearch) }, "Clear toolbar search")),
       /* @__PURE__ */ React9.createElement(
         Input,
         {
           type: "search",
+          ref: filterSearch,
           label: "Search cards",
           placeholder: "Name, title, ID or link",
           value: query,
@@ -3581,7 +3593,7 @@ function Cards() {
         { label: "Updated", narrow: true, render: ({ row }) => /* @__PURE__ */ React9.createElement("small", null, format(row.changed, true)) }
       ]
     }
-  ) : !cards.length ? /* @__PURE__ */ React9.createElement("div", { className: "gl-pad" }, state.projects.length === 1 && /* @__PURE__ */ React9.createElement(Intake, null), /* @__PURE__ */ React9.createElement("p", null, "For work outside GitHub, create a card manually with one or more links to the task.")) : searching ? /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this search."), /* @__PURE__ */ React9.createElement(Button, { onClick: () => setBoardQuery("") }, "Clear search"))) : /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this view."), query.trim() && /* @__PURE__ */ React9.createElement(Button, { onClick: () => setBoardQuery(query) }, "Search without filters"), /* @__PURE__ */ React9.createElement(
+  ) : !cards.length ? /* @__PURE__ */ React9.createElement("div", { className: "gl-pad" }, state.projects.length === 1 && /* @__PURE__ */ React9.createElement(Intake, null), /* @__PURE__ */ React9.createElement("p", null, "For work outside GitHub, create a card manually with one or more links to the task.")) : searching ? /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this search."), /* @__PURE__ */ React9.createElement(Button, { onClick: () => applyToolbarSearch("") }, "Clear search"))) : /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this view."), query.trim() && /* @__PURE__ */ React9.createElement(Button, { onClick: () => applyToolbarSearch(query) }, "Search without filters"), /* @__PURE__ */ React9.createElement(
     Button,
     {
       onClick: () => {
@@ -4815,7 +4827,7 @@ function TimelineProject({ project, stats, folded, onFold, lane, track }) {
     ));
   }
   function taskRows() {
-    const tasks = stats.lanes.filter((r) => r.project === project.id && (!stats.runningOnly || runningCard(r)));
+    const tasks = stats.lanes.filter((r) => r.project === project.id && (!stats.runningOnly || r.running_worker));
     if (!tasks.length) {
       return /* @__PURE__ */ React11.createElement("p", null, stats.runningOnly ? "No cards in this interval are running now." : "No cards in this interval.");
     }
@@ -8692,10 +8704,10 @@ function Queue({ queue, now }) {
     recent.map(({ details, run, card, at: at2, name: name2, project }) => /* @__PURE__ */ React22.createElement("div", { className: "gl-line gl-queue-event", key: run + (details.url || "") }, /* @__PURE__ */ React22.createElement("div", null, /* @__PURE__ */ React22.createElement("button", { type: "button", className: "gl-text-btn", onClick: () => open("card", { card, project }) }, name2), " ", details.commit ? /* @__PURE__ */ React22.createElement(React22.Fragment, null, /* @__PURE__ */ React22.createElement(Link, { url: details.url }, "#", details.url.split("/").pop()), " merged at", " ", /* @__PURE__ */ React22.createElement(Revision, { sha: details.commit }), !!details.generators.length && " \xB7 Regenerated " + details.generators.join(", ")) : /* @__PURE__ */ React22.createElement("details", null, /* @__PURE__ */ React22.createElement("summary", null, "Returned to development"), /* @__PURE__ */ React22.createElement("p", null, details.reason)), /* @__PURE__ */ React22.createElement("small", null, format(at2, true))), /* @__PURE__ */ React22.createElement(RunLink, { run, card, project })))
   );
 }
-function MergeQueues({ projectId }) {
+function MergeQueues() {
   const { state, destination } = useApp();
   const [selected, select] = useState20(destination?.project || "");
-  const scope = projectId || (state.boards?.[selected] ? selected : "");
+  const scope = state.boards?.[selected] ? selected : "";
   const data = useQuery("merge.queues", {}, 5e3);
   const groups = data?.queues.filter((q) => !scope || q.projects.includes(scope));
   return /* @__PURE__ */ React22.createElement(React22.Fragment, null, /* @__PURE__ */ React22.createElement(
@@ -8704,7 +8716,7 @@ function MergeQueues({ projectId }) {
       name: "Merge Queues",
       note: "One queue per destination branch. Cards waiting for prerequisites join the numbered order when they can merge."
     },
-    !projectId && /* @__PURE__ */ React22.createElement("select", { "aria-label": "Project", value: scope, onChange: (e) => select(e.target.value) }, /* @__PURE__ */ React22.createElement("option", { value: "" }, "All projects"), projectOptions(state).map(([id2, name]) => /* @__PURE__ */ React22.createElement("option", { key: id2, value: id2 }, name))),
+    /* @__PURE__ */ React22.createElement("select", { autoFocus: !!destination?.project, "aria-label": "Project", value: scope, onChange: (e) => select(e.target.value) }, /* @__PURE__ */ React22.createElement("option", { value: "" }, "All projects"), projectOptions(state).map(([id2, name]) => /* @__PURE__ */ React22.createElement("option", { key: id2, value: id2 }, name))),
     /* @__PURE__ */ React22.createElement(Doc, { topic: "queues", standalone: true }, "Guide")
   ), !data && /* @__PURE__ */ React22.createElement("p", { role: "status" }, "Loading queues\u2026"), groups?.length === 0 && /* @__PURE__ */ React22.createElement(Empty, null, "Connect a repository to see its destination queue."), groups?.map((q) => /* @__PURE__ */ React22.createElement(Queue, { key: q.id, queue: q, now: data.now })));
 }
@@ -8716,7 +8728,6 @@ var styles_default = ".gl-root {\n  --bg: light-dark(#f6f7f8, #17191c);\n  --pap
 var pages2 = { Projects, Cards, "Merge Queues": MergeQueues, Stats, Forum, Settings };
 var projectPages = {
   Overview: { label: "Overview", component: Overview },
-  ProjectQueues: { label: "Merge Queues", component: MergeQueues },
   Workflow: { label: "Workflow", component: Workflow },
   Project: { label: "Settings", component: ProjectPage }
 };
@@ -8734,7 +8745,7 @@ function ProjectView({ page, visit, projectId }) {
       selected: label2,
       choose: (next) => go(projectTabs[next])
     },
-    /* @__PURE__ */ React23.createElement(Page, { key: visit, scoped: true, projectId })
+    /* @__PURE__ */ React23.createElement(Page, { key: visit })
   );
 }
 function recoveryFor(overview) {
@@ -8794,11 +8805,10 @@ function App({ ctx, selection }) {
   const [state, setState] = useState21();
   const [project, setProject] = useState21("");
   const [page, setPage] = useState21("Projects");
-  const globalList = ["Projects", "Cards", "Merge Queues", "Stats"].includes(page);
-  const installation = globalList || page === "ProjectQueues";
+  const installation = ["Projects", "Cards", "Merge Queues", "Stats"].includes(page);
   const [{ destination, visit }, jump2] = useState21({ destination: "", visit: 0 });
   const [stack, setStack] = useState21([]);
-  const sheetOwner = page === "ProjectQueues" ? stack[0]?.project : void 0;
+  const sheetOwner = page === "Merge Queues" ? stack[0]?.project : void 0;
   const overviewProject = sheetOwner || project;
   const [pending, busy] = useState21(false);
   const [revision, reload] = useState21(0);
@@ -9006,7 +9016,7 @@ function App({ ctx, selection }) {
         jump2({ destination: "", visit: visit + 1 });
       }
       const owner = data.project || data.row?.project || data.card && state.allCards?.find((row) => row.id === data.card)?.project;
-      if (globalList && owner && state.boards?.[owner]) setProject(owner);
+      if (installation && page !== "Merge Queues" && owner && state.boards?.[owner]) setProject(owner);
       setStack((s) => [...s, { kind, ...data }]);
     };
     if (kind === "wizard") guard2(show);
