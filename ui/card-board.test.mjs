@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cardBoard, defaultFilters, metrics, shortcuts } from './card-board.mjs'
+import { cardBoard, defaultFilters, metrics, prerequisiteOptions, shortcuts } from './card-board.mjs'
 
 const card = (id, project, extra = {}) => ({
   id, project, title: 'Release notes', links: { task: 'work:' + id }, waiting: [], effective: 0,
@@ -90,4 +90,49 @@ test('toolbar search finds names and numbers outside the view without changing i
   }
   assert.deepEqual(cardBoard(rows, defaultFilters, '', '1163').rows, [])
   assert.deepEqual(cardBoard(rows, { scope: [] }, '', '', '1163').rows, [parked, closed])
+})
+
+test('a saved issue wait follows intake even when its local card is filtered out', () => {
+  const issue = 'https://github.com/demo/project/issues/13'
+  const parent = card('local', 'one', { source: issue, hold: 'parked' })
+  const other = card('other', 'two', { source: issue.replace('demo/project', 'team/guide') })
+  const unrelated = card('unrelated', 'two', { waiting: [other.id] })
+  const child = card('child', 'one', { waiting: [issue] })
+  const bound = { ...child, waiting: [parent.id] }
+  const saved = Object.freeze({ ...defaultFilters, prerequisite: issue.replace('demo', 'Demo') })
+  const board = (rows, filters = saved, search = '') => cardBoard(rows, filters, '', 'notes', search)
+  assert.deepEqual(board([unrelated, other, child]).rows, [child])
+  const sibling = card('sibling', 'one', { waiting: [parent.id, 'manual'] })
+  const rows = [unrelated, other, parent, bound, sibling]
+  assert.deepEqual(board(rows).rows, [bound, sibling])
+  assert.deepEqual(board(rows, { ...saved, project: 'two' }).rows, [])
+  assert.deepEqual(board(rows, saved, '13').rows, [parent, other])
+  assert.deepEqual(board(rows, saved, '').rows, [bound, sibling])
+  assert.deepEqual(board([other, unrelated, parent, { ...bound, waiting: [] }]).rows, [])
+  assert.deepEqual(board(rows, { ...saved, prerequisite: other.id }).rows, [unrelated])
+})
+
+test('a shared issue keeps its project-specific names and each local wait remains selectable', () => {
+  const url = 'https://github.com/demo/project/issues/13'
+  const saved = { ...defaultFilters, prerequisite: url }
+  const port = card('port', 'one', { source: url, name: 'PORT-13', unmet: [] })
+  const library = card('library', 'two', { source: url.replace('demo', 'Demo'), name: 'LIBR-13', unmet: [] })
+  const external = { url, id: url, name: 'demo/project#13' }
+  const child = (project, wait) => card(project, project, { waiting: [wait.id], unmet: [wait] })
+  const one = child('one', port)
+  for (const wait of [external, library]) {
+    const two = child('two', wait)
+    const rows = [two, one, port]
+    if (wait === library) rows.push(library)
+    const options = (project) => prerequisiteOptions(rows, { ...saved, project })
+    assert.deepEqual([...options('one')], [[url, port]])
+    assert.deepEqual([...options('two')], [[url, wait]])
+    const combined = options('')
+    assert.deepEqual(combined.get(url), { name: 'demo/project#13', title: 'All projects' })
+    assert.equal(combined.get(port.id), port)
+    assert.equal(combined.has(library.id), wait === library)
+    assert.deepEqual(cardBoard(rows, saved, '', '').rows, [one, two])
+    assert.deepEqual(cardBoard(rows, { ...saved, prerequisite: port.id }, '', '').rows, [one])
+    assert.deepEqual(cardBoard(rows, { ...saved, project: 'two' }, '', '').rows, [two])
+  }
 })

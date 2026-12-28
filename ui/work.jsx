@@ -43,7 +43,8 @@ import { FilterFields, ListTable, SearchFilter, projectOptions } from './lists'
 import { matchesSearch } from './search.mjs'
 import { Automation, Decisions, Metric, Resources } from './projects'
 import {
-  allFilters, byFact, cardBoard, currentCard, defaultFilters, metrics, priorityOrder, shortcuts,
+  allFilters, byFact, cardBoard, currentCard, defaultFilters, metrics, prerequisiteOptions,
+  priorityOrder, shortcuts,
 } from './card-board.mjs'
 import { cardTree } from './card-tree.mjs'
 import { operationName } from './diagnostics'
@@ -929,9 +930,9 @@ function FactFilters({ filters, change, cards }) {
   }
   const check = (v) => state.catalog.checks[v]?.title || v
   const pipelines = state.projects.flatMap((p) => p.pipelines)
-  const prerequisites = new Map(cards.flatMap((r) => r.unmet.map((p) => [p.id, cardLabel(p)])))
+  const prerequisites = prerequisiteOptions(cards, filters)
   if (filters.prerequisite && !prerequisites.has(filters.prerequisite))
-    prerequisites.set(filters.prerequisite, 'No longer waiting')
+    prerequisites.set(filters.prerequisite, null)
   return (
     <>
       <CardChoices
@@ -977,7 +978,8 @@ function FactFilters({ filters, change, cards }) {
             ['', 'All cards'], ['some', 'One or more'], ['none', 'None'],
           ] },
           { key: 'prerequisite', label: 'Waiting for', options: [
-            ['', 'Any prerequisite'], ...prerequisites,
+            ['', 'Any prerequisite'],
+            ...Array.from(prerequisites, ([key, p]) => [key, p ? cardLabel(p) : 'No longer waiting']),
           ] },
         ]} />
       </div>
@@ -986,10 +988,9 @@ function FactFilters({ filters, change, cards }) {
 }
 
 export function Cards() {
-  const { state, open, destination, ctx } = useApp()
+  const { state, open, destination, ctx, cardQuery, setCardQuery } = useApp()
   const cards = state.allCards
   const disk = useQuery('workspace_usage', { project: '' }, 60000)
-  const [query, search] = useState('')
   const [boardQuery, setBoardQuery] = useState('')
   const toolbarSearch = useRef()
   const filterButton = useRef()
@@ -1002,7 +1003,13 @@ export function Cards() {
       return { ...saved, filters: { ...saved.filters, project: '' } }
     return saved
   })
+  // A project count opens with its own empty search. Dismissing it restores the saved view.
   const [shortcut, choose] = useState(destination)
+  const query = shortcut ? shortcut.query || '' : cardQuery
+  function search(value) {
+    if (shortcut) choose({ ...shortcut, query: value })
+    else setCardQuery(value)
+  }
   const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery)
   const onListFocus = useListFocus(searching ? toolbarSearch : filterButton)
   const columns = columnKeys.filter((key) => !view.hidden.includes(key))
@@ -1016,7 +1023,8 @@ export function Cards() {
     setView(next)
     ctx.storage.set(storageKey, next)
   }
-  function selectFacts(filters) {
+  function selectFacts(filters, text = query) {
+    setCardQuery(text)
     choose(null)
     update({ filters })
   }
@@ -1069,15 +1077,9 @@ export function Cards() {
               {searching && <><br />Filters paused</>}
             </>
           }
-          clear={() => {
-            search('')
-            selectFacts({ scope: [] })
-          }}
+          clear={() => selectFacts({ scope: [] }, '')}
           selectAll={() => selectFacts(allFilters)}
-          restore={() => {
-            search('')
-            selectFacts(defaultFilters)
-          }}
+          restore={() => selectFacts(defaultFilters, '')}
         >
           {searching && (
             <div className="gl-row">
@@ -1098,7 +1100,7 @@ export function Cards() {
               <Button
                 key={key}
                 aria-pressed={shortcut?.key === key}
-                onClick={() => choose(shortcut?.key === key ? null : { key, project: filters.project })}
+                onClick={() => choose(shortcut?.key === key ? null : { key, project: filters.project, query })}
               >
                 {name}
               </Button>
@@ -1237,14 +1239,7 @@ export function Cards() {
               {query.trim() && (
                 <Button onClick={() => applyToolbarSearch(query)}>Search without filters</Button>
               )}
-              <Button
-                onClick={() => {
-                  search('')
-                  choose({ key: 'All' })
-                }}
-              >
-                Show all cards
-              </Button>
+              <Button onClick={() => choose({ key: 'All' })}>Show all cards</Button>
             </div>
           </Empty>
         )}

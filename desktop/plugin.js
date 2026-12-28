@@ -1,4 +1,4 @@
-const GALERE_BUILD = "6eeb7e9988ad937d";
+const GALERE_BUILD = "c47755364dcf5c98";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -1882,11 +1882,44 @@ var byFact = {
   hold: (r) => r.hold,
   stop: (r) => r.stop
 };
-function matchesFacts(row, filters) {
+function waitingFor(cards, selected) {
+  if (!selected?.startsWith("https://")) return (id2) => id2 === selected;
+  const issue = selected.toLowerCase();
+  const local = new Set(cards.filter((row) => row.source?.toLowerCase() === issue).map((row) => row.id));
+  return (id2) => local.has(id2) || id2.toLowerCase() === issue;
+}
+function prerequisiteOptions(cards, { project, prerequisite }) {
+  const sources = new Map(cards.map((row) => [row.id, row.source]));
+  const groups = /* @__PURE__ */ new Map();
+  for (const row of cards) {
+    if (project && row.project !== project) continue;
+    for (const p of row.unmet) {
+      const url = p.url || sources.get(p.id);
+      const key = url?.toLowerCase() || p.id;
+      if (!groups.has(key)) groups.set(key, { url, waits: /* @__PURE__ */ new Map() });
+      groups.get(key).waits.set(p.url ? key : p.id, p);
+    }
+  }
+  const options = /* @__PURE__ */ new Map();
+  for (const [key, { url, waits }] of groups) {
+    const saved = url && prerequisite?.toLowerCase() === key;
+    if (waits.size === 1) {
+      const [p] = waits.values();
+      options.set(saved ? prerequisite : p.id, p);
+    } else {
+      const issue = saved ? prerequisite : url;
+      const name = issue.replace("https://github.com/", "").replace("/issues/", "#");
+      options.set(issue, { name, title: "All projects" });
+      for (const p of waits.values()) if (!p.url) options.set(p.id, p);
+    }
+  }
+  return options;
+}
+function matchesFacts(row, filters, matchesWait) {
   if (!filters.scope.includes(row.closed ? "closed" : "open")) return false;
   if (filters.unmet === "none" && row.waiting.length) return false;
   if (filters.unmet === "some" && !row.waiting.length) return false;
-  if (filters.prerequisite && !row.waiting.includes(filters.prerequisite)) return false;
+  if (filters.prerequisite && !row.waiting.some(matchesWait)) return false;
   return Object.entries(byFact).every(([key, read]) => {
     const value = filters[key];
     if (key === "hold" && value === "unparked") return row.hold !== "parked";
@@ -1896,11 +1929,12 @@ function matchesFacts(row, filters) {
 function cardBoard(cards, saved, shortcut, query, boardQuery = "") {
   const filters = shortcut?.key === "All" ? allFilters : shortcut ? { ...defaultFilters, project: shortcut.project } : saved;
   const special = shortcuts.find((metric) => metric.shortcut === shortcut?.key)?.match;
+  const matchesWait = waitingFor(cards, filters.prerequisite);
   const customFilters = filters.scope.join() !== "open" || filters.hold !== "unparked" || Object.keys(filters).some((k) => !["scope", "hold"].includes(k) && filters[k]);
   const searching = !!boardQuery.trim();
   const term = searching ? boardQuery : query;
   const rows = cards.filter(
-    (r) => (searching || (!special || special(r)) && matchesFacts(r, filters)) && matchesSearch(term, r.name, r.title, r.id, r.source, ...Object.values(r.links))
+    (r) => (searching || (!special || special(r)) && matchesFacts(r, filters, matchesWait)) && matchesSearch(term, r.name, r.title, r.id, r.source, ...Object.values(r.links))
   ).sort(priorityOrder);
   return { rows, filters, searching, active: !!(query || special || customFilters) };
 }
@@ -3378,9 +3412,9 @@ function FactFilters({ filters, change, cards }) {
   }
   const check = (v) => state.catalog.checks[v]?.title || v;
   const pipelines = state.projects.flatMap((p) => p.pipelines);
-  const prerequisites = new Map(cards.flatMap((r) => r.unmet.map((p) => [p.id, cardLabel(p)])));
+  const prerequisites = prerequisiteOptions(cards, filters);
   if (filters.prerequisite && !prerequisites.has(filters.prerequisite))
-    prerequisites.set(filters.prerequisite, "No longer waiting");
+    prerequisites.set(filters.prerequisite, null);
   return /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(
     CardChoices,
     {
@@ -3446,15 +3480,14 @@ function FactFilters({ filters, change, cards }) {
     ] },
     { key: "prerequisite", label: "Waiting for", options: [
       ["", "Any prerequisite"],
-      ...prerequisites
+      ...Array.from(prerequisites, ([key, p]) => [key, p ? cardLabel(p) : "No longer waiting"])
     ] }
   ] })));
 }
 function Cards() {
-  const { state, open, destination, ctx } = useApp();
+  const { state, open, destination, ctx, cardQuery, setCardQuery } = useApp();
   const cards = state.allCards;
   const disk = useQuery("workspace_usage", { project: "" }, 6e4);
-  const [query, search] = useState7("");
   const [boardQuery, setBoardQuery] = useState7("");
   const toolbarSearch = useRef5();
   const filterButton = useRef5();
@@ -3468,6 +3501,11 @@ function Cards() {
     return saved;
   });
   const [shortcut, choose] = useState7(destination);
+  const query = shortcut ? shortcut.query || "" : cardQuery;
+  function search(value) {
+    if (shortcut) choose({ ...shortcut, query: value });
+    else setCardQuery(value);
+  }
   const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery);
   const onListFocus = useListFocus(searching ? toolbarSearch : filterButton);
   const columns = columnKeys.filter((key) => !view.hidden.includes(key));
@@ -3480,7 +3518,8 @@ function Cards() {
     setView(next);
     ctx.storage.set(storageKey, next);
   }
-  function selectFacts(filters2) {
+  function selectFacts(filters2, text = query) {
+    setCardQuery(text);
     choose(null);
     update({ filters: filters2 });
   }
@@ -3519,15 +3558,9 @@ function Cards() {
         buttonRef: filterButton,
         active,
         summary: /* @__PURE__ */ React9.createElement(React9.Fragment, null, rows.length, " of ", cards.length, " cards", searching && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement("br", null), "Filters paused")),
-        clear: () => {
-          search("");
-          selectFacts({ scope: [] });
-        },
+        clear: () => selectFacts({ scope: [] }, ""),
         selectAll: () => selectFacts(allFilters),
-        restore: () => {
-          search("");
-          selectFacts(defaultFilters);
-        }
+        restore: () => selectFacts(defaultFilters, "")
       },
       searching && /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement("p", null, "Clear the toolbar search to apply these filters."), /* @__PURE__ */ React9.createElement(Button, { onClick: () => applyToolbarSearch("", filterSearch) }, "Clear toolbar search")),
       /* @__PURE__ */ React9.createElement(
@@ -3546,7 +3579,7 @@ function Cards() {
         {
           key,
           "aria-pressed": shortcut?.key === key,
-          onClick: () => choose(shortcut?.key === key ? null : { key, project: filters.project })
+          onClick: () => choose(shortcut?.key === key ? null : { key, project: filters.project, query })
         },
         name
       ))),
@@ -3624,16 +3657,7 @@ function Cards() {
         { label: "Updated", narrow: true, render: ({ row }) => /* @__PURE__ */ React9.createElement("small", null, format(row.changed, true)) }
       ]
     }
-  ) : !cards.length ? /* @__PURE__ */ React9.createElement("div", { className: "gl-pad" }, state.projects.length === 1 && /* @__PURE__ */ React9.createElement(Intake, null), /* @__PURE__ */ React9.createElement("p", null, "For work outside GitHub, create a card manually with one or more links to the task.")) : searching ? /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this search."), /* @__PURE__ */ React9.createElement(Button, { onClick: () => applyToolbarSearch("") }, "Clear search"))) : /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this view."), query.trim() && /* @__PURE__ */ React9.createElement(Button, { onClick: () => applyToolbarSearch(query) }, "Search without filters"), /* @__PURE__ */ React9.createElement(
-    Button,
-    {
-      onClick: () => {
-        search("");
-        choose({ key: "All" });
-      }
-    },
-    "Show all cards"
-  )))), !!cards.length && /* @__PURE__ */ React9.createElement(Help, { title: "How do priority and dependencies work?" }, /* @__PURE__ */ React9.createElement("p", null, "Open cards exclude parked and closed work. A ", /* @__PURE__ */ React9.createElement(Doc, { topic: "priority" }, "prerequisite"), " inherits the highest priority of cards that need it. Work normally starts when the prerequisite reaches approval. Choose ", /* @__PURE__ */ React9.createElement("b", null, "Wait for closure"), " if you need its integrated result. Delivery always waits for closure."), state.projects.length === 1 && /* @__PURE__ */ React9.createElement(Intake, null)));
+  ) : !cards.length ? /* @__PURE__ */ React9.createElement("div", { className: "gl-pad" }, state.projects.length === 1 && /* @__PURE__ */ React9.createElement(Intake, null), /* @__PURE__ */ React9.createElement("p", null, "For work outside GitHub, create a card manually with one or more links to the task.")) : searching ? /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this search."), /* @__PURE__ */ React9.createElement(Button, { onClick: () => applyToolbarSearch("") }, "Clear search"))) : /* @__PURE__ */ React9.createElement(Empty, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("b", null, "No cards match this view."), query.trim() && /* @__PURE__ */ React9.createElement(Button, { onClick: () => applyToolbarSearch(query) }, "Search without filters"), /* @__PURE__ */ React9.createElement(Button, { onClick: () => choose({ key: "All" }) }, "Show all cards")))), !!cards.length && /* @__PURE__ */ React9.createElement(Help, { title: "How do priority and dependencies work?" }, /* @__PURE__ */ React9.createElement("p", null, "Open cards exclude parked and closed work. A ", /* @__PURE__ */ React9.createElement(Doc, { topic: "priority" }, "prerequisite"), " inherits the highest priority of cards that need it. Work normally starts when the prerequisite reaches approval. Choose ", /* @__PURE__ */ React9.createElement("b", null, "Wait for closure"), " if you need its integrated result. Delivery always waits for closure."), state.projects.length === 1 && /* @__PURE__ */ React9.createElement(Intake, null)));
 }
 var hasPlanPriority = (row) => row?.plan?.priority != null || !!row?.parents?.length;
 var validPriority = (value) => Number.isInteger(value) && Math.abs(value) <= 9999;
@@ -8859,6 +8883,7 @@ function App({ ctx, selection }) {
   const [confirmation, confirm] = useState21();
   const drafts = useRef11(/* @__PURE__ */ new Set());
   const pipelineSelection = useRef11(/* @__PURE__ */ new Map());
+  const [cardQuery, setCardQuery] = useState21("");
   const runFilters = useRef11(/* @__PURE__ */ new Map());
   const writing = useRef11(false);
   const seq = useRef11(0);
@@ -9134,6 +9159,8 @@ function App({ ctx, selection }) {
     project: current,
     destination,
     pipelineSelection,
+    cardQuery,
+    setCardQuery,
     runFilters,
     drafts,
     guard: guard2,

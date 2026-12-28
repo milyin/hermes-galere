@@ -146,6 +146,7 @@ function App({ ctx, selection }) {
   const [confirmation, confirm] = useState()
   const drafts = useRef(new Set())
   const pipelineSelection = useRef(new Map())
+  const [cardQuery, setCardQuery] = useState('')
   const runFilters = useRef(new Map())
   const writing = useRef(false)
   const seq = useRef(0)
@@ -459,6 +460,8 @@ function App({ ctx, selection }) {
     project: current,
     destination,
     pipelineSelection,
+    cardQuery,
+    setCardQuery,
     runFilters,
     drafts,
     guard,
