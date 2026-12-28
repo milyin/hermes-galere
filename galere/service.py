@@ -528,7 +528,7 @@ class Service:
                 if action == "card.edit":
                     row = tx.card(data["card"], p)
                     if source and not row["source"]:
-                        if tx.one("SELECT 1 FROM cards WHERE project=? AND source=?", p, source):
+                        if cards.source_card(tx, p, source):
                             raise Error("Another card already tracks this issue")
                         cards.change(tx, row, source=source)
                     return cards.command(tx, p, row["id"], "edit", data)

@@ -310,7 +310,7 @@ For example, the Manager can submit this intake request when issue 37 was delive
 }
 ```
 
-For an issue without a card, `require_closed` requests verification of the integrated result. Use `merge_evidence` on `intake` or `dependencies` to identify every delivery PR. Omission retains the selected PRs for an unchanged merge requirement. An empty PR list leaves the merge unverified. The Manager checks [completion and integration](CARDS.md#prerequisites-from-before-installation) using GitHub. Direct chat edits can leave checks pending until the next scan.
+For an issue without a card, `require_closed` requests verification of the integrated result. Use `merge_evidence` on `intake` or `dependencies` to identify every delivery PR. New intake rejects evidence for an issue outside the selected merge requirements. On reopening, you can update the PR list without repeating the prerequisites. Omission retains the selected PRs for an unchanged merge requirement. An empty PR list clears the previous evidence and leaves the merge unverified. Changing only the capitalization of a repository name preserves the wait and its PRs. The Manager checks [completion and integration](CARDS.md#prerequisites-from-before-installation) using GitHub. Direct chat edits can leave checks pending until the next scan.
 
 The canonical issue URL appears in `dependencies`, in `require_closed` for a merge wait and in `waiting` while unresolved. The card’s `issue_dependencies` maps each URL to its status, merge requirement and PR links. Successful checks include `verified: true`, the target branches and any verified merge commits. When a local card takes over, its ID replaces the URL in the lists.
 

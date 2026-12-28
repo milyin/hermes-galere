@@ -17,22 +17,39 @@ def save(tx, card, issues):
         tx.execute("DELETE FROM options WHERE name=?", key(card))
 
 
+def identity(ref):
+    """Compare canonical issue URLs across repository spelling changes. Leave card IDs intact."""
+    return ref.casefold() if ref.startswith("https://") else ref
+
+
+def _pending(merge, pulls):
+    return dict(merge=merge, pulls=pulls, status="Awaiting GitHub check")
+
+
+def reopen(tx, card):
+    """Keep the requirements but gate the new generation until the post-commit lookup finishes."""
+    previous = tx.option(key(card), {})
+    if previous:
+        save(tx, card, {url: _pending(edge["merge"], edge["pulls"]) for url, edge in previous.items()})
+
+
 def select(tx, row, targets, required, evidence):
     """Keep verified observations only while their requirements are unchanged."""
     previous = tx.option(key(row["id"]), {})
+    by_issue = {identity(url): edge for url, edge in previous.items()}
     issues = {}
     for url in targets:
         if not url.startswith("https://"):
             continue
-        if url == row["source"]:
+        if row["source"] and identity(url) == identity(row["source"]):
             raise Error("A dependency would create a cycle")
-        old = previous.get(url, {})
+        old = by_issue.get(identity(url), {})
         merge = url in required
         pulls = evidence.get(url, old.get("pulls", [])) if merge else []
         if old.get("merge") == merge and old["pulls"] == pulls:
             issues[url] = old
         else:
-            issues[url] = dict(merge=merge, pulls=pulls, status="Awaiting GitHub check")
+            issues[url] = _pending(merge, pulls)
     if previous != issues:
         save(tx, row["id"], issues)
 
@@ -42,10 +59,12 @@ def apply(row, cfg):
     issues = row["issue_dependencies"]
     if not issues:
         return
-    branches = {r["name"]: r["branch"] for r in cfg["resources"]}
+    branches = {r["name"].casefold(): r["branch"] for r in cfg["resources"]}
     for url, edge in issues.items():
         row["dependencies"].append(url)
-        if edge.get("verified") and not edge["targets"].items() <= branches.items():
+        if edge.get("verified") and any(
+            branches.get(name.casefold()) != branch for name, branch in edge["targets"].items()
+        ):
             edge.update(verified=False, status="Project targets changed · awaiting GitHub check")
         if not edge.get("verified"):
             row["waiting"].append(url)
@@ -90,7 +109,7 @@ def refresh(manager, card=None):
     """Deduplicate shared prerequisites per scan. Never hold a write lock over GitHub reads."""
     with manager.store.transaction(read=True) as tx:
         rows = tx.all(
-            """SELECT c.id, o.settings FROM cards c JOIN options o ON o.name='issue-dependencies-' || c.id
+            """SELECT c.id, c.generation, o.settings FROM cards c JOIN options o ON o.name='issue-dependencies-' || c.id
                WHERE c.project=? AND c.deleted IS NULL AND c.phase!='closed' AND (? IS NULL OR c.id=?)""",
             manager.project,
             card,
@@ -115,7 +134,10 @@ def refresh(manager, card=None):
             project = tx.project(manager.project)
             if project["paused"] or project["config"]["resources"] != manager.cfg["resources"]:
                 continue
-            if tx.option(key(row["id"])) == previous:
+            if (
+                tx.option(key(row["id"])) == previous
+                and tx.card(row["id"])["generation"] == row["generation"]
+            ):
                 save(tx, row["id"], updated)
 
 

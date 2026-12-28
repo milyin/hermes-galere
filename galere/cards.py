@@ -10,6 +10,7 @@ from . import pipelines as flow
 from .github import canonical
 from .store import Error, encode
 
+DEPENDENCY_FIELDS = {"dependencies", "require_closed", "merge_evidence"}
 RUNNABLE = {"work", "delivery", "report_review", "report_apply"}
 
 
@@ -426,24 +427,34 @@ def _closure_requirements(tx, card, required):
         tx.execute("DELETE FROM options WHERE name=?", key)
 
 
+def source_card(tx, project, source):
+    """Canonical GitHub URLs retain the configured repository's spelling, which can change."""
+    return tx.one(
+        "SELECT id,phase,generation FROM cards WHERE project=? AND source=? COLLATE NOCASE",
+        project,
+        source,
+    )
+
+
 def _bind_dependencies(tx, row):
     """Replace outstanding URL references atomically when their issue gains a card."""
     source = row["source"]
     matches = tx.all(
-        """SELECT c.id, o.settings FROM cards c JOIN options o ON o.name='issue-dependencies-' || c.id
-           WHERE c.project=? AND c.deleted IS NULL AND EXISTS
-           (SELECT 1 FROM json_each(o.settings) WHERE key=?)""",
-        row["project"],
+        """SELECT c.id, o.settings, issue.key AS original FROM cards c
+           JOIN options o ON o.name='issue-dependencies-' || c.id
+           JOIN json_each(o.settings) issue ON issue.key=? COLLATE NOCASE
+           WHERE c.project=? AND c.deleted IS NULL""",
         source,
+        row["project"],
     )
     for match in matches:
         child, issues = match["id"], match["settings"]
-        edge = issues.pop(source)
+        edge = issues.pop(match["original"])
         issue_dependencies.save(tx, child, issues)
         tx.execute("INSERT INTO dependencies VALUES(?,?)", child, row["id"])
         if edge["merge"]:
             required = set(tx.option("require-closed-" + child))
-            required.remove(source)
+            required.remove(match["original"])
             _closure_requirements(tx, child, required | {row["id"]})
     if matches:
         board(tx, row["project"])  # also rejects cycles through plans and existing cards
@@ -459,25 +470,27 @@ def dependency_ids(tx, project, values, field):
         if value.startswith("https://"):
             cfg = cfg or tx.project(project)["config"]
             url = canonical(cfg, value, "issues")
-            owner = tx.one("SELECT id FROM cards WHERE project=? AND source=?", project, url)
+            owner = source_card(tx, project, url)
             ids.append(owner["id"] if owner else url)
         else:
             ids.append(tx.card(value, project)["id"])
     return ids
 
 
-def dependencies(tx, row, targets, *, require_closed=..., merge_evidence=None):
+def dependencies(tx, row, targets, *, require_closed=..., merge_evidence=...):
     targets = dependency_ids(tx, row["project"], targets, "dependencies")
     if require_closed is ...:
         # Reconciliation preserves a closure requirement until the caller clears
         # it explicitly or removes the dependency.
-        require_closed = set(tx.option("require-closed-" + row["id"], ())).intersection(targets)
+        saved = tx.option("require-closed-" + row["id"], ())
+        required = {issue_dependencies.identity(ref) for ref in saved}
+        require_closed = {ref for ref in targets if issue_dependencies.identity(ref) in required}
     else:
         require_closed = dependency_ids(tx, row["project"], require_closed, "require_closed")
         if not set(require_closed).issubset(targets):
             raise Error("require_closed must be a subset of the selected prerequisites")
     evidence = {}
-    if merge_evidence is not None:
+    if merge_evidence is not ...:
         evidence = issue_dependencies.evidence(tx.project(row["project"])["config"], merge_evidence, targets)
     if not set(evidence).issubset(require_closed):
         raise Error("Select require_closed for issues with merge evidence")
@@ -493,7 +506,7 @@ def dependencies(tx, row, targets, *, require_closed=..., merge_evidence=None):
 def create(tx, ident, project, data, *, source=None, kind="task"):
     cfg = tx.project(project)["config"]
     if source:
-        existing = tx.one("SELECT id FROM cards WHERE project=? AND source=?", project, source)
+        existing = source_card(tx, project, source)
         if existing:
             return existing["id"]
     title = data.get("title", "")
@@ -538,13 +551,13 @@ def create(tx, ident, project, data, *, source=None, kind="task"):
     )
     if source:
         _bind_dependencies(tx, tx.card(card))
-    if "dependencies" in data or "require_closed" in data:
+    if DEPENDENCY_FIELDS.intersection(data):
         dependencies(
             tx,
             tx.card(card),
             data.get("dependencies", []),
             require_closed=data.get("require_closed", []),
-            merge_evidence=data.get("merge_evidence"),
+            merge_evidence=data.get("merge_evidence", ...),
         )
     tx.event("card.created", project, card=card, pipeline=pipeline, priority=priority)
     if "wait" in initial["selection"]:
@@ -1046,7 +1059,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
         change(tx, row, title=title, priority=priority, links=refs, **fields)
         if "pipeline" in fields and row["phase"] == "approval" and not row["snapshot"]:
             ask_approval(tx, row)
-        if "dependencies" in data or "require_closed" in data:
+        if DEPENDENCY_FIELDS.intersection(data):
             targets = data.get("dependencies")
             if "dependencies" not in data:
                 targets = [
@@ -1058,7 +1071,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
                 row,
                 targets,
                 require_closed=data.get("require_closed", ...),
-                merge_evidence=data.get("merge_evidence"),
+                merge_evidence=data.get("merge_evidence", ...),
             )
     elif action == "dependencies":
         dependencies(
@@ -1066,7 +1079,7 @@ def command(tx, project, card, action, data=None, *, reopened=False):
             row,
             data.get("dependencies"),
             require_closed=data.get("require_closed", ...),
-            merge_evidence=data.get("merge_evidence"),
+            merge_evidence=data.get("merge_evidence", ...),
         )
     elif action == "take":
         if row["phase"] == "closed" or not tx.one(

@@ -142,9 +142,7 @@ class Manager:
     def intake(self, data):
         url = canonical(self.cfg, data["issue"], "issues")
         with self.store.transaction(read=True) as tx:
-            prev = tx.one(
-                "SELECT id,phase,generation FROM cards WHERE project=? AND source=?", self.project, url
-            )
+            prev = cards.source_card(tx, self.project, url)
             if prev and prev["phase"] != "closed":
                 return prev["id"]
         issue = self.gh.issue(url)
@@ -189,6 +187,7 @@ class Manager:
                         **prerequisites,
                     },
                 )
+                issue_dependencies.reopen(tx, card)
                 created = cards.command(tx, self.project, card, "restart", reopened=True)
             else:
                 created = cards.create(

@@ -2,7 +2,7 @@ from copy import deepcopy
 
 import pytest
 
-from galere import documents, prompts, queues, runtime, workspace
+from galere import cards, documents, prompts, queues, runtime, workspace
 from galere.config import Project
 from galere.github import canonical, reference
 from galere.manager import InvalidAgreement, Manager
@@ -618,6 +618,99 @@ def test_completed_before_installation_and_wait_for_merge(tmp_path):
     run = lab.active("Developer")
     assert run["card"] == card and run["context"]["dependencies"] == [{"task": PAST, "delivery": DELIVERY}]
     assert len(lab.board()) == 1 and not [e for e in lab.trace if e["operation"] == "github.writes"]
+
+
+def test_new_intake_rejects_merge_evidence_without_prerequisites(tmp_path):
+    lab = adoption(tmp_path)
+    for evidence in ({PAST: [DELIVERY]}, {PAST: []}, None):
+        with pytest.raises(Error):
+            lab.tool("intake", issue=ISSUE, merge_evidence=evidence)
+        assert not lab.board()
+
+
+@pytest.mark.parametrize("pulls", [[], [DELIVERY, PR]])
+def test_reopen_replaces_merge_evidence_without_repeating_prerequisites(tmp_path, pulls):
+    lab = adoption(tmp_path)
+    lab.forge.pulls[PR] = item("legacy", PR, PAST, merged=False, base={"ref": "develop"})
+    child = lab.tool(
+        "intake", issue=ISSUE, dependencies=[PAST], require_closed=[PAST], merge_evidence={PAST: [DELIVERY]}
+    )
+    assert lab.board()[child]["eligible"]
+    with lab.store.transaction() as tx:
+        cards.finish(tx, tx.card(child))
+    assert lab.tool("intake", issue=ISSUE, merge_evidence={PAST: pulls}) == child
+    workspace.clean(lab.store)
+    lab.engine.tick()
+    assert not lab.pending
+    row = lab.board()[child]
+    assert row["generation"] == 2 and row["waiting"] == row["require_closed"] == [PAST]
+    assert row["issue_dependencies"][PAST]["pulls"] == pulls
+    assert "commits" not in row["issue_dependencies"][PAST]
+
+
+def test_reopen_waits_for_fresh_check_of_retained_prerequisites(tmp_path, monkeypatch):
+    lab = adoption(tmp_path)
+    child = lab.tool(
+        "intake", issue=ISSUE, dependencies=[PAST], require_closed=[PAST], merge_evidence={PAST: [DELIVERY]}
+    )
+    with lab.store.transaction() as tx:
+        cards.finish(tx, tx.card(child))
+    original = lab.forge.issue_record
+
+    def during_check(url):
+        if url == PAST:
+            assert lab.board()[child]["waiting"] == [PAST]
+        return original(url)
+
+    monkeypatch.setattr(lab.forge, "issue_record", during_check)
+    assert lab.tool("intake", issue=ISSUE) == child
+    assert lab.board()[child]["eligible"]
+
+
+def recase_repository(lab, monkeypatch):
+    monkeypatch.setattr(lab.service.projects, "verify", None)
+    change(lab, lambda cfg: cfg["resources"][0].update(name="Demo/Project"))
+    lab.forge.targets["Demo/Project"] = HEAD
+    alias = PAST.replace("demo/project", "Demo/Project")
+    lab.forge.issues[alias] = lab.forge.issues[PAST]
+    return alias
+
+
+def test_reconcile_after_repository_case_change_preserves_merge_wait(tmp_path, monkeypatch):
+    lab = adoption(tmp_path)
+    lab.forge.pulls[DELIVERY]["merged"] = False
+    child = lab.tool(
+        "intake", issue=ISSUE, dependencies=[PAST], require_closed=[PAST], merge_evidence={PAST: [DELIVERY]}
+    )
+    alias = recase_repository(lab, monkeypatch)
+    assert lab.tool("intake", issue=ISSUE) == child
+    lab.tool("dependencies", card=child, dependencies=[PAST, alias])
+    lab.engine.tick()
+    assert not lab.pending
+    row = lab.board()[child]
+    assert row["waiting"] == row["dependencies"] == row["require_closed"] == [alias]
+    assert row["issue_dependencies"][alias]["pulls"] == [DELIVERY]
+    lab.forge.pulls[DELIVERY]["merged"] = True
+    lab.reconcile_sources()
+    assert lab.board()[child]["eligible"]
+
+
+def test_late_intake_after_repository_case_change_binds_parked_card(tmp_path, monkeypatch):
+    lab = adoption(tmp_path)
+    child = lab.tool(
+        "intake", issue=ISSUE, dependencies=[PAST], require_closed=[PAST], merge_evidence={PAST: [DELIVERY]}
+    )
+    alias = recase_repository(lab, monkeypatch)
+    lab.forge.issues[alias].update(state="open", labels=[dict(name="build")])
+    parent = lab.tool("intake", issue=PAST)
+    lab.operator("card.park", card=parent)
+    lab.forge.issues[alias].update(state="closed", state_reason="completed")
+    lab.reconcile_sources()
+    lab.engine.tick()
+    assert not lab.pending
+    row = lab.board()[child]
+    assert not row["issue_dependencies"]
+    assert row["waiting"] == row["dependencies"] == row["require_closed"] == [parent]
 
 
 def test_recheck_each_merge_and_current_target(tmp_path, monkeypatch):
