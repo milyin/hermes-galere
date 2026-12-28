@@ -110,7 +110,11 @@ A plain **0** is a measured zero. **Missing** means there was no usable report. 
 
 When reports have gaps, the chart and **Usage** flag the selection as incomplete. Percentages describe the available counts. The warning remains even when no agent has a positive count for a token pie. Use **Events** to find individual reports or select a project to check its totals separately.
 
-For a 45-second run with 1,200 tokens, a window covering the last 15 seconds shows about 400 in **Estimated tokens** and 1,200 in **Usage**. A run that only touches an edge contributes nothing. An instantaneous report belongs to the window starting at that instant. Verification retries keep the original Worker interval and count the saved report once.
+For a 45-second run with 1,200 tokens, a window covering the last 15 seconds shows about 400 in **Estimated tokens** and 1,200 in **Usage**. A run that only touches an edge contributes nothing. An instantaneous report belongs to the window starting at that instant.
+
+Time before a Worker starts counts as waiting. If a launch fails before the Worker takes the assignment, **Runs and skips** retains the failure. It adds no work, run or missing report to the timeline or **Usage**. A Worker that starts and then fails still contributes its working time and any reported tokens.
+
+While Galère checks a saved reply, **Events**, **Inspect** and [**View session**](images/verification-session.png) show **Verifying reply** and the original Worker duration. For example, seven seconds of work followed by an hour of verification still shows **7s** and counts the saved 20 tokens once. The retry uses no Worker slot.
 
 [![Four short Forum turns contribute 801 project tokens and 357 installation tokens. A standalone Ollama run adds 42 for 1,200 overall.](images/token-lanes.png)](images/token-lanes.png)
 

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from galere import activation, api, host, logs, owner, repairs, scheduler, workspace
+from galere import activation, api, host, logs, owner, repairs, runs, runtime, scheduler, workspace
 from galere.config import InvalidFields, Settings
 from galere.projects import History
 from galere.scheduler import complete, slots
@@ -279,6 +279,72 @@ def test_hottest_cpu_sensor_gates_starts_and_recovers(tmp_path):
     del lab.metrics["cpu_temperatures_c"]
     lab.t += 1
     assert lab.engine.now(lab.project, "intake")
+
+
+@pytest.mark.parametrize("outcome", ["lost", "launch", "claimed", "verification"])
+def test_stats_reservation_and_worker_time(tmp_path, monkeypatch, outcome):
+    lab = Lab(tmp_path)
+    lab.t = 1000
+    lab.create()
+    run = lab.engine.reserve_next(lab.project)
+    wait = 30 if outcome in {"launch", "verification"} else 121
+    lab.t += wait
+
+    def check(work, waiting, status=None):
+        for project_id in ("", lab.project):
+            stats = lab.service.read("stats", dict(project=project_id))
+            (lane,) = stats["lanes"]
+            assert (lane["working"], lane["waiting"]) == (work, waiting)
+            entries = [r for r in stats["timeline"] if r["kind"] == "run"]
+            if status is None:
+                assert not entries and not stats["usage"]
+                continue
+            (entry,) = entries
+            (total,) = stats["usage"]
+            assert entry["run"] == run["id"] and entry["start"] == lab.epoch + 1000 + wait
+            assert total["seconds"] == work and total["runs"] == 1
+            assert total["token_status"] == status
+            assert total["tokens"] == (20 if status == "complete" else None)
+            if status == "complete":
+                assert entry["finish"] == entry["start"] + 7
+                assert lane["run_state"] == "verifying"
+                with lab.store.transaction(read=True) as tx:
+                    assert slots(tx) == slots(tx, lab.project) == 0
+
+    check(0, wait)
+    if outcome in {"lost", "launch"}:
+        if outcome == "lost":
+            assert runtime.Processes(lab.store).observe(run) == "lost"
+            lab.engine.reconcile()
+        else:
+
+            def failed_launch(_run):
+                raise OSError("launch unavailable")
+
+            monkeypatch.setattr(lab, "start", failed_launch)
+            lab.engine.launch(run)
+        (history,) = lab.service.read("runs", dict(project=lab.project))["rows"]
+        assert history["id"] == run["id"] and history["state"] == "failed"
+        check(0, wait)
+        return
+
+    claimed = runs.claim(lab.store, run["id"], 42, lab.now())
+    check(0, wait, "pending")
+    lab.t += 7
+    if outcome == "claimed":
+        complete(lab.store, run["request"], error="turn failed", metrics=dict(token_status="missing"))
+        lab.engine.reconcile()
+        check(7, wait, "missing")
+        return
+
+    assert runs.defer_check(lab.store, claimed, "reply", dict(tokens=20, token_status="complete"))
+    lab.t += 3600
+    check(7, wait + 3600, "complete")
+    monkeypatch.setattr(lab, "start", lambda _run: None)
+    lab.engine.reconcile()
+    check(7, wait + 3600, "complete")
+    assert runs.claim(lab.store, run["id"], 42, lab.now())
+    check(7, wait + 3600, "complete")
 
 
 @pytest.mark.parametrize("duration", [0, 45])

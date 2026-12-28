@@ -369,7 +369,9 @@ def stats(tx, project="", start=None, end=None):
         r = run_view(r)
         if r["metrics"].get("worker_finished") is not None:
             r["finish"] = r["metrics"]["worker_finished"]
-        elif r["state"] == "reserved":
+        elif r["heartbeat"] is None:
+            # Claim sets the first heartbeat and replaces the reservation time.
+            # A failed launch can be collected without ever reaching claim.
             continue
         # Finished work belongs to [start, end). Keep a just-started live run
         # inspectable at Now, but never include it in the preceding window.

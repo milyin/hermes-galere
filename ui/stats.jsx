@@ -17,6 +17,9 @@ import {
   Pairs,
   Panel,
   RunLink,
+  runDuration,
+  runState,
+  tagLabel,
   Sheet,
   Tag,
   Tabs,
@@ -74,6 +77,11 @@ const readings = [
   ['cpu_percent', 'CPU', '%', 'var(--gl-orange)', 'cpu_percent'],
   ['disk_mib', 'Free disk', 'MiB', 'var(--gl-purple)', 'disk_mib'],
 ]
+
+function runOutcome(run, detail = false) {
+  if (runState(run) === 'verifying') return tagLabel('verifying')
+  return run.result || (detail && run.message) || run.state
+}
 
 function runUsage(run, disk) {
   const usage = tokenText(tokenReport(run), ' tokens')
@@ -269,7 +277,7 @@ function TimelineList({ stats, projects, select }) {
       const project = r.project ? projectNames.get(r.project) || 'Previous project' : 'Installation'
       const summary =
         r.kind === 'run'
-          ? [label(r.worker), r.result || r.state, age((r.finish ?? stats.now) - r.start), runUsage(r, stats.disk)].join(' · ')
+          ? [label(r.worker), runOutcome(r), runDuration(r, stats.now), runUsage(r, stats.disk)].join(' · ')
           : (r.kind === 'skip' ? 'Skipped' : 'Launch refused') + ' · ' + skipReason(r.reason)
       return { r, source, project, summary }
     })
@@ -647,7 +655,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
               const text =
                 (source ? source + ' · ' : '') +
                 (run
-                  ? label(r.worker) + ' · ' + age((r.finish ?? stats.now) - r.start) + ' · ' + runUsage(r, stats.disk)
+                  ? label(r.worker) + ' · ' + runDuration(r, stats.now) + ' · ' + runUsage(r, stats.disk)
                   : title(r.kind) + ' · ' + reasonLabel(r.reason)) +
                 ' · ' +
                 format(r.at, true)
@@ -887,8 +895,8 @@ function Timeline({ stats: data, projects, list, folded, setFolded, project }) {
                 <Pairs
                   items={[
                     ['Run', selected.id],
-                    ['Outcome', selected.result || selected.message || selected.state],
-                    ['Duration', age((selected.finish ?? stats.now) - selected.start)],
+                    ['Outcome', runOutcome(selected, true)],
+                    ['Duration', runDuration(selected, stats.now)],
                     ['Tokens', tokenText(tokenReport(selected))],
                     ...(selected.card ? [['Card disk now', cardDisk(disk, selected.card)]] : []),
                     ['Purpose', title(selected.purpose)],

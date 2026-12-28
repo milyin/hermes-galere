@@ -64,7 +64,7 @@ def verification_retry(w, folder):
             links={"task": ISSUE, "report": ISSUE + "#issuecomment-1"},
         )
     )
-    assert runs.defer_check(home.store, run, reply, {"tokens": 20})
+    assert runs.defer_check(home.store, run, reply, {"tokens": 20, "token_status": "complete"})
     home.now += 3600
 
     def press(name):
@@ -106,7 +106,7 @@ def verification_retry(w, folder):
     expect(dialog).to_contain_text("Developer · Verifying reply")
     expect(dialog).to_contain_text("Galère saved the Worker’s reply")
     expect(dialog).to_contain_text("The Worker slot is free")
-    expect(dialog.locator(".gl-line").filter(has_text="Developer")).to_contain_text("Verifying reply")
+    expect(dialog.locator(".gl-line").filter(has_text="Developer")).to_contain_text("7s · Verifying reply")
     w.audit("verifying-reply")
     dialog.screenshot(path=folder / "verifying-reply.png")
     w.page.keyboard.press("Escape")
@@ -116,6 +116,17 @@ def verification_retry(w, folder):
     expect(lane).to_contain_text("Developer · Verifying reply")
     w.field("Project").select_option(project)
     expect(lane).to_contain_text("Developer · Verifying reply")
+    w.tab("Events")
+    w.root.get_by_role("button", name=re.compile("^Inspect .*Verifying reply · 7s · 20 tokens")).click()
+    w.click("View session")
+    session = w.root.get_by_role("dialog", name=re.compile("^Developer · "))
+    expect(session).to_contain_text("Working on the test task")
+    expect(session.locator(".gl-tag").first).to_have_text("Verifying reply")
+    w.page.set_viewport_size(dict(width=1280, height=1120))
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("verification-session")
+    session.screenshot(path=folder / "verification-session.png")
     assert not w.failures
 
 

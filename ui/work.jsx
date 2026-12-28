@@ -20,6 +20,8 @@ import {
   ListDialog,
   LogLink,
   RunLink,
+  runDuration,
+  runState,
   Pairs,
   Panel,
   Sheet,
@@ -379,7 +381,7 @@ function Runs({ runs, row }) {
             cardLabel(card) || r.job || r.card_name
           )}
           <p>
-            {format(r.start)} · {age((r.finish || state.now) - r.start)} ·{' '}
+            {format(r.start)} · {runDuration(r, state.now)} ·{' '}
             {r.awaiting_collection ? 'Reply received · awaiting scheduler' : status}
           </p>
         </div>
@@ -2268,11 +2270,11 @@ export function Session({ run, card, info }) {
       {meta && (
         <>
           <div className="gl-row">
-            <Tag value={meta.state} />
+            <Tag value={runState(meta)} />
             {!!meta.awaiting_collection && <span>Reply received · awaiting scheduler</span>}
             {meta.result && <b>{meta.result}</b>}
             {format(meta.start, true)}
-            <small>{age((meta.finish || state.now) - meta.start)}</small>
+            <small>{runDuration(meta, state.now)}</small>
           </div>
           {cfg && (
             <Pairs

@@ -92,6 +92,14 @@ const tags = {
   skipped: ['Skipped', 'amber'],
 }
 export const tagLabel = (key) => tags[key]?.[0] || title(key)
+// A saved reply can be reserved or claimed again without another Worker turn.
+// Keep the supervisor state intact for polling and show the original work interval.
+export function runState(run) {
+  return !run.handled && run.metrics?.worker_finished != null ? 'verifying' : run.state
+}
+export function runDuration(run, now) {
+  return age((run.metrics?.worker_finished ?? run.finish ?? now) - run.start)
+}
 export const names = {
   GitHubManager: 'indigo',
   Architect: 'teal',

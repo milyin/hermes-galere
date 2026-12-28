@@ -1,10 +1,12 @@
 """Check Stats token reports, window boundaries and keyboard inspection with synthetic runs."""
 
 import re
+from unittest.mock import patch
 
 from playwright.sync_api import expect
 
-from galere import runs
+from galere import runs, runtime
+from galere.logs import Log
 from galere.scheduler import complete
 from galere.store import encode
 
@@ -208,11 +210,71 @@ def check_shares(w, port):
     expect(table.locator("tbody tr td:nth-child(4)")).to_have_text(["48", "0", "0", "12"])
 
 
+def check_retry(w, port):
+    home = w.home
+    home.service.operator(
+        "card.create", dict(project=port, title="Check release", links={"task": "work:verify"})
+    )
+    lost = home.engine.reserve_next(port)
+    home.now += 121
+    with patch.object(home.engine, "transport", runtime.Processes(home.store)):
+        home.engine.reconcile()
+    with home.store.transaction(read=True) as tx:
+        assert tx.run(lost["id"])["state"] == "failed"
+    w.click("Refresh")
+    w.tab("Timeline")
+    lane = w.root.locator(".gl-task-row").filter(has_text="Check release")
+    expect(lane).to_be_visible()
+    expect(lane.locator(".run")).to_have_count(0)
+    w.has("≈ 60 tokens in view")
+    w.field("Project").select_option(port)
+    w.has("≈ 48 tokens in view")
+    w.field("Interval").select_option("21600")
+    home.start(home.engine.reserve_next(port))
+    run = home.pending.pop()
+    home.now += 7
+    assert runs.defer_check(home.store, run, "reply", dict(tokens=20, token_status="complete"))
+    home.now += 3600
+    with patch.object(home, "start") as launch:
+        home.engine.reconcile()
+        launch.assert_called_once()
+
+    w.tab("Events")
+    for phase in ("reserved", "running"):
+        if phase == "running":
+            assert runs.claim(home.store, run["id"], 42, home.now)
+        with home.store.transaction(read=True) as tx:
+            assert tx.run(run["id"])["state"] == phase
+        w.click("Refresh")
+        event = w.root.get_by_role("button", name=re.compile("^Inspect .*Check release"))
+        event.press("Enter")
+        inspect = w.dialog("Developer")
+        expect(inspect).to_contain_text(run["id"])
+        w.button("View session").press("Enter")
+        session = w.root.get_by_role("dialog", name=re.compile("^Developer · "))
+        expect(session).to_contain_text("Working on the test task")
+        # Wait for the next transcript read to replace the initial Stats metadata.
+        marker = "Verification refresh " + phase
+        Log(home.store, run).write("progress", marker)
+        expect(session).to_contain_text(marker)
+        expect(session.locator(".gl-tag").first).to_have_text("Verifying reply")
+        expect(session.get_by_text("7s", exact=True)).to_be_visible()
+        expect(session.get_by_text("20", exact=True)).to_be_visible()
+        w.audit("verification-" + phase)
+        w.page.keyboard.press("Escape")
+        expect(inspect).to_contain_text("Verifying reply")
+        expect(inspect.get_by_text("7s", exact=True)).to_be_visible()
+        expect(inspect.get_by_text("20", exact=True)).to_be_visible()
+        w.page.keyboard.press("Escape")
+        expect(event).to_have_accessible_name(re.compile("Verifying reply · 7s · 20 tokens"))
+
+
 def scenarios(w):
     port, counts = forum_turns(w)
     check_totals(w, port, counts)
     check_overlap(w)
     check_shares(w, port)
+    check_retry(w, port)
 
 
 if __name__ == "__main__":

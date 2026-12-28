@@ -1,4 +1,4 @@
-const GALERE_BUILD = "73ef7435171b1e3e";
+const GALERE_BUILD = "b57641ee140a5e33";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -150,6 +150,12 @@ var tags = {
   skipped: ["Skipped", "amber"]
 };
 var tagLabel = (key) => tags[key]?.[0] || title(key);
+function runState(run) {
+  return !run.handled && run.metrics?.worker_finished != null ? "verifying" : run.state;
+}
+function runDuration(run, now) {
+  return age((run.metrics?.worker_finished ?? run.finish ?? now) - run.start);
+}
 var names = {
   GitHubManager: "indigo",
   Architect: "teal",
@@ -3221,7 +3227,7 @@ function Runs({ runs, row }) {
   return runs.map((r) => {
     const card = row || state.cards.find((c) => c.id === r.card);
     const status = card?.run === r.id && card.run_state === "verifying" ? tagLabel("verifying") : r.result || r.state;
-    return /* @__PURE__ */ React9.createElement("div", { className: "gl-line", key: r.id }, /* @__PURE__ */ React9.createElement("div", { className: "gl-worker" }, /* @__PURE__ */ React9.createElement("i", { style: { background: paint(r.worker) } }), label(r.worker)), /* @__PURE__ */ React9.createElement("div", { className: "gl-grow gl-truncate" }, r.config?.topic ? /* @__PURE__ */ React9.createElement("button", { className: "gl-text-btn", onClick: () => go("Forum", { topic: r.config.topic }) }, "Forum topic \xB7 ", id(r.config.topic)) : cardLabel(card) || r.job || r.card_name, /* @__PURE__ */ React9.createElement("p", null, format(r.start), " \xB7 ", age((r.finish || state.now) - r.start), " \xB7", " ", r.awaiting_collection ? "Reply received \xB7 awaiting scheduler" : status)), /* @__PURE__ */ React9.createElement(
+    return /* @__PURE__ */ React9.createElement("div", { className: "gl-line", key: r.id }, /* @__PURE__ */ React9.createElement("div", { className: "gl-worker" }, /* @__PURE__ */ React9.createElement("i", { style: { background: paint(r.worker) } }), label(r.worker)), /* @__PURE__ */ React9.createElement("div", { className: "gl-grow gl-truncate" }, r.config?.topic ? /* @__PURE__ */ React9.createElement("button", { className: "gl-text-btn", onClick: () => go("Forum", { topic: r.config.topic }) }, "Forum topic \xB7 ", id(r.config.topic)) : cardLabel(card) || r.job || r.card_name, /* @__PURE__ */ React9.createElement("p", null, format(r.start), " \xB7 ", runDuration(r, state.now), " \xB7", " ", r.awaiting_collection ? "Reply received \xB7 awaiting scheduler" : status)), /* @__PURE__ */ React9.createElement(
       Button,
       {
         tone: "small",
@@ -4331,7 +4337,7 @@ function Session({ run, card, info }) {
   const owner = state.projects.find((p) => p.id === meta?.project);
   const prompt = lines.filter((x) => x.run === active && x.kind === "prompt").map((x) => x.text).join("");
   const output = lines.filter((x) => x.kind !== "prompt");
-  return /* @__PURE__ */ React9.createElement(Sheet, { name: label(meta?.worker || "Session") + " \xB7 " + id(active), close: dismiss, wide: true }, row ? /* @__PURE__ */ React9.createElement("h3", null, cardLabel(row)) : meta?.card_name && /* @__PURE__ */ React9.createElement("h3", null, meta.card_name), session && /* @__PURE__ */ React9.createElement(WorkerTerminal, { detail, selected: session }), meta && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(Tag, { value: meta.state }), !!meta.awaiting_collection && /* @__PURE__ */ React9.createElement("span", null, "Reply received \xB7 awaiting scheduler"), meta.result && /* @__PURE__ */ React9.createElement("b", null, meta.result), format(meta.start, true), /* @__PURE__ */ React9.createElement("small", null, age((meta.finish || state.now) - meta.start))), cfg && /* @__PURE__ */ React9.createElement(
+  return /* @__PURE__ */ React9.createElement(Sheet, { name: label(meta?.worker || "Session") + " \xB7 " + id(active), close: dismiss, wide: true }, row ? /* @__PURE__ */ React9.createElement("h3", null, cardLabel(row)) : meta?.card_name && /* @__PURE__ */ React9.createElement("h3", null, meta.card_name), session && /* @__PURE__ */ React9.createElement(WorkerTerminal, { detail, selected: session }), meta && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(Tag, { value: runState(meta) }), !!meta.awaiting_collection && /* @__PURE__ */ React9.createElement("span", null, "Reply received \xB7 awaiting scheduler"), meta.result && /* @__PURE__ */ React9.createElement("b", null, meta.result), format(meta.start, true), /* @__PURE__ */ React9.createElement("small", null, runDuration(meta, state.now))), cfg && /* @__PURE__ */ React9.createElement(
     Pairs,
     {
       items: [
@@ -4586,6 +4592,10 @@ var readings = [
   ["cpu_percent", "CPU", "%", "var(--gl-orange)", "cpu_percent"],
   ["disk_mib", "Free disk", "MiB", "var(--gl-purple)", "disk_mib"]
 ];
+function runOutcome(run, detail = false) {
+  if (runState(run) === "verifying") return tagLabel("verifying");
+  return run.result || detail && run.message || run.state;
+}
 function runUsage(run, disk) {
   const usage = tokenText(tokenReport(run), " tokens");
   return run.card ? usage + " \xB7 Card disk now " + cardDisk(disk, run.card) : usage;
@@ -4737,7 +4747,7 @@ function TimelineList({ stats, projects, select }) {
   const rows = stats.timeline.map((r) => {
     const source = standaloneRun(r) ? "Standalone Ollama" : cardLabel(cards.get(r.card)) || r.job || label(r.worker) || "Installation";
     const project = r.project ? projectNames.get(r.project) || "Previous project" : "Installation";
-    const summary = r.kind === "run" ? [label(r.worker), r.result || r.state, age((r.finish ?? stats.now) - r.start), runUsage(r, stats.disk)].join(" \xB7 ") : (r.kind === "skip" ? "Skipped" : "Launch refused") + " \xB7 " + skipReason(r.reason);
+    const summary = r.kind === "run" ? [label(r.worker), runOutcome(r), runDuration(r, stats.now), runUsage(r, stats.disk)].join(" \xB7 ") : (r.kind === "skip" ? "Skipped" : "Launch refused") + " \xB7 " + skipReason(r.reason);
     return { r, source, project, summary };
   }).reverse().filter(
     (row) => matchesSearch(q, row.source, row.r.card, row.project, row.summary)
@@ -5010,7 +5020,7 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
         const short = Object.hasOwn(compact, r.worker) ? compact[r.worker] : r.worker;
         const report = run && tokenReport(r);
         const measured = report && report.tokens != null;
-        const text = (source ? source + " \xB7 " : "") + (run ? label(r.worker) + " \xB7 " + age((r.finish ?? stats.now) - r.start) + " \xB7 " + runUsage(r, stats.disk) : title(r.kind) + " \xB7 " + reasonLabel(r.reason)) + " \xB7 " + format(r.at, true);
+        const text = (source ? source + " \xB7 " : "") + (run ? label(r.worker) + " \xB7 " + runDuration(r, stats.now) + " \xB7 " + runUsage(r, stats.disk) : title(r.kind) + " \xB7 " + reasonLabel(r.reason)) + " \xB7 " + format(r.at, true);
         return /* @__PURE__ */ React11.createElement(
           "span",
           {
@@ -5090,8 +5100,8 @@ function Timeline({ stats: data, projects, list, folded, setFolded, project }) {
       {
         items: [
           ["Run", selected.id],
-          ["Outcome", selected.result || selected.message || selected.state],
-          ["Duration", age((selected.finish ?? stats.now) - selected.start)],
+          ["Outcome", runOutcome(selected, true)],
+          ["Duration", runDuration(selected, stats.now)],
           ["Tokens", tokenText(tokenReport(selected))],
           ...selected.card ? [["Card disk now", cardDisk(disk, selected.card)]] : [],
           ["Purpose", title(selected.purpose)],
