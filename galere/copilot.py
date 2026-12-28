@@ -213,6 +213,10 @@ def _answer(events, store, run, log, thread, prior, metrics):
     text = ""
     seen = set()
     records = {}
+    record_count = 0
+    turns = set()
+    unmeasured = set()
+    turn_id = None
     failed = False
     model = run["config"]["model"]
     for event in events:
@@ -236,6 +240,10 @@ def _answer(events, store, run, log, thread, prior, metrics):
             turn = data.get("interactionId") or data.get("turnId")
             if not started or turn is None:
                 raise Error("Copilot did not identify this turn. Check the Worker log.")
+            turn_id = str(data.get("turnId", turn))
+            if turn_id not in turns:
+                turns.add(turn_id)
+                unmeasured.add(turn_id)
             runs.identify(store, run, model, turn=str(turn))
         elif kind == "tool.execution_start":
             name = data.get("toolName", "")
@@ -251,10 +259,12 @@ def _answer(events, store, run, log, thread, prior, metrics):
         elif kind == "assistant.message":
             # Never log raw events, tool results, reasoning, or streamed deltas.
             # Message counts are a fallback when no per-call reports arrive.
-            if started and "output" not in records and usage.valid(data.get("outputTokens")):
-                metrics["output"] = metrics.get("output", 0) + data["outputTokens"]
-                if "tokens" not in metrics:
-                    metrics["token_status"] = "partial"
+            if started and usage.valid(data.get("outputTokens")):
+                unmeasured.discard(str(data.get("turnId", turn_id)))
+                if "output" not in records:
+                    metrics["output"] = metrics.get("output", 0) + data["outputTokens"]
+                    if "tokens" not in metrics:
+                        metrics["token_status"] = "partial"
             text = data.get("content") or ""
             if not started or not isinstance(text, str):
                 raise Error("Copilot returned an unreadable message. Check the Worker log.")
@@ -269,6 +279,7 @@ def _answer(events, store, run, log, thread, prior, metrics):
                 if event_id in seen:
                     continue
                 seen.add(event_id)
+            record_count += 1
             record = data.get("usage")
             if isinstance(record, dict) and usage.valid(record.get("totalTokens")):
                 metrics["_explicit_total"] = True
@@ -283,6 +294,12 @@ def _answer(events, store, run, log, thread, prior, metrics):
             completed = started and event.get("sessionId") == thread and event.get("exitCode") == 0
             if not completed:
                 failed = True
+        # Some CLI versions only expose outputTokens on assistant messages.
+        # A session sum cannot establish that every tool round was measured.
+        if len(turns) > 1 or record_count > 1:
+            metrics["_gap"] = (record_count > 1 and records.get("token_status") != "complete") or (
+                len(turns) > record_count and bool(unmeasured)
+            )
     if not completed or failed:
         raise Error("Copilot did not complete this turn. Check the Worker log, sign-in and model access.")
     return text
@@ -293,12 +310,54 @@ _COUNTERS = ("input", "output", "cached", "tokens")
 
 def _difference(current, previous):
     """Only subtract fields present in both cumulative snapshots."""
-    return {key: current[key] - previous[key] for key in _COUNTERS if key in current and key in previous}
+    delta = {key: current[key] - previous[key] for key in _COUNTERS if key in current and key in previous}
+    if any(value < 0 for value in delta.values()):
+        return None
+    return usage.report(
+        input=delta.get("input"),
+        output=delta.get("output"),
+        cached=delta.get("cached"),
+        total=delta.get("tokens"),
+    )
+
+
+def _reconcile_usage(stream, main, explicit):
+    """Match the stream against the primary model alone. None means a stale snapshot."""
+    if (
+        explicit
+        and stream["token_status"] == "complete"
+        and "input" in main
+        and "output" in main
+        and main.get("tokens") == main["input"] + main["output"]
+        and all(key not in stream or main[key] == stream[key] for key in ("input", "output"))
+        and (main["tokens"] or not stream["tokens"])
+    ):
+        main = dict(main, tokens=stream["tokens"])
+
+    if any(main[key] < stream.get(key, 0) for key in _COUNTERS if key in main) or (
+        main.get("tokens") == 0 and not explicit and any(stream.get(key) for key in ("input", "output"))
+    ):
+        return None
+
+    # Take a complete call in preference to an incomplete snapshot. Never
+    # pair two partial components to synthesize a total.
+    if "tokens" not in main:
+        result = {**main, **stream}
+        if "tokens" not in result and any(key in result for key in _COUNTERS):
+            result["token_status"] = "partial"
+        return result
+    result = {**stream, **main}
+    if main["tokens"] == 0 and stream.get("token_status") != "complete":
+        result["token_status"] = "partial" if stream.get("token_status") == "partial" else "unknown"
+    return result
 
 
 def _usage(store, run, path, metrics):
     """Report one invocation, even after a resume. Never charge earlier or direct terminal turns."""
     explicit = metrics.pop("_explicit_total", False)
+    gap = metrics.pop("_gap", False)
+    if gap and "tokens" in metrics:
+        metrics["token_status"] = "partial"
     # The CLI's --usage-output-file contains the whole session, including
     # subagents. The same numbers appear under agentMetrics, so sum only once.
     try:
@@ -313,17 +372,13 @@ def _usage(store, run, path, metrics):
             or not current["requests"]
         ):
             return
-        models = {name: _counts(m.get("usage") or {}) for name, m in report["modelMetrics"].items()}
+        models = {}
+        for name, entry in report["modelMetrics"].items():
+            counts = entry.get("usage") if isinstance(entry, dict) else None
+            models[name] = _counts(counts) if isinstance(counts, dict) else usage.report()
         if not models:
             return
-        for key in _COUNTERS:
-            if all(key in model for model in models.values()):
-                current[key] = sum(model[key] for model in models.values())
-        # Keep the configured model's raw counters separately. A streamed
-        # total describes this model, while the file can include helpers.
-        primary = run.get("config", {}).get("model")
-        if primary in models:
-            current.update(model=primary, main=models[primary])
+        current["models"] = models
     except (OSError, KeyError, ValueError, TypeError, AttributeError, RecursionError):
         return  # Accounting trouble must not cause another publication.
     previous = run["metrics"].get("copilot_usage", {})
@@ -335,82 +390,42 @@ def _usage(store, run, path, metrics):
                 run["session"],
             )
         previous = last["metrics"]["copilot_usage"] if last else {}
+    stream = metrics.copy()
     metrics["copilot_usage"] = current
     if current["start"] != previous.get("start"):
         previous = {}
     if current["requests"] != previous.get("requests", 0) + 1:
         return
-    if previous:
-        delta = _difference(current, previous)
-        if not delta:
-            return
-        delta["token_status"] = "complete" if "tokens" in delta else "partial"
-        main = {}
-        if "main" in current and previous.get("model") == primary:
-            main = _difference(current["main"], previous["main"])
-    else:
-        # All first-request reports belong to this turn. Retain known counts
-        # even if another model omitted its usage.
-        delta = {}
-        for model in models.values():
-            usage.merge(delta, model)
-        main = current.get("main", {})
 
+    # Compare each model against its own raw counters. An incomplete helper
+    # must neither suppress the primary delta nor become a zero baseline.
+    primary = run.get("config", {}).get("model")
     if len(models) == 1:
-        main = delta
-    _reconcile_usage(metrics, delta, main, explicit)
-
-
-def _reconcile_usage(metrics, delta, main, explicit):
-    """Combine overlapping evidence for this invocation without summing it twice."""
-    current = metrics["copilot_usage"]
-    # Reconcile the matching main call before comparing totals. For example,
-    # 40 + 8 can have a reported total of 51, plus 2 from a helper. Keep the
-    # raw session snapshot unchanged so the next subtraction is comparable.
-    if (
-        explicit
-        and metrics["token_status"] == "complete"
-        and "tokens" in delta
-        and "input" in main
-        and "output" in main
-        and main.get("tokens") == main["input"] + main["output"]
-        and all(key not in metrics or main[key] == metrics[key] for key in ("input", "output"))
-        and (main["tokens"] or not metrics["tokens"])
-    ):
-        delta["tokens"] += metrics["tokens"] - main["tokens"]
-
-    # A stale file cannot be the baseline for a correction. Compare components
-    # against the main model too, since helper counts can hide a shortfall.
-    if (
-        any(delta[key] < metrics.get(key, 0) for key in _COUNTERS if key in delta)
-        or any(main[key] < metrics.get(key, 0) for key in ("input", "output", "cached") if key in main)
-        or (
-            delta.get("tokens") == 0 and not explicit and any(metrics.get(key) for key in ("input", "output"))
-        )
-    ):
-        metrics["copilot_usage"] = {"start": current["start"], "requests": current["requests"]}
-        if delta["token_status"] == "partial" and "tokens" in metrics:
-            metrics["token_status"] = "partial"
-        return
-
-    # A usable session delta already includes the stream and can add helper
-    # models. Keep any gaps in that wider report, even with a complete stream.
-    if "tokens" in delta:
-        if (
-            delta["tokens"] == 0
-            and delta["token_status"] == "complete"
-            and metrics.get("token_status") != "complete"
-        ):
-            # Copilot can leave its aggregate unchanged for unreported usage.
-            delta["token_status"] = "partial" if metrics.get("token_status") == "partial" else "unknown"
-        metrics.update(delta)
-    else:
-        for key, value in delta.items():
-            metrics.setdefault(key, value)
-        if "tokens" not in current and "tokens" in metrics:
-            metrics["token_status"] = "partial"
-        elif "tokens" not in metrics and any(key in metrics for key in ("input", "output", "cached")):
-            metrics["token_status"] = "partial"
+        primary = next(iter(models))
+    combined = {}
+    for name, counts in models.items():
+        delta = counts
+        if previous:
+            baseline = previous.get("models", {}).get(name, {})
+            if "models" not in previous and len(models) == 1:
+                # Earlier versions saved only session-wide counters.
+                baseline = previous
+            delta = _difference(counts, baseline)
+        if delta is not None and name == primary:
+            delta = _reconcile_usage(stream, delta, explicit)
+        if delta is None:
+            # A stale file cannot seed the next correction. Other models
+            # still have independently verifiable differences.
+            models[name] = {}
+            delta = stream if name == primary else usage.report()
+        usage.merge(combined, delta)
+    if gap and "tokens" in combined:
+        combined["token_status"] = "partial"
+    # An unchanged counter alongside an unusable baseline is no evidence
+    # of a measured zero. Preserve a direct zero even on a partial turn.
+    if combined.get("tokens") == 0 and combined["token_status"] == "partial" and "tokens" not in stream:
+        combined.pop("tokens")
+    metrics.update(combined)
 
 
 def execute(store, run, workspace, log, check, timeout, metrics):
