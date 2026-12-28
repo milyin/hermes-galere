@@ -631,6 +631,12 @@ def supervise(store, run_id, *, apps=None, prepare=workspace.prepare):
         raise
     except codex.Rejected as exc:
         error = str(exc)
+        # A rejected turn cannot return its observed usage through worker_turn.
+        if metrics and "tokens" not in exc.metrics:
+            metrics["token_status"] = "partial"
+        for key, value in exc.metrics.items():
+            metrics[key] = metrics.get(key, 0) + value if isinstance(value, int) else value
+        metrics.setdefault("token_status", "complete" if "tokens" in exc.metrics else "missing")
         metrics["provider_rejection"] = exc.code
         if (
             run["card"]

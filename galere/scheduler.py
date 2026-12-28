@@ -419,6 +419,27 @@ class _CheckScratch:
         )
 
 
+def _stall(tx, row, run, *, cause, initiator, **fields):
+    """Timestamp the actual stop, which can be much later than the request."""
+    stalled = row["phase"] == "stalled"
+    cards.change(tx, row, phase="stalled", **fields)
+    if stalled:
+        return
+    position = row["snapshot"] or row["selection"] or {}
+    tx.event(
+        "pipeline.stalled",
+        row["project"],
+        card=row["id"],
+        run=run["id"],
+        generation=row["generation"],
+        pipeline=position.get("active"),
+        step=position.get("state"),
+        target="Stalled",
+        cause=cause,
+        initiator=initiator,
+    )
+
+
 def _rejected(tx, row, run, reply):
     """Wait for the operator. A changed PR is a lead, never a Worker reply."""
     card = row["id"]
@@ -440,7 +461,7 @@ def _rejected(tx, row, run, reply):
     else:
         reason += " Only the operator can retry this step or restart the card."
     tx.set_option("rejection-" + card, {"reason": run["context"].get("reason", "")})
-    cards.change(tx, row, phase="stalled", purpose="task", reason=reason)
+    _stall(tx, row, run, cause="Provider rejection", initiator=tx.actor, purpose="task", reason=reason)
     forum.automatic(
         tx,
         "rejection-" + card,

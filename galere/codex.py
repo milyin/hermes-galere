@@ -33,6 +33,7 @@ class Rejected(Error):
 
     def __init__(self, code):
         self.code = code
+        self.metrics = {}
         super().__init__(f"Codex rejected this request ({code}). No automatic retry.")
 
 
@@ -150,10 +151,9 @@ class Client:
             self.log.write("system", "Harness history is unavailable. Starting a fresh thread.")
         return self.rpc("thread/start", args)
 
-    def answer(self, thread, turn, deadline):
+    def answer(self, thread, turn, deadline, metrics):
         text = ""
-        metrics = {}
-        previous_total = None
+        seen_totals = set()
         while True:
             msg = self.pending.popleft() if self.pending else self.receive(deadline)
             event, params = msg.get("method"), msg.get("params", {})
@@ -177,17 +177,24 @@ class Client:
                 # A single turn can make many model calls. "total" counts the
                 # whole thread, including earlier conversations and retries.
                 usage = params["tokenUsage"]
-                total = usage.get("total", {}).get("totalTokens")
-                if total is not None and total == previous_total:
-                    continue
-                previous_total = total
+                total = (usage.get("total") or {}).get("totalTokens")
+                if type(total) is int:
+                    if total in seen_totals:
+                        continue
+                    seen_totals.add(total)
+                last = {k: v for k, v in (usage.get("last") or {}).items() if type(v) is int and v >= 0}
+                if "totalTokens" not in last and "inputTokens" in last and "outputTokens" in last:
+                    last = dict(last, totalTokens=last["inputTokens"] + last["outputTokens"])
+                if "totalTokens" not in last:
+                    metrics["token_status"] = "partial"
                 for name, field in (
                     ("tokens", "totalTokens"),
                     ("input", "inputTokens"),
                     ("output", "outputTokens"),
                     ("cached", "cachedInputTokens"),
                 ):
-                    metrics[name] = metrics.get(name, 0) + usage["last"].get(field, 0)
+                    if field in last:
+                        metrics[name] = metrics.get(name, 0) + last[field]
             elif event == "error":
                 if params.get("willRetry") is False:
                     _check_rejection(params.get("error"))
@@ -204,7 +211,7 @@ class Client:
                             "account access or clear the field for the Codex default. Then retry this step."
                         )
                     raise Error("Codex did not complete this turn. See the session log.")
-                return text, metrics
+                return text
 
 
 def _worker_access(bound):
@@ -362,10 +369,12 @@ def execute(store, run, workspace, log, check, timeout):
         )
         turn = result["turn"]["id"]
         runs.identify(store, run, bound["model"], turn=turn)
+        attempt = {}
         try:
-            return client.answer(thread, turn, time.monotonic() + timeout)
-        except Rejected:
+            return client.answer(thread, turn, time.monotonic() + timeout, attempt), attempt
+        except Rejected as exc:
             # A second write to an exiting server could mask its decision.
+            exc.metrics = attempt
             raise
         except (Error, KeyboardInterrupt):
             client.send(

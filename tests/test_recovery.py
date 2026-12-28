@@ -208,6 +208,7 @@ LINKS = dict(task=ISSUE, delivery=PR)
 
 
 def rejected_rework(lab, monkeypatch, *, unavailable=False):
+    lab.epoch = 1000
     card = intake(lab)
     lab.forge.publish(lab.active("Developer"))
     lab.act("Developer", links=LINKS)
@@ -217,21 +218,39 @@ def rejected_rework(lab, monkeypatch, *, unavailable=False):
     run = lab.engine.reserve_next(lab.project)
     assert run["worker"] == "Developer"
 
-    def reject(store, request, *_):
-        runtime.runs.identify(store, request, "test", thread="same-session")
-        lab.forge.pulls[PR]["head"]["sha"] = PUSH
-        failure = dict(message="Sensitive server output", codexErrorInfo="misalignmentPolicyViolation")
-        turn = dict(id="turn", status="failed", error=failure)
-        client = Mock(pending=deque([dict(method="turn/completed", params=dict(turn=turn))]))
-        return codex.Client.answer(client, "thread", "turn", 0)
+    lab.forge.pulls[PR]["head"]["sha"] = PUSH
+    failure = dict(message="Sensitive server output", codexErrorInfo="misalignmentPolicyViolation")
+    turn = dict(id="turn", status="failed", error=failure)
+    usage = dict(total=dict(totalTokens=1048), last=dict(inputTokens=40, outputTokens=8, totalTokens=48))
+    params = dict(threadId="thread", turnId="turn", tokenUsage=usage)
+    update = dict(method="thread/tokenUsage/updated", params=params)
+    events = [update, update, dict(method="turn/completed", params=dict(turn=turn))]
+    client = Mock(pending=deque(events))
+    client.thread.return_value = dict(
+        thread=dict(id="thread"),
+        model="test",
+        sandbox=codex.TURN_ACCESS["sandboxPolicy"],
+        approvalPolicy="never",
+    )
+    client.rpc.return_value = dict(turn=turn)
+    answer = codex.Client.answer
 
+    def reject(*args):
+        lab.t += 10
+        return answer(client, *args)
+
+    client.answer = reject
     apps = Mock()
     apps.grants.return_value = {"demo/project": "fixture"}
     monkeypatch.setattr(runtime, "GitHub", lambda *_: lab.forge)
-    monkeypatch.setattr(codex, "execute", reject)
     if unavailable:
         monkeypatch.setattr(lab.forge, "pull_record", Mock(side_effect=Unavailable("private failure")))
-    runtime.supervise(lab.store, run["id"], apps=apps, prepare=lambda *_: None)
+    with monkeypatch.context() as scripted:
+        scripted.setattr(codex, "Client", lambda *_: client)
+        scripted.setattr(codex, "_models", lambda *_: {"test": ["high"]})
+        scripted.setattr(codex, "subprocess", Mock())
+        scripted.setattr(codex, "shutdown", lambda *_: None)
+        runtime.supervise(lab.store, run["id"], apps=apps, prepare=lambda *_: (lab.path, {}, []))
     lab.boot()
     for _ in range(3):
         lab.engine.tick()
@@ -244,6 +263,10 @@ def rejected_rework(lab, monkeypatch, *, unavailable=False):
         saved = tx.run(run["id"])
         assert saved["state"] == "failed" and saved["result"] is None
         assert saved["metrics"]["provider_rejection"] == "misalignmentPolicyViolation"
+        assert saved["metrics"]["tokens"] == 48 and saved["metrics"]["token_status"] == "complete"
+        (stall,) = tx.all("SELECT * FROM events WHERE kind='pipeline.stalled' AND card=?", card)
+        assert stall["run"] == run["id"] and stall["at"] == saved["finish"] == 1010
+        assert stall["details"]["cause"] == "Provider rejection"
         assert "published" not in saved["metrics"] and "delivery_heads" not in saved["metrics"]
         assert not tx.one("SELECT 1 FROM events WHERE kind='result.retry' AND card=?", card)
         (post,) = tx.all(
@@ -269,7 +292,20 @@ def test_recover_pushed_head_through_new_handoff_review_and_approval(tmp_path, m
         lab.operator("card.restart", card=card, step="develop")
         workspace.clean(lab.store)
     else:
+        lab.t += 10
         lab.operator("card.retry", card=card)
+        for scope in ({}, {"project": lab.project}):
+            stats = lab.service.read("stats", scope)
+            assert sum(r["tokens"] for r in stats["usage"]) == 48
+        with lab.store.transaction(read=True) as tx:
+            events = tx.all(
+                "SELECT kind,at FROM events WHERE card=? AND kind IN ('pipeline.stalled','card.retry') ORDER BY seq",
+                card,
+            )
+            assert [(e["kind"], e["at"]) for e in events] == [
+                ("pipeline.stalled", 1010),
+                ("card.retry", 1020),
+            ]
     lab.engine.tick()
     developer = lab.active("Developer")
     assert developer["purpose"] == "task"
