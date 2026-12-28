@@ -299,16 +299,18 @@ def listing(tx, data, actor=OPERATOR, scope="", *, attention=False):
     return {"rows": rows[:limit], "before": rows[limit - 1]["latest"] if len(rows) > limit else None}
 
 
-def summary(tx):
+def summary(tx, scope=""):
     counts = tx.one(
         """SELECT count(CASE WHEN t.closed IS NULL THEN 1 END) AS open,
                   count(CASE WHEN t.latest>m.seen THEN 1 END) AS unread,
                   count(CASE WHEN t.latest>m.seen AND t.closed IS NOT NULL THEN 1 END) AS closed_unread
            FROM forum_topics t JOIN forum_members m ON t.id=m.topic
-           WHERE m.member=?""",
+           WHERE m.member=? AND (?='' OR t.project=?)""",
         OPERATOR,
+        scope,
+        scope,
     )
-    return {**counts, **listing(tx, {"mine": True, "limit": 5}, attention=True)}
+    return {**counts, **listing(tx, {"mine": True, "limit": 5}, scope=scope, attention=True)}
 
 
 def _receipts(tx, posts, member):

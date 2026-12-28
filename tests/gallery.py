@@ -24,6 +24,43 @@ from .queues_browser import scenarios as merge_queues
 from .usability import browser
 
 
+def issue_wait(w, folder):
+    home = w.home
+    home.service.github = forge = Forge(lambda *args, **kw: None)
+    project = home.create(name="Portside")
+    home.service.projects.pause(project, False)
+    home.scheduler(None, True, 1)
+    manager = Manager(home.store, project, forge)
+    task, earlier, pending, pull = (ISSUE, ISSUE + "2", ISSUE + "3", ISSUE.replace("issues/1", "pull/17"))
+    for url in (task, earlier, pending):
+        forge.open(url)
+    forge.issues[task]["title"] = "Measure key rotation on the target branch"
+    forge.issues[earlier].update(state="closed", state_reason="completed")
+    forge.issues[pending].update(state="closed", state_reason="completed")
+    forge.pulls[pull] = item("author", pull, pending, merged=False)
+    manager.intake(
+        dict(
+            issue=task,
+            dependencies=[earlier, pending],
+            require_closed=[pending],
+            merge_evidence={pending: [pull]},
+        )
+    )
+    w.click("Refresh")
+    w.nav("Cards")
+    w.click("Open card Measure key rotation on the target branch")
+    w.contains("Waiting for merge into demo/project")
+    w.has("Completed on GitHub")
+    assert w.link(pull).geturl() == pull
+    w.audit("issue-prerequisites")
+    w.root.get_by_role("heading", name="Prerequisites", exact=True).locator("..").screenshot(
+        path=folder / "issue-prerequisites.png"
+    )
+    w.page.set_viewport_size(dict(width=390, height=844))
+    w.audit("issue-prerequisites-phone")
+    assert not w.failures
+
+
 def umbrella_decision(w, folder):
     home = w.home
     home.service.github = forge = Forge(lambda *args, **kw: None)
@@ -703,3 +740,5 @@ if __name__ == "__main__":
         merge_queues(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         umbrella_decision(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        issue_wait(browser(stack, pw, target, Path(tmp)), args.output)

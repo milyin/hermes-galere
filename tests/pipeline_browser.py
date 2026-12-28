@@ -710,8 +710,11 @@ def exercise_discussion_and_goal(w, manager, forge):
     home.finish(links={"task": goal, "plan": plan})
     w.click("Refresh")
     w.click("Open card Agree on compatibility")
-    w.contains("Auditor will independently verify the entire goal")
-    w.contains("objective / review")
+    card = w.dialog("Card TEST-12")
+    advice = card.locator(".gl-advice")
+    current = card.locator(".gl-current-step").first
+    expect(advice.get_by_text("Auditor will independently verify the entire goal")).to_be_visible()
+    expect(current.get_by_role("button", name="objective / review", exact=True)).to_be_visible()
     w.audit("renamed-goal")
     w.close()
     home.engine.dispatch()
@@ -726,10 +729,17 @@ def exercise_discussion_and_goal(w, manager, forge):
     home.finish("accept", links={"task": goal, "plan": plan, "report": review})
     w.click("Refresh")
     w.click("Open card Agree on compatibility")
-    w.contains("independent review by Auditor")
+    expect(current.get_by_role("button", name="objective / decision", exact=True)).to_be_visible()
+    operator = home.overview()["project"]["config"]["operator"]
+    expect(advice.get_by_text(f"approve the whole goal as @{operator},")).to_be_visible()
+    expect(advice.get_by_text("close the umbrella as completed on GitHub")).to_be_visible()
+    expect(advice.get_by_text("or post an approval comment on the issue")).to_be_visible()
+    for label, url in (("Open umbrella issue", goal), ("Read latest review", review), ("Read plan", plan)):
+        expect(advice.get_by_role("link", name=label, exact=True)).to_have_attribute("href", url)
     w.close()
     w.nav("Overview")
-    w.contains("Check Auditor’s review of the whole goal")
+    notice = "Check Auditor’s review of the whole goal · Agree on compatibility"
+    expect(w.root.get_by_role("heading", name=notice, exact=True)).to_be_visible()
     w.audit("renamed-decisions")
 
 

@@ -522,8 +522,25 @@ def test_nested_release_requires_a_fresh_global_review_with_no_schedule(tmp_path
     assert all(r["operation"] != "worker.request" or r["session"] for r in lab.trace)
 
 
-@pytest.mark.parametrize("interrupt", ["recover", "lost", "launch", "take", "terminate", "restart"])
-def test_supervised_reply_survives_provider_outage_and_gateway_restart(tmp_path, monkeypatch, interrupt):
+@pytest.mark.parametrize(
+    "interrupt,reserved,usage",
+    [
+        (action, reserved, dict(tokens=20, token_status="complete"))
+        for action in ("take", "terminate", "restart")
+        for reserved in (False, True)
+    ]
+    + [(action, False, dict(tokens=20)) for action in ("recover", "lost", "launch")]
+    + [
+        pytest.param("terminate", False, dict(tokens=11, token_status="partial"), id="partial"),
+        pytest.param("terminate", True, dict(input=8, token_status="partial"), id="input-only"),
+        pytest.param("terminate", False, dict(tokens=0, token_status="complete"), id="zero"),
+        pytest.param("terminate", True, dict(token_status="missing"), id="missing"),
+        pytest.param("terminate", False, {}, id="unreported"),
+    ],
+)
+def test_supervised_reply_survives_provider_outage_and_gateway_restart(
+    tmp_path, monkeypatch, interrupt, reserved, usage
+):
     from galere.scheduler import slots
 
     lab = Lab(tmp_path)
@@ -546,7 +563,7 @@ def test_supervised_reply_survives_provider_outage_and_gateway_restart(tmp_path,
         comment(lab, REPORT, "example[bot]", "Evidence\n" + prompts.signature(request), 1)
         return encode(
             {"request": request["request"], "status": "report", "links": {"task": ISSUE, "report": REPORT}}
-        ), {"tokens": 20}
+        ), usage.copy()
 
     def unavailable(*_args):
         raise Unavailable("Network failure")
@@ -556,21 +573,52 @@ def test_supervised_reply_survives_provider_outage_and_gateway_restart(tmp_path,
             lab.store, r["id"], apps=Apps(), prepare=lambda *_args: prepares.append(r["id"]) or tmp_path
         )
 
+    def check_usage(state, result=None):
+        expected = dict(usage, worker_finished=run["start"] + 7)
+        if result == "report":
+            expected["published"] = "report"
+        with lab.store.transaction(read=True) as tx:
+            saved = tx.run(run["id"])
+            assert saved["state"] == state and saved["result"] == result
+            assert saved["metrics"] == expected
+            assert slots(tx, lab.project) == slots(tx) == 0
+            if state not in {"verifying", "reserved"}:
+                assert saved["handled"]
+                assert saved["context"] == {} and REPORT not in encode(saved)
+                assert not tx.one("SELECT 1 FROM completions WHERE request=?", run["request"])
+        if state == "reserved":
+            # Stats currently skips reservations. Check both scopes again after collection.
+            return
+        for scope in ({}, {"project": lab.project}):
+            stats = lab.service.read("stats", scope)
+            assert stats["lanes"][0]["working"] == 7
+            (entry,) = stats["timeline"]
+            assert entry["run"] == run["id"] and entry["finish"] == expected["worker_finished"]
+            assert entry["metrics"] == expected
+            (total,) = stats["usage"]
+            assert total["runs"] == 1 and total["seconds"] == 7
+            if "tokens" in usage:
+                assert total["tokens"] == usage["tokens"]
+
     monkeypatch.setattr(runtime.codex, "execute", execute)
     monkeypatch.setattr(runtime, "GitHub", lambda *_args: lab.forge)
     monkeypatch.setattr(runtime.time, "sleep", lambda _s: None)
     monkeypatch.setattr(lab.forge, "issue", unavailable)
     launch(run)
     lab.boot()
-    with lab.store.transaction(read=True) as tx:
-        assert tx.run(run["id"])["state"] == "verifying" and slots(tx, lab.project) == slots(tx) == 0
     assert lab.board()[card]["run_state"] == "verifying" and not lab.board()[card]["failures"]
     view = lab.service.read("overview", {})
     assert "pending_check" not in encode(view) and "raw" not in view["active"][0]
     assert not lab.service.read("stats", {})["validation"]
     lab.t += 3600
-    assert lab.service.read("stats", {})["lanes"][0]["working"] == 7
+    check_usage("verifying")
+    if reserved:
+        monkeypatch.setattr(lab, "start", lambda r: None)
+        lab.engine.reconcile()
+        check_usage("reserved")
     if interrupt in {"take", "terminate", "restart"}:
+        # Taking control during a reserved retry holds the reply instead of cancelling the run.
+        state, result = ("failed", "held") if reserved and interrupt == "take" else ("cancelled", None)
         lab.operator("card." + interrupt, card=card)
         lab.engine.reconcile()
         if interrupt == "take":
@@ -606,9 +654,11 @@ def test_supervised_reply_survives_provider_outage_and_gateway_restart(tmp_path,
         lab.engine.reconcile()
         assert lab.board()[card]["node"] == "propose"
         assert not lab.service.read("stats", {})["validation"]
-        with lab.store.transaction(read=True) as tx:
-            assert tx.run(run["id"])["context"] == {}
-            assert tx.run(run["id"])["result"] == "report"
+        state, result = "finished", "report"
+    check_usage(state, result)
+    lab.boot()
+    lab.engine.reconcile()
+    check_usage(state, result)
     assert attempts == prepares == [run["id"]]
     assert len(lab.forge.issues[ISSUE]["comments_log"]) == 1
 

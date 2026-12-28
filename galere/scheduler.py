@@ -16,6 +16,7 @@ from croniter import croniter
 from . import (
     cards,
     forum,
+    issue_dependencies,
     logs,
     loops,
     merge_help,
@@ -653,6 +654,11 @@ class Scheduler:
                     card["id"],
                 )
             ]
+            for url, edge in tx.option(issue_dependencies.key(card["id"]), {}).items():
+                refs = {"task": url}
+                for index, link in enumerate(edge["pulls"], 1):
+                    refs["delivery" if index == 1 else f"delivery-{index}"] = link
+                context["dependencies"].append(refs)
         session = None if staff else session_for(tx, ident, project, card, name, agent["harness"])
         purpose = "dialogue" if message else card["purpose"] if card else "schedule"
         if message:
@@ -1300,6 +1306,10 @@ class Scheduler:
                     _retry(tx, row, correction or run, reason)
             if reason and state != "cancelled":
                 state = "failed"
+            # A cancelled check or lost retry can complete without a supervisor.
+            # Keep the Worker metrics saved at deferral when that completion is empty.
+            if "pending_check" in run["context"] and not reply["metrics"]:
+                reply["metrics"] = run["metrics"]
             # The private dialogue is in the expiring log. Retain the identity,
             # configuration revision and structured outcome in long-term history.
             summary = {k: v for k, v in run["config"].items() if k not in ("prompt", "cron_prompt")}

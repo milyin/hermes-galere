@@ -11,6 +11,7 @@ import {
   IssueList,
   Problem,
   useDismiss,
+  useListFocus,
   Input,
   IntakeOff,
   hasIntake,
@@ -596,6 +597,12 @@ function Objectives() {
 export function Overview() {
   const { state, project, open, go } = useApp()
   const cards = state.cards
+  const forum = state.project_forum
+  const showForum = (topic) =>
+    go('Forum', {
+      topic,
+      filters: { mine: true, project: project.id, status: forum.closed_unread ? 'all' : 'open' },
+    })
   const p = project.config
   const active = state.active.filter((r) => !r.project || r.project === project.id)
   const background = (state.background || []).filter((x) => !x.project || x.project === project.id)
@@ -613,17 +620,17 @@ export function Overview() {
           <Metric key={metric.label} metric={metric} project={project} cards={cards} />
         ))}
       </div>
-      {state.forum.rows.length > 0 && (
+      {forum.rows.length > 0 && (
         <Panel
           name="Your Forum topics"
-          sub="Open or unread across all projects"
+          sub="Open or unread in this project"
           action={
-            <Button tone="small" onClick={() => go('Forum', { mine: true })}>
-              View in Forum · {state.forum.open + state.forum.closed_unread}
+            <Button tone="small" onClick={() => showForum()}>
+              View in Forum · {forum.open + forum.closed_unread}
             </Button>
           }
         >
-          <Topics rows={state.forum.rows} compact />
+          <Topics rows={forum.rows} compact choose={showForum} />
         </Panel>
       )}
       <Objectives />
@@ -989,6 +996,7 @@ export function Cards({ scoped = false }) {
   const [query, search] = useState('')
   const [boardQuery, setBoardQuery] = useState('')
   const toolbarSearch = useRef()
+  const filterButton = useRef()
   const filterSearch = useRef()
   const storageKey = scoped ? 'cardFacts.' + state.project.id : 'cardFacts.all'
   const [view, setView] = useState(() => {
@@ -1000,6 +1008,7 @@ export function Cards({ scoped = false }) {
   })
   const [shortcut, choose] = useState(destination)
   const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery)
+  const onListFocus = useListFocus(searching ? toolbarSearch : filterButton)
   const columns = columnKeys.filter((key) => !view.hidden.includes(key))
   function applyToolbarSearch(value, target = toolbarSearch) {
     // The action button disappears when the results change.
@@ -1052,6 +1061,7 @@ export function Cards({ scoped = false }) {
           onChange={(event) => setBoardQuery(event.target.value)}
         />
         <ListDialog
+          buttonRef={filterButton}
           active={active}
           summary={
             <>
@@ -1119,6 +1129,7 @@ export function Cards({ scoped = false }) {
         {rows.length ? (
           <ListTable
             name="Cards"
+            onFocus={onListFocus}
             region={tree ? 'Cards by dependency' : 'Cards by priority'}
             className={tree ? 'gl-card-table gl-card-tree' : 'gl-card-table'}
             style={tree ? { '--columns': span - 1, '--levels': levels } : undefined}
@@ -1169,12 +1180,16 @@ export function Cards({ scoped = false }) {
                   {key === 'hold' && (row.hold ? <Tag value={row.hold} /> : '—')}
                   {key === 'unmet' && (row.unmet.length ? row.unmet.map((p) => (
                     <div key={p.id}>
-                      <button className="gl-text-btn" onClick={(event) => {
-                        event.stopPropagation()
-                        open('card', { card: p.id })
-                      }}>
-                        {p.title} · {p.name}
-                      </button>
+                      {p.url ? (
+                        <><Link url={p.url}>{p.name}</Link> · {p.title}</>
+                      ) : (
+                        <button className="gl-text-btn" onClick={(event) => {
+                          event.stopPropagation()
+                          open('card', { card: p.id })
+                        }}>
+                          {p.title} · {p.name}
+                        </button>
+                      )}
                     </div>
                   )) : '—')}
                   </>
@@ -1359,6 +1374,8 @@ export function CardEditor({ row }) {
       (c) => c.id !== row?.id && c.source && c.source.toLowerCase() === reference.toLowerCase(),
     )
   const choices = state.cards.filter((c) => c.id !== row?.id)
+  for (const [url, edge] of Object.entries(row?.issue_dependencies || {}))
+    choices.push({ id: url, name: url, title: edge.status, external: true, dependencies: [] })
   const available = choices.filter((c) => (cardLabel(c) + ' ' + c.id).toLowerCase().includes(query.toLowerCase()))
   const blocked = new Set(row ? [row.id] : [])
   // A dependent, including a transitive one, cannot become a prerequisite.
@@ -1580,7 +1597,7 @@ export function CardEditor({ row }) {
                 })
               }
             >
-              {cardLabel(c)} · {blocked.has(c.id) ? 'Would create a cycle' : cardSummary(c, state.catalog)}
+              {cardLabel(c)}{!c.external && (' · ' + (blocked.has(c.id) ? 'Would create a cycle' : cardSummary(c, state.catalog)))}
             </Check>
             {data.dependencies.includes(c.id) && (
               <div className="gl-prerequisite-rule">
@@ -1592,7 +1609,7 @@ export function CardEditor({ row }) {
                     )
                   }
                 >
-                  Wait for closure<span className="gl-sr"> of {c.title}</span>
+                  {c.external ? 'Wait for merge' : 'Wait for closure'}<span className="gl-sr"> of {c.external ? c.name : c.title}</span>
                 </Check>
               </div>
             )}
@@ -1686,6 +1703,8 @@ function NextAction({ row, queued, terminal }) {
         ? 'On GitHub, approve the current pull request or confirm agreement in the linked discussion as @' +
           project.config.operator + '. The GitHub Manager checks for that decision.'
         : 'Review the linked result. A local approval cannot authorize a remote merge.'
+    if (row.waiting.some((id) => row.issue_dependencies?.[id]))
+      return 'Check the GitHub prerequisites below. The Manager rechecks them on each scan. This wait uses no Worker slot.'
     if (operation === 'subtasks')
       return row.unfinished.length
         ? 'This card uses no Worker slot while waiting. After the last subtask closes or is deleted, ' +
@@ -2005,7 +2024,21 @@ export function CardSheet({ card, target }) {
       {row.dependencies.length > 0 && (
         <div className="gl-stack">
           <h3>Prerequisites</h3>
-          {row.dependencies.map((d) => (
+          {Object.entries(row.issue_dependencies || {}).map(([url, edge]) => (
+            <div key={url}>
+              <div className="gl-row">
+                <Link url={url} />
+                <Tag tone={edge.verified ? 'good' : 'dim'}>{edge.merge ? 'Wait for merge' : 'Issue'}</Tag>
+              </div>
+              <p>{edge.status}</p>
+              {edge.pulls.map((link) => (
+                <div key={link}>
+                  <Link url={link} />{edge.obstacle === link && ' · needs attention'}
+                </div>
+              ))}
+            </div>
+          ))}
+          {row.dependencies.filter((d) => !row.issue_dependencies?.[d]).map((d) => (
             <div key={d} className="gl-row">
               <CardRef name={state.cards.find((c) => c.id === d)?.name} />
               <button className="gl-text-btn" onClick={() => open('card', { card: d })}>

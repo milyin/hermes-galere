@@ -1,0 +1,154 @@
+"""Issue prerequisites that have no local card. Keep GitHub checks outside card transactions."""
+
+from __future__ import annotations
+
+from .github import canonical, linked, reference
+from .store import Error
+
+
+def key(card):
+    return "issue-dependencies-" + card
+
+
+def save(tx, card, issues):
+    if issues:
+        tx.set_option(key(card), issues)
+    else:
+        tx.execute("DELETE FROM options WHERE name=?", key(card))
+
+
+def identity(ref):
+    """Compare canonical issue URLs across repository spelling changes. Leave card IDs intact."""
+    return ref.casefold() if ref.startswith("https://") else ref
+
+
+def _pending(merge, pulls):
+    return dict(merge=merge, pulls=pulls, status="Awaiting GitHub check")
+
+
+def reopen(tx, card):
+    """Keep the requirements but gate the new generation until the post-commit lookup finishes."""
+    previous = tx.option(key(card), {})
+    if previous:
+        save(tx, card, {url: _pending(edge["merge"], edge["pulls"]) for url, edge in previous.items()})
+
+
+def select(tx, row, targets, required, evidence):
+    """Keep verified observations only while their requirements are unchanged."""
+    previous = tx.option(key(row["id"]), {})
+    by_issue = {identity(url): edge for url, edge in previous.items()}
+    issues = {}
+    for url in targets:
+        if not url.startswith("https://"):
+            continue
+        if row["source"] and identity(url) == identity(row["source"]):
+            raise Error("A dependency would create a cycle")
+        old = by_issue.get(identity(url), {})
+        merge = url in required
+        pulls = evidence.get(url, old.get("pulls", [])) if merge else []
+        if old.get("merge") == merge and old["pulls"] == pulls:
+            issues[url] = old
+        else:
+            issues[url] = _pending(merge, pulls)
+    if previous != issues:
+        save(tx, row["id"], issues)
+
+
+def apply(row, cfg):
+    """The board never does I/O. A changed destination invalidates cached proof immediately."""
+    issues = row["issue_dependencies"]
+    if not issues:
+        return
+    branches = {r["name"].casefold(): r["branch"] for r in cfg["resources"]}
+    for url, edge in issues.items():
+        row["dependencies"].append(url)
+        if edge.get("verified") and any(
+            branches.get(name.casefold()) != branch for name, branch in edge["targets"].items()
+        ):
+            edge.update(verified=False, status="Project targets changed · awaiting GitHub check")
+        if not edge.get("verified"):
+            row["waiting"].append(url)
+
+
+def _check(manager, url, merge, pulls, heads):
+    cfg, gh = manager.cfg, manager.gh
+    repo = reference(cfg, url, "issues")[0]
+    issue = gh.issue_record(url)
+    if issue.get("state") != "closed":
+        return dict(status="Issue open · waiting for completion or intake")
+    if issue.get("state_reason") != "completed":
+        return dict(status="Issue closed without confirmed completion")
+    targets = {repo["name"]: repo["branch"]}
+    if not merge:
+        return dict(verified=True, targets=targets, status="Completed on GitHub")
+    if not pulls:
+        return dict(status="Waiting for the Manager to identify the delivery PRs")
+    commits = {}
+    for link in pulls:
+        repo = reference(cfg, link, "pull")[0]
+        name, branch = repo["name"], repo["branch"]
+        pull = gh.pull_record(link)
+        if not linked(pull.get("body"), url):
+            return dict(status="Delivery PR does not reference this issue", obstacle=link)
+        if pull.get("merged") is not True or (pull.get("base") or {}).get("ref") != branch:
+            return dict(status=f"Waiting for merge into {name} · {branch}", obstacle=link)
+        commit = pull.get("merge_commit_sha")
+        if not commit:
+            return dict(status="Waiting for a confirmed merge commit", obstacle=link)
+        if name not in heads:
+            heads[name] = gh.target(repo)
+        head = heads[name]
+        if commit != head and not gh.advanced(name, commit, head):
+            return dict(status=f"Merge commit missing from {name} · {branch}", obstacle=link)
+        targets[name] = branch
+        commits[link] = commit
+    return dict(verified=True, targets=targets, commits=commits, status="Completed and merged")
+
+
+def refresh(manager, card=None):
+    """Deduplicate shared prerequisites per scan. Never hold a write lock over GitHub reads."""
+    with manager.store.transaction(read=True) as tx:
+        rows = tx.all(
+            """SELECT c.id, c.generation, o.settings FROM cards c JOIN options o ON o.name='issue-dependencies-' || c.id
+               WHERE c.project=? AND c.deleted IS NULL AND c.phase!='closed' AND (? IS NULL OR c.id=?)""",
+            manager.project,
+            card,
+            card,
+        )
+    heads, checks = {}, {}
+    for row in rows:
+        previous = row["settings"]
+        updated = {}
+        for url, edge in previous.items():
+            merge, pulls = edge["merge"], edge["pulls"]
+            request = url, merge, tuple(pulls)
+            if request not in checks:
+                try:
+                    checks[request] = _check(manager, url, merge, pulls, heads)
+                except Error:
+                    checks[request] = dict(status="GitHub lookup failed · check links and access")
+            updated[url] = dict(merge=merge, pulls=pulls, **checks[request])
+        if updated == previous:
+            continue
+        with manager.store.transaction("GitHubManager") as tx:
+            project = tx.project(manager.project)
+            if project["paused"] or project["config"]["resources"] != manager.cfg["resources"]:
+                continue
+            if (
+                tx.option(key(row["id"])) == previous
+                and tx.card(row["id"])["generation"] == row["generation"]
+            ):
+                save(tx, row["id"], updated)
+
+
+def evidence(cfg, raw, targets):
+    """Staff select the deliveries. Never accept a caller's assertion that they landed."""
+    if not isinstance(raw, dict):
+        raise Error("Map each issue URL to its delivery PR URLs in merge_evidence")
+    result = {}
+    for issue, pulls in raw.items():
+        url = canonical(cfg, issue, "issues")
+        if url not in targets or url in result or not isinstance(pulls, list):
+            raise Error("Supply one PR list per selected issue without a card")
+        result[url] = list(dict.fromkeys(canonical(cfg, link, "pull") for link in pulls))
+    return result

@@ -81,7 +81,15 @@ def card_views(tx, project):
         # Keep the scheduler's internal phase out of card read models.
         del row["phase"]
         row["unmet"] = [
-            {"id": key, "name": rows[key]["name"], "title": rows[key]["title"]} for key in row["waiting"]
+            {"id": key, "name": rows[key]["name"], "title": rows[key]["title"]}
+            if key in rows
+            else {
+                "id": key,
+                "name": key.split("github.com/")[1].replace("/issues/", "#"),
+                "title": row["issue_dependencies"][key]["status"],
+                "url": key,
+            }
+            for key in row["waiting"]
         ]
         details = item["details"] or {}
         row["last_outcome"] = details.get("result")
@@ -215,6 +223,7 @@ def summary(tx, project="", staff=None, *, compact=False, installation=False):
         "cards": rows,
         **({"workflows": shared} if compact else {}),
         "forum": forum.summary(tx),
+        "project_forum": forum.summary(tx, selected) if current else None,
         "notices": tx.all("""SELECT *, (SELECT name FROM cards WHERE id=notices.card) AS card_name
                             FROM notices WHERE resolved IS NULL AND (kind!='proposal' OR
                             EXISTS(SELECT 1 FROM cards WHERE id=notices.card AND hold=''))

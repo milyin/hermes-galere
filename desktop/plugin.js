@@ -1,4 +1,4 @@
-const GALERE_BUILD = "9f434c37d9a3e801";
+const GALERE_BUILD = "6c0135fc4add5eef";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -563,12 +563,34 @@ function EditSheet({ name, dirty, close, save, action, disabled, wide, children 
     children
   );
 }
-function ListDialog({ name = "Filter", active, summary, clear, selectAll, restore, children }) {
+function useListFocus(fallback) {
+  const focused = useRef();
+  useLayoutEffect(() => {
+    if (!focused.current || focused.current.isConnected) return;
+    if (fallback.current?.closest("[inert]")) return;
+    focused.current = null;
+    if (document.activeElement === document.body) fallback.current?.focus();
+  });
+  return (event) => {
+    focused.current = event.target;
+  };
+}
+function ListDialog({
+  name = "Filter",
+  active,
+  summary,
+  clear,
+  selectAll,
+  restore,
+  buttonRef,
+  children
+}) {
   const [visible, show] = useState(false);
   const close = () => show(false);
   return /* @__PURE__ */ React.createElement(React.Fragment, null, summary && /* @__PURE__ */ React.createElement("small", { className: "gl-list-count", role: "status" }, summary), /* @__PURE__ */ React.createElement(
     Button,
     {
+      ref: buttonRef,
       "aria-haspopup": "dialog",
       "aria-description": active ? "Custom settings active" : void 0,
       tone: active ? "gl-list-custom" : "",
@@ -2539,11 +2561,11 @@ function Forum() {
   const { destination, guard: guard2, project, state } = useApp();
   const [mode, change] = useState6(destination || {});
   const [params, filter] = useState6(() => {
-    const { card, repair, mine } = destination || {};
+    if (destination?.filters) return destination.filters;
+    const { card, repair } = destination || {};
     const which = card ? state.cards.find((c) => c.id === card) : state.repairs.find((r) => r.id === repair);
     return {
       status: card || repair || state.forum.closed_unread ? "all" : "open",
-      mine,
       card,
       repair,
       project: which?.project
@@ -3172,17 +3194,22 @@ function Objectives() {
 function Overview() {
   const { state, project, open, go } = useApp();
   const cards = state.cards;
+  const forum = state.project_forum;
+  const showForum = (topic) => go("Forum", {
+    topic,
+    filters: { mine: true, project: project.id, status: forum.closed_unread ? "all" : "open" }
+  });
   const p = project.config;
   const active = state.active.filter((r) => !r.project || r.project === project.id);
   const background = (state.background || []).filter((x) => !x.project || x.project === project.id);
-  return /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(Heading, { name: p.name, note: /* @__PURE__ */ React9.createElement(Resources, { items: p.resources }) }, /* @__PURE__ */ React9.createElement(Automation, { project }), /* @__PURE__ */ React9.createElement(Button, { icon: "plus", onClick: () => open("edit") }, "New card")), /* @__PURE__ */ React9.createElement(ProjectStatus, null), /* @__PURE__ */ React9.createElement("div", { className: "gl-metrics" }, metrics.map((metric) => /* @__PURE__ */ React9.createElement(Metric, { key: metric.label, metric, project, cards }))), state.forum.rows.length > 0 && /* @__PURE__ */ React9.createElement(
+  return /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(Heading, { name: p.name, note: /* @__PURE__ */ React9.createElement(Resources, { items: p.resources }) }, /* @__PURE__ */ React9.createElement(Automation, { project }), /* @__PURE__ */ React9.createElement(Button, { icon: "plus", onClick: () => open("edit") }, "New card")), /* @__PURE__ */ React9.createElement(ProjectStatus, null), /* @__PURE__ */ React9.createElement("div", { className: "gl-metrics" }, metrics.map((metric) => /* @__PURE__ */ React9.createElement(Metric, { key: metric.label, metric, project, cards }))), forum.rows.length > 0 && /* @__PURE__ */ React9.createElement(
     Panel,
     {
       name: "Your Forum topics",
-      sub: "Open or unread across all projects",
-      action: /* @__PURE__ */ React9.createElement(Button, { tone: "small", onClick: () => go("Forum", { mine: true }) }, "View in Forum \xB7 ", state.forum.open + state.forum.closed_unread)
+      sub: "Open or unread in this project",
+      action: /* @__PURE__ */ React9.createElement(Button, { tone: "small", onClick: () => showForum() }, "View in Forum \xB7 ", forum.open + forum.closed_unread)
     },
-    /* @__PURE__ */ React9.createElement(Topics, { rows: state.forum.rows, compact: true })
+    /* @__PURE__ */ React9.createElement(Topics, { rows: forum.rows, compact: true, choose: showForum })
   ), /* @__PURE__ */ React9.createElement(Objectives, null), /* @__PURE__ */ React9.createElement("div", { className: "gl-two" }, /* @__PURE__ */ React9.createElement(Decisions, { scoped: true }), /* @__PURE__ */ React9.createElement(
     Panel,
     {
@@ -3431,6 +3458,7 @@ function Cards({ scoped = false }) {
   const [query, search] = useState7("");
   const [boardQuery, setBoardQuery] = useState7("");
   const toolbarSearch = useRef5();
+  const filterButton = useRef5();
   const filterSearch = useRef5();
   const storageKey = scoped ? "cardFacts." + state.project.id : "cardFacts.all";
   const [view, setView] = useState7(() => {
@@ -3442,6 +3470,7 @@ function Cards({ scoped = false }) {
   });
   const [shortcut, choose] = useState7(destination);
   const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery);
+  const onListFocus = useListFocus(searching ? toolbarSearch : filterButton);
   const columns = columnKeys.filter((key) => !view.hidden.includes(key));
   function applyToolbarSearch(value, target = toolbarSearch) {
     target.current.focus();
@@ -3488,6 +3517,7 @@ function Cards({ scoped = false }) {
     /* @__PURE__ */ React9.createElement(
       ListDialog,
       {
+        buttonRef: filterButton,
         active,
         summary: /* @__PURE__ */ React9.createElement(React9.Fragment, null, rows.length, " of ", cards.length, " cards", searching && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement("br", null), "Filters paused")),
         clear: () => {
@@ -3548,6 +3578,7 @@ function Cards({ scoped = false }) {
     ListTable,
     {
       name: "Cards",
+      onFocus: onListFocus,
       region: tree ? "Cards by dependency" : "Cards by priority",
       className: tree ? "gl-card-table gl-card-tree" : "gl-card-table",
       style: tree ? { "--columns": span - 1, "--levels": levels2 } : void 0,
@@ -3572,7 +3603,7 @@ function Cards({ scoped = false }) {
           key,
           label: columnTitle(key),
           narrow: true,
-          render: ({ row }) => /* @__PURE__ */ React9.createElement(React9.Fragment, null, key === "run" && (row.run_state ? /* @__PURE__ */ React9.createElement(Tag, { value: row.run_state }, runTitle(row)) : /* @__PURE__ */ React9.createElement("small", null, "No active run")), key === "outcome" && /* @__PURE__ */ React9.createElement(CardStep, { row, outcome: true }), key === "destination" && /* @__PURE__ */ React9.createElement(CardStep, { row }), key === "hold" && (row.hold ? /* @__PURE__ */ React9.createElement(Tag, { value: row.hold }) : "\u2014"), key === "unmet" && (row.unmet.length ? row.unmet.map((p) => /* @__PURE__ */ React9.createElement("div", { key: p.id }, /* @__PURE__ */ React9.createElement("button", { className: "gl-text-btn", onClick: (event) => {
+          render: ({ row }) => /* @__PURE__ */ React9.createElement(React9.Fragment, null, key === "run" && (row.run_state ? /* @__PURE__ */ React9.createElement(Tag, { value: row.run_state }, runTitle(row)) : /* @__PURE__ */ React9.createElement("small", null, "No active run")), key === "outcome" && /* @__PURE__ */ React9.createElement(CardStep, { row, outcome: true }), key === "destination" && /* @__PURE__ */ React9.createElement(CardStep, { row }), key === "hold" && (row.hold ? /* @__PURE__ */ React9.createElement(Tag, { value: row.hold }) : "\u2014"), key === "unmet" && (row.unmet.length ? row.unmet.map((p) => /* @__PURE__ */ React9.createElement("div", { key: p.id }, p.url ? /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(Link, { url: p.url }, p.name), " \xB7 ", p.title) : /* @__PURE__ */ React9.createElement("button", { className: "gl-text-btn", onClick: (event) => {
             event.stopPropagation();
             open("card", { card: p.id });
           } }, p.title, " \xB7 ", p.name))) : "\u2014"))
@@ -3692,6 +3723,8 @@ function CardEditor({ row }) {
     (c) => c.id !== row?.id && c.source && c.source.toLowerCase() === reference.toLowerCase()
   );
   const choices2 = state.cards.filter((c) => c.id !== row?.id);
+  for (const [url, edge] of Object.entries(row?.issue_dependencies || {}))
+    choices2.push({ id: url, name: url, title: edge.status, external: true, dependencies: [] });
   const available = choices2.filter((c) => (cardLabel(c) + " " + c.id).toLowerCase().includes(query.toLowerCase()));
   const blocked = new Set(row ? [row.id] : []);
   const children = /* @__PURE__ */ new Map();
@@ -3843,8 +3876,7 @@ function CardEditor({ row }) {
         })
       },
       cardLabel(c),
-      " \xB7 ",
-      blocked.has(c.id) ? "Would create a cycle" : cardSummary(c, state.catalog)
+      !c.external && " \xB7 " + (blocked.has(c.id) ? "Would create a cycle" : cardSummary(c, state.catalog))
     ), data.dependencies.includes(c.id) && /* @__PURE__ */ React9.createElement("div", { className: "gl-prerequisite-rule" }, /* @__PURE__ */ React9.createElement(
       Check,
       {
@@ -3853,8 +3885,8 @@ function CardEditor({ row }) {
           v ? [...data.require_closed, c.id] : data.require_closed.filter((x) => x !== c.id)
         )
       },
-      "Wait for closure",
-      /* @__PURE__ */ React9.createElement("span", { className: "gl-sr" }, " of ", c.title)
+      c.external ? "Wait for merge" : "Wait for closure",
+      /* @__PURE__ */ React9.createElement("span", { className: "gl-sr" }, " of ", c.external ? c.name : c.title)
     )))), !!choices2.length && !available.length && /* @__PURE__ */ React9.createElement("p", null, "No matching cards. Try another name, title or ID."))
   );
 }
@@ -3920,6 +3952,8 @@ function NextAction({ row, queued, terminal }) {
     }
     if (wait === "delivery")
       return row.source ? "On GitHub, approve the current pull request or confirm agreement in the linked discussion as @" + project.config.operator + ". The GitHub Manager checks for that decision." : "Review the linked result. A local approval cannot authorize a remote merge.";
+    if (row.waiting.some((id2) => row.issue_dependencies?.[id2]))
+      return "Check the GitHub prerequisites below. The Manager rechecks them on each scan. This wait uses no Worker slot.";
     if (operation === "subtasks")
       return row.unfinished.length ? "This card uses no Worker slot while waiting. After the last subtask closes or is deleted, " + assessor + " checks the whole goal." : "The list is complete. Assessment starts automatically on the next scheduler pass and uses no Worker slot while waiting.";
     if (operation === "prerequisites")
@@ -4053,7 +4087,7 @@ function CardSheet({ card, target }) {
       return /* @__PURE__ */ React9.createElement("li", { key: url }, child ? /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement("button", { className: "gl-text-btn", onClick: () => open("card", { card: child.id }) }, cardLabel(child)), " ", /* @__PURE__ */ React9.createElement("small", null, cardSummary(child, state.catalog))) : /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement(Link, { url }), " ", /* @__PURE__ */ React9.createElement(Tag, null, title(row.subtasks[url] || "awaiting intake"))));
     }))),
     row.parents?.map((key) => /* @__PURE__ */ React9.createElement("div", { key, className: "gl-row" }, /* @__PURE__ */ React9.createElement(CardRef, { name: state.cards.find((r) => r.id === key)?.name }), /* @__PURE__ */ React9.createElement("button", { className: "gl-text-btn", onClick: () => open("card", { card: key }) }, "Umbrella \xB7 ", state.cards.find((r) => r.id === key)?.title || "Open umbrella"))),
-    row.dependencies.length > 0 && /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("h3", null, "Prerequisites"), row.dependencies.map((d) => /* @__PURE__ */ React9.createElement("div", { key: d, className: "gl-row" }, /* @__PURE__ */ React9.createElement(CardRef, { name: state.cards.find((c) => c.id === d)?.name }), /* @__PURE__ */ React9.createElement("button", { className: "gl-text-btn", onClick: () => open("card", { card: d }) }, state.cards.find((c) => c.id === d)?.title || "Open prerequisite", row.waiting.includes(d) ? row.require_closed.includes(d) || currentNode(row, state.project.config)?.requires_closed ? " \xB7 waiting for closure" : " \xB7 waiting" : row.require_closed.includes(d) ? " \xB7 closed" : "")))),
+    row.dependencies.length > 0 && /* @__PURE__ */ React9.createElement("div", { className: "gl-stack" }, /* @__PURE__ */ React9.createElement("h3", null, "Prerequisites"), Object.entries(row.issue_dependencies || {}).map(([url, edge]) => /* @__PURE__ */ React9.createElement("div", { key: url }, /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, /* @__PURE__ */ React9.createElement(Link, { url }), /* @__PURE__ */ React9.createElement(Tag, { tone: edge.verified ? "good" : "dim" }, edge.merge ? "Wait for merge" : "Issue")), /* @__PURE__ */ React9.createElement("p", null, edge.status), edge.pulls.map((link) => /* @__PURE__ */ React9.createElement("div", { key: link }, /* @__PURE__ */ React9.createElement(Link, { url: link }), edge.obstacle === link && " \xB7 needs attention")))), row.dependencies.filter((d) => !row.issue_dependencies?.[d]).map((d) => /* @__PURE__ */ React9.createElement("div", { key: d, className: "gl-row" }, /* @__PURE__ */ React9.createElement(CardRef, { name: state.cards.find((c) => c.id === d)?.name }), /* @__PURE__ */ React9.createElement("button", { className: "gl-text-btn", onClick: () => open("card", { card: d }) }, state.cards.find((c) => c.id === d)?.title || "Open prerequisite", row.waiting.includes(d) ? row.require_closed.includes(d) || currentNode(row, state.project.config)?.requires_closed ? " \xB7 waiting for closure" : " \xB7 waiting" : row.require_closed.includes(d) ? " \xB7 closed" : "")))),
     /* @__PURE__ */ React9.createElement("div", { className: "gl-row" }, live ? /* @__PURE__ */ React9.createElement(
       Button,
       {

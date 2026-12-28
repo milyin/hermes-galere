@@ -403,11 +403,11 @@ def test_invalid_config_keys_do_not_echo_arbitrary_text(browser):
     assert "workers.[key]" in result["fields"] and "config" in result["fields"]
 
 
-def test_published_read_examples_use_live_handlers(browser):
+def test_published_api_examples_use_live_handlers(browser, tmp_path):
     client, lab = browser
     doc = Path(__file__).resolve().parents[1] / "docs" / "API.md"
     examples = [json.loads(s) for s in re.findall(r"```json\n(.*?)\n```", doc.read_text(), re.S)]
-    preview, form, reply, help_request = examples
+    preview, form, reply, help_request, intake = examples
     status = client("/status").json()
     assert status["projects"][0]["id"] == lab.project
     initial = client("/view", json={"action": "overview"}).json()["value"]
@@ -427,6 +427,16 @@ def test_published_read_examples_use_live_handlers(browser):
         "first_read"
     ] == dict(action="cards")
     assert client("/view", json={"action": "overview"}).json()["value"]["project"] == initial["project"]
+
+    # Exercise the documented write on its own synthetic repository.
+    widget = Lab(tmp_path / "widget", resources=template["resources"])
+    widget.forge.open(intake["data"]["issue"])
+    response = json.loads(staff.handle(intake, lambda: (widget.service, widget.profile)))
+    assert response["ok"], response
+    card = widget.board()[response["result"]]
+    (source,) = card["waiting"]
+    assert card["require_closed"] == [source]
+    assert card["issue_dependencies"][source]["pulls"] == intake["data"]["merge_evidence"][source]
 
 
 def test_restore_needs_only_a_backup_branch():

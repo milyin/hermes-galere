@@ -774,11 +774,11 @@ export function Forum() {
   const { destination, guard, project, state } = useApp()
   const [mode, change] = useState(destination || {})
   const [params, filter] = useState(() => {
-    const { card, repair, mine } = destination || {}
+    if (destination?.filters) return destination.filters
+    const { card, repair } = destination || {}
     const which = card ? state.cards.find((c) => c.id === card) : state.repairs.find((r) => r.id === repair)
     return {
       status: card || repair || state.forum.closed_unread ? 'all' : 'open',
-      mine,
       card,
       repair,
       project: which?.project,

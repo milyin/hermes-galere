@@ -418,7 +418,9 @@ base_prompts:
 
     ## Track prerequisites
 
-    Follow “Blocked by <full task URL>” and explicit requirements. Ignore incidental links, quotations, superseded requests and plan membership alone. Apply normal intake checks to missing prerequisites.
+    Follow “Blocked by <full task URL>” and explicit requirements. Ignore incidental links, quotations, superseded requests and plan membership alone. Include issue URLs even without cards. Apply normal intake checks separately. Never reopen an old issue just to create a card.
+
+    For a merge wait without a card, identify all delivery PRs from the discussion and supply `merge_evidence` mapping the prerequisite issue URL to the list of full PR URLs. Leave uncertain matches waiting and check `issue_dependencies` on later scans. A plan checkbox or an incidental mention cannot prove delivery.
 
     Keep the complete dependency set, including Technician findings. Allow stacking after review unless “Wait for merge” or an integrated result is required. Record those exceptions in `require_closed`. Retry a blocked card once its cause clears or `waiting` covers every remaining blocker.
 
