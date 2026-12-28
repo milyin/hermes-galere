@@ -246,7 +246,6 @@ class _Calls:
 
     def summary(self):
         result = {}
-        gap = False
         for turn, records in self.records.items():
             call = {}
             for record in records:
@@ -255,14 +254,43 @@ class _Calls:
                 call.setdefault("output", self.outputs[turn])
                 if "tokens" not in call:
                     call["token_status"] = "partial"
-            # A positive session sum cannot fill a known missing call. Some
-            # CLI versions provide only message outputs and a session file.
-            if len(records) > 1 and call.get("token_status") != "complete":
-                gap = True
-            if len(self.records) > 1 and "tokens" not in call and turn not in self.outputs:
-                gap = True
             usage.merge(result, call)
-        return result, gap
+        return result
+
+    @property
+    def count(self):
+        return sum(max(1, len(records)) for records in self.records.values())
+
+    def multiple(self, stream, components, report, requests):
+        """Keep individual totals when the file only repeats component sums."""
+        result = {**stream, **components}
+        if not any(key in result for key in _COUNTERS):
+            return usage.report()
+        if any(self.records.values()):
+            if requests > self.count:
+                result["token_status"] = "partial"
+            return result
+
+        # The native CLI can emit only message outputs. For exactly two
+        # calls, a positive last input strictly below the sum proves that
+        # each call reported input. Otherwise the last value may be stale.
+        result["token_status"] = "partial"
+        last = report.get("lastCallInputTokens")
+        if (
+            requests == len(self.records) == 2
+            and len(report["modelMetrics"]) == 1
+            and self.turn == next(reversed(self.records))
+            and usage.valid(last)
+            and 0 < last < components.get("input", 0)
+            and report.get("lastCallOutputTokens") == self.outputs.get(self.turn, 0)
+            and components.get("output") == stream.get("output")
+        ):
+            measured = {}
+            inputs = (components["input"] - last, last)
+            for turn, value in zip(self.records, inputs):
+                usage.merge(measured, usage.report(input=value, output=self.outputs.get(turn)))
+            result.update(measured)
+        return result
 
 
 def _answer(events, store, run, log, thread, prior, calls):
@@ -334,8 +362,8 @@ def _answer(events, store, run, log, thread, prior, calls):
 _COUNTERS = ("input", "output", "cached", "tokens")
 
 
-def _model_usage(current, previous, stream, fresh_input_zero):
-    """Derive a total only from independently supported components."""
+def _model_delta(current, previous, stream, fresh_input_zero):
+    """Subtract comparable raw counters and discard unsupported zero components."""
     if previous is None:
         delta = current.copy()
     else:
@@ -352,11 +380,18 @@ def _model_usage(current, previous, stream, fresh_input_zero):
                 return None  # The snapshot contradicts a measured component.
             if stream.get(key) != 0 and not (key == "input" and fresh_input_zero):
                 del delta[key]
-    return usage.report(**delta)
+    return delta
 
 
-def _reconcile_usage(stream, main, explicit):
+def _reconcile_usage(stream, counters, calls, report, requests):
     """Match the stream against the primary model alone. None means a stale snapshot."""
+    if any(counters[k] < stream.get(k, 0) for k in counters if k != "total"):
+        return None
+    if requests > 1 and "total" not in counters:
+        return calls.multiple(stream, counters, report, requests)
+
+    main = usage.report(**counters)
+    explicit = calls.explicit
     if (
         explicit
         and stream["token_status"] == "complete"
@@ -368,7 +403,7 @@ def _reconcile_usage(stream, main, explicit):
     ):
         main = dict(main, tokens=stream["tokens"])
 
-    if any(main[key] < stream.get(key, 0) for key in _COUNTERS if key in main) or (
+    if ("tokens" in main and main["tokens"] < stream.get("tokens", 0)) or (
         main.get("tokens") == 0 and not explicit and any(stream.get(key) for key in ("input", "output"))
     ):
         return None
@@ -402,13 +437,14 @@ def _snapshot(path):
         ):
             return
         models = {}
-        first_use = set()
+        model_requests = {}
         for name, entry in report["modelMetrics"].items():
             entry = entry if isinstance(entry, dict) else {}
             models[name] = _counters(entry.get("usage"))
             requests = entry.get("requests")
-            if isinstance(requests, dict) and usage.valid(requests.get("count")) and requests["count"] == 1:
-                first_use.add(name)
+            if isinstance(requests, dict) and usage.valid(requests.get("count")):
+                model_requests[name] = requests["count"]
+        current["model_requests"] = model_requests
         if not models:
             return
         current["models"] = models
@@ -416,18 +452,18 @@ def _snapshot(path):
             current["last_input"] = report["lastCallInputTokens"]
     except (OSError, KeyError, ValueError, TypeError, AttributeError, RecursionError):
         return  # Accounting trouble must not cause another publication.
-    return report, current, first_use
+    return report, current
 
 
 def _usage(store, run, path, metrics, calls=None):
     """Report one invocation, even after a resume. Never charge earlier or direct terminal turns."""
     calls = calls or _Calls()
-    stream, gap = calls.summary()
+    stream = calls.summary()
     metrics.update(stream)
     snapshot = _snapshot(path)
     if not snapshot:
         return
-    report, current, first_use = snapshot
+    report, current = snapshot
     models = current["models"]
     previous = run["metrics"].get("copilot_usage", {})
     if not previous:
@@ -468,30 +504,53 @@ def _usage(store, run, path, metrics, calls=None):
         "total" in m or ("input" in m and "output" in m) for m in previous_models.values()
     )
     combined = {}
+    measured_zero = False
     for name, counts in models.items():
         # A first request for a new model is distinct from an older entry
         # with unusable counters. Never assume that entry started at zero.
-        new_model = complete_baseline and name in first_use and name not in previous_models
+        count = current["model_requests"].get(name)
+        new_model = complete_baseline and count == 1 and name not in previous_models
         baseline = None
         if previous and not new_model:
             baseline = previous_models.get(name, {})
             if "models" not in previous and len(models) == 1:
                 # Earlier versions saved only session-wide counters.
                 baseline = previous
-        delta = _model_usage(counts, baseline, stream if name == primary else {}, fresh_input_zero)
-        if delta is not None and name == primary:
-            delta = _reconcile_usage(stream, delta, calls.explicit)
+        prior_count = previous.get("model_requests", {}).get(name) if baseline is not None else 0
+        requests = count - prior_count if count is not None and prior_count is not None else None
+        primary_model = name == primary
+        counters = _model_delta(counts, baseline, stream if primary_model else {}, fresh_input_zero)
+        if counters is None or (requests is not None and requests < 0):
+            delta = None
+        elif primary_model:
+            delta = _reconcile_usage(stream, counters, calls, report, max(calls.count, requests or 0))
+        elif requests == 0:
+            # An idle helper contributes neither tokens nor a missing call.
+            if not any(counters.values()):
+                continue
+            delta = None  # Changed counters conflict with an idle model.
+        else:
+            delta = usage.report(**counters, ambiguous_zero="total" not in counters)
+            if requests and requests > 1 and "total" not in counters and "tokens" in delta:
+                # The helper file lacks per-call output evidence.
+                delta.pop("tokens")
+                delta["token_status"] = "partial"
         if delta is None:
             # A stale file cannot seed the next correction. Other models
             # still have independently verifiable differences.
             models[name] = {}
             delta = stream if name == primary else usage.report()
+        if delta.get("tokens") == 0 and delta.get("token_status") == "complete":
+            measured_zero = True
         usage.merge(combined, delta)
-    if gap and "tokens" in combined:
-        combined["token_status"] = "partial"
     # An unchanged counter alongside an unusable baseline is no evidence
     # of a measured zero. Preserve a direct zero even on a partial turn.
-    if combined.get("tokens") == 0 and combined["token_status"] == "partial" and "tokens" not in stream:
+    if (
+        combined.get("tokens") == 0
+        and combined["token_status"] == "partial"
+        and not measured_zero
+        and "tokens" not in stream
+    ):
         combined.pop("tokens")
     metrics.update(combined)
 

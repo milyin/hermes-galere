@@ -39,17 +39,26 @@ def mixed():
     not all(map(shutil.which, ("codex", "copilot", "gh"))), reason="requires both CLIs and gh"
 )
 @pytest.mark.parametrize(
-    "tool,answer,total,status",
+    "tool,answer,expected",
     [
-        ((1, 1), (1, 1), 4, "complete"),
-        ((3, 1), None, 4, "partial"),
-        (None, (3, 1), 4, "partial"),
+        ((1, 1), (1, 1), (4, 2, 2, "complete")),
+        ((40, 8), (10, 3), (61, 50, 11, "complete")),
+        ((40, 8), dict(input_tokens=10), (48, 50, 8, "partial")),
+        (dict(input_tokens=10), (40, 8), (48, 50, 8, "partial")),
+        # These histories have the same counters and message outputs, but
+        # only one call reported input. The CLI does not identify which.
+        ((40, 8), dict(output_tokens=3), (None, 40, 11, "partial")),
+        (dict(output_tokens=8), (40, 3), (None, 40, 11, "partial")),
+        (dict(output_tokens=3), (40, 8), (None, 40, 11, "partial")),
+        ((3, 1), None, (None, 3, 1, "partial")),
+        (None, (3, 1), (None, 3, 1, "partial")),
+        (dict(input_tokens=3), dict(output_tokens=1), (None, 3, 1, "partial")),
         # The CLI also emits 4/0 when only input was supplied.
-        ((4, 0), None, None, "partial"),
-        (dict(input_tokens=4), None, None, "partial"),
+        ((4, 0), None, (None, 4, None, "partial")),
+        (dict(input_tokens=4), None, (None, 4, None, "partial")),
     ],
 )
-def test_real_mixed_pipeline_and_held_conversation(tmp_path, monkeypatch, tool, answer, total, status):
+def test_real_mixed_pipeline_and_held_conversation(tmp_path, monkeypatch, tool, answer, expected):
     """Use the production supervisor, real Git, gh and both native session stores."""
     lab = Lab(tmp_path / "store", workers=mixed())
     original = repo(tmp_path / "repo")
@@ -120,10 +129,9 @@ Path(sys.argv[2]).write_text(os.environ['GH_CONFIG_DIR'])
         assert dev["thread"] != review["thread"]
         assert ", copilot, gpt-5.4, medium" in second["config"]["signature"]
         assert calls[1]["reasoning"]["effort"] == "medium"
-        assert second["metrics"].get("tokens") == total
-        if total is None:
-            assert second["metrics"]["input"] == 4 and "output" not in second["metrics"]
-        assert second["metrics"]["token_status"] == status
+        assert (
+            tuple(second["metrics"].get(k) for k in ("tokens", "input", "output", "token_status")) == expected
+        )
         assert marker.exists() and not Path(marker.read_text()).exists()
         assert lab.board()[card]["phase"] == "approval"
         lab.operator("card.take", card=card)
@@ -280,7 +288,7 @@ def test_native_turn_requires_a_matching_result_and_ignores_nested_answers(tmp_p
 
     def answer(items):
         calls = copilot._Calls()
-        return copilot._answer(items, lab.store, run, log, thread, thread, calls), calls.summary()[0]
+        return copilot._answer(items, lab.store, run, log, thread, thread, calls), calls.summary()
 
     text, metrics = answer(events)
     assert text == "final-reply" and metrics == dict(output=12, token_status="partial")
@@ -320,6 +328,36 @@ def test_reasoning_none_can_be_an_explicit_setting_or_no_control():
             assert "--model" in args and model in args
 
 
+def supervised_copilot(tmp_path, monkeypatch, events, models):
+    """Run one scripted CLI invocation through the production supervisor and collector."""
+    from contextlib import nullcontext
+
+    workers = mixed()
+    workers["Developer"].update(harness="copilot", model="gpt-5.4")
+    lab = Lab(tmp_path / "store", workers=workers)
+    lab.create()
+    run = lab.engine.reserve_next(lab.project)
+    apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture"})
+
+    def process(args, *_args, **kwargs):
+        thread = next(arg.split("=")[1] for arg in args if arg.startswith("--session-id="))
+        if models is not None:
+            path = Path(args[args.index("--usage-output-file") + 1])
+            report = dict(sessionStartTime="start", totalUserRequests=1, modelMetrics=models)
+            path.write_text(json.dumps(report))
+        return nullcontext(SimpleNamespace(thread=thread, wait=lambda **_: 0))
+
+    monkeypatch.setattr(copilot, "check_access", lambda *_: ACCESS)
+    monkeypatch.setattr(copilot, "_process", process)
+    monkeypatch.setattr(copilot, "_events", lambda proc, *_: events(proc, run))
+    runtime.supervise(
+        lab.store, run["id"], apps=apps, prepare=lambda *_: (tmp_path, dict(GH_CONFIG_DIR=str(tmp_path)), [])
+    )
+    assert lab.engine.collect(run["request"])
+    with lab.store.transaction(read=True) as tx:
+        return tx.run(run["id"])
+
+
 @pytest.mark.parametrize(
     "outcome,output_only",
     [
@@ -341,30 +379,16 @@ def test_reasoning_none_can_be_an_explicit_setting_or_no_control():
 def test_supervised_copilot_usage_survives_failure_and_validation(
     tmp_path, monkeypatch, outcome, output_only
 ):
-    from contextlib import nullcontext
-
-    workers = mixed()
-    workers["Developer"].update(harness="copilot", model="gpt-5.4")
-    lab = Lab(tmp_path / "store", workers=workers)
-    lab.create()
-    run = lab.engine.reserve_next(lab.project)
-    apps = SimpleNamespace(grants=lambda *_: {"demo/project": "fixture"})
     counts = dict(inputTokens=40, outputTokens=8)
     failed = outcome in ("failed", "file", "stale", "helper", "gap", "gap-no-file")
+    models = None
+    if outcome in ("file", "explicit", "stale", "helper", "gap"):
+        snapshot = dict(inputTokens=0, outputTokens=0) if outcome == "stale" else counts
+        models = {"gpt-5.4": dict(usage=snapshot)}
+        if outcome == "helper":
+            models["helper"] = dict(usage=dict(totalTokens=2))
 
-    def process(args, *_args, **kwargs):
-        thread = next(arg.split("=")[1] for arg in args if arg.startswith("--session-id="))
-        if outcome in ("file", "explicit", "stale", "helper", "gap"):
-            snapshot = dict(inputTokens=0, outputTokens=0) if outcome == "stale" else counts
-            path = Path(args[args.index("--usage-output-file") + 1])
-            models = {"gpt-5.4": dict(usage=snapshot)}
-            if outcome == "helper":
-                models["helper"] = dict(usage=dict(totalTokens=2))
-            report = dict(sessionStartTime="start", totalUserRequests=1, modelMetrics=models)
-            path.write_text(json.dumps(report))
-        return nullcontext(SimpleNamespace(thread=thread, wait=lambda **_: 0))
-
-    def events(proc, *_):
+    def events(proc, run):
         yield dict(type="session.start", data=dict(sessionId=proc.thread))
         yield dict(type="assistant.turn_start", data=dict(turnId="0"))
         if output_only == "first":
@@ -387,15 +411,7 @@ def test_supervised_copilot_usage_survives_failure_and_validation(
             yield dict(type="session.error", data=dict(message="failed"))
         yield dict(type="result", exitCode=int(failed), sessionId=proc.thread, usage=dict(totalTokens=5000))
 
-    monkeypatch.setattr(copilot, "check_access", lambda *_: ACCESS)
-    monkeypatch.setattr(copilot, "_process", process)
-    monkeypatch.setattr(copilot, "_events", events)
-    runtime.supervise(
-        lab.store, run["id"], apps=apps, prepare=lambda *_: (tmp_path, dict(GH_CONFIG_DIR=str(tmp_path)), [])
-    )
-    assert lab.engine.collect(run["request"])
-    with lab.store.transaction(read=True) as tx:
-        saved = tx.run(run["id"])
+    saved = supervised_copilot(tmp_path, monkeypatch, events, models)
     assert saved["state"] == ("finished" if outcome in ("ready", "explicit") else "failed"), saved["message"]
     assert ("validation" in saved["metrics"]) == (outcome == "invalid")
     if failed:
@@ -406,6 +422,40 @@ def test_supervised_copilot_usage_survives_failure_and_validation(
     assert saved["metrics"]["token_status"] == (
         "partial" if output_only or outcome.startswith("gap") else "complete"
     )
+
+
+@pytest.mark.parametrize("with_file", [False, True])
+@pytest.mark.parametrize(
+    "first,second,total,status",
+    [
+        (dict(inputTokens=40, outputTokens=8), dict(inputTokens=10), 48, "partial"),
+        (dict(inputTokens=40, outputTokens=8), dict(outputTokens=3), 48, "partial"),
+        (dict(inputTokens=10), dict(outputTokens=3), None, "partial"),
+        (dict(inputTokens=40, outputTokens=8, totalTokens=51), dict(inputTokens=10), 51, "partial"),
+        (dict(inputTokens=40, outputTokens=8), dict(inputTokens=10, outputTokens=3), 61, "complete"),
+    ],
+)
+def test_failed_calls_preserve_individual_totals(
+    tmp_path, monkeypatch, first, second, total, status, with_file
+):
+    components = {key: first.get(key, 0) + second.get(key, 0) for key in ("inputTokens", "outputTokens")}
+    models = {"gpt-5.4": dict(usage=components)} if with_file else None
+
+    def events(proc, run):
+        yield dict(type="session.start", data=dict(sessionId=proc.thread))
+        for turn, record in zip(("0", "1"), (first, second)):
+            yield dict(type="assistant.turn_start", data=dict(turnId=turn))
+            yield dict(type="session.usage_record", data=dict(usage=record), id=turn)
+            yield dict(
+                type="assistant.message", data=dict(content="reply", outputTokens=record.get("outputTokens"))
+            )
+        yield dict(type="result", exitCode=1, sessionId=proc.thread)
+
+    saved = supervised_copilot(tmp_path, monkeypatch, events, models)
+    assert saved["state"] == "failed" and "Copilot did not complete" in saved["message"]
+    metrics = saved["metrics"]
+    assert metrics.get("tokens") == total and metrics["token_status"] == status
+    assert (metrics["input"], metrics["output"]) == (components["inputTokens"], components["outputTokens"])
 
 
 def test_session_delta_excludes_direct_chats_and_incomplete_snapshots(tmp_path):
@@ -555,6 +605,10 @@ def test_incomplete_model_report_preserves_other_calls_without_inflating_resume(
         "derived",
         "supplied",
         "new-helper",
+        "new-zero",
+        "measured-zero",
+        "helper-idle",
+        "helper-unmeasured",
     ],
 )
 def test_failed_copilot_correction_counts_each_attempt(tmp_path, monkeypatch, scenario):
@@ -582,6 +636,14 @@ def test_failed_copilot_correction_counts_each_attempt(tmp_path, monkeypatch, sc
                 counts["totalTokens"] = 51 if n == 1 else 99
         elif scenario == "new-helper" and n == 2:
             models["helper"] = dict(requests=dict(count=1), usage=dict(inputTokens=10, outputTokens=2))
+        elif scenario in ("new-zero", "measured-zero") and n == 2:
+            helper = dict(inputTokens=0, outputTokens=0)
+            if scenario == "measured-zero":
+                helper["totalTokens"] = 0
+            models["helper"] = dict(requests=dict(count=1), usage=helper)
+        elif scenario in ("helper-idle", "helper-unmeasured"):
+            requests = 1 if scenario == "helper-idle" else n
+            models["helper"] = dict(requests=dict(count=requests), usage=dict(inputTokens=10, outputTokens=2))
         elif scenario == "both-empty" or (scenario == "new-empty" and n == 2):
             models["helper"] = {}
         elif scenario == "main-empty":
@@ -595,9 +657,15 @@ def test_failed_copilot_correction_counts_each_attempt(tmp_path, monkeypatch, sc
         yield dict(type="session.start" if first else "session.resume", data=dict(sessionId=proc.thread))
         yield dict(type="assistant.turn_start", data=dict(turnId="0"))
         counts = dict(inputTokens=40, outputTokens=8)
-        if scenario in ("helper", "small-helper"):
+        if scenario in ("helper", "small-helper", "helper-idle", "helper-unmeasured"):
             counts["totalTokens"] = 51
-        if scenario in ("regular", "stale", "helper", "small-helper", "new-helper"):
+        if "totalTokens" in counts or scenario in (
+            "regular",
+            "stale",
+            "new-helper",
+            "new-zero",
+            "measured-zero",
+        ):
             yield dict(type="session.usage_record", data=dict(usage=counts))
         yield dict(type="assistant.message", data=dict(content="invalid"))
         yield dict(type="result", exitCode=0 if first else 1, sessionId=proc.thread)
@@ -621,13 +689,16 @@ def test_failed_copilot_correction_counts_each_attempt(tmp_path, monkeypatch, sc
     assert len(attempts) == 2 and attempts[0] == attempts[1]
     assert saved["state"] == "failed" and "Copilot did not complete" in saved["message"]
     metrics = saved["metrics"]
-    assert metrics["token_status"] == ("partial" if scenario.endswith("empty") else "complete")
+    partial = scenario.endswith("empty") or scenario in ("new-zero", "helper-unmeasured")
+    assert metrics["token_status"] == ("partial" if partial else "complete")
     expected = {
         "helper": (126, 100, 20),
         "small-helper": (106, 82, 18),
         "derived": (99, 80, 16),
         "supplied": (99, 80, 16),
         "new-helper": (108, 90, 18),
+        "helper-idle": (114, 90, 18),
+        "helper-unmeasured": (114, 90, 18),
     }
     assert (metrics["tokens"], metrics["input"], metrics["output"]) == expected.get(scenario, (96, 80, 16))
 
