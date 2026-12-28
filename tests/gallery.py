@@ -624,7 +624,13 @@ def gallery(w, folder):
     w.has("Global · 2 / 3")
     decisions = w.root.locator(".gl-line").filter(has=w.page.get_by_role("button", name="View card"))
     expect(decisions.filter(has_text="Remember the selected project")).to_contain_text("PORT-41")
-    capture("overview")
+    w.root.locator(".gl-metrics button").filter(has_text="Worker slots").click()
+    expect(w.field("Running tasks only")).to_be_checked()
+    expect(w.root.locator(".gl-task-row")).to_have_count(2)
+    expect(w.root.locator(".gl-task-row .gl-lane-name small")).to_have_text(
+        ["312 tokens · partial", "Tokens pending"]
+    )
+    capture("running-cards", 560, width=1000)
     w.nav("Project")
     capture("project-navigation", 388, width=668)
     w.field("Project priority").fill("9")
@@ -800,6 +806,9 @@ def gallery(w, folder):
     w.has("Build tools")
     expect(decisions.filter(has_text="Link failed checks")).to_contain_text("PORT-43")
     capture("projects", 640)
+    w.click("Portside")
+    expect(decisions.filter(has_text="Remember the selected project")).to_contain_text("PORT-41")
+    capture("overview")
     w.nav("Cards")
     w.click("List")
     w.click("Filter")
@@ -807,6 +816,10 @@ def gallery(w, folder):
     w.click("Done")
     w.has("Publish the migration checklist")
     capture("all-cards")
+    w.nav("Projects")
+    w.click("Awaiting approval · Portside · 2")
+    expect(w.root.locator(".gl-card-table tbody .gl-name")).to_have_count(2)
+    capture("project-approvals", 500, width=1180)
     assert not w.failures
 
 

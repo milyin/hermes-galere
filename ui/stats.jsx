@@ -8,6 +8,7 @@ import {
   Button,
   CardRef,
   cardLabel,
+  Check,
   Doc,
   Empty,
   Help,
@@ -543,8 +544,10 @@ function TimelineProject({ project, stats, folded, onFold, lane, track }) {
     )
   }
   function taskRows() {
-    const tasks = stats.lanes.filter((r) => r.project === project.id)
-    if (!tasks.length) return <p>No cards in this interval.</p>
+    const tasks = stats.lanes.filter((r) => r.project === project.id && (!stats.runningOnly || r.running_worker))
+    if (!tasks.length) {
+      return <p>{stats.runningOnly ? 'No cards in this interval are running now.' : 'No cards in this interval.'}</p>
+    }
     return tasks.map((row) => lane(events.filter((r) => r.card === row.id), row.title, row))
   }
   function runRows() {
@@ -858,10 +861,10 @@ function TimelineGraph({ stats, projects, folded, setFolded, select, showGroup }
   )
 }
 
-function Timeline({ stats: data, projects, list, folded, setFolded, project }) {
+function Timeline({ stats: data, projects, list, folded, setFolded, project, runningOnly }) {
   const { open } = useApp()
   const disk = useQuery('workspace_usage', { project }, 60000)
-  const stats = { ...data, disk }
+  const stats = { ...data, disk, runningOnly }
   const [selected, select] = useState()
   const [group, showGroup] = useState()
   return (
@@ -1202,6 +1205,7 @@ export function Stats() {
   const [step, shift] = useState(0)
   const [view, set] = useState(destination?.tab || 'Timeline')
   const [folded, setFolded] = useState({})
+  const [runningOnly, setRunningOnly] = useState(!!destination?.running)
   const history = view === 'Runs and skips' || view === 'Event journal'
   const data = useQuery(history ? null : 'stats', { project: scope, span, step }, 15000)
   const projects = state.projects
@@ -1211,6 +1215,7 @@ export function Stats() {
   return (
     <Tabs
       label="Statistics"
+      focusOnMount={!!destination?.running}
       items={tabs}
       selected={view}
       choose={set}
@@ -1254,6 +1259,9 @@ export function Stats() {
             />
             {!!step && <Button onClick={() => shift(0)}>Now</Button>}
           </div>
+          {view === 'Timeline' && (
+            <Check checked={runningOnly} onChange={setRunningOnly}>Running tasks only</Check>
+          )}
           {data && (
             <small>
               {timeWindow.formatRange(data.start * 1000, data.end * 1000)} · {timeWindow.resolvedOptions().timeZone}
@@ -1278,6 +1286,7 @@ export function Stats() {
             projects={projects}
             folded={folded}
             setFolded={setFolded}
+            runningOnly={runningOnly}
             list={view === 'Events'}
           />
         ) : (

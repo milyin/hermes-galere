@@ -30,8 +30,6 @@ import styles from './styles.css'
 const pages = { Projects, Cards, 'Merge Queues': MergeQueues, Stats, Forum, Settings }
 const projectPages = {
   Overview: { label: 'Overview', component: Overview },
-  ProjectCards: { label: 'Cards', component: Cards },
-  ProjectQueues: { label: 'Merge Queues', component: MergeQueues },
   Workflow: { label: 'Workflow', component: Workflow },
   Project: { label: 'Settings', component: ProjectPage },
 }
@@ -54,7 +52,7 @@ function ProjectView({ page, visit, projectId }) {
       selected={label}
       choose={(next) => go(projectTabs[next])}
     >
-      <Page key={visit} scoped projectId={projectId} />
+      <Page key={visit} />
     </Tabs>
   )
 }
@@ -126,13 +124,12 @@ function App({ ctx, selection }) {
   const [state, setState] = useState()
   const [project, setProject] = useState('')
   const [page, setPage] = useState('Projects')
-  const globalList = ['Projects', 'Cards', 'Merge Queues', 'Stats'].includes(page)
-  const installation = globalList || page === 'ProjectQueues'
+  const installation = ['Projects', 'Cards', 'Merge Queues', 'Stats'].includes(page)
   const [{ destination, visit }, jump] = useState({ destination: '', visit: 0 })
   const [stack, setStack] = useState([])
   // A shared queue stays on the project the operator visited. Only the open
   // sheets need the owning project's full workflow and card data.
-  const sheetOwner = page === 'ProjectQueues' ? stack[0]?.project : undefined
+  const sheetOwner = page === 'Merge Queues' ? stack[0]?.project : undefined
   const overviewProject = sheetOwner || project
   const [pending, busy] = useState(false)
   const [revision, reload] = useState(0)
@@ -149,7 +146,7 @@ function App({ ctx, selection }) {
   const [confirmation, confirm] = useState()
   const drafts = useRef(new Set())
   const pipelineSelection = useRef(new Map())
-  const cardQueries = useRef(new Map())
+  const [cardQuery, setCardQuery] = useState('')
   const runFilters = useRef(new Map())
   const writing = useRef(false)
   const seq = useRef(0)
@@ -367,7 +364,7 @@ function App({ ctx, selection }) {
       // Nested editors then use the same local config and dependency choices as Overview.
       const owner = data.project || data.row?.project ||
         (data.card && state.allCards?.find((row) => row.id === data.card)?.project)
-      if (globalList && owner && state.boards?.[owner]) setProject(owner)
+      if (installation && page !== 'Merge Queues' && owner && state.boards?.[owner]) setProject(owner)
       setStack((s) => [...s, { kind, ...data }])
     }
     if (kind === 'wizard') guard(show)
@@ -463,7 +460,8 @@ function App({ ctx, selection }) {
     project: current,
     destination,
     pipelineSelection,
-    cardQueries,
+    cardQuery,
+    setCardQuery,
     runFilters,
     drafts,
     guard,

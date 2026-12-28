@@ -173,25 +173,35 @@ def scenarios(w):
     check_intake(portside, "PORT", 1280, 980)
     shared_issue()
 
-    # Each project tab has its own Filter text. An Overview shortcut bypasses it.
-    navigate("Projects")
-    press("Portside")
-    w.tab("Cards")
-    press("Filter")
-    expect(w.field("Search cards")).to_have_value("")
-    w.field("Search cards").fill("usage")
-    dismiss_filter()
-    expect(board.locator(".gl-name")).to_have_text(["Document usage"])
-    w.tab("Overview")
-    press("Open cards 3")
-    expect(board.locator(".gl-name")).to_have_count(3)
-    w.tab("Overview")
-    w.tab("Cards")
-    expect(board.locator(".gl-name")).to_have_text(["Document usage"])
-    navigate("Cards")
-    press("Filter")
-    expect(w.field("Search cards")).to_have_value("rotation")
-    dismiss_filter()
+    # Project shortcuts bypass the combined board's saved query and issue wait.
+    port, _, pending, *_ = portside
+    for overview in (False, True):
+        navigate("Projects")
+        if overview:
+            press("Portside")
+            press("Open cards 3")
+        else:
+            press("Open cards · Portside · 3")
+        expect(board.locator(".gl-name")).to_have_count(3)
+        press("Filter")
+        expect(w.field("Search cards")).to_have_value("")
+        expect(w.field("Project")).to_have_value(port.project)
+        expect(waiting).to_have_value("")
+        w.field("Search cards").fill("usage")
+        dismiss_filter()
+        expect(board.locator(".gl-name")).to_have_text(["Document usage"])
+        if overview:
+            navigate("Projects")
+            navigate("Cards")
+            press("Filter")
+        else:
+            press("Filter")
+            press("Open cards")
+        expect(w.field("Search cards")).to_have_value("rotation")
+        expect(w.field("Project")).to_have_value("")
+        expect(waiting).to_have_value(pending)
+        dismiss_filter()
+        expect(board.locator(".gl-name")).to_have_count(2)
 
     check_intake(handbook, "HAND", 320, 610)
 
