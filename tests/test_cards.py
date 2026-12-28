@@ -689,6 +689,10 @@ def test_example(tmp_path):
     assert not data.exists()
     data.write_bytes(b"x" * 1048576)
     if os.environ["CASE"] == "wait":
+        (tmp_path / "linked").hardlink_to(Path("saved/inputs"))
+        (tmp_path / "link").symlink_to(Path("saved").resolve(), target_is_directory=True)
+        tmp_path.chmod(0o555)
+        (work.parent / "diagnostic.log").write_text("keep")
         Path("ready").write_text(str(data))
         time.sleep(60)
     assert os.environ["CASE"] != "fail", "preserve this diagnosis"
@@ -701,6 +705,12 @@ def test_example(tmp_path):
     outside = tmp_path / "outside"
     (outside / ".galere-pytest-work").mkdir(parents=True)
     (root / "run-link").symlink_to(outside)
+    saved = checkout / "saved"
+    saved.mkdir()
+    original = saved / "inputs"
+    original.write_text("shared data")
+    original.chmod(0o444)
+    saved.chmod(0o555)
     args = [sys.executable, "-m", "pytest", "-q"]
 
     def options(case):
@@ -708,7 +718,13 @@ def test_example(tmp_path):
         outer.mkdir()
         return dict(
             cwd=checkout,
-            env=dict(os.environ, CASE=case, TMPDIR=str(outer), PYTEST_DISABLE_PLUGIN_AUTOLOAD="1"),
+            env=dict(
+                os.environ,
+                CASE=case,
+                TMPDIR=str(outer),
+                PYTHONPATH=str(Path(__file__).resolve().parents[1]),
+                PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+            ),
         )
 
     with subprocess.Popen(args, **options("wait")) as active:
@@ -729,14 +745,23 @@ def test_example(tmp_path):
             active.kill()
 
     assert data.exists()
+    assert data.parent.stat().st_mode & 0o777 == 0o555
+    (log,) = root.glob("run-*/diagnostic.log")
+    subprocess.run(args + ["--collect-only"], check=True, timeout=30, **options("recover"))
+    assert list(log.parent.iterdir()) == [log]
+    assert log.read_text() == "keep"
+    assert saved.stat().st_mode & 0o777 == 0o555
+    assert original.stat().st_mode & 0o777 == 0o444
+    assert original.read_text() == "shared data"
+    saved.chmod(0o755)
     subprocess.run(args, check=True, timeout=30, **options("pass"))
-    assert set(root.iterdir()) == {unrelated, root / "run-link"}
+    assert set(root.iterdir()) == {unrelated, root / "run-link", log.parent}
     assert (unrelated / "notes").exists()
     assert (outside / ".galere-pytest-work").is_dir()
     subprocess.run(args + ["--basetemp=../outside"], check=True, timeout=30, **options("explicit"))
     assert (outside / ".galere-pytest-work").is_dir()
     assert not list((outside / ".galere-tests").iterdir())
-    for case in ("wait", "fail", "pass", "explicit"):
+    for case in ("wait", "fail", "recover", "pass", "explicit"):
         assert not list((tmp_path / case).iterdir())
 
 

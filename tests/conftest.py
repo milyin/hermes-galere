@@ -1,13 +1,15 @@
 """Keep pytest homes and child-process scratch private to one run beside this checkout."""
 
+import errno
 import fcntl
 import os
-import shutil
 import tempfile
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 import pytest
+
+from galere import workspace
 
 CHECKOUT = Path(__file__).resolve().parents[1]
 WORK = ".galere-pytest-work"
@@ -26,8 +28,14 @@ def locked(directory):
 def clean(directory):
     # The work directory doubles as the ownership marker. Keep it until last,
     # even if interrupted during cleanup. Never recurse into sibling files.
-    shutil.rmtree(directory / WORK)
-    directory.rmdir()
+    # Use the same directory-only permission repair as card cleanup.
+    workspace._remove(directory / WORK)
+    try:
+        directory.rmdir()
+    except OSError as exc:
+        # A diagnostic beside the marker belongs to the caller.
+        if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):
+            raise
 
 
 @contextmanager
