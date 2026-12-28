@@ -11,6 +11,7 @@ import {
   IssueList,
   Problem,
   useDismiss,
+  useListFocus,
   Input,
   IntakeOff,
   hasIntake,
@@ -995,6 +996,7 @@ export function Cards({ scoped = false }) {
   const [query, search] = useState('')
   const [boardQuery, setBoardQuery] = useState('')
   const toolbarSearch = useRef()
+  const filterButton = useRef()
   const filterSearch = useRef()
   const storageKey = scoped ? 'cardFacts.' + state.project.id : 'cardFacts.all'
   const [view, setView] = useState(() => {
@@ -1006,6 +1008,7 @@ export function Cards({ scoped = false }) {
   })
   const [shortcut, choose] = useState(destination)
   const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery)
+  const onListFocus = useListFocus(searching ? toolbarSearch : filterButton)
   const columns = columnKeys.filter((key) => !view.hidden.includes(key))
   function applyToolbarSearch(value, target = toolbarSearch) {
     // The action button disappears when the results change.
@@ -1058,6 +1061,7 @@ export function Cards({ scoped = false }) {
           onChange={(event) => setBoardQuery(event.target.value)}
         />
         <ListDialog
+          buttonRef={filterButton}
           active={active}
           summary={
             <>
@@ -1125,6 +1129,7 @@ export function Cards({ scoped = false }) {
         {rows.length ? (
           <ListTable
             name="Cards"
+            onFocus={onListFocus}
             region={tree ? 'Cards by dependency' : 'Cards by priority'}
             className={tree ? 'gl-card-table gl-card-tree' : 'gl-card-table'}
             style={tree ? { '--columns': span - 1, '--levels': levels } : undefined}

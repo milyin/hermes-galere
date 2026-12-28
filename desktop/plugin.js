@@ -1,4 +1,4 @@
-const GALERE_BUILD = "27424e6e838bd94f";
+const GALERE_BUILD = "cf6160bc8ca16f71";
 // main.jsx
 import React23, { useCallback as useCallback2, useEffect as useEffect16, useRef as useRef11, useState as useState21, useSyncExternalStore as useSyncExternalStore2 } from "react";
 import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA } from "@hermes/plugin-sdk";
@@ -563,12 +563,34 @@ function EditSheet({ name, dirty, close, save, action, disabled, wide, children 
     children
   );
 }
-function ListDialog({ name = "Filter", active, summary, clear, selectAll, restore, children }) {
+function useListFocus(fallback) {
+  const focused = useRef();
+  useLayoutEffect(() => {
+    if (!focused.current || focused.current.isConnected) return;
+    if (fallback.current?.closest("[inert]")) return;
+    focused.current = null;
+    if (document.activeElement === document.body) fallback.current?.focus();
+  });
+  return (event) => {
+    focused.current = event.target;
+  };
+}
+function ListDialog({
+  name = "Filter",
+  active,
+  summary,
+  clear,
+  selectAll,
+  restore,
+  buttonRef,
+  children
+}) {
   const [visible, show] = useState(false);
   const close = () => show(false);
   return /* @__PURE__ */ React.createElement(React.Fragment, null, summary && /* @__PURE__ */ React.createElement("small", { className: "gl-list-count", role: "status" }, summary), /* @__PURE__ */ React.createElement(
     Button,
     {
+      ref: buttonRef,
       "aria-haspopup": "dialog",
       "aria-description": active ? "Custom settings active" : void 0,
       tone: active ? "gl-list-custom" : "",
@@ -3436,6 +3458,7 @@ function Cards({ scoped = false }) {
   const [query, search] = useState7("");
   const [boardQuery, setBoardQuery] = useState7("");
   const toolbarSearch = useRef5();
+  const filterButton = useRef5();
   const filterSearch = useRef5();
   const storageKey = scoped ? "cardFacts." + state.project.id : "cardFacts.all";
   const [view, setView] = useState7(() => {
@@ -3447,6 +3470,7 @@ function Cards({ scoped = false }) {
   });
   const [shortcut, choose] = useState7(destination);
   const { rows, filters, active, searching } = cardBoard(cards, view.filters, shortcut, query, boardQuery);
+  const onListFocus = useListFocus(searching ? toolbarSearch : filterButton);
   const columns = columnKeys.filter((key) => !view.hidden.includes(key));
   function applyToolbarSearch(value, target = toolbarSearch) {
     target.current.focus();
@@ -3493,6 +3517,7 @@ function Cards({ scoped = false }) {
     /* @__PURE__ */ React9.createElement(
       ListDialog,
       {
+        buttonRef: filterButton,
         active,
         summary: /* @__PURE__ */ React9.createElement(React9.Fragment, null, rows.length, " of ", cards.length, " cards", searching && /* @__PURE__ */ React9.createElement(React9.Fragment, null, /* @__PURE__ */ React9.createElement("br", null), "Filters paused")),
         clear: () => {
@@ -3553,6 +3578,7 @@ function Cards({ scoped = false }) {
     ListTable,
     {
       name: "Cards",
+      onFocus: onListFocus,
       region: tree ? "Cards by dependency" : "Cards by priority",
       className: tree ? "gl-card-table gl-card-tree" : "gl-card-table",
       style: tree ? { "--columns": span - 1, "--levels": levels2 } : void 0,
