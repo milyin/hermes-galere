@@ -138,7 +138,9 @@ An absent status gives no completeness guarantee, including for historical runs.
 
 Copilot’s `copilot_usage` snapshot holds cumulative counters by model. Exclude it from sums. Galère compares consecutive requests from the same session, reconciles the configured model with streamed counts, then adds independent helper counts. If a helper omits usage, the main model’s measured change still counts. A session sum alone cannot fill a known gap between a tool call and its answer. Only comparable counters are subtracted. For example, if the previous snapshot supplied a total and the next one omits it, Galère adds the changes in input and output when both are available.
 
-After a gap in request numbers, the snapshot establishes a new baseline so direct chats stay outside the run. Galère keeps current call records. It can recover the final call from the file when its positive output matches the current assistant message and the cumulative counters support it. An output-only message without a matching report contributes to `output` and leaves the total partial.
+A zero in one Copilot session counter can mean that the provider omitted that component. Galère keeps the measured component and leaves the count partial unless a total or independent evidence supports the zero. On consecutive requests, a change from positive last input to zero with matching message output can confirm zero input. Last output resets to zero even when omitted. For example, after a 1 + 1 report, a correction with only 3 output leaves 2 tokens, 1 input and 4 output with `partial` status.
+
+After a gap in request numbers, Galère uses the snapshot only as a new baseline. Even a matching message output can appear beside input carried over from a direct chat. Current per-call records still count. An output-only message adds to `output` and leaves the run partial.
 
 ### Preview a configuration edit
 

@@ -39,15 +39,17 @@ def mixed():
     not all(map(shutil.which, ("codex", "copilot", "gh"))), reason="requires both CLIs and gh"
 )
 @pytest.mark.parametrize(
-    "tool,answer,status",
+    "tool,answer,total,status",
     [
-        ((1, 1), (1, 1), "complete"),
-        ((3, 1), None, "partial"),
-        (None, (3, 1), "partial"),
-        ((4, 0), None, "partial"),
+        ((1, 1), (1, 1), 4, "complete"),
+        ((3, 1), None, 4, "partial"),
+        (None, (3, 1), 4, "partial"),
+        # The CLI also emits 4/0 when only input was supplied.
+        ((4, 0), None, None, "partial"),
+        (dict(input_tokens=4), None, None, "partial"),
     ],
 )
-def test_real_mixed_pipeline_and_held_conversation(tmp_path, monkeypatch, tool, answer, status):
+def test_real_mixed_pipeline_and_held_conversation(tmp_path, monkeypatch, tool, answer, total, status):
     """Use the production supervisor, real Git, gh and both native session stores."""
     lab = Lab(tmp_path / "store", workers=mixed())
     original = repo(tmp_path / "repo")
@@ -118,7 +120,9 @@ Path(sys.argv[2]).write_text(os.environ['GH_CONFIG_DIR'])
         assert dev["thread"] != review["thread"]
         assert ", copilot, gpt-5.4, medium" in second["config"]["signature"]
         assert calls[1]["reasoning"]["effort"] == "medium"
-        assert second["metrics"]["tokens"] == 4
+        assert second["metrics"].get("tokens") == total
+        if total is None:
+            assert second["metrics"]["input"] == 4 and "output" not in second["metrics"]
         assert second["metrics"]["token_status"] == status
         assert marker.exists() and not Path(marker.read_text()).exists()
         assert lab.board()[card]["phase"] == "approval"
@@ -155,17 +159,25 @@ def test_local_status_never_submits_a_model_turn_or_exposes_credentials(tmp_path
 
 @pytest.mark.skipif(not shutil.which("copilot"), reason="requires Copilot CLI")
 @pytest.mark.parametrize(
-    "direct,second,expected,status",
+    "direct,second,expected",
     [
-        (False, (1, 1), 4, "complete"),
-        (False, None, 2, "partial"),
-        (False, (0, 0), 2, "partial"),
-        (True, (8, 3), 59, "complete"),
-        (True, None, 48, "partial"),
+        ([], (1, 1), (4, 2, 2, "complete")),
+        ([], None, (2, 1, 1, "partial")),
+        ([], (0, 0), (2, 1, 1, "partial")),
+        ([], dict(output_tokens=3), (2, 1, 4, "partial")),
+        ([], (0, 3), (5, 1, 4, "complete")),
+        ([], dict(input_tokens=8), (2, 9, 1, "partial")),
+        ([], (8, 0), (2, 9, 1, "partial")),
+        ([(100, 20)], (8, 3), (48, 40, 11, "partial")),
+        ([(100, 20)], None, (48, 40, 8, "partial")),
+        ([(100, 20)], dict(output_tokens=3), (48, 40, 11, "partial")),
+        # Both histories yield the same CLI counters and message output.
+        ([(100, 10), (8, 10)], dict(output_tokens=3), (48, 40, 11, "partial")),
+        ([(92, 10), (8, 10)], (8, 3), (48, 40, 11, "partial")),
     ],
 )
 def test_scheduled_correction_resumes_then_next_job_starts_fresh(
-    tmp_path, monkeypatch, direct, second, expected, status
+    tmp_path, monkeypatch, direct, second, expected
 ):
     lab = Lab(
         tmp_path / "store",
@@ -195,15 +207,22 @@ def test_scheduled_correction_resumes_then_next_job_starts_fresh(
 
     def with_direct_chat(args, cwd, env, **options):
         if len(calls) == 1 and "--usage-output-file" in args:
-            # One request outside Galère in the same native session.
+            # Requests outside Galère in the same native session.
             command = args[: args.index("--usage-output-file")]
-            subprocess.run(
-                command, cwd=cwd, env=env, input=b"Direct chat", capture_output=True, check=True, timeout=30
-            )
+            for _ in direct:
+                subprocess.run(
+                    command,
+                    cwd=cwd,
+                    env=env,
+                    input=b"Direct chat",
+                    capture_output=True,
+                    check=True,
+                    timeout=30,
+                )
         return process(args, cwd, env, **options)
 
     monkeypatch.setattr(lab, "start", launch)
-    reports = [(40, 8), (100, 20)] if direct else [(1, 1)]
+    reports = [(40, 8), *direct] if direct else [(1, 1)]
     if direct:
         monkeypatch.setattr(copilot, "_process", with_direct_chat)
     with endpoint(respond, reports=[*reports, second, (1, 1)]) as (port, calls):
@@ -215,8 +234,10 @@ def test_scheduled_correction_resumes_then_next_job_starts_fresh(
             with lab.store.transaction(read=True) as tx:
                 result = tx.run(run_id)
                 assert result["state"] == "finished", logs.transcript(lab.store, result)["items"][-4:]
-                assert result["metrics"]["tokens"] == (2 if index else expected)
-                assert result["metrics"]["token_status"] == ("complete" if index else status)
+                reading = tuple(
+                    result["metrics"].get(key) for key in ("tokens", "input", "output", "token_status")
+                )
+                assert reading == ((2, 1, 1, "complete") if index else expected)
                 assert not tx.one("SELECT 1 FROM sessions WHERE id=?", result["session"])
             lab.t += 60
         assert len(calls) == len(reports) + 2 and len(launches) == 2
@@ -423,18 +444,23 @@ def test_session_delta_excludes_direct_chats_and_incomplete_snapshots(tmp_path):
 
 @pytest.mark.parametrize(
     "last_input,last_output,record,total",
-    [(8, 3, None, 11), (8, 4, None, None), (120, 3, None, None), (100, 0, None, None), (8, 3, 13, 13)],
+    [
+        (8, 3, None, None),
+        (8, 4, None, None),
+        (120, 3, None, None),
+        (100, 0, None, None),
+        (8, 3, dict(totalTokens=13), 13),
+        (8, 3, dict(inputTokens=8, outputTokens=3), 11),
+    ],
 )
-def test_direct_gap_requires_fresh_last_call_and_never_recounts_a_record(
-    tmp_path, last_input, last_output, record, total
-):
+def test_direct_gap_uses_only_current_records_and_messages(tmp_path, last_input, last_output, record, total):
     previous = dict(start="start", requests=1, models={"m": dict(input=40, output=8)})
     run = dict(metrics=dict(copilot_usage=previous))
     calls = copilot._Calls()
     calls.start("0")
     calls.message(dict(outputTokens=3))
     if record is not None:
-        calls.record(dict(data=dict(usage=dict(totalTokens=record))))
+        calls.record(dict(data=dict(usage=record)))
     path = tmp_path / "usage.json"
     snapshot = dict(
         sessionStartTime="start",
@@ -449,6 +475,50 @@ def test_direct_gap_requires_fresh_last_call_and_never_recounts_a_record(
     assert metrics.get("tokens") == total
     assert metrics["output"] == 3 and metrics["copilot_usage"]["requests"] == 3
     assert metrics["token_status"] == ("partial" if total is None else "complete")
+
+
+@pytest.mark.parametrize(
+    "counts,record,expected",
+    [
+        (dict(inputTokens=8, outputTokens=0), None, dict(input=8, token_status="partial")),
+        (dict(inputTokens=0, outputTokens=3), None, dict(output=3, token_status="partial")),
+        (
+            dict(inputTokens=8, outputTokens=0, totalTokens=9),
+            None,
+            dict(input=8, tokens=9, token_status="complete"),
+        ),
+        (
+            dict(inputTokens=8, outputTokens=0),
+            dict(inputTokens=8, outputTokens=0),
+            dict(input=8, output=0, tokens=8, token_status="complete"),
+        ),
+        (
+            dict(inputTokens=0, outputTokens=3),
+            dict(inputTokens=0, outputTokens=3),
+            dict(input=0, output=3, tokens=3, token_status="complete"),
+        ),
+    ],
+)
+def test_first_snapshot_zero_requires_independent_evidence(tmp_path, counts, record, expected):
+    path = tmp_path / "usage.json"
+    snapshot = dict(
+        sessionStartTime="start",
+        totalUserRequests=1,
+        modelMetrics={"m": dict(usage=counts)},
+        lastCallInputTokens=counts["inputTokens"],
+        lastCallOutputTokens=counts["outputTokens"],
+    )
+    path.write_text(json.dumps(snapshot))
+    calls = copilot._Calls()
+    calls.start("0")
+    if record:
+        calls.record(dict(data=dict(usage=record)))
+    if counts["outputTokens"]:
+        calls.message(dict(outputTokens=counts["outputTokens"]))
+    metrics = {}
+    copilot._usage(Lab(tmp_path / "store").store, dict(metrics={}, session="first"), path, metrics, calls)
+    assert metrics.pop("copilot_usage")["models"]["m"]["output"] == counts["outputTokens"]
+    assert metrics == expected
 
 
 def test_incomplete_model_report_preserves_other_calls_without_inflating_resume(tmp_path):

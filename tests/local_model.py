@@ -53,7 +53,9 @@ def endpoint(respond, *, reports=None):
                 event("response.output_item.done", output_index=i, item=item)
             response = dict(id=rid, status="completed", output=items)
             counts = reports[index - 1] if reports is not None else (1, 1)
-            if counts is not None:
+            if isinstance(counts, dict):
+                response["usage"] = counts
+            elif counts is not None:
                 inputs, outputs = counts
                 response["usage"] = dict(
                     input_tokens=inputs, output_tokens=outputs, total_tokens=inputs + outputs

@@ -264,22 +264,6 @@ class _Calls:
             usage.merge(result, call)
         return result, gap
 
-    def corroborate_last(self, report, current, previous):
-        # A missing report can leave the preceding input and a zero output
-        # in the file. Require a matching positive output on this message.
-        inputs = report.get("lastCallInputTokens")
-        output = report.get("lastCallOutputTokens")
-        if (
-            usage.valid(inputs)
-            and usage.valid(output)
-            and output > 0
-            and self.outputs.get(self.turn) == output
-            and not self.records[self.turn]
-            and current.get("input", 0) - previous.get("input", 0) >= inputs
-            and current.get("output", 0) - previous.get("output", 0) >= output
-        ):
-            self.records[self.turn].append(usage.report(input=inputs, output=output))
-
 
 def _answer(events, store, run, log, thread, prior, calls):
     started = False
@@ -350,11 +334,24 @@ def _answer(events, store, run, log, thread, prior, calls):
 _COUNTERS = ("input", "output", "cached", "tokens")
 
 
-def _difference(current, previous):
-    """Subtract like counters before deriving a total for this request."""
-    delta = {key: value - previous[key] for key, value in current.items() if key in previous}
+def _model_usage(current, previous, stream, fresh_input_zero):
+    """Derive a total only from independently supported components."""
+    if previous is None:
+        delta = current.copy()
+    else:
+        delta = {key: value - previous[key] for key, value in current.items() if key in previous}
     if any(value < 0 for value in delta.values()):
         return None
+
+    # The CLI initializes both counters to zero and leaves an omitted
+    # component unchanged. Keep a wholly unchanged aggregate ambiguous,
+    # but never turn one positive component into a whole-call total.
+    for key, other in (("input", "output"), ("output", "input")):
+        if delta.get(key) == 0 and delta.get(other):
+            if stream.get(key):
+                return None  # The snapshot contradicts a measured component.
+            if stream.get(key) != 0 and not (key == "input" and fresh_input_zero):
+                del delta[key]
     return usage.report(**delta)
 
 
@@ -415,6 +412,8 @@ def _snapshot(path):
         if not models:
             return
         current["models"] = models
+        if usage.valid(report.get("lastCallInputTokens")):
+            current["last_input"] = report["lastCallInputTokens"]
     except (OSError, KeyError, ValueError, TypeError, AttributeError, RecursionError):
         return  # Accounting trouble must not cause another publication.
     return report, current, first_use
@@ -446,12 +445,22 @@ def _usage(store, run, path, metrics, calls=None):
     if len(models) == 1:
         primary = next(iter(models))
     previous_models = previous.get("models", {})
-    expected = previous.get("requests", 0) + 1
-    if current["requests"] != expected:
-        if current["requests"] > expected and primary in models:
-            calls.corroborate_last(report, models[primary], previous_models.get(primary, {}))
-            metrics.update(calls.summary()[0])
+    if current["requests"] != previous.get("requests", 0) + 1:
+        # Even with matching output, lastCallInputTokens may belong to a
+        # direct chat. Keep only the stream and seed the next comparison.
         return
+
+    # Missing input preserves the last value. A change to zero on a
+    # consecutive, single-call request distinguishes an explicit zero.
+    # Last output, in contrast, resets to zero even when omitted.
+    fresh_input_zero = (
+        len(models) == 1
+        and len(calls.records) == 1
+        and previous.get("last_input", 0) > 0
+        and current.get("last_input") == 0
+        and stream.get("output", 0) > 0
+        and report.get("lastCallOutputTokens") == stream["output"]
+    )
 
     # Compare each model against its own raw counters. An incomplete helper
     # must neither suppress the primary delta nor become a zero baseline.
@@ -463,14 +472,13 @@ def _usage(store, run, path, metrics, calls=None):
         # A first request for a new model is distinct from an older entry
         # with unusable counters. Never assume that entry started at zero.
         new_model = complete_baseline and name in first_use and name not in previous_models
-        if not previous or new_model:
-            delta = usage.report(**counts)
-        else:
+        baseline = None
+        if previous and not new_model:
             baseline = previous_models.get(name, {})
             if "models" not in previous and len(models) == 1:
                 # Earlier versions saved only session-wide counters.
                 baseline = previous
-            delta = _difference(counts, baseline)
+        delta = _model_usage(counts, baseline, stream if name == primary else {}, fresh_input_zero)
         if delta is not None and name == primary:
             delta = _reconcile_usage(stream, delta, calls.explicit)
         if delta is None:
