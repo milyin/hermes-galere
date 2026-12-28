@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from galere import activation, api, host, logs, owner, repairs, scheduler, workspace
+from galere import activation, api, host, logs, owner, repairs, runs, runtime, scheduler, workspace
 from galere.config import InvalidFields, Settings
 from galere.projects import History
 from galere.scheduler import complete, slots
@@ -279,6 +279,134 @@ def test_hottest_cpu_sensor_gates_starts_and_recovers(tmp_path):
     del lab.metrics["cpu_temperatures_c"]
     lab.t += 1
     assert lab.engine.now(lab.project, "intake")
+
+
+@pytest.mark.parametrize("outcome", ["lost", "launch", "claimed", "verification"])
+def test_stats_reservation_and_worker_time(tmp_path, monkeypatch, outcome):
+    lab = Lab(tmp_path)
+    lab.t = 1000
+    lab.create()
+    run = lab.engine.reserve_next(lab.project)
+    wait = 30 if outcome in {"launch", "verification"} else 121
+    lab.t += wait
+
+    def check(work, waiting, status=None):
+        for project_id in ("", lab.project):
+            stats = lab.service.read("stats", dict(project=project_id))
+            (lane,) = stats["lanes"]
+            assert (lane["working"], lane["waiting"]) == (work, waiting)
+            entries = [r for r in stats["timeline"] if r["kind"] == "run"]
+            if status is None:
+                assert not entries and not stats["usage"]
+                continue
+            (entry,) = entries
+            (total,) = stats["usage"]
+            assert entry["run"] == run["id"] and entry["start"] == lab.epoch + 1000 + wait
+            assert total["seconds"] == work and total["runs"] == 1
+            assert total["token_status"] == status
+            assert total["tokens"] == (20 if status == "complete" else None)
+            if status == "complete":
+                assert entry["finish"] == entry["start"] + 7
+                assert lane["run_state"] == "verifying"
+                with lab.store.transaction(read=True) as tx:
+                    assert slots(tx) == slots(tx, lab.project) == 0
+
+    check(0, wait)
+    if outcome in {"lost", "launch"}:
+        if outcome == "lost":
+            assert runtime.Processes(lab.store).observe(run) == "lost"
+            lab.engine.reconcile()
+        else:
+
+            def failed_launch(_run):
+                raise OSError("launch unavailable")
+
+            monkeypatch.setattr(lab, "start", failed_launch)
+            lab.engine.launch(run)
+        (history,) = lab.service.read("runs", dict(project=lab.project))["rows"]
+        assert history["id"] == run["id"] and history["state"] == "failed"
+        check(0, wait)
+        return
+
+    claimed = runs.claim(lab.store, run["id"], 42, lab.now())
+    check(0, wait, "pending")
+    lab.t += 7
+    if outcome == "claimed":
+        complete(lab.store, run["request"], error="turn failed", metrics=dict(token_status="missing"))
+        lab.engine.reconcile()
+        check(7, wait, "missing")
+        return
+
+    assert runs.defer_check(lab.store, claimed, "reply", dict(tokens=20, token_status="complete"))
+    lab.t += 3600
+    check(7, wait + 3600, "complete")
+    monkeypatch.setattr(lab, "start", lambda _run: None)
+    lab.engine.reconcile()
+    check(7, wait + 3600, "complete")
+    assert runs.claim(lab.store, run["id"], 42, lab.now())
+    check(7, wait + 3600, "complete")
+
+
+@pytest.mark.parametrize("duration", [0, 45])
+@pytest.mark.parametrize(
+    "metrics", [dict(tokens=1200, token_status="complete"), dict(token_status="missing")]
+)
+def test_stats_overlapping_runs_and_instant_reports(tmp_path, duration, metrics):
+    lab = Lab(tmp_path)
+    lab.create()
+    lab.t = 999
+    run = lab.engine.reserve_next(lab.project)
+    lab.t += 1
+    reserved = lab.service.read("stats", {})
+    assert not reserved["usage"] and reserved["lanes"][0]["working"] == 0
+    lab.start(run)
+    current = lab.service.read("stats", {})
+    assert current["timeline"][0]["run"] == run["id"]
+    assert current["usage"][0]["token_status"] == "pending"
+    lab.t += duration
+    lab.pending.clear()
+    complete(lab.store, run["request"], error="failed turn", metrics=metrics)
+    lab.engine.reconcile()
+    for project_id in ("", lab.project):
+        for start, included in [(100, False), (1000, True), (1030, bool(duration)), (1045, False)]:
+            lab.t = start + 1800
+            stats = lab.service.read("stats", dict(project=project_id, span=900, step=1))
+            rows = [r for r in stats["timeline"] if r["kind"] == "run"]
+            assert len(stats["usage"]) == len(rows) == int(included)
+            elapsed = max(0, duration - max(0, start - 1000)) if included else 0
+            assert stats["lanes"][0]["working"] == elapsed
+            if included:
+                (group,) = stats["usage"]
+                assert group["seconds"] == elapsed and group["runs"] == 1
+                assert group["tokens"] == metrics.get("tokens")
+                assert group["token_status"] == metrics["token_status"]
+
+
+def test_stats_keeps_known_counts_and_uncertain_history(tmp_path):
+    lab = Lab(tmp_path)
+    for metrics, count, status in [
+        ({}, None, "unknown"),
+        (dict(tokens=0), 0, "unknown"),
+        (dict(tokens=6), 6, "unknown"),
+        (dict(tokens=0, token_status="complete"), 6, "partial"),
+        (dict(token_status="missing"), 6, "partial"),
+        (dict(input=10, token_status="partial"), 6, "partial"),
+        (dict(tokens=12, token_status="partial"), 18, "partial"),
+        (dict(tokens=30, token_status="complete"), 48, "partial"),
+    ]:
+        lab.create()
+        lab.engine.dispatch()
+        run = lab.active("Developer")
+        lab.t += 10
+        lab.pending.clear()
+        complete(lab.store, run["request"], error="failed turn", metrics=metrics)
+        lab.engine.reconcile()
+        for project_id in ("", lab.project):
+            stats = lab.service.read("stats", dict(project=project_id))
+            (group,) = stats["usage"]
+            assert group["tokens"] == count and group["token_status"] == status
+            (entry,) = [row for row in stats["timeline"] if row["kind"] == "run" and row["run"] == run["id"]]
+            assert entry["metrics"] == metrics
 
 
 def test_combined_stats_with_skips_pressure_and_no_charge_for_waiting(tmp_path):

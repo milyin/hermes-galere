@@ -20,6 +20,8 @@ import {
   ListDialog,
   LogLink,
   RunLink,
+  runDuration,
+  runState,
   Pairs,
   Panel,
   Sheet,
@@ -47,6 +49,7 @@ import {
   allFilters, byFact, cardBoard, currentCard, defaultFilters, metrics, prerequisiteOptions,
   priorityOrder, shortcuts,
 } from './card-board.mjs'
+import { tokenReport, tokenText } from './token-usage.mjs'
 import { cardTree } from './card-tree.mjs'
 import { operationName } from './diagnostics'
 import { Topics } from './forum'
@@ -380,7 +383,7 @@ function Runs({ runs, row }) {
             cardLabel(card) || r.job || r.card_name
           )}
           <p>
-            {format(r.start)} · {age((r.finish || state.now) - r.start)} ·{' '}
+            {format(r.start)} · {runDuration(r, state.now)} ·{' '}
             {r.awaiting_collection ? 'Reply received · awaiting scheduler' : status}
           </p>
         </div>
@@ -2287,11 +2290,11 @@ export function Session({ run, card, info }) {
       {meta && (
         <>
           <div className="gl-row">
-            <Tag value={meta.state} />
+            <Tag value={runState(meta)} />
             {!!meta.awaiting_collection && <span>Reply received · awaiting scheduler</span>}
             {meta.result && <b>{meta.result}</b>}
             {format(meta.start, true)}
-            <small>{age((meta.finish || state.now) - meta.start)}</small>
+            <small>{runDuration(meta, state.now)}</small>
           </div>
           {cfg && (
             <Pairs
@@ -2324,7 +2327,7 @@ export function Session({ run, card, info }) {
                 ['Revision', cfg.version],
                 ['Identity', Object.values(cfg.identity || {}).join(', ') || 'Hermes profile'],
                 ['Session', session?.thread || meta.session],
-                ['Tokens', meta.metrics?.tokens],
+                ['Tokens', tokenText(tokenReport(meta))],
                 ['Card disk now', card ? cardDisk(disk, card) : null],
               ].filter(([, v]) => v != null)}
             />

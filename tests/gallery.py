@@ -32,7 +32,27 @@ from galere.store import Error, encode
 from .browser_engine import add_browser_options, browser_target
 from .fake import ISSUE, Forge, item, resolve_reasoning
 from .queues_browser import scenarios as merge_queues
+from .token_stats_browser import forum_turns, standalone
 from .usability import browser
+
+
+def token_lanes(w, folder):
+    forum_turns(w)
+    w.home.now += 1800
+    standalone(w, 42)
+    w.home.now += 3600
+    w.click("Refresh")
+    w.has("≈ 1,200 tokens in view")
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("token-lanes")
+    w.page.set_viewport_size(dict(width=1280, height=1500))
+    timeline = w.root.locator(".gl-timeline")
+    box = timeline.bounding_box()
+    chart = timeline.locator(".gl-axis-row").filter(has_text="Estimated tokens").bounding_box()
+    box["height"] = chart["y"] + chart["height"] - box["y"]
+    w.page.screenshot(path=folder / "token-lanes.png", clip=box)
+    assert not w.failures
 
 
 def review_evidence(w, folder):
@@ -89,7 +109,7 @@ def verification_retry(w, folder):
             links={"task": ISSUE, "report": ISSUE + "#issuecomment-1"},
         )
     )
-    assert runs.defer_check(home.store, run, reply, {"tokens": 20})
+    assert runs.defer_check(home.store, run, reply, {"tokens": 20, "token_status": "complete"})
     home.now += 3600
 
     def press(name):
@@ -131,7 +151,7 @@ def verification_retry(w, folder):
     expect(dialog).to_contain_text("Developer · Verifying reply")
     expect(dialog).to_contain_text("Galère saved the Worker’s reply")
     expect(dialog).to_contain_text("The Worker slot is free")
-    expect(dialog.locator(".gl-line").filter(has_text="Developer")).to_contain_text("Verifying reply")
+    expect(dialog.locator(".gl-line").filter(has_text="Developer")).to_contain_text("7s · Verifying reply")
     w.audit("verifying-reply")
     dialog.screenshot(path=folder / "verifying-reply.png")
     w.page.keyboard.press("Escape")
@@ -141,6 +161,17 @@ def verification_retry(w, folder):
     expect(lane).to_contain_text("Developer · Verifying reply")
     w.field("Project").select_option(project)
     expect(lane).to_contain_text("Developer · Verifying reply")
+    w.tab("Events")
+    w.root.get_by_role("button", name=re.compile("^Inspect .*Verifying reply · 7s · 20 tokens")).click()
+    w.click("View session")
+    session = w.root.get_by_role("dialog", name=re.compile("^Developer · "))
+    expect(session).to_contain_text("Working on the test task")
+    expect(session.locator(".gl-tag").first).to_have_text("Verifying reply")
+    w.page.set_viewport_size(dict(width=1280, height=1120))
+    w.page.mouse.move(1, 1)
+    w.page.evaluate("document.activeElement?.blur()")
+    w.audit("verification-session")
+    session.screenshot(path=folder / "verification-session.png")
     assert not w.failures
 
 
@@ -628,13 +659,13 @@ def gallery(w, folder):
     w.root.get_by_role("slider", name="CPU temperature readings").wait_for()
     w.click("Tasks · Portside")
     w.click("Shared statistics")
-    capture("stats-navigation", 790, width=668)
+    capture("stats-navigation", 840, width=668)
     w.click("Shared statistics")
     w.click("Tasks · Portside")
     capture("stats")
     w.tab("Usage")
     w.root.get_by_role("figure", name="Tokens").wait_for()
-    capture("agent-usage", 842, width=1000)
+    capture("agent-usage", 882, width=1000)
     w.tab("Events")
     w.click("Filter")
     w.field("Find a timeline event").fill("zzzz-missing")
@@ -864,5 +895,7 @@ if __name__ == "__main__":
         issue_wait(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         verification_retry(browser(stack, pw, target, Path(tmp)), args.output)
+    with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
+        token_lanes(browser(stack, pw, target, Path(tmp)), args.output)
     with TemporaryDirectory() as tmp, sync_playwright() as pw, ExitStack() as stack:
         review_evidence(browser(stack, pw, target, Path(tmp)), args.output)
