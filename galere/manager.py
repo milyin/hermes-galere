@@ -110,6 +110,14 @@ class Manager:
         with self.store.transaction(read=True) as tx:
             return tx.card(card, self.project)
 
+    def check_settings(self, tx, row):
+        """A running Manager may still be reading a previous project configuration."""
+        config = tx.project(self.project)["config"]
+        if config["operator"].casefold() != self.operator or (
+            cards.tracking(row) and roadmap.branches(config) != roadmap.branches(self.cfg)
+        ):
+            raise Error("Project settings changed during verification. Retry with the current settings.")
+
     def reconcile(self):
         """Refresh tracked evidence before the scheduled Manager turn."""
         with self.store.transaction(read=True) as tx:
@@ -562,8 +570,8 @@ class Manager:
                     for c in comments[comments.index(decision) + 1 :]
                 ):
                     raise InvalidAgreement("Read the latest operator comment before closing.")
-            else:
-                closure = roadmap.closure(issue, report, self.operator)
+            closure = roadmap.closure(issue, report, self.operator)
+            if not decision:
                 if not closure:
                     raise InvalidAgreement(
                         "The operator must close the umbrella as completed or approve it in a comment."
@@ -572,11 +580,19 @@ class Manager:
                     raise InvalidAgreement(
                         closure["reason"] + " Obtain a fresh operator approval comment without reopening."
                     )
-                proof["closure"] = closure
-            plan = roadmap.check(self, row, issue, expected, completed="closure" in proof)
+            completed = bool(closure and "reason" not in closure)
+            plan = roadmap.check(self, row, issue, expected, completed=completed)
             proof["plan"] = plan["candidate"]
-        if row["acceptance"] and row["acceptance"].get("report") != proof:
-            raise InvalidAgreement("The accepted report changed")
+            if completed:
+                proof["closure"] = closure
+        if row["acceptance"]:
+            previous = row["acceptance"].get("report")
+            # A later closure can supplement a verified comment. All previously
+            # accepted fields, including any earlier closure, must still match.
+            if decision and "closure" in proof and previous and "closure" not in previous:
+                previous = {**previous, "closure": proof["closure"]}
+            if previous != proof:
+                raise InvalidAgreement("The accepted report changed")
         if cards.tracking(row):
             return proof
         if self._assigned(row, "develop") or self._authors(row, "Developer"):
@@ -654,9 +670,9 @@ class Manager:
             }
         with self.store.transaction("GitHubManager") as tx:
             current = tx.card(row["id"], self.project)
+            self.check_settings(tx, row)
             if (
-                tx.project(self.project)["config"]["operator"].casefold() != self.operator
-                or current["generation"] != row["generation"]
+                current["generation"] != row["generation"]
                 or current["links"] != row["links"]
                 or current["snapshot"] != row["snapshot"]
                 or (
@@ -753,7 +769,7 @@ class Manager:
             )
             raise Error("Wait for outstanding work before closing this objective.")
         try:
-            issue = self._verify_landing(row)
+            issue, report = self._verify_landing(row)
         except (InvalidAgreement, roadmap.Reassess) as exc:
             self._outcome(row, "stale", str(exc))
             raise
@@ -768,7 +784,9 @@ class Manager:
         if not cards.tracking(row) or issue["state"] != "closed":
             self.gh.close(row["source"])
         with self.store.transaction("GitHubManager") as tx:
-            self._check_closing(tx, row)
+            latest = self._check_closing(tx, row)
+            if report and report != row["acceptance"]["report"]:
+                cards.change(tx, latest, acceptance={**row["acceptance"], "report": report})
             return cards.command(tx, self.project, card, "close")
 
     def _verify_landing(self, row):
@@ -776,8 +794,7 @@ class Manager:
         approval = row["acceptance"]
         self._scope(row, issue, approval["pulls"])
         decision = self._agreement(row, issue)
-        if "report" in approval:
-            self._report(row, issue, decision)
+        report = self._report(row, issue, decision) if "report" in approval else None
         for url, record in approval["pulls"].items():
             pull = self.gh.pull(url)
             if (
@@ -785,7 +802,7 @@ class Manager:
                 or pull["base"]["ref"] != record["target"]
                 or not linked(pull["body"], row["source"])
             ):
-                return None
+                return None, None
             if pull["head"]["sha"] != record["head"]:
                 raise InvalidAgreement("The merged revision differs from the approved delivery.")
             if "comment_digest" in record:
@@ -798,7 +815,7 @@ class Manager:
                     raise InvalidAgreement("Approval was withdrawn")
                 if review["commit_id"] != record["head"]:
                     raise InvalidAgreement("The recorded approval refers to an unrelated revision")
-        return issue
+        return issue, report
 
     def _outcome(self, row, result, reason=""):
         def apply(checked):
@@ -814,10 +831,10 @@ class Manager:
         return scheduler.checked_transition(self.store, self.apps, apply)
 
     def _check_closing(self, tx, row):
+        self.check_settings(tx, row)
         latest = cards.board(tx, self.project).get(row["id"])
         if (
             not latest
-            or tx.project(self.project)["config"]["operator"].casefold() != self.operator
             or latest["phase"] != "verify"
             or latest["hold"]
             or latest["waiting"]

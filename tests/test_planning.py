@@ -525,6 +525,98 @@ def test_completed_closure_after_review_is_agreement_without_a_github_write(tmp_
     assert lab.board()[parent]["closed"]
 
 
+@pytest.mark.parametrize("action", ["confirm", "close"])
+def test_running_manager_rechecks_live_targets(tmp_path, monkeypatch, action):
+    lab, parent, _, _ = candidate(tmp_path)
+    lab.act("Reviewer", "accept", links=dict(task=ISSUE, plan=PLAN, report=REVIEW))
+    completed_umbrella(lab)
+    manager = Manager(lab.store, lab.project, lab.forge)
+    manager.reconcile()
+    if action == "close":
+        manager.confirm({"card": parent})
+    prior = lab.board()[parent]
+    # The running Manager still reads the old branch, which has advanced.
+    monkeypatch.setattr(lab.service.projects, "verify", None)
+    edit = lab.tool("configuration")
+    edit["config"]["resources"][0]["branch"] = "release"
+    lab.operator("configure", **edit)
+    lab.forge.targets["demo/project"] = "2" * 40
+    lab.forge.advances.add(("demo/project", HEAD, "2" * 40))
+    with pytest.raises(Error, match="changed during verification"):
+        manager.reconcile()
+    with pytest.raises(Error, match="changed during verification"):
+        getattr(manager, action)({"card": parent})
+    row = lab.board()[parent]
+    assert row["phase"] == prior["phase"] and row["acceptance"] == prior["acceptance"]
+    lab.reconcile_sources()
+    assert lab.board()[parent]["node"] == "assess"
+
+
+@pytest.mark.parametrize("scan", [False, True])
+def test_completed_closure_after_comment_confirmation(tmp_path, monkeypatch, scan):
+    lab, parent, _, _ = candidate(tmp_path)
+    approve(lab, parent)
+    accepted = lab.tool("confirm", card=parent, comment=DECISION)
+    issue = completed_umbrella(lab, closed_at="2026-01-01T05:10:00Z")
+    lab.forge.targets["demo/project"] = "2" * 40
+    lab.forge.advances.add(("demo/project", HEAD, "2" * 40))
+    if scan:
+        lab.reconcile_sources()
+        lab.engine.tick(timers=False)
+        assert not lab.pending and lab.board()[parent]["phase"] == "verify"
+        lab.boot()
+    monkeypatch.setattr(lab.forge, "close", lambda url: pytest.fail("Already closed"))
+    lab.tool("close", card=parent)
+    row = lab.board()[parent]
+    assert row["closed"] and row["acceptance"]["comment"] == DECISION
+    proof = row["acceptance"]["report"]
+    assert proof["closure"]["closed_at"] == issue["closed_at"]
+    assert accepted["report"].items() <= proof.items()
+    assert sum(event["operation"] == "worker.request" for event in lab.trace) == 2
+
+
+@pytest.mark.parametrize("change", ["comment", "review", "withdraw", "reopen", "child"])
+def test_later_closure_cannot_override_invalid_evidence(tmp_path, change):
+    lab, parent, _, report = candidate(tmp_path)
+    comment = approve(lab, parent)
+    lab.tool("confirm", card=parent, comment=DECISION)
+    issue = completed_umbrella(lab, closed_at="2026-01-01T05:10:00Z")
+    lab.forge.targets["demo/project"] = "2" * 40
+    lab.forge.advances.add(("demo/project", HEAD, "2" * 40))
+    lab.reconcile_sources()
+    assert lab.board()[parent]["phase"] == "verify"
+    if change == "comment":
+        comment["body"] = "Wait"
+    elif change == "review":
+        report["body"] += "\nMore findings"
+    elif change == "withdraw":
+        issue["comments_log"].append(
+            item("operator", ISSUE + "#issuecomment-4", "Wait", updated_at="2026-01-01T05:15:00Z")
+        )
+    elif change == "reopen":
+        issue["state"] = "open"
+    else:
+        lab.forge.issues[CHILD]["state"] = "open"
+    with pytest.raises(Error):
+        lab.tool("close", card=parent)
+    row = lab.board()[parent]
+    assert not row["closed"] and not row["acceptance"]
+    if change == "reopen":
+        assert issue["state"] == "open"
+
+
+def test_confirmed_closure_cannot_be_replaced_even_with_a_comment(tmp_path):
+    lab, parent, _, _ = candidate(tmp_path)
+    approve(lab, parent)
+    issue = completed_umbrella(lab, closed_at="2026-01-01T05:10:00Z")
+    accepted = lab.tool("confirm", card=parent, comment=DECISION)
+    assert accepted["report"]["closure"]["closed_at"] == issue["closed_at"]
+    issue["closed_at"] = "2026-01-01T05:20:00Z"
+    with pytest.raises(Error, match="accepted report changed"):
+        lab.tool("close", card=parent)
+    assert not lab.board()[parent]["closed"]
+
+
 @pytest.mark.parametrize("legacy", [False, True])
 def test_completed_goal_keeps_review_across_target_advances(tmp_path, monkeypatch, legacy):
     lab, parent, _, _ = candidate(tmp_path)

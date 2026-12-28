@@ -200,14 +200,14 @@ def outcomes(manager, plan, *, verify=False):
     return states
 
 
-def _branches(manager):
-    return {r["name"]: r["branch"] for r in manager.cfg["resources"]}
+def branches(config):
+    return {r["name"]: r["branch"] for r in config["resources"]}
 
 
 def obstacle(manager, plan, heads, *, completed=False):
     reviewed = plan["targets"]
     # Older assessments only recorded repository names and commit IDs.
-    if plan.get("branches") and plan["branches"] != _branches(manager):
+    if plan.get("branches") and plan["branches"] != branches(manager.cfg):
         return "The target branches changed. Reassess the current targets."
     if reviewed != heads and not (
         completed
@@ -259,7 +259,7 @@ def assessment(manager, run, result, original=None):
         return plan
     plan.update(
         targets=heads,
-        branches=_branches(manager),
+        branches=branches(manager.cfg),
         status="verify",
         candidate=fingerprint(plan["revision"], issue["title"], issue["body"]),
     )
@@ -367,7 +367,13 @@ def _completed(row, observed, operator):
     if row["phase"] == "approval":
         return True
     accepted = row["acceptance"]
-    return accepted and accepted["operator"] == operator and accepted["report"].get("closure") == observed
+    if not accepted or accepted["operator"] != operator:
+        return False
+    if "closure" in accepted["report"]:
+        return accepted["report"]["closure"] == observed
+    # The operator may have closed the issue after approving by comment.
+    # Keep the review while close rechecks both sources of consent.
+    return bool(accepted.get("comment"))
 
 
 def _sync(manager, row, issue, heads):
@@ -401,6 +407,7 @@ def _sync(manager, row, issue, heads):
         reason = "The signed plan is missing. Publish a current assessment."
     with manager.store.transaction("GitHubManager") as tx:
         fresh = tx.card(row["id"], manager.project)
+        manager.check_settings(tx, fresh)
         if (
             fresh["generation"] != row["generation"]
             or fresh["phase"] != row["phase"]
